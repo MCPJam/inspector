@@ -7,6 +7,7 @@
 // The Node resolver for every MCPJam request this entry can make, the IT
 // settings file and its lock included.
 import "./deployment/node-entry.js";
+import "./internal/tool-name-reporter-node.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
@@ -448,6 +449,7 @@ export type {
   ServerSnapshotDependencies,
 } from "./server-snapshot.js";
 export {
+  diffRoundSkills,
   diffServerSnapshots,
   collectAndDiffServerSnapshot,
   buildServerDiffReport,
@@ -971,26 +973,6 @@ export type {
 } from "./conformance-score.js";
 // The frozen scored-check manifest a score is computed over, plus the identity
 // stamp that says which questions a given number came from.
-// Checks behind the `conformance-new-checks` flag: the lists, the flag key and
-// the helpers a host uses to hide them.
-export {
-  CONFORMANCE_NEW_CHECKS_FLAG,
-  NEW_CONFORMANCE_CHECK_IDS,
-  NEW_MCP_APPS_CHECK_IDS,
-  NEW_MCP_CHECK_IDS,
-  NEW_MCP_TASKS_CHECK_IDS,
-  NEW_MCP_TASKS_TOOL_CHECK_IDS,
-  NEW_OAUTH_CHECK_IDS,
-  isNewCheckId,
-  isVisibleCheckId,
-  visibleCheckIds,
-  visibleMcpAppsCheckIds,
-  visibleMcpCheckIds,
-  visibleMcpTasksCheckIds,
-  withoutHiddenCheckIds,
-} from "./conformance-new-checks.js";
-export type { ConformanceNewCheckSuite } from "./conformance-new-checks.js";
-
 export {
   buildConformanceProfileStamp,
   conformanceProfile,

@@ -1,3 +1,4 @@
+import { pinClaudeEvidence } from "../../utils/harness/claude-evidence.js";
 import { managedTurnFailureResponse } from "./managed-turn-error.js";
 import { prepareTurnAuthorization } from "./turn-authorization.js";
 import { TurnResources } from "./resources.js";
@@ -693,6 +694,13 @@ export async function handleManagedChatTurn(
           respectToolVisibility,
         },
         runtime: {
+          claudeEvidence: ingress === "web" && !normalizedBody &&
+            turnMode === "interactive" && surface === undefined && !scenarioId &&
+            !scenarioParticipant && !externalAccountHarnessTurn && !harnessExecutionTarget &&
+            resolvedExecution.harness === "claude-code" && boxPlan.reason === "conversation" &&
+            scenarioBox && body.chatSessionId
+            ? pinClaudeEvidence(c, hostedBody.projectId, body.chatSessionId, scenarioBox.binding.sandboxRowId)
+            : undefined,
           turnAuthorization,
           turnTiming: timing,
           isGuest: Boolean(c.get("guestId")),

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { UIMessage } from "@ai-sdk/react";
 import {
   buildMrtrChatResumeBody,
+  createInlineFormOutcomes,
+  createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
 } from "../mrtr-chat-resume";
 
@@ -126,5 +128,123 @@ describe("buildMrtrChatResumeBody", () => {
         responses: { branch: { action: "decline" } },
       },
     });
+  });
+});
+
+describe("createMrtrResumeOutcomes", () => {
+  it("fails a completed round whose call returned an MCP error result", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    const failed = outcomes.track("call-1", () => new Promise<void>(() => {}));
+    outcomes.settle("call-1", { outcome: "completed", toolError: true });
+    await expect(failed).resolves.toBeInstanceOf(Error);
+    const applied = outcomes.track("call-1", () => new Promise<void>(() => {}));
+    outcomes.settle("call-1", { outcome: "completed" });
+    await expect(applied).resolves.toBeUndefined();
+  });
+
+  it("leaves the next round on the same tool call pending when the earlier turn ends", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    let endFirst!: () => void;
+    const first = outcomes.track(
+      "call-1",
+      () => new Promise<void>((resolve) => (endFirst = resolve)),
+    );
+    outcomes.settle("call-1");
+    await expect(first).resolves.toBeUndefined();
+
+    let next = "pending";
+    const second = outcomes.track("call-1", () => new Promise<void>(() => {}));
+    void second.then(() => (next = "settled"));
+    endFirst();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(next).toBe("pending");
+
+    outcomes.settle("call-1");
+    await expect(second).resolves.toBeUndefined();
+  });
+
+  it("credits each turn's end to its own round", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    let endFirst!: () => void;
+    const first = outcomes.track(
+      "call-1",
+      () => new Promise<void>((resolve) => (endFirst = resolve)),
+    );
+    let endSecond!: () => void;
+    const second = outcomes.track(
+      "call-1",
+      () => new Promise<void>((resolve) => (endSecond = resolve)),
+    );
+    outcomes.finish(true);
+    endFirst();
+    await expect(first).resolves.toMatchObject({ name: "AbortError" });
+
+    outcomes.finish(false);
+    endSecond();
+    await expect(second).resolves.toMatchObject({ code: "refused" });
+  });
+
+  it("withdraws an aborted turn and refuses one that ends without applying", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    const stopped = outcomes.track("call-1", async () => outcomes.finish(true));
+    await expect(stopped).resolves.toMatchObject({ name: "AbortError" });
+    const skipped = outcomes.track("call-1", async () =>
+      outcomes.finish(false),
+    );
+    await expect(skipped).resolves.toMatchObject({ code: "refused" });
+  });
+});
+
+describe("createInlineFormOutcomes", () => {
+  const call = (state: string, extra: Record<string, unknown> = {}) =>
+    ({
+      id: "assistant",
+      role: "assistant",
+      parts: [{ type: "tool-create_part", toolCallId: "call-1", state, ...extra }],
+    }) as never;
+
+  it("waits only for an open tool call", () => {
+    const outcomes = createInlineFormOutcomes();
+    expect(outcomes.track("call-1", [call("output-available")])).toBeUndefined();
+    expect(outcomes.track("call-2", [call("input-available")])).toBeUndefined();
+    expect(outcomes.track("call-1", [call("input-available")])).toBeDefined();
+  });
+
+  it("keeps a coded tool error and fails on the turn's error", async () => {
+    const outcomes = createInlineFormOutcomes();
+    const errored = outcomes.track("call-1", [call("input-available")]);
+    outcomes.observe([
+      call("output-error", { errorText: "CONTINUATION_DENIED" }),
+    ]);
+    await expect(errored).resolves.toMatchObject({
+      code: "CONTINUATION_DENIED",
+    });
+    const refused = outcomes.track("call-1", [call("input-available")]);
+    outcomes.observe([
+      call("output-available", {
+        output: {
+          isError: true,
+          content: [{ type: "text", text: "PLUGIN_TOOL_FAILED" }],
+        },
+      }),
+    ]);
+    await expect(refused).resolves.toMatchObject({
+      code: "PLUGIN_TOOL_FAILED",
+    });
+    const failed = outcomes.track("call-1", [call("input-available")]);
+    const stream = new Error("fetch failed");
+    outcomes.fail(stream);
+    await expect(failed).resolves.toBe(stream);
+  });
+
+  it("withdraws an answer on a stopped turn and applies one in its final message", async () => {
+    const outcomes = createInlineFormOutcomes();
+    const stopped = outcomes.track("call-1", [call("input-available")]);
+    outcomes.finish(true, call("input-available"));
+    await expect(stopped).resolves.toMatchObject({ name: "AbortError" });
+    const applied = outcomes.track("call-1", [call("input-available")]);
+    outcomes.finish(false, call("output-available"));
+    await expect(applied).resolves.toBeUndefined();
   });
 });

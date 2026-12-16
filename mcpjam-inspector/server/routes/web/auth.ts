@@ -634,7 +634,10 @@ export type ConvexBatchAuthorizeFailure = {
  * dispatch is a silent regression.
  */
 export type ConvexOAuthUnavailableReason =
+  /** The token expired and the authorization server issued no refresh token. */
   | "refresh_token_unavailable"
+  /** The authorization server rejected the refresh, so the backend cleared the credential. */
+  | "refresh_token_invalid"
   /** The credential is fine; only this machine can reach its authorization server. */
   | "private_authorization_server"
   /** The credential is fine; the authorization server never answered usably. */
@@ -977,6 +980,7 @@ export async function authorizeBatch(
   projectId: string,
   serverIds: string[],
   options?: {
+    mockVersions?: Record<string, number>;
     pluginComputerRuntime?: boolean;
     connectionId?: string;
     connectionIds?: Record<string, string>;
@@ -1014,6 +1018,7 @@ export async function authorizeBatch(
           ? { connectionIdSets: options.connectionIdSets }
           : {}),
         serverIds,
+        ...(options?.mockVersions ? { mockVersions: options.mockVersions } : {}),
         ...(options?.accessScope ? { accessScope: options.accessScope } : {}),
         ...(options?.scenarioId ? { scenarioId: options.scenarioId } : {}),
         ...(typeof options?.accessVersion === "number"
@@ -1639,6 +1644,7 @@ export async function createAuthorizedManager(
   oauthTokens?: Record<string, string>,
   clientCapabilities?: Record<string, unknown>,
   options?: {
+    mockPin?: { mockServerId: string; mockVersion: number };
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
     /** Set only from the server-resolved host Computer setting. */
@@ -1895,6 +1901,8 @@ export async function createAuthorizedManager(
 
   const oauthServerUrls: Record<string, string> = {};
   let authorizedUserId: string | null = null;
+  const pin = options?.mockPin;
+  const mockVersions = pin ? { [pin.mockServerId]: pin.mockVersion } : undefined;
   const batch = await authorizeBatch(
     {
       ...caller,
@@ -1907,6 +1915,7 @@ export async function createAuthorizedManager(
     projectId,
     uniqueServerIds,
     {
+      ...(mockVersions ? { mockVersions } : {}),
       pluginComputerRuntime: options?.pluginComputerRuntime,
       includeConnections: options?.multiConnection,
       connectionIds: options?.connectionIds,
@@ -1916,14 +1925,32 @@ export async function createAuthorizedManager(
       accessVersion: options?.accessVersion,
     },
   );
+  if (pin) {
+    const entry = batch.results[pin.mockServerId];
+    // A rejected entry carries its own status and recovery advice in pass 1.
+    if (!entry || (entry.ok && (
+      entry.serverConfig.mock?.mockId !== pin.mockServerId ||
+      entry.serverConfig.mock.version !== pin.mockVersion
+    ))) {
+      throw new WebRouteError(
+        409, ErrorCode.FEATURE_NOT_SUPPORTED,
+        "MCPJam couldn't verify the mock version. Check the saved version before starting the round.",
+      );
+    }
+  }
   // A mock's dialer authorizes it again for a fresh grant.
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
+    ...(pin?.mockServerId === serverId ? { pinnedVersion: pin.mockVersion } : {}),
+    ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
+      ? { advertiseSkillsExtension: true }
+      : {}),
     bearerToken: bearerNow(bearerToken),
     projectId,
     xaaIssuer: options?.xaaIssuer,
     reauthorize: async () =>
       (await authorizeBatch(caller, bearerNow(bearerToken), projectId, [serverId], {
+        ...(pin?.mockServerId === serverId ? { mockVersions } : {}),
         accessScope: options?.accessScope,
         scenarioId: options?.scenarioId,
         accessVersion: options?.accessVersion,
@@ -2190,7 +2217,7 @@ export async function createAuthorizedManager(
       // server is on an address only this machine can reach. Not a verdict at
       // all — in local mode it is recoverable, so it is deferred to the recovery
       // pass below rather than decided here. Hosted, it is a real refusal, but
-      // "complete the OAuth flow first" is the wrong thing to say to someone who
+      // "go to the Connect tab to complete the OAuth flow" is the wrong thing to say to someone who
       // already did; the recovery pass raises the actionable message instead.
       const privateAuthorizationServer =
         auth.oauthUnavailableReason === "private_authorization_server" &&
@@ -2310,11 +2337,27 @@ export async function createAuthorizedManager(
               ? error
               : error.withHeaders({ "Retry-After": String(retryAfterSeconds) });
           }
+          // The sign-in is gone and only the user can get a new one. Say which
+          // way it went so the user knows whether to talk to the server's admin.
+          case "refresh_token_unavailable":
+            throw new WebRouteError(
+              401,
+              ErrorCode.UNAUTHORIZED,
+              `Your sign-in to "${displayServerName}" expired, and its server doesn't let MCPJam renew it. Reconnect "${displayServerName}" to continue.`,
+              { oauthRequired: true, ...errorDetails },
+            );
+          case "refresh_token_invalid":
+            throw new WebRouteError(
+              401,
+              ErrorCode.UNAUTHORIZED,
+              `"${displayServerName}" rejected MCPJam's saved sign-in. Reconnect "${displayServerName}" to continue.`,
+              { oauthRequired: true, ...errorDetails },
+            );
           default:
             throw new WebRouteError(
               401,
               ErrorCode.UNAUTHORIZED,
-              `Server "${displayServerName}" requires OAuth authentication. Please complete the OAuth flow first.`,
+              `Server "${displayServerName}" requires OAuth authentication. Go to the Connect tab to complete the OAuth flow and try again.`,
               { oauthRequired: true, ...errorDetails },
             );
         }

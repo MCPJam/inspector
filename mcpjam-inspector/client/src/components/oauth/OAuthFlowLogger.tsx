@@ -14,6 +14,7 @@ import {
   getStepInfo,
   getStepIndex,
   isUnauthenticatedProbeChallenge,
+  RESOURCE_HTTP_SCHEME_LOG_ID,
   type HttpHistoryEntry,
   type OAuthFlowState,
   type OAuthFlowStep,
@@ -38,6 +39,13 @@ import {
   splitHttpEntriesForDisplay,
   type HttpEntryView,
 } from "@/lib/http-entry-views";
+
+// An http-only resource has no row: the OAuth Debugger tab says it in the
+// http toast instead. Other resource mismatches keep their warning row.
+const isShownInfoLog = (
+  id: string,
+  deletedInfoLogs: ReadonlySet<string>
+): boolean => !deletedInfoLogs.has(id) && id !== RESOURCE_HTTP_SCHEME_LOG_ID;
 
 // The unauthenticated probe answered with an auth challenge — what the flow
 // expects, so the exchange is not an error. A 403 carrying a Bearer challenge
@@ -161,7 +169,7 @@ export function OAuthFlowLogger({
     };
 
     (oauthFlowState.infoLogs || [])
-      .filter((log) => !deletedInfoLogs.has(log.id))
+      .filter((log) => isShownInfoLog(log.id, deletedInfoLogs))
       .forEach((log) => {
         const group = ensureGroup(log.step);
         group.entries.push({ type: "info", log });
@@ -243,7 +251,7 @@ export function OAuthFlowLogger({
     const items: TimelineEntry[] = [];
 
     (oauthFlowState.infoLogs || [])
-      .filter((log) => !deletedInfoLogs.has(log.id))
+      .filter((log) => isShownInfoLog(log.id, deletedInfoLogs))
       .forEach((log) => {
         items.push({
           type: "info",

@@ -207,7 +207,7 @@ describe("settings the vendor's app can't honor", { timeout: 90_000 }, () => {
     expect(failure).toBeInstanceOf(WebClientTurnRefusedError);
     expect(failure).toMatchObject({
       kind: "surface-unsupported",
-      message: "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.",
+      message: "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.",
     });
     expect(openBrowser).not.toHaveBeenCalled();
     expect(vendor.sends).toEqual([]);

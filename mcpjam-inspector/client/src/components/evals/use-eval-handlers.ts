@@ -765,6 +765,7 @@ export function useEvalHandlers({
         stayOnPage?: boolean;
         /** Stable key used by the prepared first-run flow across retries. */
         idempotencyKey?: string;
+        manualSkills?: { serverId: string; excludedUris: string[] };
         /**
          * Transient per-run override applied uniformly to every test in this
          * suite run. Does NOT mutate the persisted `EvalCase.runs` default.
@@ -854,7 +855,7 @@ export function useEvalHandlers({
       });
 
       if (!isEnvironmentSuite && suiteServers.length === 0) {
-        if (rerunEligibility.replayableLatestRun?._id && !caseScoped) {
+        if (rerunEligibility.replayableLatestRun?._id && !caseScoped && !options?.manualSkills) {
           if (options?.stayOnPage)
             throw new Error(
               "Live suite servers are unavailable. Connect them before running from eval chat.",
@@ -886,7 +887,7 @@ export function useEvalHandlers({
           const readiness = await ensureServersReady(suiteServers);
           if (!hasUnavailableServers(readiness)) {
             // Continue with the live rerun now that the servers are ready.
-          } else if (rerunEligibility.replayableLatestRun?._id && !caseScoped) {
+          } else if (rerunEligibility.replayableLatestRun?._id && !caseScoped && !options?.manualSkills) {
             if (options?.stayOnPage)
               throw new Error(
                 "Live suite servers are unavailable. Connect them before running from eval chat.",
@@ -1057,6 +1058,7 @@ export function useEvalHandlers({
         // filters its own snapshot by `caseIds` too; sending the whole list
         // would make the run's own payload disagree with what it executes.
         const wantedCaseIds = options?.caseIds;
+        if (wantedCaseIds?.length === 0) throw caseNotInSuite;
         const narrowedTests = wantedCaseIds?.length
           ? testsPayload.filter(
               (test) =>
@@ -1117,6 +1119,7 @@ export function useEvalHandlers({
                 passCriteria: { minimumPassRate },
                 notes: criteriaNote,
                 suiteRerun: true,
+                ...(options?.manualSkills ? { manualSkills: options.manualSkills } : {}),
                 ...(options?.idempotencyKey
                   ? {
                       idempotencyKey: `${options.idempotencyKey}:${

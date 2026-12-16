@@ -88,6 +88,7 @@ export const MCP_APPS_CLAUDE: McpAppsCapabilities = frozen({
  */
 export const MCP_APPS_CHATGPT: McpAppsCapabilities = frozen({
   ...MCP_APPS_FULL,
+  toolInfo: false,
   cspConnectDomains: { fetch: true, xhr: true, websocket: true },
   cspResourceDomains: {
     script: true,

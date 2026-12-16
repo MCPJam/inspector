@@ -157,7 +157,9 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "post /projects/{projectId}/climbs",
       "get /projects/{projectId}/climbs",
       "get /projects/{projectId}/climbs/{climbId}",
+      "get /projects/{projectId}/climbs/{climbId}/changes",
       "post /projects/{projectId}/climbs/{climbId}/stop",
+      "post /projects/{projectId}/climbs/{climbId}/launch",
       "post /projects/{projectId}/climbs/{climbId}/rounds",
     ],
   },
@@ -560,6 +562,26 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
   {
     reason: "Not shown to everyone yet, and it has no per-organization gate.",
     routes: ["get /projects/{projectId}/eval-suites/{suiteId}/run-disclosure"],
+  },
+  {
+    features: ["evals-preview"],
+    routes: ["get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin"],
+  },
+  // Evaluation reports.
+  {
+    features: ["evaluation-reports"],
+    routes: [
+      "get /report-preferences",
+      "patch /report-preferences",
+      "post /projects/{projectId}/reports",
+      "get /projects/{projectId}/reports",
+      "get /projects/{projectId}/reports/{reportId}",
+      "post /projects/{projectId}/reports/{reportId}/continue",
+      "post /projects/{projectId}/reports/{reportId}/export",
+      "get /report-event-status",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe",
+    ],
   },
   // The unified sessions feed.
   {

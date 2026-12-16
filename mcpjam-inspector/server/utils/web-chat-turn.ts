@@ -1,4 +1,5 @@
 import { isWebClientRuntimeId } from "../../shared/web-clients.js";
+import type { ClaudeEvidence } from "./harness/claude-evidence.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
@@ -589,6 +590,7 @@ export interface WebChatTurnPrepareInputs {
 
 /** Runtime knobs (auth, abort, rpc collector, Hono context for cleanup). */
 export interface WebChatTurnRuntime {
+  claudeEvidence?: ClaudeEvidence;
   isGuest?: boolean;
   hostedMode?: boolean;
   turnAuthorization?: TurnAuthorization;
@@ -1531,6 +1533,7 @@ export async function streamChatTurn(
         authorizationFailure = { status };
       }
       const persistOptions: Parameters<typeof persistChatSessionToConvex>[0] = {
+        claudeEvidence: runtime.claudeEvidence,
         chatSessionId: hostedChatSessionId,
         authorizationFailure,
         ...(interrupted && HOSTED_MODE && getAuthorization ? { refreshInterruptedAuthorization: getAuthorization } : {}),
@@ -2107,6 +2110,7 @@ export async function streamChatTurn(
   let stopCrossInstanceRpcLogPoll: (() => void) | undefined;
 
   return handleMCPJamFreeChatModel({
+    claudeEvidence: runtime.claudeEvidence,
     ...traceContextOption,
     messages: modelMessages,
     failureReporter,

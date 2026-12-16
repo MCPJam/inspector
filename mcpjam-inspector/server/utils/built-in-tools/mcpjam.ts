@@ -199,6 +199,11 @@ import {
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   type PlatformApiClient,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
@@ -410,6 +415,13 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  // Evaluation reports (beta). Starting one and answering its checkpoints
+  // change state, so chat asks before each; the reads never ask.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
 ];
 
 /**
@@ -424,6 +436,8 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  get_eval_iteration_origin:
+    "The Evals preview limits source session lookup to the iteration view and agent APIs.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:
@@ -772,6 +786,7 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
   list_review_findings: "The Review tab lists findings and the project's accepted ones; agents read them on the API, CLI and MCP.",
   start_climb: "A climb is started from the Climbs page; agents start one on the API, CLI and MCP.",
   get_climb: "The Climbs page shows a climb and its rounds; agents read it on the API, CLI and MCP.",
+  get_climb_changes: "The Climbs page shows what each round changed and the changes to make in the server; agents read them on the API, CLI and MCP.",
   list_climbs: "The Climbs page lists climbs; agents read them on the API, CLI and MCP.",
   submit_climb_round: "A round starts a paid eval run on a mock; a coding agent submits it on the API, CLI and MCP, behind an approval.",
   stop_climb: "A climb is stopped from the Climbs page; agents stop one on the API, CLI and MCP.",

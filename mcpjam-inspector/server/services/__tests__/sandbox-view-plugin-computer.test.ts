@@ -203,6 +203,7 @@ describe("hosted verified plugin App document metadata", () => {
       (
         await prepare({
           scenarioId: "scenario",
+          accessScope: "chat_v2",
           accessVersion: 7,
           connectionId: "connection",
         })
@@ -211,13 +212,27 @@ describe("hosted verified plugin App document metadata", () => {
     for (const call of calls.slice(0, 2))
       expect(call.body).toMatchObject({
         scenarioId: "scenario",
+        accessScope: "chat_v2",
         accessVersion: 7,
         connectionId: "connection",
       });
   });
+  it("forwards shared scenario scope to remote authorization", async () => {
+    remote = true;
+    expect((await prepare({ scenarioId: "scenario", accessScope: "chat_v2" })).status).toBe(200);
+    expect(calls[0].body).toMatchObject({ scenarioId: "scenario", accessScope: "chat_v2" });
+  });
+  it("keeps the private lease state out of an inactive renewal response", async () => {
+    remote = true;
+    const response = await prepare({ admissionId: "639f5fd0-f977-4813-b90f-d57cf2bf7c46" });
+    expect(response.status).toBe(400);
+    expect((await response.json()).details).toEqual({ admissionReason: "admission_inactive" });
+    expect(calls.some(call => call.path.endsWith("/create"))).toBe(false);
+  });
   it("leaves ordinary remote document authorization on its existing path", async () => {
     remote = true;
     expect((await prepare()).status).toBe(200);
+    expect(calls[0].body).not.toHaveProperty("accessScope");
     expect(calls.map((call) => call.path)).toEqual([
       "/web/authorize",
       "/internal/v1/sandbox-view-leases/read",

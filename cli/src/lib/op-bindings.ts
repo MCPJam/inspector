@@ -78,9 +78,16 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_review_findings: { command: "cloud review findings" },
   start_climb: { command: "cloud climbs start" },
   get_climb: { command: "cloud climbs get" },
+  get_climb_changes: { command: "cloud climbs changes" },
   list_climbs: { command: "cloud climbs list" },
   submit_climb_round: { command: "cloud climbs round" },
   stop_climb: { command: "cloud climbs stop" },
+  // ── Evaluation reports (beta) ───────────────────────────────────────────
+  create_report: { command: "cloud reports create" },
+  get_report: { command: "cloud reports get" },
+  list_reports: { command: "cloud reports list" },
+  continue_report: { command: "cloud reports continue" },
+  export_report: { command: "cloud reports export" },
   // `default` runs the same operation as `rename`, with `isDefault` in place
   // of a name.
   list_server_accounts: { command: "cloud server-accounts list" },
@@ -294,6 +301,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   },
   list_eval_run_iterations: { command: "cloud eval iterations" },
   get_eval_iteration_trace: { command: "cloud eval trace" },
+  get_eval_iteration_origin: { command: "cloud eval origin" },
   get_eval_run_steps: { command: "cloud eval steps" },
   list_eval_cases: { command: "cloud eval cases list" },
   get_eval_case: { command: "cloud eval cases get" },

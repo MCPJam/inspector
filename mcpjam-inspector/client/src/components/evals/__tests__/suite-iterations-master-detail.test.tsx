@@ -13,6 +13,8 @@ vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({
+  savedRuns: new Map<string, unknown>(),
+  diff: vi.fn(async () => new Promise<never>(() => {})),
   useMutation: vi.fn(() => vi.fn()),
   useQuery: vi.fn(),
   suiteHeader: vi.fn(),
@@ -108,11 +110,12 @@ vi.mock(
 
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: async () => null }),
+  useAction: () => mocks.diff,
   useMutation: (name: any) => (mocks.useMutation as any)(name),
   useQuery: (name: any, args: any) => (mocks.useQuery as any)(name, args),
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
   // Per-run row loads (Evaluate only); legacy suite views request none.
-  useQueries: (queries: any) => queries.selectedRun ? { selectedRun: {
+  useQueries: (queries: any) => queries.selectedRun ? { selectedRun: mocks.savedRuns.get(queries.selectedRun.args.runId) ?? {
     _id: queries.selectedRun.args.runId, suiteId: "suite-1", createdBy: "u", runNumber: 1,
     configRevision: "r", configSnapshot: { tests: [], environment: { servers: [] } },
     status: "completed", result: "failed", createdAt: 2, completedAt: 3, source: "ui",
@@ -766,6 +769,35 @@ describe("SuiteIterationsView cloud-sandbox gate", () => {
     );
   });
 
+  it("keeps the suite's own scripts out of the reason a replay is given", () => {
+    // New runs need the suite's scripts; a replay runs the run's frozen config.
+    cloudState.ephemeralAvailable = false;
+    renderView({ ...baseSuite, scripts: { runSetup: "seed" } });
+    expect(mocks.suiteHeader).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evalRunsDisabledReason: expect.stringMatching(
+          /can't run MCPJam cloud sandboxes/,
+        ),
+        evalReplayDisabledReason: null,
+      }),
+    );
+  });
+
+  it("gives a replay the pinned-image block too", () => {
+    cloudState.ephemeralAvailable = false;
+    renderView({
+      ...baseSuite,
+      environment: { servers: [], computerEnvironmentId: "img-1" },
+    });
+    expect(mocks.suiteHeader).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evalReplayDisabledReason: expect.stringMatching(
+          /can't run MCPJam cloud sandboxes/,
+        ),
+      }),
+    );
+  });
+
   it("passes no reason when the pinned suite CAN reach cloud sandboxes", () => {
     renderView({
       ...baseSuite,
@@ -1195,6 +1227,67 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     expect(props.onEditEvaluator).toBeUndefined();
     props.onEditCase("case-1");
     expect(navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-1");
+  });
+
+  describe("Compare with paginated history", () => {
+    const mock = { tests: [], environment: { servers: ["same-mock"] } };
+    const page = {
+      suiteDetailOverview: true,
+      runHistoryStatus: "CanLoadMore",
+      runs: [otherRun, { ...detailRun, configSnapshot: mock, runNumber: 4 }],
+    };
+    const route = { type: "run-detail", suiteId: "suite-1" };
+
+    beforeEach(() => {
+      mocks.diff.mockClear();
+      for (const run of page.runs) mocks.savedRuns.set(run._id, run);
+      for (const round of [0, 1]) {
+        mocks.savedRuns.set(`round-${round}`, {
+          ...detailRun,
+          _id: `round-${round}`,
+          configSnapshot: mock,
+          runNumber: round + 2,
+          experimentOrigin: { kind: round ? "change" : "baseline" },
+        });
+      }
+    });
+    afterEach(() => mocks.savedRuns.clear());
+
+    it.each(["round-0", "round-1"])("keeps %s readable without Compare navigation", async (runId) => {
+      const navigation = { ...noopNav, toRunDetail: vi.fn() };
+      renderOverview({ ...page, route: { ...route, runId } }, navigation);
+      expect(screen.getByTestId("evaluate-run-page")).toBeInTheDocument();
+      const button = screen.getByTestId("evaluate-run-compare-open");
+      expect(button).toBeDisabled();
+      await userEvent.click(button);
+      expect(navigation.toRunDetail).not.toHaveBeenCalled();
+    });
+
+    it.each(["round-0", "round-1"])("does not open Compare from a %s URL", (runId) => {
+      renderOverview({ ...page, route: { ...route, runId, comparison: true } });
+      expect(screen.queryByTestId("run-comparison-page")).toBeNull();
+    });
+
+    it.each([["round-0", "run-1"], ["run-1", "round-1"]])("does not request an experiment pair %s vs %s", (runId, compareToRunId) => {
+      renderOverview({ ...page, route: { ...route, runId, compareToRunId } });
+      expect(mocks.diff).not.toHaveBeenCalled();
+    });
+
+    it("opens Compare for an older ordinary run and includes the original and same mock", async () => {
+      const navigation = { ...noopNav, toRunDetail: vi.fn() };
+      const older = { ...route, runId: "older" };
+      const { unmount } = renderOverview({ ...page, route: older }, navigation);
+      await userEvent.click(screen.getByTestId("evaluate-run-compare-open"));
+      expect(navigation.toRunDetail).toHaveBeenCalledWith("suite-1", "older", undefined, { comparison: true });
+      unmount();
+      renderOverview({ ...page, route: { ...older, comparison: true } });
+      expect(screen.getByTestId("run-comparison-page").querySelectorAll("tbody tr")).toHaveLength(3);
+    });
+
+    it("still requests a pair with an older ordinary run outside the page", () => {
+      renderOverview({ ...page, route: { ...route, runId: "run-1", compareToRunId: "older" } });
+      expect(mocks.diff).toHaveBeenCalledWith(expect.objectContaining({ baseRunId: "older", compareRunId: "run-1" }));
+    });
   });
 
   it("opens Evaluate (New) run page instead of the unified split", () => {

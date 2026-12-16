@@ -53,6 +53,7 @@ import {
   pickGoalLineage,
 } from "./goal-lineage.js";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
+import { retiredTemplateError } from "../host-config/templates/retired.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { caseCreateSourceSchema } from "../contract/case-source.js";
@@ -182,11 +183,19 @@ import {
 } from "./review-operations.js";
 import {
   createSubmitClimbRoundOperation,
+  getClimbChangesOperation,
   getClimbOperation,
   listClimbsOperation,
   startClimbOperation,
   stopClimbOperation,
 } from "./climb-operations.js";
+import {
+  continueReportOperation,
+  createReportOperation,
+  exportReportOperation,
+  getReportOperation,
+  listReportsOperation,
+} from "./report-operations.js";
 import {
   deleteServerAccountOperation,
   getServerAccountOperation,
@@ -4438,6 +4447,8 @@ export type RunEvalSuiteResult = {
   caseUpsert?: PlatformEvalRunCreated["caseUpsert"];
 };
 
+type RoundLaunch = { climbId: string; experiment: import("./climb-types.js").PlatformExperimentLaunch };
+
 export const runEvalSuiteOperation: PlatformOperation<
   RunEvalSuiteInput,
   RunEvalSuiteResult
@@ -4473,10 +4484,14 @@ export const runEvalSuiteOperation: PlatformOperation<
         ];
   }),
   inputSchema: runEvalSuiteInput,
-  async execute(
-    rawInput,
-    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }
-  ) {
+  execute: (input, context) => executeSuite(input, context),
+};
+
+async function executeSuite(
+    rawInput: RunEvalSuiteInput,
+    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }: PlatformOperationContext,
+    round?: RoundLaunch
+  ): Promise<RunEvalSuiteResult & { roundNumber?: number }> {
     // One selector before anything reads one: `client`/`clients` fold onto
     // `host`/`hosts`, and both spellings of one selector is a refusal.
     const input = foldComposeClientSelector(foldClientSelectors(rawInput));
@@ -4768,11 +4783,7 @@ export const runEvalSuiteOperation: PlatformOperation<
     const suiteInfo = { id: suite.id, name: suite.name };
 
     if (plan.kind === "single") {
-      const created = await createEvalRunOrReportCompose(composed, () =>
-        client.createEvalRun(
-          {
-            projectId: project.id,
-            body: {
+      const body = {
               suiteId: suite.id,
               ...(plan.serverIds ? { serverIds: plan.serverIds } : {}),
               // Paired with `serverIds` by index. A launch that re-authors the
@@ -4789,10 +4800,11 @@ export const runEvalSuiteOperation: PlatformOperation<
               ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
               ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
               ...knobs,
-            },
-          },
-          { signal }
-        )
+      };
+      const created = await createEvalRunOrReportCompose(composed, () =>
+        round
+          ? client.launchClimbRound({ projectId: project.id, ...round, launch: body }, { signal })
+          : client.createEvalRun({ projectId: project.id, body }, { signal })
       );
       const servers =
         overrideServers?.map((server) => ({
@@ -4810,6 +4822,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       return {
         project: projectInfo,
         suite: suiteInfo,
+        ...("number" in created && typeof created.number === "number" ? { roundNumber: created.number } : {}),
         outcome: "started",
         startedCount: 1,
         failedCount: 0,
@@ -4838,6 +4851,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       };
     }
 
+    if (round) throw operationInputError("A round needs exactly one target.");
     const group = await createEvalRunOrReportCompose(composed, () =>
       createEvalRunGroupOrExplain(
         client,
@@ -4932,8 +4946,7 @@ export const runEvalSuiteOperation: PlatformOperation<
           }
         : {}),
     };
-  },
-};
+}
 
 const runEvalCaseInput = z
   .object({
@@ -7368,9 +7381,9 @@ export type GetEvalRunResult = {
   decisionSummary?: PlatformEvalRunDecisionSummary;
 };
 
-/** Registers a climb round after starting its eval run through `run_eval_suite`. */
+/** Launches a round through the isolated single-target path. */
 export const submitClimbRoundOperation =
-  createSubmitClimbRoundOperation(runEvalSuiteOperation);
+  createSubmitClimbRoundOperation({ execute: executeSuite });
 
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,
@@ -7622,6 +7635,34 @@ const evalIterationTraceInput = evalRunScopedInput.extend({
     .min(1)
     .describe("Iteration ID, as returned by list_eval_run_iterations."),
 });
+
+const evalIterationOriginInput = evalIterationTraceInput.partial({ project: true });
+
+export const getEvalIterationOriginOperation = {
+  name: "get_eval_iteration_origin",
+  title: "Get MCPJam eval iteration origin",
+  description:
+    "Read the verified source session, persona name, and goal saved when this eval iteration's case was imported. The origin describes the original session. It may be unavailable or differ from the current case.",
+  readOnly: true,
+  permalink: noPermalink(
+    "no-addressable-resource",
+    "The origin is a historical snapshot and has no page of its own."
+  ),
+  inputSchema: evalIterationOriginInput,
+  async execute(input, { client, signal, onScopeResolved }) {
+    const { project } = await resolveProjectOrThrow(
+      { client, signal, onScopeResolved },
+      input.project
+    );
+    return client.getEvalIterationOrigin(
+      { projectId: project.id, runId: input.runId, iterationId: input.iterationId },
+      { signal }
+    );
+  },
+} satisfies PlatformOperation<
+  z.infer<typeof evalIterationOriginInput>,
+  Awaited<ReturnType<PlatformApiClient["getEvalIterationOrigin"]>>
+>;
 
 export type GetEvalIterationTraceInput = z.infer<
   typeof evalIterationTraceInput
@@ -10306,6 +10347,38 @@ export const getClientOperation: PlatformOperation<
   },
 };
 
+function refineClientCreation(
+  value: { template?: string; config?: Record<string, unknown> },
+  ctx: z.RefinementCtx
+) {
+  const hasConfig =
+    value.config !== undefined && Object.keys(value.config).length > 0;
+  if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Provide exactly one of `template` or a non-empty `config`.",
+    });
+    return;
+  }
+  const retired = retiredTemplateError(value.template ?? value.config?.hostStyle);
+  if (retired) {
+    ctx.addIssue({ code: "custom", message: retired });
+    return;
+  }
+  // Mirrors the v1 route's forward-client invariant. Enforced here too so an
+  // SDK/agent caller is told by the schema rather than by a 400 the published
+  // contract never predicted.
+  const modelId = hasConfig ? value.config!.modelId : undefined;
+  if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["config", "modelId"],
+      message:
+        '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
+    });
+  }
+}
+
 const createClientInput = z
   .object({
     project: z
@@ -10342,29 +10415,7 @@ const createClientInput = z
   // Counting the branch from a NON-EMPTY config makes `{}` read as "you picked
   // neither branch", and the early return keeps the model check off a request
   // that has no config branch to pin a model on.
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    // Mirrors the v1 route's forward-client invariant. Enforced here too so an
-    // SDK/agent caller is told by the schema rather than by a 400 the published
-    // contract never predicted.
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 export type CreateClientInput = z.infer<typeof createClientInput>;
 
 export const createClientOperation: PlatformOperation<
@@ -11011,26 +11062,7 @@ const createHostInput = z
     theme: z.enum(["light", "dark"]).optional(),
     config: z.record(z.string(), z.unknown()).optional(),
   })
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 /** @deprecated Use {@link CreateClientInput}. */
 export type CreateHostInput = z.infer<typeof createHostInput>;
 
@@ -19732,9 +19764,16 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   // Climbs: try changes on a mock of the server, one round at a time.
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  // Evaluation reports: a report's steps, its checkpoints and its versions.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no
@@ -19844,6 +19883,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   cancelEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,

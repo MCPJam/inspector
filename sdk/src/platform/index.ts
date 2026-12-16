@@ -209,6 +209,9 @@ export * from "./review-operations.js";
 export type * from "./review-types.js";
 export * from "./climb-operations.js";
 export type * from "./climb-types.js";
+export * from "./report-operations.js";
+export type * from "./report-types.js";
+export type * from "./report-event-types.js";
 export type * from "./mock-types.js";
 export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";
@@ -292,6 +295,8 @@ export type {
   PlatformEvalReplayVideoMeta,
   PlatformEvalInfraError,
   PlatformEvalIteration,
+  PlatformEvalIterationOrigin,
+  PlatformEvalIterationOriginResult,
   PlatformJudgeResults,
   PlatformMuseReadinessStartBody,
   PlatformOpenAIReadinessStartBody,
@@ -648,6 +653,7 @@ export {
   getClientOperation,
   getHostOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,

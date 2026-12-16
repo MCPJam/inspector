@@ -1,3 +1,10 @@
+import { buildOrganizationPath } from "@/lib/app-navigation";
+import {
+  buildUpgradeHref,
+  isInstantUpgrade,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { useUpgradePageEnabled } from "@/components/billing/upgrade/upgrade-page-flag";
 import {
   isV2PlanCatalog,
   isLegacyTeamEntry,
@@ -74,7 +81,6 @@ import { cn } from "@/lib/utils";
 import { buildComparePlanSectionsFromCatalog } from "@/components/organization/billing-compare-view-model";
 import { type ComparePlanCell } from "@/components/organization/compare-plan-marketing";
 import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
-import { SidebarProConfirmDialog } from "@/components/sidebar/sidebar-pro-upgrade-prompt";
 import { BillingIntervalToggle } from "@/components/organization/BillingIntervalToggle";
 import { CreditBalanceCard } from "@/components/billing/CreditBalanceCard";
 import { PaymentsHistorySection } from "@/components/billing/PaymentsHistorySection";
@@ -176,6 +182,22 @@ function getPlanColumnCta(params: {
   const isEnterprisePlan = plan === "enterprise";
   const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
 
+  if (isSameBundle && scheduledCancellationDate !== null) {
+    return {
+      label: scheduledCancellationDate
+        ? `Ends ${scheduledCancellationDate}`
+        : "Ending soon",
+      disabled: true,
+      variant: "outline",
+      ariaLabel: scheduledCancellationDate
+        ? `Current plan ends on ${scheduledCancellationDate}`
+        : "Current plan scheduled to end",
+      tooltip: scheduledCancellationDate
+        ? `Your current plan will end on ${scheduledCancellationDate} and return to Free.`
+        : "Your current plan will end at the end of the current billing period and return to Free.",
+    };
+  }
+
   if (isCurrentPlan) {
     return { label: "Current plan", disabled: true, variant: "outline" };
   }
@@ -222,15 +244,28 @@ function getPlanColumnCta(params: {
       return { label: "Unavailable", disabled: true, variant: "outline" };
     }
     if (scheduledCancellationDate !== null) {
+      if (plan === "free") {
+        return {
+          label: scheduledCancellationDate
+            ? `Starts ${scheduledCancellationDate}`
+            : "Scheduled",
+          disabled: true,
+          variant: "outline",
+          ariaLabel: scheduledCancellationDate
+            ? `Free plan starts on ${scheduledCancellationDate}`
+            : "Free plan scheduled",
+          tooltip: scheduledCancellationDate
+            ? `Your organization will return to Free on ${scheduledCancellationDate}.`
+            : "Your organization will return to Free at the end of the current billing period.",
+        };
+      }
       return {
-        label: "Scheduled",
+        label: "Unavailable",
         disabled: true,
         variant: "outline",
-        // The visible label is shortened to fit the column; the date stays in
-        // the accessible name rather than only in the hover tooltip.
         ariaLabel: scheduledCancellationDate
-          ? `Downgrade scheduled for ${scheduledCancellationDate}`
-          : "Downgrade scheduled",
+          ? `Downgrade unavailable while cancellation is scheduled for ${scheduledCancellationDate}`
+          : "Downgrade unavailable while cancellation is scheduled",
         tooltip: scheduledCancellationDate
           ? `Your plan is already scheduled to return to Free on ${scheduledCancellationDate}.`
           : "Your plan is already scheduled to return to Free at the end of the current billing period.",
@@ -481,7 +516,8 @@ const V2_ROW_EXPLANATIONS: Record<string, string> = {
     "Run acceptance flows against a server before you ship a change.",
   Evaluations:
     "Score server responses against expected outputs to catch regressions before release.",
-  "Eval history": "How long past evaluation results remain available.",
+  "Eval history":
+    "How far back you can view evaluation runs on your plan. Upgrading unlocks full retained history.",
   "Triage Insights": "Review evaluation findings to investigate failures.",
   Swarm:
     "Run simulated user sessions across personas, goals, and selected clients to test your MCP server at scale.",
@@ -492,7 +528,7 @@ const V2_ROW_EXPLANATIONS: Record<string, string> = {
   WebMCP:
     "Connect to WebMCP tools exposed by a website to inspect tool calls and inputs directly, then debug agent behavior against them in Playground.",
   "Traces history":
-    "How long full request traces stay searchable before they are rolled off.",
+    "How far back you can view request traces on your plan. Upgrading unlocks full retained history.",
   "SSO / SAML":
     "Single sign-on connects your workspace to your organization’s identity provider. Availability is shown for each plan.",
   "Role-based access control":
@@ -565,7 +601,7 @@ function V2ComparisonRow({
   return (
     <>
       <TableRow className="border-b hover:bg-transparent">
-        <TableCell className="sticky left-0 z-10 whitespace-normal bg-card p-0 text-base font-normal">
+        <TableCell className="whitespace-normal bg-card p-0 text-base font-normal sm:sticky sm:left-0 sm:z-10">
           <button
             type="button"
             className="flex min-h-[62px] w-full items-center gap-3 rounded-sm px-3 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -869,6 +905,7 @@ export function OrganizationBillingSection({
   const [arrivedForPlans, setArrivedForPlans] = useState(false);
   const plansHeadingRef = useRef<HTMLDivElement | null>(null);
   const deepLinkHandledForKeyRef = useRef<string | null>(null);
+  const upgradePageEnabled = useUpgradePageEnabled();
   const [billingInterval, setBillingInterval] =
     useState<BillingInterval>("annual");
   const annualDiscounts = (["pro", "team"] as const)
@@ -987,21 +1024,36 @@ export function OrganizationBillingSection({
       return;
     }
 
-    // The deep link pre-selects the plan; the buyer still confirms it (and
-    // may switch interval) before anything reaches Stripe.
-    setBillingInterval(checkoutIntent.interval);
-    setPendingPlanChange({
-      plan: checkoutIntent.plan,
-      interval: checkoutIntent.interval,
-    });
-    track("plans_upgrade_confirm_shown", {
-      location: "billing_deep_link",
-      organization_id: organizationId,
-      target_plan: checkoutIntent.plan,
-      billing_interval: checkoutIntent.interval,
-      current_plan: billingStatus.plan ?? "free",
-    });
+    if (!upgradePageEnabled) {
+      // The deep link pre-selects the plan; the buyer still confirms it (and
+      // may switch interval) before anything reaches Stripe.
+      setBillingInterval(checkoutIntent.interval);
+      setPendingPlanChange({
+        plan: checkoutIntent.plan,
+        interval: checkoutIntent.interval,
+      });
+      track("plans_upgrade_confirm_shown", {
+        location: "billing_deep_link",
+        organization_id: organizationId,
+        target_plan: checkoutIntent.plan,
+        billing_interval: checkoutIntent.interval,
+        current_plan: billingStatus.plan ?? "free",
+      });
+      onCheckoutIntentConsumed?.();
+      return;
+    }
+    // A pricing-page link lands on /upgrade: the checklist and payment sit
+    // side by side, and the buyer can still switch interval there.
     onCheckoutIntentConsumed?.();
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: checkoutIntent.plan,
+        interval: checkoutIntent.interval,
+        source: "pricing_page",
+        organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
+      }),
+    );
   }, [
     billingStatus,
     checkoutIntent,
@@ -1010,6 +1062,7 @@ export function OrganizationBillingSection({
     onCheckoutIntentConsumed,
     organizationId,
     planCatalog,
+    upgradePageEnabled,
   ]);
 
   const currentPlan = getDisplayedCurrentPlan(billingStatus);
@@ -1035,10 +1088,46 @@ export function OrganizationBillingSection({
     ? planCatalog?.plans[pendingPlanChange.plan]
     : undefined;
 
+  // Upgrades are bought on /upgrade; renewal-time changes and per-seat plans
+  // (set up by support there) keep this page's confirmation.
+  const opensUpgradePage = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) =>
+    upgradePageEnabled &&
+    planCatalog?.plans[plan]?.billingModel !== "per_seat" &&
+    (billingStatus?.source !== "subscription" ||
+      isInstantUpgrade(
+        {
+          plan: billingStatus.plan,
+          interval: billingStatus.billingInterval ?? null,
+        },
+        plan,
+        targetBillingInterval,
+      ));
+
+  const openUpgradeFor = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) =>
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: plan,
+        interval: targetBillingInterval,
+        source: "plans_page",
+        organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
+      }),
+    );
+
   const requestPlanChange = (
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) => {
+    if (opensUpgradePage(plan, targetBillingInterval)) {
+      openUpgradeFor(plan, targetBillingInterval);
+      return;
+    }
     setPendingPlanChange({ plan, interval: targetBillingInterval });
     track("plans_upgrade_confirm_shown", {
       location: "org_plans",
@@ -1058,6 +1147,12 @@ export function OrganizationBillingSection({
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange || isStaffPlan) return;
     const { plan, interval } = pendingPlanChange;
+    // Switching to annual in the dialog turns a renewal change into an upgrade.
+    if (opensUpgradePage(plan, interval)) {
+      setPendingPlanChange(null);
+      openUpgradeFor(plan, interval);
+      return;
+    }
     track("plans_upgrade_confirm_submitted", {
       location: "org_plans",
       organization_id: organizationId,
@@ -1215,6 +1310,7 @@ export function OrganizationBillingSection({
             pricingVersion={billingStatus?.pricingVersion}
             organizationId={organizationId}
             canManageCredits={canManageCredits}
+            billingConfigured={billingConfigured}
           />
         </ErrorBoundary>
       ) : null}
@@ -1257,7 +1353,6 @@ export function OrganizationBillingSection({
 
       {showPlanComparison ? (
         <>
-          <SidebarProConfirmDialog organizationId={organizationId} />
           {checkoutIntent ? (
             <div
               className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
@@ -1301,13 +1396,13 @@ export function OrganizationBillingSection({
             </>
           ) : null}
 
-          <BentoTile viewportClassName="p-3 sm:p-4">
+          <BentoTile viewportClassName="p-2 sm:p-4">
             <Card
               data-testid="compare-plans-card"
-              className="rounded-lg border-border/60 py-6 shadow-sm"
+              className="rounded-lg border-border/60 py-4 shadow-sm sm:py-6"
             >
               <CardContent className="px-0 pb-0 pt-0">
-                <div className="px-4 pb-5 sm:px-6">
+                <div className="px-3 pb-4 sm:px-6 sm:pb-5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
                       <CardTitle className="text-xl font-semibold leading-tight tracking-tight sm:text-2xl">
@@ -1318,7 +1413,7 @@ export function OrganizationBillingSection({
                     </div>
                     <BillingIntervalToggle
                       size="sm"
-                      className="shrink-0 self-start sm:self-center"
+                      className="w-full sm:w-auto sm:shrink-0 sm:self-center"
                       billingInterval={billingInterval}
                       onChange={setBillingInterval}
                       annualDiscount={compareAnnualDiscount}
@@ -1342,7 +1437,7 @@ export function OrganizationBillingSection({
                           <TableRow className="border-b hover:bg-transparent [&_th]:align-top [&_th]:h-full">
                             <TableHead
                               style={{ width: `${LABEL_COLUMN_WIDTH_PCT}%` }}
-                              className="sticky left-0 z-20 h-full min-h-0 whitespace-normal bg-card text-left shadow-[1px_0_0_0_hsl(var(--border))] px-4 pt-5 pb-4 align-top"
+                              className="h-full min-h-0 whitespace-normal bg-card px-4 pt-5 pb-4 text-left align-top shadow-[1px_0_0_0_hsl(var(--border))] sm:sticky sm:left-0 sm:z-20"
                             >
                               <span className="sr-only">Feature</span>
                             </TableHead>
@@ -1447,7 +1542,7 @@ export function OrganizationBillingSection({
                                     className={cn(
                                       "mx-auto flex h-full min-h-[11rem] w-full max-w-[13rem] flex-col",
                                       isV2PlanCatalog(planCatalog) &&
-                                        "h-[11rem] gap-3",
+                                        "min-h-[11rem] gap-3",
                                     )}
                                   >
                                     <div className="flex min-h-0 flex-1 flex-col items-center gap-3">
@@ -1498,7 +1593,7 @@ export function OrganizationBillingSection({
                                       <Tooltip>
                                         <TooltipTrigger asChild>
                                           <Button
-                                            className="w-full shrink-0 rounded-lg"
+                                            className="h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-lg py-1.5 text-center leading-tight"
                                             size="sm"
                                             variant={cta.variant}
                                             aria-disabled={cta.disabled}
@@ -1525,7 +1620,7 @@ export function OrganizationBillingSection({
                                       </Tooltip>
                                     ) : (
                                       <Button
-                                        className="w-full shrink-0 rounded-lg"
+                                        className="h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-lg py-1.5 text-center leading-tight"
                                         size="sm"
                                         variant={cta.variant}
                                         disabled={cta.disabled}
@@ -1573,7 +1668,7 @@ export function OrganizationBillingSection({
                                     key={`${section.title}-${rowIndex}-${row.label}`}
                                     className="border-b"
                                   >
-                                    <TableCell className="sticky left-0 z-10 max-w-[14rem] whitespace-normal bg-card py-3 pl-4 text-sm font-medium shadow-[1px_0_0_0_hsl(var(--border))] sm:max-w-none">
+                                    <TableCell className="max-w-[14rem] whitespace-normal bg-card py-3 pl-4 text-sm font-medium shadow-[1px_0_0_0_hsl(var(--border))] sm:sticky sm:left-0 sm:z-10 sm:max-w-none">
                                       <ComparePlanRowLabel
                                         label={row.label}
                                         tooltipKey={row.tooltipKey}

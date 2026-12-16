@@ -66,6 +66,8 @@ export const PLATFORM_FEATURE_KEYS = [
   "github-checks",
   "scheduled-evals",
   "export-destinations",
+  "evaluation-reports",
+  "evals-preview",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -104,6 +106,8 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
   "export-destinations": "Export destinations",
+  "evaluation-reports": "Evaluation reports",
+  "evals-preview": "Evals preview",
 };
 
 /**
@@ -243,9 +247,16 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_review_findings: "session-review",
   start_climb: "climbs",
   get_climb: "climbs",
+  get_climb_changes: "climbs",
   list_climbs: "climbs",
   submit_climb_round: "climbs",
   stop_climb: "climbs",
+  // Evaluation reports.
+  create_report: "evaluation-reports",
+  get_report: "evaluation-reports",
+  list_reports: "evaluation-reports",
+  continue_report: "evaluation-reports",
+  export_report: "evaluation-reports",
   // Released: no feature, or only some inputs need one (see the comment at
   // the top). Swarms, studies, conformance and readiness runs have no rollout
   // gate.
@@ -386,6 +397,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   compare_eval_run: null,
   list_eval_run_iterations: null,
   get_eval_iteration_trace: null,
+  get_eval_iteration_origin: "evals-preview",
   cancel_eval_run: null,
   waive_eval_gate: null,
   get_eval_gate_waiver: null,

@@ -164,6 +164,7 @@ import {
   setToolSpanMessageRangesFromResults,
 } from "../live-chat-trace-stream.js";
 import { StreamTurnDriver } from "../stream-turn-driver.js";
+import { ClaudeTurnCapture } from "./claude-turn-capture.js";
 import {
   getHarnessAdapter,
   buildBrokerDummyAuth,
@@ -223,6 +224,7 @@ import {
   selectDeliverableServerIds,
 } from "./plugin-delivery.js";
 import { logger } from "../logger.js";
+import { reportToolNameRejection } from "../tool-name-rejection.js";
 import { participantSafeStudyError } from "../scenario-runtime-config.js";
 import {
   createUiChunkProvenanceSigner,
@@ -1072,11 +1074,31 @@ export async function runHarnessTurn(
   const turnStartedAt = Date.now();
   const turnId = crypto.randomUUID();
   let resumedApprovalContinuation = false;
-  const currentAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
+  const runtimeAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
     if (!authHeader) throw new Error("Harness authorization is unavailable");
     return authHeader;
   });
-  const cleanupAuthorization = options.turnAuthorization?.getCleanupAuthorization ?? currentAuthorization;
+  // Use the last normal runtime send for reads. Capture never mints or renews.
+  let lastAuthorization = "";
+  const remember = (authorization: string) => (lastAuthorization = authorization);
+  const currentAuthorization = () => runtimeAuthorization().then(remember);
+  const cleanupAuthorization = () => (options.turnAuthorization?.getCleanupAuthorization ?? runtimeAuthorization)().then(remember);
+  // A stopped turn is saved under its request ID, so a resent Stop cannot add
+  // a second turn.
+  const interruptedRequestId =
+    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId
+      ? harnessRequestId
+      : undefined;
+  const claudeCapture = streamSink === "ui" && sourceType === "direct" &&
+    harnessAdapter.id === "claude-code" && !options.harnessApiInput && !options.harnessApiApproval &&
+    options.isGuest === false && authHeader && chatSessionId && projectId &&
+    !scenarioId && !evalIterationId && !journeyRunId &&
+    (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
+    ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId: interruptedRequestId ?? turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
+    : undefined;
+  // A captured Claude turn uses that request ID from the start. Live Raw and
+  // every save of the turn, including a Stop save, then agree on one turn.
+  const traceTurnId = claudeCapture ? interruptedRequestId ?? turnId : turnId;
   // Per-turn prompt index (user-message count − 1), computed from the inbound
   // history like runChatEngineLoop's getPromptIndex. Hardcoding 0 collapses a
   // multi-turn session: persisted traces rehydrate sorted by promptIndex, so
@@ -1358,10 +1380,6 @@ export async function runHarnessTurn(
   let driver: StreamTurnDriver | undefined;
   // A Stop can arrive before the current assistant/tool segment has been flushed.
   let flushInterruptedSegment: (() => void) | undefined;
-  const interruptedRequestId =
-    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId
-      ? harnessRequestId
-      : undefined;
   // The route decided after servers connect, recorded on the turn trace.
   let turnMcpPlan: HarnessMcpPlan | undefined;
   /**
@@ -2022,6 +2040,7 @@ export async function runHarnessTurn(
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
+              toolNameTarget: { provider, modelId, harness: harnessAdapter.id },
               manager: mcpClientManager,
               selectedServerIds: selectedServers ?? [],
               serverDisplayNames: Object.fromEntries(
@@ -2829,6 +2848,7 @@ export async function runHarnessTurn(
         localEligibility = preparation.eligibility;
         localSessionId = preparation.sessionId;
         localPrepared = preparation.prepared;
+        if (claudeCapture) localPrepared.observeClaude?.(claudeCapture.observeLocal);
         // A failed or stopped turn must not erase an already saved conversation.
         retainLocalState = Boolean(localEligibility?.resume && localPrepared.sessionStateExists);
         localTeardown = preparation.prepared.teardown;
@@ -3197,6 +3217,8 @@ export async function runHarnessTurn(
         reportStartup("authorization");
         brokerRunId = turnRunId;
         const broker = await org.start({
+          ...(claudeCapture && options.claudeEvidence && harnessSandboxBinding
+            ? { claudeCapture: claudeCapture.binding, claudeEvidence: options.claudeEvidence } : {}),
           ...(useNativeForwarding ? { nativeForwarding: nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }) } : {}),
           ...(sessionGrantOrigin && continuity?.laneId
             ? { sessionGrant: { laneId: continuity.laneId, leaseId: continuity.leaseId } }
@@ -3215,6 +3237,9 @@ export async function runHarnessTurn(
           bearer: await currentAuthorization(),
           ...(abortSignal ? { signal: abortSignal } : {}),
         });
+        if (broker.ok && broker.claudeCaptureHandle) {
+          claudeCapture?.bindHosted(broker.claudeCaptureHandle, broker.runId);
+        }
         await settleMcpConfig();
         if (!broker.ok) {
           // Throws propagate to the turn's outer catch; onFinishEngine frees the
@@ -4105,6 +4130,9 @@ export async function runHarnessTurn(
               finishReason: turnFinishReason,
               ...stepUsage,
             };
+            if (!firstModelSpan && hostExecutedMcp.toolRenames?.length) {
+              span.toolRenames = hostExecutedMcp.toolRenames;
+            }
             firstModelSpan ??= span;
             capturedSpans.push(span);
           }
@@ -4178,6 +4206,7 @@ export async function runHarnessTurn(
           }
           activeDriver.usage = usage ?? drainStepUsage;
           activeDriver.fireStepFinish(stepIndex, false);
+          claudeCapture?.step(activeDriver, writer);
           // Stream the cumulative spans + messages to the live Trace tab. This
           // is the event that flips the tab off its "Sample trace" placeholder.
           emitTraceSnapshot(
@@ -4194,7 +4223,7 @@ export async function runHarnessTurn(
         // Anchor the trace clock to stream start so setup latency isn't a gap.
         traceBaseMs = Date.now();
         const activeDriver = new StreamTurnDriver({
-          turnId,
+          turnId: traceTurnId,
           promptIndex,
           modelId,
           engine: "harness",
@@ -5472,6 +5501,7 @@ export async function runHarnessTurn(
       const rawErrorText = livenessFailed && !unconfirmedCheckpoint
         ? "This turn lost access to its runtime. Check any tool results before trying again."
         : harnessFailureMessageOf(err);
+      if (!livenessFailed) reportToolNameRejection(err, provider, harnessAdapter.id);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
       const typedEvidence = await org.failedTurnEvidence(evidence, modelInvoked);
       const errorText = !livenessFailed && sourceType === "direct" &&
@@ -5632,6 +5662,10 @@ export async function runHarnessTurn(
         logger.warn("[harness] broker cleanup deferred to expiry", { error });
       });
     }
+    // With no driver, a Stop saves this trace, so its proof binds the same fields.
+    const finalInventory = await claudeCapture?.finish(driver, receiptWriter, {
+      turnId: traceTurnId, promptIndex, traceBaseMs: turnStartedAt,
+    });
     // The box was claimed but never leased — preparation failed, or the turn was
     // aborted during it. Hand the box back now; the reservation's TTL would
     // otherwise make the next turn wait minutes for a box nobody is using.
@@ -5715,6 +5749,7 @@ export async function runHarnessTurn(
           startedAt: turnStartedAt,
           endedAt: Date.now(),
           spans: [],
+          ...(finalInventory ? { claudeInventory: finalInventory } : {}),
         }),
         // A redelivery of the same cancelled request must not append another turn.
         turnId: interruptedRequestId,

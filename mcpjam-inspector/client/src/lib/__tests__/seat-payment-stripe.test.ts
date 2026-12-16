@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const STRIPE_SCRIPT_SELECTOR = 'script[src="https://js.stripe.com/v3/"]';
+const STRIPE_SCRIPT_SELECTOR = 'script[src="https://js.stripe.com/clover/stripe.js"]';
 
 async function importStripeHelpers() {
   return await import("../seat-payment-stripe");
@@ -65,7 +65,7 @@ describe("confirmSeatPaymentWithStripe", () => {
 
   it("retries loading Stripe.js after an existing script fails", async () => {
     const existingScript = document.createElement("script");
-    existingScript.src = "https://js.stripe.com/v3/";
+    existingScript.src = "https://js.stripe.com/clover/stripe.js";
     document.head.appendChild(existingScript);
     const { confirmSeatPaymentWithStripe } = await importStripeHelpers();
 

@@ -67,6 +67,7 @@ export interface GoalCompletionCardProps {
    * organization models are offered as the judge.
    */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -89,6 +90,7 @@ export function SavedRunJudgeRecovery(
     | "currentSuiteJudgeConfig"
     | "onEditJudge"
     | "requireOrgKeys"
+    | "orgDefaultReady"
     | "onManageOrgProviders"
     | "onAddProvider"
   >,
@@ -137,24 +139,32 @@ export function GoalCompletionCard({
   currentSuiteJudgeConfig,
   embedded = false,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
 }: GoalCompletionCardProps) {
   const judgeModelId = useId();
   const completedRun = run.status === "completed";
 
-  // Seed inputs from (in order): persisted run override → suite snapshot →
-  // managed defaults. This way reopening a run with an override pre-populates
-  // it; reopening a run without one pre-populates suite config (so a click
-  // submits the suite default and the override field stays cleared on the
-  // backend).
+  const suiteConfig = run.configSnapshot?.judgeConfig?.goalCompletion;
+  const runOverride = run.judgeConfigOverride?.goalCompletion;
+  // A previous grade records the resolved model, not an explicit choice.
+  const savedSuiteModel =
+    suiteConfig?.judgeModel ??
+    (requireOrgKeys ? suiteConfig?.judgeSelection?.modelId : undefined);
+  const previousModel = goalCompletion?.modelUsed;
   const initialModel =
-    run.judgeConfigOverride?.goalCompletion?.judgeModel ??
-    run.configSnapshot?.judgeConfig?.goalCompletion?.judgeModel ??
-    (goalCompletion?.modelUsed && goalCompletion.modelUsed !== "n/a"
-      ? goalCompletion.modelUsed
+    runOverride?.judgeModel ??
+    (requireOrgKeys ? runOverride?.judgeSelection?.modelId : undefined) ??
+    savedSuiteModel ??
+    (!requireOrgKeys && previousModel && previousModel !== "n/a"
+      ? previousModel
       : DEFAULT_JUDGE_MODEL);
-  const [selectedModelId, setSelectedModelId] = useState<string>(initialModel);
+  const [edit, setEdit] = useState<{
+    modelId: string;
+    selection?: ModelSelection;
+  }>();
+  const selectedModelId = edit?.modelId ?? initialModel;
 
   const titleByCaseKey = useMemo(() => {
     const map = new Map<string, string>();
@@ -173,23 +183,22 @@ export function GoalCompletionCard({
   // populate a per-run *override* (run.judgeConfigOverride) instead of being
   // the primary config source. Suite settings is the new home for default
   // config (see JudgesSection in suite-iterations-view.tsx).
-  const suiteConfig = run.configSnapshot?.judgeConfig?.goalCompletion;
-  const suiteModel = suiteConfig?.judgeModel ?? DEFAULT_JUDGE_MODEL;
+  const suiteModel = savedSuiteModel ?? DEFAULT_JUDGE_MODEL;
   const suiteThreshold = suiteConfig?.threshold ?? DEFAULT_THRESHOLD;
-  // The suite judge's full selection (effort included), when it is a hosted
-  // selection for the suite model. A stored legacy one carries no settings.
   const suiteSelection = fullSelection(suiteConfig?.judgeSelection, suiteModel);
-  // The run override can carry the judge's selection too, so the effort is
-  // editable per run: seeded from a persisted override, else the suite's.
-  const [selectedSelection, setSelectedSelection] = useState<
-    ModelSelection | undefined
-  >(
-    () =>
-      fullSelection(
-        run.judgeConfigOverride?.goalCompletion?.judgeSelection,
-        initialModel,
-      ) ?? (initialModel === suiteModel ? suiteSelection : undefined),
-  );
+  const backfilledDefault =
+    requireOrgKeys &&
+    suiteModel === DEFAULT_JUDGE_MODEL &&
+    suiteSelection?.source === "hosted" &&
+    suiteConfig &&
+    "judgeSelectionOrigin" in suiteConfig &&
+    suiteConfig.judgeSelectionOrigin === "backfill";
+  const initialSelection =
+    fullSelection(runOverride?.judgeSelection, initialModel) ??
+    (initialModel === suiteModel && !backfilledDefault
+      ? suiteSelection
+      : undefined);
+  const selectedSelection = edit ? edit.selection : initialSelection;
   // An organization judge is stored under its canonical id, so its row is
   // found through the selection.
   const selectedRow = findModelForStoredChoice(
@@ -213,7 +222,6 @@ export function GoalCompletionCard({
   // tells the trend story (this data point isn't graded against the suite
   // contract). Surfacing it prominently is how the comparability promise
   // is delivered — otherwise the persistence is invisible.
-  const runOverride = run.judgeConfigOverride?.goalCompletion;
   const overrideModel =
     runOverride?.judgeModel && runOverride.judgeModel !== suiteModel
       ? runOverride.judgeModel
@@ -239,11 +247,11 @@ export function GoalCompletionCard({
   // one, so on such a deployment the card sends the model id alone (as
   // `JudgesSection` does) and offers no effort.
   const saveSelections = useModelSelectionsSupported();
-  // While the organization requires its own keys only a judge chosen from an
-  // organization provider can grade: an unset judge, a saved model the policy
-  // no longer allows, and a saved organization judge the picker no longer
-  // offers (its connection removed or ineligible) all wait for that choice.
-  // Decided from the same options the picker lists.
+  const inheritsDefault =
+    requireOrgKeys &&
+    orgDefaultReady &&
+    selectedModelId === DEFAULT_JUDGE_MODEL &&
+    !selectedSelection;
   const judgeOptions = useMemo(
     () =>
       requireOrgKeys
@@ -265,16 +273,45 @@ export function GoalCompletionCard({
   );
   const judgeUnset =
     requireOrgKeys &&
+    !inheritsDefault &&
     (selectedSelection?.source !== "org" ||
       !judgeOptions?.current ||
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const requiresNewRun = needsOrgModel && goalJudgeIsRequired(run);
+  const finalVerdict =
+    (requireOrgKeys || needsOrgModel) && goalJudgeIsRequired(run);
+  const requiresNewRun = needsOrgModel && finalVerdict;
+  const failed =
+    failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
+  const changedJudge =
+    selectedModelId !== initialModel ||
+    (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
+      (initialSelection ? selectionConfigKey(initialSelection) : "");
+
+  const regradeAll = requireOrgKeys && failed && changedJudge;
 
   const handleRun = (force: boolean) => {
-    // A saved refusal needs an explicit replacement selection even when it
-    // matches the suite default. Threshold always inherits the suite default.
+    if (requireOrgKeys) {
+      if (failed && !changedJudge) {
+        onRun({ scope: "failed" }, true);
+      } else if (changedJudge) {
+        onRun(
+          {
+            runOverride: {
+              ...runOverride,
+              judgeModel: selectedModelId,
+              judgeSelection: selectedSelection,
+            },
+          },
+          force,
+        );
+      } else {
+        // Omitting an override on a full regrade clears it.
+        onRun(runOverride ? { runOverride } : {}, force);
+      }
+      return;
+    }
     const modelDiffers =
       Boolean(selectedModelId) && selectedModelId !== suiteModel;
     const selectionDiffers =
@@ -282,7 +319,7 @@ export function GoalCompletionCard({
       (suiteSelection ? selectionConfigKey(suiteSelection) : "");
     const replacingRefusedJudge =
       needsOrgModel && selectedSelection?.source === "org";
-    const runOverride =
+    const hostedOverride =
       modelDiffers ||
       (saveSelections && (selectionDiffers || replacingRefusedJudge))
         ? {
@@ -294,12 +331,8 @@ export function GoalCompletionCard({
         : undefined;
     onRun(
       {
-        runOverride,
-        ...((failedGeneration ||
-          goalCompletion?.cases.some((c) => c.status === "error")) &&
-        !runOverride
-          ? { scope: "failed" as const }
-          : {}),
+        runOverride: hostedOverride,
+        ...(failed && !hostedOverride ? { scope: "failed" as const } : {}),
       },
       force,
     );
@@ -350,11 +383,13 @@ export function GoalCompletionCard({
     return `${advisoryPassed}/${cases.length} meet goal (advisory)`;
   })();
 
-  const runLabel = ungraded.some((c) => c.status === "error")
-    ? "Retry grading"
-    : goalCompletion
-      ? "Re-run judge"
-      : "Run judge";
+  const runLabel = regradeAll
+    ? "Regrade all"
+    : ungraded.some((c) => c.status === "error")
+      ? "Retry grading"
+      : goalCompletion
+        ? "Re-run judge"
+        : "Run judge";
 
   return (
     <section
@@ -377,7 +412,7 @@ export function GoalCompletionCard({
           <Button type="button" variant="ghost" size="sm" onClick={onEditJudge}>
             Open suite settings
           </Button>
-        ) : (error || failedGeneration) && !requiresNewRun ? (
+        ) : (error || failedGeneration) && !finalVerdict && !regradeAll ? (
           <Button
             type="button"
             variant="ghost"
@@ -392,7 +427,7 @@ export function GoalCompletionCard({
         ) : null}
       </header>
 
-      {requiresNewRun ? null : isJudgeConfigured ? (
+      {finalVerdict ? null : isJudgeConfigured ? (
         <>
           {/* Controls: judge model + threshold + run. Only shown when the
               suite has goal completion enabled — otherwise we render the
@@ -413,6 +448,7 @@ export function GoalCompletionCard({
                 selection={selectedSelection}
                 selectionsSupported={saveSelections}
                 requireOrgKeys={requireOrgKeys}
+                orgDefaultReady={inheritsDefault}
                 onManageOrgProviders={onManageOrgProviders}
                 onAddProvider={onAddProvider}
                 availableModels={availableModels}
@@ -427,8 +463,10 @@ export function GoalCompletionCard({
                     selectionReasoningEffort(selectedSelection),
                   );
                   // An organization row saves under its canonical id.
-                  setSelectedModelId(patch.judgeModel ?? String(row.id));
-                  setSelectedSelection(fullSelection(patch.judgeSelection));
+                  setEdit({
+                    modelId: patch.judgeModel ?? String(row.id),
+                    selection: fullSelection(patch.judgeSelection),
+                  });
                 }}
                 disabled={inFlight}
               />
@@ -442,10 +480,7 @@ export function GoalCompletionCard({
                 selectionsSupported={saveSelections}
                 disabled={inFlight}
                 hint="Applies to this run's judge only"
-                onChange={(write) => {
-                  setSelectedModelId(write.modelId);
-                  setSelectedSelection(write.selection);
-                }}
+                onChange={setEdit}
               />
             </div>
             <Button

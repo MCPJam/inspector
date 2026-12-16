@@ -36,6 +36,7 @@
  *     boundary checks a reported derivation against.
  */
 
+export * from "./case-acceptance-policy.js";
 export * from "./client-action-receipt.js";
 
 export type {
@@ -1239,6 +1240,14 @@ export {
   widgetCheckScoreResult,
 } from "./platform-gates.js";
 export * from "./swarm-report.js";
+export * from "./evaluation-report-vocabulary.js";
+export * from "./evaluation-report.js";
+export {
+  evaluationReportFeatureTested,
+  evaluationReportPublishBlockers,
+  evaluationReportRevisionChanged,
+  type EvaluationReportPublishBlocker,
+} from "./evaluation-report-rules.js";
 export * from "./eval-authoring.js";
 export * from "./eval-authoring-review.js";
 export * from "./swarm-finding.js";
