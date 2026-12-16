@@ -560,23 +560,16 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
 }
 
 /**
- * Conservative bound for the documented GPT-5.4 vision adapter, including
- * the largest supported detail level (10,000 patches × 1.2, plus rounding).
- * Original bytes are still sent; this does not resize the recorded image.
- * Source, checked 2026-09-15: https://developers.openai.com/api/docs/guides/images-vision
- * Other model/modality combinations require provider-supplied accounting.
+ * Generic per-image reservation when the provider gives no token count.
+ * Use 10,000 patches × 1.2 plus rounding as an estimate, not a guaranteed
+ * maximum across providers. Callers check modality support separately.
+ * Source, checked 2026-12-14: https://developers.openai.com/api/docs/guides/images-vision
  */
 export function goalJudgeArtifactTokenUpperBound(
-  modelId: string,
+  _modelId: string,
   artifacts: JudgeArtifact[]
 ): number | undefined {
   if (artifacts.length === 0) return 0;
-  if (
-    !["openai/gpt-5.4", "openai/gpt-5.4-mini", "openai/gpt-5.4-nano"].includes(
-      modelId
-    )
-  )
-    return undefined;
   if (
     artifacts.some(
       (item) =>
@@ -587,5 +580,5 @@ export function goalJudgeArtifactTokenUpperBound(
     )
   )
     return undefined;
-  return artifacts.length * 12001;
+  return artifacts.length * 12_001;
 }
