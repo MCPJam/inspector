@@ -22,6 +22,26 @@ vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) =>
     key === "conformance-tasks-update-check",
 }));
+// Exercise the real input rows without mounting every unrelated check on
+// each edit. Keep the Tasks suite intact for its selection and override tests.
+vi.mock("../conformance-catalogs", async (original) => {
+  const catalogs = await original<typeof import("../conformance-catalogs")>();
+  const { GROUP_LEADS, LOG_LEVEL_ADVICE } =
+    await import("@/shared/conformance-own-input-probes");
+  const checks = new Set<string>(Object.values(GROUP_LEADS));
+  return {
+    ...catalogs,
+    protocolCatalog: () =>
+      catalogs.protocolCatalog("auto").filter(({ id }) => checks.has(id)),
+    protocolAdviceCatalog: () =>
+      catalogs
+        .protocolAdviceCatalog("auto")
+        .filter(({ id }) => id === LOG_LEVEL_ADVICE),
+    appsCatalog: () => [],
+    oauthCatalog: () => [],
+    OAUTH_ADVICE_CATALOG: [],
+  };
+});
 vi.mock("../ConformanceProbeField", async (original) => ({
   ...(await original<typeof import("../ConformanceProbeField")>()),
   useProbeTools: () => ({
@@ -153,7 +173,7 @@ describe("Settings inputs", () => {
   });
 
   it.each([false, true])(
-    "shows and saves every input in both Settings views (saved: %s)",
+    "shows the tool inputs and saves the log level (saved: %s)",
     async (saved) => {
       const user = userEvent.setup();
       const onSave = vi.fn(async () => {});
@@ -178,14 +198,22 @@ describe("Settings inputs", () => {
           }),
         ),
       );
+    },
+  );
+
+  it.each([false, true])(
+    "blocks invalid task answers, saves corrections and clears the task (saved: %s)",
+    async (saved) => {
+      const user = userEvent.setup();
+      const onSave = vi.fn(async () => {});
+      render(<Harness saved={saved} onSave={onSave} />);
       const answers = screen.getByRole("textbox", {
         name: "Answers to the task's questions (optional)",
       });
       fireEvent.change(answers, { target: { value: "[1]" } });
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
-      const calls = onSave.mock.calls.length;
+      expect(screen.getByTestId("conformance-settings-back")).toBeDisabled();
       await act(async () => {});
-      expect(onSave).toHaveBeenCalledTimes(calls);
+      expect(onSave).not.toHaveBeenCalled();
       fireEvent.change(answers, { target: { value: '{"confirm":false}' } });
       await waitFor(() =>
         expect(onSave).toHaveBeenLastCalledWith(
@@ -199,7 +227,7 @@ describe("Settings inputs", () => {
         ),
       );
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Back" })).toBeEnabled(),
+        expect(screen.getByTestId("conformance-settings-back")).toBeEnabled(),
       );
       await user.click(
         screen.getByRole("combobox", { name: "Tool that creates a task" }),
@@ -221,7 +249,7 @@ describe("Settings inputs", () => {
       fireEvent.click(within(field).getByRole("switch"));
       const args = within(field).getByRole("textbox", { name: "Arguments" });
       fireEvent.change(args, { target: { value: "[1]" } });
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+      expect(screen.getByTestId("conformance-settings-back")).toBeDisabled();
       expect(onSave).not.toHaveBeenCalled();
       fireEvent.change(args, {
         target: { value: '{"filter":{"$gt":5},"año":2026}' },
@@ -240,7 +268,7 @@ describe("Settings inputs", () => {
         ),
       );
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Back" })).toBeEnabled(),
+        expect(screen.getByTestId("conformance-settings-back")).toBeEnabled(),
       );
       expect(screen.getByRole("textbox", { name: "Arguments" })).toBe(args);
     },
