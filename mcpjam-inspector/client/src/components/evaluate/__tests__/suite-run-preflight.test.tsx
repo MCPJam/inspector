@@ -1266,7 +1266,42 @@ describe("runPreflight while the organization requires its own keys", () => {
     ).toHaveLength(1);
   });
 
-  it("blocks a required judge nobody chose: there is no default judge on the organization's keys", () => {
+  const readyDefault = {
+    ...policy,
+    aiReadiness: {
+      requireOrgKeys: true,
+      features: [],
+      eligibleConnectionIds: ["conn_anthropic"],
+      operations: [
+        { operation: "judge", status: "ready" },
+        { operation: "agent_chat", modelKind: "default", status: "ready" },
+      ],
+    },
+  };
+
+  it("allows an unpicked judge with a ready organization default", () => {
+    const preflight = runPreflight({
+      serverRefs: [],
+      servers: {},
+      models: [],
+      orgConfig: readyDefault,
+      judge: { kind: "default" },
+    });
+    expect(hasBlockingPreflight(preflight)).toBe(false);
+  });
+
+  it("never replaces an explicit hosted judge with a ready organization default", () => {
+    const preflight = runPreflight({
+      serverRefs: [],
+      servers: {},
+      models: [],
+      orgConfig: readyDefault,
+      judge: { kind: "explicit", modelId: "openai/gpt-4o" },
+    });
+    expect(hasBlockingPreflight(preflight)).toBe(true);
+  });
+
+  it("blocks an unpicked judge when only explicit judging is ready", () => {
     const preflight = runPreflight({
       serverRefs: [],
       servers: {},
@@ -1280,7 +1315,16 @@ describe("runPreflight while the organization requires its own keys", () => {
           },
         },
       ],
-      orgConfig: policy,
+      orgConfig: {
+        ...readyDefault,
+        aiReadiness: {
+          ...readyDefault.aiReadiness,
+          operations: [
+            { operation: "judge", status: "ready" },
+            { ...readyDefault.aiReadiness.operations[1], status: "unconfigured" },
+          ],
+        },
+      },
       judge: { kind: "default" },
     });
     expect(preflight.orgConfigProblems).toEqual([CHOOSE_ORG_JUDGE_MODEL]);
@@ -1304,7 +1348,7 @@ describe("runPreflight while the organization requires its own keys", () => {
 
   it("reads the suite's judge only when grading is required", () => {
     // Grading is on and automatic by default, so untouched settings still
-    // need a judge: under the policy, one nobody chose is flagged.
+    // need a judge even when no model was chosen.
     expect(preflightJudgeOf({ judgeConfig: undefined })).toEqual({
       kind: "default",
     });

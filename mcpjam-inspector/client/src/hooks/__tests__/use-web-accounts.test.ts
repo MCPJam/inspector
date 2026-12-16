@@ -1,10 +1,11 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useWebAccounts } from "../use-web-accounts";
+import { useSuiteWebAccounts, useWebAccounts } from "../use-web-accounts";
 
 const state = vi.hoisted(() => ({
   queries: [] as unknown[],
   list: undefined as unknown[] | undefined,
+  softResult: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
@@ -12,6 +13,11 @@ vi.mock("convex/react", () => ({
   useQuery: (_query: unknown, args: unknown) => {
     state.queries.push(args);
     return args === "skip" ? undefined : state.list;
+  },
+  useQueries: (requests: Record<string, { args: unknown }>) => {
+    if (!requests.result) return {};
+    state.queries.push(requests.result.args);
+    return { result: state.softResult };
   },
 }));
 vi.mock("@/hooks/useWebClientsEnabled", () => ({
@@ -26,6 +32,7 @@ describe("useWebAccounts", () => {
   beforeEach(() => {
     state.queries = [];
     state.list = undefined;
+    state.softResult = undefined;
   });
 
   it("waits for the list of a project it asks about", () => {
@@ -41,5 +48,25 @@ describe("useWebAccounts", () => {
     );
     expect(state.queries.every((args) => args === "skip")).toBe(true);
     expect(result.current).toMatchObject({ accounts: [], loaded: true });
+  });
+});
+
+describe("useSuiteWebAccounts", () => {
+  beforeEach(() => {
+    state.queries = [];
+    state.list = [];
+    state.softResult = undefined;
+  });
+
+  it("settles without throwing when the suite choices query fails after suite deletion", () => {
+    state.softResult = new Error("Suite not found or unauthorized");
+    const { result } = renderHook(() =>
+      useSuiteWebAccounts("suite-deleted", "project-1"),
+    );
+    expect(result.current).toEqual({
+      accounts: [],
+      selections: [],
+      selectionsLoaded: true,
+    });
   });
 });

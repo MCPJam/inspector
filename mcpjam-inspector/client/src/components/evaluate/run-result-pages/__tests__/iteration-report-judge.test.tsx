@@ -239,7 +239,9 @@ it("shows a failed judge separately from a failed outcome", () => {
   );
   expect(outcome.getByText(/could not grade/)).toBeVisible();
   fireEvent.click(outcome.getByRole("button", { name: "Retry" }));
-  expect(requestGoalCompletion).toHaveBeenCalledOnce();
+  expect(requestGoalCompletion.mock.calls).toStrictEqual([
+    [{ scope: "failed" }, true],
+  ]);
 });
 
 it("routes an organization-judge refusal to suite settings instead of retrying", () => {

@@ -193,6 +193,11 @@ import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
+import {
+  extractLimitBytesFromDetails,
+  extractRejectedChatTurn,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -217,6 +222,7 @@ import {
   MultiModelStartersEmptyLayout,
 } from "@/components/chat-v2/multi-model-starters-empty";
 import { TopupGatedErrorBox as ErrorBox } from "@/components/billing/TopupGatedErrorBox";
+import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { ConfirmChatResetDialog } from "@/components/chat-v2/chat-input/dialogs/confirm-chat-reset-dialog";
 import {
   DETACH_FORK_FAILED_MESSAGE,
@@ -245,6 +251,7 @@ import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-t
 import {
   type FileAttachment,
   attachmentsToFileUIParts,
+  createFileAttachment,
   revokeFileAttachmentUrls,
 } from "@/components/chat-v2/chat-input/attachments/file-utils";
 import { keepUnsent, keepUnsentText } from "@/components/chat-v2/composer-sent";
@@ -1592,6 +1599,7 @@ export function PlaygroundMain({
     mcpToolsTokenCount,
     mcpToolsTokenCountLoading,
     mcpToolsTokenCountErrors,
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -6208,6 +6216,12 @@ export function PlaygroundMain({
         left,
       });
       if (!sent) return false;
+      lastSubmittedExtrasRef.current = {
+        draftText: composerText,
+        files: fileAttachments.map((a) => a.file),
+        mcpPromptResults,
+        skillResults,
+      };
       composerMentions.discard(composerMentions.selections);
       appMessageDraft.discard(draftItems);
       setModelContextQueue(keepUnsent(modelContextQueue));
@@ -6534,6 +6548,37 @@ export function PlaygroundMain({
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
+  const lastSubmittedExtrasRef = useRef<{
+    draftText: string;
+    files: File[];
+    mcpPromptResults: MCPPromptResult[];
+    skillResults: SkillResult[];
+  } | null>(null);
+  const requestTooLargeTurn = useMemo(
+    () =>
+      !isCompareMode && isRequestBodyTooLargeError(errorMessage)
+        ? extractRejectedChatTurn(
+            messages,
+            extractLimitBytesFromDetails(errorMessage?.details),
+          )
+        : null,
+    [errorMessage, isCompareMode, messages],
+  );
+  const handleEditOversizedMessage = useCallback(() => {
+    if (!requestTooLargeTurn?.canEditLastMessage) return;
+    discardRejectedTurn(requestTooLargeTurn.priorMessages);
+    if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
+    const extras = lastSubmittedExtrasRef.current;
+    lastSubmittedExtrasRef.current = null;
+    if (extras && extras.draftText === requestTooLargeTurn.draftText) {
+      if (extras.files.length) setFileAttachments(extras.files.map(createFileAttachment));
+      if (extras.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
+      if (extras.skillResults.length) setSkillResults(extras.skillResults);
+    }
+  }, [composer, discardRejectedTurn, requestTooLargeTurn]);
+  const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
+    ? handleEditOversizedMessage
+    : undefined;
 
   // Starter chips render in both empty states (compare grid and single-model
   // hero), so route by mode like `submitAgentToolPrompt`: compare mode feeds
@@ -7539,6 +7584,11 @@ export function PlaygroundMain({
                         : handleEditUserMessage
                     }
                     editDisabled={sendBlocked || needsConversationTargetAck}
+                    disabledEditMessageId={
+                      requestTooLargeTurn?.priorHistoryExceedsLimit
+                        ? requestTooLargeTurn.rejectedMessageId
+                        : undefined
+                    }
                     renderUserMessageActions={
                       !tester && chatSessionId && convexProjectId
                         ? (message) => {
@@ -7600,6 +7650,10 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onEditLastMessage={requestTooLargeEditHandler}
+                      requestTooLargeHistoryExceeded={
+                        requestTooLargeTurn?.historyExceedsLimit
+                      }
                       onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
@@ -7911,6 +7965,9 @@ export function PlaygroundMain({
           onConfirm={handleClearChat}
         />
 
+        {!tester && !isMultiModelLayoutMode && (
+          <ToolRenameNotice spans={effectiveLiveTraceEnvelope?.spans} />
+        )}
         <div className="flex-1 min-h-0 overflow-hidden">
           {isMultiModelLayoutMode ? (
             <PlaygroundCompareThemeScope
@@ -7956,6 +8013,10 @@ export function PlaygroundMain({
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
                             errorMessage.isMCPJamPlatformError
+                          }
+                          onEditLastMessage={requestTooLargeEditHandler}
+                          requestTooLargeHistoryExceeded={
+                            requestTooLargeTurn?.historyExceedsLimit
                           }
                           onResetChat={handleResetAllChats}
                         />

@@ -50,6 +50,7 @@ export function SuitePassOrFailSection({
   onJudgeConfigChange,
   availableModels,
   requireOrgKeys,
+  orgDefaultReady,
   onManageOrgProviders,
   onAddProvider,
   scenarioMigrationNotice,
@@ -71,6 +72,7 @@ export function SuitePassOrFailSection({
   availableModels: ModelDefinition[];
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -107,6 +109,7 @@ export function SuitePassOrFailSection({
       onJudgeConfigChange={onJudgeConfigChange}
       availableModels={availableModels}
       requireOrgKeys={requireOrgKeys}
+      orgDefaultReady={orgDefaultReady}
       onManageOrgProviders={onManageOrgProviders}
       onAddProvider={onAddProvider}
       scenarioMigrationNotice={scenarioMigrationNotice}

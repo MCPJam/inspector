@@ -42,6 +42,7 @@ import { suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
 import { HOSTED_MODE } from "@/lib/config";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import {
   useProjectServers,
@@ -87,6 +88,7 @@ import { shouldShowRunAccuracyHero } from "./run-insight-rail";
 import { RunTestCaseDetailView } from "./run-test-case-detail-view";
 import type { RunCaseGroup } from "./run-case-groups";
 import { RunDiffView } from "./run-diff-view";
+import { ManualSkillReport } from "./manual-skill-report";
 import { TestTemplateEditor } from "./test-template-editor";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { PassCriteriaSelector } from "./pass-criteria-selector";
@@ -423,6 +425,7 @@ export function SuiteIterationsView({
   deletingRunId: _deletingRunId,
   availableModels,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
   route,
@@ -520,6 +523,7 @@ export function SuiteIterationsView({
   availableModels: any[];
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -675,8 +679,13 @@ export function SuiteIterationsView({
   } = useRunGroupSummaries(suite._id, listedRuns);
   const runs = useMemo(() => {
     if (route.type !== "run-detail") return listedRuns;
-    if (!selectedRunDetails) return groupRuns;
-    return [selectedRunDetails, ...groupRuns.filter((run) => run._id !== selectedRunDetails._id)];
+    // An authorized round has its own detail, not ordinary suite peers.
+    if (selectedRunDetails?.experimentOrigin !== undefined) return [];
+    const peers = groupRuns.filter(
+      (run) =>
+        run.experimentOrigin === undefined && run._id !== selectedRunDetails?._id,
+    );
+    return selectedRunDetails ? [selectedRunDetails, ...peers] : peers;
   }, [route.type, listedRuns, groupRuns, selectedRunDetails]);
   const appState = useSharedAppState();
   // Derive view state from route
@@ -1327,11 +1336,16 @@ export function SuiteIterationsView({
   const sandboxPhaseRefusal = evalSandboxPhaseRefusal("suite", suite, {
     ephemeralCloudAvailable,
   });
-  const evalRunsDisabledReason =
+  // What blocks every run, a replay included.
+  const sharedRunBlockReason =
     evalRunsDisabledReasonProp ??
     (suitePinsSandboxImage && ephemeralCloudAvailable === false
       ? EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE
-      : (sandboxPhaseRefusal?.message ?? null));
+      : null);
+  // The suite's own scripts and graders only block a new run. A replay runs the
+  // run's frozen config, which its own button checks.
+  const evalRunsDisabledReason =
+    sharedRunBlockReason ?? sandboxPhaseRefusal?.message ?? null;
   // Out of credits, a run whose every model is a locked MCPJam one could only
   // be refused, so its buttons say so before the click. Each control asks
   // about the cases it launches: the suite for Run all, one case for its Run.
@@ -1360,6 +1374,10 @@ export function SuiteIterationsView({
   const suiteRunsDisabledReason = useMemo(
     () => evalRunsDisabledReason ?? creditsReasonFor(cases),
     [evalRunsDisabledReason, creditsReasonFor, cases],
+  );
+  const replayDisabledReason = useMemo(
+    () => sharedRunBlockReason ?? creditsReasonFor(cases),
+    [sharedRunBlockReason, creditsReasonFor, cases],
   );
 
   // Use custom hooks for data calculations
@@ -1413,7 +1431,11 @@ export function SuiteIterationsView({
   });
 
   const selectedCompareBaseRunId =
-    route.type === "run-detail" ? (route.compareToRunId ?? null) : null;
+    route.type === "run-detail" && selectedRunDetails?.experimentOrigin === undefined
+      ? (route.compareToRunId ?? null)
+      : null;
+  // A pair URL can name a base outside the loaded history pages.
+  const compareBase = useSelectedRun(suite._id, selectedCompareBaseRunId);
 
   // Resolve namedHostId → display name for any run-detail / list views
   // that want to surface which host a run was triggered against. The project
@@ -1427,12 +1449,10 @@ export function SuiteIterationsView({
 
   // The suite's OWN host config — what an attachment-less suite runs under.
   const canQuerySuiteHostConfig = useActorCanQuery();
-  const suiteOwnHostConfig = useQuery(
-    "hostConfigsV2:getSuiteConfig" as never,
-    canQuerySuiteHostConfig && suite._id
-      ? ({ suiteId: suite._id } as never)
-      : "skip",
-  ) as HostConfigDtoV2 | null | undefined;
+  const { data: suiteOwnHostConfig } = useSoftQuery<HostConfigDtoV2 | null>(
+    "hostConfigsV2:getSuiteConfig",
+    canQuerySuiteHostConfig && suite._id ? { suiteId: suite._id } : "skip",
+  );
 
   const { servers: factsProjectServers } = useProjectServers({
     isAuthenticated,
@@ -2256,6 +2276,7 @@ export function SuiteIterationsView({
             canGenerateTestCases={canGenerateTestCases}
             generateTestCasesDisabledReason={generateTestCasesDisabledReason}
             evalRunsDisabledReason={suiteRunsDisabledReason}
+            evalReplayDisabledReason={replayDisabledReason}
             isGeneratingTestCases={isGeneratingTestCases}
             onRunTestCase={onRunTestCaseWithOverride}
             blockTestCaseRuns={Boolean(rerunningSuiteId || replayingRunId)}
@@ -2529,6 +2550,7 @@ export function SuiteIterationsView({
               </div>
             ) : showEvaluateRunPage &&
               selectedRunDetails &&
+              selectedRunDetails.experimentOrigin === undefined &&
               route.type === "run-detail" &&
               route.comparison ? (
               <RunComparisonPage
@@ -2665,6 +2687,7 @@ export function SuiteIterationsView({
                           currentSuiteJudgeConfig={suite.judgeConfig}
                           onEditJudge={editJudge}
                           requireOrgKeys={requireOrgKeys}
+                          orgDefaultReady={orgDefaultReady}
                           onManageOrgProviders={onManageOrgProviders}
                           onAddProvider={onAddProvider}
                         />
@@ -2934,9 +2957,13 @@ export function SuiteIterationsView({
                   )}
                 </motion.div>
               )
-            ) : viewMode === "run-detail" && selectedRunState.isLoading ? (
+            ) : viewMode === "run-detail" &&
+              (selectedRunState.isLoading || compareBase.isLoading) ? (
               <RowsLoading key={contentKey} label="Loading run..." />
-            ) : viewMode === "run-detail" && selectedRunState.isUnavailable ? (
+            ) : viewMode === "run-detail" &&
+              (selectedRunState.isUnavailable ||
+                compareBase.isUnavailable ||
+                compareBase.run?.experimentOrigin !== undefined) ? (
               <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
                 Run unavailable.
               </div>
@@ -2956,6 +2983,9 @@ export function SuiteIterationsView({
                 }
                 className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
               >
+                {selectedCompareBaseRunId && selectedRunDetails.manualSkills && (
+                  <ManualSkillReport baseRunId={selectedCompareBaseRunId} runId={selectedRunDetails._id} />
+                )}
                 {selectedCompareBaseRunId ? (
                   <RunDiffView
                     baseRunId={selectedCompareBaseRunId}
@@ -3535,6 +3565,7 @@ export function SuiteIterationsView({
                   }
                   availableModels={availableModels}
                   requireOrgKeys={requireOrgKeys}
+                  orgDefaultReady={orgDefaultReady}
                   onManageOrgProviders={onManageOrgProviders}
                   onAddProvider={onAddProvider}
                   rubricEditor={

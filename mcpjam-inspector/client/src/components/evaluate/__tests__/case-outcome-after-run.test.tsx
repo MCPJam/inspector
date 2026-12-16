@@ -56,12 +56,14 @@ function cardOf(draft: CaseStepsDraft, suiteJudgeConfig = judge) {
 
 function Outcome({
   initial,
+  outcomePolicy,
   readOnly = false,
   onChange,
   suiteJudgeConfig = judge,
   onOpenSuiteSettings = vi.fn(),
 }: {
   initial: CaseStepsDraft;
+  outcomePolicy?: boolean;
   readOnly?: boolean;
   onChange?: (draft: CaseStepsDraft) => void;
   suiteJudgeConfig?: EvalJudgeConfig;
@@ -74,6 +76,8 @@ function Outcome({
   );
   return (
     <CaseOutcome
+      outcomePolicy={outcomePolicy}
+      suiteChecks={suiteDefaults}
       ordinal={2}
       draft={draft}
       card={card}
@@ -96,6 +100,38 @@ const toolErrorSwitch = () =>
   });
 
 describe("CaseOutcome", () => {
+  it("keeps an inherited check separate from the case requirement", async () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <Outcome initial={draftOf()} outcomePolicy onChange={onChange} />,
+    );
+    const check = screen.getByRole("checkbox", { name: "No tool errors" });
+    expect(check).not.toBeChecked();
+    expect(screen.getByText(/The suite requires this check/)).toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    await user.click(check);
+    expect(onChange.mock.lastCall?.[0].predicates.list).toEqual([
+      { type: "noToolErrors", role: "required" },
+    ]);
+    await user.click(check);
+    expect(onChange.mock.lastCall?.[0].predicates.list).toEqual([]);
+    expect(screen.getByText(/The suite requires this check/)).toBeVisible();
+  });
+
+  it("distinguishes an omitted judge role from explicit advisory", () => {
+    const input = {
+      steps,
+      toolsChoice: "unset" as const,
+      outcomePolicy: true,
+      expectedOutput: "Two workspaces",
+      suiteJudgeConfig: { goalCompletion: { enabled: true, autoRun: true } },
+    };
+    expect(buildCaseScorecard(input).judge.role).toBe("required");
+    expect(buildCaseScorecard({ ...input, suiteJudgeConfig: judge }).judge.role)
+      .toBe("advisory");
+  });
+
   it("shows the goal, the suite's judge and the skip switch", () => {
     renderWithProviders(
       <Outcome initial={draftOf({ expectedOutput: "Two workspaces" })} />,

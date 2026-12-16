@@ -48,7 +48,9 @@ export function useEvalRunCompare({
   enabled: boolean;
 }): EvalRunCompareState {
   const terminal = isEvalRunTerminalStatus(run?.status);
-  const active = Boolean(enabled && projectId && run && terminal);
+  const active = Boolean(
+    enabled && projectId && run && terminal && run.experimentOrigin === undefined,
+  );
   const revision = run ? evalRunDecisionRevision(run) : "";
   const key = active
     ? `${projectId}:${run?._id}:${baseRunId ?? ""}:${revision}`
