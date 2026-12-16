@@ -25,9 +25,7 @@ import {
 
 export function mountWebClientRuntime(
   app: Hono,
-  options: { hosted: boolean; electron?: boolean } = {
-    hosted: webClientTurnsRunHosted(),
-  },
+  options: { hosted: boolean } = { hosted: webClientTurnsRunHosted() },
 ): void {
   app.route("/api/web-clients", createDefaultWebAccountRoutes());
   if (options.hosted) {
@@ -36,6 +34,7 @@ export function mountWebClientRuntime(
     setWebRecovery(service ? createHostedWebRecovery(service) : undefined);
     return;
   }
-  const electron = options.electron ?? process.versions.electron !== undefined;
-  if (!electron) setWebClientEnvironment(createLocalWebClientEnvironmentFactory());
+  // The desktop app runs the same local environment: it ships Playwright and
+  // installs Chromium from the pane (electron-chromium-install.ts).
+  setWebClientEnvironment(createLocalWebClientEnvironmentFactory());
 }

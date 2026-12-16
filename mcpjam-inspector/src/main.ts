@@ -1196,6 +1196,12 @@ async function handleServerStartFailure(
 // App event handlers
 app.whenReady().then(async () => {
   if (!gotTheLock) return; // A quitting second instance still gets `ready`.
+  // Loaded only in smoke mode: it imports server modules, and server/config.ts
+  // must not load before startHonoServer picks the port (see there).
+  if (process.env.MCPJAM_PACKAGED_SMOKE) {
+    const { runPackagedSmokeIfRequested } = await import("./packaged-smoke.js");
+    if (await runPackagedSmokeIfRequested()) return;
+  }
   try {
     // Best-effort cleanup of GPU/HTTP caches when the app version changes.
     // Stale caches from a previous build can crash the renderer/GPU process
