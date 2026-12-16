@@ -81,6 +81,14 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+function savedJudgeEnabled(run: EvalSuiteRun) {
+  return (
+    run.judgeConfigOverride?.goalCompletion?.enabled ??
+    run.configSnapshot?.judgeConfig?.goalCompletion?.enabled ??
+    true
+  );
+}
+
 export function SavedRunJudgeRecovery(
   props: Pick<
     GoalCompletionCardProps,
@@ -96,34 +104,41 @@ export function SavedRunJudgeRecovery(
     | "onAddProvider"
   >,
 ) {
-  const [recovering, setRecovering] = useState(false);
+  const [submittedRunId, setSubmittedRunId] = useState<string>();
   const member = useIsMemberActor();
   const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
   // History may still show an earlier grade while the live run is regrading.
+  const hasResult =
+    run.goalCompletionStatus === "completed" &&
+    run.goalCompletion?.cases.some((c) => c.status !== "skipped");
   const canRegrade =
     live.run?.status === "completed" &&
-    run.goalCompletionStatus === "completed" &&
+    (hasResult || run.goalCompletionStatus === "failed") &&
     run.goalCompletionStageFanout !== "pending" &&
-    run.goalCompletion?.cases.some(
-      (c) => c.status === "scored" || c.status === undefined,
-    ) &&
     !goalJudgeIsRequired(run) &&
-    run.judgeConfigOverride?.goalCompletion?.enabled !== false &&
-    run.configSnapshot?.judgeConfig?.goalCompletion?.enabled !== false &&
+    savedJudgeEnabled(run) &&
     props.currentSuiteJudgeConfig?.goalCompletion?.enabled !== false;
   const visible =
     member &&
     !live.isUnavailable &&
     (needsOrgModel ||
-      (recovering && run.goalCompletionStatus === "pending") ||
+      (submittedRunId === run._id &&
+        live.run?.goalCompletionStatus === "pending") ||
       canRegrade);
   const request = useGoalCompletion(visible ? run : null);
+  if (
+    submittedRunId &&
+    (submittedRunId !== run._id || (!request.requested && !request.pending))
+  ) {
+    setSubmittedRunId(undefined);
+  }
   if (!visible || request.unavailable) return null;
   return (
     <GoalCompletionCard
       {...props}
+      key={run.goalCompletionJobId ?? run.goalCompletionStatus}
       run={run}
       goalCompletion={request.result ?? null}
       pending={request.pending}
@@ -131,7 +146,7 @@ export function SavedRunJudgeRecovery(
       failedGeneration={request.failedGeneration}
       error={request.error}
       onRun={(args, force) => {
-        if (needsOrgModel) setRecovering(true);
+        setSubmittedRunId(run._id);
         request.requestGoalCompletion(args, force);
       }}
     />
@@ -220,18 +235,16 @@ export function GoalCompletionCard({
     availableModels,
     undefined,
   );
-  // Backend default is `enabled: true` (see GOAL_COMPLETION_DEFAULTS in
-  // convex/lib/judgeConfig.ts) — only an explicit `enabled: false` turns
-  // the judge off. The current suite config takes precedence over the
-  // snapshot when provided, so flipping the toggle on today re-opens the
-  // controls for older runs whose snapshot didn't have it set.
-  // Cost is gated by `autoRun: false` (default) + the explicit Run judge
-  // click, so an unconfigured/enabled-by-default suite still spends nothing
-  // until a click.
-  const currentSuiteGoalCompletion = currentSuiteJudgeConfig?.goalCompletion;
-  const resolvedEnabled =
-    currentSuiteGoalCompletion?.enabled ?? suiteConfig?.enabled;
-  const isJudgeConfigured = resolvedEnabled !== false;
+  // A live suite disable still closes the controls. Only an initial request
+  // can use a newly enabled suite instead of the saved grading contract.
+  const currentEnabled = currentSuiteJudgeConfig?.goalCompletion?.enabled;
+  const isJudgeConfigured =
+    currentEnabled !== false &&
+    (savedJudgeEnabled(run) ||
+      (!run.goalCompletionStatus &&
+        !goalCompletion &&
+        currentEnabled === true &&
+        runOverride?.enabled === undefined));
   // The persisted run override (`run.judgeConfigOverride.goalCompletion`)
   // tells the trend story (this data point isn't graded against the suite
   // contract). Surfacing it prominently is how the comparability promise
@@ -305,47 +318,43 @@ export function GoalCompletionCard({
   const regradeAll = failed && changedJudge;
 
   const handleRun = (force: boolean) => {
-    if (requireOrgKeys || goalCompletion) {
-      if (failed && !changedJudge) {
-        onRun({ scope: "failed" }, true);
-      } else if (changedJudge) {
-        onRun(
-          {
-            runOverride: {
-              ...runOverride,
-              judgeModel: selectedModelId,
-              judgeSelection: selectedSelection,
-            },
-          },
-          force,
-        );
-      } else {
-        // Omitting an override on a full regrade clears it.
-        onRun(runOverride ? { runOverride } : {}, force);
-      }
+    if (failed && !changedJudge) {
+      onRun({ scope: "failed" }, true);
       return;
     }
-    const modelDiffers =
-      Boolean(selectedModelId) && selectedModelId !== suiteModel;
-    const selectionDiffers =
-      (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
-      (suiteSelection ? selectionConfigKey(suiteSelection) : "");
-    const replacingRefusedJudge =
-      needsOrgModel && selectedSelection?.source === "org";
-    const hostedOverride =
-      modelDiffers ||
-      (saveSelections && (selectionDiffers || replacingRefusedJudge))
-        ? {
-            judgeModel: selectedModelId,
-            ...(saveSelections && selectedSelection
-              ? { judgeSelection: selectedSelection }
-              : {}),
-          }
-        : undefined;
+    // Omission clears the stored override on a full request.
+    if (!changedJudge) {
+      onRun(runOverride ? { runOverride } : {}, force);
+      return;
+    }
+
+    const matchesSuite =
+      selectedModelId === suiteModel &&
+      (selectedSelection ? selectionConfigKey(selectedSelection) : "") ===
+        (suiteSelection ? selectionConfigKey(suiteSelection) : "");
+    if (!requireOrgKeys && !needsOrgModel && matchesSuite) {
+      // Restore the suite model and threshold without undoing a run's
+      // explicit enable or turning an advisory run back into a gate.
+      const policy = {
+        enabled: runOverride?.enabled,
+        role: runOverride?.role,
+        severity: runOverride?.severity,
+      };
+      onRun(
+        Object.values(policy).some((value) => value !== undefined)
+          ? { runOverride: policy }
+          : {},
+        force,
+      );
+      return;
+    }
     onRun(
       {
-        runOverride: hostedOverride,
-        ...(failed && !hostedOverride ? { scope: "failed" as const } : {}),
+        runOverride: {
+          ...runOverride,
+          judgeModel: selectedModelId,
+          judgeSelection: selectedSelection,
+        },
       },
       force,
     );
