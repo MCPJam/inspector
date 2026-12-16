@@ -422,6 +422,7 @@ describe("native selection identity and stream fields", () => {
   it.each([
     ["anthropic/claude-sonnet-4.5", "claude-sonnet-4-5", "anthropic"],
     ["ollama/llama3", "llama3", "ollama"],
+    ["ollama/custom:latest", "custom:latest", "ollama"],
     ["custom/my-model", "deployment", "custom"],
     ["azure/my-deployment", "my-deployment", "azure"],
   ])("matches %s by its native id and preserves the canonical selection", (canonical, native, provider) => {

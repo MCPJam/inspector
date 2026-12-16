@@ -117,7 +117,11 @@ export function routingSelectionForModel(
   ) return undefined;
   // A gateway picker row uses a colon where its saved selection uses a
   // slash. Only that separator can differ; the model itself may contain both.
-  if (selection.source === "org" && id.startsWith("custom:")) {
+  if (
+    selection.source === "org" &&
+    selection.modelId.startsWith("custom:") &&
+    id.startsWith("custom:")
+  ) {
     const row = /^custom:([^:/]+):(.+)$/.exec(id);
     if (!row) return undefined;
     const [, slug, name] = row;
