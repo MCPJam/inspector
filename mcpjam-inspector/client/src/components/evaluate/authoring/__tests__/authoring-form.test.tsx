@@ -9,11 +9,13 @@ it.each([
   ["Goal", 1000],
   ["Goal name (optional)", 120],
   ["Background", 2000],
+  ["Name", 120],
+  ["Role", 120],
 ] as const)(
   "keeps overlong %s pastes editable without saving",
   async (label, limit) => {
     const user = userEvent.setup();
-    const editing = label !== "Background";
+    const editing = label.startsWith("Goal");
     const persona = {
       _id: "one",
       personaId: "ann",
@@ -34,6 +36,7 @@ it.each([
     if (!editing) {
       await user.type(screen.getByLabelText("Name"), "Ann");
       await user.type(screen.getByLabelText("Role"), "Buyer");
+      await user.type(screen.getByLabelText("Background"), "Tracks revenue");
     }
     const field = screen.getByLabelText(label);
     const save = screen.getByText(editing ? "Save goal" : "Save persona");

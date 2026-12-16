@@ -25,6 +25,13 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { authoringApi, type Goal, type Persona } from "./authoring-api";
 
+export function personaLimitError({ name, role, notes }: Pick<Persona, "name" | "role" | "notes">) {
+  if (name.trim().length > 120) return "Shorten the name to 120 characters or fewer.";
+  if (role.trim().length > 120) return "Shorten the role to 120 characters or fewer.";
+  if (notes.trim().length > 2000) return "Shorten the persona context to 2,000 characters or fewer.";
+  return "";
+}
+
 export function AuthoringForm({
   projectId,
   persona,
@@ -52,14 +59,13 @@ export function AuthoringForm({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const limitError =
-    goal && name.trim().length > 120
+  const limitError = !persona
+    ? personaLimitError({ name, role, notes: description })
+    : name.trim().length > 120
       ? "Shorten the goal name to 120 characters or fewer."
-      : persona && description.trim().length > 1000
+      : description.trim().length > 1000
         ? "Shorten the goal to 1,000 characters or fewer."
-        : !persona && description.trim().length > 2000
-          ? "Shorten the background to 2,000 characters or fewer."
-          : "";
+        : "";
   return (
     <Dialog
       open

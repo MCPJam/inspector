@@ -14,7 +14,7 @@ import {
   type Goal,
   type ScenarioHead,
 } from "./authoring-api";
-import { AuthoringForm } from "./authoring-form";
+import { AuthoringForm, personaLimitError } from "./authoring-form";
 import { GoalCoverage } from "./goal-coverage";
 
 type Props = {
@@ -135,6 +135,7 @@ export function PersonaCoverage({
             {newPersona}
           </div>
           <PersonaProfileForm
+            validate={personaLimitError}
             key={profile._id}
             persona={profile}
             draftGuard={(discard, saving) => (

@@ -52,11 +52,13 @@ export function PersonaProfileForm({
   persona,
   autoEditName = false,
   draftGuard,
+  validate,
   onSave,
 }: {
   persona: SwarmPersona;
   autoEditName?: boolean;
   draftGuard?: (discard: () => void, saving: boolean) => ReactNode;
+  validate?: (fields: SwarmPersonaIdentity) => string;
   onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Partial<SwarmPersonaIdentity>>>({});
@@ -68,6 +70,8 @@ export function PersonaProfileForm({
   const [saveError, setSaveError] = useState<{ personaId: string; message: string }>();
   const draft = drafts[persona._id];
   const fields = { ...persona, notes: persona.notes ?? "", ...draft };
+  const validation = validate?.(fields);
+  const error = validation || (saveError?.personaId === persona._id && saveError.message);
   const changed = (["name", "role", "notes"] as const).filter(
     (field) => fields[field].trim() !== (persona[field] ?? "").trim(),
   );
@@ -90,7 +94,7 @@ export function PersonaProfileForm({
       onSubmit={async (event) => {
         event.preventDefault();
         const submittedForm = event.currentTarget;
-        if (saving || !changed.length || !fields.name.trim()) return;
+        if (saving || validation || !changed.length || !fields.name.trim()) return;
         if (changed.includes("role") && !fields.role.trim()) {
           setSaveError({ personaId: persona._id, message: "Enter a role before saving." });
           return;
@@ -141,9 +145,9 @@ export function PersonaProfileForm({
           />
         </div>
       </fieldset>
-      {saveError?.personaId === persona._id && (
+      {error && (
         <p role="alert" className="text-sm text-destructive">
-          {saveError.message}
+          {error}
         </p>
       )}
       {changed.length > 0 && (
@@ -160,7 +164,7 @@ export function PersonaProfileForm({
           <Button
             type="submit"
             size="sm"
-            disabled={saving || !fields.name.trim()}
+            disabled={saving || !!validation || !fields.name.trim()}
           >
             {saving ? "Saving…" : "Save changes"}
           </Button>

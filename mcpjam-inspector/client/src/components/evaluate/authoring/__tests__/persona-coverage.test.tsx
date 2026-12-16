@@ -263,6 +263,21 @@ function renderProfile() {
   render(<RouterProvider router={router} />);
   return router;
 }
+it.each([
+  ["Name", 120],
+  ["Role", 120],
+  ["Use cases and context", 2000],
+] as const)("blocks oversized profile %s without dropping the draft", (label, limit) => {
+  renderProfile();
+  const field = screen.getByLabelText(label);
+  fireEvent.change(field, { target: { value: "a".repeat(limit + 1) } });
+  expect(screen.getByRole("alert")).toHaveTextContent("Shorten");
+  expect(field).toHaveValue("a".repeat(limit + 1));
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  fireEvent.change(field, { target: { value: "a".repeat(limit) } });
+  expect(screen.getByText("Save changes")).toBeEnabled();
+  expect(mutation).not.toHaveBeenCalled();
+});
 it("guards drafts on Journey open, Back, tab change, history and reload until discarded", async () => {
   const router = renderProfile();
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
