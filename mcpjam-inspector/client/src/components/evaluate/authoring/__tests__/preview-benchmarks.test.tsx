@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { MemoryRouter } from "react-router";
@@ -187,4 +193,68 @@ it("does not open a Benchmark from another project", () => {
   expect(
     screen.getByRole("button", { name: "Back to Benchmarks" }),
   ).toBeEnabled();
+});
+
+it("keeps two pinned snapshots with the same Persona and Goal IDs beside their own Run actions", () => {
+  const changed: Revision = {
+    ...revision,
+    _id: "r2",
+    revision: 2,
+    persona: {
+      ...revision.persona,
+      name: "Updated Jules",
+      role: "Business traveler",
+    },
+    goal: { goal: "Find an accessible hotel" },
+    content: {
+      ...revision.content,
+      caseDefinition: {
+        ...revision.content.caseDefinition,
+        title: "Accessible trip",
+      },
+    },
+  };
+  mocks.read.mockImplementation((name: string) =>
+    name.endsWith("getTestSuitesOverview")
+      ? [{ suite }]
+      : [
+          {
+            _id: "case1",
+            testSuiteId: suite._id,
+            title: "Old trip",
+            evalScenarioRevisionId: revision._id,
+          },
+          {
+            _id: "case2",
+            testSuiteId: suite._id,
+            title: "Accessible trip",
+            evalScenarioRevisionId: changed._id,
+          },
+        ],
+  );
+  mocks.revisions = { r1: revision, r2: changed };
+  render(
+    <MemoryRouter>
+      <PreviewBenchmarks {...props()} benchmarkId={suite._id} />
+    </MemoryRouter>,
+  );
+  const oldGroup = screen.getByText("Jules · Planner").closest("section")!;
+  const newGroup = screen
+    .getByText("Updated Jules · Business traveler")
+    .closest("section")!;
+  expect(oldGroup).not.toBe(newGroup);
+  expect(within(oldGroup).getByText("Find a hotel")).toBeVisible();
+  expect(
+    within(oldGroup).getByRole("button", { name: "Old trip" }),
+  ).toBeVisible();
+  expect(
+    within(oldGroup).queryByText("Accessible trip"),
+  ).not.toBeInTheDocument();
+  expect(within(newGroup).getByText("Find an accessible hotel")).toBeVisible();
+  expect(
+    within(newGroup).getByRole("button", { name: "Accessible trip" }),
+  ).toBeVisible();
+  expect(mocks.runDialog).toHaveBeenCalledWith(
+    expect.objectContaining({ revision: changed, initialCaseId: "case2" }),
+  );
 });
