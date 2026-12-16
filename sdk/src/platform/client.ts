@@ -2495,12 +2495,9 @@ export class PlatformApiClient extends ReportClient {
    * environments, or attached named hosts) under a single server-minted group
    * id, and respond 202 with a per-target receipt.
    *
-   * The ONLY endpoint with grouped-launch semantics: the server bounds the
-   * fan-out, validates every target before launching any of them, and holds
-   * ONE organization concurrency slot for the whole group. `createEvalRun`
-   * accepts a `runGroupId` too, but purely as a display label — it gives N
-   * separate launches no group treatment, which is why a fan-out has to come
-   * through here.
+   * The server bounds the fan-out and validates every target before launching
+   * any of them. Separate `createEvalRun` calls with the same `runGroupId`
+   * do not get this up-front validation.
    *
    * A per-target failure does not abort its siblings, so read `outcome` rather
    * than treating the 202 as "everything started".
