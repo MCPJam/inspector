@@ -322,7 +322,7 @@ import {
   type ComposerExecutionTarget,
   type ConversationExecutionTarget,
 } from "@/lib/conversation-execution-target";
-import { useHarnessBuiltinTools } from "@/hooks/useHarnessBuiltinTools";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { useComputersEnabled } from "@/hooks/useComputersEnabled";
 import { useBrowserTools } from "@/hooks/useBrowserTools";
 import { useComputerAttachmentUpload } from "@/hooks/useComputerAttachmentUpload";
@@ -1115,6 +1115,7 @@ export function PlaygroundMain({
     isAuthenticated: isConvexAuthenticated,
   });
   const projectOrganizationId = activeProject?.organizationId ?? null;
+  const isScenarioSession = Boolean(tester?.hostedContext.scenarioId);
   const hostedOrgModelConfig = useHostedOrgModelConfig({
     projectId: tester?.hostedContext.projectId ?? convexProjectId,
     organizationId: tester?.hostedContext.scenarioId
@@ -1279,11 +1280,9 @@ export function PlaygroundMain({
       previewedHost?.config?.modelVisibleMcpToolResults,
     ],
   );
-  // Claude Code Raw uses observed names rather than the static catalog.
-  // `harnessId` is non-null exactly when this chat executes inside a harness
-  // runtime (Claude Code, Codex), which is what gates the edit affordance below.
-  const { tools: harnessBuiltinTools, harnessId: previewedHarnessId } =
-    useHarnessBuiltinTools(previewedHostId);
+  const previewedHarnessId = previewedHost
+    ? (harnessTargetOfHost(previewedHost)?.harnessId ?? null)
+    : null;
 
   // Hoisted above the local-harness controller below, which needs the acting
   // user: an approval captured by one human does not describe what would
@@ -7359,6 +7358,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7434,6 +7434,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7642,6 +7643,7 @@ export function PlaygroundMain({
                     <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                       onManageOrgProviders={manageOrgProviders}
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
@@ -8005,6 +8007,7 @@ export function PlaygroundMain({
                         <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                           onManageOrgProviders={manageOrgProviders}
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
@@ -8456,7 +8459,6 @@ export function PlaygroundMain({
                               chatSessionId, reactiveHistorySession?.version,
                             ]),
                           }}
-                          harnessBuiltinTools={claudeRaw ? undefined : harnessBuiltinTools}
                           rawEmptyTestId="playground-live-raw-pending"
                           timelineEmptyTestId="playground-live-trace-pending"
                           nonRawShellClassName="flex-1 min-h-0 overflow-hidden px-4 py-4"
@@ -8468,6 +8470,7 @@ export function PlaygroundMain({
                                 <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                                   onManageOrgProviders={manageOrgProviders}
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}

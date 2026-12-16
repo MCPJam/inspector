@@ -38,7 +38,11 @@ function report(manifestDigest: string, discovery = "complete") {
 
 it("compares saved revisions without replacing the first observation", () => {
   saved.set("original", report("alpha"));
-  saved.set("control", report("alpha"));
+  const stable = report("alpha");
+  saved.set("control", {
+    ...stable,
+    turns: [...stable.turns, { ...stable.turns[0], iterationId: "repeat" }],
+  });
   saved.set("changed", report("beta"));
   const view = render(
     <ManualSkillReport baseRunId="original" runId="changed" />,
@@ -85,3 +89,21 @@ it("never equates incomplete evidence with a completed empty catalog", () => {
   expect(screen.getByText("No skills offered.")).toBeTruthy();
   expect(screen.getByText(/Ungraded/)).toBeTruthy();
 });
+
+it.each(["beta", ""])(
+  "reports a revision change within a run even when both runs saw the same revisions (%s)",
+  (secondRevision) => {
+    const firstTurn = report("alpha").turns[0];
+    const secondTurn = {
+      ...report(secondRevision).turns[0],
+      iterationId: "another-iteration",
+    };
+    saved.set("original", { ...report("alpha"), turns: [firstTurn, secondTurn] });
+    saved.set("repeat", { ...report("alpha"), turns: [secondTurn, firstTurn] });
+    render(<ManualSkillReport baseRunId="original" runId="repeat" />);
+
+    expect(screen.getByText(/Skill revisions varied within a run/)).toBeTruthy();
+    expect(screen.queryByText(/Same skill revisions/)).toBeNull();
+    expect(screen.getAllByText("alpha")).toHaveLength(2);
+  },
+);

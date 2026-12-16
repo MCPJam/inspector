@@ -4,12 +4,88 @@ import { ConvexError } from "convex/values";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
 import { logger } from "../../../utils/logger";
+import { bearerNow, followBearer, startRefreshingBearer } from "../../../utils/run-bearer.js";
+import * as scriptedJourney from "../scripted-journey-launch.js";
 import {
   createSuiteRunRecorder,
   startSuiteRunWithRecorder,
 } from "../recorder.js";
 
 describe("startSuiteRunWithRecorder", () => {
+  it("uses the original member credential for Journey admission after worker renewal", async () => {
+    const admissionClient = new ConvexHttpClient("https://admission.test");
+    admissionClient.setAuth("member-bearer");
+    const worker = new ConvexHttpClient("https://worker.test");
+    const workerAuth = vi.spyOn(worker, "setAuth");
+    const renewal = startRefreshingBearer({
+      initial: "member-bearer",
+      refresh: async () => "delegated-worker-bearer",
+    });
+    followBearer(renewal, (token) => worker.setAuth(token));
+    const renewed = new Promise<void>((resolve) => renewal.onRenew(() => resolve()));
+    const sign = vi.spyOn(scriptedJourney, "signJourneyLaunch").mockReturnValue({
+      mockVersion: 1, expiresAt: 1000, signature: "test-proof",
+    });
+    const admitted = vi.spyOn(admissionClient, "mutation").mockResolvedValue({
+      runId: "run", testCases: [], journeyMockRun: { runId: "scope", epoch: 1, version: 1 },
+      configSnapshot: { defaultPredicates: [] },
+    });
+    const reserve = vi.spyOn(worker, "action").mockResolvedValue(undefined);
+    const workerMutation = vi.spyOn(worker, "mutation").mockRejectedValue(new Error("Delegated admission is forbidden"));
+    const binding = { run: null, bearer: () => bearerNow(renewal) };
+    try {
+      await renewed;
+      await startSuiteRunWithRecorder({
+        convexClient: worker,
+        suiteId: "suite",
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }] },
+        journey: { subject: "member", mockVersion: 1, admissionClient, binding },
+      });
+      expect(workerAuth).toHaveBeenLastCalledWith("delegated-worker-bearer");
+      expect(admitted).toHaveBeenCalledExactlyOnceWith("testSuites:startTestSuiteRun", expect.objectContaining({
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }] },
+      }));
+      expect(workerMutation).not.toHaveBeenCalled();
+      expect(reserve).toHaveBeenCalledExactlyOnceWith("testSuites:startSuiteRunIterations", { runId: "run" });
+      expect(binding.run).toMatchObject({ runId: "scope", epoch: 1 });
+    } finally {
+      renewal.stop();
+      sign.mockRestore();
+    }
+  });
+
+  it("takes matching rules and the execution decision from the stored response on retry", async () => {
+    const client = new ConvexHttpClient("https://replay.test");
+    const matchOptions = { argumentMatching: "exact" };
+    const response = {
+      runId: "match-run",
+      useResolvedMatchOptions: true,
+      configSnapshot: { defaultPredicates: [] },
+      testCases: [{
+        title: "Echo",
+        query: "Echo the fixture",
+        models: [{ model: "test-model", provider: "openai" }],
+        matchOptions,
+      }],
+    };
+    vi.spyOn(client, "mutation")
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce({ ...response, deduped: true });
+    const startIterations = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const launch = (argumentMatching: "exact" | "partial") => startSuiteRunWithRecorder({
+      convexClient: client,
+      suiteId: "suite",
+      idempotencyKey: "match-fixture",
+      matchOptionsOverride: { argumentMatching },
+    });
+    const first = await launch("exact");
+    const retry = await launch("partial");
+    expect(first.config.tests).toMatchObject([{ matchOptions, useResolvedMatchOptions: true }]);
+    expect(retry.config.tests).toEqual(first.config.tests);
+    expect(retry.deduped).toBe(true);
+    expect(startIterations).toHaveBeenCalledOnce();
+  });
+
   it("registers a pinned experiment before reserving usage, without generic fallback", async () => {
     const client = new ConvexHttpClient("https://experiment.test");
     const request = {
@@ -56,6 +132,13 @@ describe("startSuiteRunWithRecorder", () => {
       .mockResolvedValueOnce({ ...response, deduped: true })
       .mockResolvedValueOnce({ ...response, deduped: false });
     const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const query = vi.spyOn(client, "query").mockResolvedValue({
+      configSnapshot: {
+        environment: {
+          serverBindings: [{ projectServerId: "real", serverName: "Original name" }],
+        },
+      },
+    });
     const register = vi.fn()
       .mockResolvedValueOnce({ number: 0, ownsExecution: true })
       .mockResolvedValueOnce({ number: 0, ownsExecution: false });
@@ -65,6 +148,13 @@ describe("startSuiteRunWithRecorder", () => {
     await expect(start()).rejects.toThrow("Writer reply lost");
     const results = await Promise.all([start(), start()]);
     expect(results.map(r => r.deduped)).toEqual([false, true]);
+    expect(results.map(r => r.recorder.climbServerInstructionLabel)).toEqual([
+      { serverId: "mock", label: "Original name" },
+      undefined,
+    ]);
+    expect(query).toHaveBeenCalledOnce();
+    expect(getFunctionName(query.mock.calls[0][0])).toBe("testSuites:getTestSuiteRun");
+    expect(query.mock.calls[0][1]).toEqual({ runId: "source" });
     expect(action).toHaveBeenCalledExactlyOnceWith("testSuites:startSuiteRunIterations", { runId: "r" });
     expect(register.mock.invocationCallOrder[0]).toBeLessThan(action.mock.invocationCallOrder[0]);
     expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn)))

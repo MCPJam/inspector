@@ -47,7 +47,7 @@ export type ExchangedApiKey = {
 };
 
 export type ApiKeyExchange =
-  | { kind: "exchanged"; value: ExchangedApiKey }
+  | { kind: "exchanged"; value: ExchangedApiKey; validateAtBackend?: true }
   /** The backend refused the key: 401 unusable, 403 its user may not act. */
   | { kind: "refused"; status: 401 | 403; reason?: string; message?: string }
   /** The backend predates the exchange (no route), so keys are validated here. */
@@ -63,7 +63,8 @@ export type ApiKeyExchange =
  */
 const CACHE_DIGEST_KEY = randomBytes(32);
 const exchangedByDigest = new Map<string, ExchangedApiKey>();
-const inflightByDigest = new Map<string, Promise<ApiKeyExchange>>();
+const inflightExchanges = new Map<string, Promise<ApiKeyExchange>>();
+const inflightBindingChecks = new Map<ExchangedApiKey, Promise<ApiKeyExchange>>();
 
 setInterval(() => {
   const now = Date.now();
@@ -88,46 +89,63 @@ export function evictExchangedApiKey(
 }
 
 /**
- * Concurrent requests share one exchange or binding check. A cached token
- * can be reused while its binding is live and it has a minute left. Throws
- * `ServiceCredentialUnavailableError` on a server without the service
- * credential, and an `Error` when the backend can't be reached or fails.
+ * Share fresh exchanges across callers and binding checks for the same cached
+ * token. Only callers that forward to a live backend check may skip the lookup.
  */
 export async function exchangeApiKey(
   apiKey: string,
   surface: AgentSurface,
+  validation: "inspector" | "backend" = "inspector",
 ): Promise<ApiKeyExchange> {
   const key = cacheKey(apiKey, surface);
-  const inflight = inflightByDigest.get(key);
+  const inflight = inflightExchanges.get(key);
   if (inflight) return inflight;
   const cached = exchangedByDigest.get(key);
-  const exchange = (
-    cached && cached.expiresAt - Date.now() > REFRESH_BEFORE_EXPIRY_MS
-      ? validateCachedBinding(cached)
-      : requestExchange(apiKey, surface)
-  )
+  if (cached && cached.expiresAt - Date.now() > REFRESH_BEFORE_EXPIRY_MS) {
+    if (validation === "backend") {
+      return { kind: "exchanged", value: cached, validateAtBackend: true };
+    }
+    const pending = inflightBindingChecks.get(cached);
+    if (pending) return pending;
+    const check = cachedBindingRefusal(cached)
+      .then<ApiKeyExchange>((reason) => {
+        if (reason) {
+          evictExchangedApiKey(apiKey, surface, cached.token);
+          return { kind: "refused", status: 401, reason };
+        }
+        // A downstream 401 can evict this token while the lookup is pending.
+        if (exchangedByDigest.get(key) !== cached) {
+          return exchangeApiKey(apiKey, surface);
+        }
+        return { kind: "exchanged", value: cached };
+      })
+      .finally(() => inflightBindingChecks.delete(cached));
+    inflightBindingChecks.set(cached, check);
+    return check;
+  }
+
+  const exchange = requestExchange(apiKey, surface)
     .then((result) => {
       if (result.kind !== "exchanged") exchangedByDigest.delete(key);
-      // Only a fresh exchange can restore a token evicted during a lookup.
-      else if (result.value !== cached) exchangedByDigest.set(key, result.value);
+      else exchangedByDigest.set(key, result.value);
       return result;
     })
-    .finally(() => inflightByDigest.delete(key));
-  inflightByDigest.set(key, exchange);
+    .finally(() => inflightExchanges.delete(key));
+  inflightExchanges.set(key, exchange);
   return exchange;
 }
 
-// Some routes finish in Inspector. Check the binding before they can use a
-// cached token, including when revocation happened on another replica.
-async function validateCachedBinding(cached: ExchangedApiKey): Promise<ApiKeyExchange> {
+export async function cachedBindingRefusal(
+  cached: ExchangedApiKey,
+): Promise<"key_orphaned" | "key_expired" | null> {
   const binding = await lookupWorkosKeyBinding(cached.apiKeyId);
   if (!binding || binding.mcpjamOrganizationId !== cached.organizationId) {
-    return { kind: "refused", status: 401, reason: "key_orphaned" };
+    return "key_orphaned";
   }
   if (binding.expiresAt != null && binding.expiresAt <= Date.now()) {
-    return { kind: "refused", status: 401, reason: "key_expired" };
+    return "key_expired";
   }
-  return { kind: "exchanged", value: cached };
+  return null;
 }
 
 async function requestExchange(
@@ -230,5 +248,6 @@ export function tokenExchangeCacheForTests(): {
 /** Test-only: forget every exchanged token. */
 export function resetTokenExchangeCacheForTests(): void {
   exchangedByDigest.clear();
-  inflightByDigest.clear();
+  inflightExchanges.clear();
+  inflightBindingChecks.clear();
 }

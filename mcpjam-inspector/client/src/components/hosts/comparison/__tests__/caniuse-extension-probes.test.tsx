@@ -67,6 +67,44 @@ function withResults(
 }
 
 describe("extension probe level mapping", () => {
+  it("shows Copilot Desktop’s declaration without inventing a Tasks run", () => {
+    const desktop = presets.subjects["preset:github-copilot"];
+    expect(readExtensionProbe(desktop.config, "tasks")).toBeUndefined();
+    expect(getCaniuseSupportLevel(TASKS, desktop.config)).toBe("supported");
+    render(<ExtensionProbeCell field={TASKS} subject={desktop} />);
+    expect(screen.getByText("Advertised by client")).toBeTruthy();
+    expect(screen.getByText("Supported")).toBeTruthy();
+    const tested = withResults(desktop, [result({ level: "partial" })]);
+    expect(getCaniuseSupportLevel(TASKS, tested.config)).toBe("partial");
+    const withoutDeclaration = { ...desktop.config, clientCapabilities: {} };
+    expect(getCaniuseSupportLevel(TASKS, withoutDeclaration)).toBe("untested");
+  });
+
+  it("uses the Tasks declaration regardless of rendering style", () => {
+    const config = {
+      ...claude.config,
+      clientCapabilities: { extensions: { "io.modelcontextprotocol/tasks": {} } },
+    };
+    expect(getCaniuseSupportLevel(TASKS, config)).toBe("supported");
+    const otherStyle = { ...config, hostStyle: presets.subjects["preset:cursor"].config.hostStyle };
+    expect(getCaniuseSupportLevel(TASKS, otherStyle)).toBe("supported");
+    expect(getCaniuseSupportLevel(SKILLS, config)).toBe("untested");
+    const denied = withResults({ ...claude, config }, [
+      result({ level: "unsupported", advertised: false }),
+    ]);
+    expect(getCaniuseSupportLevel(TASKS, denied.config)).toBe("unsupported");
+  });
+
+  it("uses a recorded declaration when the Tasks run has no verdict", () => {
+    const subject = withResults(claude, [
+      result({ level: "untested", advertised: true }),
+    ]);
+    expect(getCaniuseSupportLevel(TASKS, subject.config)).toBe("supported");
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Advertised by client")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
+  });
+
   it("omits Work from Can I Use and comparisons", () => {
     expect(presets.subjects["preset:chatgpt-work"]).toBeUndefined();
     expect(presets.subjects["preset:chatgpt-work-desktop"]).toBeUndefined();
@@ -123,7 +161,7 @@ describe("untested default", () => {
     expect(getCaniuseCapabilityBySlug("mcp-tasks")?.field.label).toBe("Tasks");
   });
 
-  it("shows every bundled client as untested for every extension", () => {
+  it("counts only Copilot Desktop’s declared Tasks support in the bundled catalog", () => {
     const subjects = Object.values(presets.subjects);
     expect(subjects.length).toBeGreaterThan(0);
     for (const field of CANIUSE_EXTENSION_FIELDS) {
@@ -131,9 +169,19 @@ describe("untested default", () => {
         expect(
           getCaniuseSupportLevel(field, subject.config),
           `${field.id} ${subject.hostId}`,
-        ).toBe("untested");
+        ).toBe(
+          field === TASKS && subject.hostId === "preset:github-copilot"
+            ? "supported"
+            : "untested",
+        );
       }
       const configs = subjects.map(({ config }) => config);
+      if (field === TASKS) {
+        expect(rowCoverage(field, configs)).toEqual({ supported: 1, total: 1 });
+        expect(rowPassesSupportFilter(field, configs, "supported")).toBe(true);
+        expect(capabilityCoverage(field, subjects).full).toBe(1);
+        continue;
+      }
       expect(rowCoverage(field, configs)).toBeNull();
       for (const mode of ["missing", "partial", "supported"] as const) {
         expect(rowPassesSupportFilter(field, configs, mode)).toBe(false);

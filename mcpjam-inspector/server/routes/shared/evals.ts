@@ -1,4 +1,5 @@
 import { checkSkillConnection, checkSkillRunner, type ManualSkills } from "../../services/evals/experiment-skill-evidence.js";
+import { scriptedJourneySelectionSchema, unsupportedJourneyLaunch, type HostedJourneyLaunch } from "../../services/evals/scripted-journey-launch.js";
 import type {
   EvalAccountPlan,
   EvalAccountSelection,
@@ -370,6 +371,7 @@ export const passCriteriaSchema = z
   }));
 
 export const RunEvalsRequestSchema = z.object({
+  scenarioSelection: scriptedJourneySelectionSchema.optional(),
   projectId: z.string().optional(),
   suiteId: z.string().optional(),
   runAccounts: z.array(z.object({
@@ -697,6 +699,7 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
  * {@link EvalRunProvenance} beside the mutation call that has to honour it.
  */
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
+  journey?: HostedJourneyLaunch;
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
   sharedSkillBearer?: string;
@@ -2618,6 +2621,9 @@ export async function prepareEvalRun(
   request: RunEvalsWithManagerRequest,
   experiment?: import("../../services/evals/recorder.js").RoundLaunch,
 ): Promise<PreparedEvalRun> {
+  if (request.scenarioSelection && (!request.journey || experiment || !request.suiteId)) {
+    throw unsupportedJourneyLaunch();
+  }
   const {
     suiteId,
     projectId,
@@ -2637,6 +2643,8 @@ export async function prepareEvalRun(
     suiteRerun,
     iterationOverride,
     caseIds,
+    scenarioSelection,
+    journey,
     matchOptionsOverride,
     namedHostId,
     refreshSnapshot,
@@ -2892,7 +2900,7 @@ export async function prepareEvalRun(
   // the recorder below. `resolvedSuiteId`/`committedCases`/`failedCases` keep
   // their names so the run record + return below still reference them.
   const { suiteId: resolvedSuiteId, caseUpsert: authoredCaseUpsert } =
-    await authorEvalSuite({
+    journey && suiteId ? { suiteId, caseUpsert: { committed: [], failed: [] } } : await authorEvalSuite({
       hostAttachments: request.hostAttachments,
       convexClient,
       tests,
@@ -2928,6 +2936,7 @@ export async function prepareEvalRun(
   if (!environmentId && venueProjectId) {
     localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
+  let manualStartClient: ConvexHttpClient | undefined;
   if (request.manualSkills) {
     const { serverId } = request.manualSkills;
     if (!request.sharedSkillBearer || !suiteId || !idempotencyKey ||
@@ -2937,6 +2946,9 @@ export async function prepareEvalRun(
         "Sign in and start a new live run with a saved suite, selected server and request key.");
     }
     checkSkillRunner(launchHostConfig);
+    // Background renewal can switch to a delegated actor before start.
+    // Only the member can opt in; keep the renewing client for execution.
+    manualStartClient = createConvexClients(request.sharedSkillBearer).convexClient;
     const managers = new Set([clientManager]);
     if (request.evalAccounts) {
       for (const row of request.evalAccounts.plan) {
@@ -2990,7 +3002,7 @@ export async function prepareEvalRun(
   } = await startSuiteRunWithRecorder({
     convexClient,
     ...(experiment ? { experiment } : {}),
-    ...(request.manualSkills ? { manualSkills: request.manualSkills } : {}),
+    ...(request.manualSkills ? { manualSkills: request.manualSkills, manualStartClient } : {}),
     ...(experiment && !environmentId ? {
       environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
     } : {}),
@@ -3002,6 +3014,8 @@ export async function prepareEvalRun(
     toolSnapshotDebug,
     iterationOverride,
     caseIds,
+    scenarioSelection,
+    journey,
     matchOptionsOverride,
     namedHostId,
     runGroupId,

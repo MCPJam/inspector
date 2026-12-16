@@ -1,0 +1,300 @@
+import { createHmac } from "node:crypto";
+import { makeFunctionReference } from "convex/server";
+import type { ConvexHttpClient } from "convex/browser";
+import { ConvexError } from "convex/values";
+import { z } from "zod";
+import { matchOptionsSchema } from "@/shared/eval-matching";
+import { HOSTED_MODE } from "../../config.js";
+import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
+import { getServiceCredential } from "../service-credential.js";
+import type { MockRunBinding } from "../mock/registry.js";
+import { runnerCapabilities } from "./runner-capabilities.js";
+import {
+  requireReviewedJourneyCapability,
+  reviewedJourneyCapabilitySchema,
+} from "./reviewed-journey-capability.js";
+
+export const scriptedJourneySelectionSchema = z.strictObject({
+  runner: z.literal("scripted-v1"),
+  pins: z.tuple([
+    z.strictObject({
+      testCaseId: z.string().min(1),
+      evalScenarioRevisionId: z.string().min(1),
+    }),
+  ]),
+  runRole: z.literal("advisory").optional(),
+});
+export type ScriptedJourneySelection = z.infer<
+  typeof scriptedJourneySelectionSchema
+>;
+
+export const hostedJourneySchema = z.strictObject({
+  projectId: z.string().min(1),
+  suiteId: z.string().min(1),
+  environmentId: z.string().min(1),
+  tests: z.tuple([]),
+  suiteRerun: z.literal(true),
+  caseIds: z.tuple([z.string().min(1)]),
+  iterationOverride: z.literal(1),
+  scenarioSelection: scriptedJourneySelectionSchema,
+  idempotencyKey: z.string().min(1).max(256),
+  matchOptionsOverride: matchOptionsSchema.optional(),
+  reviewedCapability: reviewedJourneyCapabilitySchema.optional(),
+});
+
+type JourneyEstimateArgs = Pick<
+  z.infer<typeof hostedJourneySchema>,
+  | "suiteId"
+  | "environmentId"
+  | "caseIds"
+  | "iterationOverride"
+  | "scenarioSelection"
+>;
+type JourneyStartArgs = JourneyEstimateArgs &
+  Pick<
+    z.infer<typeof hostedJourneySchema>,
+    "idempotencyKey" | "matchOptionsOverride"
+  >;
+
+const capabilitySchema = z.object({
+  available: z.literal(true),
+  mockId: z.string(),
+  mockVersion: z.number().int().positive(),
+});
+const estimateJourneyLaunch = makeFunctionReference<
+  "query",
+  JourneyEstimateArgs,
+  { journeyCapability?: z.infer<typeof capabilitySchema> }
+>("testSuites:estimateSuiteRunCredits");
+
+export const journeyMockRunSchema = z.object({
+  runId: z.string().min(1),
+  epoch: z.literal(1),
+  version: z.number().int().positive(),
+});
+
+export type HostedJourneyLaunch = {
+  subject: string;
+  mockVersion: number;
+  admissionClient: ConvexHttpClient;
+  binding: MockRunBinding;
+};
+
+function hostedJourneyCredential(subject?: string) {
+  const credential = getServiceCredential();
+  if (!HOSTED_MODE || !subject || !credential) {
+    throw new WebRouteError(
+      403,
+      ErrorCode.JOURNEY_ACCESS_DENIED,
+      "Start this Journey as a member on hosted MCPJam.",
+    );
+  }
+  return { credential, subject };
+}
+
+export function signJourneyLaunch(
+  launch: Pick<HostedJourneyLaunch, "subject" | "mockVersion">,
+  args: {
+    suiteId: string;
+    environmentId?: string;
+    caseIds?: string[];
+    iterationOverride?: number;
+    scenarioSelection: ScriptedJourneySelection;
+    idempotencyKey?: string;
+    matchOptionsOverride?: object;
+    expectedEnvironmentRevision?: number;
+    expectedEnvironmentHostConfigId?: string;
+    expectedEnvironmentServerIds?: string[];
+  },
+) {
+  const { credential } = hostedJourneyCredential(launch.subject);
+  const expiresAt = Date.now() + 30_000;
+  const [pin] = args.scenarioSelection.pins;
+  const matching =
+    args.matchOptionsOverride &&
+    JSON.stringify(
+      Object.fromEntries(
+        Object.entries(args.matchOptionsOverride)
+          .filter(([, value]) => value !== undefined)
+          .sort(([left], [right]) => left.localeCompare(right)),
+      ),
+    );
+  const requestKey = JSON.stringify([
+    args.suiteId,
+    args.environmentId,
+    args.iterationOverride,
+    args.caseIds,
+    pin.testCaseId,
+    pin.evalScenarioRevisionId,
+    args.scenarioSelection.runRole,
+    args.idempotencyKey,
+    matching,
+  ]);
+  const message = JSON.stringify([
+    "mcpjam-scripted-journey-v1",
+    launch.subject,
+    requestKey,
+    launch.mockVersion,
+    expiresAt,
+    args.expectedEnvironmentRevision,
+    args.expectedEnvironmentHostConfigId,
+    args.expectedEnvironmentServerIds,
+  ]);
+  return {
+    mockVersion: launch.mockVersion,
+    expiresAt,
+    signature: createHmac("sha256", credential).update(message).digest("hex"),
+  };
+}
+
+const journeyRefusalStatus = {
+  JOURNEY_ACCESS_DENIED: 403,
+  JOURNEY_STALE_PIN: 409,
+  JOURNEY_UNSUPPORTED_LAUNCH: 400,
+  JOURNEY_ISOLATION_UNAVAILABLE: 409,
+  JOURNEY_ISOLATION_BUSY: 409,
+  JOURNEY_REQUIRED_JUDGE_UNAVAILABLE: 409,
+  IDEMPOTENCY_CONFLICT: 409,
+} satisfies Partial<Record<ErrorCode, number>>;
+
+function isJourneyRefusalCode(
+  value: string,
+): value is keyof typeof journeyRefusalStatus {
+  return Object.hasOwn(journeyRefusalStatus, value);
+}
+
+export function asJourneyRefusal(error: unknown): WebRouteError | undefined {
+  if (!(error instanceof ConvexError)) return;
+  const data: unknown = error.data;
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("code" in data) ||
+    typeof data.code !== "string" ||
+    !("message" in data) ||
+    typeof data.message !== "string"
+  )
+    return;
+  if (data.code === "IDEMPOTENCY_REPLAY_STALE") {
+    return new WebRouteError(409, ErrorCode.IDEMPOTENCY_CONFLICT, data.message);
+  }
+  if (!isJourneyRefusalCode(data.code)) return;
+  return new WebRouteError(
+    journeyRefusalStatus[data.code],
+    data.code,
+    data.message,
+  );
+}
+
+export function unsupportedJourneyLaunch() {
+  return new WebRouteError(
+    400,
+    ErrorCode.JOURNEY_UNSUPPORTED_LAUNCH,
+    "Select one saved environment, one scripted Journey and one iteration.",
+  );
+}
+
+export function missingJourneyIsolation() {
+  return new WebRouteError(
+    409,
+    ErrorCode.JOURNEY_ISOLATION_UNAVAILABLE,
+    "Choose an environment with one standalone mock and the built-in runner.",
+  );
+}
+
+const findJourneyRetry = makeFunctionReference<
+  "query",
+  { suiteId: string; idempotencyKey: string },
+  { runId: string } | null
+>("testSuites:findSuiteRunByIdempotencyKey");
+const startJourney = makeFunctionReference<
+  "mutation",
+  JourneyStartArgs & {
+    replayRunId: string;
+    runnerCapabilities: string[];
+    runtimeVenue: "hosted";
+    journeyHostedProof: ReturnType<typeof signJourneyLaunch>;
+  },
+  { runId: string; suiteId: string; status: string; deduped: boolean }
+>("testSuites:startTestSuiteRun");
+
+async function replayJourneyLaunch(
+  convex: ConvexHttpClient,
+  subject: string,
+  args: JourneyStartArgs,
+) {
+  const hit = await convex.query(findJourneyRetry, {
+    suiteId: args.suiteId,
+    idempotencyKey: args.idempotencyKey,
+  });
+  if (!hit) return;
+  // The replayRunId fence prevents this shortcut from ever opening a target.
+  // The replay-only proof does not claim a current mock version.
+  return convex.mutation(startJourney, {
+    ...args,
+    replayRunId: hit.runId,
+    runnerCapabilities: [...runnerCapabilities()],
+    runtimeVenue: "hosted",
+    journeyHostedProof: signJourneyLaunch({ subject, mockVersion: 1 }, args),
+  });
+}
+
+export async function prepareHostedJourneyLaunch(
+  convex: ConvexHttpClient,
+  bearer: string,
+  identity: string | undefined,
+  request: z.infer<typeof hostedJourneySchema>,
+) {
+  const { subject } = hostedJourneyCredential(identity);
+  const {
+    suiteId,
+    environmentId,
+    caseIds,
+    iterationOverride,
+    scenarioSelection,
+    idempotencyKey,
+    matchOptionsOverride,
+  } = request;
+  const estimate = {
+    suiteId,
+    environmentId,
+    caseIds,
+    iterationOverride,
+    scenarioSelection,
+  };
+  const retryArgs = { ...estimate, idempotencyKey, matchOptionsOverride };
+  const replay = () => replayJourneyLaunch(convex, subject, retryArgs);
+  try {
+    const retry = await replay();
+    if (retry) return { retry };
+    const readiness = await convex
+      .query(estimateJourneyLaunch, estimate)
+      .then((fresh) => {
+        requireReviewedJourneyCapability(
+          request.reviewedCapability,
+          fresh.journeyCapability,
+        );
+        return fresh;
+      })
+      .catch(async (error: unknown) => {
+        if (asJourneyRefusal(error)?.code !== ErrorCode.JOURNEY_ISOLATION_BUSY)
+          throw error;
+        const concurrent = await replay();
+        if (!concurrent) throw error;
+        return { concurrent };
+      });
+    if ("concurrent" in readiness) return { retry: readiness.concurrent };
+    const { journeyCapability } = readiness;
+    if (!journeyCapability?.available) throw missingJourneyIsolation();
+    const { mockId: mockServerId, mockVersion } = journeyCapability;
+    const journey: HostedJourneyLaunch = {
+      subject,
+      mockVersion,
+      admissionClient: convex,
+      binding: { run: null, bearer: () => bearer },
+    };
+    return { journey, mockPin: { mockServerId, mockVersion } };
+  } catch (error) {
+    throw asJourneyRefusal(error) ?? error;
+  }
+}

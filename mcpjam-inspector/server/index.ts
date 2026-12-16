@@ -245,6 +245,7 @@ import {
 } from "./config";
 import {
   DEFAULT_DOCUMENT_TITLE_TAG,
+  CANIUSE_THEME_SCRIPT,
   getCaniuseMetaTagsHtml,
   getCaniuseTitleTag,
 } from "./utils/caniuse-meta-tags";
@@ -897,11 +898,9 @@ if (process.env.NODE_ENV === "production") {
       if (CANIUSE_LANDING_HOSTS.has(landingHost)) {
         htmlContent = htmlContent.replace(
           DEFAULT_DOCUMENT_TITLE_TAG,
-          getCaniuseTitleTag(),
-        );
-        htmlContent = htmlContent.replace(
-          "</head>",
-          `${getCaniuseMetaTagsHtml()}</head>`,
+          getCaniuseTitleTag() +
+            getCaniuseMetaTagsHtml() +
+            withScriptNonce(CANIUSE_THEME_SCRIPT, documentScriptNonce(c)),
         );
       }
 

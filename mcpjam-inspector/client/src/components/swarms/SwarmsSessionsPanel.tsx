@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery } from "convex/react";
 import { MessageSquare } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { useFreeHistoryAccess } from "@/components/billing/HistoryAccessNotice";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -250,12 +251,18 @@ export function SwarmsSessionsPanel({
     };
   }
 
+  // Older sessions can exist outside the Free plan's history window.
+  const { isLimited } = useFreeHistoryAccess();
   const emptyListCopy = hostFilter
     ? "No loaded sessions for this client"
     : runIdSet
     ? "No sessions for this swarm run yet"
     : filtered
-    ? "No sessions for this persona yet"
+    ? isLimited
+      ? "No sessions for this persona in the last 7 days"
+      : "No sessions for this persona yet"
+    : isLimited
+    ? "No swarm sessions in the last 7 days"
     : "No swarm sessions yet";
 
   const listCountLabel =

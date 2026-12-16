@@ -177,6 +177,7 @@ import {
   usableExchangedBearer,
 } from "../../utils/org-bound-credential.js";
 import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
+import type { MockRunBinding } from "../../services/mock/registry.js";
 import { bindJourneyReferenceServer, usesJourneyReferenceAddress } from "../../services/evals/journey-reference-server.js";
 import { observeMockAnswered } from "../../services/mock/answer-marks.js";
 import {
@@ -1654,6 +1655,7 @@ export async function createAuthorizedManager(
   clientCapabilities?: Record<string, unknown>,
   options?: {
     mockPin?: { mockServerId: string; mockVersion: number };
+    journeyBinding?: MockRunBinding;
     journeyReferencePin?: { serverId: string; version: string };
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
@@ -1959,6 +1961,7 @@ export async function createAuthorizedManager(
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
     ...(pin?.mockServerId === serverId ? { pinnedVersion: pin.mockVersion } : {}),
+    ...(pin?.mockServerId === serverId && options?.journeyBinding ? { journeyBinding: options.journeyBinding } : {}),
     ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
       ? { advertiseSkillsExtension: true }
       : {}),
@@ -3643,6 +3646,8 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   rawBody: Record<string, unknown>,
   schema: S,
   options?: {
+    mockPin?: { mockServerId: string; mockVersion: number };
+    journeyBinding?: MockRunBinding;
     /** See `createAuthorizedManager`; no MCP initialization before authorization. */
     lazyConnect?: boolean;
     timeoutMs?: number;
@@ -3878,6 +3883,8 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     (runHostConfig ? hostClientCapabilities(runHostConfig) : undefined) ??
       (raw.clientCapabilities as Record<string, unknown> | undefined),
     {
+      ...(options?.mockPin && { mockPin: options.mockPin }),
+      ...(options?.journeyBinding && { journeyBinding: options.journeyBinding }),
       pluginComputerRuntime:
         options?.pluginComputerRuntime !== false && !!runHostConfig?.computer,
       ...(options?.lazyConnect ? { lazyConnect: true } : {}),

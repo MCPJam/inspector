@@ -23,6 +23,39 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("reports all three storage APIs on GitHub Copilot Desktop", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:github-copilot"];
+    for (const api of ["localStorage", "sessionStorage", "indexedDB"]) {
+      const field = hostConfigField(`sandbox.browserStorage.${api}`);
+      expect(getCaniuseSupportLevel(field, config)).toBe("supported");
+    }
+  });
+
+  it("shows verified Goose widget behavior in the public fallback", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:goose"];
+    for (const id of [
+      "appsCap.serverTools",
+      "appsCap.hostContextChanged",
+      "appsCap.message",
+      "sandbox.sameOriginAppIframe",
+      "toolResult.structuredContent",
+      "toolResult.content.text",
+      "toolResult.content.image",
+      "toolResult.content.audio",
+      "toolResult.content.resource",
+      "toolResult.content.resourceLink",
+    ]) {
+      const field = hostConfigField(id);
+      expect(PUBLIC_CAN_I_USE_FIELDS).toContain(field);
+      const level = getCaniuseSupportLevel(field, config);
+      expect(getCaniuseSupportLabel(level, id), id).toBe(
+        id === "sandbox.sameOriginAppIframe" ? "Yes" : "Supported"
+      );
+    }
+  });
+
   it("includes stable public capability slugs", () => {
     expect(getCaniuseCapabilityBySlug("sampling")?.field.id).toBe(
       "capabilities.sampling"

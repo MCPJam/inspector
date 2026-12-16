@@ -1,9 +1,26 @@
 import {
   MATCH_OPTIONS_DEFAULTS,
+  resolveMatchOptions,
   type EvalMatchOptions,
 } from "@mcpjam/sdk/matchers";
 import { checkRole } from "@mcpjam/sdk/predicates";
-import { isWidgetAssertion, type TestStep } from "@/shared/steps";
+import { isWidgetAssertion, type PromptTurn, type TestStep } from "@/shared/steps";
+
+/** Hash the effective matcher rules. An explicit mode equal to its default has no effect. */
+export function scoreMatchOptionsFor(
+  options: EvalMatchOptions | undefined,
+  turns: readonly PromptTurn[],
+): Record<string, unknown> {
+  const resolved = resolveMatchOptions(undefined, options);
+  const overrides = turns.flatMap((turn, index) =>
+    Object.entries(turn.expectedArgumentModes ?? {}).flatMap(([call, mode]) =>
+      mode === resolved.argumentMatching ? [] : [[index, Number(call), mode]],
+    ),
+  );
+  return overrides.length
+    ? { ...resolved, explicitArgumentModes: overrides }
+    : resolved;
+}
 
 /**
  * Required tool checks also become case matcher expectations. Apply the
