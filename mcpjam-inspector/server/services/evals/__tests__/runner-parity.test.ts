@@ -1207,6 +1207,71 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     expect(payload).toContain('"result":"failed"');
   });
 
+  it("hosted checks inherit exact matching even when a missing call skips the next check", async () => {
+    fetchMock.mockImplementation(async () => backendStreamResponse());
+    const assertion = {
+      type: "toolCalledWith",
+      toolName: "echo",
+      args: { args: { message: "hello" } },
+    };
+    await batchSuite({
+      model: HOSTED_MODEL,
+      extra: { matchOptions: { argumentMatching: "exact" } },
+      steps: [
+        { id: "p", kind: "prompt", prompt: "Echo hello" },
+        { id: "a", kind: "assert", assertion },
+        {
+          id: "b",
+          kind: "assert",
+          assertion: { ...assertion, toolName: "save" },
+        },
+      ],
+    });
+    const args = { ...assertion.args, argumentMatching: "exact" };
+    const update = convexClient.action.mock.calls.find(
+      ([ref]) => ref === "testSuites:updateTestIteration",
+    );
+    expect(update?.[1]).toMatchObject({
+      result: "failed",
+      metadata: {
+        predicates: [
+          {
+            passed: false,
+            reason: expect.stringContaining("(exact match)"),
+            predicate: { args },
+          },
+          { status: "not_applicable", predicate: { args } },
+        ],
+      },
+    });
+  });
+
+  it("local checks honor the case's ignore mode when the call has different arguments", async () => {
+    streamTextMock.mockReturnValue(
+      localStreamResult({
+        toolCalls: [{ toolName: "echo", args: { message: "other" } }],
+      }),
+    );
+    await batchSuite({
+      model: LOCAL_MODEL,
+      modelApiKeys: { openai: "sk-test" },
+      extra: { matchOptions: { argumentMatching: "ignore" } },
+      promptTurns: [
+        {
+          id: "p",
+          prompt: "Echo hello",
+          expectedToolCalls: [
+            { toolName: "echo", arguments: { message: "hello" } },
+          ],
+        },
+      ],
+    });
+    expect(convexClient.action).toHaveBeenCalledWith(
+      "testSuites:updateTestIteration",
+      expect.objectContaining({ result: "passed" }),
+    );
+  });
+
   it("hosted-batch step assert persists scoped predicate in metadata.predicates", async () => {
     fetchMock.mockImplementation(async () => backendStreamResponse());
     await batchSuite({

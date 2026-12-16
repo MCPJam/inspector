@@ -119,6 +119,7 @@ import {
   buildHostedStepHandlers,
 } from "./evals/step-handlers";
 import { buildHostedEvalSinks } from "./evals/hosted-eval-sinks";
+import { withCaseArgumentMatching } from "./evals/tool-assertion-matching";
 import {
   buildStepResultRecords,
   buildStepScriptedCheckFailures,
@@ -6025,7 +6026,7 @@ const runLocalIteration = async ({
     // `test.steps` verbatim when the case carries them, so the note applied to
     // `promptTurns` above would never reach a step-authored case.
     const steps = annotateStepsWithAttachments(
-      resolveSteps(test),
+      withCaseArgumentMatching(resolvedSteps, test.matchOptions),
       attachmentsNote,
     );
     const stepHandlers = buildLocalStepHandlers({
@@ -7928,7 +7929,7 @@ const runHostedIterationWithBrowser = async (
   // case carries them — so the note `seedAndAnnotateEvalAttachments` put on
   // `promptTurns` would never reach the model on a step-authored case.
   const steps = annotateStepsWithAttachments(
-    resolveSteps(test),
+    withCaseArgumentMatching(resolvedSteps, test.matchOptions),
     attachmentsNote,
   );
   /**
