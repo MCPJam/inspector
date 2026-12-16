@@ -336,7 +336,7 @@ export function SwarmFindingsView({
             analyzed", never a failure, and never a retry it can't use. */}
         {orgKeysNotice ??
           (journeyFindingsJob.status === "failed"
-            ? "Session analysis did not complete."
+            ? "Couldn't finish session analysis."
             : "Session analysis was skipped.")}
       </p>
     ));
@@ -569,7 +569,7 @@ function FailedFindingsRetryStatus({
   if (!retry.canRetry) {
     return (
       <p className="mb-3 text-sm text-muted-foreground">
-        Session analysis did not complete.
+        Couldn't finish session analysis.
       </p>
     );
   }
@@ -577,7 +577,7 @@ function FailedFindingsRetryStatus({
   return (
     <div className="mb-3 space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm text-muted-foreground">
-        <span>Session analysis did not complete.</span>
+        <span>Couldn't finish session analysis.</span>
         <Button
           type="button"
           variant="outline"
