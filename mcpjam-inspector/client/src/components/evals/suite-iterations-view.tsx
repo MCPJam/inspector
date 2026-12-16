@@ -42,6 +42,7 @@ import { suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
 import { HOSTED_MODE } from "@/lib/config";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import {
   useProjectServers,
@@ -1438,12 +1439,10 @@ export function SuiteIterationsView({
 
   // The suite's OWN host config — what an attachment-less suite runs under.
   const canQuerySuiteHostConfig = useActorCanQuery();
-  const suiteOwnHostConfig = useQuery(
-    "hostConfigsV2:getSuiteConfig" as never,
-    canQuerySuiteHostConfig && suite._id
-      ? ({ suiteId: suite._id } as never)
-      : "skip",
-  ) as HostConfigDtoV2 | null | undefined;
+  const { data: suiteOwnHostConfig } = useSoftQuery<HostConfigDtoV2 | null>(
+    "hostConfigsV2:getSuiteConfig",
+    canQuerySuiteHostConfig && suite._id ? { suiteId: suite._id } : "skip",
+  );
 
   const { servers: factsProjectServers } = useProjectServers({
     isAuthenticated,
