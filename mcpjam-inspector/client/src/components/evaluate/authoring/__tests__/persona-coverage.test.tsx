@@ -199,6 +199,10 @@ it("waits for the last page, even under Gaps, and keeps possible tool gaps disti
   ).toBeDisabled();
   fireEvent.click(screen.getByText("Gaps"));
   expect(screen.getByText("Possible tool gap")).toBeVisible();
+  fireEvent.click(screen.getByText("View Journeys"));
+  fireEvent.click(screen.getByText("New Journey"));
+  expect(openEditor).toHaveBeenCalledWith("g1");
+  fireEvent.click(screen.getByText("Hide Journeys"));
   expect(screen.queryByText("Bob")).toBeNull();
   fireEvent.click(screen.getByText("Load more Journeys"));
   expect(loadMore).toHaveBeenCalledWith(50);

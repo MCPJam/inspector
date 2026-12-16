@@ -44,7 +44,7 @@ function GoalRow({
     <Button
       size="sm"
       variant="outline"
-      disabled={!persona || !complete}
+      disabled={!persona || (!complete && !saved.length)}
       onClick={() => openEditor(goal._id)}
     >
       <Plus /> New Journey
