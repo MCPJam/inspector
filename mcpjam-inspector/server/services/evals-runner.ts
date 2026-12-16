@@ -774,12 +774,13 @@ export type EvalIterationOutcome = {
    */
   leftRecording?: true;
   incompleteSkillListing?: boolean;
+  incompleteToolListing?: boolean;
 };
 
 type GradeableEvalIterationOutcome =
   Pick<
     EvalIterationOutcome,
-    "infraError" | "leftRecording" | "skipped" | "timedOut" | "incompleteSkillListing"
+    "infraError" | "leftRecording" | "skipped" | "timedOut" | "incompleteSkillListing" | "incompleteToolListing"
   > & { evaluation: Pick<EvaluationResult, "passed"> };
 
 export function summarizeGradeableEvalIterations(
@@ -791,6 +792,7 @@ export function summarizeGradeableEvalIterations(
       outcome.infraError ||
       outcome.leftRecording ||
       outcome.incompleteSkillListing ||
+      outcome.incompleteToolListing ||
       outcome.skipped
     ) continue;
     summary.total += 1;
@@ -8017,6 +8019,7 @@ const runHostedIterationWithBrowser = async (
     // `runHarnessTurn` throws without one whenever servers are selected, which
     // for an eval suite is always.
     ...(harnessMcpProxy ? { harnessMcpProxy } : {}),
+    harnessServerNames: serverNamesForEval(selectedServers, environment),
     ...(harnessExecutionTarget ? { harnessExecutionTarget } : {}),
     // The iteration this run's harness turns record evidence against. Sent
     // only on the harness path with a real iteration row: a quick run has no
@@ -8265,9 +8268,8 @@ const runHostedIterationWithBrowser = async (
       };
     }
   }
-  // Pinned setup failure (server not connected) — drives `status:"setup_failed"`
-  // below, mirroring the local runner.
-  const pinnedSetupFailure = result.setupFailure;
+  const incompleteToolListing = result.errorSource === "setup" && result.errorCode === "server_not_connected";
+  const pinnedSetupFailure = result.setupFailure || incompleteToolListing;
   // Did OUR infrastructure fail the turn? Structured evidence only; a setup
   // failure of the server under test is never re-labelled as infra.
   const infraError = pinnedSetupFailure
@@ -8575,7 +8577,7 @@ const runHostedIterationWithBrowser = async (
     recorder,
     convexClient,
     convexAuthToken,
-    finishParams: { ...finishParams, incompleteSkillListing },
+    finishParams: { ...finishParams, incompleteSkillListing, incompleteToolListing },
     // Collected by `releaseEvalSandboxIfAny` before the box went away — the
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
@@ -8585,6 +8587,7 @@ const runHostedIterationWithBrowser = async (
 
   return {
     incompleteSkillListing,
+    incompleteToolListing,
     // An external-account turn spends no MCPJam credits, so its errors (the
     // vendor's own words) never stop the run as if MCPJam's had run out.
     creditsExhausted:

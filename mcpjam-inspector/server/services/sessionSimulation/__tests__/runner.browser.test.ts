@@ -60,6 +60,7 @@ document.body.append(label);
 })();
 `;
 
+const beforeFirstPrompt = vi.fn();
 const runAssistantTurnMock = vi.fn();
 const resolveSyntheticModelSourceMock = vi.fn();
 const persistChatSessionToConvexMock = vi.fn();
@@ -178,7 +179,11 @@ vi.mock("../../../utils/assistant-turn.js", async () => {
   >("../../../utils/assistant-turn.js");
   return {
     ...actual,
-    runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
+    runAssistantTurn: async (opts: { firstPersonaMessage?: () => Promise<string> }) => {
+      if (opts.firstPersonaMessage) await beforeFirstPrompt();
+      await opts.firstPersonaMessage?.();
+      return runAssistantTurnMock(opts);
+    },
   };
 });
 
@@ -533,6 +538,20 @@ afterEach(() => {
 });
 
 describe("runSyntheticHostSession — browser pipeline wiring", () => {
+  it("never starts the persona or assistant when the client cannot load tools", async () => {
+    createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
+    const args = baseAdapter({ runtime: { harness: "claude-code" } });
+    beforeFirstPrompt.mockRejectedValueOnce(Object.assign(
+      new Error("Claude Code: Server One (pending)"),
+      { details: { reason: "server_not_connected" } },
+    ));
+    const result = await runSyntheticHostSession(args);
+    expect(result).toMatchObject({ outcome: "failed", errorReason: "server_not_connected" });
+    expect(args.nextPersonaTurn).not.toHaveBeenCalled();
+    expect(runAssistantTurnMock).not.toHaveBeenCalled();
+    expect(args.onTurnPersisted).not.toHaveBeenCalled();
+  });
+
   it("refuses a required discovery route before building a manager or model", async () => {
     const args = baseAdapter({ runtime: { requireNativeToolDiscovery: true } });
     const factory = vi.fn(args.managerFactory);

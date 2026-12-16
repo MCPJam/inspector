@@ -119,7 +119,7 @@ vi.mock("../host-executed-mcp-tools.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../host-executed-mcp-tools.js")>()),
   projectSelectedMcpServersAsHostTools: vi.fn(async () => ({
     tools: {},
-    keyToServerId: {},
+    keyToServerId: { srv_docs: "srv_docs" },
     toolRegistry: new Map(),
   })),
 }));
@@ -257,6 +257,7 @@ async function sendCommand(agent: Record<string, unknown>, emitRejection = false
   const session = await harness.doStart({} as never);
   const forwarded: HarnessV1StreamPart[] = [];
   const control = (await session.doPromptTurn({
+    prompt: "Run the command",
     emit: (part: HarnessV1StreamPart) => forwarded.push(part),
   } as never)) as HarnessV1PromptControl;
   runtime.emit!({

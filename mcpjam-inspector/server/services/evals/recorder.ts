@@ -167,6 +167,7 @@ export type SuiteRunRecorder = {
   }): Promise<string | undefined>;
   finishIteration(args: {
     incompleteSkillListing?: boolean;
+    incompleteToolListing?: boolean;
     iterationId?: string;
     passed: boolean;
     toolsCalled: Array<{

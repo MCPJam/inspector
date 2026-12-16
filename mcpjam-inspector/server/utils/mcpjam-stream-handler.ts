@@ -1254,6 +1254,8 @@ export interface MCPJamHandlerOptions
    *  global env. Absent ⇒ harness runs without proxied MCP. See
    *  `harness-proxy-strategy.ts`. */
   harnessMcpProxy?: HarnessMcpProxyStrategy;
+  firstPersonaMessage?: () => Promise<string>;
+  harnessServerNames?: Record<string, string>;
   /**
    * Resolved `toolPolicy` decisions per selected server id, computed at launch
    * from the annotation cache. Present ⇒ each policied server's `.mcp.json`

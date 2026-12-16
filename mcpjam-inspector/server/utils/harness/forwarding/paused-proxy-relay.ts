@@ -14,12 +14,12 @@ export function hasOnlyRelayProxyEntries(servers: HarnessMcpJson["mcpServers"]) 
 }
 
 export const pausedProxyRelaySource = `
-async function mcpjamOpenPausedMcpRelay(config) {
+async function mcpjamOpenPausedMcpRelay(config, observeList) {
   const entries = Object.entries(config).filter(([, entry]) =>
-    entry.type === "http" && entry.headers?.["X-MCPJam-Proxy-Token"]?.startsWith("mcpjps3.") &&
-    new URL(entry.url).protocol === "https:" && new URL(entry.url).searchParams.has("k"));
+    entry.type === "http" && (observeList || entry.headers?.["X-MCPJam-Proxy-Token"]?.startsWith("mcpjps3.") &&
+    new URL(entry.url).protocol === "https:" && new URL(entry.url).searchParams.has("k")));
   if (!entries.length) return;
-  const [{ createServer }, { request }, { randomUUID }] = await Promise.all([
+  const [{ createServer, request: plainRequest }, { request }, { randomUUID }] = await Promise.all([
     import("node:http"), import("node:https"), import("node:crypto"),
   ]);
   const paths = new Map(entries.map(([key]) => ["/" + randomUUID(), key]));
@@ -32,7 +32,10 @@ async function mcpjamOpenPausedMcpRelay(config) {
     }
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) =>
       name.startsWith("mcp-") || ["accept", "content-type", "content-length", "last-event-id"].includes(name)));
-    const upstream = request(entry.url, { method: req.method, headers: { ...headers, ...entry.headers } }, reply => {
+    const observe = observeList?.(req, paths.get(req.url));
+    const send = entry.url.startsWith("http:") ? plainRequest : request;
+    const upstream = send(entry.url, { method: req.method, headers: { ...headers, ...entry.headers } }, reply => {
+      observe?.(reply);
       const headers = Object.fromEntries(Object.entries(reply.headers).filter(([name]) =>
         !["connection", "keep-alive", "transfer-encoding", "upgrade"].includes(name)));
       res.writeHead(reply.statusCode, headers);

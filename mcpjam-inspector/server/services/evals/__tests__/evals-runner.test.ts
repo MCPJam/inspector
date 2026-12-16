@@ -554,6 +554,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         { evaluation: { passed: true } },
         { evaluation: { passed: false }, timedOut: true },
         { evaluation: { passed: false }, skipped: true },
+        { evaluation: { passed: false }, incompleteToolListing: true },
       ]),
     ).toEqual({ total: 2, passed: 1, failed: 1 });
   });
