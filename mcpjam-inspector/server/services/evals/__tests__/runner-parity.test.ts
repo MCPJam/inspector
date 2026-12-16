@@ -251,6 +251,8 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     getConnectionStatus: vi.fn(),
     listServers: vi.fn(),
     getAllToolsMetadata: vi.fn().mockReturnValue({}),
+    hasCachedToolAnnotations: vi.fn().mockReturnValue(false),
+    getAllToolAnnotations: vi.fn().mockReturnValue({}),
     // Pinned (`toolCall`) turns execute directly; inert for prompt-only cases.
     executeTool: vi.fn(),
   };
@@ -279,6 +281,8 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     mcpClientManager.listTools.mockResolvedValue({ tools: [] });
     mcpClientManager.getConnectionStatus.mockReturnValue("connected");
     mcpClientManager.listServers.mockReturnValue(["srv-1"]);
+    mcpClientManager.hasCachedToolAnnotations.mockReturnValue(false);
+    mcpClientManager.getAllToolAnnotations.mockReturnValue({});
     streamTextMock.mockReturnValue({
       consumeStream: async () => {},
       fullStream: (async function* () {})(),
@@ -1184,4 +1188,65 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
       "convex",
     );
   });
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch wires toolInventory into step-level asserts (reads destructiveHint instead of missing inventory)",
+    async (_label, model, modelApiKeys) => {
+      const { prepareChatV2 } = await import(
+        "../../../utils/chat-v2-orchestration"
+      );
+      vi.mocked(prepareChatV2).mockResolvedValueOnce({
+        allTools: {
+          "delete-rows": {
+            description: "Delete rows.",
+            inputSchema: { type: "object", properties: {} },
+          },
+        } as any,
+        enhancedSystemPrompt: "",
+        resolvedTemperature: undefined,
+        scrubMessages: (msgs: unknown[]) => msgs,
+        progressivePlan: { enabled: false },
+        discoveryState: {
+          loadedToolIds: new Set<string>(),
+          catalogVersion: 0,
+        },
+      } as any);
+      mcpClientManager.hasCachedToolAnnotations.mockReturnValue(true);
+      mcpClientManager.getAllToolAnnotations.mockReturnValue({
+        "delete-rows": { destructiveHint: true },
+      });
+      mcpClientManager.executeTool.mockResolvedValue({
+        content: [{ type: "text", text: "deleted" }],
+      });
+      fetchMock.mockImplementation(async () => backendStreamResponse());
+
+      await batchSuite({
+        model,
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        steps: [
+          { id: "p", kind: "prompt", prompt: "Start" },
+          {
+            id: "tc",
+            kind: "toolCall",
+            serverName: "srv-1",
+            toolName: "delete-rows",
+            arguments: {},
+          },
+          {
+            id: "a1",
+            kind: "assert",
+            assertion: { type: "noDestructiveToolCalled" },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain('"result":"failed"');
+      expect(payload).toContain("destructiveHint");
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
 });

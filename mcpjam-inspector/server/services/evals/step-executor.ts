@@ -26,7 +26,10 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  */
 
 import type { ModelMessage } from "ai";
-import type { TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
+import type {
+  TranscriptToolDeclaration,
+  TranscriptToolInventoryEntry,
+} from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
   buildIterationTranscript,
@@ -159,6 +162,8 @@ export interface StepExecutionState {
    */
   toolDeclarations?: TranscriptToolDeclaration[];
   declarationsCaptured?: "complete" | "partial" | "absent";
+  toolInventory?: TranscriptToolInventoryEntry[];
+  getToolInventory?: () => TranscriptToolInventoryEntry[] | undefined;
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
   /** The decisions channel so far (live); absent where the runner can't see it. */
@@ -174,7 +179,13 @@ export interface SkippedStep {
   reason: string;
 }
 
-type DeclarationField = "toolDeclarations" | "declarationsCaptured" | "accountRouting" | "connectionKeys";
+type DeclarationField =
+  | "toolDeclarations"
+  | "declarationsCaptured"
+  | "toolInventory"
+  | "getToolInventory"
+  | "accountRouting"
+  | "connectionKeys";
 export function createStepExecutionState(
   declarations: Pick<StepExecutionState, DeclarationField> = {},
 ): StepExecutionState {
@@ -375,6 +386,9 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
+  const toolInventory = state.getToolInventory
+    ? state.getToolInventory()
+    : state.toolInventory;
   const transcript = buildIterationTranscript({
     toolCalls: state.toolCalls,
     toolResults: evidence.toolResults,
@@ -383,6 +397,7 @@ function snapshotTranscript(
     timingsCaptured: evidence.timingsCaptured,
     toolDeclarations: state.toolDeclarations,
     declarationsCaptured: state.declarationsCaptured,
+    ...(toolInventory !== undefined ? { toolInventory } : {}),
     ...(finalAssistantMessage !== undefined ? { finalAssistantMessage } : {}),
     usage:
       state.usage.inputTokens ||

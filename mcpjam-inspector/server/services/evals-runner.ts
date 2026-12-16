@@ -88,6 +88,7 @@ import { parseBrowserToolPolicy } from "./evals/browser-tool-policy.js";
 import {
   collectToolAnnotations,
   collectToolDeclarations,
+  toTranscriptToolInventory,
 } from "./evals/transcript-evidence";
 import { browserApprovalDeliveryFor } from "./evals/browser-tool-policy.js";
 import { evalBoxFilesystemIsReachable } from "./evals/eval-box-access";
@@ -6128,7 +6129,23 @@ const runLocalIteration = async ({
       buildSinks: makeSinks,
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
-    const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+    const stepState = createStepExecutionState({
+      ...toolDeclarations,
+      accountRouting,
+      getToolInventory: () =>
+        prepared?.allTools
+          ? toTranscriptToolInventory(
+              selectionDiscoveryForFinish
+                ? narrowToolsToAdvertised(
+                    prepared.allTools,
+                    selectionDiscoveryForFinish.progressivePlan,
+                    selectionDiscoveryForFinish.discoveryState,
+                  )
+                : prepared.allTools,
+              collectToolAnnotations(mcpClientManager, selectedServers),
+            )
+          : undefined,
+    });
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
     const stepOutcome = await executeStepsWithClientControls({
@@ -8151,7 +8168,19 @@ const runHostedIterationWithBrowser = async (
       : {}),
   });
   const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
-  const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+  const stepState = createStepExecutionState({
+    ...toolDeclarations,
+    accountRouting,
+    getToolInventory: () =>
+      toTranscriptToolInventory(
+        narrowToolsToAdvertised(
+          prepared.allTools,
+          prepared.progressivePlan,
+          prepared.discoveryState,
+        ),
+        collectToolAnnotations(mcpClientManager, selectedServers),
+      ),
+  });
   let result: Awaited<ReturnType<typeof executeSteps>>;
   let evidenceFailed = false;
   try {
