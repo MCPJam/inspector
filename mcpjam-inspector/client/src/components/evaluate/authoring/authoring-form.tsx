@@ -72,7 +72,7 @@ export function AuthoringForm({
         if (!open && !saving) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {goal
@@ -179,6 +179,7 @@ export function AuthoringForm({
               {persona ? "Goal" : "Background"}
             </Label>
             <Textarea
+              className="max-h-40 overflow-y-auto"
               aria-invalid={errors.notes ? true : undefined}
               aria-describedby={errors.notes ? `${id}-description-error` : undefined}
               id={`${id}-description`}
