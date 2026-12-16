@@ -163,9 +163,9 @@ export function formatTraceToolErrorLine(
 ): string {
   if (!detail) return `Tool error: ${errorText}`;
   if (detail.serverName) {
-    return `${detail.serverName} (${detail.errorReason}): ${errorText}`;
+    return `${detail.serverName} · ${detail.errorReason}: ${errorText}`;
   }
-  return `Tool error (${detail.errorReason}): ${errorText}`;
+  return `Tool error · ${detail.errorReason}: ${errorText}`;
 }
 
 export function readTraceToolErrorDetail(
