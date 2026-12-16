@@ -1657,6 +1657,7 @@ export async function createAuthorizedManager(
     mockPin?: { mockServerId: string; mockVersion: number };
     journeyBinding?: MockRunBinding;
     journeyReferencePin?: { serverId: string; version: string };
+    journeyReferenceBase?: import("../../services/evals/journey-reference-server.js").JourneyReferencePin;
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
     /** Set only from the server-resolved host Computer setting. */
@@ -1961,6 +1962,9 @@ export async function createAuthorizedManager(
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
     ...(pin?.mockServerId === serverId ? { pinnedVersion: pin.mockVersion } : {}),
+    ...(pin?.mockServerId === serverId && options?.journeyReferenceBase
+      ? { journeyReferenceBase: options.journeyReferenceBase }
+      : {}),
     ...(pin?.mockServerId === serverId && options?.journeyBinding ? { journeyBinding: options.journeyBinding } : {}),
     ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
       ? { advertiseSkillsExtension: true }
@@ -3648,6 +3652,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   options?: {
     mockPin?: { mockServerId: string; mockVersion: number };
     journeyBinding?: MockRunBinding;
+    journeyReferencePin?: { serverId: string; version: string };
     /** See `createAuthorizedManager`; no MCP initialization before authorization. */
     lazyConnect?: boolean;
     timeoutMs?: number;
@@ -3885,6 +3890,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     {
       ...(options?.mockPin && { mockPin: options.mockPin }),
       ...(options?.journeyBinding && { journeyBinding: options.journeyBinding }),
+      ...(options?.journeyReferencePin && { journeyReferencePin: options.journeyReferencePin }),
       pluginComputerRuntime:
         options?.pluginComputerRuntime !== false && !!runHostConfig?.computer,
       ...(options?.lazyConnect ? { lazyConnect: true } : {}),
