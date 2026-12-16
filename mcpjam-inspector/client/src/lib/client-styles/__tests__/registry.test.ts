@@ -223,9 +223,10 @@ describe("host-styles registry", () => {
     expect(getHostCapabilitiesForStyle("perplexity")).toEqual({});
   });
 
-  it("keeps Goose to its probed openLinks-only advertised surface", () => {
+  it("enables verified Goose tool calls without enabling messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},
+      serverTools: {},
     });
   });
 
