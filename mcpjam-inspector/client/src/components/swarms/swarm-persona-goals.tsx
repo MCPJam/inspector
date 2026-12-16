@@ -2,8 +2,18 @@ import { useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Textarea } from "@mcpjam/design-system/textarea";
+import { readEnvironmentErrorPayload } from "@/lib/environment-error";
 import { toast } from "@/lib/toast";
 import type { JourneyListJourney } from "./journey-list";
+
+const DEFAULT_SAVE_ERROR = "Couldn’t save goal changes. Try again.";
+
+function editGoalErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && "data" in error) {
+    return readEnvironmentErrorPayload(error.data, DEFAULT_SAVE_ERROR).message;
+  }
+  return DEFAULT_SAVE_ERROR;
+}
 
 type PersonaGoal = Pick<JourneyListJourney, "_id" | "goal">;
 
@@ -45,9 +55,11 @@ function EditGoal({
   // make the untouched draft look like an edit and write the old text back.
   const [opened, setOpened] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const restoreFocus = useRef(false);
   const close = () => {
     restoreFocus.current = true;
+    setError(null);
     setDraft(undefined);
   };
   if (draft === undefined) {
@@ -81,11 +93,14 @@ function EditGoal({
         event.preventDefault();
         if (saving || !goal || goal === opened) return;
         setSaving(true);
+        setError(null);
         try {
           await onSave(journey._id, goal);
           close();
-        } catch {
-          toast.error("Couldn’t save goal changes. Try again.");
+        } catch (err) {
+          const message = editGoalErrorMessage(err);
+          setError(message);
+          toast.error(message);
         } finally {
           setSaving(false);
         }
@@ -96,12 +111,21 @@ function EditGoal({
     >
       <Textarea
         aria-label="Goal"
+        aria-invalid={error ? true : undefined}
         autoFocus
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          if (error) setError(null);
+        }}
         readOnly={saving}
         required
       />
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={close}>
           Cancel

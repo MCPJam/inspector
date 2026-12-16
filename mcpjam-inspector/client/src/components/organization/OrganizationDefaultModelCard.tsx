@@ -39,7 +39,6 @@ import {
  *
  * Shows the saved model or a suggestion, without saving anything implicitly.
  * A model that can no longer run stays visible with the backend's reason.
- * Model pickers never use it, and each suite still chooses its own judge.
  *
  * Enterprise only, from the backend's `canEnable`, like the switch above it.
  * A model saved before the organization left Enterprise stays visible.

@@ -2162,7 +2162,7 @@ describe("web routes — chat-v2 hosted mode", () => {
         });
       });
       const message =
-        "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
+        "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
       handleMCPJamFreeChatModelMock.mockRejectedValueOnce(
         new WebClientTurnRefusedError("surface-unsupported", message),
       );

@@ -44,6 +44,13 @@ export const MCP_APPS_CLAUDE_SURFACE: ResolvedMcpAppsCapabilities =
 export const MCP_APPS_CHATGPT_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_CHATGPT as ResolvedMcpAppsCapabilities;
 
+// The regular web and desktop probe did not cover Work or mobile.
+// Keep their previous toolInfo default unless a profile overrides it.
+const CHATGPT_WORK_AND_MOBILE_SURFACE = Object.freeze({
+  ...MCP_APPS_CHATGPT_SURFACE,
+  toolInfo: true,
+});
+
 export const MCP_APPS_CURSOR_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_CURSOR as ResolvedMcpAppsCapabilities;
 
@@ -92,12 +99,7 @@ export const MCP_APPS_NO_CLAIMS_SURFACE: ResolvedMcpAppsCapabilities =
 export const MCP_APPS_COPILOT_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_COPILOT as ResolvedMcpAppsCapabilities;
 
-/**
- * Goose Desktop 1.38.0 captured MCP Apps surface. Goose renders MCP Apps and
- * exposes a rich HostContext (theme, display modes, style variables), but the
- * captured `ui/initialize.hostCapabilities` only advertised `openLinks`.
- * Keep the rest off until a probe demonstrates those bridge methods.
- */
+/** Use the SDK's verified Goose widget capabilities in the Playground. */
 export const MCP_APPS_GOOSE_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_GOOSE as ResolvedMcpAppsCapabilities;
 
@@ -236,19 +238,19 @@ export const HOST_STYLE_CAPABILITIES = {
   },
   // The ChatGPT phone apps run it too, in the phone's webview.
   "chatgpt-ios": {
-    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
   "chatgpt-android": {
-    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
   "chatgpt-work": {
-    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
   "chatgpt-work-desktop": {
-    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
   mistral: {
@@ -299,6 +301,16 @@ export const HOST_STYLE_CAPABILITIES = {
     mcpAppsCapabilities: {
       ...MCP_APPS_NO_CLAIMS_SURFACE,
       ...{
+        toolCancelled: true,
+        resourcePrefersBorder: true,
+        cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+        cspResourceDomains: {
+          script: true,
+          stylesheet: true,
+          image: true,
+          font: true,
+          media: true,
+        },
         hostContextChanged: true,
         resourceTeardown: true,
         toolInfo: true,

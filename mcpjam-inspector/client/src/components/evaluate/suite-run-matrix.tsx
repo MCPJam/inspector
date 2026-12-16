@@ -1,3 +1,4 @@
+import { useEvalsPreview } from "@/hooks/useEvalsPreview";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { useId, useState } from "react";
 import { useConvex, useConvexAuth, useQuery } from "convex/react";
@@ -616,6 +617,7 @@ export function ConfiguredSuiteRunReview(
   // environments, the server group picked here.
   const props = {
     ...reviewProps,
+    liveSkillsEnabled: useEvalsPreview(projectId, true),
     onClose: (options?: { preserveDraft: boolean }) => {
       if (!options?.preserveDraft) setDraft(null);
       reviewProps.onClose();

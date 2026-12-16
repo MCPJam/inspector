@@ -1,3 +1,4 @@
+import { useCaniuseTheme } from "@/lib/use-caniuse-theme";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { ArrowUpRight, ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
@@ -29,7 +30,6 @@ import {
 import { CaniuseSite } from "./CaniuseSite";
 import { ClientMap, capabilityResultLabel } from "./CaniuseClientMap";
 import { CaniuseShareDialog } from "./CaniuseShareDialog";
-import { ExtensionProbeRunList } from "./caniuse-extension-cell";
 import { extensionFieldId } from "./caniuse-extension-probes";
 
 const GROUPS = [
@@ -87,6 +87,7 @@ export function CaniuseCapabilityPage({
 }: {
   capabilitySlug: string | null | undefined;
 }) {
+  const theme = useCaniuseTheme();
   const { catalog } = useHostCatalog();
   const source = catalog ?? bundledHostCompatCatalog();
   const { hosts, subjects } = useMemo(
@@ -191,7 +192,7 @@ export function CaniuseCapabilityPage({
   }
 
   return (
-    <CaniuseSite current="capabilities">
+    <CaniuseSite theme={theme} current="capabilities">
       <div className="grid gap-5 py-6 md:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 lg:py-9">
         <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground md:hidden">
           Browse capabilities
@@ -398,23 +399,6 @@ export function CaniuseCapabilityPage({
                 )}
                 <ClientMap coverage={coverage} />
               </section>
-              {EXTENSION_IDS.has(capability.field.id) && (
-                <section
-                  className="mt-6"
-                  aria-labelledby="caniuse-runs-heading"
-                >
-                  <h2
-                    id="caniuse-runs-heading"
-                    className="mb-3 text-xl font-bold tracking-tight"
-                  >
-                    Probe runs
-                  </h2>
-                  <ExtensionProbeRunList
-                    coverage={coverage}
-                    fieldId={capability.field.id}
-                  />
-                </section>
-              )}
             </>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
