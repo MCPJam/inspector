@@ -749,7 +749,9 @@ async function executeSuiteFile(
     ...(result.termination === "aborted"
       ? { terminalStatus: "cancelled" as const }
       : {}),
-    results: observed.outcomes.flatMap((outcome) => outcome.evalResults),
+    results: observed.outcomes.flatMap((outcome) =>
+      outcome.evalResults.map((entry) => secrets.scrubDeep(entry))
+    ),
   };
 
   const uploadTarget = {
