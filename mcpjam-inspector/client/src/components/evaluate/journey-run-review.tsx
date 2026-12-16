@@ -42,7 +42,12 @@ function launchRefusal(error: unknown) {
   return launchRefusals.get(error.code);
 }
 
-export function JourneyRunReview(props: {
+export function JourneyRunReview({
+  projectId, suite, caseId, revisionId, revision,
+  pinned,
+  onStartingChange,
+  onBack,
+}: {
   projectId: string;
   suite: EvalSuite;
   caseId: string;
@@ -52,7 +57,6 @@ export function JourneyRunReview(props: {
   onStartingChange: (starting: boolean) => void;
   onBack: () => void;
 }) {
-  const { projectId, suite, caseId, revisionId, revision, pinned, onStartingChange, onBack } = props;
   const environmentLabel = useId();
   const hosted = isHostedMode();
   const canReview = hosted && pinned;
@@ -122,14 +126,10 @@ export function JourneyRunReview(props: {
       remember(null);
     } catch (error) {
       if (action === "check") {
-        setFailure("Couldn’t check for the run. Verify your Benchmark access, then select Check for run again.");
-        return;
+        return setFailure("Couldn’t check for the run. Verify your Benchmark access, then select Check for run again.");
       }
       const refusal = launchRefusal(error);
-      if (!refusal) {
-        setFailure("Couldn’t confirm the launch. Select Check for run to look it up.");
-        return;
-      }
+      if (!refusal) return setFailure("Couldn’t confirm the launch. Select Check for run to look it up.");
       // A refused retry doesn't settle the original launch.
       if (attempt) setCheckedKey(attempt.key);
       else remember(null);
