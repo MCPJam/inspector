@@ -191,7 +191,6 @@ function inactiveWidgetAction() {
 }
 
 export function createPersonaClientDriver(options: {
-  decisionBudget?: { attempts: number; replies: number };
   choose: (
     request: PersonaClientRequest,
     signal: AbortSignal,
@@ -200,8 +199,6 @@ export function createPersonaClientDriver(options: {
   present?: (action: ScriptedClientAction, signal: AbortSignal) => Promise<void>;
 }) {
   let order = 0;
-  const budget = options.decisionBudget;
-  let dispatched = 0;
   const seenApprovals = new Set<string>();
   const personaDenials = new Set<string>();
   const receipts: ClientActionReceipt[] = [];
@@ -242,7 +239,7 @@ export function createPersonaClientDriver(options: {
     ) => { value: T; outcome: ClientActionReceipt["outcome"] } | undefined;
   }): Promise<T> {
     const turnSignal = options.turnSignal();
-    if (!turnSignal || (budget && order >= budget.attempts)) return args.fallback;
+    if (!turnSignal) return args.fallback;
     const receipt: ClientActionReceipt = {
       id: crypto.randomUUID(),
       order: order++,
@@ -268,7 +265,6 @@ export function createPersonaClientDriver(options: {
         receipt.outcome = "unsupported";
         return args.fallback;
       }
-      if (budget && dispatched >= budget.replies) return args.fallback;
       const signal = AbortSignal.any([
         turnSignal,
         AbortSignal.timeout(replyTimeoutMs),
@@ -277,7 +273,6 @@ export function createPersonaClientDriver(options: {
       let onAbort: (() => void) | undefined;
       try {
         signal.throwIfAborted();
-        dispatched++;
         const cancelled = new Promise<never>((_, reject) => {
           onAbort = () => reject(signal.reason);
           signal.addEventListener("abort", onAbort, { once: true });
@@ -412,11 +407,7 @@ export function createPersonaClientDriver(options: {
       signal?: AbortSignal,
       input: unknown = {},
     ): Promise<boolean> {
-      if (
-        !invocationId ||
-        seenApprovals.has(invocationId) ||
-        (budget && seenApprovals.size >= budget.attempts)
-      ) {
+      if (!invocationId || seenApprovals.has(invocationId)) {
         return Promise.resolve(false);
       }
       seenApprovals.add(invocationId);

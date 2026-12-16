@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Keep answering Swarm questions and approval requests until the turn or session ends, even when the transcript fills up.
+Swarm sessions and Eval agent steps keep answering questions and approval requests until their deadlines, even when the transcript fills up.
