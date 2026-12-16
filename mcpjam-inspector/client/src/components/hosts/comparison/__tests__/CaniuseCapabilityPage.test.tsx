@@ -147,11 +147,15 @@ describe("CaniuseCapabilityPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows Tasks without claiming any published results", () => {
+  it("shows GitHub Copilot Desktop in the supported Tasks group", () => {
     renderCapability("mcp-tasks");
-    expect(
-      screen.getByRole("heading", { name: "Tasks" }),
-    ).toBeInTheDocument();
+    const group = screen.getByRole("region", { name: "Supported" });
+    expect(within(group).getByRole("img", { name: /GitHub Copilot Desktop/ })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Probe runs" })).toBeNull();
+  });
+
+  it("shares an extension without results without implying a failed test", () => {
+    renderCapability("client-credentials");
     expect(
       screen.getByText("No published client results yet."),
     ).toBeInTheDocument();

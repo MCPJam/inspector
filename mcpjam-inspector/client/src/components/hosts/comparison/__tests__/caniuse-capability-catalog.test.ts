@@ -23,6 +23,15 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("reports all three storage APIs on GitHub Copilot Desktop", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:github-copilot"];
+    for (const api of ["localStorage", "sessionStorage", "indexedDB"]) {
+      const field = hostConfigField(`sandbox.browserStorage.${api}`);
+      expect(getCaniuseSupportLevel(field, config)).toBe("supported");
+    }
+  });
+
   it("shows verified Goose widget behavior in the public fallback", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const { config } = subjects["preset:goose"];

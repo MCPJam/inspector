@@ -9,7 +9,7 @@ export const githubCopilotTemplate: HostTemplate = {
   id: "github-copilot",
   label: "GitHub Copilot Desktop",
   description:
-    "GitHub Copilot Desktop 1.7.0 on macOS. Inline and fullscreen MCP Apps with a dark theme.",
+    "GitHub Copilot Desktop 1.8.0 on macOS. Inline and fullscreen MCP Apps with a dark theme.",
   seed: () => ({
     ...emptyHostConfigInputV2({
       hostStyle: "github-copilot",
@@ -21,6 +21,7 @@ export const githubCopilotTemplate: HostTemplate = {
     }),
     clientCapabilities: {
       extensions: {
+        "io.modelcontextprotocol/tasks": {},
         "io.modelcontextprotocol/ui": {
           mimeTypes: ["text/html;profile=mcp-app"],
         },
@@ -62,6 +63,9 @@ export const githubCopilotTemplate: HostTemplate = {
         left: 0,
       },
       locale: "en-US",
+      timeZone: "America/Los_Angeles",
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
       containerDimensions: {
         width: 724,
         maxHeight: 6000,
@@ -76,10 +80,11 @@ export const githubCopilotTemplate: HostTemplate = {
     mcpProfile: {
       profileVersion: 1,
       paginationTraversal: "full",
+      extensions: { "com.mcpjam/tasks": { enabled: true } },
       initialize: {
         clientInfo: {
           name: "github/autopilot",
-          version: "1.7.0",
+          version: "1.8.0",
         },
         supportedProtocolVersions: ["2025-11-25"],
       },
@@ -94,7 +99,11 @@ export const githubCopilotTemplate: HostTemplate = {
           openaiApps: false,
         },
         sandbox: {
-          browserStorage: { localStorage: true },
+          browserStorage: {
+            localStorage: true,
+            sessionStorage: true,
+            indexedDB: true,
+          },
           sameOriginAppIframe: true,
           csp: {
             mode: "declared",

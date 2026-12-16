@@ -15,14 +15,17 @@ import {
   extensionFieldId,
   fieldExtensionEvidence,
   readExtensionProbe,
+  usesCopilotTasksDeclaration,
 } from "./caniuse-extension-probes";
 import { readEventsHostSetting } from "@mcpjam/sdk/browser";
 import { getSupportLevel } from "./support-level";
 import { SupportChip } from "./support-chip";
 import { useTouchTooltip } from "./use-touch-tooltip";
 
-// Profile settings describe what a client accepts. Only the run grades support.
 function extensionDetail(fieldId: string, { config }: HostComparisonSubject) {
+  if (fieldId === extensionFieldId("tasks") && usesCopilotTasksDeclaration(config)) {
+    return "Advertised by client";
+  }
   if (fieldId === extensionFieldId("skills")) {
     const advertised = readExtensionProbe(config, "skills")?.advertised;
     if (advertised != null) {
@@ -58,7 +61,7 @@ export function ExtensionProbeCell({
   const level = getSupportLevel(field, subject.config) ?? "untested";
   const evidence = fieldExtensionEvidence(field, subject.config);
   const label =
-    evidence?.level === "untested"
+    level === "untested" && evidence?.level === "untested"
       ? "No verdict"
       : getCaniuseSupportLabel(level, field.id);
   const detail = extensionDetail(field.id, subject);

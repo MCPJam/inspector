@@ -5635,6 +5635,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       clientCapabilities: {
         extensions: {
+          "io.modelcontextprotocol/tasks": {},
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -5676,6 +5677,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           left: 0,
         },
         locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
         containerDimensions: {
           width: 724,
           maxHeight: 6000,
@@ -5768,10 +5772,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         paginationTraversal: "full",
+        extensions: {
+          "com.mcpjam/tasks": {
+            enabled: true,
+          },
+        },
         initialize: {
           clientInfo: {
             name: "github/autopilot",
-            version: "1.7.0",
+            version: "1.8.0",
           },
           supportedProtocolVersions: ["2025-11-25"],
         },
@@ -5788,6 +5797,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           sandbox: {
             browserStorage: {
               localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
             },
             sameOriginAppIframe: true,
             csp: {

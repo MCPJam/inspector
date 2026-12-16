@@ -79,6 +79,24 @@ export function readExtensionProbe(
   return latest;
 }
 
+// Desktop declared Tasks during server discovery. A completed extension
+// probe takes precedence, including partial or negative results.
+export function usesCopilotTasksDeclaration(cfg: HostConfigDtoV2): boolean {
+  if (cfg.hostStyle !== "github-copilot") return false;
+  const result = readExtensionProbe(cfg, "tasks");
+  if (result && (result.level !== "untested" || result.advertised === false)) {
+    return false;
+  }
+  const extensions = cfg.clientCapabilities?.extensions;
+  return (
+    !!extensions &&
+    typeof extensions === "object" &&
+    "io.modelcontextprotocol/tasks" in extensions &&
+    extensions["io.modelcontextprotocol/tasks"] !== null &&
+    typeof extensions["io.modelcontextprotocol/tasks"] === "object"
+  );
+}
+
 export const CANIUSE_EXTENSION_ROWS: ReadonlyArray<{
   slug: string;
   field: HostConfigFieldDef;

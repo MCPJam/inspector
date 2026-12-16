@@ -1,4 +1,4 @@
-// Desktop 1.7.0 on macOS. Only the dark palette was captured.
+// Desktop 1.8.0 on macOS. Only the dark palette was captured.
 export function getGithubCopilotStyleVariables(): Record<string, string> {
   return {
     "--color-background-primary": "light-dark(#fff, #101112)",
