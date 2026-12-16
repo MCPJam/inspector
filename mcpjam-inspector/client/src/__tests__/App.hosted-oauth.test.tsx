@@ -3411,6 +3411,7 @@ describe("App hosted OAuth callback handling", () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
     window.history.replaceState({}, "", "/organizations/org-gone");
+    mockWorkOsAuthState.user = { id: "user-1" };
 
     mockUseAppState.mockImplementation(() => ({
       ...createAppStateMock(),
