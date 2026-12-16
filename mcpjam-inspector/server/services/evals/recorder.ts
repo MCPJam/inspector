@@ -1,4 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
+import {
+  readClimbServerInstructionLabel,
+  type ClimbServerInstructionLabel,
+} from "./climb-server-instruction-label.js";
 import { liveSkillTarget, previewTrace, type ManualSkills, type PreviewSkillTarget } from "./experiment-skill-evidence.js";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
@@ -131,6 +135,7 @@ export type SuiteRunRecorder = {
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
   experiment?: ExperimentLaunch & { serverId: string; number: number; parentMockVersion?: number };
+  climbServerInstructionLabel?: ClimbServerInstructionLabel;
   previewSkillTarget?: PreviewSkillTarget;
   codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
@@ -692,6 +697,7 @@ export type EvalRunProvenance =
 export const startSuiteRunWithRecorder = async ({
   experiment,
   manualSkills,
+  manualStartClient,
   convexClient,
   suiteId,
   notes,
@@ -736,6 +742,7 @@ export const startSuiteRunWithRecorder = async ({
   convexClient: ConvexHttpClient;
   experiment?: RoundLaunch;
   manualSkills?: ManualSkills;
+  manualStartClient?: ConvexHttpClient;
   suiteId: string;
   notes?: string;
   passCriteria?: {
@@ -980,11 +987,12 @@ export const startSuiteRunWithRecorder = async ({
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
+    const startClient = manualSkills && manualStartClient ? manualStartClient : convexClient;
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
           ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
-          : convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
+          : startClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
       // A backend that predates run accounts rejects the argument outright.
@@ -1108,6 +1116,12 @@ export const startSuiteRunWithRecorder = async ({
     deduped = !ownsExecution;
     recorder.experiment = { ...experiment.request, serverId: origin.serverId, number,
       parentMockVersion: origin.parentMockVersion };
+    if (ownsExecution) {
+      recorder.climbServerInstructionLabel = await readClimbServerInstructionLabel(
+        convexClient,
+        recorder.experiment,
+      );
+    }
   }
   recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 

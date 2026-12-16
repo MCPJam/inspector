@@ -251,6 +251,7 @@ import {
 import { buildLocalExecutionRecord } from "../utils/local-execution-record.js";
 import { postLocalUsage } from "../utils/org-model-stream-handler.js";
 import type { LocalModelCallSettled } from "./evals/drive-local-eval-turn.js";
+import type { ClimbServerInstructionLabel } from "./evals/climb-server-instruction-label.js";
 import {
   extractToolErrors,
   hasSkillTools,
@@ -1297,14 +1298,30 @@ function readinessLabel(manager: MCPClientManager, id: string, environment: RunE
   return label === id ? managerServerLabel(manager, id) || id : label;
 }
 
-/** Each selected server's name from the run's bindings, for prompt headings. */
+/** Each selected server's name for the model's server instructions. */
 function serverNamesForEval(
   serverIds: readonly string[],
   environment: RunEvalSuiteOptions["config"]["environment"] | undefined,
+  climbLabel?: ClimbServerInstructionLabel,
 ): Record<string, string> {
-  return Object.fromEntries(
+  const names = Object.fromEntries(
     serverIds.map((id) => [id, getServerLabelForEvalError(id, environment)]),
   );
+  if (!climbLabel || !Object.hasOwn(names, climbLabel.serverId)) return names;
+
+  const { serverId, label } = climbLabel;
+  const taken = Object.entries(names).some(
+    ([id, name]) => id !== serverId && (name.trim() || id) === label.trim(),
+  );
+  if (taken) {
+    logger.warn(
+      "[evals] Climb server instruction label is in use by another selected server",
+      { mockServerId: serverId },
+    );
+    return names;
+  }
+  names[serverId] = label;
+  return names;
 }
 
 function isMissingRuntimeServerError(error: unknown): boolean {
@@ -5729,7 +5746,11 @@ const runLocalIteration = async ({
         ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
         mcpClientManager,
         selectedServers,
-        serverNames: serverNamesForEval(selectedServers, environment),
+        serverNames: serverNamesForEval(
+          selectedServers,
+          environment,
+          recorder?.climbServerInstructionLabel,
+        ),
         modelDefinition,
         systemPrompt: system,
         temperature,
@@ -7640,7 +7661,11 @@ const runHostedIterationWithBrowser = async (
       ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
       mcpClientManager,
       selectedServers,
-      serverNames: serverNamesForEval(selectedServers, environment),
+      serverNames: serverNamesForEval(
+        selectedServers,
+        environment,
+        recorder?.climbServerInstructionLabel,
+      ),
       modelDefinition,
       systemPrompt,
       temperature,
