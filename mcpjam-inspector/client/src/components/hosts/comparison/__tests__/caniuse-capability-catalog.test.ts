@@ -1,3 +1,5 @@
+import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
+import { buildPresetCompareEntries } from "../host-compare-presets";
 import { describe, expect, it } from "vitest";
 import {
   CANIUSE_CAPABILITIES,
@@ -42,6 +44,28 @@ describe("caniuse capability catalog", () => {
       getCaniuseCapabilityForField(hostConfigField("capabilities.elicitation"))
         ?.slug
     ).toBe("elicitation");
+  });
+
+  it("reads user verification independently of form and URL elicitation", () => {
+    const field = hostConfigField("capabilities.userVerification");
+    expect(getCaniuseCapabilityBySlug("user-verification")?.field).toBe(field);
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    expect(publicCaniuseFieldsWithData(subjects)).toContain(field);
+    for (const id of ["codex", "chatgpt", "chatgpt-desktop"]) {
+      const { config } = subjects[`preset:${id}`];
+      expect(getCaniuseSupportLevel(field, config), id).toBe("supported");
+    }
+
+    const config = subjects["preset:codex"].config;
+    for (const userVerification of [undefined, false, null, []]) {
+      const clientCapabilities = {
+        elicitation: { form: {}, url: {} },
+        extensions: { "openai/elicitation": { form: {}, userVerification } },
+      };
+      expect(getCaniuseSupportLevel(field, { ...config, clientCapabilities })).toBe(
+        "neutral"
+      );
+    }
   });
 
   it("includes every CSP subtype as its own capability row", () => {
@@ -214,6 +238,24 @@ describe("caniuse capability catalog", () => {
     const compareIds = CLIENT_COMPARE_FIELDS.map((field) => field.id).sort();
 
     expect(compareIds).toEqual(expectedIds);
+  });
+
+  it("replaces the advertised Skills and Event delivery rows with the probe rows", () => {
+    const labels = CANIUSE_CAPABILITIES.map(({ field }) => field.label);
+    expect(labels.filter((label) => label.startsWith("Skills over MCP"))).toEqual([
+      "Skills over MCP",
+    ]);
+    expect(labels).not.toContain("Event delivery");
+    expect(labels.some((label) => /advertised/i.test(label))).toBe(false);
+    for (const [slug, fieldId, replacement] of [
+      ["skills-extension", "capabilities.skillsExtension", "skills-over-mcp"],
+      ["event-delivery", "eventsDeliveryModes", "mcp-events"],
+    ]) {
+      expect(getCaniuseCapabilityBySlug(slug)?.slug).toBe(replacement);
+      expect(getCaniuseCapabilityForField(hostConfigField(fieldId))?.slug).toBe(
+        replacement
+      );
+    }
   });
 
   it("keeps slugs unique and path-safe", () => {

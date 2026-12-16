@@ -11,20 +11,31 @@ import {
   MCPJAM_HOST_STYLE,
   N8N_HOST_STYLE,
   NOTION_HOST_STYLE,
+  OPENAI_APPS_FULL_SURFACE,
   PERPLEXITY_HOST_STYLE,
   SLACK_HOST_STYLE,
   SPEC_DEFAULT_HOST_CAPABILITIES,
   VSCODE_HOST_STYLE,
   findHostStyle,
+  getCompatRuntimeForStyle,
   getHostCapabilitiesForStyle,
   getHostStyleOrDefault,
   isKnownHostStyleId,
   listHostStyles,
+  listSelectableHostStyles,
   registerHostStyle,
   type HostStyleDefinition,
 } from "..";
 
 describe("host-styles registry", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "only shows %s when it is the saved style",
+    (id) => {
+      expect(listSelectableHostStyles().map((style) => style.id)).not.toContain(id);
+      expect(listSelectableHostStyles(id).map((style) => style.id)).toContain(id);
+    },
+  );
+
   it("registers built-in host styles by id", () => {
     expect(findHostStyle("mcpjam")).toBe(MCPJAM_HOST_STYLE);
     expect(findHostStyle("claude")).toBe(CLAUDE_HOST_STYLE);
@@ -278,4 +289,21 @@ describe("host-styles registry", () => {
       /already registered/
     );
   });
+});
+
+describe("ChatGPT phone styles", () => {
+  it.each(["chatgpt-ios", "chatgpt-android"] as const)(
+    "%s injects the full surface minus the three methods the phones lack",
+    (id) => {
+      expect(getCompatRuntimeForStyle(id)).toEqual({
+        injected: true,
+        capabilities: {
+          ...OPENAI_APPS_FULL_SURFACE,
+          notifyIntrinsicHeight: false,
+          setOpenInAppUrl: false,
+          selectFiles: false,
+        },
+      });
+    }
+  );
 });

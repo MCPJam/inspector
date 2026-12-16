@@ -62,6 +62,7 @@ import {
   sessionAuthMiddleware,
   scrubTokenFromUrl,
 } from "./middleware/session-auth";
+import { mountCaniuseMcp } from "./routes/caniuse-mcp.js";
 import { originValidationMiddleware } from "./middleware/origin-validation";
 import { localHostAllowlistMiddleware } from "./middleware/local-host-allowlist";
 import {
@@ -193,6 +194,7 @@ import {
   createLocalConnectorRoutes,
   mountInspectorWebConnectors,
 } from "./services/web-clients/inspector-endpoint.js";
+import { createLocalSignInRoutes } from "./services/web-clients/local-sign-in.js";
 import { mountWebClientRuntime } from "./services/web-clients/runtime-mount.js";
 import { assertHostedFirstPartyMcpUrls } from "./utils/hosted-mcp-base-fetch.js";
 import { loadPrivateEgressAllowlist } from "./utils/hosted-egress-guard.js";
@@ -406,6 +408,7 @@ const app = new Hono().onError((err, c) => {
     source: "app.onError",
     hop: "mcpjam_internal",
     context: { path: scrubCredentialUrl(c.req.path), method: c.req.method },
+    requestSignal: c.req.raw.signal,
   });
 
   // Hono runs `onError` INSIDE `next()`, so `requestLogContextMiddleware` never
@@ -522,6 +525,9 @@ app.use("*", indexingHeadersMiddleware);
 // 1c. Host allowlist (blocks DNS rebinding), local mode only.
 if (!HOSTED_MODE) app.use("*", localHostAllowlistMiddleware);
 
+// This host-scoped, read-only endpoint accepts cross-origin MCP clients.
+if (HOSTED_MODE) mountCaniuseMcp(app);
+
 // 2. Origin validation (blocks CSRF/DNS rebinding)
 app.use("*", originValidationMiddleware);
 
@@ -597,6 +603,7 @@ if (!HOSTED_MODE) {
   app.route("/api/apps", appsRoutes);
   app.route("/api/mcp", mcpRoutes);
   app.route("/api/web-clients/local-connectors", createLocalConnectorRoutes());
+  app.route("/api/web-clients/local", createLocalSignInRoutes());
 } else {
   // Only the hosted-open paths (health + public model catalog) are mounted;
   // the rest of /api/mcp and /api/apps stays 410'd by applyHostedPartition.
@@ -837,8 +844,9 @@ app.post("/api/shutdown", (c) => {
   return c.json({ ok: true });
 });
 
-// API endpoint to get MCP CLI config (for development mode)
+// CLI settings may contain credentials. Keep them out of the public HTML.
 app.get("/api/mcp-cli-config", (c) => {
+  c.header("Cache-Control", "no-store");
   const mcpConfig = getMCPConfigFromEnv();
   return c.json({ config: mcpConfig });
 });
@@ -927,18 +935,6 @@ if (process.env.NODE_ENV === "production") {
           "</head>",
           `${withScriptNonce(runtimeConfigScript, scriptNonce)}</head>`,
         );
-      }
-
-      // Inject MCP server config if provided via CLI
-      const mcpConfig = getMCPConfigFromEnv();
-      if (mcpConfig) {
-        const configScript = withScriptNonce(
-          `<script>window.MCP_CLI_CONFIG = ${JSON.stringify(
-            mcpConfig,
-          )};</script>`,
-          scriptNonce,
-        );
-        htmlContent = htmlContent.replace("</head>", `${configScript}</head>`);
       }
 
       // Guest bootstrap blob: mint a guest bearer server-side and inject it so

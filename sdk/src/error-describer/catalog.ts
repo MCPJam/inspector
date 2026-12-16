@@ -137,12 +137,19 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   // The guest input cap refused the request before any provider work. Signing
   // in, or sending less, is the fix.
   "account/guest_input_too_large": "user_config",
+  // The hosted chat body-limit middleware refused the request before any model
+  // call. Shortening the message or trimming history is the fix.
+  "chat/request_too_large": "user_config",
   "provider/mcpjam_limit_daily": "user_config",
   "provider/mcpjam_limit_monthly": "user_config",
   "provider/mcpjam_limit_insufficient": "user_config",
   // MCPJam retired the model the request names. Nothing failed: the backend
   // refused before any provider work, and choosing a current model is the fix.
   "provider/model_retired": "user_config",
+  // The request needs a provider that keeps no data and doesn't train on it
+  // (MCPJam pays for it, or the organization requires it), and none of the
+  // model's providers qualifies. Choosing another model is the fix.
+  "provider/no_zdr_endpoint": "user_config",
   // The chat does not fit the model's context window. Its size is the user's
   // to change, so it never pages.
   "provider/context_length_exceeded": "user_config",
@@ -909,6 +916,26 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "model-retired",
     "warning",
   ),
+  // The backend's `policy_no_zdr_endpoint` code. The rule is MCPJam's for
+  // requests it pays for, the organization's otherwise, and the code does not
+  // say which, so the copy lists both.
+  "provider/no_zdr_endpoint": entry(
+    "provider/no_zdr_endpoint",
+    "This model has no provider with zero data retention. Choose a different model.",
+    "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose a model from another provider.",
+    [
+      "This model isn't available as a hosted model. Choose a model from another provider, or use your own key in Playground chat.",
+      "Your organization's model data policy requires zero data retention or no training, so this model can't be used. Choose a model that meets the policy.",
+    ],
+    [
+      "Choose a model from another provider in the model picker, then run again.",
+      "On an eval or suite, change its saved model, then run again.",
+      "In Playground chat, add your own key for a provider other than OpenRouter under Settings → LLM Providers.",
+      "Ask an organization admin which models your organization's data policy allows.",
+    ],
+    "this-model-has-no-provider-with-zero-data-retention",
+    "warning",
+  ),
   // The backend's `context_length_exceeded` code, and the same refusal read
   // from a provider's sentence (direct engine, eval and swarm cards).
   "provider/context_length_exceeded": entry(
@@ -1018,6 +1045,20 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "In chat, start a new chat or shorten the conversation.",
     ],
     "request-too-large-for-a-guest",
+    "warning",
+  ),
+  "chat/request_too_large": entry(
+    "chat/request_too_large",
+    "Couldn't send because the request is too large",
+    "This chat and its tool results exceed the 5 MB chat size limit.",
+    [
+      "The latest message, attachments or earlier tool results pushed the request past the 5 MB chat size limit.",
+    ],
+    [
+      "Shorten your latest message or remove large attachments, then send again.",
+      "Edit an earlier message before a large tool result, or start a new chat.",
+    ],
+    "provider-errors",
     "warning",
   ),
   "provider/mcpjam_limit": entry(

@@ -385,10 +385,8 @@ function withPairedBrowser<T extends { browser?: PairedBrowserBox }>(
  * while the pool was saturated recorded its iterations as genuine failures,
  * and a capacity blip read as a quality regression on the run's chart.
  *
- * The LOOP is `withCapacityRetry`, shared with the Playground path; the POLICY
- * is {@link EVAL_SANDBOX_CAPACITY_POLICY}, which is deliberately not the
- * Playground's — see that constant for why a suite needs jitter and a much
- * shorter ceiling than one waiting user does.
+ * Suite admission sets the aggregate budget. Other callers use the bounded
+ * attempts in {@link EVAL_SANDBOX_CAPACITY_POLICY}.
  *
  * Every other failure (409, auth, a malformed body) is returned untouched on
  * the first attempt: only capacity is worth waiting on.
@@ -422,13 +420,16 @@ export async function provisionEvalSandbox(
     bearer: string;
     runtimeKind?: RuntimeKind;
     signal?: AbortSignal;
-    /**
-     * Shorter aggregate wait than the policy's default. The caller knows what
-     * is LEFT of the iteration's clock; this function only knows the policy,
-     * and a capacity wait that outlives the iteration it is blocking is pure
-     * waste.
-     */
+    /** Aggregate bound, including the wait for admission on each retry. */
     timeoutMs?: number;
+    admission?: {
+      bearer: () => string;
+      attempt: (
+        work: (signal: AbortSignal) => Promise<ControlPlaneResult<EvalSandbox>>,
+        signal: AbortSignal,
+        retry: boolean,
+      ) => Promise<ControlPlaneResult<EvalSandbox>>;
+    };
     onWait?: (info: { delayMs: number; resource?: string }) => void;
   },
 ): Promise<ControlPlaneResult<EvalSandbox>> {
@@ -436,14 +437,10 @@ export async function provisionEvalSandbox(
   const atCapacity = (result: Result): boolean =>
     !result.ok && result.status === 503 && result.code === "at_capacity";
 
-  const outcome = await withCapacityRetry<Result>(
-    // The attempt signal, not `args.signal`: `postJson` sets no timeout of its
-    // own, so a control plane that accepts the connection and then stalls must
-    // cost ONE attempt rather than the whole budget.
-    (_attempt, signal) =>
+  const request = (signal: AbortSignal) =>
       postJson<EvalSandbox>(
         "/evals/sandbox/provision",
-        bearerHeader(args.bearer),
+        bearerHeader(args.admission?.bearer() ?? args.bearer),
         {
           // Byte-identical to every suite-run request: `runId` first, and
           // absent only for a single-case iteration.
@@ -457,9 +454,19 @@ export async function provisionEvalSandbox(
           ...("attempt" in args && args.attempt ? { attempt: args.attempt } : {}),
         },
         signal,
-      ).then(withPairedBrowser),
+      ).then(withPairedBrowser);
+  const outcome = await withCapacityRetry<Result>(
+    (attempt, signal) => args.admission
+      ? args.admission.attempt(request, signal, attempt > 1)
+      : request(signal),
     {
       ...EVAL_SANDBOX_CAPACITY_POLICY,
+      // Only suite cases have a separate admission clock. Their retry lane
+      // starts the request timer after admission, not while waiting in line.
+      ...(args.admission ? {
+        maxAttempts: Infinity,
+        attemptTimeoutMs: args.timeoutMs,
+      } : {}),
       totalBudgetMs:
         args.timeoutMs ?? EVAL_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
       shouldRetry: atCapacity,

@@ -183,6 +183,8 @@ import {
 import { appendScenarioPredicatesAsAssertSteps } from "@/shared/predicate-migration";
 import {
   failsOnToolError,
+  ownsToolCheck,
+  withToolCheck,
   withFailOnToolError,
 } from "@/shared/tool-error-policy";
 
@@ -308,7 +310,7 @@ import { SimpleCaseForm } from "../evaluate/simple-case/simple-case-form";
 import { CaseSpine } from "../evaluate/case-spine/case-spine";
 import { DescribeCaseSteps } from "../evaluate/case-steps/draft-case-steps";
 import { ToolErrorSwitch } from "../evaluate/tool-error-switch";
-import { CaseJudgeAnswer } from "../evaluate/case-scorecard/case-judge-answer";
+import { IterationCaseJudgeAnswer } from "../evaluate/case-scorecard/case-judge-answer";
 import {
   buildCaseScorecard,
   type CaseScorecardInput,
@@ -2524,16 +2526,30 @@ export function TestTemplateEditor({
     setEditForm((current) => (current ? { ...current, steps: next } : current));
   }, []);
 
-  const setFailOnToolError = useCallback((next: boolean) => {
-    setEditForm((current) =>
-      current
-        ? {
-            ...current,
-            advancedConfig: withFailOnToolError(current.advancedConfig, next),
-          }
-        : current,
-    );
-  }, []);
+  const outcomePolicy = suite?.defaultAcceptancePolicy === "expectedOutcome";
+  const setFailOnToolError = useCallback(
+    (next: boolean) => {
+      setEditForm((current) =>
+        current
+          ? {
+              ...current,
+              ...(outcomePolicy
+                ? {
+                    predicates:
+                      withToolCheck(current.predicates, next) ?? undefined,
+                  }
+                : {
+                    advancedConfig: withFailOnToolError(
+                      current.advancedConfig,
+                      next,
+                    ),
+                  }),
+            }
+          : current,
+      );
+    },
+    [outcomePolicy],
+  );
 
   // Latest `steps` mirrored into a ref so the recorder's append (a stable
   // callback) can read the current step list without putting `editForm` in its
@@ -5742,9 +5758,12 @@ export function TestTemplateEditor({
                       }
                       suiteJudgeConfig={suite?.judgeConfig}
                       suiteJudgeRubric={suite?.judgeRubric}
-                      failOnToolError={failsOnToolError(
-                        editForm.advancedConfig,
-                      )}
+                      outcomePolicy={outcomePolicy}
+                      failOnToolError={
+                        outcomePolicy
+                          ? ownsToolCheck(editForm.predicates)
+                          : failsOnToolError(editForm.advancedConfig)
+                      }
                       onFailOnToolErrorChange={setFailOnToolError}
                       capabilities={caseCapabilities.capabilities}
                       evalValidationBorderClass={evalValidationBorderClass}
@@ -6027,11 +6046,6 @@ export function TestTemplateEditor({
                               )
                             : null
                       }
-                      run={workspaceTrialRun}
-                      judgeCase={resolveIterationJudge(
-                        selectedTrialIteration(workspaceSelectedTrial),
-                        suiteRuns,
-                      )}
                       iterations={recentIterations}
                       suiteRuns={suiteRuns}
                       hostNamesById={hostNamesById}
@@ -6187,15 +6201,15 @@ export function TestTemplateEditor({
                                 // The tab owns launch-triggered judging; this
                                 // row owns presentation and the review control.
                                 useSpine ? (
-                                  <CaseJudgeAnswer
-                                    run={workspaceTrialRun ?? null}
-                                    iteration={workspacePersistedIteration}
-                                    isQuickRun={
-                                      !workspacePersistedIteration.suiteRunId
+                                  <IterationCaseJudgeAnswer
+                                    goalRole={
+                                      workspacePersistedIteration
+                                        .testCaseSnapshot?.acceptancePolicy
+                                        ?.goalCompletion.role
                                     }
-                                    skippedForCase={
-                                      editForm?.judgeConfigOverride
-                                        ?.goalCompletion?.enabled === false
+                                    run={workspaceTrialRun ?? null}
+                                    iterationId={
+                                      workspacePersistedIteration._id
                                     }
                                     onOpenSuiteSettings={onEditJudge}
                                     hidden={Boolean(
@@ -6221,7 +6235,7 @@ export function TestTemplateEditor({
                                         }
                                       />
                                     ) : null}
-                                  </CaseJudgeAnswer>
+                                  </IterationCaseJudgeAnswer>
                                 ) : ctx.reviewActive &&
                                   resolveIterationJudge(
                                     workspacePersistedIteration,
@@ -6332,7 +6346,13 @@ export function TestTemplateEditor({
                       ) : null}
                       {editForm && !readOnly ? (
                         <ToolErrorSwitch
-                          checked={failsOnToolError(editForm.advancedConfig)}
+                          outcomePolicy={outcomePolicy}
+                          suiteChecks={suite?.defaultPredicates}
+                          checked={
+                            outcomePolicy
+                              ? ownsToolCheck(editForm.predicates)
+                              : failsOnToolError(editForm.advancedConfig)
+                          }
                           onCheckedChange={setFailOnToolError}
                         />
                       ) : null}

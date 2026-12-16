@@ -3,6 +3,8 @@ import { assertPendingPolicy, nativePolicyDigest, stampNativeForwardingPolicy } 
 import { getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../../shared/task-owner.js";
 import { taskConnectionKey } from "../../../utils/task-connection-key.js";
+import { mockTransportOf } from "../../../utils/mock-servers.js";
+import { registerMockInProcessHandler, type MockInProcessHandler } from "../../../services/mock/registry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -89,6 +91,45 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("forwards skill defaults only for an opted-in round on its verified mock version", async () => {
+    const authorize = (version: number, advertiseSkillsExtension = false, pinned = true) => {
+      global.fetch = vi.fn(async () => Response.json({
+        results: {
+          "server-1": {
+            ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
+            oauthAccessToken: "stored-token",
+            serverConfig: {
+              transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+              mock: { mockId: "server-1", version, contentHash: "a".repeat(64) },
+            },
+          },
+        },
+      }));
+      return createAuthorizedManager({}, "bearer", "project", ["server-1"], 1_000, undefined, undefined, {
+        lazyConnect: true, advertiseSkillsExtension,
+        ...(pinned ? { mockPin: { mockServerId: "server-1", mockVersion: 3 } } : {}),
+      });
+    };
+    await expect(authorize(4)).rejects.toThrow("verify the mock version");
+    const handler = vi.fn<MockInProcessHandler>(async () => Response.json({}));
+    registerMockInProcessHandler(handler);
+    try {
+      for (const [enabled, pinned] of [[false, true], [true, false], [true, true]]) {
+        const result = await authorize(3, enabled, pinned);
+        const dispatch = mockTransportOf(result.authorizedServerConfigs?.["server-1"] ?? {});
+        if (!dispatch) throw new Error("Expected an in-process mock");
+        await dispatch("https://fixture.example/mock", { method: "POST", body: "{}" });
+      }
+      const profiles = handler.mock.calls.map(([, , door]) => door.profile);
+      expect(profiles[0]).not.toHaveProperty("advertiseSkillsExtension");
+      expect(profiles[1]).not.toHaveProperty("advertiseSkillsExtension");
+      expect(profiles[2].advertiseSkillsExtension).toBe(true);
+      expect(profiles[2].clientCapabilities).toBeUndefined();
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
   it("prevents a traffic-limited Swarm from connecting over legacy SSE", async () => {
     const manager = async (httpVariant?: "sse") => {
       global.fetch = vi.fn(async () =>
@@ -636,7 +677,7 @@ describe("web auth manager batching", () => {
     );
   });
 
-  it("surfaces the first batch failure in input order", async () => {
+  it.each([undefined, "server-a", "server-b"])("surfaces the first batch failure in input order with pin %s", async (pinned) => {
     global.fetch = vi.fn(async () => {
       return new Response(
         JSON.stringify({
@@ -668,12 +709,15 @@ describe("web auth manager batching", () => {
         "bearer-token",
         "project-1",
         ["server-b", "server-a"],
-        10_000
+        10_000,
+        undefined,
+        undefined,
+        pinned ? { mockPin: { mockServerId: pinned, mockVersion: 3 } } : undefined,
       )
     ).rejects.toMatchObject<WebRouteError>({
       status: 404,
       code: "NOT_FOUND",
-      message: '"server-b" couldn\'t connect: server-b failed. Check the server\'s settings on the Servers page.',
+      message: '"server-b" couldn\'t connect: server-b failed. Check the server\'s settings on the Connect tab.',
     });
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -734,7 +778,7 @@ describe("web auth manager batching", () => {
     expect(result.refusedServers?.["server-a"]).toMatchObject({
       status: 403,
       code: "FORBIDDEN",
-      message: '\"A\" couldn\'t connect: server-a failed. Check the server\'s settings on the Servers page.',
+      message: '\"A\" couldn\'t connect: server-a failed. Check the server\'s settings on the Connect tab.',
       details: { serverId: "server-a", serverName: "A" },
     });
     expect(result.refusedServers?.["server-c"]).toMatchObject({
@@ -816,7 +860,7 @@ describe("web auth manager batching", () => {
     global.fetch = batch(true);
     await expect(run()).rejects.toMatchObject({
       status: 403,
-      message: '"srv-chosen" couldn\'t connect: srv-chosen failed. Check the server\'s settings on the Servers page.',
+      message: '"srv-chosen" couldn\'t connect: srv-chosen failed. Check the server\'s settings on the Connect tab.',
     });
   });
 
@@ -1993,7 +2037,7 @@ describe("web auth manager batching", () => {
     // an authorization server on the user's machine — so it reports why. Without
     // this pre-connect pass the fallback only ever covered a mid-session 401,
     // and the FIRST connect after expiry failed with "requires OAuth
-    // authentication. Please complete the OAuth flow first", to a user who had.
+    // authentication. Go to the Connect tab...", to a user who had.
     global.fetch = vi.fn(async (input, init) => {
       const url = fetchUrl(input);
       if (url.endsWith("/web/authorize-batch")) {
@@ -2187,7 +2231,7 @@ describe("web auth manager batching", () => {
       status: 401,
       code: "UNAUTHORIZED",
       message:
-        '"Asana" needs you to sign in. Sign in from the Servers page, then try again.',
+        '"Asana" needs you to sign in. Sign in from the Connect tab, then try again.',
       details: {
         oauthRequired: true,
         serverId: "server-1",
@@ -2271,7 +2315,7 @@ describe("web auth manager batching", () => {
         serverUrl: "https://server-1.example.com/mcp",
       },
     });
-    expect(error.message).not.toContain("complete the OAuth flow first");
+    expect(error.message).not.toContain("Go to the Connect tab");
   });
 
   it("names the organization's export policy instead of asking for a reauthorize", async () => {
@@ -2340,7 +2384,7 @@ describe("web auth manager batching", () => {
         serverUrl: "https://server-1.example.com/mcp",
       },
     });
-    expect(error.message).not.toContain("complete the OAuth flow first");
+    expect(error.message).not.toContain("Go to the Connect tab");
     expect(error.details?.oauthRequired).toBeUndefined();
   });
 
@@ -2358,7 +2402,7 @@ describe("web auth manager batching", () => {
         'Credentials for "Asana" are being refreshed by another request. Try again in 5 seconds.',
     });
     expect(error.headers).toEqual({ "Retry-After": "5" });
-    expect(error.message).not.toContain("complete the OAuth flow first");
+    expect(error.message).not.toContain("Go to the Connect tab");
   });
 
   it("omits the retry delay when the backend sends no oauthRetryAfterMs", async () => {
@@ -2373,6 +2417,37 @@ describe("web auth manager batching", () => {
     expect(error.headers).toBeUndefined();
   });
 
+  it.each([
+    [
+      "refresh_token_unavailable",
+      'Your sign-in to "Asana" expired, and its server doesn\'t let MCPJam renew it. Reconnect "Asana" to continue.',
+    ],
+    [
+      "refresh_token_invalid",
+      '"Asana" rejected MCPJam\'s saved sign-in. Reconnect "Asana" to continue.',
+    ],
+    [
+      "some_future_reason",
+      'Server "Asana" requires OAuth authentication. Go to the Connect tab to complete the OAuth flow and try again.',
+    ],
+  ])("says why the %s sign-in is gone and asks for a reconnect", async (reason, message) => {
+    global.fetch = batchWithOAuthUnavailableReason(reason);
+
+    const error = await captureConnectError();
+
+    expect(error).toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message,
+      details: {
+        oauthRequired: true,
+        oauthUnavailableReason: reason,
+        serverId: "server-1",
+        serverName: "Asana",
+      },
+    });
+  });
+
   // A token in the request body is the caller's, not the saved credential the
   // backend withheld. Were it allowed to skip the refusal, every reason above
   // would be only as strong as a request that leaves the token out.
@@ -2381,6 +2456,8 @@ describe("web auth manager batching", () => {
     ["credential_export_denied", 403],
     ["authorization_server_unreachable", 503],
     ["refresh_in_progress", 429],
+    ["refresh_token_unavailable", 401],
+    ["refresh_token_invalid", 401],
   ])(
     "keeps the %s refusal when the request carries its own token",
     async (reason, status) => {
