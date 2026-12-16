@@ -9,9 +9,9 @@ export function newJourneyCaseInput(revision: Revision) {
   const prompt = steps.find((step) => step.kind === "prompt");
   const query = prompt?.kind === "prompt" ? prompt.prompt : "";
   const expectedOutput = revision.goal.goal;
-  if (!query.trim() || !expectedOutput.trim())
+  if (!steps.length || !expectedOutput.trim() || (prompt && !query.trim()))
     throw new Error(
-      "This Journey needs a prompt and goal before creating a case.",
+      "Add valid scripted steps and a goal before creating a case.",
     );
   const models: [] = [];
   return { title, query, expectedOutput, steps, models };
