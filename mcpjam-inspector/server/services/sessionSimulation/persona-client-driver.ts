@@ -197,22 +197,22 @@ function inactiveWidgetAction() {
 }
 
 export function createPersonaClientDriver(options: {
-  preferenceBinding?: PreferenceBinding;
   choose: (
     request: PersonaClientRequest,
     signal: AbortSignal,
   ) => Promise<string>;
   turnSignal: () => AbortSignal | undefined;
+  preferenceBinding?: PreferenceBinding;
   present?: (action: ScriptedClientAction, signal: AbortSignal) => Promise<void>;
 }) {
   let order = 0;
+  const seenApprovals = new Set<string>();
+  const personaDenials = new Set<string>();
   const preferences = options.preferenceBinding && options.present
     ? new SwarmPreferences(options.preferenceBinding) : undefined;
   const reused = new Set<string>();
   let appsOmitted = 0;
   const appReuses: Array<{ invocationId: string; serverId: string; toolName: string; widgetId?: string }> = [];
-  const seenApprovals = new Set<string>();
-  const personaDenials = new Set<string>();
   const receipts: ClientActionReceipt[] = [];
   const invocationContext = new AsyncLocalStorage<Invocation>();
   const active = new Set<Invocation>();
