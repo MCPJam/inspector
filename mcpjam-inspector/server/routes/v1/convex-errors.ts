@@ -207,6 +207,12 @@ export interface TranslateConvexWriteErrorOptions {
   fallbackMessage?: string;
   /** Copy for a 404 that may equally be a missing parent or no access. */
   notFoundMessage?: string;
+  /**
+   * Whether a structured `NOT_FOUND` keeps the backend's own message or
+   * collapses to `notFoundMessage` (default `false` so other routes keep their
+   * own neutral resource copy).
+   */
+  preserveNotFoundMessage?: boolean;
   /** Copy for a 409 when the backend sent none. */
   conflictMessage?: string;
   /**
@@ -389,6 +395,7 @@ export function translateConvexWriteError(
     resource,
     fallbackMessage = `${resource} write rejected by the platform`,
     notFoundMessage = `${resource} not found`,
+    preserveNotFoundMessage = false,
     conflictMessage = `${resource} changed since you loaded it.`,
     adminFailureIsForbidden = true,
   } = options;
@@ -732,7 +739,8 @@ export function translateConvexWriteError(
     return new WebRouteError(
       404,
       ErrorCode.NOT_FOUND,
-      structuredMessage ?? notFoundMessage
+      (preserveNotFoundMessage ? structuredMessage : undefined) ??
+        notFoundMessage
     );
   }
   if (code === "FORBIDDEN") {
