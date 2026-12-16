@@ -83,9 +83,10 @@ it("warns which case data will be replaced before writing an explicitly selected
 });
 
 it("creates a first case in the selected Benchmark, then requires explicit revision-aware pin review", async () => {
+  const onCaseSelected = vi.fn();
   const benchmark = { _id: "benchmark", projectId: "project", name: "First Benchmark" };
   let rows: { _id: string; testSuiteId: string; title: string; revisionNumber: number }[] = [];
-  const row = { _id: "new-case", testSuiteId: benchmark._id, title: "Hotel search", revisionNumber: 0 };
+  const row = { _id: "new-case", testSuiteId: benchmark._id, title: "Hotel search", revisionNumber: 1 };
   useQueries.mockImplementation(({ result }) => !result ? {} : { result: getFunctionName(result.query) === "testSuites:getTestSuitesOverview" ? [{ suite: benchmark }] : rows });
   query.mockResolvedValue(row);
   save.mockImplementation(async (args) => {
@@ -93,18 +94,21 @@ it("creates a first case in the selected Benchmark, then requires explicit revis
     return { ...row, evalScenarioRevisionId: original._id };
   });
   const revision = { ...original, content: { ...original.content, caseDefinition: { ...original.content.caseDefinition, rubric: [] } } };
-  render(<ScenarioEditor projectId="project" goal={goal} revision={revision} persona={persona} benchmarkId={benchmark._id} onBack={vi.fn()} onSaved={vi.fn()} />);
+  render(<ScenarioEditor projectId="project" goal={goal} revision={revision} persona={persona} benchmarkId={benchmark._id} onBack={vi.fn()} onSaved={vi.fn()} onCaseSelected={onCaseSelected} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Pin to Benchmark" }));
   expect(screen.getByRole("combobox", { name: "Benchmark" })).toHaveTextContent(benchmark.name);
   await user.click(screen.getByRole("combobox", { name: "Case" }));
   await user.click(await screen.findByRole("option", { name: "Create a new case" }));
-  await user.click(screen.getByRole("button", { name: "Create case and review pin" }));
-  expect(await screen.findByText(/Pinning replaces the case title/)).toBeVisible();
-  expect(save).toHaveBeenCalledTimes(1);
-  expect(save).toHaveBeenCalledWith({ suiteId: benchmark._id, title: "Hotel search", query: "", models: [], idempotencyKey: expect.any(String) });
-  await user.click(screen.getByRole("button", { name: "Pin revision" }));
-  expect(save).toHaveBeenLastCalledWith({ testCaseId: row._id, adoptJourney: { revisionId: revision._id, previous: null, expectedCaseRevisionNumber: 0 } });
+  await user.click(screen.getByRole("button", { name: "Review new case" }));
+  expect(await screen.findByText(/Nothing is created until you confirm/)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Create and pin" }));
+  expect(await screen.findByText("Revision 1 is pinned to this case.")).toBeVisible();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(onCaseSelected).toHaveBeenLastCalledWith(benchmark._id, row._id);
+  expect(save).toHaveBeenCalledWith({ suiteId: benchmark._id, title: "Hotel search", query: "Show accessible hotels", expectedOutput: revision.goal.goal, steps: revision.content.caseDefinition.steps, models: [], idempotencyKey: expect.any(String) });
+  expect(save).toHaveBeenLastCalledWith({ testCaseId: row._id, adoptJourney: { revisionId: revision._id, previous: null, expectedCaseRevisionNumber: 1 } });
   expect(await screen.findByRole("button", { name: "Review run" })).toBeEnabled();
   expect(screen.getByRole("combobox", { name: "Case" })).toHaveTextContent(row.title);
 });
