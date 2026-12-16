@@ -42,3 +42,14 @@ it("uses the run’s exact saved revision and hides it when Preview access is lo
   expect(mocks.query).toHaveBeenLastCalledWith("testSuites:getEvalScenarioRevision", "skip");
   expect(screen.queryByText("Return the original echo.")).toBeNull();
 });
+
+it("offers to reload when the saved revision cannot be read", () => {
+  mocks.query.mockReturnValue({ error: new Error("Private backend detail") });
+  render(
+    <MemoryRouter>
+      <JourneyRunFacts projectId={projectId} revisionId="r1" />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Reload the page to try again.");
+  expect(screen.queryByText("Private backend detail")).toBeNull();
+});

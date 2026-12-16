@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { FileText, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -40,13 +40,13 @@ export function ReviewView({
   runId,
   projectId,
   serverNames,
-  climbUnavailableReason,
+  journeyClimbAction,
 }: {
   runId: string;
   projectId?: string;
   /** The names of the servers the run used, so Climb offers only those. */
   serverNames?: string[];
-  climbUnavailableReason?: string;
+  journeyClimbAction?: ReactNode;
 }) {
   return (
     <ErrorBoundary
@@ -69,7 +69,7 @@ export function ReviewView({
         runId={runId}
         projectId={projectId}
         serverNames={serverNames}
-        climbUnavailableReason={climbUnavailableReason}
+        journeyClimbAction={journeyClimbAction}
       />
     </ErrorBoundary>
   );
@@ -79,12 +79,12 @@ function ReviewBody({
   runId,
   projectId,
   serverNames,
-  climbUnavailableReason,
+  journeyClimbAction,
 }: {
   runId: string;
   projectId?: string;
   serverNames?: string[];
-  climbUnavailableReason?: string;
+  journeyClimbAction?: ReactNode;
 }) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
   const queue = useQuery(getQueue, { runId });
@@ -328,7 +328,7 @@ function ReviewBody({
         projectId={projectId}
         runId={runId}
         serverNames={serverNames}
-        climbUnavailableReason={climbUnavailableReason}
+        journeyClimbAction={journeyClimbAction}
       />
     ) : (
       <>

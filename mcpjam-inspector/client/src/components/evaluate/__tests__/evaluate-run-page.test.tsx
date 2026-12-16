@@ -31,6 +31,12 @@ vi.mock("../../climbs/ClimbFromRunButton", () => ({
     </button>
   ),
 }));
+vi.mock("../../climbs/JourneyClimbFromRunAction", () => ({
+  JourneyClimbFromRunAction: ({ runId, referenceServerId }: {
+    runId: string;
+    referenceServerId?: string;
+  }) => <span>{runId} Journey eligibility for {referenceServerId ?? "unavailable reference"}</span>,
+}));
 
 function makeRun(
   overrides: Partial<EvalSuiteRun> & { _id: string },
@@ -55,7 +61,7 @@ function makeRun(
 const hostNamesById = new Map<string, string | null>([["host-1", "Claude"]]);
 
 describe("EvaluateRunPage", () => {
-  it("cancels only the pinned run and keeps Climb unavailable for its mock", async () => {
+  it("cancels only the pinned run and routes its Climb action through Journey eligibility", async () => {
     const onCancelRun = vi.fn();
     const run = makeRun({
       _id: "journey-run",
@@ -91,8 +97,21 @@ describe("EvaluateRunPage", () => {
           Result
         </EvaluateRunPage>,
       );
-      expect(screen.getByText(/Climb cannot use the standalone mock/)).toBeVisible();
+      expect(screen.getByText("journey-run Journey eligibility for unavailable reference")).toBeVisible();
       expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
+      rerender(
+        <EvaluateRunPage run={{
+          ...run,
+          status: "completed",
+          configSnapshot: {
+            ...run.configSnapshot,
+            journeyReference: { serverId: "saved-reference", version: "echo-add-v1" },
+          },
+        }} {...props}>
+          Result
+        </EvaluateRunPage>,
+      );
+      expect(screen.getByText("journey-run Journey eligibility for saved-reference")).toBeVisible();
     } finally {
       flags.on.delete("climbs-enabled");
     }

@@ -12,9 +12,10 @@ export type JourneyRunSelection = {
 export type JourneyCapability = {
   available: true;
   goalCompletion: { role: "required" | "advisory"; threshold: number };
-  mockId: string;
-  mockVersion: number;
-};
+} & (
+  | { mockId: string; mockVersion: number }
+  | { reference: { serverId: string; version: string } }
+);
 
 export function journeyRunSelection(
   suiteId: string,

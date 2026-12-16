@@ -17,7 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
-import { JOURNEY_CLIMB_UNAVAILABLE, JourneyRunFacts } from "./journey-run-facts";
+import { JourneyRunFacts } from "./journey-run-facts";
 import { UncertainWritesLine } from "./uncertain-writes-notice";
 import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
@@ -65,6 +65,7 @@ import { EvaluateRunCompare } from "./evaluate-run-compare";
 import { ReviewView } from "../review/review-view";
 import { RunPageTabs } from "../review/run-page-tabs";
 import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
+import { JourneyClimbFromRunAction } from "../climbs/JourneyClimbFromRunAction";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
@@ -185,6 +186,16 @@ export function EvaluateRunPage({
     run.configSnapshot?.tests?.find((test) => test.evalScenarioRevisionId)?.evalScenarioRevisionId ??
     iterations?.find((row) => row.suiteRunId === run._id && row.testCaseSnapshot?.evalScenarioRevisionId)
       ?.testCaseSnapshot?.evalScenarioRevisionId;
+  const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
+  const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
+  const journeyClimbAction = isJourneyRun ? (
+    <JourneyClimbFromRunAction
+      projectId={run.projectId}
+      runId={run._id}
+      completed={run.status === "completed"}
+      referenceServerId={referenceServerId}
+    />
+  ) : undefined;
   const climbFromRun =
     useFeatureFlagEnabled("climbs-enabled") === true &&
     run.status === "completed";
@@ -359,7 +370,7 @@ export function EvaluateRunPage({
                   )}
                   Cancel run
                 </Button>
-              ) : launchReview && !journeyRevisionId ? (
+              ) : launchReview && !isJourneyRun ? (
                 <Button
                   type="button"
                   variant="default"
@@ -372,10 +383,7 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
-              {climbFromRun && journeyRevisionId && (
-                <p className="text-xs text-muted-foreground">{JOURNEY_CLIMB_UNAVAILABLE}</p>
-              )}
-              {climbFromRun && !journeyRevisionId ? (
+              {climbFromRun && (journeyClimbAction ?? (
                 <ClimbFromRunAction
                   projectId={
                     (run.projectId ?? launchReview?.projectId) || undefined
@@ -383,7 +391,7 @@ export function EvaluateRunPage({
                   runId={run._id}
                   serverNames={run.configSnapshot?.environment?.servers}
                 />
-              ) : null}
+              ))}
               {(onShareReport ||
                 headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
@@ -468,7 +476,7 @@ export function EvaluateRunPage({
                     runId={run._id}
                     projectId={run.projectId}
                     serverNames={run.configSnapshot?.environment?.servers}
-                    climbUnavailableReason={journeyRevisionId ? JOURNEY_CLIMB_UNAVAILABLE : undefined}
+                    journeyClimbAction={journeyClimbAction}
                   />
                 ) : (
                   children

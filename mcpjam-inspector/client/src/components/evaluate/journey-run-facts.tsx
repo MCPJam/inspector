@@ -4,9 +4,6 @@ import type { Revision } from "./authoring/authoring-api";
 import { useEvalsPreview } from "@/hooks/useEvalsPreview";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 
-export const JOURNEY_CLIMB_UNAVAILABLE =
-  "Climb cannot use the standalone mock from this Journey run.";
-
 export function JourneyRunFacts({
   projectId,
   revisionId,
@@ -23,7 +20,7 @@ export function JourneyRunFacts({
   if (error || (data && data._id !== revisionId)) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        The saved Journey revision is unavailable.
+        Couldn’t load the saved Journey revision. Reload the page to try again.
       </p>
     );
   }

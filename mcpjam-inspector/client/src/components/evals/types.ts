@@ -1036,6 +1036,7 @@ export type EvalSuiteRun = {
   configRevision: string;
   configSnapshot: {
     tests: EvalSuiteConfigTest[];
+    journeyReference?: { serverId: string; version: string };
     environment: {
       servers: string[];
       serverBindings?: Array<{

@@ -101,3 +101,23 @@ it("clears eligibility when the pin changes during review", async () => {
   expect(screen.getByText(/no longer uses the selected revision/)).toBeVisible();
   expect(mocks.start).not.toHaveBeenCalled();
 });
+
+it("reviews the reference target from the estimate without launching it", async () => {
+  mocks.quote.mockReturnValue({
+    ...quote,
+    estimate: {
+      ...quote.estimate,
+      journeyCapability: {
+        available: true,
+        reference: { serverId: "saved-reference", version: "echo-add-v1" },
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
+  });
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  expect(screen.getByText("This run uses the saved Journey reference server.")).toBeVisible();
+  expect(screen.queryByText(/can write to its isolated mock/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});

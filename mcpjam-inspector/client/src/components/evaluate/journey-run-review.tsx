@@ -66,14 +66,14 @@ export function JourneyRunReview({
       : !targets
         ? "Loading Benchmark environments…"
         : !targets.length
-          ? "Add a saved environment with one standalone mock to this Benchmark."
+          ? "Add a saved environment with a supported Journey target to this Benchmark."
           : !target
             ? "Choose one environment to review its setup."
             : quote.error ??
               (quote.status === "ready" && capability?.available !== true
-                ? "This environment could not confirm Journey support."
+                ? "Couldn’t confirm Journey support for this environment. Choose another environment or select Refresh estimate."
                 : quote.estimate?.coverage === "none"
-                  ? "Usage could not be estimated for this environment."
+                  ? "Couldn’t estimate usage for this environment. Select Refresh estimate to try again."
                   : null);
 
   const start = async () => {
@@ -154,7 +154,9 @@ export function JourneyRunReview({
         </dl>
         {capability && (
           <p className="rounded-md border bg-muted p-3 text-sm">
-            This run can write to its isolated mock. Use test data.
+            {"reference" in capability
+              ? "This run uses the saved Journey reference server."
+              : "This run can write to its isolated mock. Use test data."}
           </p>
         )}
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
