@@ -30,7 +30,7 @@ import type { ManagerCallerContext } from "../routes/web/auth.js";
 import { currentMockAnswerSink } from "../services/mock/answer-marks.js";
 import { mockServerAddress } from "../services/mock/address.js";
 import { IN_APP_REFUSAL_MESSAGES, mockRefusalResponse, type MockRefusalKind } from "../services/mock/refusal.js";
-import { getMockInProcessHandler, type MockDialProfile } from "../services/mock/registry.js";
+import { getMockInProcessHandler, type MockDialProfile, type MockRunBinding } from "../services/mock/registry.js";
 import { logger } from "./logger.js";
 
 /** `serverConfig.mock` on an authorize entry for a mock's id. */
@@ -52,6 +52,7 @@ export interface MockAuthorized {
 
 /** What a dialer holds that the route needs: who it is and how to authorize again. */
 export interface MockDial {
+  journeyBinding?: MockRunBinding;
   pinnedVersion?: number;
   advertiseSkillsExtension?: true;
   caller: ManagerCallerContext;
@@ -220,7 +221,7 @@ export function dispatchMockInProcess(
     if (!handler) return mockRefusalResponse("unavailable");
     let token: string;
     try {
-      token = await renew(false);
+      token = dial.journeyBinding?.run ? grant.token : await renew(false);
     } catch (error) {
       logger.warn("[mock-dial] renewing a mock's grant failed", {
         error: error instanceof Error ? error.name : typeof error,
@@ -233,7 +234,8 @@ export function dispatchMockInProcess(
       grant: token,
       ...(dial.pinnedVersion !== undefined ? { pinnedVersion: dial.pinnedVersion } : {}),
       ...(signIn && { signIn: true as const }),
-      bearerToken: dial.bearerToken,
+      bearerToken: dial.journeyBinding?.bearer() ?? dial.bearerToken,
+      ...(dial.journeyBinding && { journeyRun: dial.journeyBinding.run }),
       caller: dial.caller,
       projectId: dial.projectId,
       ...(sink ? { onCall: (mark) => sink([mark]) } : {}),
