@@ -7500,6 +7500,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "url": {},
       },
       "extensions": {
+        "io.modelcontextprotocol/tasks": {},
         "io.modelcontextprotocol/ui": {
           "mimeTypes": [
             "text/html;profile=mcp-app",
@@ -7554,6 +7555,18 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "top": 0,
       },
       "styles": {
+        "css": {
+          "fonts": "@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}",
+        },
         "variables": {
           "--border-radius-full": "9999.008px",
           "--border-radius-lg": "12px",
@@ -7627,6 +7640,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "theme": "dark",
+      "timeZone": "America/Los_Angeles",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
     },
     "hostStyle": "github-copilot",
     "mcpProfile": {
@@ -7682,7 +7697,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
         "sandbox": {
           "browserStorage": {
+            "indexedDB": true,
             "localStorage": true,
+            "sessionStorage": true,
           },
           "csp": {
             "mode": "declared",
@@ -7699,10 +7716,15 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/tasks": {
+          "enabled": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "github/autopilot",
-          "version": "1.7.0",
+          "version": "1.8.0",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -7741,6 +7763,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "url": {},
       },
       "extensions": {
+        "io.modelcontextprotocol/tasks": {},
         "io.modelcontextprotocol/ui": {
           "mimeTypes": [
             "text/html;profile=mcp-app",
@@ -7795,6 +7818,18 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "top": 0,
       },
       "styles": {
+        "css": {
+          "fonts": "@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2")}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}
+@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}",
+        },
         "variables": {
           "--border-radius-full": "9999.008px",
           "--border-radius-lg": "12px",
@@ -7868,6 +7903,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "theme": "dark",
+      "timeZone": "America/Los_Angeles",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
     },
     "hostStyle": "github-copilot",
     "mcpProfile": {
@@ -7923,7 +7960,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
         "sandbox": {
           "browserStorage": {
+            "indexedDB": true,
             "localStorage": true,
+            "sessionStorage": true,
           },
           "csp": {
             "mode": "declared",
@@ -7940,10 +7979,15 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/tasks": {
+          "enabled": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "github/autopilot",
-          "version": "1.7.0",
+          "version": "1.8.0",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -7995,6 +8039,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "message": {
+        "text": {},
+      },
       "openLinks": {},
       "serverTools": {},
     },
@@ -8164,7 +8211,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "downloadFile": false,
           "hostContextChanged": true,
           "logging": false,
-          "message": false,
+          "message": true,
           "openLinks": true,
           "requestTeardown": false,
           "resourcePrefersBorder": true,
@@ -8263,6 +8310,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "message": {
+        "text": {},
+      },
       "openLinks": {},
       "serverTools": {},
     },
@@ -8432,7 +8482,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "downloadFile": false,
           "hostContextChanged": true,
           "logging": false,
-          "message": false,
+          "message": true,
           "openLinks": true,
           "requestTeardown": false,
           "resourcePrefersBorder": true,

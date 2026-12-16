@@ -159,7 +159,7 @@ export const MCP_APPS_GOOSE: McpAppsCapabilities = frozen({
   serverResources: false,
   logging: false,
   updateModelContext: false,
-  message: false,
+  message: true,
   sandboxPermissions: false,
   cspFrameDomains: false,
   cspBaseUriDomains: false,

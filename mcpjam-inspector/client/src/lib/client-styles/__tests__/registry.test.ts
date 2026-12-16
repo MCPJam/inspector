@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { seedHostTemplate } from "@mcpjam/sdk/host-config/templates";
 import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import {
   CHATGPT_HOST_STYLE,
@@ -223,10 +224,22 @@ describe("host-styles registry", () => {
     expect(getHostCapabilitiesForStyle("perplexity")).toEqual({});
   });
 
-  it("enables verified Goose tool calls without enabling messaging", () => {
+  it("uses the Copilot Desktop capabilities and fonts in widget previews", () => {
+    const desktop = findHostStyle("github-copilot")?.mcp;
+    const { mcpProfile } = seedHostTemplate("github-copilot");
+    expect(desktop?.mcpAppsCapabilities).toMatchObject(
+      mcpProfile?.apps?.mcpAppsOverrides
+    );
+    const css = desktop?.fontCss;
+    expect(css).toContain('font-family:"Monaspace Neon"');
+    expect(css).toContain("font-style:normal;font-weight:700");
+  });
+
+  it("enables verified Goose tool calls and text messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},
       serverTools: {},
+      message: { text: {} },
     });
   });
 

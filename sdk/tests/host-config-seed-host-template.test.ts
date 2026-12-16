@@ -446,6 +446,21 @@ describe("seedHostTemplate", () => {
     expect(light.hostContext).not.toEqual(dark.hostContext);
   });
 
+  it("keeps the Copilot Desktop preset aligned with the backend after saving", () => {
+    const seeded = seedHostTemplate("github-copilot");
+    const bundled = BUNDLED_HOST_COMPAT_CATALOG.hostsById["github-copilot"];
+    const saved = canonicalizeHostConfigV2(seeded);
+    expect(saved.clientCapabilities).toEqual(bundled.clientCapabilities);
+    expect(saved.mcpProfile).toMatchObject(bundled.mcpProfile);
+    expect(saved.hostContext).toEqual(bundled.hostContext);
+    expect(saved.clientCapabilities).toMatchObject({
+      extensions: { "io.modelcontextprotocol/tasks": {} },
+    });
+    const { fonts } = bundled.hostContext.styles.css;
+    expect(fonts.match(/@font-face/g)).toHaveLength(10);
+    expect(fonts).not.toContain("localhost");
+  });
+
   it("keeps Goose HostContext style variables faithful to the raw probe", () => {
     const config = seedHostTemplate("goose", { theme: "dark" });
     const variables = (config.hostContext as any).styles.variables;
@@ -627,6 +642,7 @@ describe("seedHostTemplate", () => {
     expect(config.hostCapabilitiesOverride).toEqual({
       openLinks: {},
       serverTools: {},
+      message: { text: {} },
     });
     expect(apps?.sandbox?.sameOriginAppIframe).toBe(true);
     expect(apps?.mcpAppsOverrides).toMatchObject({
@@ -646,7 +662,7 @@ describe("seedHostTemplate", () => {
       serverResources: false,
       logging: false,
       updateModelContext: false,
-      message: false,
+      message: true,
       sandboxPermissions: false,
       cspFrameDomains: false,
       cspBaseUriDomains: false,

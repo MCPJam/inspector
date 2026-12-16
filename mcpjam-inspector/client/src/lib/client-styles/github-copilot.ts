@@ -1,5 +1,8 @@
 import type { McpUiStyles } from "@modelcontextprotocol/ext-apps/app-bridge";
-import { getGithubCopilotStyleVariables } from "@mcpjam/sdk/host-config/templates";
+import {
+  GITHUB_COPILOT_FONT_CSS,
+  getGithubCopilotStyleVariables,
+} from "@mcpjam/sdk/host-config/templates";
 import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
 import githubCopilotLogoLight from "/github_copilot_logo_light.png";
 import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
@@ -28,7 +31,7 @@ export function githubCopilotStyles(
       mcp: {
         protocolOverride: UIType.MCP_APPS,
         platform: "desktop",
-        fontCss: "",
+        fontCss: GITHUB_COPILOT_FONT_CSS,
         ...HOST_STYLE_CAPABILITIES["github-copilot"],
         // The bridge type requires a complete palette. Preserve the 69 keys
         // Desktop supplied so apps still exercise their own fallback values.
