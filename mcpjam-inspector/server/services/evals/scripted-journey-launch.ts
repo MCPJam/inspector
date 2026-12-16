@@ -9,6 +9,10 @@ import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { getServiceCredential } from "../service-credential.js";
 import type { MockRunBinding } from "../mock/registry.js";
 import { runnerCapabilities } from "./runner-capabilities.js";
+import {
+  requireReviewedJourneyCapability,
+  reviewedJourneyCapabilitySchema,
+} from "./reviewed-journey-capability.js";
 
 export const scriptedJourneySelectionSchema = z.strictObject({
   runner: z.literal("scripted-v1"),
@@ -35,6 +39,7 @@ export const hostedJourneySchema = z.strictObject({
   scenarioSelection: scriptedJourneySelectionSchema,
   idempotencyKey: z.string().min(1).max(256),
   matchOptionsOverride: matchOptionsSchema.optional(),
+  reviewedCapability: reviewedJourneyCapabilitySchema.optional(),
 });
 
 type JourneyEstimateArgs = Pick<
@@ -264,6 +269,13 @@ export async function prepareHostedJourneyLaunch(
     if (retry) return { retry };
     const readiness = await convex
       .query(estimateJourneyLaunch, estimate)
+      .then((fresh) => {
+        requireReviewedJourneyCapability(
+          request.reviewedCapability,
+          fresh.journeyCapability,
+        );
+        return fresh;
+      })
       .catch(async (error: unknown) => {
         if (asJourneyRefusal(error)?.code !== ErrorCode.JOURNEY_ISOLATION_BUSY)
           throw error;
