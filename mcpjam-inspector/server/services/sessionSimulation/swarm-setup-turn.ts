@@ -84,7 +84,7 @@ export function setupFailureMessage(
       : "Setup waited in MCPJam's request queue and timed out before reaching your MCP server, so this target's conversations didn't run. Run fewer goals at once, then run it again.";
   }
   if (setup.reason === "queue_unavailable") {
-    return "Setup couldn't start because MCPJam's request-queuing service didn't respond, so this target's conversations didn't run. Your MCP server wasn't contacted — try again in a moment.";
+    return "Setup couldn't start because MCPJam's request-queuing service didn't respond, so this target's conversations didn't run. Your MCP server wasn't contacted. Try again in a moment.";
   }
   if (setup.reason === "timeout")
     return "Setup ran out of time before this target's test data was ready, so its conversations didn't run. Run it again.";
