@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { PersistedTurnTrace } from "../../chat-ingestion.js";
+import * as scopeBridge from "../harness-scope-step-up.js";
 
 const TEARDOWN_MS = 5_000;
 const STREAM_MS = 250;
@@ -11,7 +12,7 @@ const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
   finalText: "",
   errorAfterParts: null as Error | null,
-  afterFirstPart: null as (() => void) | null,
+  afterFirstPart: null as (() => void | Promise<void>) | null,
   endOnAbort: false,
   approvalContinuations: [] as unknown[],
   createSession: vi.fn(async () => ({
@@ -42,7 +43,7 @@ vi.mock("@ai-sdk/harness/agent", () => ({
         for (const part of harnessState.streamParts) {
           clock.now += STREAM_MS;
           yield part;
-          harnessState.afterFirstPart?.();
+          await harnessState.afterFirstPart?.();
         }
         if (harnessState.endOnAbort) {
           const signal = options?.abortSignal;
@@ -84,7 +85,12 @@ vi.mock("../registry.js", async () => ({
     mcpDelivery: "mcpjam",
     supportsModel: vi.fn(() => true),
     createHarness: vi.fn(() => ({ harnessId: "claude-code" })),
-    parseToolName: vi.fn((toolName: string) => ({ toolName })),
+    parseToolName: vi.fn((toolName: string) => {
+      const match = /^mcp__([^_]+)__(.+)$/.exec(toolName);
+      return match
+        ? { serverId: match[1], toolName: match[2] }
+        : { toolName };
+    }),
   })),
 }));
 
@@ -177,7 +183,10 @@ function baseOptions(extra: Record<string, unknown> = {}) {
     chatSessionId: "chat-1",
     journeyRunId: "run-1",
     hostId: "host-1",
-    mcpClientManager: { getServerConfig: vi.fn() },
+    mcpClientManager: {
+      getServerConfig: vi.fn(),
+      getAllToolAnnotations: vi.fn(() => ({})),
+    },
     selectedServers: [],
     requireToolApproval: false,
     sourceType: "swarm",
@@ -305,6 +314,71 @@ describe("runHarnessTurn persisted trace endedAt excludes post-stream teardown",
     const trace = savedTrace;
     expect(trace).toBeDefined();
     expect(trace!.finishReason).toBe("tool-calls");
+    expect(trace!.endedAt - trace!.startedAt).toBeLessThan(TEARDOWN_MS);
+    expect(clock.now - trace!.endedAt).toBeGreaterThanOrEqual(TEARDOWN_MS);
+  });
+
+  it("pause for scope step-up: endedAt freezes before teardown", async () => {
+    let savedTrace: PersistedTurnTrace | undefined;
+    const subscription = vi.spyOn(scopeBridge, "subscribeHarnessScopeStepUp");
+    harnessState.streamParts = [
+      {
+        type: "tool-call",
+        toolCallId: "tc-scope",
+        toolName: "mcp__srv__echo",
+        input: { message: "hi" },
+        providerExecuted: true,
+      },
+      { type: "finish", finishReason: "tool-calls" },
+    ];
+    let published = false;
+    harnessState.afterFirstPart = async () => {
+      if (published) return;
+      published = true;
+      const turnId = subscription.mock.lastCall?.[0];
+      expect(turnId).toBeTruthy();
+      scopeBridge.publishHarnessScopeStepUp(turnId, {
+        serverId: "srv",
+        requiredScope: "orders:write",
+        boundTurnId: turnId,
+        claudeToolUseId: "tc-scope",
+        toolName: "echo",
+        toolInput: { message: "hi" },
+      });
+      await Promise.resolve();
+    };
+    const result = await runHarnessTurn(
+      baseOptions({
+        sourceType: "direct",
+        journeyRunId: undefined,
+        hostId: undefined,
+        selectedServers: ["srv"],
+        harnessMcpProxy: { plane: "local-mcp" },
+        createHarnessScopeStepUpContinuation: vi.fn(() => ({
+          version: 1 as const,
+          kind: "scope_step_up_required" as const,
+          continuationId: "cont-scope-1",
+          toolCallId: "tc-scope",
+          operation: { method: "tools/call" as const, operation: "echo" },
+          serverId: "srv",
+          expiresAt: clock.now + 60_000,
+        })),
+        onConversationComplete: async (
+          _msgs: unknown,
+          trace: PersistedTurnTrace,
+        ) => {
+          savedTrace = trace;
+          return { outcome: "saved" as const };
+        },
+      }) as never,
+      "ui",
+    );
+    const body = await result.response!.text();
+    subscription.mockRestore();
+    expect(body).toContain("data-scope-step-up-required");
+    const trace = savedTrace;
+    expect(trace).toBeDefined();
+    expect(trace!.finishReason).toBe("stop");
     expect(trace!.endedAt - trace!.startedAt).toBeLessThan(TEARDOWN_MS);
     expect(clock.now - trace!.endedAt).toBeGreaterThanOrEqual(TEARDOWN_MS);
   });
