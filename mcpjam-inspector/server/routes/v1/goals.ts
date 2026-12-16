@@ -51,10 +51,19 @@
  * Reads are deliberately open: an empty list leaks nothing. Writes refuse
  * anonymous guests server-side.
  */
-import type {
-  SwarmSessionVerdict,
-  JourneyRunVerdictSummary,
-  SwarmReport,
+import {
+  MAX_SWARM_ENVIRONMENTS,
+  MAX_SWARM_ITERATIONS,
+  MAX_SWARM_MAX_TURNS,
+  MIN_SWARM_ENVIRONMENTS,
+  MIN_SWARM_ITERATIONS,
+  MIN_SWARM_MAX_TURNS,
+  SWARM_ENVIRONMENTS_RANGE_ERROR,
+  SWARM_MAX_TURNS_RANGE_ERROR,
+  swarmIterationsRangeError,
+  type SwarmSessionVerdict,
+  type JourneyRunVerdictSummary,
+  type SwarmReport,
 } from "@mcpjam/sdk/contract";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -495,13 +504,28 @@ export function toGoalSessionDto(
 // new field names leak onto it.
 
 /** Cap on assistant turns per session. Same on both surfaces. */
-const maxTurnsField = z.number().int().min(1).max(200);
+const maxTurnsField = z
+  .number()
+  .int(SWARM_MAX_TURNS_RANGE_ERROR)
+  .min(MIN_SWARM_MAX_TURNS, SWARM_MAX_TURNS_RANGE_ERROR)
+  .max(MAX_SWARM_MAX_TURNS, SWARM_MAX_TURNS_RANGE_ERROR);
 /**
  * Sessions run against EACH target. Total sessions = targets x this, which
- * is what actually spends — a caller raising this from 1 to 10 on a goal
- * with 4 environments has asked for 40 conversations.
+ * is what actually spends — a caller raising this from 1 to 5 on a goal
+ * with 4 environments has asked for 20 conversations.
  */
-const iterationsField = z.number().int().min(1).max(100);
+function iterationsFieldFor(field: "iterations" | "sessionsPerTarget") {
+  const message = swarmIterationsRangeError(field);
+  return z
+    .number()
+    .int(message)
+    .min(MIN_SWARM_ITERATIONS, message)
+    .max(MAX_SWARM_ITERATIONS, message);
+}
+const environmentIdsField = z
+  .array(z.string().min(1))
+  .min(MIN_SWARM_ENVIRONMENTS, SWARM_ENVIRONMENTS_RANGE_ERROR)
+  .max(MAX_SWARM_ENVIRONMENTS, SWARM_ENVIRONMENTS_RANGE_ERROR);
 
 const GOAL_NAME_MAX_CHARS = 120;
 const GOAL_TEXT_MAX_CHARS = 1000;
@@ -523,27 +547,38 @@ const goalTextField = z
   );
 
 function createSchemaFor(surface: Surface) {
-  return z.strictObject({
-    name: goalNameField.optional(),
-    goal: goalTextField,
-    personaId: z.string().trim().min(1),
-    /** Authoring provenance only — which swarm container this was made in. */
-    swarmId: z.string().trim().min(1).optional(),
-    /**
-     * The environments to fan out across. Non-empty when present, for the same
-     * reason it is on launch: `[]` reads as "these, naming none", and the route
-     * would silently fall back to something else.
-     */
-    environmentIds: z.array(z.string().min(1)).min(1).optional(),
-    serverAttachmentId: z.string().trim().min(1).optional(),
-    hostIds: z.array(z.string().min(1)).optional(),
-    [surface.legacy ? "sessionsPerTarget" : "iterations"]: iterationsField,
-    maxTurns: maxTurnsField,
-    setupWrites: z.boolean().optional(),
-    /** The goal-completion judge; omitted means the managed defaults. */
-    judge: goalJudgeWriteSchema.optional(),
-    ...(surface.legacy ? {} : goalLineageCreateShape),
-  });
+  const countField = surface.legacy ? "sessionsPerTarget" : "iterations";
+  return z
+    .strictObject({
+      name: goalNameField.optional(),
+      goal: goalTextField,
+      personaId: z.string().trim().min(1),
+      /** Authoring provenance only — which swarm container this was made in. */
+      swarmId: z.string().trim().min(1).optional(),
+      /**
+       * The environments to fan out across. Non-empty when present, for the same
+       * reason it is on launch: `[]` reads as "these, naming none", and the route
+       * would silently fall back to something else.
+       */
+      environmentIds: environmentIdsField.optional(),
+      serverAttachmentId: z.string().trim().min(1).optional(),
+      hostIds: z.array(z.string().min(1)).optional(),
+      [countField]: iterationsFieldFor(countField),
+      maxTurns: maxTurnsField,
+      setupWrites: z.boolean().optional(),
+      /** The goal-completion judge; omitted means the managed defaults. */
+      judge: goalJudgeWriteSchema.optional(),
+      ...(surface.legacy ? {} : goalLineageCreateShape),
+    })
+    .refine(
+      (value) =>
+        (value.environmentIds?.length ?? 0) > 0 ||
+        (value.hostIds?.length ?? 0) > 0,
+      {
+        message:
+          "Provide at least one target in environmentIds (or legacy hostIds).",
+      },
+    );
 }
 
 /** The per-target count off a parsed body, whichever surface parsed it. */
@@ -585,14 +620,12 @@ function updateSchemaFor(surface: Surface) {
     .strictObject({
       name: goalNameField.optional(),
       goal: goalTextField.optional(),
-      environmentIds: z
-        .union([z.array(z.string().min(1)).min(1), z.null()])
-        .optional(),
+      environmentIds: environmentIdsField.nullable().optional(),
       serverAttachmentId: z
         .union([z.string().trim().min(1), z.null()])
         .optional(),
       hostIds: z.array(z.string().min(1)).optional(),
-      [countField]: iterationsField.optional(),
+      [countField]: iterationsFieldFor(countField).optional(),
       maxTurns: maxTurnsField.optional(),
       setupWrites: z.boolean().optional(),
       judge: goalJudgeWriteSchema.nullable().optional(),
@@ -961,6 +994,19 @@ both(
       goalId,
       surface,
     );
+
+    const resultingHostIds = body.hostIds ?? current.hostIds;
+    if (
+      body.environmentIds === null &&
+      resultingHostIds !== undefined &&
+      resultingHostIds.length === 0
+    ) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        "Cannot clear environmentIds without at least one host; pass hostIds in the same update or pass at least one ID in environmentIds.",
+      );
+    }
 
     const iterations = iterationsOf(body);
     const judge = judgeOf(body);

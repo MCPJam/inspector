@@ -2840,6 +2840,7 @@ describe("operation catalog consistency", () => {
     create_goal: {
       goal: "buy a thing",
       persona: "pe",
+      environmentIds: ["env_1"],
       iterations: 1,
       maxTurns: 8,
     },
@@ -3877,6 +3878,7 @@ describe("goal, journey, and swarm text limits", () => {
         goal: "g".repeat(1000),
         name: "n".repeat(120),
         persona: "p1",
+        environmentIds: ["env_1"],
         iterations: 1,
         maxTurns: 6,
       }).success
@@ -3998,6 +4000,150 @@ describe("goal, journey, and swarm text limits", () => {
     if (!badSwarmUpdate.success) {
       expect(badSwarmUpdate.error.issues[0]?.message).toBe(
         "name: must be at most 120 characters"
+      );
+    }
+  });
+
+  it("enforces 1-5 iterations, 1-20 maxTurns, 1-10 environmentIds, and target selection", () => {
+    const tenEnvs = Array.from({ length: 10 }, (_, i) => `env_${i + 1}`);
+    const elevenEnvs = [...tenEnvs, "env_11"];
+
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "buy",
+        persona: "p1",
+        environmentIds: tenEnvs,
+        iterations: 5,
+        maxTurns: 20,
+      }).success
+    ).toBe(true);
+
+    const noTarget = createGoalOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 8,
+    });
+    expect(noTarget.success).toBe(false);
+    if (!noTarget.success) {
+      expect(noTarget.error.issues[0]?.message).toBe(
+        "Provide environmentIds (at least one environment ID) or compose."
+      );
+    }
+
+    const goalCases = [
+      [
+        {
+          goal: "buy",
+          persona: "p1",
+          environmentIds: ["env_1"],
+          iterations: 6,
+          maxTurns: 20,
+        },
+        "iterations: must be an integer between 1 and 5",
+      ],
+      [
+        {
+          goal: "buy",
+          persona: "p1",
+          environmentIds: ["env_1"],
+          iterations: 5,
+          maxTurns: 21,
+        },
+        "maxTurns: must be an integer between 1 and 20",
+      ],
+      [
+        {
+          goal: "buy",
+          persona: "p1",
+          environmentIds: elevenEnvs,
+          iterations: 5,
+          maxTurns: 20,
+        },
+        "environmentIds: must contain between 1 and 10 environment IDs",
+      ],
+    ] as const;
+    for (const [input, msg] of goalCases) {
+      const res = createGoalOperation.inputSchema.safeParse(input);
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(msg);
+      }
+    }
+
+    expect(
+      updateGoalOperation.inputSchema.safeParse({
+        goalId: "g1",
+        environmentIds: tenEnvs,
+        iterations: 5,
+        maxTurns: 20,
+      }).success
+    ).toBe(true);
+
+    const badGoalUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      iterations: 6,
+      maxTurns: 20,
+    });
+    expect(badGoalUpdate.success).toBe(false);
+    if (!badGoalUpdate.success) {
+      expect(badGoalUpdate.error.issues[0]?.message).toBe(
+        "iterations: must be an integer between 1 and 5"
+      );
+    }
+
+    const badJourneyCreate = createJourneyOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      environmentIds: ["env_1"],
+      sessionsPerTarget: 6,
+      maxTurns: 20,
+    });
+    expect(badJourneyCreate.success).toBe(false);
+    if (!badJourneyCreate.success) {
+      expect(badJourneyCreate.error.issues[0]?.message).toBe(
+        "sessionsPerTarget: must be an integer between 1 and 5"
+      );
+    }
+
+    // Swarms with no default environments stay valid; 5/20/10 pass; 6/21/11 fail.
+    expect(
+      createSwarmOperation.inputSchema.safeParse({
+        name: "sw",
+        iterations: 5,
+        maxTurns: 20,
+      }).success
+    ).toBe(true);
+    expect(
+      createSwarmOperation.inputSchema.safeParse({
+        name: "sw",
+        iterations: 5,
+        maxTurns: 20,
+        environmentIds: tenEnvs,
+      }).success
+    ).toBe(true);
+
+    const badSwarmCreate = createSwarmOperation.inputSchema.safeParse({
+      name: "sw",
+      sessionsPerTarget: 6,
+      maxTurns: 20,
+    });
+    expect(badSwarmCreate.success).toBe(false);
+    if (!badSwarmCreate.success) {
+      expect(badSwarmCreate.error.issues[0]?.message).toBe(
+        "sessionsPerTarget: must be an integer between 1 and 5"
+      );
+    }
+
+    const badSwarmTurns = updateSwarmOperation.inputSchema.safeParse({
+      swarm: "s1",
+      iterations: 5,
+      maxTurns: 21,
+    });
+    expect(badSwarmTurns.success).toBe(false);
+    if (!badSwarmTurns.success) {
+      expect(badSwarmTurns.error.issues[0]?.message).toBe(
+        "maxTurns: must be an integer between 1 and 20"
       );
     }
   });

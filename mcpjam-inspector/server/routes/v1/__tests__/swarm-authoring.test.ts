@@ -260,6 +260,7 @@ describe("journey authoring", () => {
       body: {
         goal: "buy a thing",
         personaId: "persona_in_b",
+        environmentIds: ["env_1"],
         sessionsPerTarget: 1,
         maxTurns: 8,
       },
@@ -281,6 +282,7 @@ describe("journey authoring", () => {
         goal: "buy a thing",
         personaId: "persona_1",
         swarmId: "swarm_in_b",
+        environmentIds: ["env_1"],
         sessionsPerTarget: 1,
         maxTurns: 8,
       },
@@ -320,6 +322,7 @@ describe("journey authoring", () => {
             goal: "x".repeat(1000),
             name: "n".repeat(120),
             personaId: "persona_1",
+            environmentIds: ["env_1"],
             [surface.countKey]: 1,
             maxTurns: 8,
           },
@@ -336,6 +339,7 @@ describe("journey authoring", () => {
           body: {
             goal: "x".repeat(1001),
             personaId: "persona_1",
+            environmentIds: ["env_1"],
             [surface.countKey]: 1,
             maxTurns: 8,
           },
@@ -742,6 +746,184 @@ describe("swarm insights routes", () => {
         swarmRunId: "wave_1",
         canceled: true,
       });
+    });
+  });
+
+  describe("numeric execution limits and target errors", () => {
+    const goalRow = {
+      _id: "goal_1",
+      projectId: PROJECT,
+      name: "g",
+      goal: "buy a thing",
+      personaRefId: "persona_1",
+      hostIds: [],
+      environmentIds: ["env_1"],
+      config: { sessionsPerTarget: 5, maxTurns: 20 },
+      createdAt: 1,
+      updatedAt: 2,
+    };
+
+    it("enforces 1-5 iterations, 1-20 maxTurns, and 1-10 environmentIds on create and update", async () => {
+      queryMock.mockImplementation((name: string) =>
+        Promise.resolve(
+          String(name).includes("listPersonas") ? [personaRow()] : goalRow,
+        ),
+      );
+      mutationMock.mockResolvedValue(goalRow);
+
+      for (const surface of [
+        { path: "goals", countKey: "iterations" },
+        { path: "journeys", countKey: "sessionsPerTarget" },
+      ]) {
+        const tenEnvs = Array.from({ length: 10 }, (_, i) => `env_${i + 1}`);
+        const elevenEnvs = [...tenEnvs, "env_11"];
+
+        const okCreate = await call(
+          goals,
+          "POST",
+          `/projects/${PROJECT}/${surface.path}`,
+          {
+            body: {
+              goal: "buy a thing",
+              personaId: "persona_1",
+              environmentIds: tenEnvs,
+              [surface.countKey]: 5,
+              maxTurns: 20,
+            },
+          },
+        );
+        expect(okCreate.status).toBe(201);
+
+        for (const [body, expectedMessage] of [
+          [
+            {
+              goal: "buy a thing",
+              personaId: "persona_1",
+              environmentIds: ["env_1"],
+              [surface.countKey]: 6,
+              maxTurns: 20,
+            },
+            `${surface.countKey}: must be an integer between 1 and 5`,
+          ],
+          [
+            {
+              goal: "buy a thing",
+              personaId: "persona_1",
+              environmentIds: ["env_1"],
+              [surface.countKey]: 5,
+              maxTurns: 21,
+            },
+            "maxTurns: must be an integer between 1 and 20",
+          ],
+          [
+            {
+              goal: "buy a thing",
+              personaId: "persona_1",
+              environmentIds: elevenEnvs,
+              [surface.countKey]: 5,
+              maxTurns: 20,
+            },
+            "environmentIds: must contain between 1 and 10 environment IDs",
+          ],
+          [
+            {
+              goal: "buy a thing",
+              personaId: "persona_1",
+              [surface.countKey]: 1,
+              maxTurns: 8,
+            },
+            "Provide at least one target in environmentIds (or legacy hostIds).",
+          ],
+        ] as const) {
+          mutationMock.mockClear();
+          const res = await call(
+            goals,
+            "POST",
+            `/projects/${PROJECT}/${surface.path}`,
+            { body },
+          );
+          expect(res.status).toBe(400);
+          expect(await res.json()).toMatchObject({
+            code: "VALIDATION_ERROR",
+            message: expectedMessage,
+          });
+          expect(mutationMock).not.toHaveBeenCalled();
+        }
+
+        const okLegacyHost = await call(
+          goals,
+          "POST",
+          `/projects/${PROJECT}/${surface.path}`,
+          {
+            body: {
+              goal: "buy a thing",
+              personaId: "persona_1",
+              hostIds: ["host_1"],
+              [surface.countKey]: 1,
+              maxTurns: 8,
+            },
+          },
+        );
+        expect(okLegacyHost.status).toBe(201);
+
+        const okPatch = await call(
+          goals,
+          "PATCH",
+          `/projects/${PROJECT}/${surface.path}/goal_1`,
+          {
+            body: {
+              environmentIds: tenEnvs,
+              [surface.countKey]: 5,
+              maxTurns: 20,
+            },
+          },
+        );
+        expect(okPatch.status).toBe(200);
+
+        for (const [body, expectedMessage] of [
+          [
+            { [surface.countKey]: 6, maxTurns: 20 },
+            `${surface.countKey}: must be an integer between 1 and 5`,
+          ],
+          [
+            { [surface.countKey]: 5, maxTurns: 21 },
+            "maxTurns: must be an integer between 1 and 20",
+          ],
+          [
+            { environmentIds: elevenEnvs },
+            "environmentIds: must contain between 1 and 10 environment IDs",
+          ],
+          [
+            { environmentIds: null },
+            "Cannot clear environmentIds without at least one host; pass hostIds in the same update or pass at least one ID in environmentIds.",
+          ],
+        ] as const) {
+          mutationMock.mockClear();
+          const res = await call(
+            goals,
+            "PATCH",
+            `/projects/${PROJECT}/${surface.path}/goal_1`,
+            { body },
+          );
+          expect(res.status).toBe(400);
+          expect(await res.json()).toMatchObject({
+            code: "VALIDATION_ERROR",
+            message: expectedMessage,
+          });
+          expect(mutationMock).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it("allows clearing environmentIds on a legacy host-based goal", async () => {
+      const legacyRow = { ...goalRow, hostIds: ["host_1"] };
+      queryMock.mockResolvedValue(legacyRow);
+      mutationMock.mockResolvedValue({ ...legacyRow, environmentIds: undefined });
+      const res = await call(goals, "PATCH", `/projects/${PROJECT}/goals/goal_1`, {
+        body: { environmentIds: null },
+      });
+      expect(res.status).toBe(200);
+      expect(mutationMock).toHaveBeenCalled();
     });
   });
 });

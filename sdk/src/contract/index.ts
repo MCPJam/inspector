@@ -1267,3 +1267,4 @@ export type {
 export * from "./recorded-app-trace.js";
 export * from "./input-answers.js";
 export * from "./tool-approvals.js";
+export * from "./swarm-limits.js";

@@ -184,8 +184,8 @@ test("swarms update forwards iterations under BOTH flag spellings", async () => 
   // reading only `--sessions-per-target` accepts the canonical flag and
   // changes nothing — the caller is told their edit landed when it did not.
   for (const [flag, value] of [
-    ["--iterations", "7"],
-    ["--sessions-per-target", "9"],
+    ["--iterations", "4"],
+    ["--sessions-per-target", "5"],
   ]) {
     const requests = captureRequests();
     await buildProgram().parseAsync(
@@ -257,6 +257,8 @@ test("goals create forwards the lineage flags", async () => {
       "Delete the note named Q3",
       "--persona",
       "persona-1",
+      "--environment",
+      "env-1",
       "--iterations",
       "1",
       "--max-turns",
@@ -278,6 +280,7 @@ test("goals create forwards the lineage flags", async () => {
   assert.deepEqual(JSON.parse(String(create.init?.body)), {
     goal: "Delete the note named Q3",
     personaId: "persona-1",
+    environmentIds: ["env-1"],
     iterations: 1,
     maxTurns: 6,
     judgeNote: "A plain refusal passes.",
@@ -335,4 +338,139 @@ test("goals update sends null for each clear flag and refuses set-and-clear", as
     /cannot be used together/
   );
   assert.equal(refused.filter((r) => r.init?.method === "PATCH").length, 0);
+});
+
+test("goals and swarms CLI enforce 1-5 iterations, 1-20 max-turns, 1-10 environments, and USAGE_ERROR exit 2", async () => {
+  const cases: Array<{ args: string[]; pattern: RegExp }> = [
+    {
+      args: [
+        "cloud",
+        "goals",
+        "create",
+        "--goal",
+        "buy",
+        "--persona",
+        "p1",
+        "--iterations",
+        "1",
+        "--max-turns",
+        "8",
+        "--api-key",
+        "sk_test",
+      ],
+      pattern:
+        /Provide at least one --environment <id> or --compose-client with --compose-server\./,
+    },
+    {
+      args: [
+        "cloud",
+        "goals",
+        "create",
+        "--goal",
+        "buy",
+        "--persona",
+        "p1",
+        "--environment",
+        "e1",
+        "--iterations",
+        "6",
+        "--max-turns",
+        "8",
+        "--api-key",
+        "sk_test",
+      ],
+      pattern: /--iterations must be at most 5/,
+    },
+    {
+      args: [
+        "cloud",
+        "goals",
+        "create",
+        "--goal",
+        "buy",
+        "--persona",
+        "p1",
+        "--environment",
+        "e1",
+        "--sessions-per-target",
+        "6",
+        "--max-turns",
+        "8",
+        "--api-key",
+        "sk_test",
+      ],
+      pattern: /--sessions-per-target must be at most 5/,
+    },
+    {
+      args: [
+        "cloud",
+        "goals",
+        "create",
+        "--goal",
+        "buy",
+        "--persona",
+        "p1",
+        "--environment",
+        "e1",
+        "--iterations",
+        "5",
+        "--max-turns",
+        "21",
+        "--api-key",
+        "sk_test",
+      ],
+      pattern: /--max-turns must be at most 20/,
+    },
+    {
+      args: [
+        "cloud",
+        "goals",
+        "update",
+        "--goal-id",
+        "g1",
+        "--clear-environments",
+        "--environment",
+        "e1",
+        "--api-key",
+        "sk_test",
+      ],
+      pattern: /--clear-environments and --environment cannot be used together/,
+    },
+    {
+      args: [
+        "cloud",
+        "swarms",
+        "update",
+        "--swarm",
+        "s1",
+        "--iterations",
+        "5",
+        "--max-turns",
+        "21",
+        "--api-key",
+        "sk_test",
+      ],
+      pattern: /--max-turns must be at most 20/,
+    },
+  ];
+
+  for (const { args, pattern } of cases) {
+    const requests = captureRequests();
+    await assert.rejects(
+      buildProgram().parseAsync(args, { from: "user" }),
+      (error: unknown) => {
+        const err = error as Error & { code?: string; exitCode?: number };
+        assert.match(err.message, pattern);
+        assert.equal(err.code, "USAGE_ERROR");
+        assert.equal(err.exitCode, 2);
+        return true;
+      }
+    );
+    assert.equal(
+      requests.filter(
+        (r) => r.init?.method === "POST" || r.init?.method === "PATCH"
+      ).length,
+      0
+    );
+  }
 });
