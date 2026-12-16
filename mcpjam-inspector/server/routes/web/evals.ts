@@ -1,3 +1,4 @@
+import { manualSkillsSchema } from "../../services/evals/experiment-skill-evidence.js";
 import { inputAnswerResolverFor } from "../../services/evals/input-answers.js";
 import { anyUnattendedLocalHarness } from "../../utils/harness/local/run-resources.js";
 import {
@@ -120,11 +121,8 @@ const hostedRunEvalsSchema = RunEvalsRequestSchema.omit({
 })
   .extend(hostedBatchSchema.shape)
   .extend({
-    // Environment launches (environmentId set) arrive with NO server ids —
-    // the /run route primes the batch from the authoritative environment
-    // resolution below, so the batch schema's `.min(1)` would reject them
-    // before the priming result is validated. Legacy launches still hit the
-    // ≥1-server rule in `prepareEvalRun`.
+    manualSkills: manualSkillsSchema.optional(),
+    // Environment launches resolve the connected server set before validation.
     serverIds: z.array(z.string().min(1)),
   });
 

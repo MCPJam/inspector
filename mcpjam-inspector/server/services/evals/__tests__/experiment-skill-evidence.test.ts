@@ -55,13 +55,57 @@ function fixture() {
       suiteId: "s",
       experiment: { request, register, serverId: "source" },
     });
-  return { start, action, mutation, register };
+  return { start, action, mutation, register, client };
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe("manual suite discovery", () => {
+  const manualSkills = { serverId: "real", excludedUris: ["skill://private/file"] };
+  const saved = {
+    ...writer,
+    experimentOrigin: undefined,
+    manualSkills,
+    configSnapshot: {
+      ...configSnapshot,
+      environment: {
+        servers: ["Selected"],
+        serverBindings: [{ ...binding, projectServerId: "real" }],
+      },
+    },
+  };
+  it("uses only the confirmed run binding and exclusions", async () => {
+    const { action, mutation, client } = fixture();
+    mutation.mockResolvedValueOnce(saved);
+    const { recorder } = await startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "s", idempotencyKey: "key", manualSkills,
+    });
+    expect(mutation).toHaveBeenCalledWith("testSuites:startTestSuiteRun",
+      expect.objectContaining({ manualSkills }));
+    expect(recorder.previewSkillTarget).toEqual({
+      ...manualSkills, enabled: true, serverName: "Selected", turnIndex: 0,
+    });
+    expect(recorder.experiment).toBeUndefined();
+    expect(action).toHaveBeenCalledOnce();
+  });
+  it.each([
+    { manualSkills: undefined },
+    { manualSkills: { ...manualSkills, excludedUris: [] } },
+    { configSnapshot },
+    { mode: "frozen" },
+    { pinnedSkills: [{ serverSkillVersionId: "pin" }] },
+  ])("refuses a different snapshot before reservation %j", async (patch) => {
+    const { action, mutation, client } = fixture();
+    mutation.mockResolvedValueOnce({ ...saved, ...patch });
+    await expect(startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "s", idempotencyKey: "key", manualSkills,
+    })).rejects.toThrow();
+    expect(action).not.toHaveBeenCalled();
+  });
 });
 
 describe("live skill registration", () => {
