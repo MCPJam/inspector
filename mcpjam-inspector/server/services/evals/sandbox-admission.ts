@@ -141,14 +141,6 @@ export async function admitSandbox(
         },
       },
     });
-    if (
-      result.ok &&
-      resumeCase &&
-      request.iterationId &&
-      !deadline.signal.aborted
-    ) {
-      await markWaiting(wait, request.iterationId, false);
-    }
     if (deadline.signal.aborted || deadline.remainingMs() === 0) {
       if (result.ok) await releaseLate(result.value);
       return exhausted();
@@ -159,15 +151,14 @@ export async function admitSandbox(
     }
     return result;
   }
+  let result: Result;
   try {
     const stopped = new Promise<Result>((resolve) => {
       deadline.signal.addEventListener("abort", () => resolve(exhausted()), {
         once: true,
       });
     });
-    const result = await Promise.race([provision(wait), stopped]);
-    clock.signal.throwIfAborted();
-    return result;
+    result = await Promise.race([provision(wait), stopped]);
   } catch (error) {
     clock.signal.throwIfAborted();
     if (deadline.remainingMs() === 0) return exhausted();
@@ -181,4 +172,11 @@ export async function admitSandbox(
     resumeCase?.();
     resumeIteration();
   }
+  // The grant ends admission. Updating the display cannot turn it into a timeout.
+  if (result.ok && resumeCase && request.iterationId && !clock.signal.aborted) {
+    await markWaiting(wait, request.iterationId, false);
+  }
+  if (clock.signal.aborted && result.ok) await releaseLate(result.value);
+  clock.signal.throwIfAborted();
+  return result;
 }

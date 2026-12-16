@@ -128,6 +128,24 @@ it("releases the retry lane before backoff so another run can start", async () =
   expect(await first).toMatchObject({ ok: true });
 });
 
+it("accepts a timely grant even if clearing Queued crosses the deadline", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementationOnce(full).mockImplementation(grant),
+  );
+  const { launch, admission, writes } = fixture();
+  admission.remainingMs = 10_010;
+  writes
+    .mockResolvedValueOnce(null)
+    .mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(() => resolve(null), 20)),
+    );
+  const pending = launch();
+  await vi.advanceTimersByTimeAsync(10_020);
+  expect(await pending).toMatchObject({ ok: true });
+  expect(admission.remainingMs).toBe(10);
+});
+
 it("charges lane time to the same budget and never sends an expired retry", async () => {
   const fetch = vi
     .fn()
