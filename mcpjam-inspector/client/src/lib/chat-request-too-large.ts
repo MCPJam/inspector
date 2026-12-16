@@ -104,6 +104,14 @@ export interface RejectedChatTurn {
   draftText: string;
 }
 
+function isPrependedTurnContextMessage(message: UIMessage): boolean {
+  return (
+    message.role === "user" &&
+    (message.id.startsWith("mcp-prompt-") ||
+      message.id.startsWith("skill-context-"))
+  );
+}
+
 /**
  * Inspect the failed turn to decide whether shortening/editing the latest
  * message can recover, or whether earlier conversation/tool history already
@@ -117,10 +125,10 @@ export function extractRejectedChatTurn(
   if (index < 0) return null;
 
   // A single send with attached MCP prompts or skills prepends extra user
-  // messages immediately before the prompt turn; drop the whole contiguous
-  // trailing user-turn group so none of it lingers in history on edit.
+  // messages immediately before the prompt turn; drop only those prepended
+  // context messages so earlier ordinary user prompts are preserved.
   let turnStart = index;
-  while (turnStart > 0 && messages[turnStart - 1].role === "user") {
+  while (turnStart > 0 && isPrependedTurnContextMessage(messages[turnStart - 1])) {
     turnStart--;
   }
 

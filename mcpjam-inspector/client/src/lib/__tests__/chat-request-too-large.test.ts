@@ -95,7 +95,7 @@ describe("chat-request-too-large", () => {
       assistantToolMessage("a1", "short output"),
     ];
     const prependedPrompt = userMessage("mcp-prompt-1", "x".repeat(150_000));
-    const prependedSkill = userMessage("skill-1", "y".repeat(150_000));
+    const prependedSkill = userMessage("skill-context-1", "y".repeat(150_000));
     const finalPrompt = userMessage("u2", "Run this");
 
     const turn = extractRejectedChatTurn(
@@ -107,6 +107,22 @@ describe("chat-request-too-large", () => {
       historyExceedsLimit: false,
       priorMessages: history,
       draftText: "Run this",
+    });
+  });
+
+  it("preserves an earlier ordinary user prompt when two sends fail consecutively", () => {
+    const earlierPrompt = userMessage("u1", "Earlier prompt");
+    const latestPrompt = userMessage("u2", "Latest oversized prompt");
+
+    const turn = extractRejectedChatTurn(
+      [earlierPrompt, latestPrompt],
+      512 * 1024,
+    );
+    expect(turn).toEqual({
+      canEditLastMessage: true,
+      historyExceedsLimit: false,
+      priorMessages: [earlierPrompt],
+      draftText: "Latest oversized prompt",
     });
   });
 
