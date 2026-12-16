@@ -61,7 +61,7 @@ export function CaseJudgeAnswer({
       {...(modelUsed ? { model: modelDisplayName(modelUsed, models) } : {})}
       onRetry={
         canRequest && state.kind !== "needsOrgModel"
-          ? () => requestGoalCompletion(undefined, true)
+          ? () => requestGoalCompletion({ scope: "failed" }, true)
           : undefined
       }
       onOpenSuiteSettings={onOpenSuiteSettings}

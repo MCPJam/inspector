@@ -2564,7 +2564,7 @@ describe("operation catalog consistency", () => {
     get_climb: { climb: "c" },
     get_climb_changes: { climb: "c" },
     list_climbs: {},
-    submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
+    submit_climb_round: { requestKey: "key", climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
     stop_climb: { climb: "c" },
     create_report: {
       server: "s",

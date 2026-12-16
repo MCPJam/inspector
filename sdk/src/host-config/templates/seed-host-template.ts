@@ -42,6 +42,19 @@ import { OPENCODE_TEMPLATE } from "./opencode-template.js";
 import { claudeMobileTemplates } from "./claude-mobile-templates.js";
 import { chatgptMobileTemplates } from "./chatgpt-mobile-templates.js";
 
+// Regular ChatGPT web and desktop share the same handshake. Each new
+// template needs its own settings so edits cannot leak across clients.
+function chatgptCapabilities() {
+  return {
+    extensions: {
+      [MCP_UI_EXTENSION_ID]: { mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE] },
+      "openai/elicitation": { userVerification: {} },
+    },
+    elicitation: { form: {}, url: {} },
+    experimental: { "openai/visibility": { enabled: true } },
+  };
+}
+
 type HostThemeMode = "light" | "dark";
 
 /** Fallback when no appVersion is provided (only the mcpjam template reads it). */
@@ -1458,15 +1471,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         progressiveToolDiscovery: true,
       });
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
-      // Real ChatGPT advertises an `experimental.openai/visibility` flag on top
-      // of the SDK-default MCP UI extension. Keep the default extension block
-      // (mime types) intact; only add the openai-specific experimental key.
-      base.clientCapabilities = {
-        ...base.clientCapabilities,
-        experimental: {
-          "openai/visibility": { enabled: true },
-        },
-      };
+      base.clientCapabilities = chatgptCapabilities();
       // Override the preset advertise to match what real ChatGPT publishes in
       // ui/initialize. `sandbox` is intentionally omitted — host-config-v2's
       // canonicalizer strips it from the override anyway (sandbox is per-
@@ -1501,8 +1506,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         },
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
       };
-      // Host-level MCP profile: identify as openai-mcp during MCP
-      // initialize, and lock the iframe CSP down to the same connect/resource
+      // Lock the iframe CSP down to the same connect/resource
       // domain set real ChatGPT publishes. `mode: "declared"` keeps each
       // resource's own CSP authoritative; `restrictTo` intersects on top so
       // an MCP app can never reach a domain ChatGPT itself wouldn't allow.
@@ -1534,7 +1538,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           // Stored in the established connection-profile envelope. The
           // runtime sends initialize only when a 2025 protocol is selected.
-          clientInfo: { name: "openai-mcp", version: "1.0.0" },
+          clientInfo: { name: "openai-mcp (Codex)", version: "1.0.0" },
         },
         apps: {
           // Match the backend Web preset and current product availability:
@@ -1558,6 +1562,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             hostInfo: { name: "chatgpt", version: "unknown" },
           },
           mcpAppsOverrides: {
+            toolInfo: false,
             // 2026-09-29 capture (ChatGPT web): insets sent (all 0), and
             // only inline + fullscreen offered — no pip.
             safeAreaInsets: true,
@@ -1627,6 +1632,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               // violation on every connect and resource load when undeclared.
               // Undeclared frame origins are blocked too.
               cspDirectives: {
+                "base-uri": ["'none'"],
                 "frame-src": ["'self'", "data:", "blob:"],
               },
             },
@@ -1695,13 +1701,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         progressiveToolDiscovery: true,
       });
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
-      // Same client as ChatGPT on the web.
-      base.clientCapabilities = {
-        ...base.clientCapabilities,
-        experimental: {
-          "openai/visibility": { enabled: true },
-        },
-      };
+      base.clientCapabilities = chatgptCapabilities();
       base.hostCapabilitiesOverride = {
         openLinks: {},
         serverTools: {},
@@ -1734,7 +1734,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         toolResultAuthChallenge: "prompt",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-          clientInfo: { name: "openai-mcp", version: "1.0.0" },
+          clientInfo: { name: "openai-mcp (Codex)", version: "1.0.0" },
         },
         apps: {
           // Mentions and the file extensions are available in the desktop
@@ -1742,9 +1742,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           pluginExtensions: { enabled: true },
           // The desktop build the Codex app also runs on.
           uiInitialize: {
-            hostInfo: { name: "chatgpt", version: "26.1103.60933" },
+            hostInfo: { name: "chatgpt", version: "26.1212.21740" },
           },
           mcpAppsOverrides: {
+            toolInfo: false,
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
             hostContextChanged: true,
@@ -1754,8 +1755,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             logging: true,
             updateModelContext: true,
             message: true,
-            // `hostCapabilities.sandbox` carries `csp` only.
-            sandboxPermissions: false,
+            sandboxPermissions: true,
+            widgetDisplayModeRequests: "accept",
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -1770,8 +1771,17 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               font: true,
               media: true,
             },
-            toolResult: { structuredContent: true },
-            downloadFile: false,
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+            downloadFile: true,
           },
           compatRuntime: {
             openaiApps: true,
@@ -1791,11 +1801,14 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               mode: "declared",
               // Same baseline as the chatgpt template.
               cspDirectives: {
+                "base-uri": ["'none'"],
                 "frame-src": ["'self'", "data:", "blob:"],
               },
             },
-            // Microphone and clipboard write both read `declared-denied`.
-            permissions: { mode: "custom", allow: {} },
+            permissions: {
+              mode: "custom",
+              allow: { microphone: true, clipboardWrite: true },
+            },
             browserStorage: {
               localStorage: true,
               sessionStorage: true,
@@ -2712,11 +2725,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           // extensions. The plugin extension host answers
           // `openai/elicitation/create`, so mirror the real client; turning
           // the client's plugin extensions (or forms) off removes both.
-          "openai/elicitation": { form: {} },
+          "openai/elicitation": { form: {}, userVerification: {} },
           "openai/form": {},
         },
-        // Form only: on 2026-10-12 URL elicitation failed with -32600.
-        elicitation: { form: {} },
+        elicitation: { form: {}, url: {} },
+        experimental: { "openai/visibility": { enabled: true } },
       };
       base.hostContext = {
         theme: "dark",
@@ -2749,15 +2762,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           },
         },
         apps: {
-          // Both name and version are now probed: the latest capture
-          // reported `chatgpt` 26.1103.60933 (the backend catalog's `codex`
-          // row). That replaces the ASSUMED 26.928.20710, a deliberate bump
-          // past the then-latest capture to OpenAI's documented minimum
-          // desktop build for the DevDay 2026 extensions (mcp-extensions
-          // patterns.md), which Apps such as Bits & Bolts check before
-          // enabling themselves. The probed build is past that minimum.
           uiInitialize: {
-            hostInfo: { name: "chatgpt", version: "26.1120.50957" },
+            hostInfo: { name: "chatgpt", version: "26.1212.21740" },
           },
           // OpenAI plugin extensions are on by default for Codex; each one
           // can be switched off in the client's Apps tab.
