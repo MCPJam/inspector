@@ -23,7 +23,7 @@ export function previewResultOrigin(search: string, suiteId: string) {
   )
     return {
       path: `/evaluate/preview?tab=experiments&climb=${encodeURIComponent(climb)}`,
-      label: "Back to Experiments",
+      label: "Back to Climb",
       search: `previewTab=experiments&climb=${encodeURIComponent(climb)}`,
     };
   return null;

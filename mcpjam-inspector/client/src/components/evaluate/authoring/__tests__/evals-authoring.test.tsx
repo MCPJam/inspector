@@ -200,7 +200,7 @@ it("keeps an unavailable Experiments destination out of the nav and offers worki
   mocks.read.mockReturnValue([]);
   render(<MemoryRouter initialEntries={["/evaluate/preview?tab=experiments"]}><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
   expect(screen.queryByRole("link", { name: "Experiments" })).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Experiments are unavailable" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Climbs are unavailable" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Back to Benchmarks" }));
   expect(mocks.navigate).toHaveBeenCalledWith("/evaluate/preview");
 });

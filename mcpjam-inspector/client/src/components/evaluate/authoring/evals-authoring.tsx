@@ -202,7 +202,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
       {activeTab === "benchmarks" ? (
         <PreviewBenchmarks projectId={projectId} benchmarkId={search.get("benchmark")} onSelect={selectBenchmark} openEditor={openEditor} />
       ) : activeTab === "experiments" ? (
-        <section className="space-y-3"><h2 className="font-semibold">Experiments are unavailable</h2><p className="text-sm text-muted-foreground">Return to Benchmarks to review Journeys and runs.</p><Button variant="outline" onClick={() => selectBenchmark(null)}>Back to Benchmarks</Button></section>
+        <section className="space-y-3"><h2 className="font-semibold">Climbs are unavailable</h2><p className="text-sm text-muted-foreground">Return to Benchmarks to review Journeys and runs.</p><Button variant="outline" onClick={() => selectBenchmark(null)}>Back to Benchmarks</Button></section>
       ) : activeTab === "journeys" ? (
         <JourneyLibrary projectId={projectId} personas={personas} goals={goals} clients={clients} scenarios={scenarios} openEditor={openEditor} />
       ) : (
