@@ -147,6 +147,7 @@ describe("useDirectorySubmission with a ChatGPT plugin", () => {
     const { result } = await openSubmission();
     const keys = result.current.issues.map((issue) => issue.key);
     expect(keys).not.toContain("listing.displayName");
-    expect(keys).toContain("reviewer.loginUrl");
+    expect(keys).not.toContain("reviewer.loginUrl");
+    expect(keys).toContain("submit.developerIdentity");
   });
 });
