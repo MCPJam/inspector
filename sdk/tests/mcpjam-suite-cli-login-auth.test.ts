@@ -17,6 +17,8 @@ vi.unmock("../src/eval-run-start.js");
 import { EvalSuite } from "../src/EvalSuite.js";
 import { EvalTest } from "../src/EvalTest.js";
 import { HostRunner } from "../src/HostRunner.js";
+import { Host } from "../src/host-config/host.js";
+import { HostRuntime } from "../src/host-config/host-runtime.js";
 import { releaseMcpjamModelLeases } from "../src/mcpjam-model-lease.js";
 import { createModelFromString } from "../src/model-factory.js";
 
@@ -273,5 +275,46 @@ describe("SDK eval CLI login fallback for mcpjam/* models", () => {
       'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5". ' +
         "Set MCPJAM_API_KEY, or pass it as the runner's apiKey."
     );
+  });
+
+  it("threads saved CLI login through HostRuntime inside EvalSuite", async () => {
+    const authFile = writeSavedCliLogin("cli_oauth_token");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFile);
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    const sent = stubPlatformAndProxy();
+
+    const host = new Host({
+      name: "live-host",
+      style: "claude",
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+    });
+    const fakeManager = {
+      listServers: () => [],
+      getToolsForAiSdk: async () => ({}),
+    };
+    const runtime = new HostRuntime(host, fakeManager, { apiKey: "" });
+    const suite = new EvalSuite({ name: "cli-login-host-runtime" });
+    suite.add(
+      new EvalTest({
+        id: "c_host_runtime",
+        name: "runs via HostRuntime",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          expect(r.getError()).toBeUndefined();
+          return r.text.includes("hello");
+        },
+      })
+    );
+
+    const res = await suite.run(runtime, {
+      iterations: 1,
+      mcpjam: { baseUrl: PLATFORM_BASE, enabled: false },
+    });
+
+    expect(
+      res.tests.get("runs via HostRuntime")?.iterationDetails[0]?.passed
+    ).toBe(true);
+    const mint = sent.find((req) => req.url.endsWith("/model-leases"));
+    expect(mint?.headers.authorization).toBe("Bearer cli_oauth_token");
   });
 });
