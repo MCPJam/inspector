@@ -60,6 +60,17 @@ import { backendTaskStore } from "./task-store.js";
 export const MOCK_VERSION_HEADER = "x-mcpjam-mock-version";
 export const DEFAULT_MOCK_PROFILE: MockDialProfile = { timeoutMs: 30_000 };
 
+const JOURNEY_DISCOVERY_METHODS = new Set([
+  "server/discover",
+  "initialize",
+  "notifications/initialized",
+  "ping",
+  "tools/list",
+  "resources/list",
+  "resources/templates/list",
+  "prompts/list",
+]);
+
 /** Who is calling and how they proved it, whichever door they came through. */
 export type MockDoor =
   | {
@@ -236,8 +247,11 @@ export async function serveMock(
   const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
   const journey = journeyRun !== undefined;
   const journeyFacts = journey ? await readRequestFacts(request) : undefined;
-  if (journeyFacts && !["initialize", "notifications/initialized", "ping", "tools/list", "resources/list", "resources/templates/list", "prompts/list"].includes(journeyFacts.method ?? "") &&
-      !(journeyRun && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)) {
+  if (
+    journeyFacts &&
+    !JOURNEY_DISCOVERY_METHODS.has(journeyFacts.method ?? "") &&
+    !(journeyRun && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)
+  ) {
     return mockRefusalResponse("forbidden");
   }
   let admitted: AdmittedCaller;

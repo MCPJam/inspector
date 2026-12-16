@@ -8,6 +8,7 @@ import { HOSTED_MODE } from "../../config.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { getServiceCredential } from "../service-credential.js";
 import type { MockRunBinding } from "../mock/registry.js";
+import { runnerCapabilities } from "./runner-capabilities.js";
 
 export const scriptedJourneySelectionSchema = z.strictObject({
   runner: z.literal("scripted-v1"),
@@ -159,17 +160,20 @@ function isJourneyRefusalCode(
 
 export function asJourneyRefusal(error: unknown): WebRouteError | undefined {
   if (!(error instanceof ConvexError)) return;
-  const data = error.data;
+  const data: unknown = error.data;
   if (
     !data ||
     typeof data !== "object" ||
     !("code" in data) ||
     typeof data.code !== "string" ||
     !("message" in data) ||
-    typeof data.message !== "string" ||
-    !isJourneyRefusalCode(data.code)
+    typeof data.message !== "string"
   )
     return;
+  if (data.code === "IDEMPOTENCY_REPLAY_STALE") {
+    return new WebRouteError(409, ErrorCode.IDEMPOTENCY_CONFLICT, data.message);
+  }
+  if (!isJourneyRefusalCode(data.code)) return;
   return new WebRouteError(
     journeyRefusalStatus[data.code],
     data.code,
@@ -202,10 +206,11 @@ const startJourney = makeFunctionReference<
   "mutation",
   JourneyStartArgs & {
     replayRunId: string;
+    runnerCapabilities: string[];
     runtimeVenue: "hosted";
     journeyHostedProof: ReturnType<typeof signJourneyLaunch>;
   },
-  { runId: string; suiteId: string; deduped: boolean }
+  { runId: string; suiteId: string; status: string; deduped: boolean }
 >("testSuites:startTestSuiteRun");
 
 async function replayJourneyLaunch(
@@ -223,6 +228,7 @@ async function replayJourneyLaunch(
   return convex.mutation(startJourney, {
     ...args,
     replayRunId: hit.runId,
+    runnerCapabilities: [...runnerCapabilities()],
     runtimeVenue: "hosted",
     journeyHostedProof: signJourneyLaunch({ subject, mockVersion: 1 }, args),
   });

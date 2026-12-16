@@ -183,10 +183,16 @@ evals.post("/run", async (c) =>
         const bearer = await getConvexBearerForRequest(c);
         const subject = c.get("authMethod") === "authkit_jwt" ? c.get("workosUserId") : undefined;
         const preflight = await prepareHostedJourneyLaunch(createConvexClient(bearer), bearer, subject, journeyRequest.data);
-        if (preflight.retry) return {
-          success: true, suiteId: preflight.retry.suiteId, runId: preflight.retry.runId, status: "running",
-          message: "Eval run started. Results will appear shortly.", caseUpsert: { committed: [], failed: [] },
-        };
+        if (preflight.retry) {
+          return {
+            success: true,
+            suiteId: preflight.retry.suiteId,
+            runId: preflight.retry.runId,
+            status: preflight.retry.status,
+            message: "This request already has an eval run.",
+            caseUpsert: { committed: [], failed: [] },
+          };
+        }
         ({ journey, mockPin } = preflight);
       }
       const sharedSkillBearer = journey ? undefined : evalSkillSessionBearer(c);
@@ -299,8 +305,10 @@ evals.post("/run", async (c) =>
         success: true,
         suiteId: prepared.suiteId,
         runId: prepared.runId,
-        status: "running",
-        message: "Eval run started. Results will appear shortly.",
+        status: journey ? prepared.status ?? "running" : "running",
+        message: journey && prepared.deduped
+          ? "This request already has an eval run."
+          : "Eval run started. Results will appear shortly.",
         caseUpsert: prepared.caseUpsert,
       };
     },

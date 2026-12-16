@@ -19,6 +19,7 @@ import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.
 
 const {
   environmentQueryMock,
+  journeyMutationMock,
   anyUnattendedLocalHarnessMock,
   runEvalsWithManagerMock,
   prepareEvalRunMock,
@@ -39,6 +40,7 @@ const {
     lastArgs: undefined as unknown[] | undefined,
   },
   environmentQueryMock: vi.fn(),
+  journeyMutationMock: vi.fn(),
   anyUnattendedLocalHarnessMock: vi.fn(async () => false),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
@@ -137,7 +139,10 @@ vi.mock("../../../services/evals/route-helpers.js", async () => {
   return {
     ...actual,
     // The environment preflight queries Convex through this client.
-    createConvexClient: vi.fn(() => ({ query: environmentQueryMock }) as never),
+    createConvexClient: vi.fn(() => ({
+      query: environmentQueryMock,
+      mutation: journeyMutationMock,
+    }) as never),
   };
 });
 
@@ -595,6 +600,44 @@ describe("web routes — evals", () => {
     expect(response.status).toBe(400);
     expect(prepareEvalRunMock).not.toHaveBeenCalled();
   });
+
+  it.each(["running", "completed", "timed_out"])(
+    "returns an existing %s Journey without opening a connection or executing again",
+    async (status) => {
+      vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
+      environmentQueryMock.mockResolvedValueOnce({ runId: "existing-run" });
+      journeyMutationMock.mockResolvedValueOnce({
+        suiteId: "suite-1", runId: "existing-run", status, deduped: true,
+      });
+      const app = new Hono<{
+        Variables: { authMethod: "authkit_jwt"; workosUserId: string; bearerToken: string };
+      }>();
+      app.use("*", async (c, next) => {
+        c.set("authMethod", "authkit_jwt");
+        c.set("workosUserId", "fixture-member");
+        c.set("bearerToken", "fixture-member-bearer");
+        await next();
+      });
+      app.route("/api/web/evals", evalsRoutes);
+      const response = await postJson(app, "/api/web/evals/run", {
+        projectId: "project-1", suiteId: "suite-1", environmentId: "environment-1",
+        tests: [], suiteRerun: true, caseIds: ["case"], iterationOverride: 1,
+        idempotencyKey: "same-review",
+        scenarioSelection: {
+          runner: "scripted-v1", pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }],
+        },
+      }, "fixture-member-bearer");
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({ runId: "existing-run", status });
+      expect(environmentQueryMock).toHaveBeenCalledTimes(1);
+      expect(journeyMutationMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        replayRunId: "existing-run",
+        runnerCapabilities: expect.arrayContaining(["case-concurrency-limit"]),
+      }));
+      expect(managerConfigsMock).not.toHaveBeenCalled();
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("gives a hosted run a token that keeps refreshing after the request ends", async () => {
     // The browser's access token lives minutes; a run that kept it lost its
