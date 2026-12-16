@@ -66,6 +66,13 @@ export function ScenarioEditor({
     setContent((value) => ({ ...value, ...patch }));
     setError("");
   };
+  const runnableRevision =
+    savedRevision?.goalCompletion &&
+    !savedRevision.content.continueSimulation &&
+    savedRevision.content.caseDefinition.steps.length > 0 &&
+    !savedRevision.content.caseDefinition.rubric?.length
+      ? savedRevision
+      : undefined;
   const definition = content.caseDefinition;
   const valid =
     definition.title.trim() &&
@@ -258,23 +265,32 @@ export function ScenarioEditor({
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
         <p className="text-xs text-muted-foreground">
-          Run is unavailable in this preview.
+          {!savedRevision || dirty || invalidDraft
+            ? "Save the revision before pinning or running it."
+            : runnableRevision
+              ? "Pin this revision to a Benchmark case before running it."
+              : "Run requires a scripted Journey with goal grading and no simulation or rubric."}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          {savedRevision?.goalCompletion &&
-            !savedRevision.content.continueSimulation &&
-            savedRevision.content.caseDefinition.steps.length > 0 &&
-            !savedRevision.content.caseDefinition.rubric?.length && (
+          {runnableRevision ? (
+            <>
               <JourneyPinDialog
-                key={savedRevision._id}
+                key={runnableRevision._id}
                 projectId={projectId}
-                revision={savedRevision}
+                revision={runnableRevision}
                 disabled={dirty || invalidDraft || saving}
               />
-            )}
-          <Button disabled variant="outline">
-            Run journey
-          </Button>
+              <JourneyPinDialog
+                key={`run-${runnableRevision._id}`}
+                projectId={projectId}
+                revision={runnableRevision}
+                disabled={dirty || invalidDraft || saving}
+                intent="run"
+              />
+            </>
+          ) : (
+            <Button disabled variant="outline">Run journey</Button>
+          )}
         </div>
       </div>
     </div>
