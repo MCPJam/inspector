@@ -27,6 +27,8 @@
  * only inside `scoreContract` / `scoreDeltas`.
  */
 
+import type { PlatformRunCompare } from "@mcpjam/sdk/platform";
+
 type Rec = Record<string, unknown>;
 
 function isRecord(value: unknown): value is Rec {
@@ -349,6 +351,27 @@ export type RunCompareBaseline = {
   matchCountTruncated?: boolean;
 };
 
+function isEnvironmentStatus(value: unknown) {
+  return value === "same" || value === "changed" || value === "unknown";
+}
+
+function projectEnvironmentSummary(
+  value: unknown,
+): PlatformRunCompare["environmentSummary"] {
+  if (!isRecord(value)) return undefined;
+  const { client, model, serverVersions, skillPins, accounts } = value;
+  if (
+    isEnvironmentStatus(client) &&
+    isEnvironmentStatus(model) &&
+    isEnvironmentStatus(serverVersions) &&
+    isEnvironmentStatus(skillPins) &&
+    (accounts === "redacted" || accounts === "unknown")
+  ) {
+    return { client, model, serverVersions, skillPins, accounts };
+  }
+  return undefined;
+}
+
 /**
  * Project the internal diff into the public compare DTO.
  *
@@ -359,6 +382,7 @@ export type RunCompareBaseline = {
 export function toRunCompareDto(
   diff: unknown,
   baseline: RunCompareBaseline,
+  environmentSummary?: unknown,
 ): Rec {
   const source = isRecord(diff) ? diff : {};
   const suite = isRecord(source.suite) ? source.suite : {};
@@ -368,10 +392,12 @@ export function toRunCompareDto(
   // that here.
   const passSummary = isRecord(source.scores) ? source.scores : {};
   const cases = Array.isArray(source.cases) ? source.cases : [];
+  const environment = projectEnvironmentSummary(environmentSummary);
 
   return {
     suite: { id: str(suite.id), name: str(suite.name) },
     baseline,
+    ...(environment ? { environmentSummary: environment } : {}),
     baseRun: runSide(source.baseRun),
     compareRun: runSide(source.compareRun),
     passSummary: {

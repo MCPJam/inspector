@@ -1,8 +1,10 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
 import type { HeldWebTurn } from "../services/web-clients/run-web-client-turn.js";
 import type { WebTurnVideo } from "../services/evals/web-turn-video.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
+import type { ClaudeEvidence } from "./harness/claude-evidence.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
 import { WIDGET_TOOL_VERBS } from "../services/widget-tool-verbs.js";
@@ -1002,6 +1004,7 @@ function applyToolRefresh(
 export interface MCPJamHandlerOptions
   extends hostedContextCompaction.HostedContextCompactionOptions {
   turnAuthorization?: TurnAuthorization;
+  claudeEvidence?: ClaudeEvidence;
   /**
    * The route's stage timing. A harness turn adds its stages and first text,
    * and sends its closing event to the timing's `harnessTurnEvent` sink.
@@ -2646,6 +2649,7 @@ async function processStream(
   validateCall?: (name: string, input: unknown) => Promise<string | undefined>,
   loadRequired?: readonly string[],
   onUserVisibleOutput?: () => void,
+  toolProvider?: string,
 ): Promise<StreamResult> {
   const streamWriter = writer;
   writer = new Proxy(streamWriter, {
@@ -3081,6 +3085,7 @@ async function processStream(
               ? (chunk as { errorText: string }).errorText
               : String((chunk as { errorText?: unknown }).errorText ?? "");
           const parsed = parseStreamErrorChunkText(errorText);
+          reportToolNameRejection(parsed, toolProvider);
           // Classified HERE, where the structured body still exists. By the
           // time site 3 sees this it is an Error whose message is a sentence;
           // `describeError` could not recover the guardrail code, and the
@@ -4239,13 +4244,22 @@ async function processOneStep(ctx: StepContext): Promise<{
   // paying, so a claim there is incoherent rather than merely misrouted.
   const dispatchPath =
     billingFeature !== undefined ? PLATFORM_STREAM_PATH : endpointPath;
-  // MCP allows tool names (`cart.add`) that the providers behind the backend
-  // reject, so the backend gets provider-safe aliases and `processStream`
-  // restores the originals.
-  const wireToolNames = createToolNameAliases([
-    ...Object.keys(tools),
-    ...rejectedToolCallNames(scrubbedMessages),
-  ]);
+  // The org route's provider key takes precedence over the model catalog.
+  const toolProvider =
+    dispatchPath === "/stream/org" && typeof extraBodyFields?.providerKey === "string"
+      ? extraBodyFields.providerKey
+      : provider;
+  const wireToolNames = createToolNameAliases(
+    [...Object.keys(tools), ...rejectedToolCallNames(scrubbedMessages)],
+    { provider: toolProvider, modelId },
+  );
+  const toolRenames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
+  const wireTools = activeToolDefs.map((def) => {
+    const rename = wireToolNames.renameFor(def.name);
+    if (rename) toolRenames.push(rename);
+    return { ...def, name: wireToolNames.toWire(def.name) };
+  });
+  if (toolRenames.length) openStep.toolRenames = toolRenames;
   let res: Response;
   // Everything above this line is ours; everything at or below it is the
   // model's turn. Marked HERE, at the handover, not once a response comes
@@ -4273,10 +4287,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           model: modelId,
           systemPrompt: providerSystemPrompt,
           ...(temperature !== undefined ? { temperature } : {}),
-          tools: activeToolDefs.map((def) => ({
-            ...def,
-            name: wireToolNames.toWire(def.name),
-          })),
+          tools: wireTools,
           ...(hiddenToolDefs.length ? {
             hiddenTools: hiddenToolDefs.map((def) => {
               const name = wireToolNames.toWire(def.name);
@@ -4430,6 +4441,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       failAbs,
       {
         modelId,
+        toolRenames: openStep.toolRenames,
         messageStartIndex:
           stepMessageEndIndex != null
             ? traceTurn.promptMessageStartIndex
@@ -4455,6 +4467,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     // 429 reason on its SSE error event instead of the generic
     // "Backend stream failed during iteration" fallback.
     const parsed = parseEngineErrorBody(res.status, errorText);
+    reportToolNameRejection(parsed, toolProvider);
     traceTurn.failure = partialTurn.turnFailure(turnMs(failAbs), parsed.code ?? String(res.status));
     // Site (1): no Error object exists here, so classify from the response
     // itself. A 5xx from our own backend is the hosted-502 class — capture it,
@@ -4619,6 +4632,7 @@ async function processOneStep(ctx: StepContext): Promise<{
         () => {
           emittedBrowserOutput = true;
         },
+        toolProvider,
       ),
     canRetry: () => !emittedBrowserOutput,
     retry: (error) =>
@@ -4692,6 +4706,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   // first-chunk relative to the LLM request start. Spread into every
   // pushBackendStepSuccessSpans call below.
   const harnessSpanMeta = {
+    toolRenames: openStep.toolRenames,
     provider,
     finishReason: readFinishReasonFromChunk(finishChunk),
     cost: readCallCostFromFinishChunk(finishChunk),
@@ -5169,6 +5184,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           messageStartIndex: stepMessageStartIndex,
           messageEndIndex: stepMessageEndIndex,
           pushAggregateSpan: false,
+          toolRenames: harnessSpanMeta.toolRenames,
           cost: harnessSpanMeta.cost,
         },
       );

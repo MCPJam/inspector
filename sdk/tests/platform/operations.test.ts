@@ -5,6 +5,7 @@ import {
   sendFeedbackOperation,
   closeTunnelOperation,
   createEvalSuiteOperation,
+  createClientOperation,
   createHostOperation,
   cancelEvalRunOperation,
   listEvalCheckReposOperation,
@@ -1475,9 +1476,11 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0].failOnToolError).toBe(false);
   });
 
-  it("sends a case's source session to the suite", async () => {
+  it.each([
+    { chatSessionId: "cs_goal_run_1", promptIndex: 0 },
+    { chatSessionId: "cs_goal_run_1" },
+  ])("sends a case's source to the suite (%j)", async (source) => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
-    const source = { chatSessionId: "cs_goal_run_1", promptIndex: 0 };
 
     const input = createEvalSuiteOperation.inputSchema.parse({
       name: "From a run",
@@ -2562,7 +2565,7 @@ describe("operation catalog consistency", () => {
     get_climb: { climb: "c" },
     get_climb_changes: { climb: "c" },
     list_climbs: {},
-    submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
+    submit_climb_round: { requestKey: "key", climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
     stop_climb: { climb: "c" },
     create_report: {
       server: "s",
@@ -2723,6 +2726,7 @@ describe("operation catalog consistency", () => {
     compare_eval_run: { project: "p", runId: "r" },
     list_eval_run_iterations: { project: "p", runId: "r" },
     get_eval_iteration_trace: { project: "p", runId: "r", iterationId: "i" },
+    get_eval_iteration_origin: { project: "p", runId: "r", iterationId: "i" },
     cancel_eval_run: { project: "p", runId: "r" },
     waive_eval_gate: {
       project: "p",
@@ -3471,6 +3475,21 @@ describe("getProjectServerOperation", () => {
 });
 
 describe("createHostOperation input", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "refuses %s in both current and legacy creation requests",
+    (id) => {
+      for (const op of [createClientOperation, createHostOperation]) {
+        for (const source of [
+          { template: id },
+          { config: { hostStyle: id, modelId: "gpt-4o-mini" } },
+        ]) {
+          const input = { name: "New client", ...source };
+          expect(() => op.inputSchema.parse(input)).toThrow(/ChatGPT Work/);
+        }
+      }
+    }
+  );
+
   const CONFIG = { hostStyle: "claude", systemPrompt: "" } as const;
 
   it("requires a pinned model on the config branch", () => {
