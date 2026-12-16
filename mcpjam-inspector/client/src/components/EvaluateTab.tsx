@@ -226,6 +226,7 @@ function EvaluateTabContent({
     canDeleteRuns,
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useEvalTabContext({
@@ -1625,6 +1626,7 @@ function EvaluateTabContent({
           deletingRunId={deletingRunId}
           availableModels={availableModels}
           requireOrgKeys={requireOrgKeys}
+          orgDefaultReady={orgDefaultReady}
           onManageOrgProviders={onManageOrgProviders}
           onAddProvider={onAddProvider}
           route={route}

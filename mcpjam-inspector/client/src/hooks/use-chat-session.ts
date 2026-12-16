@@ -948,6 +948,7 @@ export interface UseChatSessionReturn {
       },
   ) => Promise<{ previousChatSessionId: string } | null>;
   stop: () => void;
+  discardRejectedTurn: (priorMessages: UIMessage[]) => void;
   status: "submitted" | "streaming" | "ready" | "error";
   error: Error | undefined;
   /**
@@ -4830,6 +4831,7 @@ export function useChatSession(
     messages,
     sendMessage: baseSendMessage,
     stop,
+    clearError,
     status,
     error,
     setMessages: baseSetMessages,
@@ -5932,6 +5934,14 @@ export function useChatSession(
     messages,
     persistedSnapshotToolCallIds,
   });
+
+  const discardRejectedTurn = useCallback(
+    (priorMessages: UIMessage[]) => {
+      baseSetMessages(priorMessages);
+      clearError();
+    },
+    [baseSetMessages, clearError],
+  );
 
   const setMessages = useCallback<
     React.Dispatch<React.SetStateAction<UIMessage[]>>
@@ -7043,6 +7053,7 @@ export function useChatSession(
         : null;
       skipNextForkDetectionRef.current = true;
       rewindRef.current = null;
+      for (const override of Object.values(overrides)) override.restoredChat = true;
       await queueSessionHydration({
         sessionId: session.chatSessionId,
         messages: uiMessages,
@@ -7751,6 +7762,7 @@ export function useChatSession(
     addToolApprovalResponse,
 
     // Actions
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,

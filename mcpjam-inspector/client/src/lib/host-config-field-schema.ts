@@ -10,6 +10,7 @@
  * the description strings, then the paths.
  */
 
+import { isRecord } from "@/lib/host-capabilities";
 import type { McpUiStyleVariableKey } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type {
   ExtensionKey,
@@ -1221,6 +1222,24 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     description: "Mid-call structured prompts back to the user.",
     kind: { kind: "capability" },
     read: (cfg) => cfg.clientCapabilities?.elicitation,
+  },
+  {
+    id: "capabilities.userVerification",
+    section: "protocol",
+    subsection: "Client capabilities supported",
+    label: "User verification",
+    path: "clientCapabilities.extensions.openai/elicitation.userVerification",
+    description:
+      "OpenAI extension that lets a server ask the device to verify the user's identity.",
+    kind: { kind: "capability" },
+    read: (cfg) => {
+      const extensions = cfg.clientCapabilities?.extensions;
+      if (!isRecord(extensions)) return undefined;
+      const elicitation = extensions["openai/elicitation"];
+      return isRecord(elicitation) && isRecord(elicitation.userVerification)
+        ? elicitation.userVerification
+        : undefined;
+    },
   },
   {
     id: "capabilities.experimental",

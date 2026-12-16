@@ -1,3 +1,4 @@
+import { checkSkillConnection, checkSkillRunner, type ManualSkills } from "../../services/evals/experiment-skill-evidence.js";
 import type {
   EvalAccountPlan,
   EvalAccountSelection,
@@ -13,6 +14,9 @@ import {
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
+import { evalSkillPins, evalSkillPreflight, type EvalSkillPin } from "../../services/evals/server-skill-manifest.js";
+import { evalSkillUnavailable, observeLatestEvalSkills } from "../../services/evals/server-skill-origin.js";
+import { assertLazyEvalSkillsSupported } from "../../services/evals/server-skill-artifacts.js";
 import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
@@ -172,6 +176,7 @@ import {
   casePredicatesSchema,
   type MatchOptionsDTO,
 } from "@/shared/eval-matching";
+import { withToolCheck, withFailOnToolError } from "@/shared/tool-error-policy";
 import {
   bearerNow,
   followBearer,
@@ -694,6 +699,8 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
+  sharedSkillBearer?: string;
+  manualSkills?: ManualSkills;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -1967,7 +1974,12 @@ export async function authorEvalSuite(args: {
    * sets it from its own validated body, and `RunEvalsRequestSchema` names
    * none, so `POST /eval-runs` cannot send one.
    */
-  tests: Array<RunEvalsRequest["tests"][number] & { source?: CaseCreateSource }>;
+  tests: Array<
+    RunEvalsRequest["tests"][number] & {
+      source?: CaseCreateSource;
+      failOnToolError?: boolean;
+    }
+  >;
   resolvedServerIds: string[];
   persistedServerRefs: string[];
   serverNames: string[] | undefined;
@@ -2052,6 +2064,7 @@ export async function authorEvalSuite(args: {
       predicates?: import("@/shared/eval-matching").CasePredicates;
       suppressedSuiteStandardCheckIds?: string[];
       source?: CaseCreateSource;
+      failOnToolError?: boolean;
     }
   >();
 
@@ -2085,6 +2098,7 @@ export async function authorEvalSuite(args: {
         inputAnswers: test.inputAnswers,
         toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
+        failOnToolError: test.failOnToolError,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
         suppressedSuiteStandardCheckIds: test.suppressedSuiteStandardCheckIds,
@@ -2406,6 +2420,20 @@ export async function authorEvalSuite(args: {
       item: EvalCaseBatchItem;
     }> = [];
     for (const [caseDedupeKey, testCaseData] of testCaseMap.entries()) {
+      if (
+        createdSuite.defaultAcceptancePolicy === "expectedOutcome" &&
+        testCaseData.failOnToolError !== undefined
+      ) {
+        testCaseData.predicates =
+          withToolCheck(
+            testCaseData.predicates,
+            testCaseData.failOnToolError,
+          ) ?? undefined;
+        testCaseData.advancedConfig = withFailOnToolError(
+          testCaseData.advancedConfig,
+          true,
+        );
+      }
       pendingCreates.push({
         slot: outcomes.length,
         title: testCaseData.title,
@@ -2491,8 +2519,6 @@ const RUN_PINNED_SKILLS_RETRY_DELAYS_MS = [250, 1_000] as const;
  * script-less skill under an ambiguous name and reported success.
  */
 export async function fetchRunPinnedSkillsWithRetry(
-  // Structural: satisfied by ConvexHttpClient (whose `query` takes a typed
-  // FunctionReference) and by a plain fake in tests.
   convexClient: {
     query: (name: any, ...args: any[]) => Promise<any>;
   },
@@ -2500,6 +2526,16 @@ export async function fetchRunPinnedSkillsWithRetry(
   sleep: (ms: number) => Promise<void> = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<RunPinnedSkill[] | undefined> {
+  const result = await fetchRunSkillSnapshot(convexClient, runId, sleep);
+  return result.pinnedSkills.length > 0 ? result.pinnedSkills : undefined;
+}
+
+export async function fetchRunSkillSnapshot(
+  convexClient: Parameters<typeof fetchRunPinnedSkillsWithRetry>[0],
+  runId: string,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<{ pinnedSkills: RunPinnedSkill[]; evalServerSkills: EvalSkillPin[] }> {
   const attempts = RUN_PINNED_SKILLS_RETRY_DELAYS_MS.length + 1;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
@@ -2508,10 +2544,12 @@ export async function fetchRunPinnedSkillsWithRetry(
         { runId },
       )) as {
         pinnedSkills?: RunPinnedSkill[];
+        evalServerSkills?: unknown;
       };
-      const list = res?.pinnedSkills ?? [];
-      if (list.length === 0) return undefined;
-      return list;
+      return {
+        pinnedSkills: res?.pinnedSkills ?? [],
+        evalServerSkills: evalSkillPins.parse(res?.evalServerSkills ?? []),
+      };
     } catch (error) {
       logger.warn("[evals] getRunPinnedSkills failed", {
         runId,
@@ -2578,6 +2616,7 @@ async function keyedLaunchAlreadyStarted(
 export async function prepareEvalRun(
   clientManager: MCPClientManager,
   request: RunEvalsWithManagerRequest,
+  experiment?: import("../../services/evals/recorder.js").RoundLaunch,
 ): Promise<PreparedEvalRun> {
   const {
     suiteId,
@@ -2758,6 +2797,7 @@ export async function prepareEvalRun(
         ? resolvedEnvironment
         : await resolveEnvironmentForLaunch(convexClient, {
             serverSource: EVAL_LAUNCH_SERVER_SOURCE,
+            suiteServerSkills: Boolean(request.sharedSkillBearer),
             runtimeVenue: requestedVenue,
             ...(environmentLocalHarness ? { runnerCapabilities: localHarnessCapabilities([environmentLocalHarness]) } : {}),
             ...(provenance.source === "github_check" ? { serversReplaced: true } : {}),
@@ -2888,10 +2928,47 @@ export async function prepareEvalRun(
   if (!environmentId && venueProjectId) {
     localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
+  if (request.manualSkills) {
+    const { serverId } = request.manualSkills;
+    if (!request.sharedSkillBearer || !suiteId || !idempotencyKey ||
+        !resolvedServerIds.includes(serverId) || replayedFromRunId ||
+        mode === "frozen" || skillsOverride || experiment || localAvailable) {
+      throw new WebRouteError(422, ErrorCode.FEATURE_NOT_SUPPORTED,
+        "Sign in and start a new live run with a saved suite, selected server and request key.");
+    }
+    checkSkillRunner(launchHostConfig);
+    const managers = new Set([clientManager]);
+    if (request.evalAccounts) {
+      for (const row of request.evalAccounts.plan) {
+        managers.add(request.evalAccounts.managerForCase(row.testCaseId));
+      }
+    }
+    for (const selected of managers) {
+      await checkSkillConnection(selected, serverId, true);
+    }
+  }
   const launchVenue = localAvailable ? "local" as const : "hosted" as const;
   const launchLocalHarness = localAvailable
     ? localHarnessIdOf(harnessOfHostConfig(launchHostConfig))
     : null;
+  const lazyPreflight = environmentLaunch?.evalServerSkills &&
+    evalSkillPreflight.parse(environmentLaunch.evalServerSkills);
+  const refreshLatest = !replayedFromRunId && !skillsOverride && !preflightRefusal &&
+    environmentLaunch && projectId && lazyPreflight?.latest.length;
+  const launchKey = idempotencyKey ?? (request.sharedSkillBearer && refreshLatest ? randomUUID() : undefined);
+  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && await keyedLaunchAlreadyStarted(
+    convexClient, "testSuites:findSuiteRunByIdempotencyKey",
+    { idempotencyKey, suiteId: resolvedSuiteId },
+  );
+  const observationId = request.sharedSkillBearer && refreshLatest && environmentLaunch && launchKey && !alreadyStarted
+    ? await observeLatestEvalSkills({
+        bearer: request.sharedSkillBearer, manager: clientManager, projectId,
+        suiteId: resolvedSuiteId, environmentId: environmentLaunch.environmentRef.environmentId,
+        environmentRevision: environmentLaunch.environmentRef.revision,
+        launchKey, latest: lazyPreflight.latest,
+        connectionKey: (serverId) => clientManager.hasServer(serverId) ? serverId : undefined,
+      })
+    : undefined;
 
   const {
     runId,
@@ -2909,8 +2986,14 @@ export async function prepareEvalRun(
     // What the run row records, which a mode-less replay inherits from its
     // source: execute this, not the request's `mode`.
     mode: runMode,
+    evalServerSkills: committedEvalServerSkills,
   } = await startSuiteRunWithRecorder({
     convexClient,
+    ...(experiment ? { experiment } : {}),
+    ...(request.manualSkills ? { manualSkills: request.manualSkills } : {}),
+    ...(experiment && !environmentId ? {
+      environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
+    } : {}),
     suiteId: resolvedSuiteId,
     notes,
     passCriteria,
@@ -2942,7 +3025,9 @@ export async function prepareEvalRun(
     // refused by `startTestSuiteRun`, so anything that can drop the id here
     // turns a valid launch into a FORBIDDEN at the wire.
     ...provenance,
-    idempotencyKey,
+    idempotencyKey: launchKey,
+    ...(observationId ? { evalServerSkillObservationId: observationId } : {}),
+    suiteServerSkills: Boolean(request.sharedSkillBearer),
     ...(sourceHash ? { sourceHash } : {}),
     skillsOverride,
     ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
@@ -2969,7 +3054,7 @@ export async function prepareEvalRun(
     // object because the recorder's parameter list is the mutation's argument
     // list, and the backend takes the two as siblings of `source`.
     ...(launchContext?.launcher ? { launcher: launchContext.launcher } : {}),
-    ...(launchContext?.ciMetadata
+    ...(!experiment && launchContext?.ciMetadata
       ? { ciMetadata: launchContext.ciMetadata }
       : {}),
   });
@@ -3328,9 +3413,16 @@ export async function prepareEvalRun(
     // persistent setup failure would otherwise strand the run as
     // running/pending forever. Finalize it as failed before rethrowing.
     try {
-      const runPinnedSkills = await fetchRunPinnedSkillsWithRetry(
-        convexClient,
-        runId,
+      const runSkillSnapshot = await fetchRunSkillSnapshot(convexClient, runId);
+      const lazyPins = committedEvalServerSkills === undefined
+        ? runSkillSnapshot.evalServerSkills
+        : evalSkillPins.parse(committedEvalServerSkills);
+      if (lazyPreflight?.required && !skillsOverride && !lazyPins.length) {
+        throw evalSkillUnavailable("The run did not freeze its shared server skills. Retry after the backend is updated.");
+      }
+      assertLazyEvalSkillsSupported(lazyPins,
+        Boolean(request.sharedSkillBearer && projectId) && harnessRuntimeVenue === "hosted" &&
+        !harnessOfHostConfig(suiteHostConfig) && !githubCheckEnvironmentLaunch,
       );
 
       // INS-5 — decision D2, at the last moment before execution.
@@ -3364,7 +3456,11 @@ export async function prepareEvalRun(
         ? environmentServerNames(environmentLaunch)
         : serverNames;
       const built = await buildPinnedSkillSource({
-        pins: runPinnedSkills ?? [],
+        pins: runSkillSnapshot.pinnedSkills,
+        ...(projectId && request.sharedSkillBearer && lazyPins.length ? { evalServerSkills: {
+          pins: lazyPins,
+          access: { runId, projectId, bearer: request.sharedSkillBearer },
+        } } : {}),
         // Straight from `configSnapshot.environmentPluginVersions` — the run's
         // own record. NOT re-resolved to the plugin's active version, which is
         // what would let a mid-run re-import change an in-flight run.

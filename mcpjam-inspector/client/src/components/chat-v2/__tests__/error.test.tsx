@@ -25,7 +25,7 @@ beforeEach(() => {
 describe("ErrorBox hosted ChatGPT refusal", () => {
   it("shows how to use ChatGPT web locally without offering a hosted retry", () => {
     const message =
-      "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
+      "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
     const formatted = formatErrorMessage(
       new Error(
         JSON.stringify({
@@ -563,3 +563,17 @@ describe("ErrorBox declined card", () => {
   });
 });
 
+
+describe("ErrorBox web client sign-in", () => {
+  it("offers Sign in and send after the site signed this computer out", () => {
+    const onSignInAndSend = vi.fn();
+    render(
+      <ErrorBox
+        message="Claude web needs sign-in. claude.ai showed its sign-in page. Sign in again, then send again."
+        onSignInAndSend={onSignInAndSend}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in and send" }));
+    expect(onSignInAndSend).toHaveBeenCalledOnce();
+  });
+});

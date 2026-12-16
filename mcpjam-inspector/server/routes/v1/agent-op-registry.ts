@@ -118,6 +118,7 @@ import {
   nameEnvironmentOperation,
   getEvalCaseOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,
@@ -2005,6 +2006,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   },
   { operation: getEvalGateWaiverOperation, tier: "direct" },
   { operation: listEvalRunIterationsOperation, tier: "direct" },
+  { operation: getEvalIterationOriginOperation, tier: "direct" },
   { operation: getEvalRunStepsOperation, tier: "direct" },
   {
     operation: getEvalIterationTraceOperation,
