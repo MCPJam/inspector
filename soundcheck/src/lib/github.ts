@@ -23,6 +23,24 @@ function authHeaders(token?: string): Record<string, string> {
   };
 }
 
+// Never use cached run state to authorize a write. Do not forward GitHub's
+// error body or follow redirects with the bot's credential.
+export async function botGitHub(
+  path: string,
+  body?: object | null
+): Promise<unknown> {
+  const response = await fetch(GITHUB_API + path, {
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    method: body === undefined ? "GET" : "POST",
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw Error("GitHub Actions HTTP " + response.status);
+  if (body === undefined) return response.json();
+}
+
 export interface FetchOptions {
   /** Seconds for Next's ISR revalidation. Default 30. Set 0 to disable. */
   revalidate?: number;
