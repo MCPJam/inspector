@@ -240,9 +240,23 @@ describe("featureAvailabilityFromReport", () => {
   it("turns on the reported keys this SDK knows and drops the rest", () => {
     expect(
       featureAvailabilityFromReport({
-        enabled: ["skills", "not-a-feature-this-sdk-knows"],
+        enabled: ["skills", "evals-preview", "not-a-feature-this-sdk-knows"],
       })
-    ).toEqual({ skills: true });
+    ).toEqual({ skills: true, "evals-preview": true });
+  });
+
+  it("keeps released Evals operations available when preview is absent", () => {
+    const features = featureAvailabilityFromReport({ enabled: ["skills"] });
+    expect(features["evals-preview"]).toBeUndefined();
+    for (const operation of [
+      "create_persona",
+      "list_goals",
+      "list_eval_cases",
+      "list_eval_suite_runs",
+      "compare_eval_run",
+    ]) {
+      expect(isOperationAvailable(operation, features), operation).toBe(true);
+    }
   });
 
   it("reads an empty report as nothing on", () => {

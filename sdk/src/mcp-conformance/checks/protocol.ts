@@ -37,6 +37,14 @@ import {
   LATE_CANCELLATION_METADATA,
   runLateCancellationCheck,
 } from "./late-cancellation-tolerated.js";
+import {
+  NOTIFICATION_REFUSAL_METADATA,
+  runNotificationRefusalCheck,
+} from "./notification-refusal.js";
+import {
+  INVALID_VERSION_HEADER_METADATA,
+  runInvalidVersionHeaderCheck,
+} from "./protocol-version-header-invalid.js";
 
 // JSON-RPC "Method not found" — the only conforming error for an unrecognized
 // method name (JSON-RPC 2.0 §5.1). Accepting any numeric code would let a
@@ -91,6 +99,8 @@ const INVALID_METHOD_CHECK_METADATA = {
 export const PROTOCOL_CHECK_METADATA = {
   ...INVALID_METHOD_CHECK_METADATA,
   [LATE_CANCELLATION_METADATA.id]: LATE_CANCELLATION_METADATA,
+  [NOTIFICATION_REFUSAL_METADATA.id]: NOTIFICATION_REFUSAL_METADATA,
+  [INVALID_VERSION_HEADER_METADATA.id]: INVALID_VERSION_HEADER_METADATA,
 };
 
 const INVALID_METHOD = "nonexistent/method_that_does_not_exist";
@@ -169,6 +179,12 @@ export async function runProtocolChecks(
   const results: MCPCheckResult[] = [];
   if (selectedCheckIds.has(LATE_CANCELLATION_METADATA.id)) {
     results.push(await runLateCancellationCheck(ctx));
+  }
+  if (selectedCheckIds.has(NOTIFICATION_REFUSAL_METADATA.id)) {
+    results.push(await runNotificationRefusalCheck(ctx));
+  }
+  if (selectedCheckIds.has(INVALID_VERSION_HEADER_METADATA.id)) {
+    results.push(await runInvalidVersionHeaderCheck(ctx));
   }
 
   // Both checks read the answer to the same unknown-method request, so it is

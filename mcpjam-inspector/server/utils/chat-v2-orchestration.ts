@@ -35,7 +35,7 @@ import { jsonSchema, tool, type ToolSet } from "ai";
 import { markUserServerHop } from "./route-error-report.js";
 import { createTurnToolLister } from "./plugin-server-isolation.js";
 import { withinToolListingBudget } from "./within-budget.js";
-import { mcpToolOptionsFor } from "./mcp-tool-options.js";
+import { mcpToolOptionsFor, type McpToolOptionsInput } from "./mcp-tool-options.js";
 import { forwardToolLogs } from "../services/chat-turn/tool-notifications.js";
 import {
   MCPClientManager,
@@ -54,6 +54,11 @@ import {
 } from "./chat-helpers.js";
 import { getEffectiveSkillToolsAndPrompt } from "./computers/effective-skill-tools.js";
 import { listLiveServerSkills } from "./computers/live-server-skills.js";
+import {
+  preparePreviewSkillTurn,
+  type PreviewSkillEvidence,
+  type PreviewSkillTarget,
+} from "../services/evals/preview-skill-turn.js";
 import { applyActingServerSkillGate } from "./server-skill-acting-gate.js";
 import {
   planWithLiveServerSkills,
@@ -725,6 +730,7 @@ export interface PrepareChatV2Options {
    * before the model sees the catalog.
    */
   toolDescriptionOverrides?: Readonly<Record<string, string>>;
+  toolCallTimeoutForServer?: McpToolOptionsInput["toolCallTimeoutForServer"];
   /**
    * Upper bound, in ms, on connecting to the selected servers and listing
    * their tools. On expiry the turn fails with a `MCP server "<name>" timed
@@ -831,6 +837,7 @@ export interface PrepareChatV2Options {
    * no skills at all, not even the connected servers'.
    */
   skills?: TurnSkills;
+  previewSkillTarget?: PreviewSkillTarget;
   /**
    * The turn's abort signal. A skill body or supporting-file read fetches a
    * signed `_storage` URL, and without it that fetch runs its full 30s timeout
@@ -1202,6 +1209,7 @@ function approvalGuidance(
 }
 
 export interface PrepareChatV2Result {
+  previewSkillEvidence?: () => PreviewSkillEvidence;
   /** A selected server serves skills on this live turn, read now rather
    *  than captured, so the turn cannot record what they were. */
   liveServerSkills?: boolean;
@@ -1331,6 +1339,7 @@ export async function prepareChatV2(
     serverNames,
     toolCallCancellation,
     toolDescriptionOverrides,
+    toolCallTimeoutForServer,
     toolListingTimeoutMs,
   } = options;
 
@@ -1369,6 +1378,7 @@ export async function prepareChatV2(
     tasks,
     toolCallCancellation,
     toolDescriptionOverrides,
+    toolCallTimeoutForServer,
   });
 
   // 1. Get MCP + skill tools
@@ -1527,6 +1537,17 @@ export async function prepareChatV2(
   // A frozen or environment set's server skills were captured with it, so a
   // live fetch would falsify the claim that the set describes the turn; a
   // turn with no plan gets no skills at all.
+  const preview = options.previewSkillTarget
+    ? await preparePreviewSkillTurn({
+        target: options.previewSkillTarget,
+        manager: mcpClientManager,
+        selectedServers,
+        groups: selectedGroups,
+        plan: harness ? undefined : skills,
+        signal: abortSignal,
+        ...modelContextTokens,
+      })
+    : undefined;
   const liveServerSkills =
     skills?.agent?.kind === "live"
       ? await listLiveServerSkills(
@@ -1559,7 +1580,7 @@ export async function prepareChatV2(
           liveServerSkills,
           modelDefinition.contextLength,
         )
-      : skills;
+      : preview?.plan ?? skills;
   const skillPrep: SkillPrep = !effectiveSkills?.agent
     ? { tools: {}, systemPromptSection: "" }
     : getEffectiveSkillToolsAndPrompt(effectiveSkills.set, {
@@ -1951,7 +1972,8 @@ export async function prepareChatV2(
     );
 
   return {
-    liveServerSkills: liveServerSkills !== undefined,
+    liveServerSkills: liveServerSkills !== undefined || preview !== undefined,
+    ...(preview ? { previewSkillEvidence: preview.snapshot } : {}),
     ...(effectiveSkills ? { effectiveSkills } : {}),
     ...(selectedGroups
       ? {

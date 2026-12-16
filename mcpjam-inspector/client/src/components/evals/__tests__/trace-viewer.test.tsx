@@ -2152,7 +2152,7 @@ describe("TraceViewer — Replay tab gate", () => {
     // No video ⇒ an explicit reason, not a blank player.
     expect(
       screen.getByTestId("browser-replay-video-unavailable"),
-    ).toHaveTextContent("screenshots preserved");
+    ).toHaveTextContent("Screenshots are still available");
   });
 
   it("shows Replay for a video-only run", () => {

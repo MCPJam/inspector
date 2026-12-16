@@ -17,6 +17,8 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("convex/react", () => ({
   useQuery: (name: string) =>
     name === "testSuites:getTestSuite" ? state.suite : state.cases,
+  useQueries: (requests: Record<string, unknown>) =>
+    requests.result ? { result: state.suite } : {},
   useMutation: (name: string) =>
     name === "testSuites:updateTestCase" ? state.update : state.create,
 }));
@@ -161,6 +163,49 @@ describe("useCaseStepsDraft", () => {
       expect((await result.current.save()).ok).toBe(false);
     });
     expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it("ignores a stale no-tools choice after removing the last prompt", async () => {
+    const { result } = renderHook(() =>
+      useCaseStepsDraft({ suiteId: "suite-1", testCaseId: null }),
+    );
+    await waitFor(() => expect(result.current.draft).not.toBeNull());
+    act(() =>
+      result.current.setDraft((draft) => ({
+        ...draft,
+        toolsChoice: "noTool",
+        steps: [
+          {
+            id: "call",
+            kind: "toolCall",
+            serverName: "stateless",
+            toolName: "echo",
+            arguments: {},
+          },
+        ],
+      })),
+    );
+    await act(async () => {
+      expect((await result.current.save()).ok).toBe(false);
+    });
+    expect(state.create).not.toHaveBeenCalled();
+
+    act(() =>
+      result.current.setDraft((draft) => ({
+        ...draft,
+        steps: [
+          ...draft.steps,
+          { id: "check", kind: "assert", assertion: { type: "noToolErrors" } },
+        ],
+      })),
+    );
+    await act(async () => {
+      expect((await result.current.save()).ok).toBe(true);
+    });
+    expect(state.create).toHaveBeenCalledWith(
+      expect.objectContaining({ isNegativeTest: false }),
+    );
+    expect(state.create.mock.lastCall?.[0]).not.toHaveProperty("source");
   });
 
   it("runs one save at a time and reports it while it runs", async () => {

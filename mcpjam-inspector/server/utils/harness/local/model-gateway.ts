@@ -135,6 +135,7 @@ export interface LocalModelGateway {
   /** Revoke and close the listener. */
   close: () => Promise<void>;
   firstGeneration?: () => HarnessModelRequestReceipt | undefined;
+  observeClaude?: (observe: (body: Buffer) => void) => void;
   resetFirstGeneration?: () => void;
   stats: () => {
     requests: number;
@@ -212,6 +213,7 @@ export async function startLocalModelGateway(
   };
 
   let revoked = false;
+  let observeClaude: ((body: Buffer) => void) | undefined;
   const stats = {
     requests: 0,
     rejected: 0,
@@ -252,6 +254,7 @@ export async function startLocalModelGateway(
     res: ServerResponse,
   ): Promise<void> {
     stats.requests += 1;
+    const observer = observeClaude;
 
     // A DNS-rebound page resolves an attacker-controlled name to 127.0.0.1 and
     // then talks to whatever is listening. Requiring the Host header to BE
@@ -346,7 +349,7 @@ export async function startLocalModelGateway(
 
     let upstreamResponse: Response;
     try {
-      upstreamResponse = await doFetch(target.toString(), {
+      const pending = doFetch(target.toString(), {
         method,
         headers: {
           // Rebuilt, not forwarded: the child's headers are not ours to relay,
@@ -371,6 +374,10 @@ export async function startLocalModelGateway(
         redirect: "error",
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
+      if (observer && observer === observeClaude && anthropic && method === "POST") {
+        observer(body);
+      }
+      upstreamResponse = await pending;
     } catch (error) {
       stats.upstreamErrors += 1;
       // The message, never the body or the headers.
@@ -460,9 +467,11 @@ export async function startLocalModelGateway(
     port,
     sessionCapability,
     revoke: () => {
+      observeClaude = undefined;
       revoked = true;
     },
     hold: () => {
+      observeClaude = undefined;
       held = true;
     },
     rebind: (nextLease: string) => {
@@ -473,16 +482,28 @@ export async function startLocalModelGateway(
             "bind a proof of possession to",
         );
       }
+      observeClaude = undefined;
       lease = nextLease;
       jti = nextJti;
       held = false;
     },
     close: async () => {
+      observeClaude = undefined;
       revoked = true;
       await closeServer(server);
     },
     stats: () => ({ ...stats }),
     firstGeneration: () => firstGeneration && { ...firstGeneration },
+    observeClaude: (observe) => {
+      // A resumed runtime may register the same callback on a new lease.
+      observeClaude = (body) => {
+        try {
+          observe(body);
+        } catch {
+          logger.warn("[local-harness] inventory observer unavailable");
+        }
+      };
+    },
     resetFirstGeneration: () => {
       firstGeneration = undefined;
     },

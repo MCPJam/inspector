@@ -64,6 +64,15 @@ The short version: if something failed, use ErrorCard, whether the reader just
 pressed a button or a panel could not load. If the product is telling the reader
 something and nothing failed, use Alert.
 
+## Run setup notices
+
+Use `PreflightNotice` for a prerequisite with a recovery outside the current
+control. It uses the shared detailed Alert, which aligns its icon with the first
+line of copy. Show one notice for a shared prerequisite and keep independent
+recovery actions beside the relevant message. Apply the
+[whole-screen checklist](https://github.com/MCPJam/inspector/blob/main/DESIGN.md#review-the-whole-screen)
+before adding footer copy.
+
 ## The toast test
 
 A toast is the narrowest of the four. It needs all three of: the failure happened

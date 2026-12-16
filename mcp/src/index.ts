@@ -1,5 +1,6 @@
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { JWTPayload } from "jose";
+import { handleHostedReports, reportHost } from "./reports/hosted.js";
 import { handleMcpRequest } from "./server.js";
 import {
   clientProperties,
@@ -158,13 +159,16 @@ export default {
   ): Promise<Response> {
     const url = new URL(request.url);
     const origin = url.origin;
+    const host = reportHost(origin, env.REPORTS_ORIGIN);
+    if (host === "disabled") return new Response("Reports is unavailable on this deployment.", { status: 404 });
+    const challenge = host === "reports" ? env.REPORTS_OPENAI_APPS_CHALLENGE : env.OPENAI_APPS_CHALLENGE;
 
     if (
       request.method === "GET" &&
       url.pathname === "/.well-known/openai-apps-challenge" &&
-      env.OPENAI_APPS_CHALLENGE
+      challenge
     ) {
-      return new Response(env.OPENAI_APPS_CHALLENGE, {
+      return new Response(challenge, {
         headers: { "content-type": "text/plain; charset=utf-8" },
       });
     }
@@ -244,7 +248,7 @@ export default {
         });
       }
 
-      const guestAccess = resolveGuestAccess(env.MCPJAM_GUEST_ACCESS);
+      const guestAccess = host === "reports" ? "off" : resolveGuestAccess(env.MCPJAM_GUEST_ACCESS);
       const analytics = createWorkerAnalytics(env, ctx);
 
       // Guest tokens verify only under `mixed`, and only when a guest JWKS URL
@@ -280,7 +284,7 @@ export default {
         // whose `WWW-Authenticate` points MCP clients at OAuth.
         const result = await verifyBearerToken(
           request,
-          { clientId, authkitDomain: env.AUTHKIT_DOMAIN, guest },
+          { clientId, authkitDomain: env.AUTHKIT_DOMAIN, guest, requireResourceAudience: host === "reports" },
           origin,
         );
         if (!result.ok) {
@@ -306,6 +310,11 @@ export default {
         GUEST_ISSUER
       );
 
+      if (host === "reports") {
+        if (!authInfo) return new Response("Sign in to use Reports.", { status: 401 });
+        return withMcpCors(await handleHostedReports(request, env, authInfo, caller.clientName));
+      }
+
       // No `parsedBody`: the analytics read above used a clone, so the handler
       // still reads the raw request itself. The
       // handler does no path routing of its own, so `/mcp/...` is served too.
@@ -320,7 +329,7 @@ export default {
     }
 
     if (url.pathname === "/" && request.method === "GET") {
-      return new Response(LANDING_PAGE, {
+      return new Response(host === "reports" ? "<!doctype html><title>MCPJam Reports</title><h1>MCPJam Reports</h1><p>Connect your MCP client to <code>/mcp</code> and sign in to review your evaluations.</p>" : LANDING_PAGE, {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }

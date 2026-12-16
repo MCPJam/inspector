@@ -32,10 +32,8 @@ export function DefaultModelCardHeader({
           organization&apos;s default AI model while &ldquo;{TOGGLE_LABEL}&rdquo;
           is on.{" "}
           {requireOrgKeys
-            ? "With no default model set, that work is unavailable."
-            : "Until then, MCPJam-provided models run it."}{" "}
-          Model pickers never use it, and each suite still chooses its own
-          judge.
+            ? "With no default model set, that work is unavailable. Suites without a judge use the default model when it's ready."
+            : "Until then, MCPJam-provided models run it. Model pickers never use it, and each suite still chooses its own judge."}
         </p>
       </div>
     </CardHeader>

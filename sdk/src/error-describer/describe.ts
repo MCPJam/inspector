@@ -527,21 +527,31 @@ function classifyHttpStatus(status: number): string | undefined {
   return undefined;
 }
 
-function classifyByMessageHttp(message: string): string | undefined {
+function classifyByMessageHttp(
+  message: string,
+): { slug: string; rawCode?: number } | undefined {
   // A bare 401 / 403 counts, on the same terms as the 429 below: the transport
   // phrasings that reach the UI as prose — "401 Unauthorized", "Non-200 status
   // code (401)" — carry the status with no `http`/`status` word in front of it,
   // and without this they fell through to `internal/unknown`, so the error
   // toast's "Learn more" pointed at the unknown-error docs section.
-  if (/(?:^|[^\w.:])401\b/.test(message)) return "auth/http_401";
-  if (/(?:^|[^\w.:])403\b/.test(message)) return "auth/http_403";
+  if (/(?:^|[^\w.:])401\b/.test(message)) {
+    return { slug: "auth/http_401", rawCode: 401 };
+  }
+  if (/(?:^|[^\w.:])403\b/.test(message)) {
+    return { slug: "auth/http_403", rawCode: 403 };
+  }
   // A bare 429 needs no http/status prefix — the local-BYOK swarm path drops
   // the status field and leaves only this wording. Narrower than "rate limit"
   // on purpose: that also matches MCPJam's own account limit, a different slug.
   // Not preceded by `:` or `.`, so a port (`127.0.0.1:429`) or a decimal stays
   // a transport error and keeps reaching `messageSlug`.
-  if (/(?:^|[^\w.:])429\b|too many requests/i.test(message))
-    return "provider/quota";
+  if (/(?:^|[^\w.:])429\b/.test(message)) {
+    return { slug: "provider/quota", rawCode: 429 };
+  }
+  if (/too many requests/i.test(message)) {
+    return { slug: "provider/quota" };
+  }
   return undefined;
 }
 
@@ -562,6 +572,8 @@ function resolveSlug(error: unknown): {
   if (platformCode === "GENERATION_FAILED") return { slug: "generation/invalid_output", rawCode: platformCode };
   if (platformCode === "platform_free_budget_exhausted") return { slug: "provider/mcpjam_platform_budget", rawCode: platformCode };
   if (platformCode === "account_suspended") return { slug: "account/suspended", rawCode: platformCode };
+  if (platformCode === "policy_no_zdr_endpoint") return { slug: "provider/no_zdr_endpoint", rawCode: platformCode };
+  if (platformCode === "request_body_too_large") return { slug: "chat/request_too_large", rawCode: platformCode };
   // The organization AI-key policy's refusals, ahead of the status branches:
   // they arrive as 403/422/503, which read by status alone would become "your
   // MCP server rejected the token" or an outage.
@@ -582,7 +594,25 @@ function resolveSlug(error: unknown): {
 
   // (b) Auth class detector (MCPAuthError, UnauthorizedError, AUTH_ERROR).
   const authClass = classifyMcpError(error);
-  if (authClass) return { slug: authClass };
+  if (authClass) {
+    const streamableCause =
+      error && typeof error === "object"
+        ? (error as { streamableCause?: unknown }).streamableCause
+        : undefined;
+    const streamableStatus =
+      streamableCause !== undefined ? httpStatusOf(streamableCause) : undefined;
+    const status =
+      (streamableStatus === 401 || streamableStatus === 403
+        ? streamableStatus
+        : undefined) ?? httpStatusOf(error);
+    if (status === 401 || status === 403) {
+      return {
+        slug: status === 403 ? "auth/http_403" : "auth/http_401",
+        rawCode: status,
+      };
+    }
+    return { slug: authClass };
+  }
 
   // (c) Numeric JSON-RPC code.
   const numericCode = getNumericCode(error);
@@ -694,8 +724,15 @@ function resolveSlug(error: unknown): {
   if (oauthSlug) return { slug: oauthSlug };
 
   // (g) Message-regex fallback. Includes auth-text patterns + transport.
+  // Check hosted egress unresolvable-hostname wording before bare HTTP status
+  // digits so hostnames containing `-401` / `-403` / `-429` (e.g.
+  // `api-401.invalid`) are not misclassified as HTTP responses.
+  if (/\bhostname\s+"[^"]+"\s+could not be resolved\b/i.test(message)) {
+    return { slug: "transport/enotfound" };
+  }
+
   const fromMessageHttp = classifyByMessageHttp(message);
-  if (fromMessageHttp) return { slug: fromMessageHttp };
+  if (fromMessageHttp) return fromMessageHttp;
 
   // Refresh-failed phrasing.
   if (/refresh\s+token/i.test(message) && /(failed|invalid|expired|revoked)/i.test(message)) {

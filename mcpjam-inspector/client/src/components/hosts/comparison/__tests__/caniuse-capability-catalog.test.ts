@@ -1,3 +1,5 @@
+import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
+import { buildPresetCompareEntries } from "../host-compare-presets";
 import { describe, expect, it } from "vitest";
 import {
   CANIUSE_CAPABILITIES,
@@ -21,6 +23,39 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("reports all three storage APIs on GitHub Copilot Desktop", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:github-copilot"];
+    for (const api of ["localStorage", "sessionStorage", "indexedDB"]) {
+      const field = hostConfigField(`sandbox.browserStorage.${api}`);
+      expect(getCaniuseSupportLevel(field, config)).toBe("supported");
+    }
+  });
+
+  it("shows verified Goose widget behavior in the public fallback", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:goose"];
+    for (const id of [
+      "appsCap.serverTools",
+      "appsCap.hostContextChanged",
+      "appsCap.message",
+      "sandbox.sameOriginAppIframe",
+      "toolResult.structuredContent",
+      "toolResult.content.text",
+      "toolResult.content.image",
+      "toolResult.content.audio",
+      "toolResult.content.resource",
+      "toolResult.content.resourceLink",
+    ]) {
+      const field = hostConfigField(id);
+      expect(PUBLIC_CAN_I_USE_FIELDS).toContain(field);
+      const level = getCaniuseSupportLevel(field, config);
+      expect(getCaniuseSupportLabel(level, id), id).toBe(
+        id === "sandbox.sameOriginAppIframe" ? "Yes" : "Supported"
+      );
+    }
+  });
+
   it("includes stable public capability slugs", () => {
     expect(getCaniuseCapabilityBySlug("sampling")?.field.id).toBe(
       "capabilities.sampling"
@@ -42,6 +77,28 @@ describe("caniuse capability catalog", () => {
       getCaniuseCapabilityForField(hostConfigField("capabilities.elicitation"))
         ?.slug
     ).toBe("elicitation");
+  });
+
+  it("reads user verification independently of form and URL elicitation", () => {
+    const field = hostConfigField("capabilities.userVerification");
+    expect(getCaniuseCapabilityBySlug("user-verification")?.field).toBe(field);
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    expect(publicCaniuseFieldsWithData(subjects)).toContain(field);
+    for (const id of ["codex", "chatgpt", "chatgpt-desktop"]) {
+      const { config } = subjects[`preset:${id}`];
+      expect(getCaniuseSupportLevel(field, config), id).toBe("supported");
+    }
+
+    const config = subjects["preset:codex"].config;
+    for (const userVerification of [undefined, false, null, []]) {
+      const clientCapabilities = {
+        elicitation: { form: {}, url: {} },
+        extensions: { "openai/elicitation": { form: {}, userVerification } },
+      };
+      expect(getCaniuseSupportLevel(field, { ...config, clientCapabilities })).toBe(
+        "neutral"
+      );
+    }
   });
 
   it("includes every CSP subtype as its own capability row", () => {
@@ -81,8 +138,8 @@ describe("caniuse capability catalog", () => {
         hostConfigField("toolResult.structuredContent"),
         config
       )
-    ).toBe("unknown");
-    expect(getCaniuseSupportLabel("unknown")).toBe("Not yet tested");
+    ).toBe("untested");
+    expect(getCaniuseSupportLabel("untested")).toBe("Not yet tested");
   });
 
   it("reads a value a catalog row left out as not yet tested", () => {
@@ -106,7 +163,7 @@ describe("caniuse capability catalog", () => {
       "mcpToolResultImageRendering.directContent.image",
     ]) {
       expect(getCaniuseSupportLevel(hostConfigField(id), catalogRow), id).toBe(
-        "unknown"
+        "untested"
       );
     }
   });
@@ -136,7 +193,7 @@ describe("caniuse capability catalog", () => {
         ...emptyHostConfigInputV2(),
         hostStyle: "chatgpt",
       } as never),
-    ).toBe("unknown");
+    ).toBe("untested");
   });
 
   it("publishes pagination as a yes/no row, unknown until probed", () => {
@@ -160,7 +217,7 @@ describe("caniuse capability catalog", () => {
     // A host nobody probed must never be published as failing.
     expect(
       getCaniuseSupportLevel(field, emptyHostConfigInputV2() as never)
-    ).toBe("unknown");
+    ).toBe("untested");
   });
 
   it("publishes the same-origin app iframe as a yes/no row, unknown until probed", () => {
@@ -185,12 +242,12 @@ describe("caniuse capability catalog", () => {
     // A host nobody probed must never be published as one or the other.
     expect(
       getCaniuseSupportLevel(field, emptyHostConfigInputV2() as never)
-    ).toBe("unknown");
+    ).toBe("untested");
 
     // An opaque origin is a sandboxing choice, not a missing feature.
     expect(getCaniuseSupportLabel("supported", field.id)).toBe("Yes");
     expect(getCaniuseSupportLabel("neutral", field.id)).toBe("No");
-    expect(getCaniuseSupportLabel("unknown", field.id)).toBe("Not yet tested");
+    expect(getCaniuseSupportLabel("untested", field.id)).toBe("Not yet tested");
     // Other rows keep their labels.
     expect(getCaniuseSupportLabel("neutral")).toBe("Not supported");
   });
@@ -214,6 +271,24 @@ describe("caniuse capability catalog", () => {
     const compareIds = CLIENT_COMPARE_FIELDS.map((field) => field.id).sort();
 
     expect(compareIds).toEqual(expectedIds);
+  });
+
+  it("replaces the advertised Skills and Event delivery rows with the probe rows", () => {
+    const labels = CANIUSE_CAPABILITIES.map(({ field }) => field.label);
+    expect(labels.filter((label) => label.startsWith("Skills over MCP"))).toEqual([
+      "Skills over MCP",
+    ]);
+    expect(labels).not.toContain("Event delivery");
+    expect(labels.some((label) => /advertised/i.test(label))).toBe(false);
+    for (const [slug, fieldId, replacement] of [
+      ["skills-extension", "capabilities.skillsExtension", "skills-over-mcp"],
+      ["event-delivery", "eventsDeliveryModes", "mcp-events"],
+    ]) {
+      expect(getCaniuseCapabilityBySlug(slug)?.slug).toBe(replacement);
+      expect(getCaniuseCapabilityForField(hostConfigField(fieldId))?.slug).toBe(
+        replacement
+      );
+    }
   });
 
   it("keeps slugs unique and path-safe", () => {
@@ -281,9 +356,9 @@ describe("unmeasured rows stay off the public surface", () => {
     // supported" — publishing a claim about a host nobody probed.
     const config = subjectWith()["preset:claude"]!.config;
     for (const field of [legacyField, modernField]) {
-      expect(getCaniuseSupportLevel(field, config)).toBe("unknown");
+      expect(getCaniuseSupportLevel(field, config)).toBe("untested");
     }
-    expect(getCaniuseSupportLabel("unknown")).toBe("Not yet tested");
+    expect(getCaniuseSupportLabel("untested")).toBe("Not yet tested");
   });
 });
 
@@ -326,7 +401,7 @@ describe("mid-session sign-in rows", () => {
       ).toBe("unsupported");
       // Absent is a real default for the emulator, but not a fact about a
       // host nobody measured.
-      expect(getCaniuseSupportLevel(field, withProfile({}))).toBe("unknown");
+      expect(getCaniuseSupportLevel(field, withProfile({}))).toBe("untested");
     }
   });
 });

@@ -89,7 +89,7 @@ export function CursorKeyDialog({ view, checkKey, saveKey, onClose }: Props) {
         if (!open && busy !== "save") close();
       }}
     >
-      <DialogContent className="max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Configure Cursor</DialogTitle>
           <DialogDescription>
