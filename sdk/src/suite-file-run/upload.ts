@@ -49,13 +49,21 @@ export type LocalEvalRunReporter = (
   input: ReportEvalResultsInput
 ) => Promise<ReportEvalResultsOutput>;
 
+function quoteShellArg(value: string): string {
+  return /[\s"'\\$`]/.test(value) ? `'${value.replace(/'/g, "'\\''")}'` : value;
+}
+
 export function buildRegisterSuiteCommand(
   filePath?: string,
   projectId?: string
 ): string {
-  const target = filePath?.trim() || "<suite-file>";
+  const target = filePath?.trim()
+    ? quoteShellArg(filePath.trim())
+    : "<suite-file>";
   const projectFlag =
-    projectId && projectId !== "default" ? ` --project ${projectId}` : "";
+    projectId && projectId !== "default"
+      ? ` --project ${quoteShellArg(projectId)}`
+      : "";
   return `mcpjam cloud eval run --file ${target}${projectFlag}`;
 }
 
