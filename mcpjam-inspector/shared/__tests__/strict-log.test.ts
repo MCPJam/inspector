@@ -384,5 +384,22 @@ describe("strict log boundary", () => {
     expect(invalid).not.toHaveProperty("finishReason");
     expect(invalid).not.toHaveProperty("outputTokens");
     expect(invalid).not.toHaveProperty("emptyStepCause");
+
+    for (const kept of [0, 1_000_000]) {
+      expect(
+        buildStrictLogRow("route.operation.failed", {}, { outputTokens: kept }),
+      ).toMatchObject({ outputTokens: kept });
+      expect(
+        buildLegacyLogRow("[harness] turn failed", { outputTokens: kept }),
+      ).toMatchObject({ outputTokens: kept });
+    }
+    for (const dropped of [-1, 1.5, 1_000_001, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        buildStrictLogRow("route.operation.failed", {}, { outputTokens: dropped }),
+      ).not.toHaveProperty("outputTokens");
+      expect(
+        buildLegacyLogRow("[harness] turn failed", { outputTokens: dropped }),
+      ).not.toHaveProperty("outputTokens");
+    }
   });
 });
