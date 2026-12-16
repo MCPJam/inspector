@@ -133,9 +133,11 @@ it("preserves revision IDs, page cursors and target organization refusals", asyn
     details: { feature: "evals-preview" },
   });
   const [listUrl, listOptions] = fetcher.mock.calls[0];
-  expect(new URL(listUrl).searchParams.toString()).toBe(
-    `projectId=${projectId}&limit=2&cursor=before`,
-  );
+  expect(Object.fromEntries(new URL(listUrl).searchParams)).toEqual({
+    projectId,
+    limit: "2",
+    cursor: "before",
+  });
   expect(listOptions.headers.Authorization).toBe(`Bearer ${bearer}`);
   expect(new URL(fetcher.mock.calls[1][0]).searchParams.get("revisionId")).toBe(
     revisionId,
@@ -156,4 +158,20 @@ it("preserves stale-write conflicts and rejects private input before mutation", 
     api.saveEvalJourney({ projectId, body: privateBody }),
   ).rejects.toMatchObject({ status: 400 });
   expect(mutation).toHaveBeenCalledTimes(1);
+});
+
+it("refuses a v1 Journey launch before calling the backend", async () => {
+  const app = new Hono().route("/api/v1", v1Routes);
+  const response = await app.request(`/api/v1/projects/${projectId}/eval-runs`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: JSON.stringify({ scenarioSelection: { runner: "scripted-v1" } }),
+  });
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({
+    code: "FEATURE_NOT_SUPPORTED",
+    details: { reason: "JOURNEY_UNSUPPORTED_LAUNCH" },
+  });
+  expect(query).not.toHaveBeenCalled();
+  expect(mutation).not.toHaveBeenCalled();
 });

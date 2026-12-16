@@ -8,16 +8,27 @@ import {
   saveEvalJourneySchema,
 } from "@mcpjam/sdk/platform";
 import { readJsonFlag } from "../lib/json-flag.js";
+import { usageError } from "../lib/output.js";
 import {
   bindOperation,
   type PlatformOptions,
 } from "../lib/platform-command.js";
 
-type Options = PlatformOptions & { project: string };
+type Options = PlatformOptions & { project?: string };
 type CaseOptions = Options & { suite: string; case: string };
 
 function project(command: Command) {
-  return command.requiredOption("--project <id-or-name>", "Project name or ID");
+  return command.option(
+    "--project <id-or-name>",
+    "Project name or ID (also uses MCPJAM_PROJECT or the linked project)",
+  );
+}
+
+function selectedProject(options: Options): string {
+  if (options.project) return options.project;
+  throw usageError(
+    "Choose a project with --project, MCPJAM_PROJECT, or mcpjam cloud link.",
+  );
 }
 
 function benchmarkCase(command: Command) {
@@ -42,7 +53,7 @@ export function registerEvalJourneyCommands(evals: Command): void {
     listEvalJourneysOperation,
     (options: Options & { cursor?: string; limit?: string }) =>
       listEvalJourneysOperation.inputSchema.parse({
-        project: options.project,
+        project: selectedProject(options),
         cursor: options.cursor,
         limit: options.limit === undefined ? undefined : Number(options.limit),
       }),
@@ -58,7 +69,7 @@ export function registerEvalJourneyCommands(evals: Command): void {
     getEvalJourneyRevisionOperation,
     (options: Options & { revision: string }) =>
       getEvalJourneyRevisionOperation.inputSchema.parse({
-        project: options.project,
+        project: selectedProject(options),
         revisionId: options.revision,
       }),
   );
@@ -78,7 +89,7 @@ export function registerEvalJourneyCommands(evals: Command): void {
       ...saveEvalJourneySchema.parse(
         readJsonFlag("--json", undefined, options.jsonFile),
       ),
-      project: options.project,
+      project: selectedProject(options),
     }),
   );
 
@@ -91,7 +102,7 @@ export function registerEvalJourneyCommands(evals: Command): void {
     getEvalJourneyPinOperation,
     (options: CaseOptions) =>
       getEvalJourneyPinOperation.inputSchema.parse({
-        project: options.project,
+        project: selectedProject(options),
         suiteId: options.suite,
         caseId: options.case,
       }),
@@ -121,7 +132,7 @@ export function registerEvalJourneyCommands(evals: Command): void {
       },
     ) =>
       adoptEvalJourneyOperation.inputSchema.parse({
-        project: options.project,
+        project: selectedProject(options),
         suiteId: options.suite,
         caseId: options.case,
         revisionId: options.revision,
