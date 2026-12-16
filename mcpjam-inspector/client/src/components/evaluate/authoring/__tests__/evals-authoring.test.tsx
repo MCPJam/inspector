@@ -70,11 +70,11 @@ it.each(["LoadingMore", "Exhausted"])(
     expect(screen.getByRole("button", { name: "New goal" })).toBeEnabled();
     if (status === "Exhausted")
       expect(
-        screen.getByRole("button", { name: "New journey" }),
+        screen.getByRole("button", { name: "New Journey" }),
       ).toBeEnabled();
     else
       expect(
-        screen.getByRole("button", { name: "New journey" }),
+        screen.getByRole("button", { name: "New Journey" }),
       ).toBeDisabled();
   },
 );
