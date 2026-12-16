@@ -27,8 +27,8 @@ function renderCapability(slug: string, search = "") {
 }
 
 describe("CaniuseCapabilityPage", () => {
-  it("groups sandbox proxy observations for widget clients without offering emulation", () => {
-    renderCapability("sandbox-proxy");
+  it("groups frame nesting observations for widget clients without offering emulation", () => {
+    renderCapability("double-iframed");
     for (const [name, count] of [["Yes", 16], ["No", 3], ["No result", 2]] as const) {
       const group = screen.getByRole("region", { name });
       expect(within(group).getAllByRole("listitem")).toHaveLength(count);

@@ -23,10 +23,10 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
-  it("keeps sandbox proxy results separate from iframe origin and missing data", () => {
+  it("keeps frame nesting results separate from iframe origin and missing data", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const field = hostConfigField("sandbox.doubleIframed");
-    expect(getCaniuseCapabilityBySlug("sandbox-proxy")?.field).toBe(field);
+    expect(getCaniuseCapabilityBySlug("double-iframed")?.field).toBe(field);
     for (const [id, result] of [
       ["chatgpt", "Yes"],
       ["goose", "Yes"],

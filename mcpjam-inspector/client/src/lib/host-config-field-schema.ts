@@ -1407,7 +1407,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     id: "sandbox.doubleIframed",
     section: "apps",
     subsection: "Sandbox",
-    label: "Sandbox proxy",
+    label: "Double iframed",
     path: "doubleIframed",
     description:
       "Does the widget have an intermediate frame between it and the top window? Frame nesting alone does not tell you how the client isolates the widget.",

@@ -296,7 +296,7 @@ export function CaniuseCapabilityPage({
                 </p>
               )}
             </div>
-            {capability && coverage && !coverage.sandboxProxy && (
+            {capability && coverage && !coverage.isFrameNesting && (
               <div className="flex flex-wrap items-center gap-2">
                 <Button asChild variant="outline" size="sm" className="h-9">
                   <a
@@ -321,7 +321,7 @@ export function CaniuseCapabilityPage({
           </div>
           {capability && coverage ? (
             <>
-              {!coverage.sandboxProxy && (
+              {!coverage.isFrameNesting && (
                 <section
                   aria-label={coverageLabel}
                   className="caniuse-glow mt-5 overflow-hidden rounded-xl border border-primary/25 bg-card text-card-foreground"
@@ -393,7 +393,7 @@ export function CaniuseCapabilityPage({
                 <h2 id="caniuse-map-heading" className="mb-3 text-xl font-bold tracking-tight">
                   Client map
                 </h2>
-                {coverage.sandboxProxy ? (
+                {coverage.isFrameNesting ? (
                   <p className="mb-3 text-sm text-muted-foreground">
                     Results come from widget captures and the MCPJam renderer.
                     Playground does not emulate frame nesting.

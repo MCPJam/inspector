@@ -79,7 +79,7 @@ function AdoptionLink({
   coverage: CapabilityCoverage;
   label?: string;
 }) {
-  if (coverage.sandboxProxy) {
+  if (coverage.isFrameNesting) {
     const yes = coverage.rows.filter(({ status }) => status === "supported").length;
     const known = coverage.rows.filter(({ status }) => status !== "untested").length;
     return (

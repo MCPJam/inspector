@@ -47,7 +47,7 @@ export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows)
       ? group.title
       : capabilityResultLabel(
           group.status,
-          coverage.sandboxProxy ? "sandbox.doubleIframed" : undefined,
+          coverage.isFrameNesting ? "sandbox.doubleIframed" : undefined,
           coverage,
         ),
     clients: orderPublicClients(

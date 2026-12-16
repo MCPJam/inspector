@@ -77,11 +77,11 @@ export function capabilityCoverage(
   subjects: readonly HostComparisonSubject[],
   slice?: string,
 ) {
-  const sandboxProxy = field.id === "sandbox.doubleIframed";
+  const isFrameNesting = field.id === "sandbox.doubleIframed";
   const results = capabilityResults(
     field,
     subjects.filter(({ hostId, config }) =>
-      sandboxProxy
+      isFrameNesting
         ? (config as HostConfigDtoWithCatalogFacts).rendersMcpApps === true
         : hostId !== BASELINE,
     ),
@@ -104,7 +104,7 @@ export function capabilityCoverage(
   const published = probedRows.filter(({ status }) => status !== "untested").length;
   return {
     rows,
-    sandboxProxy,
+    isFrameNesting,
     probedRows,
     full,
     probed,
