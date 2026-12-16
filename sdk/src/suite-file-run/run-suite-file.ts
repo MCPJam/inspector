@@ -1269,6 +1269,7 @@ async function executeCase(args: {
         ...(planned.expectedToolCalls
           ? { expectedToolCalls: planned.expectedToolCalls }
           : {}),
+        ...(evaluationConfig ? { evaluationConfig } : {}),
         failOnToolError: true,
       })
     );
