@@ -40,8 +40,8 @@ export function JourneyLibrary({
         </h2>
         <p className="text-sm text-muted-foreground">
           {isPersonas
-            ? "The people behind your journeys. Their background gives each goal a perspective."
-            : "Author and reopen saved journeys without starting a run."}
+            ? "The people behind your Journeys. Their background gives each goal a perspective."
+            : "Author and reopen saved Journeys without starting a run."}
         </p>
       </div>
       {!personas.length && (
@@ -123,8 +123,8 @@ export function JourneyLibrary({
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {saved.length
-                                ? `${saved.length} saved ${saved.length === 1 ? "journey" : "journeys"}`
-                                : "No saved journeys"}
+                                ? `${saved.length} saved ${saved.length === 1 ? "Journey" : "Journeys"}`
+                                : "No saved Journeys"}
                             </p>
                           </div>
                           <Button
@@ -136,7 +136,7 @@ export function JourneyLibrary({
                             }
                             onClick={() => openEditor(item._id)}
                           >
-                            New journey
+                            New Journey
                           </Button>
                         </div>
                         {saved.map((entry) => (
@@ -175,7 +175,7 @@ export function JourneyLibrary({
         >
           {scenarios.status === "LoadingMore"
             ? "Loading…"
-            : "Load more saved journeys"}
+            : "Load more saved Journeys"}
         </Button>
       )}
       {form && (

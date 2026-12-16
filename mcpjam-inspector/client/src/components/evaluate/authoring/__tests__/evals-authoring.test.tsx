@@ -122,11 +122,11 @@ it("shows multiple journeys under their goal without mixing another goal's journ
       <EvalsAuthoring projectId={PROJECT_ID} />
     </MemoryRouter>,
   );
-  expect(screen.getByText("2 saved journeys")).toBeVisible();
+  expect(screen.getByText("2 saved Journeys")).toBeVisible();
   expect(screen.getByRole("button", { name: /Business trip/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /Family holiday/ })).toBeVisible();
   expect(screen.queryByText("Unrelated journey")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "New journey" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "New Journey" })).toBeEnabled();
 });
 it.each([false, undefined])(
   "does not read private authoring data until member and Preview checks explicitly pass: %s",
