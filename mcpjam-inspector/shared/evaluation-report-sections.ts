@@ -324,16 +324,13 @@ export type ReportFlow = {
   foldedGoalCount: 0;
 };
 
-export function sessionFlow(
-  report: EvaluationReport,
-  scope: "counted" | "recorded" = "counted",
-): ReportFlow {
+export function sessionFlow(report: EvaluationReport): ReportFlow {
   const stages: FlowStage[] = ["goal", ...FLOW_AXES];
   const nodes = new Map<string, ReportFlow["nodes"][number]>();
   const links = new Map<string, ReportFlow["links"][number]>();
   const titles = new Map(report.cases.map((goal) => [goal.id, goal.title]));
   for (const run of report.runs) {
-    if (scope === "counted" && sessionDidNotRun(run)) continue;
+    if (sessionDidNotRun(run)) continue;
     const path = stages.map((stage) => {
       const label =
         stage === "goal"

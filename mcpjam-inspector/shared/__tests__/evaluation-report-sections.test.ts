@@ -180,9 +180,6 @@ describe("evaluation report sections", () => {
       passRate: 1,
     });
     expect(sessionFlow(report)).toEqual(sessionFlow(counted));
-    expect(sessionFlow(report, "recorded").nodes).toContainEqual(
-      expect.objectContaining({ id: "behavior:Direct", count: 2 }),
-    );
     for (const axis of FLOW_AXES) {
       expect(labelCounts(report, axis)).toEqual(labelCounts(counted, axis));
     }
