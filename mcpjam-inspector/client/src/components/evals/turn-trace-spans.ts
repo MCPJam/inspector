@@ -158,7 +158,7 @@ export const SPAN_LOAD_FAILURE =
 
 /** Shared user-facing copy when a saved conversation transcript cannot be fetched. */
 export const SAVED_CONVERSATION_LOAD_ERROR =
-  "Couldn't load this saved conversation. Reload the page to try again.";
+  "Couldn't load this saved conversation. Reload the page and open it again.";
 
 /** Follows {@link SPAN_LOAD_FAILURE} next to the timeline it qualifies. */
 export const SPAN_LOAD_FAILURE_CONSEQUENCE =
