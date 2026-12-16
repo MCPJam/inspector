@@ -28,10 +28,14 @@ export function bindJourneyReferenceServer(
   config: HttpServerConfig,
   version: string,
 ): HttpServerConfig {
+  let hasConfiguredHeaders = false;
+  new Headers(config.requestInit?.headers).forEach(() => {
+    hasConfiguredHeaders = true;
+  });
   if (
     version !== JOURNEY_REFERENCE_VERSION ||
     String(config.url) !== REFERENCE_URL ||
-    Array.from(new Headers(config.requestInit?.headers)).length
+    hasConfiguredHeaders
   ) {
     throw new Error(
       "The authorized Journey reference server configuration changed.",
