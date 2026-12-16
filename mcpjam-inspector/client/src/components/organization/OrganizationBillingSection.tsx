@@ -1396,13 +1396,13 @@ export function OrganizationBillingSection({
             </>
           ) : null}
 
-          <BentoTile viewportClassName="p-3 sm:p-4">
+          <BentoTile viewportClassName="p-2 sm:p-4">
             <Card
               data-testid="compare-plans-card"
-              className="rounded-lg border-border/60 py-6 shadow-sm"
+              className="rounded-lg border-border/60 py-4 shadow-sm sm:py-6"
             >
               <CardContent className="px-0 pb-0 pt-0">
-                <div className="px-4 pb-5 sm:px-6">
+                <div className="px-3 pb-4 sm:px-6 sm:pb-5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
                       <CardTitle className="text-xl font-semibold leading-tight tracking-tight sm:text-2xl">
@@ -1413,7 +1413,7 @@ export function OrganizationBillingSection({
                     </div>
                     <BillingIntervalToggle
                       size="sm"
-                      className="shrink-0 self-start sm:self-center"
+                      className="w-full sm:w-auto sm:shrink-0 sm:self-center"
                       billingInterval={billingInterval}
                       onChange={setBillingInterval}
                       annualDiscount={compareAnnualDiscount}

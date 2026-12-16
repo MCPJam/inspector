@@ -25,10 +25,15 @@ export function BillingIntervalToggle({
   const groupName = useId();
   const compact = size === "sm";
   return (
-    <fieldset className={cn("m-0 min-w-0 max-w-full border-0 p-0", className)}>
+    <fieldset
+      className={cn(
+        "m-0 w-full min-w-0 max-w-full border-0 p-0 sm:w-auto",
+        className,
+      )}
+    >
       <legend className="sr-only">Billing interval</legend>
       <div
-        className="relative grid grid-cols-2 rounded-xl border border-border bg-secondary/50 p-1 dark:bg-muted"
+        className="relative grid w-full grid-cols-1 rounded-xl border border-border bg-secondary/50 p-1 dark:bg-muted sm:inline-grid sm:w-auto sm:grid-cols-2"
         onClick={(event) => {
           if (event.target === event.currentTarget) {
             onChange(otherInterval(billingInterval));
@@ -38,8 +43,9 @@ export function BillingIntervalToggle({
         <span
           aria-hidden
           className={cn(
-            "pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-foreground transition-transform duration-200 ease-out motion-reduce:transition-none dark:border dark:border-input dark:bg-input/30",
-            billingInterval === "annual" && "translate-x-full",
+            "pointer-events-none absolute top-1 left-1 right-1 h-[calc(50%-0.25rem)] rounded-lg bg-foreground transition-transform duration-200 ease-out motion-reduce:transition-none dark:border dark:border-input dark:bg-input/30 sm:bottom-1 sm:right-auto sm:h-auto sm:w-[calc(50%-0.25rem)]",
+            billingInterval === "annual" &&
+              "translate-y-full sm:translate-x-full sm:translate-y-0",
           )}
         />
         {INTERVALS.map((interval) => {
@@ -67,13 +73,13 @@ export function BillingIntervalToggle({
                     ? "text-background dark:text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                   compact
-                    ? "min-h-8 gap-1 px-2.5 text-xs"
+                    ? "min-h-8 gap-1.5 px-2.5 text-xs"
                     : "min-h-10 gap-1.5 px-2.5 text-xs sm:px-3 sm:text-sm",
                 )}
               >
                 {interval === "monthly" ? "Monthly" : "Annual"}
                 {interval === "annual" && annualDiscount > 0 ? (
-                  <Badge className="rounded-lg px-1 py-px text-[10px] leading-tight">
+                  <Badge className="rounded-lg px-1.5 py-px text-[10px] leading-tight">
                     Save {annualDiscount}%
                   </Badge>
                 ) : null}
