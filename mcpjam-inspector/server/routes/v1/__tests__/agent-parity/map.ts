@@ -134,6 +134,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "The prorated charge shown before a plan change; a v1 route follows with agent billing",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
+  "evalAuthoringRecovery:*":
+    "Offers back generated tests a person left unreviewed in the app's generate flow; agents add generated cases directly and leave none waiting",
 };
 
 /**

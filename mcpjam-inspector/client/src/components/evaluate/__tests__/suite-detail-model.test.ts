@@ -520,7 +520,7 @@ describe("suiteRunBlockedReason", () => {
       isEnvironmentSuite: false, isRerunning: false, isReplaying: false,
       runningTestCase: false,
     };
-    expect(suiteRunBlockedReason(options)).toContain("8 generated drafts are waiting to be added");
+    expect(suiteRunBlockedReason(options)).toContain("8 generated tests are waiting. Review them");
     expect(suiteRunBlockedReason({ ...options, caseCount: 1 })).toBeNull();
   });
 

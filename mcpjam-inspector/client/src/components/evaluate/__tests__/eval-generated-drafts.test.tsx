@@ -19,6 +19,16 @@ import {
   useEvalGeneration,
 } from "@/lib/mcpjam-agent/eval-workspace";
 
+// The suite's waiting generated tests come from a live Convex query this
+// suite does not mount; none are waiting here.
+const dismissGenerated = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../use-generated-recovery", () => ({
+  usePendingGenerated: () => undefined,
+  useSyncedGeneratedDrafts: () => undefined,
+  useGeneratedDismissal: () => dismissGenerated,
+  generationGroupLabels: () => new Map(),
+}));
+
 vi.mock("../../evals/step-list-editor", () => ({ StepListEditor: () => null }));
 const scope = { projectId: "project", suiteId: "suite", suiteName: "Suite" };
 /** A draft an import authored, with document provenance and given issues. */
@@ -202,7 +212,7 @@ it("disables duplicate saves while requests are pending", async () => {
 it("starts every draft collapsed and opens only the selected draft", async () => {
   renderWithProviders(<EvalGeneratedDrafts {...scope} />);
   expect(screen.queryByLabelText("Generated case title")).toBeNull();
-  expect(screen.queryByText(/waiting to be added/)).toBeNull();
+  expect(screen.queryByText(/tests are waiting/)).toBeNull();
   const buttons = screen.getAllByRole("button", { name: "Review case" });
   expect(buttons).toHaveLength(2);
   expect(buttons[0]).toHaveAttribute("aria-expanded", "false");
@@ -499,4 +509,15 @@ it("counts what was written and what can be added, without calling it a failure"
   expect(
     screen.getByRole("button", { name: /Review imported cases/ }),
   ).toBeVisible();
+});
+
+it("dismisses a generated draft on the server so it is not offered back", async () => {
+  const generated = draftWithAuthoring("gen-1", { issues: [] });
+  delete (generated.authoring as { source?: unknown }).source;
+  useEvalGeneration.setState({
+    suites: { [key]: { status: "ready", drafts: [generated as never] } },
+  });
+  renderWithProviders(<EvalGeneratedDrafts {...scope} />);
+  await userEvent.setup().click(screen.getByTitle("Remove draft"));
+  expect(dismissGenerated).toHaveBeenCalledWith(["gen-1"]);
 });

@@ -5,7 +5,7 @@ import { useSuiteHarnessTargets } from "@/hooks/use-suite-harness-targets";
 import { explicitModelIds } from "@/components/environment-composer/environment-stack";
 import type { GeneratedDraft } from "@/lib/mcpjam-agent/eval-workspace";
 import { EVAL_DESCRIBE_ONLY_AGENT } from "@/shared/eval-agent-scope";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronDown, Loader2, Trash2 } from "lucide-react";
 import {
   Collapsible,
@@ -42,6 +42,7 @@ import {
 } from "@/lib/mcpjam-agent/eval-workspace";
 import type { EvalAgentScope } from "@/shared/eval-agent-scope";
 import { describeMCPJamLimitMessage } from "@/lib/mcpjam-limit";
+import { useGeneratedDismissal } from "./use-generated-recovery";
 
 /**
  * Convex rejects a mutation with `OptimisticConcurrencyControlFailure` when two
@@ -122,6 +123,9 @@ export function EvalGeneratedDrafts({
   hideChat = false,
   saveVisibleOnly = false,
   defaultOpen = true,
+  headerAction,
+  groupLabels,
+  waiting = false,
 }: {
   projectId: string;
   suiteId: string;
@@ -130,6 +134,12 @@ export function EvalGeneratedDrafts({
   hideChat?: boolean;
   saveVisibleOnly?: boolean;
   defaultOpen?: boolean;
+  /** Replaces the cancel/retry control, e.g. Dismiss all when reviewing. */
+  headerAction?: ReactNode;
+  /** Authoring job id to a heading shown above that job's first draft. */
+  groupLabels?: ReadonlyMap<string, string>;
+  /** Reviewing tests left from earlier: counted as waiting, not written. */
+  waiting?: boolean;
 }) {
   const scope: EvalAgentScope = {
     kind: "evals",
@@ -142,6 +152,15 @@ export function EvalGeneratedDrafts({
   const [reviewing, setReviewing] = useState<string | null>(null);
   const state = useEvalGeneration((s) => s.suites[evalSuiteKey(scope)]);
   const stepsEditor = useTestCaseStepsEditorEnabled() === true;
+  const dismiss = useGeneratedDismissal({ projectId, suiteId });
+  // A generated draft is dismissed on the server too, so the suite page does
+  // not offer it back. Imports (they cite a document) and Describe staging
+  // keep their local remove.
+  const removeDraft = async (draft: GeneratedDraft) => {
+    if (draft.authoring && !draft.authoring.source)
+      await dismiss([draft.authoring.draftId]);
+    else removeGeneratedDraft(scope, draft.id);
+  };
   useEffect(() => {
     if (state?.authoringJobId)
       void followAuthoringJob({ projectId, suiteId }, state.authoringJobId);
@@ -224,9 +243,13 @@ export function EvalGeneratedDrafts({
       : importing
         ? "Reading your document"
         : "Generating cases"
-    : written === ready
-      ? `${written} ${written === 1 ? "case" : "cases"} written`
-      : `${written} cases written · ${ready} ready to add`;
+    : waiting
+      ? written === ready
+        ? `${written} waiting`
+        : `${written} waiting · ${ready} ready to add`
+      : written === ready
+        ? `${written} ${written === 1 ? "case" : "cases"} written`
+        : `${written} cases written · ${ready} ready to add`;
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
       <section
@@ -278,7 +301,8 @@ export function EvalGeneratedDrafts({
               {statusLine}
             </p>
           )}
-          {state.authoringJobId && (
+          {headerAction}
+          {!headerAction && state.authoringJobId && (
             <Button
               // Stopping is the way out, not the thing the reader came to do,
               // so it does not carry an outline against the primary action.
@@ -321,7 +345,7 @@ export function EvalGeneratedDrafts({
               {describeEvalDraftError(state.error)}
             </p>
           )}
-          {visibleDrafts.map((draft) => {
+          {visibleDrafts.map((draft, index) => {
             // An imported draft opens in the step editor. The collapsed card
             // shows a prompt and a paragraph about the case; what a reader has
             // to agree to is the CASE — its tool calls, its assertions — and
@@ -339,7 +363,21 @@ export function EvalGeneratedDrafts({
             const prompt = draft.input.steps?.find(
               (step) => step.kind === "prompt",
             );
-            return (
+            const group = draft.authoringJobId
+              ? groupLabels?.get(draft.authoringJobId)
+              : undefined;
+            const newGroup =
+              group &&
+              visibleDrafts[index - 1]?.authoringJobId !== draft.authoringJobId;
+            return [
+              newGroup && (
+                <h4
+                  key={`group-${draft.id}`}
+                  className="pt-1 text-xs font-medium text-muted-foreground"
+                >
+                  {group}
+                </h4>
+              ),
               <article
                 key={draft.id}
                 aria-label={`Draft: ${draft.input.title || "Untitled draft"}`}
@@ -378,7 +416,7 @@ export function EvalGeneratedDrafts({
                     title="Remove draft"
                     disabled={locked}
                     onClick={() => {
-                      removeGeneratedDraft(scope, draft.id);
+                      void removeDraft(draft);
                       if (reviewing === draft.id) setReviewing(null);
                     }}
                   >
@@ -520,8 +558,8 @@ export function EvalGeneratedDrafts({
                     {describeEvalDraftError(draft.error)}
                   </p>
                 )}
-              </article>
-            );
+              </article>,
+            ];
           })}
         </CollapsibleContent>
       </section>
