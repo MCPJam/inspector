@@ -147,6 +147,10 @@ it.each([
     expect(url()).toBe(base + path + "&goal=g1&revision=r5");
     fireEvent.click(screen.getByText("Back"));
     expect(url()).toBe(base + path);
+    expect(screen.getByRole("link", { name: "Benchmarks" })).toHaveAttribute(
+      "href",
+      base + "?benchmark=b1",
+    );
     expect(
       screen.getByText(path.startsWith("?") ? "Gaps" : "Persona profile"),
     ).toBeVisible();
