@@ -70,7 +70,6 @@ function journeyError(error: unknown, resource: string) {
   return translateConvexWriteError(error, {
     resource,
     notFoundMessage: `${resource} not found.`,
-    adminFailureIsForbidden: false,
   });
 }
 

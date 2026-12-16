@@ -162,11 +162,17 @@ it("preserves stale-write conflicts and rejects private input before mutation", 
 
 it("refuses a v1 Journey launch before calling the backend", async () => {
   const app = new Hono().route("/api/v1", v1Routes);
-  const response = await app.request(`/api/v1/projects/${projectId}/eval-runs`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
-    body: JSON.stringify({ scenarioSelection: { runner: "scripted-v1" } }),
-  });
+  const response = await app.request(
+    `/api/v1/projects/${projectId}/eval-runs`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ scenarioSelection: { runner: "scripted-v1" } }),
+    },
+  );
   expect(response.status).toBe(422);
   expect(await response.json()).toMatchObject({
     code: "FEATURE_NOT_SUPPORTED",
@@ -174,4 +180,36 @@ it("refuses a v1 Journey launch before calling the backend", async () => {
   });
   expect(query).not.toHaveBeenCalled();
   expect(mutation).not.toHaveBeenCalled();
+});
+
+it("keeps a scoped edit refusal distinct from a missing Benchmark case", async () => {
+  const api = client();
+  const adoption = {
+    ...scope,
+    caseId,
+    body: { revisionId, previous: null, expectedCaseRevisionNumber: 4 },
+  };
+  const message = "Editing another member's work requires Team or Enterprise.";
+  mutation.mockRejectedValueOnce(
+    new ConvexError({
+      code: "COLLABORATIVE_EDITING_REQUIRED",
+      kind: "forbidden",
+      message,
+    }),
+  );
+  await expect(api.adoptEvalJourney(adoption)).rejects.toMatchObject({
+    status: 403,
+    code: "FORBIDDEN",
+    message,
+  });
+  mutation.mockRejectedValueOnce(
+    new ConvexError({
+      code: "NOT_FOUND",
+      message: "Benchmark case not found.",
+    }),
+  );
+  await expect(api.adoptEvalJourney(adoption)).rejects.toMatchObject({
+    status: 404,
+    code: "NOT_FOUND",
+  });
 });
