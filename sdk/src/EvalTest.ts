@@ -902,7 +902,9 @@ export class EvalTest {
     options = { ...options, signal: controller.signal };
     const identityOptions = options;
     try {
-      controller.signal.throwIfAborted();
+      // A suite has already started these cases. Let its cancelled cases
+      // retain their existing execution and reporting path.
+      if (!identityOptions.__evalRunContext) controller.signal.throwIfAborted();
       if (
         !options.__suppressMcpjamAutoSave &&
         options.mcpjam?.enabled !== false
@@ -933,7 +935,7 @@ export class EvalTest {
           plannedIterations: options.iterations,
           providers: executorProviders(executor),
         }));
-      controller.signal.throwIfAborted();
+      if (!identityOptions.__evalRunContext) controller.signal.throwIfAborted();
       started = true;
       this.lastReportingReceipt = notRequestedReceipt("disabled");
       const observerErrors: NonNullable<EvalRunResult["observerErrors"]> = [];
