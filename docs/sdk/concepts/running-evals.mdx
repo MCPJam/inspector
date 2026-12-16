@@ -347,7 +347,7 @@ import { MCPClientManager, Host, EvalTest } from "@mcpjam/sdk";
 const manager = new MCPClientManager();
 await manager.connectToServer("everything", {
   command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-everything"],
+  args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
 });
 
 const host = new Host({
@@ -362,9 +362,9 @@ const runtime = host.withManager(manager, {
 });
 
 const test = new EvalTest({
-  id: "c_add",
-  name: "add",
-  test: async (runner) => (await runner.run("Add 2+3")).hasToolCall("add"),
+  id: "c_get_sum",
+  name: "get-sum",
+  test: async (runner) => (await runner.run("Add 2+3")).hasToolCall("get-sum"),
 });
 await test.run(runtime, { iterations: 10 });
 ```

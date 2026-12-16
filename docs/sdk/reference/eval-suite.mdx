@@ -439,7 +439,7 @@ async function main() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
     },
   });
   await manager.connectToServer("everything");
@@ -461,9 +461,9 @@ async function main() {
   });
 
   suite.add(new EvalTest({
-    id: "c_add",
-    name: "add",
-    test: async (a) => (await a.run("Add 2+3")).hasToolCall("add"),
+    id: "c_get_sum",
+    name: "get-sum",
+    test: async (a) => (await a.run("Add 2+3")).hasToolCall("get-sum"),
   }));
 
   suite.add(new EvalTest({
@@ -473,9 +473,12 @@ async function main() {
   }));
 
   suite.add(new EvalTest({
-    id: "c_longrunningoperation",
-    name: "longRunningOperation",
-    test: async (a) => (await a.run("Run a long operation")).hasToolCall("longRunningOperation"),
+    id: "c_trigger_long_running_operation",
+    name: "trigger-long-running-operation",
+    test: async (a) =>
+      (await a.run("Run a long operation")).hasToolCall(
+        "trigger-long-running-operation",
+      ),
   }));
 
   // Run

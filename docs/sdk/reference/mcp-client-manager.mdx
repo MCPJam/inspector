@@ -774,7 +774,7 @@ async function main() {
   const manager = new MCPClientManager({
     math: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
     },
     asana: {
       url: "https://mcp.asana.com/sse",
@@ -790,7 +790,7 @@ async function main() {
     await manager.connectToServer("asana");
 
     // Direct tool execution
-    const sum = await manager.executeTool("math", "add", { a: 10, b: 5 });
+    const sum = await manager.executeTool("math", "get-sum", { a: 10, b: 5 });
     console.log("Sum:", sum);
 
     // List capabilities

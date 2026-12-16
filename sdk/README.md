@@ -26,7 +26,7 @@ describe("Everything MCP example", () => {
     manager = new MCPClientManager();
     await manager.connectToServer("everything", {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
     });
   });
 
@@ -165,7 +165,7 @@ import { MCPClientManager, Host, EvalTest } from "@mcpjam/sdk";
 const manager = new MCPClientManager();
 await manager.connectToServer("everything", {
   command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-everything"],
+  args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
 });
 
 // Build the spec — Host is just an editable wrapper around the canonical JSON.
@@ -181,9 +181,9 @@ const runtime = host.withManager(manager, {
 });
 
 const evalTest = new EvalTest({
-  id: "c_add",
-  name: "add",
-  test: async (runner) => (await runner.run("Add 2 and 3")).hasToolCall("add"),
+  id: "c_get_sum",
+  name: "get-sum",
+  test: async (runner) => (await runner.run("Add 2 and 3")).hasToolCall("get-sum"),
 });
 await evalTest.run(runtime, { iterations: 10 });
 ```
@@ -359,7 +359,7 @@ const manager = new MCPClientManager();
 // Connect to STDIO server
 await manager.connectToServer("everything", {
   command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-everything"],
+  args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
 });
 
 // Connect to HTTP/SSE server
@@ -375,7 +375,7 @@ const tools = await manager.getToolsForAiSdk(["everything", "asana"]);
 
 // Direct MCP operations
 await manager.listTools("everything");
-await manager.executeTool("everything", "add", { a: 1, b: 2 });
+await manager.executeTool("everything", "get-sum", { a: 1, b: 2 });
 await manager.listResources("everything");
 await manager.readResource("everything", { uri: "file:///tmp/test.txt" });
 await manager.listPrompts("everything");
@@ -407,7 +407,7 @@ Tool execution stays single-shot unless you opt in explicitly at the call site:
 ```ts
 await manager.executeTool(
   "everything",
-  "add",
+  "get-sum",
   { a: 1, b: 2 },
   {
     retry: {

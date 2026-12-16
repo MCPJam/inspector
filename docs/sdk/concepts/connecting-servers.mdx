@@ -193,7 +193,7 @@ Always disconnect servers when you're done, especially in tests. This cleans up 
 const manager = new MCPClientManager({
   math: {
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-everything"],
+    args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
   },
   asana: {
     url: "https://mcp.asana.com/sse",
@@ -226,12 +226,18 @@ const allTools = await manager.getTools();
 You can call tools without involving an LLM, useful for unit tests:
 
 ```typescript
+import { assertCallToolResult } from "@mcpjam/sdk";
+
 // Direct tool execution
-const result = await manager.executeTool("math", "add", { a: 5, b: 3 });
-console.log(result); // 8
+const result = assertCallToolResult(
+  await manager.executeTool("math", "get-sum", { a: 5, b: 3 }),
+);
+const [block] = result.content;
+if (block.type !== "text") throw new Error("Expected a text block");
+console.log(block.text); // "The sum of 5 and 3 is 8."
 
 // Test your server's tools deterministically
-expect(result).toBe(8);
+expect(block.text).toBe("The sum of 5 and 3 is 8.");
 ```
 
 ## Integration with HostRunner

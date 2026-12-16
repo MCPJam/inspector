@@ -559,7 +559,7 @@ async function main() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
     },
   });
   await manager.connectToServer("everything");
@@ -574,10 +574,10 @@ async function main() {
   const test = new EvalTest({
     id: "c_addition",
     name: "addition",
-    expectedToolCalls: [{ toolName: "add" }],
+    expectedToolCalls: [{ toolName: "get-sum" }],
     test: async (agent) => {
       const r = await agent.run("Add 2 and 3");
-      return r.hasToolCall("add");
+      return r.hasToolCall("get-sum");
     },
   });
 
