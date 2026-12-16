@@ -95,7 +95,9 @@ describe("CaniuseCapabilityPage", () => {
       "true",
     );
     expect(screen.getByRole("region", { name: "Client map" })).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(screen.getByRole("dialog")).toHaveClass("light");
     const download = await screen.findByRole("button", { name: "Download image" });
     await vi.waitFor(() => expect(download).toBeEnabled());
 
@@ -104,7 +106,10 @@ describe("CaniuseCapabilityPage", () => {
       const href = screen.getByRole<HTMLAnchorElement>("link", { name }).href;
       expect(new URL(href).searchParams.get("url")).toBe(url);
     }
-    expect(screen.getByRole("img", { name: /Protocol versions · 2026-07-28/ })).toBeVisible();
+    const card = screen.getByRole("img", { name: /Protocol versions · 2026-07-28/ });
+    expect(card).toBeVisible();
+    expect(card).toHaveClass("dark", "caniuse-artwork");
+    localStorage.removeItem("caniuse-theme");
   });
 
   it("uses the protocol version from a matrix link to scope the Client map", () => {

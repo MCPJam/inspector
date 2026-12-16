@@ -8,6 +8,7 @@
 
 /* Public caniuse.dev surfaces and their portaled dialogs. */
 .dark.caniuse-site,
+.dark.caniuse-artwork,
 .dark.caniuse-dialog,
 .dark.caniuse-intro {
   --background: oklch(0.145 0 0);

@@ -170,7 +170,7 @@ export function CaniuseImageShareDialog({
             ref={setCanvas}
             width={CARD_WIDTH}
             height={CARD_HEIGHT}
-            className="block h-auto w-full"
+            className="dark caniuse-artwork block h-auto w-full"
             role="img"
             aria-label={post}
           />
