@@ -452,7 +452,7 @@ function History({
             <Button
               type="button"
               size="sm"
-              variant="ghost"
+              variant="secondary"
               disabled={older.loadingOlder}
               onClick={older.loadOlder}
               data-testid="swarm-overview-load-older"
