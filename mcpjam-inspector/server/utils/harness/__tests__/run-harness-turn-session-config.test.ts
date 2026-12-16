@@ -460,6 +460,16 @@ describe("a brokered runtime's lane configuration", () => {
     expect(harnessState.createRuntime.mock.lastCall?.[0].auth).toHaveProperty("MCPJAM_CODEX_DIRECT_HOST_TOOLS", "1");
   });
 
+  it("lets a Codex chat turn wait on a form, and not an unattended swarm turn", async () => {
+    await runHarnessTurn(
+      turn({ harness: "codex", sourceType: "swarm", journeyRunId: "journey-run-1", chatSessionId: "swarm-chat-1" }) as never,
+      "none",
+    );
+    expect(harnessState.createRuntime.mock.lastCall?.[0].auth).not.toHaveProperty("MCPJAM_CODEX_WAIT_FOR_TOOLS");
+    await runHarnessTurn(turn({ harness: "codex" }) as never, "none");
+    expect(harnessState.createRuntime.mock.lastCall?.[0].auth).toHaveProperty("MCPJAM_CODEX_WAIT_FOR_TOOLS", "1");
+  });
+
   it("is the lane's session configuration on every turn, with its grant on the model lease", async () => {
     await runHarnessTurn(turn() as never, "none");
     await runHarnessTurn(turn() as never, "none");

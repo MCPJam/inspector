@@ -41,6 +41,8 @@ const tomlString = (value: string): string => JSON.stringify(value);
 export type CodexHomeInput = {
   closeModelConnections?: boolean;
   directHostTools?: boolean;
+  /** A person is attending the turn and can answer a form or approval. */
+  waitForTools?: boolean;
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
   /** Where to write. Created if absent. */
   codexHome: string;
@@ -148,12 +150,20 @@ export function renderCodexConfigToml(input: CodexHomeInput): string {
     "plugins = false",
   ];
 
-  if (input.hostToolsEntrypoint && input.relayUrl && input.relayCredential) {
+  const codeMode = [
     // A code-mode cell yields back to the model while its nested tool is still
     // awaiting approval. The direct MCP call stays pending for the decision.
-    if (input.directHostTools) {
-      lines.push("", "[features.code_mode]", `direct_only_tool_namespaces = [${tomlString(`mcp__${RELAY_MCP_SERVER_NAME}`)}]`);
-    }
+    ...(input.directHostTools && input.hostToolsEntrypoint && input.relayUrl && input.relayCredential
+      ? [`direct_only_tool_namespaces = [${tomlString(`mcp__${RELAY_MCP_SERVER_NAME}`)}]`]
+      : []),
+    // A yielded cell leaves the model holding a call that waits on a form
+    // answer, and it ends the turn instead of waiting. The cell holds the
+    // call as long as the relay's own tool timeout.
+    ...(input.waitForTools ? ["default_exec_yield_time_ms = 3600000"] : []),
+  ];
+  if (codeMode.length) lines.push("", "[features.code_mode]", ...codeMode);
+
+  if (input.hostToolsEntrypoint && input.relayUrl && input.relayCredential) {
     lines.push(
       "",
       `[mcp_servers.${RELAY_MCP_SERVER_NAME}]`,

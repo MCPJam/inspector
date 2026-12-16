@@ -407,6 +407,41 @@ function Harness({
 }
 
 describe("MultiModelPlaygroundCard", () => {
+  it("shows its own session's form request and answers it on that session", async () => {
+    const previous = mockUseChatSession.pendingElicitations;
+    onTestFinished(() => {
+      mockUseChatSession.pendingElicitations = previous;
+      mockUseChatSession.respondToElicitation.mockReset();
+    });
+    mockUseChatSession.pendingElicitations = [{
+      kind: "request",
+      rendezvousId: "rv-ask-name",
+      serverId: "stateless",
+      serverName: "stateless",
+      mode: "form",
+      message: "What's your name?",
+      requestedSchema: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+      },
+      expiresAt: Date.now() + 60_000,
+    }] as never;
+    render(<Harness compareKind="host" />);
+
+    expect(await screen.findByText(/What's your name\?/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/name/), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: /accept/i }));
+
+    await waitFor(() =>
+      expect(mockUseChatSession.respondToElicitation).toHaveBeenCalledWith({
+        rendezvousId: "rv-ask-name",
+        action: "accept",
+        content: { name: "Ada" },
+      }),
+    );
+  });
+
   it("exposes the resolved host pane theme to the widget display context", () => {
     const previousMessages = mockUseChatSession.messages;
     onTestFinished(() => {
