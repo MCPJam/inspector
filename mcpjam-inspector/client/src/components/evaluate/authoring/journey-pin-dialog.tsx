@@ -23,7 +23,7 @@ import type { EvalSuiteOverviewEntry } from "@/components/evals/types";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { convexErrMessage } from "@/lib/convex-error";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
-import { JourneyRunReview } from "../suite-run-review";
+import { JourneyRunReview } from "../journey-run-review";
 import type { Revision } from "./authoring-api";
 import {
   isSdkManagedCase,
