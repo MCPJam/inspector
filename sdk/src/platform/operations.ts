@@ -418,8 +418,6 @@ import type {
 } from "./types.js";
 
 export interface PlatformOperationContext {
-  /** Wrap only the final launch POST, never planning, composition or disclosure. */
-  launchEvalRun?: <T>(create: () => Promise<T>) => Promise<T>;
   client: PlatformApiClient;
   signal?: AbortSignal;
   /**
@@ -4485,14 +4483,7 @@ export const runEvalSuiteOperation: PlatformOperation<
   inputSchema: runEvalSuiteInput,
   async execute(
     rawInput,
-    {
-      client,
-      signal,
-      onScopeResolved,
-      onDisclosure,
-      onDisclosureUnavailable,
-      launchEvalRun,
-    }
+    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }
   ) {
     // One selector before anything reads one: `client`/`clients` fold onto
     // `host`/`hosts`, and both spellings of one selector is a refusal.
@@ -4784,13 +4775,8 @@ export const runEvalSuiteOperation: PlatformOperation<
     const projectInfo = toSelectedProjectInfo(project);
     const suiteInfo = { id: suite.id, name: suite.name };
 
-    const launch = <T>(create: () => Promise<T>) =>
-      createEvalRunOrReportCompose(composed, () =>
-        launchEvalRun ? launchEvalRun(create) : create()
-      );
-
     if (plan.kind === "single") {
-      const created = await launch(() =>
+      const created = await createEvalRunOrReportCompose(composed, () =>
         client.createEvalRun(
           {
             projectId: project.id,
@@ -4860,7 +4846,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       };
     }
 
-    const group = await launch(() =>
+    const group = await createEvalRunOrReportCompose(composed, () =>
       createEvalRunGroupOrExplain(
         client,
         project.id,

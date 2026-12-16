@@ -20,8 +20,6 @@ import type {
  * stays immediate.
  */
 export interface RequestLocalMap {
-  /** Signed subject for concurrency accounting only, never authorization. */
-  evalConcurrencySubject: string;
   reportsGrant: { organizationId: string; projectId?: string; reportId?: string; bearer: () => Promise<string> };
   chatSendTelemetry: ChatSendTelemetry;
   /** Successful project authorization, usable only with this request's bearer. */

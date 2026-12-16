@@ -1,4 +1,3 @@
-import { isRunSlotRefusal } from "./eval-run-slot.js";
 import {
   describePlatformRefusal,
   isPlatformApiError,
@@ -335,13 +334,9 @@ export function toCliError(
     // script can wait instead of parsing prose.
     const refusal = describePlatformRefusal(error);
     if (refusal) {
-      const hint =
-        context.command === "cloud eval run" && isRunSlotRefusal(error)
-          ? "Pass --wait-for-slot to retry automatically."
-          : platformRefusalHint(refusal);
       return cliError(
         error.code,
-        `${error.message} ${hint}`,
+        `${error.message} ${platformRefusalHint(refusal)}`,
         1,
         withRequestId({ ...(error.details ?? {}), refusal }, error.requestId),
       );
