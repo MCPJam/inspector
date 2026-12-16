@@ -729,7 +729,11 @@ export function translateConvexWriteError(
     );
   }
   if (code === "NOT_FOUND") {
-    return new WebRouteError(404, ErrorCode.NOT_FOUND, notFoundMessage);
+    return new WebRouteError(
+      404,
+      ErrorCode.NOT_FOUND,
+      structuredMessage ?? notFoundMessage
+    );
   }
   if (code === "FORBIDDEN") {
     if (

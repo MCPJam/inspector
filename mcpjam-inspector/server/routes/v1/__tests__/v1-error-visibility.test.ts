@@ -320,6 +320,23 @@ describe("translateConvexWriteError — the unrecognized failure", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("preserves a structured NOT_FOUND message naming a referenced resource", () => {
+    const convexError = Object.assign(new Error("x"), {
+      data: {
+        code: "NOT_FOUND",
+        message: "Environment nope was not found in this project.",
+      },
+    });
+    const translated = translateConvexWriteError(convexError, {
+      resource: "Swarm",
+    });
+    expect(translated.status).toBe(404);
+    expect(translated.code).toBe(ErrorCode.NOT_FOUND);
+    expect(translated.message).toBe(
+      "Environment nope was not found in this project."
+    );
+  });
+
   it.each([
     "A journey needs a goal",
     "Environment does not belong to this project",
