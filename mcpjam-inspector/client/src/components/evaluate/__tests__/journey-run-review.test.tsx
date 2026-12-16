@@ -233,6 +233,78 @@ it("requires a fresh estimate and explicit Run with the same key after a lookup 
   expect(mocks.start).toHaveBeenLastCalledWith(selection, originalKey, quote.estimate.journeyCapability);
 });
 
+it.each([
+  ["JOURNEY_ACCESS_DENIED", "access"],
+  ["JOURNEY_STALE_PIN", "case changed"],
+  ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
+  ["JOURNEY_ISOLATION_BUSY", "busy"],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", "isolation"],
+  ["JOURNEY_UNSUPPORTED_LAUNCH", "doesn’t support"],
+  ["IDEMPOTENCY_CONFLICT", "run history"],
+])("explains %s and unlocks the selector after a refused launch", async (code, hint) => {
+  mocks.start.mockRejectedValueOnce(Object.assign(new Error("Private detail"), { code }));
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(hint);
+  expect(screen.queryByText(/Private detail/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Check for run" })).toBeNull();
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+  expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the original key when a retry is refused after a miss", async () => {
+  saveJourneyRunAttempt(attemptScope, { environmentId: "env-a", key: "original" });
+  mocks.recover.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  mocks.start.mockRejectedValueOnce(Object.assign(new Error(), { code: "JOURNEY_ISOLATION_BUSY" }));
+  render(<JourneyRunReview {...props} />);
+  const check = screen.getByRole("button", { name: "Check for run" });
+  await userEvent.click(check);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("busy");
+  expect(screen.getByRole("button", { name: "Discard attempt" })).toBeEnabled();
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(selection, "original", quote.estimate.journeyCapability);
+  await userEvent.click(check);
+  expect(mocks.recover.mock.calls).toEqual([["suite-1", "original"], ["suite-1", "original"]]);
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+});
+
+it("keeps an unknown launch recoverable until a lookup miss and explicit reset", async () => {
+  mocks.start.mockRejectedValueOnce(Object.assign(new Error("Unknown"), { code: "INTERNAL_ERROR" }));
+  const review = render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  const key = mocks.start.mock.calls[0][1];
+  review.unmount();
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["env-b"] }} />);
+  const reset = () => screen.queryByRole("button", { name: "Discard attempt" });
+  expect(reset()).toBeNull();
+  expect(screen.getByRole("combobox")).toBeDisabled();
+  mocks.recover.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(false);
+  const check = screen.getByRole("button", { name: "Check for run" });
+  await userEvent.click(check);
+  expect(reset()).toBeNull();
+  await userEvent.click(check);
+  expect(mocks.recover).toHaveBeenLastCalledWith("suite-1", key);
+  expect(screen.getByText(/original environment isn’t available/)).toBeVisible();
+  expect(screen.getByText(/duplicate/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Discard attempt" }));
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+  expect(mocks.quote.mock.lastCall?.[0]).toBeNull();
+  await userEvent.click(screen.getByRole("combobox"));
+  await userEvent.click(screen.getByRole("option", { name: "Other environment" }));
+  const other = journeyRunSelection("suite-1", "env-b", "case-1", "r1");
+  expect(mocks.quote.mock.lastCall?.[0]).toEqual(other);
+  expect(screen.getByText(/12 credits/)).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(mocks.start).toHaveBeenLastCalledWith(other, expect.any(String), quote.estimate.journeyCapability);
+  expect(mocks.start.mock.calls[1][1]).not.toBe(key);
+});
+
 it("disables Run when required goal grading is unavailable", async () => {
   mocks.quote.mockImplementation((current) => ({
     status: current ? "error" : "idle",

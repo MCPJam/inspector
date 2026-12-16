@@ -12,36 +12,31 @@ export function JourneyRunFacts({
   revisionId: string;
 }) {
   const enabled = useEvalsPreview(projectId);
-  const { data, error } = useSoftQuery<Revision>(
+  const { data, error } = useSoftQuery<Revision | null>(
     "testSuites:getEvalScenarioRevision",
     enabled === true && projectId ? { projectId, revisionId } : "skip",
   );
-  if (enabled !== true) return null;
-  if (error || (data && data._id !== revisionId)) {
+  if (!enabled || !projectId) return null;
+  if (error || data?._id !== revisionId) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Couldn’t load the saved Journey revision. Reload the page to try again.
+        {!error && data === undefined
+          ? "Loading saved Journey revision…"
+          : "Couldn’t load the saved Journey revision. Reload the page or choose another run."}
       </p>
     );
-  }
-  if (!data) {
-    return <p role="status" className="text-sm text-muted-foreground">Loading saved Journey revision…</p>;
   }
   return (
     <dl className="min-w-0 space-y-1 text-sm">
       <div>
         <dt className="text-muted-foreground">Journey revision</dt>
         <dd>
-          {projectId ? (
-            <Link
-              className="underline underline-offset-4"
-              to={buildProjectPath(projectId, `/evaluate/preview?revision=${encodeURIComponent(revisionId)}`)}
-            >
-              Revision {data.revision}
-            </Link>
-          ) : (
-            <>Revision {data.revision}</>
-          )}
+          <Link
+            className="underline underline-offset-4"
+            to={buildProjectPath(projectId, `/evaluate/preview?revision=${encodeURIComponent(revisionId)}`)}
+          >
+            Revision {data.revision}
+          </Link>
         </dd>
       </div>
       <div>

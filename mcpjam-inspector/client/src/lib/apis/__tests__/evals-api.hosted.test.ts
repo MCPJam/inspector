@@ -115,7 +115,14 @@ describe("evals-api hosted mode", () => {
     const [route, request] = authFetchMock.mock.calls[0];
     expect(route).toBe("/api/web/evals/run");
     expect(JSON.parse(request.body)).toStrictEqual({
-      ...selection,
+      suiteId: "suite-1",
+      caseIds: ["case-1"],
+      environmentId: "env-a",
+      iterationOverride: 1,
+      scenarioSelection: {
+        runner: "scripted-v1",
+        pins: [{ testCaseId: "case-1", evalScenarioRevisionId: "r1" }],
+      },
       projectId: "project-1",
       tests: [],
       suiteRerun: true,
@@ -125,80 +132,60 @@ describe("evals-api hosted mode", () => {
     expect(buildServerBatchRequestMock).not.toHaveBeenCalled();
   });
 
+  const launchPinned = () => runPinnedJourney(
+    "project-1",
+    journeyRunSelection("suite-1", "env-a", "case-1", "r1"),
+    "click-1",
+    {
+      available: true,
+      mockId: "mock-1",
+      mockVersion: 4,
+      goalCompletion: { role: "required", threshold: 0.8 },
+    },
+  );
+
   it("retains the typed response to review again after capability drift", async () => {
-    const selection = journeyRunSelection("suite-1", "env-a", "case-1", "r1");
     authFetchMock.mockResolvedValue(createFetchResponse({
       code: "JOURNEY_STALE_PIN",
       details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
       message: "Journey target or grading changed.",
     }, 409));
-
-    await expect(runPinnedJourney("project-1", selection, "click-1", {
-      available: true,
-      mockId: "mock-1",
-      mockVersion: 4,
-      goalCompletion: { role: "required", threshold: 0.8 },
-    })).rejects.toMatchObject({
+    await expect(launchPinned()).rejects.toMatchObject({
       code: "JOURNEY_STALE_PIN",
       reason: "JOURNEY_CAPABILITY_CHANGED",
     });
   });
 
-  it("sends an ordinary one-case environment run with one iteration", async () => {
-    const selection = {
-      projectId: "project-1",
-      suiteId: "suite-1",
-      environmentId: "env-a",
-      caseIds: ["case-1"],
-      iterationOverride: 1,
-      suiteRerun: true,
-    };
-    authFetchMock.mockResolvedValue(
-      createFetchResponse({ success: true, runId: "run-1" }, 202),
-    );
-
-    await expect(
-      runEvals({ ...selection, tests: [{ testCaseId: "case-1" }], serverIds: [] }),
-    ).resolves.toMatchObject({ runId: "run-1" });
-
+  it("propagates a lost response without retrying the launch", async () => {
+    const offline = new TypeError("Network error");
+    authFetchMock.mockRejectedValueOnce(offline);
+    await expect(launchPinned()).rejects.toBe(offline);
     expect(authFetchMock).toHaveBeenCalledTimes(1);
-    const [route, request] = authFetchMock.mock.calls[0];
-    expect(route).toBe("/api/web/evals/run");
-    const body = JSON.parse(request.body);
-    expect(body).toMatchObject(selection);
-    expect(body).not.toHaveProperty("scenarioSelection");
   });
 
   it.each([
-    [403, "JOURNEY_ACCESS_DENIED", "You no longer have access to this Journey."],
-    [
-      409,
-      "JOURNEY_STALE_PIN",
-      "Refresh the Benchmark and select the Journey revision again.",
-    ],
-    [
-      409,
-      "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE",
-      "Choose an environment with the required judge available.",
-    ],
-  ])("preserves a hosted launch refusal (%i %s)", async (status, code, message) => {
-    authFetchMock.mockResolvedValue(
-      createFetchResponse({ code, message }, status),
-    );
+    { success: true, suiteId: "suite-1" },
+    { success: true, suiteId: "another-suite", runId: "run-1" },
+    { success: false, suiteId: "suite-1", runId: "run-1" },
+  ])("does not confirm an incomplete or mismatched result (%j)", async (body) => {
+    authFetchMock.mockResolvedValue(createFetchResponse(body, 202));
+    await expect(launchPinned()).rejects.toThrow("Check for run");
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
 
-    await expect(
-      runEvals({
-        projectId: "project-1",
-        suiteId: "suite-1",
-        environmentId: "env-a",
-        caseIds: ["case-1"],
-        iterationOverride: 1,
-        suiteRerun: true,
-        tests: [{ testCaseId: "case-1" }],
-        serverIds: [],
-      }),
-    ).rejects.toMatchObject({ code, message });
-
+  it.each([
+    [400, "JOURNEY_UNSUPPORTED_LAUNCH"],
+    [403, "JOURNEY_ACCESS_DENIED"],
+    [409, "JOURNEY_STALE_PIN"],
+    [409, "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE"],
+    [409, "JOURNEY_ISOLATION_BUSY"],
+    [409, "JOURNEY_ISOLATION_UNAVAILABLE"],
+    [409, "IDEMPOTENCY_CONFLICT"],
+    [500, "INTERNAL_ERROR"],
+  ])("preserves a pinned launch error without retrying (%i %s)", async (status, code) => {
+    const message = "Launch response";
+    authFetchMock.mockResolvedValue(createFetchResponse({ code, message }, status));
+    await expect(launchPinned()).rejects.toMatchObject({ code, message });
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
