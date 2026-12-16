@@ -1029,7 +1029,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "Couldn't send because the request is too large",
     "This conversation and its tool results exceed the chat size limit.",
     [
-      "The latest message, attachments, or earlier tool results pushed the request past the 5 MB chat limit.",
+      "The latest message, attachments or earlier tool results pushed the request past the 5 MB chat size limit.",
     ],
     [
       "Shorten your latest message or remove large attachments, then send again.",
