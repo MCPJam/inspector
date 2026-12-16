@@ -18,6 +18,7 @@ import {
 } from "@/hooks/use-run-cost-estimate";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
+  journeyRunAttemptScope,
   journeyRunSelection,
   readJourneyRunAttempt,
   saveJourneyRunAttempt,
@@ -50,7 +51,7 @@ export function JourneyRunReview({
   const targets = environments?.filter(
     ({ environmentId }) => suite.environmentIds?.includes(environmentId),
   );
-  const scope = `journey-run:${JSON.stringify([projectId, suite._id, caseId, revisionId])}`;
+  const scope = journeyRunAttemptScope(projectId, suite._id, caseId, revisionId);
   const [attempt, setAttempt] = useState(() => readJourneyRunAttempt(scope));
   const [environmentId, setEnvironmentId] = useState(attempt?.environmentId ?? "");
   const [checkedKey, setCheckedKey] = useState<string | null>(null);

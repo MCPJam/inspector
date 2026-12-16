@@ -21,6 +21,10 @@ export type JourneyRunAttempt = { environmentId: string; key: string };
 
 const tabAttempts = new Map<string, JourneyRunAttempt | null>();
 
+export function journeyRunAttemptScope(projectId: string, suiteId: string, caseId: string, revisionId: string) {
+  return "journey-run:" + JSON.stringify([projectId, suiteId, caseId, revisionId]);
+}
+
 export function readJourneyRunAttempt(scope: string): JourneyRunAttempt | null {
   const fallback = tabAttempts.get(scope);
   if (fallback !== undefined) return fallback;
