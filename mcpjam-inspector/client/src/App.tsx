@@ -30,6 +30,7 @@ import {
   type ReactElement,
 } from "react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   AlertTriangle,
   Loader2,
@@ -3043,6 +3044,7 @@ export default function App() {
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
   const [settingsMobileOpen, setSettingsMobileOpen] = useState(false);
+  const isMobileViewport = useIsMobile();
   const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
@@ -6824,8 +6826,8 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
-            {settingsShellActive ? (
-              <div className="flex items-center gap-2 border-b border-border/50 bg-sidebar px-3 py-2 md:hidden">
+            {settingsShellActive && isMobileViewport ? (
+              <div className="flex items-center gap-2 border-b border-border/50 bg-sidebar px-3 py-2">
                 <Button
                   type="button"
                   variant="ghost"
