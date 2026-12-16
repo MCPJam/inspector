@@ -23,9 +23,17 @@ import {
   type PageScreenshot,
 } from "./page-driver.js";
 
+/**
+ * What the web-client runtime adds to a command, beyond the published agent
+ * contract: `caret: "end"` on a `type` at a selector adds the text after what
+ * the field holds instead of replacing it.
+ */
+export type BrowserCommandExtras = { caret?: "end" };
+
 /** Sends one command; the caller supplies the session and its credentials. */
 export type BrowserCommandTransport = (
   command: BrowserAgentCommand,
+  extras?: BrowserCommandExtras,
 ) => Promise<BrowserAgentResult>;
 
 type Executed = Extract<BrowserAgentResult, { status: "executed" }>;
@@ -50,10 +58,15 @@ export function createHostedPageDriver(
      * an artifact's id, not its bytes.
      */
     screenshot?: () => Promise<PageScreenshot>;
+    /** The browser presses a key on the element a selector names. Off by default. */
+    pressesOnElement?: boolean;
+    /** The browser adds text at the end of a field. Off by default. */
+    typesAtEnd?: boolean;
   },
 ): PageDriver {
-  const run = async (command: BrowserAgentCommand): Promise<Executed> => {
-    const result = await send(command);
+  const pressesOnElement = options.pressesOnElement === true;
+  const run = async (command: BrowserAgentCommand, extras?: BrowserCommandExtras): Promise<Executed> => {
+    const result = await send(command, extras);
     if (result.status === "unknown") {
       throw new PageDriverError(
         "unknown_outcome",
@@ -69,14 +82,18 @@ export function createHostedPageDriver(
     verb: "click" | "type" | "press",
     selector: string | undefined,
     value?: string,
+    extras?: BrowserCommandExtras,
   ) => {
-    const result = await run({
-      op: "act",
-      verb,
-      ...(selector ? { target: { selector } } : {}),
-      ...(value !== undefined ? { value } : {}),
-      observeAfter: "none",
-    });
+    const result = await run(
+      {
+        op: "act",
+        verb,
+        ...(selector ? { target: { selector } } : {}),
+        ...(value !== undefined ? { value } : {}),
+        observeAfter: "none",
+      },
+      extras,
+    );
     if (!result.ok) {
       throw new PageDriverError(
         "not_found",
@@ -90,7 +107,7 @@ export function createHostedPageDriver(
     canEvaluate: false,
     // Reads and acts find their element with Playwright's engine in the browser.
     playwrightSelectors: true,
-    pressesOnElement: false,
+    pressesOnElement,
     async navigate(url) {
       assertOnSites(url, options.sites);
       const result = await run({ op: "navigate", url, observeAfter: "none" });
@@ -111,13 +128,16 @@ export function createHostedPageDriver(
     waitFor: pollUntil,
     click: (selector) => act("click", selector),
     type: (selector, text) => act("type", selector, text),
+    ...(options.typesAtEnd
+      ? { typeAtEnd: (selector: string, text: string) => act("type", selector, text, { caret: "end" }) }
+      : {}),
     async press(key, selector) {
-      // The browser presses where focus is and takes no selector for a key,
-      // so a key meant for one element is refused rather than sent to another.
-      if (selector) {
+      // A browser that presses only where focus is would send a key meant for
+      // one element to another, so it is refused instead.
+      if (selector && !pressesOnElement) {
         throw new PageDriverError("unsupported", `The hosted browser can't press ${key} on ${selector}.`);
       }
-      await act("press", undefined, key);
+      await act("press", selector, key);
     },
     async readText(selector) {
       // The element's `innerText`, found by Playwright's engine in the

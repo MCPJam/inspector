@@ -136,6 +136,19 @@ export const BROWSERD_WEBMCP_FEATURES = [
    * daemon ignores the body and archives everything.
    */
   "profile-export-exclusions",
+  /**
+   * `act {verb:"press"}` with a `selector` target focuses that element and
+   * presses the key on it. Without it the server must not send one: an old
+   * daemon ignores the selector and presses wherever focus is.
+   */
+  "press-on-selector",
+  /**
+   * `act {verb:"type"}` with a `selector` target and `caret: "end"` adds the
+   * text after what the field holds instead of replacing it. Without it the
+   * server must not send one: an old daemon ignores `caret` and replaces the
+   * field, dropping what was there.
+   */
+  "type-at-end",
 ] as const;
 
 /** What `POST /v1/profile/export` may be asked to leave out of the archive. */
@@ -453,6 +466,12 @@ export type BrowserAction =
        * has observed yet.
        */
       submit?: boolean;
+      /**
+       * `type` with a `selector` only: `"end"` puts the caret after what the
+       * field holds and inserts the text there, keeping what came before it
+       * (a mention the site put in a composer). Absent replaces the field.
+       */
+      caret?: "end";
       /**
        * The observation token this act was decided from (L3). When present, the
        * daemon refuses the act if the tab's current state token no longer matches

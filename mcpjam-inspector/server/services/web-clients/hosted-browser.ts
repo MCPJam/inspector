@@ -38,6 +38,7 @@ import { BrowserSessionService } from "../browserd/session-service.js";
 import { logger } from "../../utils/logger.js";
 import {
   createHostedPageDriver,
+  type BrowserCommandExtras,
   type BrowserCommandTransport,
 } from "../../utils/harness/real-ui/hosted-driver.js";
 import {
@@ -59,14 +60,13 @@ export function webClientBrowserPolicy(
   return { mode: "allowlist", originAllowlist: [...new Set([...WEB_CLIENT_SITES[vendor], ...mcpjamSignIn])] };
 }
 
-/** Whether the session's daemon announces `feature`, or `undefined` when it didn't say. */
-async function daemonAnnounces(
+/** The features the session's daemon announces, or `undefined` when it didn't say. */
+async function daemonFeatures(
   client: Pick<SessionClient, "status">,
-  feature: string,
-): Promise<boolean | undefined> {
+): Promise<readonly string[] | undefined> {
   try {
     const status = await client.status();
-    return status.kind === "ok" ? (status.features ?? []).includes(feature) : undefined;
+    return status.kind === "ok" ? (status.features ?? []) : undefined;
   } catch (error) {
     logger.warn("[web-clients] hosted browser status unreadable", {
       error: error instanceof Error ? error.message : String(error),
@@ -75,13 +75,53 @@ async function daemonAnnounces(
   }
 }
 
+/** Whether the session's daemon announces `feature`, or `undefined` when it didn't say. */
+async function daemonAnnounces(
+  client: Pick<SessionClient, "status">,
+  feature: string,
+): Promise<boolean | undefined> {
+  return (await daemonFeatures(client))?.includes(feature);
+}
+
 /**
- * Whether the session's daemon reads one element's text, or `undefined` when
- * it didn't say. An older daemon answers that read with the whole page's
- * text, which a page module would take for the element's.
+ * The inputs the page modules need beyond a plain click and fill, as the
+ * session's daemon announces them. A daemon that didn't say has neither, so a
+ * page module refuses before it changes anything on the account.
  */
-function daemonReadsElements(client: Pick<SessionClient, "status">): Promise<boolean | undefined> {
-  return daemonAnnounces(client, "element-text");
+export async function hostedBrowserInputs(
+  client: Pick<SessionClient, "status">,
+): Promise<{ pressesOnElement: boolean; typesAtEnd: boolean }> {
+  const features = (await daemonFeatures(client)) ?? [];
+  return {
+    pressesOnElement: features.includes("press-on-selector"),
+    typesAtEnd: features.includes("type-at-end"),
+  };
+}
+
+/** Why a command was refused when the session's daemon is older than it needs. */
+const OLD_DAEMON =
+  "Close its browser pane and run again in a minute, so the run gets an up-to-date browser.";
+
+/**
+ * Why the session's daemon can't take this command as asked, or `undefined`
+ * when it can. An older daemon would ignore what it doesn't know, and press a
+ * key wherever focus is or replace a field, so it is never sent one.
+ */
+async function unlessDaemonTakes(
+  command: BrowserAgentCommand,
+  extras: BrowserCommandExtras | undefined,
+  announces: (feature: string) => Promise<boolean>,
+): Promise<string | undefined> {
+  const verb = command.op === "act" ? command.verb : undefined;
+  const atSelector = command.op === "act" && command.target !== undefined && "selector" in command.target;
+  if (extras?.caret) {
+    if (verb !== "type" || !atSelector) return "Only typing into a field named by a selector can add to its end.";
+    if (!(await announces("type-at-end"))) return `This hosted browser can't add to a field yet. ${OLD_DAEMON}`;
+  }
+  if (verb === "press" && atSelector && !(await announces("press-on-selector"))) {
+    return `This hosted browser can't press a key on one element yet. ${OLD_DAEMON}`;
+  }
+  return undefined;
 }
 
 /** One command to the session's daemon, answered in the public contract. */
@@ -90,7 +130,15 @@ export function sessionBrowserTransport(args: {
   sessionId: string;
   policy: BrowserAgentSessionPolicy;
 }): BrowserCommandTransport {
-  let readsElements: boolean | undefined;
+  // Each answer is kept once the daemon gives one; one it couldn't give is asked again.
+  const announced = new Map<string, boolean>();
+  const announces = async (feature: string): Promise<boolean> => {
+    const known = announced.get(feature);
+    if (known !== undefined) return known;
+    const answer = await daemonAnnounces(args.handle.client, feature);
+    if (answer !== undefined) announced.set(feature, answer);
+    return answer === true;
+  };
   const toDaemon = (commandId: string, action: BrowserAction) =>
     args.handle.client.sendCommand(
       {
@@ -133,10 +181,12 @@ export function sessionBrowserTransport(args: {
       message: "The browser couldn't confirm the page is on the vendor's sites, so nothing was sent to it.",
     });
   };
-  return async (command: BrowserAgentCommand): Promise<BrowserAgentResult> => {
+  return async (command: BrowserAgentCommand, extras?: BrowserCommandExtras): Promise<BrowserAgentResult> => {
     const commandId = randomUUID();
     const mapped = toDaemonAction(command);
     if (!mapped.ok) return refusedResult({ commandId, ...mapped.refusal });
+    const refusedInput = await unlessDaemonTakes(command, extras, announces);
+    if (refusedInput) return refusedResult({ commandId, code: "unsupported_target", message: refusedInput });
     if (
       command.op === "navigate" &&
       !urlOnSites(command.url, args.policy.originAllowlist ?? [])
@@ -148,12 +198,11 @@ export function sessionBrowserTransport(args: {
       });
     }
     if (command.op === "observe" && command.mode === "text" && command.rootSelector !== undefined) {
-      readsElements ??= await daemonReadsElements(args.handle.client);
-      if (!readsElements) {
+      if (!(await announces("element-text"))) {
         return refusedResult({
           commandId,
           code: "unsupported_target",
-          message: "This hosted browser can't read the page yet. Close its browser pane and run again in a minute.",
+          message: `This hosted browser can't read the page yet. ${OLD_DAEMON}`,
         });
       }
     }
@@ -164,8 +213,10 @@ export function sessionBrowserTransport(args: {
       const refused = await unlessOnSites(commandId);
       if (refused) return refused;
     }
+    const action: BrowserAction =
+      extras?.caret && mapped.action.kind === "act" ? { ...mapped.action, caret: extras.caret } : mapped.action;
     try {
-      const response = await toDaemon(commandId, mapped.action);
+      const response = await toDaemon(commandId, action);
       return toContractResult({ response, commandId, policy: args.policy }).result;
     } catch (error) {
       // The command may have reached the page: it is never retried here.
@@ -356,12 +407,14 @@ export async function openWebClientHostedBrowser(args: {
     sessionId: browser.browserSessionId,
     policy,
   });
+  const inputs = await hostedBrowserInputs(handle.client);
   return {
     browserSessionId: browser.browserSessionId,
     chatSessionId,
     driver: createHostedPageDriver(transport, {
       sites: WEB_CLIENT_SITES[args.vendor],
       screenshot: sessionBrowserScreenshot({ handle, sessionId: browser.browserSessionId, sites: WEB_CLIENT_SITES[args.vendor] }),
+      ...inputs,
     }),
     exportProfile: () =>
       exportWebAccountProfile({ client: handle.client, policy, vendor: args.vendor }),

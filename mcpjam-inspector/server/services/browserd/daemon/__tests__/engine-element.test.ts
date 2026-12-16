@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { resolveBackendNodeId } from "../cdp-a11y";
-import { elementNodeId, elementText } from "../engine-element";
+import { elementNodeId, elementText, placeCaretAtEnd } from "../engine-element";
 import type { CdpLike } from "../webmcp-bridge";
 
 const PAGE = `<main>
@@ -86,5 +86,29 @@ describe("one element by Playwright's selector engine", { timeout: 60_000 }, () 
         document.getElementById("widget")?.shadowRoot?.querySelector("[data-mcpjam-element]"),
       ),
     ).toBeNull();
+  });
+});
+
+describe("text added at the end of a field", { timeout: 60_000 }, () => {
+  it("keeps what a contenteditable composer held, such as a mention the site put there", async () => {
+    await page.setContent(
+      '<div id="composer" contenteditable="true"><p><span contenteditable="false">@Orders</span>&nbsp;</p></div><button id="away">x</button>',
+    );
+    await page.focus("#away");
+    await placeCaretAtEnd(locate, "#composer", 2_000);
+    await page.keyboard.insertText("list my orders");
+    expect(await page.locator("#composer").innerText()).toBe("@Orders\u00a0list my orders");
+  });
+
+  it("keeps what a textarea held", async () => {
+    await page.setContent('<textarea id="field">Hello</textarea>');
+    await placeCaretAtEnd(locate, "#field", 2_000);
+    await page.keyboard.insertText(", world");
+    expect(await page.locator("#field").inputValue()).toBe("Hello, world");
+  });
+
+  it("times out when nothing matches, as a fill does", async () => {
+    await page.setContent("<main></main>");
+    await expect(placeCaretAtEnd(locate, "#missing", 200)).rejects.toThrow(/Timeout/);
   });
 });

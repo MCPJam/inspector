@@ -1037,8 +1037,9 @@ describe("the hosted driver", () => {
   });
 
   it("stops claude.ai's connector step before it changes any connector on the account", async () => {
-    // Its chat menu needs a key pressed on one element, which this browser
-    // refuses: stopping at the menu would leave the account's connectors changed.
+    // Its chat menu needs a key pressed on one element, which a browser that
+    // didn't say it can refuses: stopping at the menu would leave the
+    // account's connectors changed.
     const send = vi.fn(async (_command: BrowserAgentCommand) => executed({ url: "https://claude.ai/new" }));
     const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.claude });
     const connector = { name: "MCPJam orders 1a2b3c4d", url: "https://inspector.example/mcp/connector-1" };
@@ -1066,11 +1067,12 @@ describe("the hosted driver", () => {
     await expect(driver.readText("main")).rejects.toMatchObject({ code: "failed" });
   });
 
-  it("refuses a key press aimed at an element, which the browser would send wherever focus is", async () => {
+  it("refuses a key press aimed at an element unless the browser presses on one", async () => {
     const send = vi.fn(async (_command: BrowserAgentCommand) => executed());
     const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.claude });
     // Its reads and acts find elements with Playwright's engine in the browser.
     expect(driver.playwrightSelectors).toBe(true);
+    expect(driver.pressesOnElement).toBe(false);
     await expect(driver.press("ArrowRight", '[data-testid="add-menu-connectors"]')).rejects.toMatchObject({
       code: "unsupported",
     });
@@ -1079,6 +1081,43 @@ describe("the hosted driver", () => {
     expect(send.mock.calls.map(([command]) => command)).toEqual([
       { op: "act", verb: "press", value: "Escape", observeAfter: "none" },
     ]);
+  });
+
+  it("presses a key on the element a selector names on a browser that can", async () => {
+    const send = vi.fn(async (_command: BrowserAgentCommand) => executed());
+    const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.claude, pressesOnElement: true });
+    expect(driver.pressesOnElement).toBe(true);
+    await driver.press("ArrowRight", '[data-testid="add-menu-connectors"]');
+    expect(send.mock.calls.map(([command]) => command)).toEqual([
+      {
+        op: "act",
+        verb: "press",
+        target: { selector: '[data-testid="add-menu-connectors"]' },
+        value: "ArrowRight",
+        observeAfter: "none",
+      },
+    ]);
+  });
+
+  it("types at a field's end only on a browser that can, so ChatGPT's mention stays", async () => {
+    const send = vi.fn(async (_command: BrowserAgentCommand) => executed());
+    expect(createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.chatgpt }).typeAtEnd).toBeUndefined();
+    const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.chatgpt, typesAtEnd: true });
+    await driver.typeAtEnd?.("#prompt-textarea", "say hello");
+    expect(send).toHaveBeenCalledWith(
+      { op: "act", verb: "type", target: { selector: "#prompt-textarea" }, value: "say hello", observeAfter: "none" },
+      { caret: "end" },
+    );
+  });
+
+  it("stops chatgpt.com's plugin step on a browser that can only replace the composer", async () => {
+    const send = vi.fn(async (_command: BrowserAgentCommand) => executed({ url: "https://chatgpt.com/" }));
+    const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.chatgpt });
+    const connector = { name: "MCPJam orders 1a2b3c4d", url: "https://inspector.example/mcp/connector-1" };
+    await expect(chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 300 })).rejects.toMatchObject({
+      failure: { kind: "driver", step: "connector" },
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("reads a site's JSON from the page's text, and goes back to the page it was on", async () => {

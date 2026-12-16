@@ -492,7 +492,7 @@ export const claudeWebPageModule: RealUiPageModule = {
       throw new RealUiError({
         kind: "driver",
         step: "connector",
-        message: "MCPJam can't use claude.ai in the hosted browser yet. To use it, run npx @mcpjam/inspector@latest on your computer.",
+        message: "This browser can't open claude.ai's connector menu yet. Close its browser pane and run again in a minute, so the run gets an up-to-date browser.",
       });
     }
     const origin = URL.canParse(connector.url) ? new URL(connector.url).origin : "";

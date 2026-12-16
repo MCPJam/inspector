@@ -98,6 +98,18 @@ export interface DriverPage {
   fillSelector(selector: string, text: string): Promise<void>;
   /** Press one key or chord ("Enter", "Control+A"). */
   press(key: string): Promise<void>;
+  /**
+   * Focus the element a selector names, then press a key on it, as
+   * Playwright's `locator.press` does. Optional: an engine without it refuses
+   * a press aimed at a selector rather than sending the key wherever focus is.
+   */
+  pressSelector?(selector: string, key: string): Promise<void>;
+  /**
+   * Put the caret after everything the element a selector names holds, then
+   * insert `text` there as typing would. Optional: an engine without it
+   * refuses rather than replacing the field.
+   */
+  typeAtEndOfSelector?(selector: string, text: string): Promise<void>;
   scrollBy(delta: { dx: number; dy: number }): Promise<void>;
   /**
    * Scroll at a point, so the scroll container under it moves instead of the

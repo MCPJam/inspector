@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import {
   exportWebAccountProfile,
+  hostedBrowserInputs,
   sessionBrowserTransport,
   webClientBrowserPolicy,
 } from "../hosted-browser";
@@ -133,6 +134,68 @@ describe("the session transport", () => {
     expect(await unsure(read)).toMatchObject({ status: "refused" });
     expect(await unsure(read)).toMatchObject({ status: "refused" });
     expect(silent).toHaveBeenCalledTimes(2);
+  });
+
+  it("presses a key on a selector, or types at a field's end, only on a daemon that says it can", async () => {
+    const press = { op: "act", verb: "press", target: { selector: "#menu" }, value: "ArrowRight", observeAfter: "none" } as const;
+    const type = { op: "act", verb: "type", target: { selector: "#prompt" }, value: "hi", observeAfter: "none" } as const;
+    const transport = (features: string[]) => {
+      const sendCommand = vi.fn(async (_command: { action: { kind: string } }, _bootId: string) => okResponse);
+      const send = sessionBrowserTransport({
+        handle: { client: { sendCommand, status: statusWith(features) }, bootId: "boot-1" },
+        sessionId: "s",
+        policy,
+      });
+      return { send, sendCommand };
+    };
+    // An older daemon would press wherever focus is, or replace the field.
+    const old = transport([]);
+    expect(await old.send(press)).toMatchObject({ status: "refused", refusal: { code: "unsupported_target" } });
+    expect(await old.send(type, { caret: "end" })).toMatchObject({
+      status: "refused",
+      refusal: { code: "unsupported_target" },
+    });
+    expect(old.sendCommand).not.toHaveBeenCalled();
+
+    const current = transport(["press-on-selector", "type-at-end"]);
+    expect(await current.send(press)).toMatchObject({ status: "executed", ok: true });
+    expect(await current.send(type, { caret: "end" })).toMatchObject({ status: "executed", ok: true });
+    const actions = current.sendCommand.mock.calls
+      .map(([command]) => command.action)
+      .filter((action) => action.kind === "act");
+    expect(actions).toEqual([
+      expect.objectContaining({ verb: "press", target: { selector: "#menu" }, value: "ArrowRight" }),
+      expect.objectContaining({ verb: "type", target: { selector: "#prompt" }, value: "hi", caret: "end" }),
+    ]);
+  });
+
+  it("adds to a field's end only for typing at a selector", async () => {
+    const sendCommand = vi.fn(async () => okResponse);
+    const send = sessionBrowserTransport({
+      handle: { client: { sendCommand, status: statusWith(["type-at-end"]) }, bootId: "boot-1" },
+      sessionId: "s",
+      policy,
+    });
+    expect(await send({ op: "act", verb: "click", target: { selector: "#send" } }, { caret: "end" })).toMatchObject({
+      status: "refused",
+    });
+    expect(await send({ op: "act", verb: "type", value: "hi" }, { caret: "end" })).toMatchObject({ status: "refused" });
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it("gives the page driver the inputs its daemon announces, and none when it can't say", async () => {
+    expect(await hostedBrowserInputs({ status: statusWith(["press-on-selector", "type-at-end"]) })).toEqual({
+      pressesOnElement: true,
+      typesAtEnd: true,
+    });
+    expect(await hostedBrowserInputs({ status: statusWith(["press-on-selector"]) })).toEqual({
+      pressesOnElement: true,
+      typesAtEnd: false,
+    });
+    const unreadable = vi.fn(async () => {
+      throw new Error("daemon unreachable");
+    });
+    expect(await hostedBrowserInputs({ status: unreadable })).toEqual({ pressesOnElement: false, typesAtEnd: false });
   });
 
   it("sends nothing that could change a page off the vendor's sites, until a navigate brings it back", async () => {

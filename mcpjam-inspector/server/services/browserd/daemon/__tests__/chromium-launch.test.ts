@@ -349,3 +349,18 @@ describe("launchBrowserdContext profile selection", () => {
     expect(launchMocks.launch).not.toHaveBeenCalled();
   });
 });
+
+describe("wrapPage's aimed inputs", () => {
+  it("presses a key on the element a selector names, through the page's own press", async () => {
+    const press = vi.fn(async () => {});
+    const page = wrapPage(fakeAnyPage({ press }));
+    await page.pressSelector?.("#menu", "ArrowRight");
+    expect(press).toHaveBeenCalledWith("#menu", "ArrowRight", { timeout: 15_000 });
+  });
+
+  it("offers neither input on a page that can't do them, so the driver refuses", () => {
+    const page = wrapPage(fakeAnyPage());
+    expect(page.pressSelector).toBeUndefined();
+    expect(page.typeAtEndOfSelector).toBeUndefined();
+  });
+});

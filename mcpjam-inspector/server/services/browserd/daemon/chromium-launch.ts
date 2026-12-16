@@ -36,7 +36,12 @@ import { PAGE_TEXT_FN } from "./page-text";
 import type { PendingDialog } from "./dialogs";
 import { NetworkRing } from "./network";
 import { WebMcpBridge, type CdpLike } from "./webmcp-bridge";
-import { elementNodeId, elementText, type AnyLocator } from "./engine-element";
+import {
+  elementNodeId,
+  elementText,
+  placeCaretAtEnd,
+  type AnyLocator,
+} from "./engine-element";
 
 /**
  * Evaluated IN THE PAGE to decide whether this browser really supports
@@ -106,8 +111,12 @@ export type AnyPage = {
   keyboard: {
     type(text: string, options?: unknown): Promise<void>;
     press(key: string, options?: unknown): Promise<void>;
+    /** Optional so test fakes needn't grow one; without it nothing types at the end. */
+    insertText?(text: string): Promise<void>;
   };
   click(selector: string, options?: unknown): Promise<void>;
+  /** Optional so test fakes needn't grow one; without it no key is pressed on a selector. */
+  press?(selector: string, key: string, options?: unknown): Promise<void>;
   hover(selector: string, options?: unknown): Promise<void>;
   fill(selector: string, value: string, options?: unknown): Promise<void>;
   selectOption(
@@ -361,6 +370,8 @@ export function wrapPage(
   // page gives two sessions whose events interleave unpredictably.
   let cdpPromise: Promise<CdpLike | null> | null = null;
   const locate = page.locator?.bind(page);
+  const pressOn = page.press?.bind(page);
+  const insertText = page.keyboard.insertText?.bind(page.keyboard);
 
   // Named rather than returned inline so `webmcp()` can reach `cdp()` — one
   // attach, two consumers.
@@ -466,6 +477,20 @@ export function wrapPage(
     fillSelector: (selector, text) =>
       page.fill(selector, text, { timeout: ACT_TIMEOUT_MS }),
     press: (key) => page.keyboard.press(key),
+    ...(pressOn
+      ? {
+          pressSelector: (selector: string, key: string) =>
+            pressOn(selector, key, { timeout: ACT_TIMEOUT_MS }),
+        }
+      : {}),
+    ...(locate && insertText
+      ? {
+          async typeAtEndOfSelector(selector: string, text: string) {
+            await placeCaretAtEnd(locate, selector, ACT_TIMEOUT_MS);
+            await insertText(text);
+          },
+        }
+      : {}),
     scrollBy: ({ dx, dy }) => page.mouse.wheel(dx, dy),
     // Move first: `mouse.wheel` delivers at the pointer's current position,
     // not at the element the caller named.

@@ -44,7 +44,20 @@ var BROWSERD_WEBMCP_FEATURES = [
    * must not save a profile that has to leave a site's session behind: an old
    * daemon ignores the body and archives everything.
    */
-  "profile-export-exclusions"
+  "profile-export-exclusions",
+  /**
+   * `act {verb:"press"}` with a `selector` target focuses that element and
+   * presses the key on it. Without it the server must not send one: an old
+   * daemon ignores the selector and presses wherever focus is.
+   */
+  "press-on-selector",
+  /**
+   * `act {verb:"type"}` with a `selector` target and `caret: "end"` adds the
+   * text after what the field holds instead of replacing it. Without it the
+   * server must not send one: an old daemon ignores `caret` and replaces the
+   * field, dropping what was there.
+   */
+  "type-at-end"
 ];
 var BROWSERD_PUBLIC_NETWORK_FEATURE = "network-public-only";
 var BROWSERD_OBSERVATION_VIEWPORT = {
@@ -8895,6 +8908,19 @@ var ChromiumDriver = class {
               ...refNode.cdp ? { inputCdp: await needCdp() } : {}
             }
           );
+        } else if (selector && action.caret === "end") {
+          if (!page.typeAtEndOfSelector) {
+            throw new ActError2(
+              "unsupported_target",
+              "this browser replaces a field's text and can't add to its end"
+            );
+          }
+          await page.typeAtEndOfSelector(selector, text);
+        } else if (action.caret === "end") {
+          throw new ActError2(
+            "unsupported_target",
+            'caret "end" needs a selector naming the field'
+          );
         } else if (selector) await page.fillSelector(selector, text);
         else await page.typeText(text);
         if (action.submit) {
@@ -8936,6 +8962,14 @@ var ChromiumDriver = class {
           stillOurs();
           await focusBackendNodeId(cdp, refNode.backendNodeId);
           stillOurs();
+        } else if (selector) {
+          if (!page.pressSelector) {
+            throw new ActError2(
+              "unsupported_target",
+              "this browser presses a key on a ref or where focus is, not on a selector"
+            );
+          }
+          return page.pressSelector(selector, action.value);
         }
         return page.press(action.value);
       case "scroll": {
@@ -11193,6 +11227,26 @@ async function unmark(handle) {
     await handle.dispose();
   }
 }
+async function placeCaretAtEnd(locator, selector, timeoutMs) {
+  const handle = await locator(selector).first().elementHandle({ timeout: timeoutMs });
+  try {
+    await handle.evaluate((field) => {
+      field.focus();
+      if (typeof field.value === "string" && field.setSelectionRange) {
+        field.setSelectionRange(field.value.length, field.value.length);
+        return;
+      }
+      const range = field.ownerDocument.createRange();
+      range.selectNodeContents(field);
+      range.collapse(false);
+      const selection = field.ownerDocument.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }, void 0);
+  } finally {
+    await handle.dispose();
+  }
+}
 
 // server/services/browserd/daemon/chromium-launch.ts
 var DISABLE_NON_PROXIED_UDP = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
@@ -11329,6 +11383,8 @@ function wrapPage(page, localSecurity = false, localBudget) {
   let attachedBridge = null;
   let cdpPromise = null;
   const locate = page.locator?.bind(page);
+  const pressOn = page.press?.bind(page);
+  const insertText = page.keyboard.insertText?.bind(page.keyboard);
   const adapted = {
     async goto(url) {
       await page.goto(url, {
@@ -11407,6 +11463,15 @@ function wrapPage(page, localSecurity = false, localBudget) {
     typeText: (text) => page.keyboard.type(text),
     fillSelector: (selector, text) => page.fill(selector, text, { timeout: ACT_TIMEOUT_MS }),
     press: (key) => page.keyboard.press(key),
+    ...pressOn ? {
+      pressSelector: (selector, key) => pressOn(selector, key, { timeout: ACT_TIMEOUT_MS })
+    } : {},
+    ...locate && insertText ? {
+      async typeAtEndOfSelector(selector, text) {
+        await placeCaretAtEnd(locate, selector, ACT_TIMEOUT_MS);
+        await insertText(text);
+      }
+    } : {},
     scrollBy: ({ dx, dy }) => page.mouse.wheel(dx, dy),
     // Move first: `mouse.wheel` delivers at the pointer's current position,
     // not at the element the caller named.

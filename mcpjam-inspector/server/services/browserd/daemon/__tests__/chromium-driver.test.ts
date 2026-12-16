@@ -1084,6 +1084,25 @@ describe("ChromiumDriver — act verbs (W3)", () => {
         "fill:#email:a@b.c",
       ],
       [{ kind: "act", verb: "press", value: "Enter" }, "press:Enter"],
+      [
+        {
+          kind: "act",
+          verb: "press",
+          target: { selector: "#menu" },
+          value: "ArrowRight",
+        },
+        "press:#menu:ArrowRight",
+      ],
+      [
+        {
+          kind: "act",
+          verb: "type",
+          target: { selector: "#composer" },
+          value: "hi",
+          caret: "end",
+        },
+        "typeAtEnd:#composer:hi",
+      ],
       [{ kind: "act", verb: "scroll" }, "scroll:0,600"],
       [{ kind: "act", verb: "scroll", value: "up" }, "scroll:0,-600"],
       [{ kind: "act", verb: "scroll", value: "250" }, "scroll:0,250"],
@@ -1112,6 +1131,33 @@ describe("ChromiumDriver — act verbs (W3)", () => {
       expect(res.ok, `${action.verb} should succeed`).toBe(true);
       expect(page.calls.acts).toEqual([expected]);
     }
+  });
+
+  it("refuses a key on a selector, or text at a field's end, on an engine that can't aim them", async () => {
+    // Pressing wherever focus is, or replacing the field, would act on
+    // something the caller didn't name.
+    for (const action of [
+      { kind: "act", verb: "press", target: { selector: "#menu" }, value: "ArrowRight" },
+      { kind: "act", verb: "type", target: { selector: "#composer" }, value: "hi", caret: "end" },
+    ] as const) {
+      const page = fakePage({ url: "https://x.test/" });
+      delete page.pressSelector;
+      delete page.typeAtEndOfSelector;
+      const { context } = fakeContext({ pages: [page] });
+      const driver = new ChromiumDriver(context);
+      await driver.execute(cmd({ kind: "navigate", url: "https://x.test/" }));
+      const res = await driver.execute(cmd(action));
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain("unsupported_target");
+      expect(page.calls.acts).toEqual([]);
+    }
+  });
+
+  it("refuses text at the end of a field no selector names", async () => {
+    const { res, page } = await acted({ kind: "act", verb: "type", value: "hi", caret: "end" });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("unsupported_target");
+    expect(page.calls.acts).toEqual([]);
   });
 
   it("folds the post-act observation into the result (L1)", async () => {

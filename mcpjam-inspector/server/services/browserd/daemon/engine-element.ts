@@ -22,8 +22,8 @@ export type AnyLocator = {
 
 /** The little of a Playwright `ElementHandle` the mark needs. */
 export type AnyElementHandle = {
-  evaluate<R, A>(
-    fn: (element: MarkableElement, arg: A) => R,
+  evaluate<R, A, E = MarkableElement>(
+    fn: (element: E, arg: A) => R,
     arg: A,
   ): Promise<R>;
   dispose(): Promise<void>;
@@ -160,6 +160,49 @@ async function unmark(handle: AnyElementHandle): Promise<void> {
   } catch (error) {
     // A page that navigated took the element, and its mark, with it.
     if (!vanished(error)) throw error;
+  } finally {
+    await handle.dispose();
+  }
+}
+
+/** A field, as far as putting the caret at its end touches one. */
+type CaretElement = {
+  focus(): void;
+  ownerDocument: {
+    createRange(): { selectNodeContents(node: unknown): void; collapse(toStart: boolean): void };
+    getSelection(): { removeAllRanges(): void; addRange(range: unknown): void } | null;
+  };
+  /** An `<input>` or `<textarea>` has these; a contenteditable doesn't. */
+  value?: unknown;
+  setSelectionRange?(start: number, end: number): void;
+};
+
+/**
+ * Focuses the first element `selector` matches and puts the caret after
+ * everything it holds, so text inserted next keeps what came before it (a
+ * mention the site put in a composer). A missing element times out, as a
+ * fill on it does.
+ */
+export async function placeCaretAtEnd(
+  locator: (selector: string) => AnyLocator,
+  selector: string,
+  timeoutMs: number,
+): Promise<void> {
+  const handle = await locator(selector).first().elementHandle({ timeout: timeoutMs });
+  try {
+    await handle.evaluate((field: CaretElement) => {
+      field.focus();
+      if (typeof field.value === "string" && field.setSelectionRange) {
+        field.setSelectionRange(field.value.length, field.value.length);
+        return;
+      }
+      const range = field.ownerDocument.createRange();
+      range.selectNodeContents(field);
+      range.collapse(false);
+      const selection = field.ownerDocument.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }, undefined);
   } finally {
     await handle.dispose();
   }

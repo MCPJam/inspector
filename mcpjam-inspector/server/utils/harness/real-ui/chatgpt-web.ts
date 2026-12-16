@@ -60,9 +60,9 @@ import {
 import { messageAt, shownMessages } from "./chatgpt-chat.js";
 
 const ORIGIN = "https://chatgpt.com";
-/** ChatGPT web stays off the hosted browser; a hosted turn is refused before it opens one, too. */
-export const CHATGPT_HOSTED_REFUSAL =
-  "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
+/** ChatGPT web on a browser that can only replace the composer's text, which would drop the plugin's mention. */
+const CHATGPT_TYPE_AT_END_REFUSAL =
+  "This browser can't type the prompt after ChatGPT's plugin mention yet. Close its browser pane and run again in a minute, so the run gets an up-to-date browser.";
 
 /** The composer's stop control while a reply streams; the live site labels it "Stop". */
 const STOP =
@@ -232,7 +232,7 @@ export const chatgptWebPageModule: RealUiPageModule = {
     // that can type at the end of a field keeps. One that can't is refused
     // here, before any plugin on the account changes.
     if (!driver.typeAtEnd) {
-      throw new RealUiError({ kind: "driver", step: "connector", message: CHATGPT_HOSTED_REFUSAL });
+      throw new RealUiError({ kind: "driver", step: "connector", message: CHATGPT_TYPE_AT_END_REFUSAL });
     }
     await ensureChatGptPlugin(driver, connector, ctx);
   },

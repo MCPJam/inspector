@@ -1721,6 +1721,21 @@ export class ChromiumDriver implements BrowserDriver {
               ...(refNode.cdp ? { inputCdp: await needCdp() } : {}),
             },
           );
+        } else if (selector && action.caret === "end") {
+          // After what the field holds, never in place of it: an engine that
+          // can't keep it refuses instead.
+          if (!page.typeAtEndOfSelector) {
+            throw new ActError(
+              "unsupported_target",
+              "this browser replaces a field's text and can't add to its end",
+            );
+          }
+          await page.typeAtEndOfSelector(selector, text);
+        } else if (action.caret === "end") {
+          throw new ActError(
+            "unsupported_target",
+            'caret "end" needs a selector naming the field',
+          );
         } else if (selector) await page.fillSelector(selector, text);
         else await page.typeText(text);
         // ONE settle and ONE observation for what was two commands. The submit
@@ -1780,6 +1795,16 @@ export class ChromiumDriver implements BrowserDriver {
           stillOurs();
           await focusBackendNodeId(cdp, refNode.backendNodeId);
           stillOurs();
+        } else if (selector) {
+          // On the element the selector names, never wherever focus is: an
+          // engine that can't focus by selector refuses instead.
+          if (!page.pressSelector) {
+            throw new ActError(
+              "unsupported_target",
+              "this browser presses a key on a ref or where focus is, not on a selector",
+            );
+          }
+          return page.pressSelector(selector, action.value);
         }
         return page.press(action.value);
       case "scroll": {
