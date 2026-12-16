@@ -85,6 +85,21 @@ describe("JourneyClimbFromRunAction", () => {
   const props = { projectId: "p1", runId: "r1", completed: true, referenceServerId: "frozen-reference" };
   const action = () => screen.queryByRole("button", { name: "Climb from this run" });
 
+  it("opens the new climb in the same Preview project after confirmation", async () => {
+    const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
+    state.eligibility.mockReturnValue({ data: { eligible: true } });
+    state.start.mockResolvedValue("c1");
+    render(<JourneyClimbFromRunAction {...props} projectId={projectId} inPreview />);
+    fireEvent.click(screen.getByRole("button", { name: "Climb from this run" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("reruns this Journey");
+    expect(state.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Start climb" }));
+    await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
+      `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
+    ));
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "frozen-reference" });
+  });
+
   it("uses only the eligible run and its frozen reference in the existing Climb dialog", async () => {
     state.eligibility.mockReturnValue({ data: { eligible: true } });
     state.start.mockResolvedValue("c1");

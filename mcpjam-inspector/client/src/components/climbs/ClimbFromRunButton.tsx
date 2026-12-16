@@ -23,6 +23,7 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { convexErrMessage } from "@/lib/convex-error";
 import { toast } from "@/lib/toast";
 import { startClimb } from "./climb-api";
+import { previewClimbPath } from "./climb-format";
 
 export type ClimbServerOption = { id: string; name: string; isMock?: boolean };
 
@@ -67,9 +68,12 @@ export function ClimbFromRunAction({
  * left out of the picker. Renders nothing when no server can be climbed.
  */
 export function ClimbFromRunButton({
+  projectId,
+  preview,
   runId,
   serverOptions,
 }: {
+  preview?: boolean;
   projectId: string;
   runId: string;
   serverOptions: ClimbServerOption[];
@@ -87,7 +91,7 @@ export function ClimbFromRunButton({
     try {
       const climbId = await start({ baselineRunId: runId, serverId });
       setOpen(false);
-      navigate(`/climbs/${climbId}`);
+      navigate(preview ? previewClimbPath(projectId, climbId) : `/climbs/${climbId}`);
     } catch (error) {
       // The backend says which check failed and what to pick instead.
       toast.error(convexErrMessage(error, "Could not start the climb. Try again."));
@@ -106,7 +110,7 @@ export function ClimbFromRunButton({
           <DialogHeader>
             <DialogTitle>Climb from this run</DialogTitle>
             <DialogDescription>
-              Choose the server to improve. Each round reruns this suite against a mock of it.
+              Choose the server to improve. Each round reruns this {preview ? "Journey" : "suite"} against a mock of it.
             </DialogDescription>
           </DialogHeader>
           <Select value={serverId} onValueChange={setServerId}>

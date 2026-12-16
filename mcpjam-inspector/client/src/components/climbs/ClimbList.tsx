@@ -20,7 +20,7 @@ import {
   type ClimbDoc,
   type ClimbListItem,
 } from "./climb-api";
-import { roundsLabel, runPath } from "./climb-format";
+import { previewClimbPath, roundsLabel, runPath } from "./climb-format";
 
 export const STATE_WORD: Record<ClimbDoc["state"], string> = {
   ready: "Ready",
@@ -31,9 +31,11 @@ export const STATE_WORD: Record<ClimbDoc["state"], string> = {
 function ClimbRow({
   climb,
   server,
+  preview,
 }: {
   climb: ClimbListItem;
   server?: string;
+  preview?: boolean;
 }) {
   const navigate = useAppNavigate();
   // The list counts the rounds; only an older backend leaves it to the climb itself.
@@ -44,7 +46,10 @@ function ClimbRow({
   const changes =
     climb.changeRounds ??
     detail?.rounds.filter((r) => r.kind === "change").length;
-  const open = () => navigate(`/climbs/${climb._id}`);
+  const open = () => navigate(preview
+    ? previewClimbPath(climb.projectId, climb._id)
+    : `/climbs/${climb._id}`);
+  const baseline = runPath(climb, climb.baselineRunId, preview);
   return (
     <TableRow
       className="cursor-pointer"
@@ -65,12 +70,12 @@ function ClimbRow({
       </TableCell>
       <TableCell>
         <a
-          href={runPath(climb.suiteId, climb.baselineRunId)}
+          href={baseline}
           className="underline-offset-2 hover:underline"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            navigate(runPath(climb.suiteId, climb.baselineRunId));
+            navigate(baseline);
           }}
         >
           {climb.baselineRunNumber === undefined
@@ -96,7 +101,7 @@ function ClimbRow({
   );
 }
 
-export function ClimbList({ projectId }: { projectId: string }) {
+export function ClimbList({ projectId, preview }: { projectId: string; preview?: boolean }) {
   const climbs = useQuery(listClimbs, { projectId });
   const servers = useQuery(getProjectServers, { projectId });
   const nameOf = (id: string) => servers?.find((s) => s._id === id)?.name;
@@ -117,14 +122,17 @@ export function ClimbList({ projectId }: { projectId: string }) {
     return (
       <EmptyState
         icon={Mountain}
-        title="No climbs yet"
-        description="Ask an agent to start one, or choose Climb from this run on a reviewed eval run."
+        title={preview ? "No experiments yet" : "No climbs yet"}
+        className={preview ? "py-12" : undefined}
+        description={preview
+          ? "Open a completed Journey run in Benchmarks and choose Climb from this run to test changes on a mock server."
+          : "Ask an agent to start one, or choose Climb from this run on a reviewed eval run."}
       />
     );
   }
   return (
     <div className="flex flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold tracking-tight">Climbs</h1>
+      <h1 className="text-xl font-semibold tracking-tight">{preview ? "Experiments" : "Climbs"}</h1>
       <Table>
         <TableHeader>
           <TableRow>
@@ -138,7 +146,7 @@ export function ClimbList({ projectId }: { projectId: string }) {
         </TableHeader>
         <TableBody>
           {climbs.map((c) => (
-            <ClimbRow key={c._id} climb={c} server={nameOf(c.serverId)} />
+            <ClimbRow key={c._id} climb={c} server={nameOf(c.serverId)} preview={preview} />
           ))}
         </TableBody>
       </Table>

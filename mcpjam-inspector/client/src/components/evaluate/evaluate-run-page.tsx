@@ -18,6 +18,7 @@ import {
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
 import { JourneyRunFacts } from "./journey-run-facts";
+import { PreviewRunFindings } from "./authoring/preview-run-findings";
 import { UncertainWritesLine } from "./uncertain-writes-notice";
 import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
@@ -147,8 +148,10 @@ export function EvaluateRunPage({
   view,
   onViewChange,
   ciTarget,
+  preview,
   children,
 }: {
+  preview?: boolean;
   run: EvalSuiteRun;
   hostNamesById: Map<string, string | null>;
   otherRuns: readonly EvalSuiteRunListItem[];
@@ -188,8 +191,9 @@ export function EvaluateRunPage({
       ?.testCaseSnapshot?.evalScenarioRevisionId;
   const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
   const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
-  const journeyClimbAction = isJourneyRun ? (
+  const journeyClimbAction = isJourneyRun || preview ? (
     <JourneyClimbFromRunAction
+      inPreview={preview}
       projectId={run.projectId}
       runId={run._id}
       completed={run.status === "completed"}
@@ -479,7 +483,12 @@ export function EvaluateRunPage({
                     journeyClimbAction={journeyClimbAction}
                   />
                 ) : (
-                  children
+                  <>
+                    {preview && run.status === "completed" && !view && (
+                      <PreviewRunFindings key={run._id} runId={run._id} />
+                    )}
+                    {children}
+                  </>
                 )}
               </>
             )}

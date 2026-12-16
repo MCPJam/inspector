@@ -10,12 +10,22 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => false,
 }));
 vi.mock("../../evaluate/run-server-groups", () => ({ RunServerGroups: () => null }));
+vi.mock("../../evaluate/evaluate-run-compare", () => ({
+  EvaluateRunCompare: () => <div>Compare picker</div>,
+}));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("../review-view", () => ({
   ReviewView: ({ runId }: { runId: string }) => <div>review of {runId}</div>,
 }));
 // Every flag is on here, climbs too, and the climb button reads Convex.
 vi.mock("../../climbs/ClimbFromRunButton", () => ({ ClimbFromRunAction: () => null }));
+vi.mock("../../climbs/JourneyClimbFromRunAction", () => ({
+  JourneyClimbFromRunAction: () => null,
+}));
+const envelope = vi.hoisted(() => vi.fn());
+vi.mock("../../shared/actionable-insights/use-insights-envelope", () => ({
+  useInsightsEnvelope: envelope,
+}));
 
 const run = {
   _id: "run-1",
@@ -33,11 +43,12 @@ const run = {
   summary: { total: 1, passed: 1, failed: 0, passRate: 100 },
 } as unknown as EvalSuiteRun;
 
-const page = (view?: "review", onViewChange = vi.fn()) => (
+const page = (view?: "review", onViewChange = vi.fn(), preview = false, selected = run) => (
   <EvaluateRunPage
-    run={run}
+    run={selected}
+    preview={preview}
     hostNamesById={new Map([["host-1", "Claude"]])}
-    otherRuns={[]}
+    otherRuns={[{ ...run, _id: "run-2" }]}
     defaultCompareRunId={null}
     onCompareWithRun={vi.fn()}
     view={view}
@@ -48,10 +59,54 @@ const page = (view?: "review", onViewChange = vi.fn()) => (
 );
 
 beforeEach(() => {
+  envelope.mockReset();
   flag.on = true;
 });
 
 describe("Review tab on the run page", () => {
+  it("removes saved findings when opening Compare", async () => {
+    envelope.mockReturnValue({ status: "completed", findings: [], coverage: {} });
+    render(page(undefined, undefined, true));
+    expect(screen.getByRole("button", { name: /Findings/ })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Compare runs" }));
+    expect(screen.getByText("Compare picker")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Findings/ })).toBeNull();
+  });
+
+  it("reads saved findings only for completed Preview results, never beside review", async () => {
+    envelope.mockReturnValue({
+      status: "completed",
+      coverage: {},
+      truncation: { truncated: false },
+      findings: [{
+        id: "f1",
+        title: "Calendar rejects dates",
+        actionTarget: "mcp_server",
+        actionability: "investigate",
+        confidence: "high",
+        observed: "Invalid date",
+        recommendation: "Check date format",
+        acceptanceCriteria: [],
+        evidence: [],
+      }],
+    });
+    const { rerender } = render(page());
+    rerender(page(undefined, undefined, true, { ...run, status: "running" }));
+    rerender(page("review", undefined, true));
+    expect(envelope).not.toHaveBeenCalled();
+    rerender(page(undefined, undefined, true));
+    expect(envelope).toHaveBeenCalledWith({ kind: "eval_run", suiteRunId: "run-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Findings (1)" }));
+    expect(screen.getByText("Calendar rejects dates")).toBeVisible();
+    rerender(page("review", undefined, true));
+    expect(screen.queryByText("Calendar rejects dates")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Findings/ })).toBeNull();
+    envelope.mockReturnValue({ status: "not_requested" });
+    rerender(page(undefined, undefined, true));
+    expect(screen.queryByRole("button", { name: /Findings/ })).toBeNull();
+    expect(screen.getByText("results body")).toBeVisible();
+  });
+
   it("shows Results first and switches to Review", async () => {
     const onViewChange = vi.fn();
     render(page(undefined, onViewChange));
