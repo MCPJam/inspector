@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { withDataRouter } from "./settings-sheet-harness";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SuiteIterationsView } from "../suite-iterations-view";
 import type { EvalSuite } from "../types";
@@ -13,6 +13,8 @@ vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({
+  origin: vi.fn(),
+  insights: vi.fn(),
   savedRuns: new Map<string, unknown>(),
   diff: vi.fn(async () => new Promise<never>(() => {})),
   useMutation: vi.fn(() => vi.fn()),
@@ -27,6 +29,13 @@ const mocks = vi.hoisted(() => ({
     (_queries: Record<string, { args: { runId: string } }>) =>
       ({}) as Record<string, unknown>,
   ),
+}));
+
+vi.mock("../../evaluate/authoring/use-preview-result-origin", () => ({
+  useVerifiedPreviewResultOrigin: mocks.origin,
+}));
+vi.mock("../../shared/actionable-insights/use-insights-envelope", () => ({
+  useInsightsEnvelope: mocks.insights,
 }));
 
 const creditsState = vi.hoisted(() => ({
@@ -1252,6 +1261,25 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
       }
     });
     afterEach(() => mocks.savedRuns.clear());
+
+    it("opens a round on the real result with scoped Back and saved findings", async () => {
+      mocks.origin.mockImplementation(({ experimentsAvailable }) => experimentsAvailable && ({
+        path: "/evaluate/preview?tab=experiments&climb=c1",
+        label: "Back to Experiments",
+        search: "previewTab=experiments&climb=c1",
+      }));
+      mocks.insights.mockReturnValue({ status: "completed", findings: [] });
+      try {
+        renderOverview({ route: { ...route, runId: "round-1" } });
+        await waitFor(() => expect(screen.getByTestId("evaluate-run-page")).toBeVisible());
+        expect(screen.getByRole("button", { name: "Back to Experiments" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Findings (0)" })).toBeVisible();
+        expect(mocks.insights).toHaveBeenCalledWith({ kind: "eval_run", suiteRunId: "round-1" });
+      } finally {
+        mocks.origin.mockReset();
+        mocks.insights.mockReset();
+      }
+    });
 
     it.each(["round-0", "round-1"])("keeps %s readable without Compare navigation", async (runId) => {
       const navigation = { ...noopNav, toRunDetail: vi.fn() };
