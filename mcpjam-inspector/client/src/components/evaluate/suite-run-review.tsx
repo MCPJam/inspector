@@ -323,7 +323,7 @@ export function SuiteRunReviewContent({
   const [liveServer, setLiveServer] = useState<string>();
   const serverNames = scopedPreflight?.serverNames;
   const serverName = serverNames?.length === 1 ? serverNames[0] : undefined;
-  const serverId = serverName && mode === "live" && !isCaseRun &&
+  const serverId = serverName && !isCaseRun &&
     !configLocked && selectionCount === 1 && isHostedMode() &&
     supportsLiveSkillCases(cases)
     ? scopedPreflight?.serverConnection?.(serverName)?.serverId
@@ -421,7 +421,7 @@ export function SuiteRunReviewContent({
         {
           iterationOverride: count,
           throwOnFailure: true,
-          ...(live && serverId ? {
+          ...(action === "run" && live && serverId ? {
             manualSkills: { serverId, excludedUris: [] },
             idempotencyKey: crypto.randomUUID(),
           } : {}),
