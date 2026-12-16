@@ -35,8 +35,9 @@ const APPROVED_BILLING_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   billing_cancellation_already_scheduled:
     "Subscription cancellation is already scheduled.",
   billing_popup_blocked: "Billing portal popup was blocked by the browser.",
-  billing_unavailable: "Billing service is temporarily unavailable.",
-  billing_checkout_unavailable: "Checkout is temporarily unavailable.",
+  billing_unavailable: "Couldn't reach billing. Try again in a few minutes.",
+  billing_checkout_unavailable:
+    "Couldn't open checkout. Try again in a few minutes.",
   billing_checkout_already_completed: "Checkout session was already completed.",
   billing_checkout_rate_limited: "Too many checkout attempts.",
   billing_catalog_plan_not_for_sale:
