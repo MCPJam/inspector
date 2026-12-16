@@ -70,6 +70,7 @@ it("calls all eight preview tools through local MCP without launching a run", as
       await call("create_goal", {
         persona: "p2",
         goal: "Sell a book",
+        environmentIds: ["env_1"],
         iterations: 1,
         maxTurns: 2,
       })
