@@ -107,10 +107,10 @@ export function ManualSkillReport({
   if (
     baseRunId &&
     (!current.data ||
-      !base.data ||
       current.data.status !== "completed" ||
-      base.data.status !== "completed" ||
-      current.data.suiteId !== base.data.suiteId)
+      (base.data &&
+        (base.data.status !== "completed" ||
+          current.data.suiteId !== base.data.suiteId)))
   )
     return null;
   return (

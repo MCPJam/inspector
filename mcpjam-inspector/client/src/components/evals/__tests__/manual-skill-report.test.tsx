@@ -68,6 +68,15 @@ it.each([{ status: "running" }, { status: "failed" }, { suiteId: "other" }])(
   },
 );
 
+it("keeps selected evidence visible without a recorded baseline", () => {
+  saved.set("ordinary", null);
+  saved.set("selected", report("revision"));
+  render(<ManualSkillReport baseRunId="ordinary" runId="selected" />);
+  expect(screen.getByText("No baseline evidence available.")).toBeTruthy();
+  expect(screen.getByText("revision")).toBeTruthy();
+  expect(screen.queryByText(/skill revisions/i)).toBeNull();
+});
+
 it("never equates incomplete evidence with a completed empty catalog", () => {
   saved.set("empty", report(""));
   saved.set("partial", report("", "partial"));
