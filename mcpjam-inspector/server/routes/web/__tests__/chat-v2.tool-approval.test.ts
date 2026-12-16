@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { getFunctionName } from "convex/server";
+import { PLATFORM_FEATURE_KEYS } from "@mcpjam/sdk/platform";
 
 /**
  * Tool approval on `POST /api/web/chat-v2`, end to end (MJ-008).
@@ -68,6 +69,7 @@ vi.mock("@mcpjam/sdk", async () => {
             : {},
       );
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: vi.fn(),
         hasServer: (id: string) => id === "server-1",
         getInitializationInfo: vi.fn(() => undefined),
@@ -384,7 +386,16 @@ function savedProjectConfig(config: Record<string, unknown> | null) {
       }
       if (name === "hostConfigsV2:getProjectDefault") return config;
       if (name === "projects:getProjectCapabilities") {
-        return { projectRole: "admin" };
+        return { projectRole: "admin", organizationId: "org-1" };
+      }
+      // The project's organization has every beta, so the workspace tools a
+      // beta owns are offered and the approval rules can be read off them.
+      if (name === "featureAvailability:getMyFeatures") {
+        return {
+          organizations: [
+            { organizationId: "org-1", enabled: [...PLATFORM_FEATURE_KEYS] },
+          ],
+        };
       }
       throw new Error(`Unexpected Convex query: ${ref}`);
     },
@@ -520,6 +531,23 @@ describe.each([true])(
         (id) => !isReadOnlyMcpjamToolId(id),
       );
 
+      // The deferred path validates arguments before it can present approval.
+      const WRITE_INPUTS: Record<string, Record<string, unknown>> = {
+        backtest_eval_run: {
+          project: PROJECT_ID,
+          runId: "run-for-backtest",
+          draft: { assertions: { mode: "inherit", list: [] } },
+        },
+        continue_report: {
+          project: PROJECT_ID,
+          report: "report-1",
+          step: "goals_review",
+          action: "approve",
+          expectedPlanningRevision: 1,
+          testAccount: true,
+        },
+      };
+
       it("include the persona, goal, swarm, finding, backtest and cancel writes", () => {
         expect(WRITES).toEqual(
           expect.arrayContaining([
@@ -549,12 +577,7 @@ describe.each([true])(
             builtInToolIds: [toolName],
             requireToolApproval: false,
           });
-          const input = toolName === "backtest_eval_run" ? {
-            project: PROJECT_ID,
-            runId: "run-for-backtest",
-            draft: { assertions: { mode: "inherit", list: [] } },
-          } : {};
-          modelSteps = [callsTool(toolName, "call-write", input)];
+          modelSteps = [callsTool(toolName, "call-write", WRITE_INPUTS[toolName] ?? {})];
 
           const chunks = await send(
             turn(newChatId(), {

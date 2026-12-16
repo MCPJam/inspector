@@ -124,6 +124,7 @@ export function CiEvalsTab({
     canDeleteRuns,
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useEvalTabContext({
@@ -842,6 +843,7 @@ export function CiEvalsTab({
                     deletingRunId={deletingRunId}
                     availableModels={availableModels}
                     requireOrgKeys={requireOrgKeys}
+                    orgDefaultReady={orgDefaultReady}
                     onManageOrgProviders={onManageOrgProviders}
                     onAddProvider={onAddProvider}
                     route={route}
@@ -893,8 +895,8 @@ export function CiEvalsTab({
             <DialogHeader>
               <DialogTitle>Sample trace</DialogTitle>
               <DialogDescription>
-                Example of an eval iteration with tool calls and timing — same
-                tabs as a real run (Timeline, Chat, Raw).
+                This example shows tool calls and timing in the same tabs as a
+                real run: Trace, Chat, and Raw.
               </DialogDescription>
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-y-auto">

@@ -10,7 +10,7 @@ export interface RecordedAppAction {
   toolCallId: string;
   stepIndex: number;
   action: string;
-  actor?: "persona" | "model" | "scripted";
+  actor?: "persona" | "model" | "scripted" | "person";
   ok?: boolean;
   target?: { role: string; name: string; scope?: "host" };
   followUps?: readonly string[];

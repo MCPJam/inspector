@@ -108,6 +108,8 @@ const ADDITIVE_WRITE_NAMES: ReadonlySet<string> = new Set([
   "import_directory_finding",
   // New eval cases from a package; a case an earlier import made is left alone.
   "import_directory_submission_test_cases",
+  // A new export, or the caller's own earlier one of the same selection.
+  "request_session_export",
   "send_feedback",
 ]);
 

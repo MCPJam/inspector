@@ -6,6 +6,8 @@ import {
   registerSessionsBrowserCommands,
   type BrowserOptions,
 } from "./sessions-browser.js";
+import { registerSessionsExportCommands } from "./sessions-export.js";
+import { registerSessionsToolErrorsCommand } from "./sessions-tool-errors.js";
 /**
  * `mcpjam cloud sessions` — find a conversation, or list Playground chat
  * sessions.
@@ -26,6 +28,8 @@ import {
   getChatSessionTraceOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listChatSessionsOperation,
   resolveProject,
   searchSessionsOperation,
@@ -235,6 +239,8 @@ export function registerSessionsCommands(program: Command): void {
   );
 
   registerSessionsBrowserCommands(sessions);
+  registerSessionsExportCommands(sessions);
+  registerSessionsToolErrorsCommand(sessions);
 
   // ── Agent Playground ──────────────────────────────────────────────────────
 
@@ -394,8 +400,71 @@ export function registerSessionsCommands(program: Command): void {
     })
   );
   bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-case")
+        .description(
+          "Propose an eval case from a Playground chat or goal-run session. Includes prompts, saved replies, approvals capped at the recorded calls, app clicks and typing, and suggested checks. " +
+            "Read-only. Prints { sessionId, projectId, case, proposals, notes }. " +
+            "After review, pass the case object to `cloud eval cases create --suite <suite> --json <case>`. " +
+            "On create only, add source.chatSessionId to that object using the returned sessionId. " +
+            "Copy --prompt to source.promptIndex (--prompt 0 means source.promptIndex: 0). Omit source.promptIndex for the whole session. " +
+            "Set source.contentTransferAcknowledged to true only with explicit consent to transfer the session content."
+        )
+        .requiredOption("--session <sessionId>", "The session to turn into a case")
+        .option(
+          "--prompt <promptIndex>",
+          "Compile only the turn this prompt opened (0-based). Defaults to the whole session."
+        )
+        .option("--title <title>", "The case title. Defaults to the first prompt.")
+    ),
+    proposeEvalCaseOperation,
+    (options: PlatformOptions & { project?: string; session?: string; prompt?: string; title?: string }) => ({
+      session: options.session ?? "",
+      project: options.project,
+      promptIndex: parseIntegerOption(options.prompt, "--prompt", { min: 0 }),
+      title: options.title,
+    })
+  );
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-cases")
+        .description(
+          "Turn a settled swarm run, a finished goal run, or up to 20 sessions, into proposed eval cases: a goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Prints { nextCursor?, skipped, cases }; save each case with `cloud eval cases create --json`."
+        )
+        .option("--swarm-run <swarmRunId>", "A settled swarm run: a case for each goal, oldest first")
+        .option("--goal-run <goalRunId>", "A finished goal run")
+        .option("--session <sessionId...>", "Sessions to turn into cases")
+        .option("--route-assertions", "Put a goal case's recorded route checks in its steps")
+        .option("--limit <n>", "Goals per page for a swarm run, 1-10. Defaults to 3.")
+        .option("--cursor <cursor>", "The nextCursor of the previous page")
+    ),
+    proposeEvalCasesOperation,
+    (
+      options: PlatformOptions & {
+        project?: string;
+        swarmRun?: string;
+        goalRun?: string;
+        session?: string[];
+        routeAssertions?: boolean;
+        limit?: string;
+        cursor?: string;
+      }
+    ) => ({
+      project: options.project,
+      swarmRunId: options.swarmRun,
+      goalRunId: options.goalRun,
+      sessionIds: options.session,
+      includeRouteAssertions: options.routeAssertions,
+      limit: parseIntegerOption(options.limit, "--limit", { min: 1, max: 10 }),
+      cursor: options.cursor,
+    })
+  );
+  bindOperation(
     sessions
-      .command("compile-app-case")
+      // Deprecated with its operation: still runs, no longer listed in help.
+      .command("compile-app-case", { hidden: true })
       .description("Compile recorded persona clicks into a model-free eval case")
       .requiredOption("--json <input>", "Case inputs as JSON, @file, or - for stdin"),
     compileRecordedAppCaseOperation,

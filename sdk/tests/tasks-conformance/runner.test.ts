@@ -178,6 +178,9 @@ function extensionManager(overrides: Record<string, unknown> = {}) {
         throw missingCapabilityError();
       },
     }),
+    // The listen check asks this before it opens a task stream. This fake
+    // has no stream to open.
+    supportsTaskDeclaredListen: () => false,
     ...overrides,
   } as Record<string, unknown>;
 }
@@ -406,12 +409,12 @@ describe("task status is judged, not coerced", () => {
   it("accepts every member of the enum", () => {
     for (const status of ["working", "cancelled"]) {
       expect(
-        validateTaskStatusPayload({ taskId: "t1", status }).violations,
+        validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status }).violations,
       ).toEqual([]);
     }
     // The three with payload obligations still get them enforced.
     expect(
-      validateTaskStatusPayload({ taskId: "t1", status: "completed" })
+      validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status: "completed" })
         .violations[0],
     ).toContain("`result`");
   });
@@ -714,7 +717,7 @@ describe("decideOutcome", () => {
 });
 
 describe("MCPTasksConformanceTest", () => {
-  it("passes the extension wire suite end to end", async () => {
+  it("runs the extension wire suite end to end, failing nothing", async () => {
     const result = await runAgainst(extensionManager(), {
       config: { toolName: "long_job", pollTimeoutMs: 1000 },
       sentMessages: [
@@ -766,8 +769,28 @@ describe("MCPTasksConformanceTest", () => {
       "tasks-ttl-integer-shape": "passed",
       "tasks-undeclared-capability-names-requirements": "passed",
       "tasks-update-ack-shape": "skipped",
+      // Scored since mcp-tasks@2026-12-13.1. The task completes without
+      // asking for input, so the input checks have nothing to grade. The fake logs no frames of
+      // its own, so the tasks/get sent right after creation shows no answer,
+      // and it opens no listen stream.
+      "tasks-created-task-readable": "skipped",
+      "tasks-get-status-valid": "passed",
+      "tasks-input-request-key-not-reused": "skipped",
+      "tasks-input-request-key-one-request": "skipped",
+      "tasks-input-request-keys-unique": "skipped",
+      "tasks-input-requests-complete": "skipped",
+      "tasks-listen-no-progress-or-log": "skipped",
+      "tasks-partial-update-keeps-unanswered": "skipped",
     });
-    expect(result.passed).toBe(true);
+    // The two checks this fake cannot feed could not run, and both are
+    // scored, so the run is incomplete. Nothing failed.
+    expect(
+      result.checks
+        .filter((c) => c.skipReason === "could-not-run")
+        .map((c) => c.id),
+    ).toEqual(["tasks-created-task-readable", "tasks-listen-no-progress-or-log"]);
+    expect(result.outcome).toBe("incomplete");
+    expect(result.passed).toBe(false);
     expect(result.discovery).toMatchObject({
       wire: "extension",
       protocolVersion: "2026-07-28",
@@ -811,6 +834,33 @@ describe("MCPTasksConformanceTest", () => {
       "failed"
     );
     expect(result.passed).toBe(false);
+  });
+
+  it("grades the retried undeclared call even when tools/list replied first", async () => {
+    const task = { resultType: "task", taskId: "retried-task" };
+    const manager = extensionManager({
+      executeTool: async () => {
+        const log = (direction: string, message: unknown) =>
+          activeRpcLogger?.({ direction, message, serverId: "srv" });
+        log("send", { method: "tools/call", id: 1 });
+        log("receive", { id: 1, error: { code: -32000, message: "retry" } });
+        log("send", { method: "tools/list", id: 2 });
+        log("receive", { id: 2, result: { resultType: "complete", tools: [] } });
+        log("send", { method: "tools/call", id: 3 });
+        log("receive", { id: 3, result: task });
+        return {
+          content: [],
+          _meta: { "io.mcpjam/tasks/create-task-result": task },
+        };
+      },
+    });
+    const result = await runAgainst(manager, {
+      config: {
+        toolName: "long_job",
+        checkIds: ["tasks-undeclared-creation-refused"],
+      },
+    });
+    expect(statusMap(result)["tasks-undeclared-creation-refused"]).toBe("failed");
   });
 
   it("fails when an undeclared tools/call smuggles a task through the manager's _meta stash", async () => {
@@ -1131,12 +1181,10 @@ describe("MCPTasksConformanceTest", () => {
       result.checks.filter(
         (c) => c.status === "skipped" && c.skipReason === "could-not-run"
       )
-      // Eleven, not six: the gap-program checks that also need a created task
-      // report the same honest gap. The SCORED tally is eight — the six plus
-      // `tasks-ttl-integer-shape` (since `mcp-tasks@2026-10-31.1`) and
-      // `tasks-update-ack-shape` (since `mcp-tasks@2026-11-01.1`) — and the
-      // rest are pending.
-    ).toHaveLength(11);
+      // Nineteen, not six: the gap-program checks and the eight checks
+      // scored since `mcp-tasks@2026-12-13.1` also need a created task, and
+      // report the same honest gap.
+    ).toHaveLength(19);
     expect(result.incompleteReason).toBeUndefined();
     const guidance = result.checks
       .filter(isMissingInputCheck)
@@ -1144,7 +1192,7 @@ describe("MCPTasksConformanceTest", () => {
       .join(" ");
     expect(guidance).toContain("--tool-name");
     expect(guidance).toContain("long_job");
-    expect(result.checks.filter(isMissingInputCheck)).toHaveLength(11);
+    expect(result.checks.filter(isMissingInputCheck)).toHaveLength(19);
     expect(scoreFromTasksResult(result)).toMatchObject({ score: 100, outcome: "passed", failed: 0 });
   });
 

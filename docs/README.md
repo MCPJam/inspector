@@ -35,8 +35,17 @@ per-organization view of it, so **a feature that is enforced per organization
 must not be documented until the flag comes off.** Documenting it early means
 telling most readers about something they will get an error from.
 
-So a beta whose availability is decided per organization gets no page until
-that decision goes away. Its API routes are correspondingly kept out of
+So a beta whose availability is decided per organization gets no listed page
+until that decision goes away. If the organizations in it need a page, publish
+it as a [hidden page](https://www.mintlify.com/docs/organize/hidden-pages):
+`hidden: true` in its frontmatter, and `feature:` naming the beta's key from the
+SDK's `PLATFORM_FEATURE_KEYS`. A hidden page is left out of navigation, search
+and the sitemap, but anyone with its URL can read it without signing in, so
+share the link only with organizations in the beta. Never set
+`searchable: true` on one, or `seo.indexing: all` in `docs.json`: either lists
+it again. `docs-feature-pages.test.ts` in the Inspector fails for a `feature:`
+page that isn't hidden, or whose key the SDK no longer has, so shipping the
+beta prompts someone to list its pages. Its API routes are correspondingly kept out of
 `reference/openapi.json` and listed in the Inspector's `KNOWN_UNDOCUMENTED`
 baseline, where the reason is written down. Look there — not here — for which
 surfaces are currently in that state: the baseline is version-controlled next
@@ -54,7 +63,7 @@ paths, storage, design rationale, contributor steps) belongs in
 
 A page that no `docs.json` entry points at is absent from navigation and
 search, so only someone who already has the URL will reach it. Add the nav
-entry in the same change as the page.
+entry in the same change as the page. A beta's hidden page is the one exception (see above).
 
 ## The API reference is generated from a checked-in spec
 

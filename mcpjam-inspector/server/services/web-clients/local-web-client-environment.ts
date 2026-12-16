@@ -17,14 +17,21 @@ import {
   webClientVendorForRuntime,
   type WebClientVendor,
 } from "@/shared/web-clients";
-import { configuredInspectorPublicUrl } from "../../utils/inspector-public-url.js";
 import { logger } from "../../utils/logger.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
 import { isOutsideRepository } from "../../utils/outside-repository.js";
 import { createMemorySendJournal } from "../../utils/harness/real-ui/drive-turn.js";
 import { RealUiError } from "../../utils/harness/real-ui/page-module.js";
 import { createPlaywrightDriver } from "../../utils/harness/real-ui/playwright-driver.js";
+import { launchTurnBrowser } from "./local-browser-launch.js";
 import { localWebConnectors, type LocalConnectorRegistry } from "./local-connectors.js";
+import { localTurnGate, type LocalTurnGate } from "./local-turn-gate.js";
+import {
+  createWebClientsRelay,
+  webClientsRelay,
+  WebClientsRelayReplacedError,
+  type WebClientsRelay,
+} from "./public-origin.js";
 import { pause } from "./run-web-client-turn.js";
 import type {
   WebClientEnvironment,
@@ -52,15 +59,26 @@ export type LaunchLocalBrowser = (
   options: { headless: boolean },
 ) => Promise<{ page: Page; close(): Promise<void> }>;
 
-const launchPersistent: LaunchLocalBrowser = async (profileDir, options) => {
-  const { chromium } = await import("playwright");
-  const context = await chromium.launchPersistentContext(profileDir, { headless: options.headless });
-  const page = context.pages()[0] ?? (await context.newPage());
-  return { page, close: () => context.close() };
-};
-
-/** Profiles a turn in this process has open: one browser per profile at a time. */
+/**
+ * Profiles a turn, a sign-in check or a sign-in window in this process has
+ * open: one browser per profile at a time.
+ */
 const openProfiles = new Set<string>();
+
+/** Takes the profile for this process's caller; false when it is already open here. */
+export function claimLocalProfile(profileDir: string): boolean {
+  if (openProfiles.has(profileDir)) return false;
+  openProfiles.add(profileDir);
+  return true;
+}
+
+export function isLocalProfileOpen(profileDir: string): boolean {
+  return openProfiles.has(profileDir);
+}
+
+export function releaseLocalProfile(profileDir: string): void {
+  openProfiles.delete(profileDir);
+}
 /**
  * How long a caller that brings no deadline of its own waits for another
  * turn's browser on the same profile: compared runs and panes take turns. A
@@ -135,6 +153,8 @@ export function createLocalWebClientEnvironment(deps: {
   headless: boolean;
   registry?: LocalConnectorRegistry;
   launch?: LaunchLocalBrowser;
+  /** The member whose flag let the turn run; the connectors answer to it. */
+  flagSubject?: string;
   profileWaitMs?: number;
   profilePollMs?: number;
 }): WebClientEnvironment {
@@ -153,13 +173,16 @@ export function createLocalWebClientEnvironment(deps: {
       // Not keyed on the headers: a refreshed token updates the connector the
       // vendor's app saved, rather than adding one while the old one keeps
       // forwarding with the old token.
-      const key = JSON.stringify([deps.vendor, serverId, upstream.url]);
+      const key = JSON.stringify([deps.vendor, serverId, upstream.url, deps.flagSubject ?? null]);
       const kept = connectorsByUpstream.get(key);
       if (kept && registry.setHeaders(kept, upstream.headers))
-        return { connectorId: kept };
-      const { connectorId } = registry.register({ upstreamUrl: upstream.url, headers: upstream.headers, serverId });
+        return { connectorId: kept, auth: "capability" };
+      const { connectorId } = registry.register(
+        { upstreamUrl: upstream.url, headers: upstream.headers, serverId },
+        deps.flagSubject,
+      );
       connectorsByUpstream.set(key, connectorId);
-      return { connectorId };
+      return { connectorId, auth: "capability" };
     },
 
     async openBrowser({ sites, signal, waitUntil }) {
@@ -186,7 +209,7 @@ export function createLocalWebClientEnvironment(deps: {
       openProfiles.add(deps.profileDir);
       let launched: Awaited<ReturnType<LaunchLocalBrowser>> | undefined;
       try {
-        const browser = await (deps.launch ?? launchPersistent)(deps.profileDir, { headless: deps.headless });
+        const browser = await (deps.launch ?? launchTurnBrowser)(deps.profileDir, { headless: deps.headless });
         launched = browser;
         return {
           driver: await createPlaywrightDriver(browser.page, { sites }),
@@ -225,29 +248,58 @@ export function createLocalWebClientEnvironment(deps: {
 }
 
 /**
- * The local Inspector's per-turn environment. The vendor's app reaches the
- * connectors only over public HTTPS, so a turn without a tunnel URL stops
- * before it opens a browser.
+ * The local Inspector's per-turn environment, for a member with the flag on.
+ * The vendor's app reaches the connectors only over public HTTPS: the
+ * configured address, else MCPJam's relay, which the turn opens with the
+ * member's bearer when it isn't up yet. A turn with neither stops before it
+ * opens a browser.
  */
+/** The address the vendor's app dials, or why this turn can't have one. */
+async function publicAddressFor(
+  relay: WebClientsRelay,
+  bearer: string | undefined,
+): Promise<string> {
+  try {
+    // Always HTTPS: the relay's, or a configured public HTTPS address.
+    return await relay.ensureOrigin(bearer);
+  } catch (error) {
+    if (error instanceof WebClientsRelayReplacedError) throw error;
+    logger.warn("[web-clients] the relay tunnel could not open", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw new Error(
+      "MCPJam couldn't connect this Inspector to its relay, so the vendor's app can't reach it. Check your internet connection, then send again.",
+    );
+  }
+}
+
 export function createLocalWebClientEnvironmentFactory(
-  options: { env?: NodeJS.ProcessEnv; registry?: LocalConnectorRegistry; launch?: LaunchLocalBrowser } = {},
+  options: {
+    env?: NodeJS.ProcessEnv;
+    registry?: LocalConnectorRegistry;
+    launch?: LaunchLocalBrowser;
+    gate?: LocalTurnGate;
+    relay?: WebClientsRelay;
+  } = {},
 ): WebClientEnvironmentFactory {
   const env = options.env ?? process.env;
+  // The forwarding endpoint reads the same relay, so connector URLs and the
+  // address it answers on agree.
+  const relay =
+    options.relay ??
+    (options.env ? createWebClientsRelay({ env: options.env }) : webClientsRelay);
   return async (turn) => {
     const vendor = webClientVendorForRuntime(turn.runtimeId);
     if (!vendor) throw new Error(`Not a web client runtime: ${turn.runtimeId}`);
-    const publicBaseUrl = configuredInspectorPublicUrl(env);
-    if (!publicBaseUrl?.startsWith("https://")) {
-      throw new Error(
-        "The vendor's app can't reach this Inspector: it has no public HTTPS address. Start a tunnel to this Inspector's port, set MCPJAM_INSPECTOR_PUBLIC_URL to the tunnel's HTTPS URL, restart the Inspector, then run again.",
-      );
-    }
+    const flagSubject = await (options.gate ?? localTurnGate)(turn.bearer, vendor);
+    const publicBaseUrl = await publicAddressFor(relay, turn.bearer);
     return createLocalWebClientEnvironment({
       vendor,
       publicBaseUrl,
       ...(turn.mcpClientManager ? { servers: turn.mcpClientManager } : {}),
       profileDir: localWebClientProfileDir(vendor, env),
       headless: env.MCPJAM_WEB_CLIENTS_HEADLESS?.trim() === "true",
+      ...(flagSubject ? { flagSubject } : {}),
       ...(options.registry ? { registry: options.registry } : {}),
       ...(options.launch ? { launch: options.launch } : {}),
     });

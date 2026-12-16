@@ -15,6 +15,7 @@ function pairing(overrides: Partial<HeroPairingPass> = {}): HeroPairingPass {
     failed: 3,
     pending: 0,
     cancelled: 0,
+    leftRecording: 0,
     total: 24,
     delta: null,
     passRate: 87.5,
@@ -305,23 +306,25 @@ describe("RunVerdictHero", () => {
     ).toHaveTextContent("88%");
   });
 
-  it("shows pending and cancelled only when the run has them", () => {
+  it("shows pending, cancelled and left the recording only when the run has them", () => {
     const { rerender } = render(
       <RunVerdictHero view={view({ pairings: [pairing()] })} />,
     );
     const row = () => screen.getByTestId("run-verdict-pairing");
     expect(within(row()).queryByText("Pending")).toBeNull();
     expect(within(row()).queryByText("Cancelled")).toBeNull();
+    expect(within(row()).queryByText("Left the recording")).toBeNull();
 
     rerender(
       <RunVerdictHero
         view={view({
-          pairings: [pairing({ pending: 2, cancelled: 1, total: 27 })],
+          pairings: [pairing({ pending: 2, cancelled: 1, leftRecording: 1, total: 28 })],
         })}
       />,
     );
     expect(within(row()).getByText("Pending")).toBeVisible();
     expect(within(row()).getByText("Cancelled")).toBeVisible();
+    expect(within(row()).getByText("Left the recording")).toBeVisible();
   });
 
   it("dashes a measurement the run never recorded rather than calling it zero", () => {

@@ -3,5 +3,8 @@
   "build": {
     "builder": "DOCKERFILE",
     "dockerfilePath": "mcpjam-inspector/Dockerfile"
+  },
+  "deploy": {
+    "healthcheckPath": "/health"
   }
 }

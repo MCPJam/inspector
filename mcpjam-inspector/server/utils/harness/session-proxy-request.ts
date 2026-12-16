@@ -35,9 +35,16 @@ export async function authorizeSessionRequest(
   if (turn instanceof Response) return turn;
   if (
     turn.policyDigest !==
-    sessionPolicyDigest(serverId, sealed.policy, sealed.profile)
+    sessionPolicyDigest(serverId, sealed.policy, sealed.profile, sealed.swarmMcpTraffic, sealed.caseToolScope, sealed.refuseUnattendedTools, sealed.toolCallTimeoutMs)
   )
     return unauthorized();
+  const hasEvidenceScope = !!turn.runId && !!turn.iterationId;
+  if (
+    (turn.runId !== undefined) !== (turn.iterationId !== undefined) ||
+    (sealed.harnessEvidence?.captureEnabled === true && !hasEvidenceScope) ||
+    (sealed.harnessEvidence?.captureEnabled === false && hasEvidenceScope) ||
+    (sealed.harnessEvidence === undefined && hasEvidenceScope)
+  ) return unauthorized();
   return {
     claims: {
       userId: handle.userId,
@@ -45,6 +52,7 @@ export async function authorizeSessionRequest(
       orgId: handle.orgId,
       projectId: handle.projectId,
       serverId,
+      ...(hasEvidenceScope ? { runId: turn.runId, iterationId: turn.iterationId } : {}),
     },
     turnId: turn.turnId,
     laneId: handle.laneId,

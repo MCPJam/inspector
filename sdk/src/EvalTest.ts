@@ -46,7 +46,10 @@ import type {
   MCPJamReportingConfig,
 } from "./eval-reporting-types.js";
 import type { Predicate, PredicateResult } from "./predicates/types.js";
-import { requiresRenderObservations } from "./predicates/types.js";
+import {
+  CLIENT_DECISION_PREDICATE_KINDS,
+  requiresRenderObservations,
+} from "./predicates/types.js";
 import {
   assertValidMatchOptions,
   evaluateToolCalls,
@@ -164,15 +167,31 @@ function snapshotTestConfig(config: EvalTestConfig): EvalTestConfig {
 function assertLocallyEvaluablePredicates(
   predicates: Predicate[] | undefined
 ): void {
-  const unsupported = (predicates ?? [])
-    .map((predicate) => String(predicate?.type ?? ""))
-    .filter((type) => requiresRenderObservations(type));
-  if (unsupported.length === 0) return;
-  throw new Error(
-    `Predicate(s) ${[...new Set(unsupported)].join(", ")} need widget render ` +
-      `observations, which only a hosted run captures. Remove them from this ` +
-      `code-first test, or move the case to a hosted eval suite.`
+  const types = (predicates ?? []).map((predicate) =>
+    String(predicate?.type ?? "")
   );
+  const unsupported = types.filter((type) => requiresRenderObservations(type));
+  if (unsupported.length > 0) {
+    throw new Error(
+      `Predicate(s) ${[...new Set(unsupported)].join(", ")} need widget render ` +
+        `observations, which only a hosted run captures. Remove them from this ` +
+        `code-first test, or move the case to a hosted eval suite.`
+    );
+  }
+  // The questions a server asked and the approvals a client decided are
+  // recorded by a hosted run's client; a code-first run records none, so
+  // these fail closed on every iteration.
+  const undecidable = types.filter((type) =>
+    (CLIENT_DECISION_PREDICATE_KINDS as readonly string[]).includes(type)
+  );
+  if (undecidable.length > 0) {
+    throw new Error(
+      `Predicate(s) ${[...new Set(undecidable)].join(", ")} read the questions ` +
+        `and approvals a hosted run's client records, and a code-first test ` +
+        `records none. Remove them from this test, or move the case to a ` +
+        `hosted eval suite.`
+    );
+  }
 }
 
 /**

@@ -125,9 +125,28 @@ export const ITERATION_STATUSES = [
   "timed_out",
   "setup_failed",
   "skipped",
+  // Like `setup_failed`, kept out of failure rates: the iteration failed after
+  // the run met a question or approval its recorded script didn't cover, so
+  // the journey changed and the failure isn't comparable (KES-1125).
+  "left_recording",
 ] as const;
 export type IterationStatus = (typeof ITERATION_STATUSES)[number];
 export const iterationStatusSchema = z.enum(ITERATION_STATUSES);
+
+/**
+ * How much a person's side of one iteration took: the questions answered,
+ * tool calls decided and app clicks, and the time spent on them. The number a
+ * journey that improves should lower.
+ */
+export const iterationEffortSchema = z
+  .object({
+    questions: z.number().int().nonnegative(),
+    approvals: z.number().int().nonnegative(),
+    clicks: z.number().int().nonnegative(),
+    decisionMs: z.number().nonnegative(),
+  })
+  .strict();
+export type IterationEffort = z.infer<typeof iterationEffortSchema>;
 
 /**
  * How faithfully an imported case reproduces its source.

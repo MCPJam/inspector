@@ -149,6 +149,23 @@ describe("CaseStepsPage", () => {
     );
   });
 
+  it("keeps the case's replies and approval rules when it saves another edit", async () => {
+    const inputAnswers = [{ action: "cancel" as const }];
+    const toolApprovals = [{ tool: "book_flight", action: "deny" as const }];
+    state.cases = [{ ...storedCase, inputAnswers, toolApprovals }];
+    renderPage();
+    const prompt = await screen.findByRole("textbox", {
+      name: "What does the user ask?",
+    });
+    const user = userEvent.setup();
+    await user.type(prompt, " now");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(state.update.mock.lastCall![0]).toMatchObject({
+      inputAnswers,
+      toolApprovals,
+    });
+  });
+
   it("saves pending edits before opening Test Case Evaluators", async () => {
     const props = renderPage();
     const prompt = await screen.findByRole("textbox", {
@@ -361,6 +378,67 @@ describe("CaseStepsPage for a New case", () => {
     );
   });
 
+  it("saves a direct call and assertion without the starter prompt", async () => {
+    state.suite = { ...suite, environment: { servers: ["stateless"] } };
+    const props = renderPage({ testCaseId: "draft:prompt" });
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Add actions or assertions" }),
+    );
+    await user.click(await screen.findByRole("button", { name: /^Call tool/ }));
+    await user.click(screen.getByLabelText("Options for step 1"));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    expect(
+      screen.queryByRole("textbox", { name: "What does the user ask?" }),
+    ).not.toBeInTheDocument();
+
+    const save = () => screen.getByRole("button", { name: "Save case" });
+    await user.click(save());
+    expect(state.create).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Pick a server and tool for the render check.",
+    );
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Tool", exact: true }),
+      "echo",
+    );
+    expect(save()).toBeDisabled();
+    expect(state.create).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: "Add assertion after step 1" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /^No tool errors/ }),
+    );
+    expect(save()).toBeEnabled();
+    await user.click(save());
+    expect(state.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isNegativeTest: false,
+        steps: [
+          {
+            id: expect.any(String),
+            kind: "toolCall",
+            serverName: "stateless",
+            toolName: "echo",
+            arguments: {},
+          },
+          {
+            id: expect.any(String),
+            kind: "assert",
+            assertion: { type: "noToolErrors" },
+          },
+        ],
+      }),
+    );
+    expect(props.navigation.toTestEdit).toHaveBeenCalledWith(
+      "suite-1",
+      "case-new",
+      { replace: true },
+    );
+  });
+
   it("creates the case and opens its page in place", async () => {
     const props = renderPage({ testCaseId: "draft:prompt" });
     const user = userEvent.setup();
@@ -482,6 +560,7 @@ describe("opensInStepsEditor", () => {
     [{ type: "test-edit", testId: "draft:prompt" }, true],
     [{ type: "test-edit", testId: "draft:describe" }, false],
     [{ type: "test-edit", testId: "draft:record" }, false],
+    [{ type: "test-edit", testId: "draft:session" }, true],
     [
       { type: "test-edit", testId: "draft:prompt", fromEvalServer: "srv" },
       false,

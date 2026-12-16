@@ -207,6 +207,8 @@ test("cloud login --api-url A replaces a saved login for B; the sign-in provider
       "/oauth/token": null,
       "/api/v1/me": "edge-secret",
       "/api/v1/organizations": "edge-secret",
+      // The features cache, written after a login, from the server it chose.
+      "/api/v1/me/features": "edge-secret",
     });
     assert.deepEqual(B.requests, []);
     assert.deepEqual(await blockedAttempts(sandbox), []);

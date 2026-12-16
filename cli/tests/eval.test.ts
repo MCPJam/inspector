@@ -11,6 +11,7 @@ import {
   evalRunDecisionSummarySchema,
 } from "@mcpjam/sdk";
 import { evalStageAnalyticsSchema } from "@mcpjam/sdk/contract";
+import type { PlatformRunCompare } from "@mcpjam/sdk/platform";
 import { main } from "../src/index.js";
 
 /**
@@ -375,6 +376,7 @@ interface EvalFixtureOptions {
     baseTotal?: number;
     comparePassed?: number;
     compareTotal?: number;
+    environmentSummary?: PlatformRunCompare["environmentSummary"];
     /** Adds a `new_case` row, breaking the population rule. */
     caseSetChanged?: boolean;
     /**
@@ -1519,6 +1521,7 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
       res.end(
         JSON.stringify({
           suite: { id: "suite-1", name: "Smoke" },
+          environmentSummary: cmp.environmentSummary,
           baseline:
             baseCommitSha !== null
               ? {
@@ -2223,6 +2226,66 @@ test("eval cases run starts a persisted single-case run with caseIds", async () 
     // The run-create POST carried the single-case filter.
     const runBody = fixture.createBodies.at(-1) as { caseIds?: string[] };
     assert.deepEqual(runBody.caseIds, ["case-1"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval cases run --mode frozen starts a frozen run", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "cases",
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--case",
+            "case-1",
+            "--mode",
+            "frozen"
+          ),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0);
+    const runBody = fixture.createBodies.at(-1) as { mode?: string };
+    assert.equal(runBody.mode, "frozen");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval run refuses a --mode other than live or frozen before launching", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--mode",
+          "replay"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.notEqual(run.result.exitCode, 0);
+    assert.match(run.stderr, /live, frozen/);
+    assert.equal(fixture.runBodies.length, 0);
   } finally {
     await fixture.close();
   }
@@ -4782,6 +4845,7 @@ test("eval compare --format json carries the compare side's decision summary", a
 
     const document = JSON.parse(run.stdout.trim());
     assert.ok(document.compare, "the gate report still leads the document");
+    assert.equal(Object.hasOwn(document, "environmentSummary"), false);
     assert.equal(typeof document.exitCode, "number");
     assert.ok(document.decisionSummary, "expected a decisionSummary beside it");
     assert.equal(
@@ -4800,6 +4864,40 @@ test("eval compare --format json carries the compare side's decision summary", a
   } finally {
     process.exitCode = 0;
     await fixture.close();
+  }
+});
+
+test("eval compare emits the preview summary without changing the CI decision", async () => {
+  const environmentSummary = {
+    client: "same",
+    model: "changed",
+    serverVersions: "unknown",
+    skillPins: "same",
+    accounts: "redacted",
+  } satisfies PlatformRunCompare["environmentSummary"];
+  const released = await startEvalFixture({});
+  const preview = await startEvalFixture({ compare: { environmentSummary } });
+  const compare = (baseUrl: string) =>
+    captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(baseUrl, "compare", "--project", "proj-alpha", "--run", "run-1", "--gate-regressions"),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+  try {
+    const oldOutput = JSON.parse((await compare(released.baseUrl)).stdout);
+    const oldExitCode = process.exitCode;
+    const newOutput = JSON.parse((await compare(preview.baseUrl)).stdout);
+    assert.equal(process.exitCode, oldExitCode);
+    assert.equal(newOutput.exitCode, 1);
+    assert.deepEqual(newOutput, { ...oldOutput, environmentSummary });
+  } finally {
+    process.exitCode = 0;
+    await Promise.all([released.close(), preview.close()]);
   }
 });
 
@@ -6648,7 +6746,9 @@ test("eval run maps every knob flag onto the request body", async () => {
             "--match-options",
             '{"toolCallOrder":"exact"}',
             "--idempotency-key",
-            "key-1"
+            "key-1",
+            "--mode",
+            "frozen"
           ),
           "--format",
           "json",
@@ -6667,6 +6767,7 @@ test("eval run maps every knob flag onto the request body", async () => {
       notes: "nightly",
       passCriteria: { minimumPassRate: 80 },
       idempotencyKey: "key-1",
+      mode: "frozen",
     });
   } finally {
     await fixture.close();

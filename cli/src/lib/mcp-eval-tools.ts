@@ -26,6 +26,7 @@ import {
 import type { McpServer } from "@modelcontextprotocol/server";
 import { preflightCloudCredentials } from "./cloud-context.js";
 import { describeCloudCredential } from "./credential-describe.js";
+import { readCachedFeatures } from "./feature-cache.js";
 import { reportToolCall, type OnToolCalled } from "./mcp-tool-runner.js";
 import { CliError } from "./output.js";
 import { buildPlatformClient } from "./platform-client.js";
@@ -68,7 +69,8 @@ export function localEvalToolOperations(): PlatformOperation<object, object>[] {
   const byName = new Map(
     ALL_OPERATIONS.map((operation) => [operation.name, operation]),
   );
-  return localEvalToolNames().map((name) => {
+  // The betas the cached features report has on; none without a login.
+  return localEvalToolNames(readCachedFeatures()).map((name) => {
     const operation = byName.get(name);
     if (!operation) {
       throw new Error(`The SDK's eval tool group names an unknown operation: ${name}`);

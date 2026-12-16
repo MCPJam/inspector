@@ -238,6 +238,8 @@ describe("seed templates", () => {
         "codex",
         "chatgpt",
         "chatgpt-desktop",
+        "chatgpt-ios",
+        "chatgpt-android",
         "chatgpt-work",
         "chatgpt-work-desktop",
       ].includes(template.id);
@@ -252,13 +254,16 @@ describe("seed templates", () => {
     }
   });
 
-  it("Codex advertises OpenAI's form extensions like the real 0.158 client", () => {
+  it("Codex advertises OpenAI forms and user verification", () => {
     const seeded = byId("codex").seed();
     const extensions = seeded.clientCapabilities.extensions as Record<
       string,
       unknown
     >;
-    expect(extensions["openai/elicitation"]).toEqual({ form: {} });
+    expect(extensions["openai/elicitation"]).toEqual({
+      form: {},
+      userVerification: {},
+    });
     expect(extensions["openai/form"]).toEqual({});
     // And canonicalizes cleanly.
     expect(() => canonicalizeHostConfigV2(seeded)).not.toThrow();

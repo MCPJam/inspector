@@ -41,8 +41,12 @@ import {
  * project reads as NOT_FOUND.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
+import { readRoundLaunch, registerRound } from "./climb-launch.js";
+import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
 import {
   toRunScoreIntegrity,
@@ -50,6 +54,7 @@ import {
 } from "./eval-score-projection.js";
 import { toStageProjection } from "./eval-stage-projection.js";
 import { toInfraErrorProjection } from "./eval-infra-error-projection.js";
+import { toGoalJudgeResultProjection } from "./goal-judge-result-projection.js";
 import {
   toFrictionSignalsProjection,
   toSuspectedConditionProjection,
@@ -119,6 +124,7 @@ import {
   type CountFieldNames,
 } from "./eval-case-vocabulary-2.js";
 import { createAuthorizedManager, callerContextFromHono } from "../web/auth.js";
+import { rethrowMockSignInRunRefusal } from "./mock-sign-in-refusal.js";
 import {
   readLaunchContext,
   type LaunchContext,
@@ -139,7 +145,7 @@ import {
   readIdempotencyKey,
 } from "../../utils/idempotency.js";
 import {
-  caseSourceSchema,
+  caseCreateSourceSchema,
   caseIntentSchema,
   caseIntentUpdateSchema,
   descriptionExperimentReportSchema,
@@ -149,8 +155,10 @@ import {
   evalStageAnalyticsSchema,
   evalSuiteFileCaseImportSchema,
   evalExecutionBudgetsSchema,
+  evalRunModeSchema,
   IMPORT_MAPPING_STATUSES,
   inputAnswersSchema,
+  toolApprovalsSchema,
   isEvalVerdictPolicyV2,
   opaqueIdSchema,
   parseSuiteGatePolicyForAuthoring,
@@ -282,6 +290,11 @@ import {
 } from "@/shared/types";
 import { classifyModelIdProvider } from "@/shared/model-provider";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
+import {
+  failsOnToolError,
+  withFailOnToolError,
+} from "@/shared/tool-error-policy";
 import {
   judgeModelIdInputSchema,
   judgeModelIdSchema,
@@ -808,6 +821,7 @@ const createEvalSuiteSchema = z.strictObject({
           // single model-free `toolCall` step is a render-check.
           steps: stepsSchema.min(1),
           inputAnswers: inputAnswersSchema.optional(),
+          toolApprovals: toolApprovalsSchema.optional(),
           runs: z.number().int().min(1).max(10).optional(),
           model: z.string().optional(),
           provider: z.string().optional(),
@@ -815,6 +829,7 @@ const createEvalSuiteSchema = z.strictObject({
           isNegativeTest: z.boolean().optional(),
           scenario: z.string().optional(),
           intent: caseIntentSchema.optional(),
+          failOnToolError: z.boolean().optional(),
           advancedConfig: z
             .object({
               system: z.string().optional(),
@@ -830,6 +845,8 @@ const createEvalSuiteSchema = z.strictObject({
           predicates: casePredicatesSchema.optional(),
           suppressedSuiteStandardCheckIds:
             suppressedSuiteStandardCheckIdsSchema.optional(),
+          // Create only: carried past the run schema by index (see the route).
+          source: caseCreateSourceSchema.optional(),
           ...inlineTestAliasShape,
           ...inlineTestUnsupportedShape,
         })
@@ -984,6 +1001,7 @@ function normalizeCreateTestsToRunTests(
       model,
       provider,
       ...(test.inputAnswers !== undefined ? { inputAnswers: test.inputAnswers } : {}),
+      ...(test.toolApprovals !== undefined ? { toolApprovals: test.toolApprovals } : {}),
       expectedToolCalls: derived.expectedToolCalls ?? [],
       ...(test.expectedOutput !== undefined
         ? { expectedOutput: test.expectedOutput }
@@ -993,9 +1011,10 @@ function normalizeCreateTestsToRunTests(
         : {}),
       ...(test.scenario !== undefined ? { scenario: test.scenario } : {}),
       ...(test.intent !== undefined ? { intent: test.intent } : {}),
-      ...(test.advancedConfig !== undefined
-        ? { advancedConfig: test.advancedConfig }
-        : {}),
+      ...advancedConfigWithToolErrorSetting(
+        test.advancedConfig,
+        test.failOnToolError,
+      ),
       ...(test.matchOptions !== undefined
         ? { matchOptions: toInternalMatchOptions(test.matchOptions) }
         : {}),
@@ -1016,6 +1035,21 @@ function normalizeCreateTestsToRunTests(
         : {}),
     };
   });
+}
+
+/**
+ * A suite-create item's `advancedConfig` with its top-level `failOnToolError`
+ * applied, which wins over the same key inside `advancedConfig`.
+ */
+function advancedConfigWithToolErrorSetting(
+  advancedConfig: Record<string, unknown> | undefined,
+  failOnToolError: boolean | undefined,
+): { advancedConfig?: Record<string, unknown> } {
+  const next =
+    failOnToolError === undefined
+      ? advancedConfig
+      : withFailOnToolError(advancedConfig, failOnToolError);
+  return next !== undefined ? { advancedConfig: next } : {};
 }
 
 // ── Model validation ─────────────────────────────────────────────────
@@ -2105,7 +2139,16 @@ function toIterationDto(
   const isTerminal = isEvalIterationTerminalStatus(iteration.status);
   const durationMs =
     isTerminal && startedAt !== null && typeof iteration.updatedAt === "number"
-      ? Math.max(iteration.updatedAt - startedAt, 0)
+      ? Math.max(
+          iterationFinishedAt({
+            finishedAt:
+              typeof iteration.finishedAt === "number"
+                ? iteration.finishedAt
+                : undefined,
+            updatedAt: iteration.updatedAt,
+          }) - startedAt,
+          0,
+        )
       : null;
   return {
     id: String(iteration._id),
@@ -2156,6 +2199,9 @@ function toIterationDto(
     // record existed (and on a malformed one) — "not recorded", never a guess.
     ...toExecutionProjection(iteration.execution),
     ...toCodeGradingProjection(iteration.metadata),
+    // Where this iteration stands with the goal judge, as the platform
+    // decides it. The run's `judges.goalCompletion` is the grading job's.
+    ...toGoalJudgeResultProjection(iteration.judges),
   };
 }
 
@@ -2426,6 +2472,10 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
     ...(Array.isArray(testCase.inputAnswers)
       ? { inputAnswers: testCase.inputAnswers }
       : {}),
+    ...(Array.isArray(testCase.toolApprovals)
+      ? { toolApprovals: testCase.toolApprovals }
+      : {}),
+    failOnToolError: failsOnToolError(testCase.advancedConfig),
     createdAt: testCase.createdAt ?? null,
     updatedAt: testCase.updatedAt ?? null,
   };
@@ -3103,6 +3153,13 @@ const publicCaseBodyShape = {
    * clears them on PATCH; omitted leaves them; create ignores `null`.
    */
   inputAnswers: inputAnswersSchema.nullable().optional(),
+  /** What the run decides when the model calls a tool that needs approval. Same null rules as `inputAnswers`. */
+  toolApprovals: toolApprovalsSchema.nullable().optional(),
+  /**
+   * Whether a tool call that returns an error fails the case. On unless set
+   * to `false`; stored as `advancedConfig.failOnToolError`. Omitted leaves it.
+   */
+  failOnToolError: z.boolean().optional(),
 } as const;
 
 /**
@@ -3150,7 +3207,8 @@ const createCaseExtras = {
   kind: z.enum(["capability", "regression"]).optional(),
   /** The converter's claim for this case. See {@link publicCaseImportSchema}. */
   import: publicCaseImportSchema.optional(),
-  source: caseSourceSchema.optional(),
+  /** A Markdown authoring source, or the session the case was compiled from. */
+  source: caseCreateSourceSchema.optional(),
 } as const;
 
 /** What a PATCH adds to the case body, in either vocabulary. */
@@ -3841,6 +3899,8 @@ function buildCaseMutationArgs(
     existingModels?: unknown;
     /** The persisted case's probeConfig, to merge a partial renderCheck PATCH onto. */
     existingProbeConfig?: any;
+    /** The persisted case's advancedConfig, so a PATCH keeps its other settings. */
+    existingAdvancedConfig?: Record<string, unknown>;
     /**
      * What the request negotiated. Defaults to 1 — today's contract — so a
      * caller that forgets to thread it gets the conservative behaviour rather
@@ -3951,6 +4011,11 @@ function buildCaseMutationArgs(
     !(opts.forCreate && body.inputAnswers === null)
   )
     args.inputAnswers = body.inputAnswers;
+  if (
+    body.toolApprovals !== undefined &&
+    !(opts.forCreate && body.toolApprovals === null)
+  )
+    args.toolApprovals = body.toolApprovals;
   if (body.checks !== undefined && !(opts.forCreate && body.checks === null))
     args.predicates =
       body.checks === null
@@ -3980,6 +4045,14 @@ function buildCaseMutationArgs(
   // `undefined` is the only "leave it alone", exactly as the mutation reads it.
   if (body.import !== undefined) args.import = body.import;
   if (opts.forCreate && body.source !== undefined) args.source = body.source;
+  if (body.failOnToolError !== undefined) {
+    // An update that leaves nothing sends `{}`: an absent advancedConfig
+    // reads as "leave it", which would keep a stored `false`.
+    args.advancedConfig =
+      withFailOnToolError(opts.existingAdvancedConfig, body.failOnToolError) ??
+      (opts.forCreate ? undefined : {});
+    if (args.advancedConfig === undefined) delete args.advancedConfig;
+  }
 
   return args;
 }
@@ -4287,6 +4360,7 @@ async function resolveHostAttachments(
 
 /** What a successful launch produced, in the shape both 202 receipts echo. */
 interface LaunchedEvalRun {
+  roundNumber?: number;
   runId: string;
   suiteId: string;
   /**
@@ -4323,6 +4397,7 @@ interface LaunchedEvalRun {
  * last of them settles, however each of them ended.
  */
 async function launchEvalRun(params: {
+  experiment?: RoundLaunch;
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
@@ -4387,6 +4462,7 @@ async function launchEvalRun(params: {
   // Connect AS the run's host. The v1 body carries no pins of its own (there
   // is no browser to send them), so everything here comes from the host the
   // dry run already resolved for this target.
+  if (params.experiment?.request.liveSkillsEnabled) checkSkillRunner(params.hostConfig);
   const hostPins = params.hostConfig
     ? buildHostConnectionPins(params.hostConfig, WEB_CALL_TIMEOUT_MS)
     : undefined;
@@ -4437,6 +4513,8 @@ async function launchEvalRun(params: {
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
+      ...(params.experiment ? { mockPin: params.experiment.request } : {}),
+      ...(params.experiment?.request.liveSkillsEnabled ? { advertiseSkillsExtension: true } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
       // 'Missing XAA issuer'. The enterprise policy now comes from the run's
       // own host, like every other launcher's.
@@ -4455,7 +4533,13 @@ async function launchEvalRun(params: {
         ? { requestTimeoutByServerId: hostPins.requestTimeoutByServerId }
         : {}),
     },
-  );
+    // A mock with sign-in refuses here, before the backend's own run refusal.
+  ).catch(rethrowMockSignInRunRefusal).then(async connection => {
+    if (params.experiment?.request.liveSkillsEnabled) {
+      await checkSkillConnection(connection.manager, params.experiment.request.mockServerId);
+    }
+    return connection;
+  });
   const connectionIdSets = await loadSuiteConnectionIdSets(convexClient, { suiteId: body.suiteId, serverIds });
   const groups = plan
     ? await openEvalAccountGroups(plan, async (sets) => (await open(sets)).manager, connectionIdSets)
@@ -4510,7 +4594,7 @@ async function launchEvalRun(params: {
       // the shared path resolve again — the run must be pinned to the
       // revision whose servers the manager just connected.
       ...(environmentLaunch ? { resolvedEnvironment: environmentLaunch } : {}),
-    });
+    }, params.experiment);
   } catch (error) {
     await close();
     throw error;
@@ -4531,6 +4615,7 @@ async function launchEvalRun(params: {
   });
 
   return {
+    roundNumber: prepared.recorder?.experiment?.number,
     runId: prepared.runId,
     suiteId: prepared.suiteId,
     // `running` for a launch or a replay still in flight; a replay of a
@@ -4706,13 +4791,27 @@ function describeLaunchFailure(error: unknown): {
 // Create a suite run (existing suiteId rerun and/or inline tests) and start
 // executing it in the background. Responds 202 with the runId immediately;
 // poll GET /eval-runs/:runId for progress.
-evals.post("/projects/:projectId/eval-runs", async (c) => {
+evals.post("/projects/:projectId/eval-runs", async (c) =>
+  launchSingle(c, c.req.param("projectId"), await readJsonObjectBody(c)),
+);
+
+evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
+  const { launch, experiment, serverId } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  return launchSingle(c, projectId, launch, {
+    request: experiment,
+    serverId,
+    register: (runId) => registerRound(c, experiment, runId),
+  });
+});
+
+async function launchSingle(
+  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: RoundLaunch,
+) {
   // Read WITHOUT injecting path params, so the strict schema sees only the
   // caller's fields. `projectId` is a declared key and is merged back in —
   // path wins over a body value, same as before.
-  const rawBody = await readJsonObjectBody(c);
-  const headerIdempotencyKey = readIdempotencyKey(c);
+  const headerIdempotencyKey = experiment ? undefined : readIdempotencyKey(c);
   const body = parseWithSchema(createEvalRunSchema, {
     ...rawBody,
     projectId,
@@ -4758,6 +4857,9 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         ? { ephemeralEnvironment: true }
         : {}),
     });
+  if (experiment && !serverIds.includes(experiment.request.mockServerId)) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The launch target must include the round's mock.");
+  }
   // A launch that writes the suite meets the same refusal as the case routes
   // (PLB-238), before any server connects. It takes no marker: the run path
   // writes without one, so the platform would refuse it anyway.
@@ -4851,6 +4953,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
 
   try {
     const launched = await launchEvalRun({
+      experiment,
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
@@ -4871,6 +4974,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
     return v1Resource(
       c,
       {
+        ...(experiment ? { number: launched.roundNumber } : {}),
         runId: launched.runId,
         suiteId: launched.suiteId,
         // The run's REAL status. A replay of a finished run reports what it
@@ -4883,7 +4987,8 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         servers: launched.servers,
         environment: launched.environment,
         // Echoed as a LABEL, never as quota: a caller-supplied group id groups
-        // rows for display and does nothing else. Grouped-launch semantics —
+        // rows for display. Its one other effect only ever narrows: runs that
+        // share it share their suite's maxConcurrentCases (EFTW-105). Grouped-launch semantics —
         // one org slot for a whole fan-out, validate-all-then-launch — live
         // exclusively on POST /eval-run-groups, where the server mints the id
         // itself. Honouring a client id here would let a caller claim group
@@ -4898,7 +5003,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
     // run or exclude it — so it must not escape as a 500.
     throw translateImportIneligibleError(error) ?? error;
   }
-});
+}
 
 // ── POST /v1/projects/:projectId/eval-run-groups ─────────────────────
 //
@@ -4941,6 +5046,8 @@ const createEvalRunGroupSchema = z
     passCriteria: passCriteriaSchema.optional(),
     idempotencyKey: z.string().min(1).max(256).optional(),
     ephemeralEnvironment: z.boolean().optional(),
+    /** Every target runs in this mode; see `POST /eval-runs`. */
+    mode: evalRunModeSchema.optional(),
     /**
      * Per-run approval of `approximated` imported cases, by hosted case id.
      *
@@ -5283,6 +5390,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           ...(body.importApprovals
             ? { importApprovals: body.importApprovals }
             : {}),
+          ...(body.mode ? { mode: body.mode } : {}),
           // PER-TARGET run key derived from the group key. This is what makes a
           // replay after a crash mid-launch safe: each target dedupes at the
           // RUN level against the run the first attempt created, instead of
@@ -5407,6 +5515,12 @@ evals.post("/projects/:projectId/eval-suites", async (c) => {
       vocabularyOf(c),
     ),
   );
+  // The run schema names no `source` and strips it, so each validated item's
+  // source goes back on its test here. `POST /eval-runs` takes none.
+  const authoredTests = normalizedTests.map((test, index) => {
+    const source = body.tests[index]?.source;
+    return source === undefined ? test : { ...test, source };
+  });
 
   // Reject unrunnable models up front, with a pointer to valid ids — same
   // gate the async run path applies.
@@ -5478,7 +5592,7 @@ evals.post("/projects/:projectId/eval-suites", async (c) => {
         ? { environmentHostAttachments: preResolvedHosts }
         : {}),
       convexClient,
-      tests: normalizedTests,
+      tests: authoredTests,
       resolvedServerIds,
       persistedServerRefs: resolvedServerIds,
       serverNames,
@@ -5851,7 +5965,10 @@ evals.get("/projects/:projectId/eval-runs/:runId/compare", async (c) => {
       : {}),
   };
 
-  return v1Resource(c, toRunCompareDto(envelope.diff, baseline));
+  return v1Resource(
+    c,
+    toRunCompareDto(envelope.diff, baseline, envelope.environmentSummary),
+  );
 });
 
 // The run's insights routes (request, cancel, findings build) live in
@@ -6594,6 +6711,35 @@ evals.get("/projects/:projectId/eval-runs/:runId/iterations", async (c) => {
     page.isDone ? undefined : page.continueCursor,
   );
 });
+
+const evalIterationOriginQuery = makeFunctionReference<
+  "query",
+  { projectId: string; runId: string; iterationId: string },
+  { sourceSessionId: string; journeyRunId: string; personaName: string; goal: string } | null
+>("testSuites:getPublicEvalIterationOrigin");
+
+evals.get(
+  "/projects/:projectId/eval-runs/:runId/iterations/:iterationId/origin",
+  async (c) => {
+    const projectId = evalIdParam(c, "projectId", "Project");
+    const runId = evalIdParam(c, "runId", "Eval run");
+    const iterationId = evalIdParam(c, "iterationId", "Eval iteration");
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
+    try {
+      const saved = await convex.query(evalIterationOriginQuery, { projectId, runId, iterationId });
+      return v1Resource(c, {
+        origin: saved && {
+          sourceSessionId: saved.sourceSessionId,
+          goalRunId: saved.journeyRunId,
+          personaName: saved.personaName,
+          goal: saved.goal,
+        },
+      });
+    } catch (error) {
+      throw translateConvexReadError(error, scopedEvalReadOptions("Eval iteration not found"));
+    }
+  },
+);
 
 // GET /v1/projects/:projectId/eval-runs/:runId/iterations/:iterationId/trace
 // Full trace envelope (messages + spans) for one iteration.
@@ -9738,6 +9884,7 @@ evals.patch(
       existingMatchOptions: existing.matchOptions,
       existingModels: existing.models,
       existingProbeConfig: existing.probeConfig,
+      existingAdvancedConfig: existing.advancedConfig,
       vocabulary: vocabularyOf(c),
     });
     const { convexClient } = createConvexClients(token);

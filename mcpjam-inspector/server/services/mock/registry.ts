@@ -15,14 +15,19 @@ import type { MockCallMark } from "../../../shared/mock-answer-span.js";
 /** The client profile the dialer connected with, so the real server sees the same one. */
 export interface MockDialProfile {
   timeoutMs: number;
+  /** An experiment may opt the real server into the same manager defaults. */
+  advertiseSkillsExtension?: true;
   clientCapabilities?: Record<string, unknown>;
   initializePins?: Record<string, unknown>;
   xaaIssuer?: string;
 }
 
 export interface MockDoorContext {
+  pinnedVersion?: number;
   /** The grant the backend minted for this dialer; never sent over a wire. */
   grant: string;
+  /** Set when `grant` is the person's mock token (a mock with sign-in): it goes to the token door only. */
+  signIn?: true;
   /** What the dialer authorized with: the bearer and who it acts as. */
   bearerToken: string;
   caller: ManagerCallerContext;

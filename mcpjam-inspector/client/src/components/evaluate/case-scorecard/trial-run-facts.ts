@@ -14,6 +14,7 @@
  * three runs that called the wrong tool also agree with each other.
  */
 
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import type { EvalIteration } from "@/components/evals/types";
 import type { JudgeCase } from "@/components/evals/goal-completion-presentation";
 import type { TraceEnvelope } from "@/components/evals/trace-viewer-adapter";
@@ -187,12 +188,7 @@ export function trialFacts(
       ? rawTurnCount
       : undefined;
 
-  const durationMs =
-    typeof iteration.startedAt === "number" &&
-    Number.isFinite(iteration.updatedAt) &&
-    iteration.updatedAt >= iteration.startedAt
-      ? iteration.updatedAt - iteration.startedAt
-      : undefined;
+  const durationMs = iterationDurationMs(iteration) ?? undefined;
 
   const judge = options?.judgeCase;
   const successSignal: SuccessSignal =
@@ -311,8 +307,16 @@ export function trialFacts(
       ) {
         continue;
       }
+      // A call counts once it returned: a result with `isError: true` is
+      // `ok: false` but carries its `result`; a call that threw has none.
       const calledTools = row.widgetToolCalls
-        .filter((call) => (call as { ok?: unknown })?.ok !== false)
+        .filter((call) => {
+          const { ok, result } = (call ?? {}) as {
+            ok?: unknown;
+            result?: unknown;
+          };
+          return ok !== false || result !== undefined;
+        })
         .map((call) => (call as { name?: unknown })?.name)
         .filter((name): name is string => typeof name === "string");
       if (calledTools.length === 0) continue;

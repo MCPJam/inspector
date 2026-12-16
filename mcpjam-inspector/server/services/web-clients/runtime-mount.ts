@@ -5,13 +5,13 @@
  *
  * Hosted, the environment is the backend's accounts and the hosted browser,
  * and recovery pauses a signed-out run on the backend's reconnect request.
- * A local Inspector gets one only with `web-clients-enabled` on in its flag
- * file: its connectors answer to no backend, so the flag file is the switch
- * (see `docs/web-clients-forwarding.md`).
+ * A local Inspector always gets one, and each turn asks whether
+ * `web-clients-enabled` is on for the member who sent it (see
+ * `local-web-client-environment.ts`). The desktop app gets none: its packaged
+ * build can't load Playwright, so it keeps refusing as a server without web
+ * clients.
  */
 import type { Hono } from "hono";
-import { rolloutAnswerWithoutPostHog } from "../../utils/feature-flag-source.js";
-import { WEB_CLIENTS_FEATURE_FLAG } from "@/shared/web-clients";
 import { createDefaultWebAccountRoutes } from "./account-routes-default.js";
 import { webClientService } from "./backend-connector-resolver.js";
 import { createHostedWebClientEnvironmentFactory } from "./hosted-web-client-runtime.js";
@@ -25,7 +25,7 @@ import {
 
 export function mountWebClientRuntime(
   app: Hono,
-  options: { hosted: boolean; flagOn?: () => boolean } = {
+  options: { hosted: boolean; electron?: boolean } = {
     hosted: webClientTurnsRunHosted(),
   },
 ): void {
@@ -36,6 +36,6 @@ export function mountWebClientRuntime(
     setWebRecovery(service ? createHostedWebRecovery(service) : undefined);
     return;
   }
-  const flagOn = options.flagOn ?? (() => rolloutAnswerWithoutPostHog(WEB_CLIENTS_FEATURE_FLAG) === true);
-  if (flagOn()) setWebClientEnvironment(createLocalWebClientEnvironmentFactory());
+  const electron = options.electron ?? process.versions.electron !== undefined;
+  if (!electron) setWebClientEnvironment(createLocalWebClientEnvironmentFactory());
 }

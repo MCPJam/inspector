@@ -264,8 +264,11 @@ export async function fetchDiscoveryJson(
   url: string,
   options: DirectoryDiscoveryOptions,
   init?: RequestInit,
+  bodyKind: "metadata" | "widget-resource" = "metadata",
 ): Promise<FetchedDiscoveryJson> {
-  const maxBytes = DIRECTORY_DISCOVERY_DEFAULTS.maxMetadataBytes;
+  // Bundled widget HTML can exceed the metadata budget even when its served
+  // code is minified. Match the emulator's sandbox view ceiling for this read.
+  const maxBytes = bodyKind === "widget-resource" ? 8 * 1024 * 1024 : DIRECTORY_DISCOVERY_DEFAULTS.maxMetadataBytes;
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new Error("readiness discovery timed out")),

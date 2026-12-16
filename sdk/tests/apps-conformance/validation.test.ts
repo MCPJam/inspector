@@ -5,6 +5,13 @@ import {
 import { normalizeMCPAppsConformanceConfig } from "../../src/apps-conformance/validation.js";
 
 describe("normalizeMCPAppsConformanceConfig", () => {
+  it("drops retired selections without expanding them to all checks", () => {
+    const normalize = (checkIds: ("ui-tools-present" | "ui-tool-metadata-valid")[]) =>
+      normalizeMCPAppsConformanceConfig({ command: "echo", checkIds }).checkIds;
+    expect(normalize(["ui-tools-present", "ui-tool-metadata-valid"])).toEqual(["ui-tool-metadata-valid"]);
+    expect(normalize(["ui-tools-present"])).toEqual([]);
+  });
+
   it("forces the MCP Apps UI capability even when clientCapabilities clears extensions", () => {
     const normalized = normalizeMCPAppsConformanceConfig({
       command: "echo",

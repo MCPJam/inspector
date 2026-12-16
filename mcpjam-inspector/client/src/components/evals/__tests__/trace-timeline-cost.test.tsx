@@ -167,7 +167,7 @@ describe("trace cost, flag on", () => {
       "≈$0.0045",
     );
     const chips = within(pane).getByTestId("trace-cost-chips");
-    expect(chips).toHaveTextContent("Estimated at list price");
+    expect(chips).toHaveTextContent("Estimated from public prices");
     expect(chips).toHaveTextContent("Partial");
     expect(chips).toHaveTextContent("Excludes cache writes.");
   });
@@ -181,7 +181,7 @@ describe("trace cost, flag on", () => {
     expect(block).toHaveTextContent("Amount≈$0.0045");
     expect(block).toHaveTextContent("Input≈$0.0015");
     expect(block).toHaveTextContent("Output≈$0.0030");
-    expect(block).toHaveTextContent("SourceEstimated at list price");
+    expect(block).toHaveTextContent("SourceEstimated from public prices");
   });
 
   it("shows a matched harness call's cost on its span, as the total counts it", async () => {
@@ -204,7 +204,7 @@ describe("trace cost, flag on", () => {
       "≈$0.0045",
     );
     expect(within(pane).getByTestId("trace-cost-chips")).toHaveTextContent(
-      "Estimated at list price",
+      "Estimated from public prices",
     );
     const card = await hoverSecondCall();
     expect(within(card).getByTestId("trace-row-hover-cost")).toHaveTextContent(

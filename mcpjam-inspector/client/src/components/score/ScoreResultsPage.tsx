@@ -63,7 +63,7 @@ function describeStoredScore(summary: ScoreSummary, pending = 0): string {
     );
   }
   if (pending > 0) {
-    parts.push(`${pending} pending (unscored by this profile)`);
+    parts.push(`${pending} pending (unscored)`);
   }
   const version = summary.protocolVersion
     ? ` [${summary.protocolVersion}]`

@@ -293,6 +293,8 @@ test("announce: false is only used at the allowlisted Cloud call sites", () => {
     "commands/readiness-submission-handoff.ts",
     // `evals export` prints the file's bytes, so it runs its own operation.
     "commands/readiness-submission-evals.ts",
+    // Pack downloads print a file receipt after writing the archive.
+    "commands/readiness-publishing-pack.ts",
   ];
   const hits: string[] = [];
   const walk = (directory: string) => {
@@ -305,7 +307,8 @@ test("announce: false is only used at the allowlisted Cloud call sites", () => {
       if (!full.endsWith(".ts")) continue;
       const text = readFileSync(full, "utf8");
       if (!/announce:\s*false/.test(text)) continue;
-      hits.push(path.relative(SRC_ROOT, full));
+      // The allowlist uses "/"; path.relative returns "\" on Windows.
+      hits.push(path.relative(SRC_ROOT, full).split(path.sep).join("/"));
     }
   };
   walk(SRC_ROOT);

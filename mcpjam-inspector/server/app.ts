@@ -60,7 +60,6 @@ import { recordLocalObservation } from "./services/server-canvas/observation-rec
 import { startProcessVitalsSampler } from "./utils/process-vitals.js";
 import { inspectorCommandBus } from "./services/inspector-command-bus.js";
 import { CORS_OPTIONS, HOSTED_MODE, ALLOWED_HOSTS, LOCAL_HARNESS_ENABLED } from "./config.js";
-import { inAppBrowserMiddleware } from "./middleware/in-app-browser.js";
 import path from "path";
 
 // Security imports
@@ -82,6 +81,7 @@ import {
   sessionAuthMiddleware,
   scrubTokenFromUrl,
 } from "./middleware/session-auth.js";
+import { mountCaniuseMcp } from "./routes/caniuse-mcp.js";
 import { originValidationMiddleware } from "./middleware/origin-validation.js";
 import { localHostAllowlistMiddleware } from "./middleware/local-host-allowlist.js";
 import { mountLocalSandboxViewHost } from "./middleware/local-sandbox-view-host.js";
@@ -89,6 +89,7 @@ import {
   createLocalConnectorRoutes,
   mountInspectorWebConnectors,
 } from "./services/web-clients/inspector-endpoint.js";
+import { createLocalSignInRoutes } from "./services/web-clients/local-sign-in.js";
 import { mountWebClientRuntime } from "./services/web-clients/runtime-mount.js";
 import {
   documentScriptNonce,
@@ -144,6 +145,7 @@ import {
 import { createComputerUploadHandler } from "./routes/web/computer-upload.js";
 import { buildHealthMeta } from "./utils/health-payload.js";
 import { createWebReconnectRoutes } from "./services/web-clients/recovery/reconnect-route.js";
+import { mountMockAuthEndpoints } from "./routes/web/mock-auth.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -297,6 +299,9 @@ export async function createHonoApp() {
   // Claude web and ChatGPT web reach the project's server here, before the
   // global middleware too. Mirror of the mount in server/index.ts.
   mountInspectorWebConnectors(app);
+  // A mock's sign-in endpoints and discovery documents, ahead of request logging
+  // and the origin check: their bodies carry codes and tokens. Mirror in server/index.ts.
+  mountMockAuthEndpoints(app);
 
   // Middleware to inject the client manager into context
   app.use("*", async (c, next) => {
@@ -323,6 +328,9 @@ export async function createHonoApp() {
 
   // 1c. Host allowlist (blocks DNS rebinding), local mode only.
   if (!HOSTED_MODE) app.use("*", localHostAllowlistMiddleware);
+
+  // This host-scoped, read-only endpoint accepts cross-origin MCP clients.
+  if (HOSTED_MODE) mountCaniuseMcp(app);
 
   // 2. Origin validation (blocks CSRF/DNS rebinding)
   app.use("*", originValidationMiddleware);
@@ -374,6 +382,7 @@ export async function createHonoApp() {
       "/api/web-clients/local-connectors",
       createLocalConnectorRoutes(),
     );
+    app.route("/api/web-clients/local", createLocalSignInRoutes());
   } else {
     // Only the hosted-open paths (health + public model catalog) are mounted;
     // the rest of /api/mcp and /api/apps stays 410'd by applyHostedPartition.
@@ -624,11 +633,6 @@ export async function createHonoApp() {
     // Serve static assets (JS, CSS, images) - no token injection needed
     app.use("/assets/*", serveStatic({ root }));
 
-    // In-app browser redirect: detect embedded WebViews (LinkedIn, Facebook, etc.)
-    // and serve a redirect page before the SPA loads, since Google OAuth blocks
-    // sign-in from in-app browsers with `disallowed_useragent`.
-    app.use("/*", inAppBrowserMiddleware);
-
     // Serve all static files from client root (images, svgs, etc.)
     // This handles files like /mcp_jam_light.png, /favicon.ico, etc.
     //
@@ -724,8 +728,7 @@ export async function createHonoApp() {
       return c.redirect(target, 307);
     });
   } else {
-    // Development mode - in-app browser redirect + API
-    app.use("/*", inAppBrowserMiddleware);
+    // Development mode - API only
     app.get("/", (c) => {
       return c.json({
         message: "MCPJam API Server",

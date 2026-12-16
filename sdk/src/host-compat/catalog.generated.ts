@@ -362,6 +362,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             push: true,
             webhook: true,
           },
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
         },
         initialize: {
           clientInfo: {
@@ -429,7 +432,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -444,6 +447,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             image: false,
           },
         },
+        structuredContent: "fallback",
       },
       mcpToolResultImageRendering: {
         placement: "inline",
@@ -746,7 +750,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -990,10 +994,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               },
             },
             permissions: {
-              mode: "custom",
-              allow: {
-                clipboardWrite: true,
-              },
+              mode: "deny-all",
             },
             sandboxAttrs: ["allow-forms"],
             sameOriginAppIframe: true,
@@ -1045,8 +1046,562 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               },
             },
             resourcePrefersBorder: true,
-            downloadFile: true,
+            downloadFile: false,
             requestTeardown: false,
+            widgetDisplayModeRequests: "accept",
+          },
+        },
+      },
+    },
+    "claude-ios": {
+      id: "claude-ios",
+      label: "Claude iOS",
+      provenance: "probe",
+      rendersMcpApps: true,
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1796860800000,
+      modelVisibleMcpToolResults: {},
+      mcpToolResultImageRendering: {},
+      hostStyle: "claude-ios",
+      modelId: "anthropic/claude-haiku-5.5",
+      systemPrompt: "",
+      temperature: 1,
+      requireToolApproval: false,
+      runUnloadedToolCalls: true,
+      respectToolVisibility: true,
+      serverIds: [],
+      optionalServerIds: [],
+      builtInToolIds: [],
+      connectionDefaults: {
+        headers: {},
+        requestTimeout: 10000,
+      },
+      clientCapabilities: {
+        extensions: {
+          "io.modelcontextprotocol/ui": {
+            mimeTypes: ["text/html;profile=mcp-app"],
+          },
+        },
+      },
+      hostContext: {
+        theme: "dark",
+        displayMode: "inline",
+        availableDisplayModes: ["inline", "fullscreen"],
+        containerDimensions: {
+          width: 430,
+          maxHeight: 5000,
+        },
+        locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent: "claude-ios/1.261202.19",
+        platform: "mobile",
+        deviceCapabilities: {
+          touch: true,
+          hover: false,
+        },
+        safeAreaInsets: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+        },
+        styles: {
+          variables: {
+            "--color-background-primary":
+              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
+            "--color-background-secondary":
+              "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+            "--color-background-tertiary":
+              "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+            "--color-background-inverse":
+              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+            "--color-background-ghost":
+              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+            "--color-background-info":
+              "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
+            "--color-background-danger":
+              "light-dark(rgba(247, 236, 236, 1), rgba(96, 42, 40, 1))",
+            "--color-background-success":
+              "light-dark(rgba(233, 241, 220, 1), rgba(27, 70, 20, 1))",
+            "--color-background-warning":
+              "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
+            "--color-background-disabled":
+              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
+            "--color-text-primary":
+              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+            "--color-text-secondary":
+              "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+            "--color-text-tertiary":
+              "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+            "--color-text-inverse":
+              "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
+            "--color-text-ghost":
+              "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+            "--color-text-info":
+              "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
+            "--color-text-danger":
+              "light-dark(rgba(127, 44, 40, 1), rgba(238, 136, 132, 1))",
+            "--color-text-success":
+              "light-dark(rgba(38, 91, 25, 1), rgba(122, 185, 72, 1))",
+            "--color-text-warning":
+              "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
+            "--color-text-disabled":
+              "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
+            "--color-border-primary":
+              "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+            "--color-border-secondary":
+              "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+            "--color-border-tertiary":
+              "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+            "--color-border-inverse":
+              "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
+            "--color-border-ghost":
+              "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+            "--color-border-info":
+              "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
+            "--color-border-danger":
+              "light-dark(rgba(167, 61, 57, 1), rgba(205, 92, 88, 1))",
+            "--color-border-success":
+              "light-dark(rgba(67, 116, 38, 1), rgba(89, 145, 48, 1))",
+            "--color-border-warning":
+              "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
+            "--color-border-disabled":
+              "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
+            "--color-ring-primary":
+              "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
+            "--color-ring-secondary":
+              "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+            "--color-ring-inverse":
+              "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
+            "--color-ring-info":
+              "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
+            "--color-ring-danger":
+              "light-dark(rgba(167, 61, 57, 0.5), rgba(205, 92, 88, 0.5))",
+            "--color-ring-success":
+              "light-dark(rgba(67, 116, 38, 0.5), rgba(89, 145, 48, 0.5))",
+            "--color-ring-warning":
+              "light-dark(rgba(128, 92, 31, 0.5), rgba(168, 120, 41, 0.5))",
+            "--font-sans": '"anthropic-sans", sans-serif',
+            "--font-mono": "ui-monospace, monospace",
+            "--font-weight-normal": "400",
+            "--font-weight-medium": "500",
+            "--font-weight-semibold": "600",
+            "--font-weight-bold": "700",
+            "--font-text-xs-size": "12px",
+            "--font-text-sm-size": "14px",
+            "--font-text-md-size": "16px",
+            "--font-text-lg-size": "20px",
+            "--font-heading-xs-size": "12px",
+            "--font-heading-sm-size": "14px",
+            "--font-heading-md-size": "16px",
+            "--font-heading-lg-size": "20px",
+            "--font-heading-xl-size": "24px",
+            "--font-heading-2xl-size": "28px",
+            "--font-heading-3xl-size": "36px",
+            "--font-text-xs-line-height": "1.4",
+            "--font-text-sm-line-height": "1.4",
+            "--font-text-md-line-height": "1.4",
+            "--font-text-lg-line-height": "1.25",
+            "--font-heading-xs-line-height": "1.4",
+            "--font-heading-sm-line-height": "1.4",
+            "--font-heading-md-line-height": "1.4",
+            "--font-heading-lg-line-height": "1.25",
+            "--font-heading-xl-line-height": "1.25",
+            "--font-heading-2xl-line-height": "1.1",
+            "--font-heading-3xl-line-height": "1",
+            "--border-radius-xs": "4px",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "10px",
+            "--border-radius-xl": "12px",
+            "--border-radius-full": "9999px",
+            "--border-width-regular": "0.5px",
+            "--shadow-hairline": "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
+            "--shadow-sm":
+              "0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1)",
+            "--shadow-md":
+              "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)",
+            "--shadow-lg":
+              "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
+          },
+          css: {
+            fonts:
+              '\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");\n  font-weight: 400;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");\n  font-weight: 400;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");\n  font-weight: 400;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");\n  font-weight: 500;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");\n  font-weight: 500;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");\n  font-weight: 500;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");\n  font-weight: 600;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");\n  font-weight: 600;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");\n  font-weight: 600;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");\n  font-weight: 700;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");\n  font-weight: 700;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");\n  font-weight: 700;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}',
+          },
+        },
+      },
+      mcpProfile: {
+        profileVersion: 1,
+        mcpProtocolVersion: "auto",
+        paginationTraversal: "full",
+        unauthorizedChallengeTrigger: "bearer-header",
+        initialize: {
+          supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
+          clientInfo: {
+            name: "claude-ai",
+            version: "0.1.0",
+          },
+        },
+        apps: {
+          uiInitialize: {
+            hostInfo: {
+              name: "claude-ios",
+              version: "1.261202.19",
+            },
+          },
+          sandbox: {
+            csp: {
+              mode: "declared",
+              cspDirectives: {
+                "script-src": [
+                  "'self'",
+                  "'unsafe-eval'",
+                  "https://assets.claude.ai",
+                ],
+                "style-src": ["'self'", "https://assets.claude.ai"],
+                "img-src": ["'self'", "https://assets.claude.ai"],
+                "connect-src": ["'self'"],
+                "font-src": ["'self'", "https://assets.claude.ai"],
+                "media-src": ["'self'", "https://assets.claude.ai"],
+                "worker-src": ["'self'", "blob:", "https://assets.claude.ai"],
+                "frame-src": ["'self'"],
+                "base-uri": ["'self'"],
+                "form-action": ["'self'"],
+              },
+            },
+            permissions: {
+              mode: "custom",
+              allow: {
+                microphone: true,
+              },
+            },
+            sandboxAttrs: ["allow-forms"],
+            sameOriginAppIframe: true,
+            browserStorage: {
+              localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
+            },
+          },
+          mcpAppsOverrides: {
+            safeAreaInsets: true,
+            availableDisplayModes: ["inline", "fullscreen"],
+            toolInfo: true,
+            openLinks: true,
+            serverTools: true,
+            serverResources: true,
+            logging: true,
+            updateModelContext: true,
+            message: true,
+            sandboxPermissions: true,
+            cspFrameDomains: false,
+            cspBaseUriDomains: false,
+            cspConnectDomains: {
+              fetch: true,
+              xhr: true,
+            },
+            cspResourceDomains: {
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+            downloadFile: false,
+            widgetDisplayModeRequests: "accept",
+          },
+        },
+      },
+    },
+    "claude-android": {
+      id: "claude-android",
+      label: "Claude Android",
+      provenance: "probe",
+      rendersMcpApps: true,
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1796860800000,
+      modelVisibleMcpToolResults: {},
+      mcpToolResultImageRendering: {},
+      hostStyle: "claude-android",
+      modelId: "anthropic/claude-haiku-5.5",
+      systemPrompt: "",
+      temperature: 1,
+      requireToolApproval: false,
+      runUnloadedToolCalls: true,
+      respectToolVisibility: true,
+      serverIds: [],
+      optionalServerIds: [],
+      builtInToolIds: [],
+      connectionDefaults: {
+        headers: {},
+        requestTimeout: 10000,
+      },
+      clientCapabilities: {
+        extensions: {
+          "io.modelcontextprotocol/ui": {
+            mimeTypes: ["text/html;profile=mcp-app"],
+          },
+        },
+      },
+      hostContext: {
+        theme: "light",
+        displayMode: "inline",
+        availableDisplayModes: ["inline", "fullscreen"],
+        containerDimensions: {
+          width: 337,
+          maxHeight: 5000,
+        },
+        locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent: "claude-android/1.261207.19",
+        platform: "mobile",
+        deviceCapabilities: {
+          touch: true,
+          hover: false,
+        },
+        safeAreaInsets: {
+          top: 16,
+          right: 20,
+          bottom: 20,
+          left: 20,
+        },
+        styles: {
+          variables: {
+            "--color-background-primary":
+              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
+            "--color-background-secondary":
+              "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+            "--color-background-tertiary":
+              "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+            "--color-background-inverse":
+              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+            "--color-background-ghost":
+              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+            "--color-background-info":
+              "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
+            "--color-background-danger":
+              "light-dark(rgba(247, 236, 236, 1), rgba(96, 42, 40, 1))",
+            "--color-background-success":
+              "light-dark(rgba(233, 241, 220, 1), rgba(27, 70, 20, 1))",
+            "--color-background-warning":
+              "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
+            "--color-background-disabled":
+              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
+            "--color-text-primary":
+              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+            "--color-text-secondary":
+              "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+            "--color-text-tertiary":
+              "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+            "--color-text-inverse":
+              "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
+            "--color-text-ghost":
+              "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+            "--color-text-info":
+              "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
+            "--color-text-danger":
+              "light-dark(rgba(127, 44, 40, 1), rgba(238, 136, 132, 1))",
+            "--color-text-success":
+              "light-dark(rgba(38, 91, 25, 1), rgba(122, 185, 72, 1))",
+            "--color-text-warning":
+              "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
+            "--color-text-disabled":
+              "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
+            "--color-border-primary":
+              "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+            "--color-border-secondary":
+              "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+            "--color-border-tertiary":
+              "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+            "--color-border-inverse":
+              "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
+            "--color-border-ghost":
+              "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+            "--color-border-info":
+              "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
+            "--color-border-danger":
+              "light-dark(rgba(167, 61, 57, 1), rgba(205, 92, 88, 1))",
+            "--color-border-success":
+              "light-dark(rgba(67, 116, 38, 1), rgba(89, 145, 48, 1))",
+            "--color-border-warning":
+              "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
+            "--color-border-disabled":
+              "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
+            "--color-ring-primary":
+              "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
+            "--color-ring-secondary":
+              "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+            "--color-ring-inverse":
+              "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
+            "--color-ring-info":
+              "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
+            "--color-ring-danger":
+              "light-dark(rgba(167, 61, 57, 0.5), rgba(205, 92, 88, 0.5))",
+            "--color-ring-success":
+              "light-dark(rgba(67, 116, 38, 0.5), rgba(89, 145, 48, 0.5))",
+            "--color-ring-warning":
+              "light-dark(rgba(128, 92, 31, 0.5), rgba(168, 120, 41, 0.5))",
+            "--font-sans": '"anthropic-sans", sans-serif',
+            "--font-mono": "ui-monospace, monospace",
+            "--font-weight-normal": "400",
+            "--font-weight-medium": "500",
+            "--font-weight-semibold": "600",
+            "--font-weight-bold": "700",
+            "--font-text-xs-size": "12px",
+            "--font-text-sm-size": "14px",
+            "--font-text-md-size": "16px",
+            "--font-text-lg-size": "20px",
+            "--font-heading-xs-size": "12px",
+            "--font-heading-sm-size": "14px",
+            "--font-heading-md-size": "16px",
+            "--font-heading-lg-size": "20px",
+            "--font-heading-xl-size": "24px",
+            "--font-heading-2xl-size": "28px",
+            "--font-heading-3xl-size": "36px",
+            "--font-text-xs-line-height": "1.4",
+            "--font-text-sm-line-height": "1.4",
+            "--font-text-md-line-height": "1.4",
+            "--font-text-lg-line-height": "1.25",
+            "--font-heading-xs-line-height": "1.4",
+            "--font-heading-sm-line-height": "1.4",
+            "--font-heading-md-line-height": "1.4",
+            "--font-heading-lg-line-height": "1.25",
+            "--font-heading-xl-line-height": "1.25",
+            "--font-heading-2xl-line-height": "1.1",
+            "--font-heading-3xl-line-height": "1",
+            "--border-radius-xs": "4px",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "10px",
+            "--border-radius-xl": "12px",
+            "--border-radius-full": "9999px",
+            "--border-width-regular": "0.5px",
+            "--shadow-hairline": "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
+            "--shadow-sm":
+              "0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1)",
+            "--shadow-md":
+              "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)",
+            "--shadow-lg":
+              "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
+          },
+          css: {
+            fonts:
+              '\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");\n  font-weight: 400;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");\n  font-weight: 400;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");\n  font-weight: 400;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");\n  font-weight: 500;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");\n  font-weight: 500;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");\n  font-weight: 500;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");\n  font-weight: 600;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");\n  font-weight: 600;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");\n  font-weight: 600;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");\n  font-weight: 700;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;\n  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");\n  font-weight: 700;\n  font-style: normal;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;\n}\n@font-face {\n  font-family: "anthropic-sans";\n  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");\n  font-weight: 700;\n  font-style: italic;\n  font-display: swap;\n  font-feature-settings: "dlig" 0;\n}',
+          },
+        },
+      },
+      mcpProfile: {
+        profileVersion: 1,
+        mcpProtocolVersion: "auto",
+        paginationTraversal: "full",
+        unauthorizedChallengeTrigger: "bearer-header",
+        initialize: {
+          supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
+          clientInfo: {
+            name: "claude-ai",
+            version: "0.1.0",
+          },
+        },
+        apps: {
+          uiInitialize: {
+            hostInfo: {
+              name: "ClaudeAndroid",
+              version: "1.261207.19",
+            },
+          },
+          sandbox: {
+            csp: {
+              mode: "declared",
+              cspDirectives: {
+                "script-src": [
+                  "'self'",
+                  "'unsafe-eval'",
+                  "https://assets.claude.ai",
+                ],
+                "style-src": ["'self'", "https://assets.claude.ai"],
+                "img-src": ["'self'", "https://assets.claude.ai"],
+                "connect-src": ["'self'"],
+                "font-src": ["'self'", "https://assets.claude.ai"],
+                "media-src": ["'self'", "https://assets.claude.ai"],
+                "worker-src": ["'self'", "blob:", "https://assets.claude.ai"],
+                "frame-src": ["'self'"],
+                "base-uri": ["'self'"],
+                "form-action": ["'self'"],
+              },
+            },
+            permissions: {
+              mode: "custom",
+              allow: {
+                microphone: true,
+                clipboardWrite: true,
+              },
+            },
+            sandboxAttrs: ["allow-forms"],
+            sameOriginAppIframe: true,
+            browserStorage: {
+              localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
+            },
+          },
+          mcpAppsOverrides: {
+            safeAreaInsets: true,
+            availableDisplayModes: ["inline", "fullscreen"],
+            hostContextChanged: true,
+            resourceTeardown: true,
+            toolInfo: true,
+            openLinks: true,
+            serverTools: true,
+            serverResources: true,
+            logging: true,
+            updateModelContext: true,
+            message: true,
+            sandboxPermissions: true,
+            cspFrameDomains: false,
+            cspBaseUriDomains: false,
+            cspConnectDomains: {
+              fetch: true,
+              xhr: true,
+              websocket: true,
+            },
+            cspResourceDomains: {
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+            downloadFile: true,
             widgetDisplayModeRequests: "accept",
           },
         },
@@ -1812,9 +2367,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--shadow-lg": "0 4px 8px -2px rgb(0 0 0 / .1)",
         },
         dark: {
-          "--color-background-primary": "rgb(14, 14, 14)",
-          "--color-background-secondary": "rgb(33, 33, 33)",
-          "--color-background-tertiary": "rgb(14, 14, 14)",
+          "--color-background-primary": "rgb(0, 0, 0)",
+          "--color-background-secondary": "rgb(27, 27, 27)",
+          "--color-background-tertiary": "rgb(0, 0, 0)",
           "--color-background-inverse": "rgb(237, 237, 237)",
           "--color-background-ghost": "transparent",
           "--color-background-info": "rgb(19, 52, 99)",
@@ -1840,15 +2395,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
           "--color-border-inverse": "rgb(237, 237, 237)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(255, 255, 255)",
+          "--color-border-info": "rgb(2, 133, 255)",
           "--color-border-danger": "rgb(255, 103, 100)",
           "--color-border-success": "rgb(64, 201, 119)",
           "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-          "--color-ring-primary": "rgb(255, 255, 255)",
-          "--color-ring-secondary": "rgb(255, 255, 255)",
-          "--color-ring-inverse": "rgb(255, 255, 255)",
-          "--color-ring-info": "rgb(255, 255, 255)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
           "--color-ring-danger": "rgb(255, 103, 100)",
           "--color-ring-success": "rgb(64, 201, 119)",
           "--color-ring-warning": "rgb(226, 85, 7)",
@@ -1901,7 +2456,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1797292800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -1916,6 +2471,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             image: true,
           },
         },
+        structuredContent: "preferred",
       },
       mcpToolResultImageRendering: {
         placement: "inline",
@@ -1949,7 +2505,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         requestTimeout: 10000,
       },
       clientCapabilities: {
+        elicitation: {
+          form: {},
+          url: {},
+        },
         extensions: {
+          "openai/elicitation": {
+            userVerification: {},
+          },
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -1970,9 +2533,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         styles: {
           variables: {
-            "--color-background-primary": "rgb(14, 14, 14)",
-            "--color-background-secondary": "rgb(33, 33, 33)",
-            "--color-background-tertiary": "rgb(14, 14, 14)",
+            "--color-background-primary": "rgb(0, 0, 0)",
+            "--color-background-secondary": "rgb(27, 27, 27)",
+            "--color-background-tertiary": "rgb(0, 0, 0)",
             "--color-background-inverse": "rgb(237, 237, 237)",
             "--color-background-ghost": "transparent",
             "--color-background-info": "rgb(19, 52, 99)",
@@ -1998,15 +2561,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
             "--color-border-inverse": "rgb(237, 237, 237)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(255, 255, 255)",
+            "--color-border-info": "rgb(2, 133, 255)",
             "--color-border-danger": "rgb(255, 103, 100)",
             "--color-border-success": "rgb(64, 201, 119)",
             "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-            "--color-ring-primary": "rgb(255, 255, 255)",
-            "--color-ring-secondary": "rgb(255, 255, 255)",
-            "--color-ring-inverse": "rgb(255, 255, 255)",
-            "--color-ring-info": "rgb(255, 255, 255)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
             "--color-ring-danger": "rgb(255, 103, 100)",
             "--color-ring-success": "rgb(64, 201, 119)",
             "--color-ring-warning": "rgb(226, 85, 7)",
@@ -2082,7 +2645,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
-            name: "openai-mcp",
+            name: "openai-mcp (Codex)",
             version: "1.0.0",
           },
         },
@@ -2118,6 +2681,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "declared",
               cspDirectives: {
                 "frame-src": ["'self'", "data:", "blob:"],
+                "base-uri": ["'none'"],
               },
             },
             permissions: {
@@ -2146,7 +2710,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             toolCancelled: true,
             hostContextChanged: true,
             resourceTeardown: true,
-            toolInfo: true,
+            toolInfo: false,
             openLinks: true,
             serverTools: true,
             serverResources: true,
@@ -2193,45 +2757,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: true,
       styleVariablesByTheme: {
         dark: {
-          "--color-background-primary": "rgb(24, 24, 24)",
-          "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-          "--color-background-tertiary": "rgb(20, 20, 20)",
+          "--color-background-primary":
+            "oklab(0.209035 -0.000485203 -0.000705542)",
+          "--color-background-secondary":
+            "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+          "--color-background-tertiary":
+            "oklab(0.19125 -0.00048602 -0.000705878)",
           "--color-background-inverse": "rgb(255, 255, 255)",
           "--color-background-ghost": "transparent",
           "--color-background-info": "rgb(19, 52, 99)",
-          "--color-background-danger": "rgb(40, 11, 10)",
+          "--color-background-danger":
+            "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
           "--color-background-success":
-            "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-warning":
-            "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
           "--color-text-primary": "rgb(255, 255, 255)",
-          "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-          "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+          "--color-text-secondary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+          "--color-text-tertiary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-text-inverse": "rgb(13, 13, 13)",
-          "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-          "--color-text-info": "rgb(44, 103, 197)",
-          "--color-text-danger": "rgb(255, 103, 100)",
+          "--color-text-ghost":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+          "--color-text-info": "rgb(102, 181, 255)",
+          "--color-text-danger": "rgb(224, 46, 42)",
           "--color-text-success": "rgb(64, 201, 119)",
-          "--color-text-warning": "rgb(255, 133, 73)",
-          "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+          "--color-text-warning": "rgb(226, 85, 7)",
+          "--color-text-disabled":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-border-primary": "rgba(255, 255, 255, 0.157)",
           "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
           "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
           "--color-border-inverse": "rgb(255, 255, 255)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(58, 131, 247)",
-          "--color-border-danger": "rgb(255, 103, 100)",
+          "--color-border-info": "rgb(2, 133, 255)",
+          "--color-border-danger": "rgb(224, 46, 42)",
           "--color-border-success": "rgb(64, 201, 119)",
-          "--color-border-warning": "rgb(255, 133, 73)",
+          "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-          "--color-ring-primary": "rgb(58, 131, 247)",
-          "--color-ring-secondary": "rgb(58, 131, 247)",
-          "--color-ring-inverse": "rgb(58, 131, 247)",
-          "--color-ring-info": "rgb(58, 131, 247)",
-          "--color-ring-danger": "rgb(255, 103, 100)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
+          "--color-ring-danger": "rgb(224, 46, 42)",
           "--color-ring-success": "rgb(64, 201, 119)",
-          "--color-ring-warning": "rgb(255, 133, 73)",
+          "--color-ring-warning": "rgb(226, 85, 7)",
           "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
           "--font-mono":
             'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -2261,11 +2833,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--font-heading-xl-line-height": "1",
           "--font-heading-2xl-line-height": "1",
           "--font-heading-3xl-line-height": "1",
-          "--border-radius-xs": "5px",
-          "--border-radius-sm": "7.5px",
-          "--border-radius-md": "10px",
-          "--border-radius-lg": "12.5px",
-          "--border-radius-xl": "15px",
+          "--border-radius-xs": "4px",
+          "--border-radius-sm": "6px",
+          "--border-radius-md": "8px",
+          "--border-radius-lg": "10px",
+          "--border-radius-xl": "12px",
           "--border-radius-full": "9999px",
           "--border-width-regular": "1px",
           "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -2280,7 +2852,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794441600000,
+      verifiedAt: 1797292800000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "chatgpt-desktop",
@@ -2299,7 +2871,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         requestTimeout: 10000,
       },
       clientCapabilities: {
+        elicitation: {
+          form: {},
+          url: {},
+        },
         extensions: {
+          "openai/elicitation": {
+            userVerification: {},
+          },
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -2320,45 +2899,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         styles: {
           variables: {
-            "--color-background-primary": "rgb(24, 24, 24)",
-            "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-            "--color-background-tertiary": "rgb(20, 20, 20)",
+            "--color-background-primary":
+              "oklab(0.209035 -0.000485203 -0.000705542)",
+            "--color-background-secondary":
+              "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+            "--color-background-tertiary":
+              "oklab(0.19125 -0.00048602 -0.000705878)",
             "--color-background-inverse": "rgb(255, 255, 255)",
             "--color-background-ghost": "transparent",
             "--color-background-info": "rgb(19, 52, 99)",
-            "--color-background-danger": "rgb(40, 11, 10)",
+            "--color-background-danger":
+              "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
             "--color-background-success":
-              "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-warning":
-              "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
             "--color-text-primary": "rgb(255, 255, 255)",
-            "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-            "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+            "--color-text-secondary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+            "--color-text-tertiary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-text-inverse": "rgb(13, 13, 13)",
-            "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-            "--color-text-info": "rgb(44, 103, 197)",
-            "--color-text-danger": "rgb(255, 103, 100)",
+            "--color-text-ghost":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+            "--color-text-info": "rgb(102, 181, 255)",
+            "--color-text-danger": "rgb(224, 46, 42)",
             "--color-text-success": "rgb(64, 201, 119)",
-            "--color-text-warning": "rgb(255, 133, 73)",
-            "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+            "--color-text-warning": "rgb(226, 85, 7)",
+            "--color-text-disabled":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-border-primary": "rgba(255, 255, 255, 0.157)",
             "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
             "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
             "--color-border-inverse": "rgb(255, 255, 255)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(58, 131, 247)",
-            "--color-border-danger": "rgb(255, 103, 100)",
+            "--color-border-info": "rgb(2, 133, 255)",
+            "--color-border-danger": "rgb(224, 46, 42)",
             "--color-border-success": "rgb(64, 201, 119)",
-            "--color-border-warning": "rgb(255, 133, 73)",
+            "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-            "--color-ring-primary": "rgb(58, 131, 247)",
-            "--color-ring-secondary": "rgb(58, 131, 247)",
-            "--color-ring-inverse": "rgb(58, 131, 247)",
-            "--color-ring-info": "rgb(58, 131, 247)",
-            "--color-ring-danger": "rgb(255, 103, 100)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
+            "--color-ring-danger": "rgb(224, 46, 42)",
             "--color-ring-success": "rgb(64, 201, 119)",
-            "--color-ring-warning": "rgb(255, 133, 73)",
+            "--color-ring-warning": "rgb(226, 85, 7)",
             "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
             "--font-mono":
               'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -2388,11 +2975,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--font-heading-xl-line-height": "1",
             "--font-heading-2xl-line-height": "1",
             "--font-heading-3xl-line-height": "1",
-            "--border-radius-xs": "5px",
-            "--border-radius-sm": "7.5px",
-            "--border-radius-md": "10px",
-            "--border-radius-lg": "12.5px",
-            "--border-radius-xl": "15px",
+            "--border-radius-xs": "4px",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "10px",
+            "--border-radius-xl": "12px",
             "--border-radius-full": "9999px",
             "--border-width-regular": "1px",
             "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -2426,7 +3013,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
-            name: "openai-mcp",
+            name: "openai-mcp (Codex)",
             version: "1.0.0",
           },
         },
@@ -2437,7 +3024,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "chatgpt",
-              version: "26.1103.60933",
+              version: "26.1212.21740",
             },
           },
           compatRuntime: {
@@ -2456,11 +3043,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "declared",
               cspDirectives: {
                 "frame-src": ["'self'", "data:", "blob:"],
+                "base-uri": ["'none'"],
               },
             },
             permissions: {
               mode: "custom",
-              allow: {},
+              allow: {
+                microphone: true,
+                clipboardWrite: true,
+              },
             },
             browserStorage: {
               localStorage: true,
@@ -2484,6 +3075,767 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            sandboxPermissions: true,
+            toolInfo: false,
+            widgetDisplayModeRequests: "accept",
+            cspFrameDomains: true,
+            cspBaseUriDomains: true,
+            cspConnectDomains: {
+              fetch: true,
+              xhr: true,
+              websocket: true,
+            },
+            cspResourceDomains: {
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+            downloadFile: true,
+          },
+        },
+      },
+    },
+    "chatgpt-ios": {
+      id: "chatgpt-ios",
+      label: "ChatGPT iOS",
+      provenance: "probe",
+      rendersMcpApps: true,
+      styleVariablesByTheme: {
+        dark: {
+          "--color-background-primary": "#212121",
+          "--color-background-secondary": "#181818",
+          "--color-background-tertiary": "#131313",
+          "--color-background-inverse": "#f3f3f3",
+          "--color-background-ghost":
+            "color-mix(in oklab,#fff 0.0%,transparent)",
+          "--color-background-info": "#0285ff21",
+          "--color-background-danger": "#fa423e29",
+          "--color-background-success": "#04b84c26",
+          "--color-background-warning": "#fb6a2229",
+          "--color-background-disabled":
+            "color-mix(in oklab,#fff 5.0%,transparent)",
+          "--color-text-primary": "#fff",
+          "--color-text-secondary": "#cdcdcd",
+          "--color-text-tertiary": "#8f8f8f",
+          "--color-text-inverse": "#0d0d0d",
+          "--color-text-ghost": "#fff",
+          "--color-text-info": "#539af8",
+          "--color-text-danger": "#ff6764",
+          "--color-text-success": "#53b559",
+          "--color-text-warning": "#d25e28",
+          "--color-text-disabled": "#5d5d5d",
+          "--color-border-primary":
+            "color-mix(in oklab,#fff 12.0%,transparent)",
+          "--color-border-secondary":
+            "color-mix(in oklab,#fff 6.0%,transparent)",
+          "--color-border-tertiary":
+            "color-mix(in oklab,#fff 20.0%,transparent)",
+          "--color-border-inverse": "#0d0d0d",
+          "--color-border-ghost": "color-mix(in oklab,#fff 0.0%,transparent)",
+          "--color-border-info": "#0285ff21",
+          "--color-border-danger": "#fa423e29",
+          "--color-border-success": "#04b84c26",
+          "--color-border-warning": "#fb6a2229",
+          "--color-border-disabled":
+            "color-mix(in oklab,#fff 6.0%,transparent)",
+          "--color-ring-primary": "#3a83f7",
+          "--color-ring-secondary": "#3a83f7",
+          "--color-ring-inverse": "#3a83f7",
+          "--color-ring-info": "#3a83f7",
+          "--color-ring-danger": "#ff8583",
+          "--color-ring-success": "#3a83f7",
+          "--color-ring-warning": "#3a83f7",
+          "--font-sans":
+            '"ui-sans-serif", "-apple-system", "system-ui", "Segoe UI", "Helvetica", "Apple Color Emoji", "Arial", "sans-serif", "Segoe UI Emoji", "Segoe UI Symbol"',
+          "--font-mono":
+            '"ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "Consolas", "Liberation Mono", "monospace"',
+          "--font-weight-normal": "400",
+          "--font-weight-medium": "500",
+          "--font-weight-semibold": "600",
+          "--font-weight-bold": "700",
+          "--font-text-xs-size": ".75rem",
+          "--font-text-sm-size": ".875rem",
+          "--font-text-md-size": "1rem",
+          "--font-text-lg-size": "1.125rem",
+          "--font-heading-xs-size": "1rem",
+          "--font-heading-sm-size": "1.125rem",
+          "--font-heading-md-size": "1.25rem",
+          "--font-heading-lg-size": "1.5rem",
+          "--font-heading-xl-size": "2rem",
+          "--font-heading-2xl-size": "2.25rem",
+          "--font-heading-3xl-size": "3rem",
+          "--font-text-xs-line-height": "1.125rem",
+          "--font-text-sm-line-height": "1.25rem",
+          "--font-text-md-line-height": "1.5rem",
+          "--font-text-lg-line-height": "1.8125rem",
+          "--font-heading-xs-line-height": "1.5rem",
+          "--font-heading-sm-line-height": "1.625rem",
+          "--font-heading-md-line-height": "1.625rem",
+          "--font-heading-lg-line-height": "1.75rem",
+          "--font-heading-xl-line-height": "2.375rem",
+          "--font-heading-2xl-line-height": "2.625rem",
+          "--font-heading-3xl-line-height": "3rem",
+          "--border-radius-xs": ".25rem",
+          "--border-radius-sm": ".375rem",
+          "--border-radius-md": ".5rem",
+          "--border-radius-lg": ".625rem",
+          "--border-radius-xl": ".75rem",
+          "--border-radius-full": "9999px",
+          "--border-width-regular": ".5px",
+          "--shadow-hairline": "0 0 0 .5px #ffffff1f",
+          "--shadow-sm": "0 1px 2px -1px rgb(0 0 0 / .2)",
+          "--shadow-md": "0 2px 4px -1px rgb(0 0 0 / .2)",
+          "--shadow-lg": "0 4px 8px -2px rgb(0 0 0 / .36)",
+        },
+      },
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1796860800000,
+      modelVisibleMcpToolResults: {},
+      mcpToolResultImageRendering: {},
+      hostStyle: "chatgpt-ios",
+      modelId: "openai/gpt-6-luna",
+      systemPrompt: "",
+      temperature: 0.7,
+      requireToolApproval: false,
+      runUnloadedToolCalls: true,
+      respectToolVisibility: true,
+      progressiveToolDiscovery: true,
+      serverIds: [],
+      optionalServerIds: [],
+      builtInToolIds: [],
+      connectionDefaults: {
+        headers: {},
+        requestTimeout: 10000,
+      },
+      clientCapabilities: {
+        extensions: {
+          "io.modelcontextprotocol/ui": {
+            mimeTypes: ["text/html;profile=mcp-app"],
+          },
+        },
+        experimental: {
+          "openai/visibility": {
+            enabled: true,
+          },
+        },
+      },
+      hostContext: {
+        theme: "dark",
+        displayMode: "inline",
+        availableDisplayModes: ["inline", "fullscreen"],
+        containerDimensions: {
+          maxWidth: 354,
+        },
+        styles: {
+          variables: {
+            "--color-background-primary": "#212121",
+            "--color-background-secondary": "#181818",
+            "--color-background-tertiary": "#131313",
+            "--color-background-inverse": "#f3f3f3",
+            "--color-background-ghost":
+              "color-mix(in oklab,#fff 0.0%,transparent)",
+            "--color-background-info": "#0285ff21",
+            "--color-background-danger": "#fa423e29",
+            "--color-background-success": "#04b84c26",
+            "--color-background-warning": "#fb6a2229",
+            "--color-background-disabled":
+              "color-mix(in oklab,#fff 5.0%,transparent)",
+            "--color-text-primary": "#fff",
+            "--color-text-secondary": "#cdcdcd",
+            "--color-text-tertiary": "#8f8f8f",
+            "--color-text-inverse": "#0d0d0d",
+            "--color-text-ghost": "#fff",
+            "--color-text-info": "#539af8",
+            "--color-text-danger": "#ff6764",
+            "--color-text-success": "#53b559",
+            "--color-text-warning": "#d25e28",
+            "--color-text-disabled": "#5d5d5d",
+            "--color-border-primary":
+              "color-mix(in oklab,#fff 12.0%,transparent)",
+            "--color-border-secondary":
+              "color-mix(in oklab,#fff 6.0%,transparent)",
+            "--color-border-tertiary":
+              "color-mix(in oklab,#fff 20.0%,transparent)",
+            "--color-border-inverse": "#0d0d0d",
+            "--color-border-ghost": "color-mix(in oklab,#fff 0.0%,transparent)",
+            "--color-border-info": "#0285ff21",
+            "--color-border-danger": "#fa423e29",
+            "--color-border-success": "#04b84c26",
+            "--color-border-warning": "#fb6a2229",
+            "--color-border-disabled":
+              "color-mix(in oklab,#fff 6.0%,transparent)",
+            "--color-ring-primary": "#3a83f7",
+            "--color-ring-secondary": "#3a83f7",
+            "--color-ring-inverse": "#3a83f7",
+            "--color-ring-info": "#3a83f7",
+            "--color-ring-danger": "#ff8583",
+            "--color-ring-success": "#3a83f7",
+            "--color-ring-warning": "#3a83f7",
+            "--font-sans":
+              '"ui-sans-serif", "-apple-system", "system-ui", "Segoe UI", "Helvetica", "Apple Color Emoji", "Arial", "sans-serif", "Segoe UI Emoji", "Segoe UI Symbol"',
+            "--font-mono":
+              '"ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "Consolas", "Liberation Mono", "monospace"',
+            "--font-weight-normal": "400",
+            "--font-weight-medium": "500",
+            "--font-weight-semibold": "600",
+            "--font-weight-bold": "700",
+            "--font-text-xs-size": ".75rem",
+            "--font-text-sm-size": ".875rem",
+            "--font-text-md-size": "1rem",
+            "--font-text-lg-size": "1.125rem",
+            "--font-heading-xs-size": "1rem",
+            "--font-heading-sm-size": "1.125rem",
+            "--font-heading-md-size": "1.25rem",
+            "--font-heading-lg-size": "1.5rem",
+            "--font-heading-xl-size": "2rem",
+            "--font-heading-2xl-size": "2.25rem",
+            "--font-heading-3xl-size": "3rem",
+            "--font-text-xs-line-height": "1.125rem",
+            "--font-text-sm-line-height": "1.25rem",
+            "--font-text-md-line-height": "1.5rem",
+            "--font-text-lg-line-height": "1.8125rem",
+            "--font-heading-xs-line-height": "1.5rem",
+            "--font-heading-sm-line-height": "1.625rem",
+            "--font-heading-md-line-height": "1.625rem",
+            "--font-heading-lg-line-height": "1.75rem",
+            "--font-heading-xl-line-height": "2.375rem",
+            "--font-heading-2xl-line-height": "2.625rem",
+            "--font-heading-3xl-line-height": "3rem",
+            "--border-radius-xs": ".25rem",
+            "--border-radius-sm": ".375rem",
+            "--border-radius-md": ".5rem",
+            "--border-radius-lg": ".625rem",
+            "--border-radius-xl": ".75rem",
+            "--border-radius-full": "9999px",
+            "--border-width-regular": ".5px",
+            "--shadow-hairline": "0 0 0 .5px #ffffff1f",
+            "--shadow-sm": "0 1px 2px -1px rgb(0 0 0 / .2)",
+            "--shadow-md": "0 2px 4px -1px rgb(0 0 0 / .2)",
+            "--shadow-lg": "0 4px 8px -2px rgb(0 0 0 / .36)",
+          },
+        },
+        locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent: "chatgpt",
+        platform: "mobile",
+        deviceCapabilities: {
+          touch: true,
+          hover: false,
+        },
+        safeAreaInsets: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+        },
+      },
+      mcpProfile: {
+        profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {},
+        },
+        mcpProtocolVersion: "auto",
+        paginationTraversal: "full",
+        toolResultAuthChallenge: "prompt",
+        initialize: {
+          supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
+          clientInfo: {
+            name: "openai-mcp",
+            version: "1.0.0",
+          },
+        },
+        apps: {
+          pluginExtensions: {
+            capabilities: {
+              fileResources: false,
+              fileViewers: false,
+              localFiles: false,
+              mentions: false,
+            },
+            enabled: true,
+          },
+          uiInitialize: {
+            hostInfo: {
+              name: "chatgpt",
+              version: "0.0.1",
+            },
+          },
+          compatRuntime: {
+            openaiApps: true,
+            openaiAppsOverrides: {
+              selectFiles: false,
+              setOpenInAppUrl: false,
+              notifyIntrinsicHeight: false,
+            },
+          },
+          sandbox: {
+            csp: {
+              mode: "declared",
+              cspDirectives: {
+                "connect-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "script-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "style-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "img-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "font-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "media-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "frame-src": ["'self'", "data:", "blob:"],
+              },
+            },
+            permissions: {
+              mode: "custom",
+              allow: {
+                microphone: true,
+              },
+            },
+            browserStorage: {
+              localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
+            },
+            sandboxAttrs: [
+              "allow-forms",
+              "allow-popups",
+              "allow-popups-to-escape-sandbox",
+            ],
+            sameOriginAppIframe: true,
+          },
+          mcpAppsOverrides: {
+            safeAreaInsets: true,
+            availableDisplayModes: ["inline", "fullscreen"],
+            toolInfo: true,
+            openLinks: true,
+            serverTools: true,
+            serverResources: true,
+            logging: true,
+            updateModelContext: true,
+            message: true,
+            sandboxPermissions: false,
+            cspFrameDomains: true,
+            cspBaseUriDomains: true,
+            cspConnectDomains: {
+              fetch: true,
+              xhr: true,
+            },
+            cspResourceDomains: {
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+            downloadFile: false,
+            widgetDisplayModeRequests: "accept",
+          },
+        },
+      },
+    },
+    "chatgpt-android": {
+      id: "chatgpt-android",
+      label: "ChatGPT Android",
+      provenance: "probe",
+      rendersMcpApps: true,
+      styleVariablesByTheme: {
+        dark: {
+          "--color-background-primary": "#212121",
+          "--color-background-secondary": "#181818",
+          "--color-background-tertiary": "#131313",
+          "--color-background-inverse": "#f3f3f3",
+          "--color-background-ghost":
+            "color-mix(in oklab,#fff 0.0%,transparent)",
+          "--color-background-info": "#0285ff21",
+          "--color-background-danger": "#fa423e29",
+          "--color-background-success": "#04b84c26",
+          "--color-background-warning": "#fb6a2229",
+          "--color-background-disabled":
+            "color-mix(in oklab,#fff 5.0%,transparent)",
+          "--color-text-primary": "#fff",
+          "--color-text-secondary": "#cdcdcd",
+          "--color-text-tertiary": "#8f8f8f",
+          "--color-text-inverse": "#0d0d0d",
+          "--color-text-ghost": "#fff",
+          "--color-text-info": "#539af8",
+          "--color-text-danger": "#ff6764",
+          "--color-text-success": "#53b559",
+          "--color-text-warning": "#d25e28",
+          "--color-text-disabled": "#5d5d5d",
+          "--color-border-primary":
+            "color-mix(in oklab,#fff 12.0%,transparent)",
+          "--color-border-secondary":
+            "color-mix(in oklab,#fff 6.0%,transparent)",
+          "--color-border-tertiary":
+            "color-mix(in oklab,#fff 20.0%,transparent)",
+          "--color-border-inverse": "#0d0d0d",
+          "--color-border-ghost": "color-mix(in oklab,#fff 0.0%,transparent)",
+          "--color-border-info": "#0285ff21",
+          "--color-border-danger": "#fa423e29",
+          "--color-border-success": "#04b84c26",
+          "--color-border-warning": "#fb6a2229",
+          "--color-border-disabled":
+            "color-mix(in oklab,#fff 6.0%,transparent)",
+          "--color-ring-primary": "#3a83f7",
+          "--color-ring-secondary": "#3a83f7",
+          "--color-ring-inverse": "#3a83f7",
+          "--color-ring-info": "#3a83f7",
+          "--color-ring-danger": "#ff8583",
+          "--color-ring-success": "#3a83f7",
+          "--color-ring-warning": "#3a83f7",
+          "--font-sans":
+            '"ui-sans-serif", "-apple-system", "system-ui", "Segoe UI", "Helvetica", "Apple Color Emoji", "Arial", "sans-serif", "Segoe UI Emoji", "Segoe UI Symbol"',
+          "--font-mono":
+            '"ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "Consolas", "Liberation Mono", "monospace"',
+          "--font-weight-normal": "400",
+          "--font-weight-medium": "500",
+          "--font-weight-semibold": "600",
+          "--font-weight-bold": "700",
+          "--font-text-xs-size": ".75rem",
+          "--font-text-sm-size": ".875rem",
+          "--font-text-md-size": "1rem",
+          "--font-text-lg-size": "1.125rem",
+          "--font-heading-xs-size": "1rem",
+          "--font-heading-sm-size": "1.125rem",
+          "--font-heading-md-size": "1.25rem",
+          "--font-heading-lg-size": "1.5rem",
+          "--font-heading-xl-size": "2rem",
+          "--font-heading-2xl-size": "2.25rem",
+          "--font-heading-3xl-size": "3rem",
+          "--font-text-xs-line-height": "1.125rem",
+          "--font-text-sm-line-height": "1.25rem",
+          "--font-text-md-line-height": "1.5rem",
+          "--font-text-lg-line-height": "1.8125rem",
+          "--font-heading-xs-line-height": "1.5rem",
+          "--font-heading-sm-line-height": "1.625rem",
+          "--font-heading-md-line-height": "1.625rem",
+          "--font-heading-lg-line-height": "1.75rem",
+          "--font-heading-xl-line-height": "2.375rem",
+          "--font-heading-2xl-line-height": "2.625rem",
+          "--font-heading-3xl-line-height": "3rem",
+          "--border-radius-xs": ".25rem",
+          "--border-radius-sm": ".375rem",
+          "--border-radius-md": ".5rem",
+          "--border-radius-lg": ".625rem",
+          "--border-radius-xl": ".75rem",
+          "--border-radius-full": "9999px",
+          "--border-width-regular": ".5px",
+          "--shadow-hairline": "0 0 0 .5px #ffffff1f",
+          "--shadow-sm": "0 1px 2px -1px rgb(0 0 0 / .2)",
+          "--shadow-md": "0 2px 4px -1px rgb(0 0 0 / .2)",
+          "--shadow-lg": "0 4px 8px -2px rgb(0 0 0 / .36)",
+        },
+      },
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1796860800000,
+      modelVisibleMcpToolResults: {},
+      mcpToolResultImageRendering: {},
+      hostStyle: "chatgpt-android",
+      modelId: "openai/gpt-6-luna",
+      systemPrompt: "",
+      temperature: 0.7,
+      requireToolApproval: false,
+      runUnloadedToolCalls: true,
+      respectToolVisibility: true,
+      progressiveToolDiscovery: true,
+      serverIds: [],
+      optionalServerIds: [],
+      builtInToolIds: [],
+      connectionDefaults: {
+        headers: {},
+        requestTimeout: 10000,
+      },
+      clientCapabilities: {
+        extensions: {
+          "io.modelcontextprotocol/ui": {
+            mimeTypes: ["text/html;profile=mcp-app"],
+          },
+        },
+        experimental: {
+          "openai/visibility": {
+            enabled: true,
+          },
+        },
+      },
+      hostContext: {
+        theme: "dark",
+        displayMode: "inline",
+        availableDisplayModes: ["inline", "fullscreen"],
+        containerDimensions: {
+          maxWidth: 371,
+        },
+        styles: {
+          variables: {
+            "--color-background-primary": "#212121",
+            "--color-background-secondary": "#181818",
+            "--color-background-tertiary": "#131313",
+            "--color-background-inverse": "#f3f3f3",
+            "--color-background-ghost":
+              "color-mix(in oklab,#fff 0.0%,transparent)",
+            "--color-background-info": "#0285ff21",
+            "--color-background-danger": "#fa423e29",
+            "--color-background-success": "#04b84c26",
+            "--color-background-warning": "#fb6a2229",
+            "--color-background-disabled":
+              "color-mix(in oklab,#fff 5.0%,transparent)",
+            "--color-text-primary": "#fff",
+            "--color-text-secondary": "#cdcdcd",
+            "--color-text-tertiary": "#8f8f8f",
+            "--color-text-inverse": "#0d0d0d",
+            "--color-text-ghost": "#fff",
+            "--color-text-info": "#539af8",
+            "--color-text-danger": "#ff6764",
+            "--color-text-success": "#53b559",
+            "--color-text-warning": "#d25e28",
+            "--color-text-disabled": "#5d5d5d",
+            "--color-border-primary":
+              "color-mix(in oklab,#fff 12.0%,transparent)",
+            "--color-border-secondary":
+              "color-mix(in oklab,#fff 6.0%,transparent)",
+            "--color-border-tertiary":
+              "color-mix(in oklab,#fff 20.0%,transparent)",
+            "--color-border-inverse": "#0d0d0d",
+            "--color-border-ghost": "color-mix(in oklab,#fff 0.0%,transparent)",
+            "--color-border-info": "#0285ff21",
+            "--color-border-danger": "#fa423e29",
+            "--color-border-success": "#04b84c26",
+            "--color-border-warning": "#fb6a2229",
+            "--color-border-disabled":
+              "color-mix(in oklab,#fff 6.0%,transparent)",
+            "--color-ring-primary": "#3a83f7",
+            "--color-ring-secondary": "#3a83f7",
+            "--color-ring-inverse": "#3a83f7",
+            "--color-ring-info": "#3a83f7",
+            "--color-ring-danger": "#ff8583",
+            "--color-ring-success": "#3a83f7",
+            "--color-ring-warning": "#3a83f7",
+            "--font-sans":
+              '"ui-sans-serif", "-apple-system", "system-ui", "Segoe UI", "Helvetica", "Apple Color Emoji", "Arial", "sans-serif", "Segoe UI Emoji", "Segoe UI Symbol"',
+            "--font-mono":
+              '"ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "Consolas", "Liberation Mono", "monospace"',
+            "--font-weight-normal": "400",
+            "--font-weight-medium": "500",
+            "--font-weight-semibold": "600",
+            "--font-weight-bold": "700",
+            "--font-text-xs-size": ".75rem",
+            "--font-text-sm-size": ".875rem",
+            "--font-text-md-size": "1rem",
+            "--font-text-lg-size": "1.125rem",
+            "--font-heading-xs-size": "1rem",
+            "--font-heading-sm-size": "1.125rem",
+            "--font-heading-md-size": "1.25rem",
+            "--font-heading-lg-size": "1.5rem",
+            "--font-heading-xl-size": "2rem",
+            "--font-heading-2xl-size": "2.25rem",
+            "--font-heading-3xl-size": "3rem",
+            "--font-text-xs-line-height": "1.125rem",
+            "--font-text-sm-line-height": "1.25rem",
+            "--font-text-md-line-height": "1.5rem",
+            "--font-text-lg-line-height": "1.8125rem",
+            "--font-heading-xs-line-height": "1.5rem",
+            "--font-heading-sm-line-height": "1.625rem",
+            "--font-heading-md-line-height": "1.625rem",
+            "--font-heading-lg-line-height": "1.75rem",
+            "--font-heading-xl-line-height": "2.375rem",
+            "--font-heading-2xl-line-height": "2.625rem",
+            "--font-heading-3xl-line-height": "3rem",
+            "--border-radius-xs": ".25rem",
+            "--border-radius-sm": ".375rem",
+            "--border-radius-md": ".5rem",
+            "--border-radius-lg": ".625rem",
+            "--border-radius-xl": ".75rem",
+            "--border-radius-full": "9999px",
+            "--border-width-regular": ".5px",
+            "--shadow-hairline": "0 0 0 .5px #ffffff1f",
+            "--shadow-sm": "0 1px 2px -1px rgb(0 0 0 / .2)",
+            "--shadow-md": "0 2px 4px -1px rgb(0 0 0 / .2)",
+            "--shadow-lg": "0 4px 8px -2px rgb(0 0 0 / .36)",
+          },
+        },
+        locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent: "chatgpt",
+        platform: "mobile",
+        deviceCapabilities: {
+          touch: true,
+          hover: false,
+        },
+        safeAreaInsets: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+        },
+      },
+      mcpProfile: {
+        profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {},
+        },
+        mcpProtocolVersion: "auto",
+        paginationTraversal: "full",
+        toolResultAuthChallenge: "prompt",
+        initialize: {
+          supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
+          clientInfo: {
+            name: "openai-mcp",
+            version: "1.0.0",
+          },
+        },
+        apps: {
+          pluginExtensions: {
+            capabilities: {
+              fileResources: false,
+              fileViewers: false,
+              localFiles: false,
+              mentions: false,
+            },
+            enabled: true,
+          },
+          uiInitialize: {
+            hostInfo: {
+              name: "chatgpt",
+              version: "0.0.1",
+            },
+          },
+          compatRuntime: {
+            openaiApps: true,
+            openaiAppsOverrides: {
+              selectFiles: false,
+              setOpenInAppUrl: false,
+              notifyIntrinsicHeight: false,
+            },
+          },
+          sandbox: {
+            csp: {
+              mode: "declared",
+              cspDirectives: {
+                "connect-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "script-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "style-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "img-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "font-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "media-src": [
+                  "'self'",
+                  "https://cdn.jsdelivr.net",
+                  "https://unpkg.com",
+                  "https://esm.sh",
+                ],
+                "frame-src": ["'self'", "data:", "blob:"],
+              },
+            },
+            permissions: {
+              mode: "custom",
+              allow: {
+                clipboardWrite: true,
+              },
+            },
+            browserStorage: {
+              localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
+            },
+            sandboxAttrs: [
+              "allow-forms",
+              "allow-popups",
+              "allow-popups-to-escape-sandbox",
+            ],
+            sameOriginAppIframe: true,
+          },
+          mcpAppsOverrides: {
+            safeAreaInsets: true,
+            availableDisplayModes: ["inline", "fullscreen"],
+            hostContextChanged: true,
+            toolInfo: true,
+            openLinks: true,
+            serverTools: true,
+            serverResources: true,
+            logging: true,
+            updateModelContext: true,
+            message: true,
             sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -2501,8 +3853,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             toolResult: {
               structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
             downloadFile: false,
+            widgetDisplayModeRequests: "accept",
           },
         },
       },
@@ -2542,15 +3902,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
           "--color-border-inverse": "rgb(237, 237, 237)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(255, 255, 255)",
+          "--color-border-info": "rgb(2, 133, 255)",
           "--color-border-danger": "rgb(255, 103, 100)",
           "--color-border-success": "rgb(64, 201, 119)",
           "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-          "--color-ring-primary": "rgb(255, 255, 255)",
-          "--color-ring-secondary": "rgb(255, 255, 255)",
-          "--color-ring-inverse": "rgb(255, 255, 255)",
-          "--color-ring-info": "rgb(255, 255, 255)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
           "--color-ring-danger": "rgb(255, 103, 100)",
           "--color-ring-success": "rgb(64, 201, 119)",
           "--color-ring-warning": "rgb(226, 85, 7)",
@@ -2584,11 +3944,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--font-heading-xl-line-height": "1",
           "--font-heading-2xl-line-height": "1",
           "--font-heading-3xl-line-height": "1",
-          "--border-radius-xs": "1.75px",
-          "--border-radius-sm": "3.5px",
-          "--border-radius-md": "5.25px",
-          "--border-radius-lg": "7px",
-          "--border-radius-xl": "10.5px",
+          "--border-radius-xs": "2px",
+          "--border-radius-sm": "4px",
+          "--border-radius-md": "6px",
+          "--border-radius-lg": "8px",
+          "--border-radius-xl": "12px",
           "--border-radius-full": "9999px",
           "--border-width-regular": "1px",
           "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -2603,7 +3963,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "chatgpt-work",
@@ -2677,15 +4037,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
             "--color-border-inverse": "rgb(237, 237, 237)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(255, 255, 255)",
+            "--color-border-info": "rgb(2, 133, 255)",
             "--color-border-danger": "rgb(255, 103, 100)",
             "--color-border-success": "rgb(64, 201, 119)",
             "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-            "--color-ring-primary": "rgb(255, 255, 255)",
-            "--color-ring-secondary": "rgb(255, 255, 255)",
-            "--color-ring-inverse": "rgb(255, 255, 255)",
-            "--color-ring-info": "rgb(255, 255, 255)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
             "--color-ring-danger": "rgb(255, 103, 100)",
             "--color-ring-success": "rgb(64, 201, 119)",
             "--color-ring-warning": "rgb(226, 85, 7)",
@@ -2719,11 +4079,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--font-heading-xl-line-height": "1",
             "--font-heading-2xl-line-height": "1",
             "--font-heading-3xl-line-height": "1",
-            "--border-radius-xs": "1.75px",
-            "--border-radius-sm": "3.5px",
-            "--border-radius-md": "5.25px",
-            "--border-radius-lg": "7px",
-            "--border-radius-xl": "10.5px",
+            "--border-radius-xs": "2px",
+            "--border-radius-sm": "4px",
+            "--border-radius-md": "6px",
+            "--border-radius-lg": "8px",
+            "--border-radius-xl": "12px",
             "--border-radius-full": "9999px",
             "--border-width-regular": "1px",
             "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -3577,6 +4937,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
+        },
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: {
@@ -3810,8 +5175,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--shadow-lg": "0 4px 6px -4px #00000019, 0 10px 15px -3px #00000019",
         },
       },
-      supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1794355200000,
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -4059,7 +5429,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4134,7 +5504,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
-        paginationTraversal: "firstPageOnly",
+        paginationTraversal: "full",
         toolListChanged: {
           listens: true,
           refetches: true,
@@ -4150,7 +5520,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "Cursor",
-              version: "3.29.9",
+              version: "3.32.24",
             },
           },
           sandbox: {
@@ -4217,13 +5587,232 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
       },
     },
+    "github-copilot": {
+      id: "github-copilot",
+      label: "GitHub Copilot Desktop",
+      provenance: "probe",
+      rendersMcpApps: true,
+      verifiedAt: 1797120000000,
+      supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
+      modelVisibleMcpToolResults: {
+        directContent: {
+          text: true,
+        },
+        embeddedResources: {
+          text: true,
+        },
+        structuredContent: "both",
+      },
+      mcpToolResultImageRendering: {},
+      hostStyle: "github-copilot",
+      modelId: "anthropic/claude-haiku-5.5",
+      systemPrompt: "",
+      temperature: 0.7,
+      requireToolApproval: true,
+      respectToolVisibility: false,
+      progressiveToolDiscovery: false,
+      serverIds: [],
+      optionalServerIds: [],
+      builtInToolIds: [],
+      connectionDefaults: {
+        headers: {},
+        requestTimeout: 10000,
+      },
+      clientCapabilities: {
+        extensions: {
+          "io.modelcontextprotocol/ui": {
+            mimeTypes: ["text/html;profile=mcp-app"],
+          },
+        },
+        sampling: {},
+        elicitation: {
+          form: {},
+          url: {},
+        },
+      },
+      hostCapabilitiesOverride: {
+        experimental: {
+          "openai/message": {},
+        },
+        openLinks: {},
+        logging: {},
+        serverTools: {},
+        serverResources: {},
+        message: {
+          text: {},
+        },
+        updateModelContext: {
+          text: {},
+          structuredContent: {},
+        },
+        downloadFile: {},
+      },
+      hostContext: {
+        platform: "desktop",
+        theme: "dark",
+        deviceCapabilities: {
+          hover: true,
+          touch: false,
+        },
+        safeAreaInsets: {
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+        },
+        locale: "en-US",
+        containerDimensions: {
+          width: 724,
+          maxHeight: 6000,
+        },
+        displayMode: "inline",
+        availableDisplayModes: ["inline", "fullscreen"],
+        styles: {
+          variables: {
+            "--color-background-primary": "light-dark(#fff, #101112)",
+            "--color-background-secondary": "light-dark(#f7f8f8, #191b1d)",
+            "--color-background-tertiary": "light-dark(#878a8d1f, #696c6e33)",
+            "--color-background-inverse": "light-dark(#28292a, #424446)",
+            "--color-background-ghost": "light-dark(#fff0, #0000)",
+            "--color-background-info": "light-dark(#ddf4ff, #388bfd1a)",
+            "--color-background-danger": "light-dark(#ffebe9, #f851491a)",
+            "--color-background-success": "light-dark(#dafbe1, #2ea04326)",
+            "--color-background-warning": "light-dark(#fff8c5, #bb800926)",
+            "--color-background-disabled": "light-dark(#f1f2f2, #262729)",
+            "--color-text-primary": "light-dark(#222324, #f4f5f7)",
+            "--color-text-secondary": "light-dark(#606265, #95979a)",
+            "--color-text-tertiary": "light-dark(#606265, #95979a)",
+            "--color-text-inverse": "light-dark(#fff, #fff)",
+            "--color-text-ghost":
+              "light-dark(color-mix(in oklch, #606265 50%, transparent), color-mix(in oklch, #95979a 50%, transparent))",
+            "--color-text-info": "light-dark(#0969da, #4493f8)",
+            "--color-text-danger": "light-dark(#d1242f, #f85149)",
+            "--color-text-success": "light-dark(#1a7f37, #3fb950)",
+            "--color-text-warning": "light-dark(#9a6700, #d29922)",
+            "--color-text-disabled": "light-dark(#878a8d, #696c6e)",
+            "--color-border-primary": "light-dark(#0000002e, #ffffff2e)",
+            "--color-border-secondary": "light-dark(#00000021, #ffffff1f)",
+            "--color-border-tertiary":
+              "light-dark(color-mix(in srgb, #d6d8dab3 30%, transparent), color-mix(in srgb, #424446b3 30%, transparent))",
+            "--color-border-inverse": "light-dark(#878a8d, #696c6e)",
+            "--color-border-ghost": "light-dark(#fff0, #0000)",
+            "--color-border-info": "light-dark(#54aeff66, #388bfd66)",
+            "--color-border-danger": "light-dark(#ff818266, #f8514966)",
+            "--color-border-success": "light-dark(#4ac26b66, #2ea04366)",
+            "--color-border-warning": "light-dark(#d4a72c66, #bb800966)",
+            "--color-border-disabled": "light-dark(#878a8d1a, #696c6e1a)",
+            "--color-ring-primary": "light-dark(#0969da, #1f6feb)",
+            "--color-ring-secondary": "light-dark(#878a8d, #696c6e)",
+            "--color-ring-inverse": "light-dark(#fff, #fff)",
+            "--color-ring-info": "light-dark(#0969da, #1f6feb)",
+            "--color-ring-danger": "light-dark(#cf222e, #da3633)",
+            "--color-ring-success": "light-dark(#1a7f37, #238636)",
+            "--color-ring-warning": "light-dark(#9a6700, #9e6a03)",
+            "--font-sans":
+              '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"',
+            "--font-mono":
+              '"Monaspace Neon", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
+            "--font-weight-normal": "400",
+            "--font-weight-medium": "500",
+            "--font-weight-semibold": "600",
+            "--font-text-xs-size": "12px",
+            "--font-text-sm-size": "13px",
+            "--font-text-md-size": "14px",
+            "--font-text-lg-size": "16px",
+            "--font-heading-xs-size": "16px",
+            "--font-heading-sm-size": "20px",
+            "--font-heading-md-size": "20px",
+            "--font-heading-lg-size": "32px",
+            "--font-heading-xl-size": "40px",
+            "--font-text-xs-line-height": "1.3333",
+            "--font-text-sm-line-height": "20px",
+            "--font-text-md-line-height": "1.4285",
+            "--font-text-lg-line-height": "1.5",
+            "--font-heading-xs-line-height": "1.5",
+            "--font-heading-sm-line-height": "1.6",
+            "--font-heading-md-line-height": "1.6",
+            "--font-heading-lg-line-height": "1.5",
+            "--font-heading-xl-line-height": "1.4",
+            "--border-radius-xs": "4px",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "12px",
+            "--border-radius-full": "9999.008px",
+            "--shadow-hairline": "0 0 0 1px #3d3f40",
+            "--shadow-sm": "0 1px 1px 0 #03040599, 0 1px 3px 0 #03040599",
+            "--shadow-md": "0 1px 1px 0 #03040566, 0 3px 6px 0 #030405cc",
+            "--shadow-lg":
+              "0 0 0 1px #424446, 0 6px 12px -3px #03040566, 0 6px 18px 0 #03040566",
+          },
+        },
+      },
+      mcpProfile: {
+        profileVersion: 1,
+        paginationTraversal: "full",
+        initialize: {
+          clientInfo: {
+            name: "github/autopilot",
+            version: "1.7.0",
+          },
+          supportedProtocolVersions: ["2025-11-25"],
+        },
+        apps: {
+          uiInitialize: {
+            hostInfo: {
+              name: "github-app",
+              version: "0.1.0",
+            },
+          },
+          compatRuntime: {
+            openaiApps: false,
+          },
+          sandbox: {
+            csp: {
+              mode: "declared",
+            },
+            permissions: {
+              mode: "resource-declared",
+            },
+          },
+          mcpAppsOverrides: {
+            hostContextChanged: true,
+            resourceTeardown: true,
+            toolInfo: true,
+            openLinks: true,
+            serverTools: true,
+            serverResources: true,
+            logging: true,
+            updateModelContext: true,
+            message: true,
+            sandboxPermissions: true,
+            cspFrameDomains: true,
+            cspBaseUriDomains: true,
+            downloadFile: true,
+            requestTeardown: true,
+            safeAreaInsets: true,
+            availableDisplayModes: ["inline", "fullscreen"],
+            widgetDisplayModeRequests: "accept",
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+          },
+        },
+      },
+    },
     "copilot-cli": {
       id: "copilot-cli",
       label: "GitHub Copilot CLI",
       provenance: "probe",
       rendersMcpApps: false,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
-      verifiedAt: 1794528000000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -4425,7 +6014,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1797292800000,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "rgb(255, 255, 255)",
@@ -4510,45 +6099,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--shadow-lg": "rgba(0, 0, 0, 0.1) 0px 4px 8px -2px",
         },
         dark: {
-          "--color-background-primary": "rgb(24, 24, 24)",
-          "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-          "--color-background-tertiary": "rgb(20, 20, 20)",
+          "--color-background-primary":
+            "oklab(0.209035 -0.000485203 -0.000705542)",
+          "--color-background-secondary":
+            "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+          "--color-background-tertiary":
+            "oklab(0.19125 -0.00048602 -0.000705878)",
           "--color-background-inverse": "rgb(255, 255, 255)",
           "--color-background-ghost": "transparent",
           "--color-background-info": "rgb(19, 52, 99)",
-          "--color-background-danger": "rgb(40, 11, 10)",
+          "--color-background-danger":
+            "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
           "--color-background-success":
-            "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-warning":
-            "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
           "--color-text-primary": "rgb(255, 255, 255)",
-          "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-          "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+          "--color-text-secondary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+          "--color-text-tertiary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-text-inverse": "rgb(13, 13, 13)",
-          "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-          "--color-text-info": "rgb(44, 103, 197)",
-          "--color-text-danger": "rgb(255, 103, 100)",
+          "--color-text-ghost":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+          "--color-text-info": "rgb(102, 181, 255)",
+          "--color-text-danger": "rgb(224, 46, 42)",
           "--color-text-success": "rgb(64, 201, 119)",
-          "--color-text-warning": "rgb(255, 133, 73)",
-          "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+          "--color-text-warning": "rgb(226, 85, 7)",
+          "--color-text-disabled":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-border-primary": "rgba(255, 255, 255, 0.157)",
           "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
           "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
           "--color-border-inverse": "rgb(255, 255, 255)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(58, 131, 247)",
-          "--color-border-danger": "rgb(255, 103, 100)",
+          "--color-border-info": "rgb(2, 133, 255)",
+          "--color-border-danger": "rgb(224, 46, 42)",
           "--color-border-success": "rgb(64, 201, 119)",
-          "--color-border-warning": "rgb(255, 133, 73)",
+          "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-          "--color-ring-primary": "rgb(58, 131, 247)",
-          "--color-ring-secondary": "rgb(58, 131, 247)",
-          "--color-ring-inverse": "rgb(58, 131, 247)",
-          "--color-ring-info": "rgb(58, 131, 247)",
-          "--color-ring-danger": "rgb(255, 103, 100)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
+          "--color-ring-danger": "rgb(224, 46, 42)",
           "--color-ring-success": "rgb(64, 201, 119)",
-          "--color-ring-warning": "rgb(255, 133, 73)",
+          "--color-ring-warning": "rgb(226, 85, 7)",
           "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
           "--font-mono":
             'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -4578,11 +6175,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--font-heading-xl-line-height": "1",
           "--font-heading-2xl-line-height": "1",
           "--font-heading-3xl-line-height": "1",
-          "--border-radius-xs": "5px",
-          "--border-radius-sm": "7.5px",
-          "--border-radius-md": "10px",
-          "--border-radius-lg": "12.5px",
-          "--border-radius-xl": "15px",
+          "--border-radius-xs": "4px",
+          "--border-radius-sm": "6px",
+          "--border-radius-md": "8px",
+          "--border-radius-lg": "10px",
+          "--border-radius-xl": "12px",
           "--border-radius-full": "9999px",
           "--border-width-regular": "1px",
           "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -4648,11 +6245,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
           "openai/elicitation": {
             form: {},
+            userVerification: {},
           },
           "openai/form": {},
         },
         elicitation: {
           form: {},
+          url: {},
+        },
+        experimental: {
+          "openai/visibility": {
+            enabled: true,
+          },
         },
       },
       hostContext: {
@@ -4675,45 +6279,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         styles: {
           variables: {
-            "--color-background-primary": "rgb(24, 24, 24)",
-            "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-            "--color-background-tertiary": "rgb(20, 20, 20)",
+            "--color-background-primary":
+              "oklab(0.209035 -0.000485203 -0.000705542)",
+            "--color-background-secondary":
+              "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+            "--color-background-tertiary":
+              "oklab(0.19125 -0.00048602 -0.000705878)",
             "--color-background-inverse": "rgb(255, 255, 255)",
             "--color-background-ghost": "transparent",
             "--color-background-info": "rgb(19, 52, 99)",
-            "--color-background-danger": "rgb(40, 11, 10)",
+            "--color-background-danger":
+              "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
             "--color-background-success":
-              "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-warning":
-              "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
             "--color-text-primary": "rgb(255, 255, 255)",
-            "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-            "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+            "--color-text-secondary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+            "--color-text-tertiary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-text-inverse": "rgb(13, 13, 13)",
-            "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-            "--color-text-info": "rgb(44, 103, 197)",
-            "--color-text-danger": "rgb(255, 103, 100)",
+            "--color-text-ghost":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+            "--color-text-info": "rgb(102, 181, 255)",
+            "--color-text-danger": "rgb(224, 46, 42)",
             "--color-text-success": "rgb(64, 201, 119)",
-            "--color-text-warning": "rgb(255, 133, 73)",
-            "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+            "--color-text-warning": "rgb(226, 85, 7)",
+            "--color-text-disabled":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-border-primary": "rgba(255, 255, 255, 0.157)",
             "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
             "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
             "--color-border-inverse": "rgb(255, 255, 255)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(58, 131, 247)",
-            "--color-border-danger": "rgb(255, 103, 100)",
+            "--color-border-info": "rgb(2, 133, 255)",
+            "--color-border-danger": "rgb(224, 46, 42)",
             "--color-border-success": "rgb(64, 201, 119)",
-            "--color-border-warning": "rgb(255, 133, 73)",
+            "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-            "--color-ring-primary": "rgb(58, 131, 247)",
-            "--color-ring-secondary": "rgb(58, 131, 247)",
-            "--color-ring-inverse": "rgb(58, 131, 247)",
-            "--color-ring-info": "rgb(58, 131, 247)",
-            "--color-ring-danger": "rgb(255, 103, 100)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
+            "--color-ring-danger": "rgb(224, 46, 42)",
             "--color-ring-success": "rgb(64, 201, 119)",
-            "--color-ring-warning": "rgb(255, 133, 73)",
+            "--color-ring-warning": "rgb(226, 85, 7)",
             "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
             "--font-mono":
               'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -4743,11 +6355,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--font-heading-xl-line-height": "1",
             "--font-heading-2xl-line-height": "1",
             "--font-heading-3xl-line-height": "1",
-            "--border-radius-xs": "5px",
-            "--border-radius-sm": "7.5px",
-            "--border-radius-md": "10px",
-            "--border-radius-lg": "12.5px",
-            "--border-radius-xl": "15px",
+            "--border-radius-xs": "4px",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "10px",
+            "--border-radius-xl": "12px",
             "--border-radius-full": "9999px",
             "--border-width-regular": "1px",
             "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -4776,7 +6388,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "chatgpt",
-              version: "26.1103.60933",
+              version: "26.1212.21740",
             },
           },
           pluginExtensions: {
@@ -4815,8 +6427,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             updateModelContext: true,
             message: true,
             toolInfo: false,
-            downloadFile: false,
-            sandboxPermissions: false,
+            downloadFile: true,
+            sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -4867,7 +6479,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: false,
       supportedProtocolVersions: ["2025-06-18"],
-      verifiedAt: 1794528000000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         structuredContent: "preferred",
       },
@@ -4945,9 +6557,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
     opencode: {
       id: "opencode",
       label: "OpenCode",
-      provenance: "assumed",
+      provenance: "probe",
       rendersMcpApps: false,
-      modelVisibleMcpToolResults: {},
+      supportedProtocolVersions: ["2026-07-28"],
+      verifiedAt: 1796860800000,
+      modelVisibleMcpToolResults: {
+        structuredContent: "fallback",
+      },
       mcpToolResultImageRendering: {},
       hostStyle: "opencode",
       modelId: "anthropic/claude-haiku-4.5",
@@ -4973,6 +6589,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostCapabilitiesOverride: {},
       mcpProfile: {
         profileVersion: 1,
+        paginationTraversal: "full",
+        initialize: {
+          clientInfo: {
+            name: "opencode",
+            version: "2.5.1",
+          },
+        },
       },
     },
     "web-claude": {
@@ -5051,7 +6674,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       compatibilityEvidence: {
         profileLabel: "Copilot",
         sourceUrl:
@@ -5384,18 +7007,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         locale: "en-US",
         timeZone: "America/Los_Angeles",
-        userAgent: "ms-copilot",
+        userAgent: "officeweb_fullpage|client=M365ChatClient",
         platform: "desktop",
-        deviceCapabilities: {
-          touch: false,
-          hover: true,
-        },
-        safeAreaInsets: {
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-        },
       },
       mcpProfile: {
         profileVersion: 1,
@@ -5456,6 +7069,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             sameOriginAppIframe: true,
           },
           mcpAppsOverrides: {
+            safeAreaInsets: false,
             availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: false,
             toolCancelled: false,
@@ -5653,7 +7267,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794441600000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -5749,7 +7363,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostContext: {
         theme: "dark",
         displayMode: "inline",
-        availableDisplayModes: ["inline"],
+        availableDisplayModes: ["inline", "fullscreen"],
         containerDimensions: {
           width: 494,
           maxHeight: 720,
@@ -5843,6 +7457,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
+        },
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,
@@ -5859,7 +7478,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "Visual Studio Code",
-              version: "1.143.1",
+              version: "1.148.0",
             },
           },
           compatRuntime: {
@@ -5883,7 +7502,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             allowFeatures: {
               "cross-origin-isolated": "'src'",
               autoplay: "'src'",
-              "local-network-access": "'src'",
               "clipboard-read": "'src'",
             },
             browserStorage: {
@@ -5895,7 +7513,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
           mcpAppsOverrides: {
             safeAreaInsets: false,
-            availableDisplayModes: ["inline"],
+            availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: true,
             toolCancelled: true,
             hostContextChanged: true,
@@ -6105,7 +7723,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-11-25"],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796169600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "gemini",
@@ -6143,7 +7761,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           supportedProtocolVersions: ["2025-11-25"],
           clientInfo: {
             name: "google-adk",
-            version: "2.14.0",
+            version: "2.14.1",
           },
         },
         apps: {
@@ -6540,7 +8158,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-11-25"],
       verifiedAt: 1794355200000,
-      modelVisibleMcpToolResults: {},
+      modelVisibleMcpToolResults: {
+        structuredContent: "both",
+      },
       mcpToolResultImageRendering: {},
       hostStyle: "grokbot",
       modelId: "anthropic/claude-haiku-5.5",

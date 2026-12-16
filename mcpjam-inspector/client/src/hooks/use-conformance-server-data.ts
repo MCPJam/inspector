@@ -6,11 +6,13 @@ import type { ConformanceSelection } from "@/hooks/use-conformance-run";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import {
+  storedSelection,
+} from "@/shared/conformance-settings";
+import {
   decodeStoredProbes,
   encodeStoredProbes,
-  storedSelection,
   type StoredConformanceProbes,
-} from "@/shared/conformance-settings";
+} from "@/shared/conformance-stored-probes";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
 
 export type ConformanceDefaults = {

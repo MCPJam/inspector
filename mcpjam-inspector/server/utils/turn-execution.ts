@@ -40,6 +40,7 @@ import {
   type DirectFullStreamPart,
 } from "./direct-chat-turn-full-stream";
 import type { TurnModelCall } from "./call-cost/local-usage-cost.js";
+import { buildTurnResult } from "./turn-result";
 
 /** Hosted engine: where/how to execute + auth-adjacent routing, made explicit. */
 export type HostedRuntime = {
@@ -60,6 +61,7 @@ export type DirectRuntime = {
   llmModel: ReturnType<typeof createLlmModel>;
   modelId: string;
   provider?: string;
+  toolNameProvider?: string;
   /**
    * Provider options the run's saved settings resolve to on this rail (a
    * reasoning effort). Belongs to the runtime, not the turn: it is decided
@@ -81,9 +83,8 @@ export type UnifiedTurnResult = RunAssistantTurnResult & {
   newMessages: ModelMessage[];
   /**
    * True when the turn was cancelled mid-flight (the direct engine's
-   * `headless.aborted`). Callers MUST drop/skip-persist an aborted turn rather
-   * than record partial state as completed. Always `false` on the hosted path
-   * (Convex handles cancellation internally; `runAssistantTurn` exposes no flag).
+   * `turnResult.state === "cancelled"`). Callers MUST drop/skip-persist an
+   * aborted turn rather than record partial state as completed.
    */
   aborted: boolean;
   /**
@@ -171,6 +172,7 @@ export type DirectTurnOptions = {
   | "discoveryState"
   | "prepareAdvertisedTools"
   | "experimentalTelemetry"
+  | "toolTraceContext"
 >;
 
 export type RunUnifiedAssistantTurnOptions = HostedTurnOptions | DirectTurnOptions;
@@ -213,7 +215,7 @@ export async function runUnifiedAssistantTurn(
       assistantMessages: extractAssistantMessages(newMessages),
       toolCalls: extractToolCalls(newMessages),
       toolResults: extractToolResults(newMessages),
-      aborted: false,
+      aborted: result.turnResult?.state === "cancelled",
     };
   }
 
@@ -243,6 +245,7 @@ export async function runUnifiedAssistantTurn(
     llmModel: runtime.llmModel,
     modelId: runtime.modelId,
     provider: runtime.provider,
+    toolNameProvider: runtime.toolNameProvider,
     ...(runtime.providerOptions
       ? { providerOptions: runtime.providerOptions }
       : {}),
@@ -260,6 +263,7 @@ export async function runUnifiedAssistantTurn(
     discoveryState: opts.discoveryState,
     prepareAdvertisedTools: opts.prepareAdvertisedTools,
     experimentalTelemetry: opts.experimentalTelemetry,
+    toolTraceContext: opts.toolTraceContext,
     onLiveTextDelta: opts.onLiveTextDelta,
     onStepFinish: opts.onStepFinish,
     onEngineError: opts.onEngineError,
@@ -282,18 +286,45 @@ export async function runUnifiedAssistantTurn(
     opts.tools,
   );
   const messages = [...opts.messages, ...newMessages];
+  const toolCalls = extractToolCalls(newMessages);
+  const toolResults = extractToolResults(newMessages);
+  const unresolvedToolCall = toolCalls.some(
+    (call) => !toolResults.some((result) => result.toolCallId === call.toolCallId),
+  );
+  const failed = headless.streamError !== undefined;
+  const turnResult = buildTurnResult({
+    completed: !failed && !headless.aborted && !unresolvedToolCall,
+    failed,
+    cancelled: headless.aborted,
+    backgroundDrainEnded: false,
+    dispatch: unresolvedToolCall
+      ? "unknown"
+      : toolResults.length > 0
+        ? "confirmed"
+        : "not-started",
+    ...(unresolvedToolCall
+      ? {
+          awaiting: {
+            reason: "tool-result" as const,
+            resumable: false,
+            dispatch: "unknown" as const,
+          },
+        }
+      : {}),
+  });
   return {
     messages,
     newMessages,
     assistantMessages: extractAssistantMessages(newMessages),
-    toolCalls: extractToolCalls(newMessages),
-    toolResults: extractToolResults(newMessages),
+    toolCalls,
+    toolResults,
     turnTrace: headless.turnTrace,
     usage: headless.turnTrace.usage,
     finishReason: headless.finishReason ?? undefined,
     // Surface the cancellation signal (don't throw) so callers keep the existing
     // "check flag → return cancelled" pattern instead of try/catch.
     aborted: headless.aborted,
+    turnResult,
     ...(handle.traceTurn?.turnCalls
       ? { modelCalls: [...handle.traceTurn.turnCalls] }
       : {}),

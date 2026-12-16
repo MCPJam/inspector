@@ -1,14 +1,14 @@
 /**
- * How a platform operation appears as an MCP tool: which tools are held while
- * in beta, their annotations, their spend notice, and how a result or error is
+ * How a platform operation appears as an MCP tool: which features the caller
+ * has, the tools' annotations, their spend notice, and how a result or error is
  * shaped for a model. In the SDK so every MCP
  * server MCPJam ships lists catalog tools the same way. Internal: no public API
  * promise.
  */
 export {
-  HELD_OPERATION_NAMES,
-  HELD_WHILE_IN_BETA,
-} from "./mcp-surface/hold.js";
+  clearCallerFeaturesCache,
+  resolveCallerFeatures,
+} from "./mcp-surface/caller-features.js";
 export {
   operationAnnotations,
   operationDescription,

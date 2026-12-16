@@ -1,13 +1,14 @@
-import {
-  compileRecordedAppCaseOperation,
-  summarizeRecordedAppActionsOperation,
-} from "./recorded-app-operations.js";
+import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
+import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
+import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
+import { proposeEvalCasesOperation } from "./propose-eval-cases-operation.js";
 export { toolResultAuthChallengeFindings } from "../host-compat/tool-auth-compatibility.js";
 import {
   environmentNamesFor,
   resolveSuiteHostTargets,
 } from "./suite-client-targets.js";
 import {
+  formatResourceList,
   resolveByIdOrName,
   resolutionError,
   operationInputError,
@@ -46,10 +47,18 @@ import type { PlatformSessionBrowserOperationResult } from "./types.js";
  * product catalog unchanged.
  */
 import { z } from "zod";
+import {
+  goalLineageCreateInputShape,
+  goalLineageUpdateInputShape,
+  pickGoalLineage,
+} from "./goal-lineage.js";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
+import { caseCreateSourceSchema } from "../contract/case-source.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
+import { toolApprovalsSchema } from "../contract/tool-approvals.js";
+import { evalRunModeSchema, type EvalRunMode } from "../contract/steps.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
   GATE_WAIVER_REASON_NOTICE,
@@ -94,6 +103,7 @@ import {
 } from "./suite-run-plans.js";
 import {
   latestFinishedRunFor,
+  latestFinishedRunInProject,
   resolveSuiteForRunListing,
 } from "./eval-suite-run-listing.js";
 import {
@@ -157,6 +167,35 @@ import {
   resetMockRunOperation,
 } from "./mock-run-operations.js";
 import {
+  endMockSignInOperation,
+  expireMockSignInOperation,
+  listMockSignInsOperation,
+} from "./mock-sign-in-operations.js";
+import {
+  addSessionNoteOperation,
+  getReviewQueueOperation,
+  listReviewFindingsOperation,
+  listSessionNotesOperation,
+  proposeFindingsOperation,
+  removeSessionNoteOperation,
+  updateSessionNoteOperation,
+} from "./review-operations.js";
+import {
+  createSubmitClimbRoundOperation,
+  getClimbChangesOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  startClimbOperation,
+  stopClimbOperation,
+} from "./climb-operations.js";
+import {
+  continueReportOperation,
+  createReportOperation,
+  exportReportOperation,
+  getReportOperation,
+  listReportsOperation,
+} from "./report-operations.js";
+import {
   deleteServerAccountOperation,
   getServerAccountOperation,
   listServerAccountsOperation,
@@ -182,6 +221,16 @@ import {
   listReviewerAttemptsOperation,
   resumeReviewerAttemptOperation,
 } from "./directory-reviewer-attempt-operations.js";
+import {
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
+} from "./publishing-pack-operations.js";
 import {
   exportDirectorySubmissionOperation,
   getDirectorySubmissionFindingOperation,
@@ -209,6 +258,30 @@ import {
   cancelEvalRunInsightsOperation,
   requestEvalRunInsightsOperation,
 } from "./eval-run-insights-operations.js";
+import {
+  getSessionExportOperation,
+  requestSessionExportOperation,
+} from "./session-export-operations.js";
+import {
+  createExportDestinationOperation,
+  deleteExportDestinationOperation,
+  getExportDestinationOperation,
+  listExportDestinationsOperation,
+  testExportDestinationOperation,
+  updateExportDestinationOperation,
+} from "./export-destination-operations.js";
+import {
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+} from "./swarm-run-read-operations.js";
+import { getToolErrorsOperation } from "./tool-errors-operations.js";
+import {
+  launchSwarmRunOperation,
+  planSwarmRunOperation,
+  resumeSwarmRunOperation,
+  stopSwarmRunOperation,
+} from "./swarm-run-launch-operations.js";
+import { requestSwarmRunJudgeOperation } from "./swarm-run-judge-operations.js";
 import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
@@ -2558,6 +2631,12 @@ export * from "./directory-submission-handoff-operations.js";
 export * from "./directory-test-plan-operations.js";
 export * from "./directory-submission-eval-operations.js";
 export * from "./eval-run-insights-operations.js";
+export * from "./session-export-operations.js";
+export * from "./export-destination-operations.js";
+export * from "./swarm-run-read-operations.js";
+export * from "./swarm-run-launch-operations.js";
+export * from "./swarm-run-judge-operations.js";
+export * from "./tool-errors-operations.js";
 
 // ── Eval operations ──────────────────────────────────────────────────
 
@@ -2589,6 +2668,7 @@ const SUITE_SELECTOR_DESCRIPTION = "Eval suite name or ID.";
 // because the eval inputs below are built at module-init time and would hit the
 // temporal dead zone of a later `const`.
 const ENVIRONMENT_SELECTOR_DESCRIPTION = "Project environment name or ID.";
+const SERVER_SELECTOR_DESCRIPTION = "Saved MCP server name or ID.";
 const SUITE_ENVIRONMENT_SELECTOR_DESCRIPTION =
   "Project environment name or ID. Must be one the suite has attached (set them with set_eval_suite_environments). Omit it when the suite has exactly one attached environment — that one is used; a suite with several requires naming one. Mutually exclusive with `servers`: an environment supplies its own closed server set.";
 
@@ -2961,10 +3041,12 @@ function runKnobBody(
     idempotencyKey?: string;
     sourceHash?: string;
     importApprovals?: Array<{ testCaseId: string; reason: string }>;
+    mode?: EvalRunMode;
   },
   caseIds: string[] | undefined
 ): Record<string, unknown> {
   return {
+    ...(input.mode ? { mode: input.mode } : {}),
     ...(input.accounts ? { accounts: input.accounts } : {}),
     ...(input.iterations !== undefined || input.repetitions !== undefined
       ? { iterationOverride: input.iterations ?? input.repetitions }
@@ -3585,6 +3667,8 @@ export type ListEvalSuiteRunsResult = {
   items: PlatformEvalRun[];
   /** Present only when none of `items` has finished; see `latestFinishedRunFor`. */
   latestFinishedRun?: PlatformEvalRun | null;
+  /** The suite `latestFinishedRun` belongs to, when that is not `suite`. */
+  latestFinishedRunSuite?: { id: string; name: string | null };
 };
 
 export const listEvalSuiteRunsOperation: PlatformOperation<
@@ -3594,13 +3678,15 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
   name: "list_eval_suite_runs",
   title: "List MCPJam eval suite runs",
   description:
-    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has.",
+    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has, from any suite in the project when none was named (`latestFinishedRunSuite` says which).",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     [
       ...result.items,
       ...(result.latestFinishedRun ? [result.latestFinishedRun] : []),
-    ].map((run) => evalRunRef(run.id, result.suite.id, result.project?.id))
+    ].map((run) =>
+      evalRunRef(run.id, run.suiteId ?? result.suite.id, result.project?.id)
+    )
   ),
   inputSchema: evalSuiteScopedInput,
   async execute(input, { client, signal, onScopeResolved }) {
@@ -3627,11 +3713,25 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
       input.limit,
       listRuns
     );
+    const elsewhere =
+      latestFinishedRun === null && input.suite === undefined
+        ? await latestFinishedRunInProject(client, project, suite.id, signal)
+        : null;
     return {
       project: toSelectedProjectInfo(project),
       suite: { id: suite.id, name: suite.name },
       items,
-      ...(latestFinishedRun === undefined ? {} : { latestFinishedRun }),
+      ...(elsewhere
+        ? {
+            latestFinishedRun: elsewhere.run,
+            latestFinishedRunSuite: {
+              id: elsewhere.suite.id,
+              name: elsewhere.suite.name,
+            },
+          }
+        : latestFinishedRun === undefined
+          ? {}
+          : { latestFinishedRun }),
     };
   },
 };
@@ -3662,7 +3762,7 @@ const modelSelectionInput = z
     source: z
       .enum(MODEL_SELECTION_SOURCES)
       .describe(
-        "Whose credentials pay for and serve the call: `hosted` (MCPJam), `org` (an organization provider) or `local` (a provider on the user's own machine)."
+        "Whose credentials pay for and serve the call: `hosted` (MCPJam), `org` (an organization provider), `local` (a provider on the user's own machine) or `account` (the client runtime's own account, such as Cursor or a signed-in claude.ai)."
       ),
     connectionRef: z
       .union([
@@ -3951,7 +4051,8 @@ const composeRunTargetInput = z
       .describe(
         "Client (name or ID) the composed stack runs as." +
           DEPRECATED_HOST_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     serverGroup: z
       .string()
       .trim()
@@ -4144,6 +4245,11 @@ const RUN_KNOB_FIELDS = {
     .describe(
       "Approve `approximated` imported cases for THIS RUN ONLY. Each entry names a hosted test-case id and a reason (1-500 characters). The approver's identity and the approval time are derived by the server and frozen into the run's own snapshot — never supplied here. Approval does not persist: the next run of the same case needs a new one."
     ),
+  mode: evalRunModeSchema
+    .optional()
+    .describe(
+      "`live` (the default) sends each prompt to the model. `frozen` replays the tool calls each prompt recorded instead, with no model and no model tokens: checks on the model's reply or its choice of tools are skipped, and a case with an agent step or with nothing recorded is refused."
+    ),
 } as const;
 
 const evalAccountSelectionsSchema = z.array(z.object({
@@ -4203,14 +4309,16 @@ const runEvalSuiteInput = z
       .optional()
       .describe(
         EVAL_CLIENT_SELECTOR_DESCRIPTION + DEPRECATED_HOST_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     hosts: z
       .array(z.string().trim().min(1))
       .min(1)
       .optional()
       .describe(
         EVAL_CLIENTS_SELECTOR_DESCRIPTION + DEPRECATED_HOSTS_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     allAttached: z
       .boolean()
       .optional()
@@ -4338,6 +4446,8 @@ export type RunEvalSuiteResult = {
   caseUpsert?: PlatformEvalRunCreated["caseUpsert"];
 };
 
+type RoundLaunch = { climbId: string; experiment: import("./climb-types.js").PlatformExperimentLaunch };
+
 export const runEvalSuiteOperation: PlatformOperation<
   RunEvalSuiteInput,
   RunEvalSuiteResult
@@ -4373,10 +4483,14 @@ export const runEvalSuiteOperation: PlatformOperation<
         ];
   }),
   inputSchema: runEvalSuiteInput,
-  async execute(
-    rawInput,
-    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }
-  ) {
+  execute: (input, context) => executeSuite(input, context),
+};
+
+async function executeSuite(
+    rawInput: RunEvalSuiteInput,
+    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }: PlatformOperationContext,
+    round?: RoundLaunch
+  ): Promise<RunEvalSuiteResult & { roundNumber?: number }> {
     // One selector before anything reads one: `client`/`clients` fold onto
     // `host`/`hosts`, and both spellings of one selector is a refusal.
     const input = foldComposeClientSelector(foldClientSelectors(rawInput));
@@ -4668,11 +4782,7 @@ export const runEvalSuiteOperation: PlatformOperation<
     const suiteInfo = { id: suite.id, name: suite.name };
 
     if (plan.kind === "single") {
-      const created = await createEvalRunOrReportCompose(composed, () =>
-        client.createEvalRun(
-          {
-            projectId: project.id,
-            body: {
+      const body = {
               suiteId: suite.id,
               ...(plan.serverIds ? { serverIds: plan.serverIds } : {}),
               // Paired with `serverIds` by index. A launch that re-authors the
@@ -4689,10 +4799,11 @@ export const runEvalSuiteOperation: PlatformOperation<
               ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
               ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
               ...knobs,
-            },
-          },
-          { signal }
-        )
+      };
+      const created = await createEvalRunOrReportCompose(composed, () =>
+        round
+          ? client.launchClimbRound({ projectId: project.id, ...round, launch: body }, { signal })
+          : client.createEvalRun({ projectId: project.id, body }, { signal })
       );
       const servers =
         overrideServers?.map((server) => ({
@@ -4710,6 +4821,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       return {
         project: projectInfo,
         suite: suiteInfo,
+        ...("number" in created && typeof created.number === "number" ? { roundNumber: created.number } : {}),
         outcome: "started",
         startedCount: 1,
         failedCount: 0,
@@ -4738,6 +4850,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       };
     }
 
+    if (round) throw operationInputError("A round needs exactly one target.");
     const group = await createEvalRunOrReportCompose(composed, () =>
       createEvalRunGroupOrExplain(
         client,
@@ -4832,8 +4945,7 @@ export const runEvalSuiteOperation: PlatformOperation<
           }
         : {}),
     };
-  },
-};
+}
 
 const runEvalCaseInput = z
   .object({
@@ -4879,7 +4991,8 @@ const runEvalCaseInput = z
       .describe(
         "One client ATTACHED to the suite (name or ID) to run this case against, so the run is stamped with that client's configuration. Mutually exclusive with `environment` and `servers`." +
           DEPRECATED_HOST_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     compose: composeRunTargetInput.optional(),
     iterations: RUN_KNOB_FIELDS.iterations,
     repetitions: RUN_KNOB_FIELDS.repetitions,
@@ -4891,6 +5004,7 @@ const runEvalCaseInput = z
     // very same case. Two ways to run one case should not disagree about
     // whether it may run.
     importApprovals: RUN_KNOB_FIELDS.importApprovals,
+    mode: RUN_KNOB_FIELDS.mode,
   })
   .superRefine((input, ctx) => {
     if (input.iterations !== undefined && input.repetitions !== undefined) {
@@ -5075,6 +5189,7 @@ export const runEvalCaseOperation: PlatformOperation<
             ...(input.importApprovals?.length
               ? { importApprovals: input.importApprovals }
               : {}),
+            ...(input.mode ? { mode: input.mode } : {}),
           },
         },
         { signal }
@@ -5156,16 +5271,46 @@ const stepInputSchema = z
     z
       .object({
         id: z.string().min(1),
+        kind: z.literal("agent"),
+        instruction: z.string().min(1),
+        toolName: z.string().min(1).optional(),
+        maxActions: z.number().int().optional(),
+        timeoutMs: z.number().int().optional(),
+        canApprove: z.boolean().optional(),
+      })
+      .passthrough(),
+    z
+      .object({
+        id: z.string().min(1),
         kind: z.literal("assert"),
         assertion: z.record(z.string(), z.any()),
       })
       .passthrough(),
   ])
-  .describe("One authored test step (prompt | toolCall | interact | assert).");
+  .describe(
+    "One authored test step (prompt | toolCall | interact | agent | assert). An `agent` step is an instruction an agent carries out in an app at run time."
+  );
+
+/**
+ * Where a new case came from, accepted on CREATE only, like its declared id: a
+ * saved case's origin is not something an update may change.
+ */
+const caseCreateSourceField = caseCreateSourceSchema
+  .optional()
+  .describe(
+    "The session the case was compiled from: {chatSessionId, promptIndex?, contentTransferAcknowledged?}. The platform checks the session may be saved as a case and records it on the case's first revision. A User Testing session needs contentTransferAcknowledged: true where the platform enforces it."
+  );
 
 const evalCaseInput = z.object({
   title: z.string().trim().min(1).describe("Short label for the test case."),
   inputAnswers: inputAnswersSchema.optional(),
+  // Named here, or the object would strip it and a proposed case would lose
+  // its recorded approvals on the way to the suite.
+  toolApprovals: toolApprovalsSchema
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording."
+    ),
   intent: caseIntentSchema
     .optional()
     .describe(
@@ -5215,6 +5360,12 @@ const evalCaseInput = z.object({
     .passthrough()
     .optional()
     .describe("Per-case system prompt / temperature / tool-choice overrides."),
+  failOnToolError: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a tool call that returns an error fails the case. On unless set to false; set false when the agent may recover from a tool error."
+    ),
   matchOptions: z
     .record(z.string(), z.any())
     .optional()
@@ -5239,7 +5390,8 @@ const evalCaseInput = z.object({
     .optional()
     .describe(
       "DEPRECATED spelling of `checks`, which means exactly this. Per-case check gate (advanced)."
-    ),
+    )
+    .meta({ deprecated: true }),
   model: z
     .string()
     .trim()
@@ -5254,6 +5406,7 @@ const evalCaseInput = z.object({
     .describe(
       "Per-case provider override; defaults to the suite-level provider."
     ),
+  source: caseCreateSourceField,
 });
 
 // STRICT: `--json` / MCP args that invent a top-level key must fail
@@ -5525,6 +5678,18 @@ const caseFieldsShape = {
     .describe(
       "What the run answers when a server asks a question mid-run: a list of replies, the first whose listed fields (server, tool, message) all fit answers. Each is {action: accept|decline|cancel, content?, server?, tool?, message?}. On an update, replaces the list; pass null to clear it."
     ),
+  toolApprovals: toolApprovalsSchema
+    .nullable()
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording. On an update, replaces the list; pass null to clear it."
+    ),
+  failOnToolError: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a tool call that returns an error fails the case. On unless set to false; set false when the agent may recover from a tool error."
+    ),
 } as const;
 
 /** Build the public case body forwarded to the route (drops undefined keys). */
@@ -5553,12 +5718,13 @@ const declaredCaseIdField = opaqueIdSchema
     "Stable declared id for the case (e.g. from a suite file). Minted for you when omitted."
   );
 
-/** `buildCaseBody` plus the create-only declared id. */
+/** `buildCaseBody` plus the create-only declared id and source. */
 function buildCreateCaseBody(
   input: Record<string, unknown>
 ): Record<string, unknown> {
   const body = buildCaseBody(input);
   if (input.id !== undefined) body.id = input.id;
+  if (input.source !== undefined) body.source = input.source;
   // Not a case field — the marker that says this write IS the suite file, the
   // same one the batch form sends. Without it a CI-owned suite refuses
   // `case.create`, so single-case file sync could not write what the batch
@@ -5885,7 +6051,8 @@ const updateEvalSuiteInput = z
       .optional()
       .describe(
         "Client attachments (replace-all)." + DEPRECATED_HOSTS_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     settings: z
       .strictObject({
         minimumAccuracy: z.number().min(0).max(100).optional(),
@@ -6523,6 +6690,7 @@ const createEvalCaseInput = z.object({
   ...caseFieldsShape,
   title: z.string().trim().min(1).describe("Short case label."),
   id: declaredCaseIdField,
+  source: caseCreateSourceField,
 });
 export type CreateEvalCaseInput = z.infer<typeof createEvalCaseInput>;
 
@@ -6572,6 +6740,7 @@ const createEvalCasesInput = z.object({
         ...caseFieldsShape,
         title: z.string().trim().min(1).describe("Short case label."),
         id: declaredCaseIdField,
+        source: caseCreateSourceField,
       })
     )
     .min(1)
@@ -7211,6 +7380,10 @@ export type GetEvalRunResult = {
   decisionSummary?: PlatformEvalRunDecisionSummary;
 };
 
+/** Launches a round through the isolated single-target path. */
+export const submitClimbRoundOperation =
+  createSubmitClimbRoundOperation({ execute: executeSuite });
+
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,
   GetEvalRunResult
@@ -7348,7 +7521,7 @@ export const listEvalRunIterationsOperation: PlatformOperation<
   name: "list_eval_run_iterations",
   title: "List MCPJam eval run iterations",
   description:
-    "List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, and latency. Paginated — pass nextCursor back as cursor for the next page.",
+    "List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, latency, and where each iteration stands with the goal judge (`judges.goalCompletion`). Paginated — pass nextCursor back as cursor for the next page.",
   readOnly: true,
   permalink: noPermalink(
     "no-addressable-resource",
@@ -7461,6 +7634,34 @@ const evalIterationTraceInput = evalRunScopedInput.extend({
     .min(1)
     .describe("Iteration ID, as returned by list_eval_run_iterations."),
 });
+
+const evalIterationOriginInput = evalIterationTraceInput.partial({ project: true });
+
+export const getEvalIterationOriginOperation = {
+  name: "get_eval_iteration_origin",
+  title: "Get MCPJam eval iteration origin",
+  description:
+    "Read the verified source session, persona name, and goal saved when this eval iteration's case was imported. The origin describes the original session. It may be unavailable or differ from the current case.",
+  readOnly: true,
+  permalink: noPermalink(
+    "no-addressable-resource",
+    "The origin is a historical snapshot and has no page of its own."
+  ),
+  inputSchema: evalIterationOriginInput,
+  async execute(input, { client, signal, onScopeResolved }) {
+    const { project } = await resolveProjectOrThrow(
+      { client, signal, onScopeResolved },
+      input.project
+    );
+    return client.getEvalIterationOrigin(
+      { projectId: project.id, runId: input.runId, iterationId: input.iterationId },
+      { signal }
+    );
+  },
+} satisfies PlatformOperation<
+  z.infer<typeof evalIterationOriginInput>,
+  Awaited<ReturnType<PlatformApiClient["getEvalIterationOrigin"]>>
+>;
 
 export type GetEvalIterationTraceInput = z.infer<
   typeof evalIterationTraceInput
@@ -9383,7 +9584,7 @@ export const sendChatMessageOperation: PlatformOperation<
   name: "send_chat_message",
   title: "Send one agent Playground message",
   description:
-    "Send one message to a project's MCP servers and get the model's reply PLUS the telemetry a participant could not see: which tools ran, with what arguments, what each returned, per-call latency, and token usage. Pass the returned sessionId back to continue the conversation. SPENDS model credits per call. Configuration (model, target, system prompt, tool mode) pins on the first turn; a continuation that resends it is refused. Tools default to read_only; toolMode:'auto' may cause real external side effects. Pass hostId (or target an environment, which pins its own host) to run a saved host — including one that declares a real agent harness; the response's `engine` field always names what actually ran.",
+    "Send one message to a project's MCP servers and get the model's reply PLUS the telemetry a participant could not see: which tools ran, with what arguments, what each returned, per-call latency, and token usage. Pass the returned sessionId back to continue the conversation. SPENDS model credits per call. Configuration (model, target, system prompt, tool mode) pins on the first turn; a continuation that resends it is refused. Tools default to read_only; toolMode:'auto' may cause real external side effects. Pass hostId (or target an environment, which pins its own host) to run a saved host — including one that declares a real agent harness; the response's `engine` field always names what actually ran. For full, uncut content, export the session with request_session_export.",
   readOnly: false,
   // Unknowable upstream of the call in the SAME sense `call_server_tool` is:
   // under `auto` this executes arbitrary third-party tools, and softening the
@@ -9732,7 +9933,7 @@ export const getChatSessionOperation: PlatformOperation<
   name: "get_chat_session",
   title: "Read a chat session's messages",
   description:
-    "Return a session's metadata plus a bounded window of its raw messages, indexed by ABSOLUTE transcript position. The companion to get_chat_session_trace: spans reference messages by index, so resolving a span to the payload that produced it needs both. A transcript that could not be read reports transcriptUnavailable and a null messageCount rather than an empty conversation.",
+    "Return a session's metadata plus a bounded window of its raw messages, indexed by ABSOLUTE transcript position. The companion to get_chat_session_trace: spans reference messages by index, so resolving a span to the payload that produced it needs both. A transcript that could not be read reports transcriptUnavailable and a null messageCount rather than an empty conversation. For full, uncut content, export the session with request_session_export.",
   readOnly: true,
   permalink: derivePermalinks((result) => [
     { type: "chat_session", id: result.sessionId, ...projectIdOf(result) },
@@ -11114,11 +11315,40 @@ async function resolveEnvironmentSelector(
   const preferredHasName = preferred.some(
     (item) => item.name?.toLocaleLowerCase() === normalizedSelector
   );
+  if (
+    !preferredHasName &&
+    !page.items.some(
+      (item) => item.name?.toLocaleLowerCase() === normalizedSelector
+    )
+  ) {
+    throw unknownEnvironmentError(trimmedSelector, project, page.items);
+  }
   return resolveByIdOrName(
     preferredHasName ? preferred : page.items,
     selector,
     "Project environment",
     `project "${project.name}"`
+  );
+}
+
+/**
+ * No environment has this id or name. Unnamed environments (the ad-hoc ones
+ * eval runs and compose create) never match a name: a run shows one under a
+ * label like "MCPJam · eval settings · <model>", which is not its name, so the
+ * message says to use the id rather than claim the project has none.
+ */
+function unknownEnvironmentError(
+  selector: string,
+  project: { name: string },
+  environments: Array<{ id: string; name?: string | null }>
+): PlatformApiError {
+  const named = environments.filter((item) => item.name);
+  const listed =
+    named.length > 0
+      ? ` Named environments: ${formatResourceList(named)}.`
+      : " It has no named environments.";
+  return resolutionError(
+    `Project environment "${selector}" was not found in project "${project.name}".${listed} An unnamed environment, such as the \`environment\` an eval run records, is addressed by its id.`
   );
 }
 
@@ -12850,19 +13080,32 @@ export const getProjectServerOperation: PlatformOperation<
 > = {
   name: "get_project_server",
   title: "Get a project MCP server",
-  description: "Read one saved MCP server by project and server id.",
+  description: "Read one saved MCP server by project and server name or ID.",
   readOnly: true,
   permalink: derivePermalinks((result) => [
     { type: "project_server", id: result.id, ...projectIdOf(result) },
   ]),
-  inputSchema: projectServerSelectorInput,
+  inputSchema: projectScopedInput.extend({
+    serverId: z.string().trim().min(1).describe(SERVER_SELECTOR_DESCRIPTION),
+  }),
   async execute(input, { client, signal, onScopeResolved }) {
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
       input.project
     );
+    // Every sibling server tool takes a name, so callers pass one here too.
+    const page = await client.listProjectServers(
+      { projectId: project.id },
+      { signal }
+    );
+    const server = resolveByIdOrName(
+      page.items,
+      input.serverId,
+      "Server",
+      `project "${project.name}"`
+    );
     return client.getProjectServer(
-      { projectId: project.id, serverId: input.serverId },
+      { projectId: project.id, serverId: server.id },
       { signal }
     );
   },
@@ -13037,7 +13280,8 @@ const goalRunsInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Goal id, from list_goals." + DEPRECATED_GOAL_SELECTOR_SUFFIX),
+    .describe("Goal id, from list_goals." + DEPRECATED_GOAL_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
   cursor: z
     .string()
     .trim()
@@ -13164,7 +13408,7 @@ export const listGoalRunSessionsOperation: PlatformOperation<
   name: "list_goal_run_sessions",
   title: "List the sessions a goal run produced",
   description:
-    "The chat sessions a goal run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. Transcript bodies are not on this API yet; use the returned `id` in the app to open a session.",
+    "The chat sessions a goal run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. get_chat_session reads a session's transcript by the row's `id`.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.items.map((session) => ({
@@ -13216,7 +13460,8 @@ const launchGoalRunInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Goal id to launch." + DEPRECATED_GOAL_SELECTOR_SUFFIX),
+    .describe("Goal id to launch." + DEPRECATED_GOAL_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
   idempotencyKey: z
     .string()
     .trim()
@@ -13263,7 +13508,7 @@ export const launchGoalRunOperation: PlatformOperation<
   risk: "spend",
   title: "Launch an MCPJam goal run",
   description:
-    "Start a goal run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. Idempotent on idempotencyKey: a retry with the same key does not run the goal twice. Behind the sandboxes-enabled beta.",
+    "Start a goal run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. Idempotent on idempotencyKey: a retry with the same key does not run the goal twice.",
   readOnly: false,
   permalink: derivePermalinks((result) => [
     {
@@ -13340,7 +13585,8 @@ const goalSelectorInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Goal id." + DEPRECATED_GOAL_SELECTOR_SUFFIX),
+    .describe("Goal id." + DEPRECATED_GOAL_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
 });
 
 export type GetGoalInput = z.infer<typeof goalSelectorInput>;
@@ -13488,6 +13734,7 @@ const createGoalInput = z.object({
     .describe(
       "The goal-completion judge that grades each session against the goal. Omit it for the managed defaults (enabled, automatic, the default judge model)."
     ),
+  ...goalLineageCreateInputShape,
   idempotencyKey: z.string().trim().min(1).max(200).optional(),
 });
 
@@ -13504,7 +13751,7 @@ export const createGoalOperation: PlatformOperation<
   name: "create_goal",
   title: "Create an MCPJam goal",
   description:
-    "Author a goal: a persona, a task, and the environments to pursue it against. Creating does NOT run it — launch_goal_run does, and that is the call that spends. Behind the sandboxes-enabled beta.",
+    "Author a goal: a persona, a task, and the environments to pursue it against. Creating does NOT run it — launch_goal_run does, and that is the call that spends.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -13533,6 +13780,7 @@ export const createGoalOperation: PlatformOperation<
           ? { environmentIds: input.environmentIds }
           : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
+        ...pickGoalLineage(input),
       },
       {
         signal,
@@ -13566,6 +13814,7 @@ const updateGoalInput = goalSelectorInput.extend({
     .describe(
       "Only the judge fields you pass change; a new model drops the stored selection unless it names the same model. null clears the judge back to the managed defaults."
     ),
+  ...goalLineageUpdateInputShape,
 });
 
 export type UpdateGoalInput = z.infer<typeof updateGoalInput>;
@@ -13610,6 +13859,7 @@ export const updateGoalOperation: PlatformOperation<
           ? { setupWrites: input.setupWrites }
           : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
+        ...pickGoalLineage(input),
       },
       { signal }
     );
@@ -13895,7 +14145,7 @@ export const listJourneyRunSessionsOperation: PlatformOperation<
   name: "list_journey_run_sessions",
   title: "List the sessions a journey run produced",
   description:
-    "The chat sessions a journey run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. Transcript bodies are not on this API yet; use the returned `id` in the app to open a session.",
+    "The chat sessions a journey run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. get_chat_session reads a session's transcript by the row's `id`.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.items.map((session) => ({
@@ -13991,7 +14241,7 @@ export const launchJourneyRunOperation: PlatformOperation<
   risk: "spend",
   title: "Launch an MCPJam journey run",
   description:
-    "Start a journey run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. IDEMPOTENT on idempotencyKey: pass one, because a launch spends model credits and a retry must not run the journey twice. Behind the sandboxes-enabled beta.",
+    "Start a journey run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. IDEMPOTENT on idempotencyKey: pass one, because a launch spends model credits and a retry must not run the journey twice.",
   readOnly: false,
   permalink: derivePermalinks((result) => [
     {
@@ -15829,7 +16079,19 @@ const generationGroundingInput = z.object({
   journeyCount: z.number().int().min(1).max(5).optional(),
 });
 
+/**
+ * On by default for the operations, so the CLI, the hosted MCP server and the
+ * public agent ask for it; the deprecated `generate_journeys` does not.
+ */
+const searchDocsInput = z
+  .boolean()
+  .optional()
+  .describe(
+    "Search the product's public docs and ground the drafts in them (default true). Drafts then list their source pages, and the response says which evidence was used. Pass false to draft from the tool list only, which is faster."
+  );
+
 const generatePersonasInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   personaCount: z
     .number()
     .int()
@@ -15857,7 +16119,7 @@ export const generatePersonasOperation: PlatformOperation<
   name: "generate_personas",
   title: "Draft MCPJam personas with a model",
   description:
-    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. A goal draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -15888,6 +16150,7 @@ export const generatePersonasOperation: PlatformOperation<
         ...(input.existingPersonas?.length
           ? { existingPersonas: input.existingPersonas }
           : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );
@@ -15908,6 +16171,7 @@ const generateJourneysInput = generationGroundingInput.extend({
 });
 
 const generateGoalsInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   persona: z
     .object({
       name: z.string().min(1),
@@ -15942,7 +16206,7 @@ export const generateGoalsOperation: PlatformOperation<
   name: "generate_goals",
   title: "Draft MCPJam goals with a model",
   description:
-    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. A draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -15972,6 +16236,7 @@ export const generateGoalsOperation: PlatformOperation<
           : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(goalDraftCount !== undefined ? { goalCount: goalDraftCount } : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );
@@ -16251,7 +16516,8 @@ const swarmRunSelectorInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Swarm run id." + DEPRECATED_SWARM_RUN_SELECTOR_SUFFIX),
+    .describe("Swarm run id." + DEPRECATED_SWARM_RUN_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
 });
 
 export type GetSwarmRunInsightsInput = z.infer<typeof swarmRunSelectorInput>;
@@ -16634,7 +16900,8 @@ const studySelectorInput = z.object({
     .describe(
       "Study id (the `id` from list_studies / publish_study)." +
         DEPRECATED_STUDY_SELECTOR_SUFFIX
-    ),
+    )
+    .meta({ deprecated: true }),
 });
 
 export type ListStudiesResult = {
@@ -19489,8 +19756,32 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  // Session review: read what an eval run did, write notes and findings.
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
+  // Climbs: try changes on a mock of the server, one round at a time.
+  startClimbOperation,
+  getClimbOperation,
+  getClimbChangesOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
+  // Evaluation reports: a report's steps, its checkpoints and its versions.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no
@@ -19541,6 +19832,14 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -19592,6 +19891,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   cancelEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,
@@ -19614,18 +19914,36 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listChatSessionsOperation,
   searchSessionsOperation,
   sendChatMessageOperation,
+  getChatTurnApprovalsOperation,
   driveChatSessionBrowserOperation,
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
-  compileRecordedAppCaseOperation,
+  requestSessionExportOperation,
+  getSessionExportOperation,
+  listExportDestinationsOperation,
+  getExportDestinationOperation,
+  createExportDestinationOperation,
+  updateExportDestinationOperation,
+  deleteExportDestinationOperation,
+  testExportDestinationOperation,
   summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listGoalsOperation,
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   // Studies. The deprecated `*_scenario` and `*_user_testing_*` operations are
   // deliberately NOT here, for the same reason the `*_host` ones are not: every
   // registered surface partitions this list, so leaving them out is what

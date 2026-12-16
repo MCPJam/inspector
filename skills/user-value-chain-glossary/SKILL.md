@@ -1,6 +1,6 @@
 ---
 name: user-value-chain-glossary
-description: Defines every member of MCPJam's user-value chain vocabulary — the six stages, the five stage states, the twenty-nine stage reasons, the seven failure categories, the four verdicts, the stage-analytics exclusion classes, the five friction signals and the nine suspected conditions, and the swarm findings vocabularies — plus the population rules that decide what a count means. Use when reading a `decisionSummary`, a stage chain, a trial's `frictionSignals` or `suspectedConditionVerdict`, or stage analytics returned by MCPJam's eval tools and you need to know what a wire value means or whether a number can be compared.
+description: Defines every member of MCPJam's user-value chain vocabulary — the six stages, the five stage states, the thirty stage reasons, the seven failure categories, the four verdicts, the stage-analytics exclusion classes, the five friction signals and the nine suspected conditions, and the swarm findings vocabularies — plus the population rules that decide what a count means. Use when reading a `decisionSummary`, a stage chain, a trial's `frictionSignals` or `suspectedConditionVerdict`, or stage analytics returned by MCPJam's eval tools and you need to know what a wire value means or whether a number can be compared.
 ---
 
 # The user-value chain, member by member
@@ -67,7 +67,7 @@ never checked" gets read as "it passed".
 | `notMeasured` | not measured | The stage was reached and this run captured nothing that could decide it. **Not a pass.** |
 | `notApplicable` | not applicable to this case | The authored case asserts nothing this stage could decide. **Not a pass.** |
 
-## The twenty-nine stage reasons
+## The thirty stage reasons
 
 Each completes the sentence "…because <reason>". A CLOSED vocabulary: render
 what arrives, never widen it.
@@ -115,6 +115,7 @@ state; it never changes it.
 | `missingToolCall` | an expected tool call was never made |
 | `unexpectedToolCall` | a tool call was made that the case did not expect |
 | `argumentMismatch` | the call arguments did not match what the case expects |
+| `invalidArguments` | the call arguments broke the tool's input schema |
 | `toolError` | the server reported a tool error |
 | `protocolError` | the call never produced a result |
 | `renderFailed` | the widget did not render |
@@ -463,6 +464,7 @@ cut off is never filed under the tool error that preceded it.
 
 | Wire value | Label | Meaning |
 | --- | --- | --- |
+| `approvalUnanswered` | No one could approve a tool call | A tool call needed human approval, but no approver was present, so MCPJam blocked it and nothing ran. |
 | `outputTruncated` | Reply cut off | A turn stopped because it reached its output limit, so whatever it had not written yet was never sent. |
 | `hallucinatedTool` | Called a tool that does not exist | The assistant called a tool name the server does not provide. |
 | `toolErrored` | A tool errored | At least one tool call returned an error. |

@@ -23,6 +23,9 @@ import {
   type ResolvedEnvironmentForLaunch,
 } from "../../services/environments/resolve.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
+import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
+import { evalSkillSessionBearer } from "../../services/evals/server-skill-origin.js";
 import {
   assertEnvironmentQuickRunAdmissible,
   assertNoConflictingEnvironmentOverrides,
@@ -167,6 +170,7 @@ evals.post("/run", async (c) =>
     c,
     async () => {
       const rawBody = await readJsonBody<Record<string, unknown>>(c);
+      const sharedSkillBearer = evalSkillSessionBearer(c);
       // Environment launches carry no browser serverIds (the browser never
       // knows an environment's closed execution set). Prime the hosted
       // connection batch from the authoritative resolution so the manager
@@ -190,6 +194,7 @@ evals.post("/run", async (c) =>
             createConvexClient(bearer),
             {
               serverSource: EVAL_LAUNCH_SERVER_SOURCE,
+              suiteServerSkills: Boolean(sharedSkillBearer),
               ...((await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
               projectId: rawBody.projectId,
               environmentId: rawBody.environmentId,
@@ -264,13 +269,18 @@ evals.post("/run", async (c) =>
         connection ??= current;
         return current.manager;
       }, personalAccounts) : undefined;
-      const { manager, body, convexAuthToken } = connection ?? await open();
-      const close = () => groups ? groups.close() : manager.disconnectAllServers();
+      const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
+      const runBearer = await hostedRunBearer(c, body.projectId, requestBearer);
+      const convexAuthToken: RunBearer = runBearer ?? requestBearer;
+      const close = async () => {
+        runBearer?.stop();
+        await (groups ? groups.close() : manager.disconnectAllServers());
+      };
       let prepared: PreparedEvalRun;
-
       try {
         prepared = await prepareEvalRun(manager, {
           ...body,
+          sharedSkillBearer,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
           } : {}),
@@ -324,7 +334,7 @@ evals.post("/run", async (c) =>
 async function resolveEnvironmentOnRawBody(
   c: Parameters<typeof getConvexBearerForRequest>[0],
   rawBody: Record<string, unknown>,
-  args: { projectId: string; environmentId: string },
+  args: { projectId: string; environmentId: string; runtimeVenue?: "hosted" | "local" },
 ): Promise<ResolvedEnvironmentForLaunch> {
   let resolved: ResolvedEnvironmentForLaunch;
   try {
@@ -333,7 +343,8 @@ async function resolveEnvironmentOnRawBody(
       createConvexClient(await getConvexBearerForRequest(c)),
       {
         serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-              ...((await anyUnattendedLocalHarness(c.req.header("authorization"), args.projectId)) ? { runtimeVenue: "local" as const } : {}),
+        runtimeVenue: args.runtimeVenue ??
+          ((await anyUnattendedLocalHarness(c.req.header("authorization"), args.projectId)) ? "local" : undefined),
         projectId: args.projectId,
         environmentId: args.environmentId,
       },
@@ -415,11 +426,13 @@ async function preflightQuickRunEnvironment(
       : {}),
   };
   assertNoConflictingEnvironmentOverrides(requestFields);
+  const retryTarget = parseWithSchema(hostedRunTestCaseSchema.shape.retryTarget, rawBody.retryTarget);
   // `requestFields` was read before the batch is primed below, so the
   // conflict check compares the BODY's own servers with the resolution.
   const resolved = await resolveEnvironmentOnRawBody(c, rawBody, {
     projectId: requestFields.projectId!,
     environmentId,
+    runtimeVenue: retryTarget?.venue,
   });
   assertNoConflictingEnvironmentOverrides(requestFields, resolved);
   assertEnvironmentQuickRunAdmissible(resolved);
@@ -446,7 +459,8 @@ evals.post("/run-test-case", async (c) => {
       return runEvalTestCaseWithManager(manager, {
         ...body,
         quickRunAccounts: accounts?.accountContext,
-        ...((await anyUnattendedLocalHarness(c.req.header("authorization"), body.projectId)) ? { runtimeVenue: "local" as const } : {}),
+        runtimeVenue: body.retryTarget?.venue ??
+          ((await anyUnattendedLocalHarness(c.req.header("authorization"), body.projectId)) ? "local" : undefined),
         // The DELEGATED JWT: the run's Convex calls use this bearer, and an
         // `sk_` API key 401s Convex's query and action surfaces.
         convexAuthToken: await getConvexBearerForRequest(c),
@@ -471,7 +485,7 @@ evals.post("/run-test-case", async (c) => {
       inputAnswersForBody: async (rawBody) =>
         inputAnswerResolverFor(
           createConvexClient(await getConvexBearerForRequest(c)),
-          { suiteId: rawBody.suiteId, testCaseId: rawBody.testCaseId },
+          { suiteId: rawBody.suiteId, testCaseId: rawBody.testCaseId, testCaseOverrides: rawBody.testCaseOverrides },
         ),
       // Connect as the host this case runs under, not as whichever one the
       // browser had active — same rule as the suite-run and streaming routes.
@@ -598,7 +612,7 @@ evals.post("/stream-test-case", async (c) => {
   );
   const caseInputAnswers = await inputAnswerResolverFor(
     createConvexClient(await getConvexBearerForRequest(c)),
-    { suiteId: rawBody.suiteId, testCaseId: rawBody.testCaseId },
+    { suiteId: rawBody.suiteId, testCaseId: rawBody.testCaseId, testCaseOverrides: rawBody.testCaseOverrides },
   );
   const { manager } = await createAuthorizedManager(
     callerContextFromHono(c),
@@ -731,10 +745,7 @@ evals.post("/replay-run", async (c) =>
   handleRoute(
     c,
     async () => {
-      const body = parseWithSchema(
-        hostedReplayRunSchema,
-        await readJsonBody(c),
-      );
+      const body = parseWithSchema(hostedReplayRunSchema, await readJsonBody(c));
       const convexAuthToken = assertBearerToken(c);
       const convexClient = createConvexClient(convexAuthToken);
       try {
@@ -742,6 +753,7 @@ evals.post("/replay-run", async (c) =>
           convexClient,
           convexAuthToken,
           sourceRunId: body.runId,
+          sharedSkillBearer: evalSkillSessionBearer(c),
           modelApiKeys: body.modelApiKeys,
           notes: body.notes,
           passCriteria: body.passCriteria,
@@ -749,7 +761,6 @@ evals.post("/replay-run", async (c) =>
             ? projectReplayServers(c, convexAuthToken)(target)
             : undefined,
         });
-
         detachPreparedEvalRun({
           prepared,
           convexAuthToken,

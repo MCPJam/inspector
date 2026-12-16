@@ -763,6 +763,55 @@ describe("useChatSession minimal mode parity", () => {
     expect(getTransportRequests().at(-1)).not.toHaveProperty("eventAtTurn");
   });
 
+  it("sends the App whose message started a turn, leaves out a malformed one, and clears it on a typed send", async () => {
+    const app = {
+      toolCallId: "toolu_open",
+      toolName: "create_view",
+      serverId: "srv_1",
+    };
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        minimalMode: true,
+        executionConfig: { systemPrompt: "Prompt" },
+      })
+    );
+
+    act(() => {
+      result.current.sendMessage({ text: "Explain this", appMessageAtTurn: app });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(1);
+    });
+    expect(getTransportRequests().at(-1)).toMatchObject({
+      appMessageAtTurn: app,
+    });
+
+    // The backend would refuse an over-long id: the chat sends without it.
+    act(() => {
+      result.current.sendMessage({
+        text: "again",
+        appMessageAtTurn: { toolCallId: "x".repeat(257) },
+      });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(2);
+    });
+    expect(getTransportRequests().at(-1)).not.toHaveProperty(
+      "appMessageAtTurn"
+    );
+
+    act(() => {
+      result.current.sendMessage({ text: "typed turn" });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(3);
+    });
+    expect(getTransportRequests().at(-1)).not.toHaveProperty(
+      "appMessageAtTurn"
+    );
+  });
+
   it("gives a restored session's continuations its latest turn's event, or none", async () => {
     const event = {
       name: "issue.opened",

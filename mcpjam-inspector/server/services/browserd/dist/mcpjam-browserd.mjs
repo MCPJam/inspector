@@ -10699,7 +10699,7 @@ function pinnedAddressOptions(addresses) {
     autoSelectFamilyAttemptTimeout: 250
   };
 }
-async function startLocalBrowserProxy(policy) {
+async function startLocalBrowserProxy(policy, options = {}) {
   const username = "browser";
   const password = randomBytes4(32).toString("hex");
   const expected = Buffer.from(
@@ -10707,9 +10707,10 @@ async function startLocalBrowserProxy(policy) {
   );
   const sockets = /* @__PURE__ */ new Set();
   let closed = false;
+  let remaining = options.maxTransferBytes ?? Infinity;
   const authorized = (req) => {
     const actual = Buffer.from(req.headers["proxy-authorization"] ?? "");
-    return !closed && policy.isActive() && actual.length === expected.length && timingSafeEqual2(actual, expected);
+    return !closed && remaining > 0 && policy.isActive() && actual.length === expected.length && timingSafeEqual2(actual, expected);
   };
   const server = createServer2(
     { maxHeaderSize: 64 * 1024, requestTimeout: 12e4 },
@@ -10766,11 +10767,19 @@ async function startLocalBrowserProxy(policy) {
     }
   );
   function track(socket) {
-    if (closed || sockets.size >= 256) {
+    if (closed || remaining <= 0 || sockets.size >= 256) {
       socket.destroy();
       return;
     }
     sockets.add(socket);
+    if (options.maxTransferBytes !== void 0) {
+      socket.on("data", (chunk) => {
+        remaining -= chunk.length;
+        if (remaining <= 0) {
+          for (const connection of sockets) connection.destroy();
+        }
+      });
+    }
     socket.once("close", () => sockets.delete(socket));
     socket.on("error", () => socket.destroy());
   }
@@ -10869,6 +10878,7 @@ ${headers.map(
   unsubscribe = policy.onRevoked(close);
   return {
     proxy: { server: url, username, password, bypass: "<-loopback>" },
+    exhausted: () => remaining <= 0,
     close
   };
 }
