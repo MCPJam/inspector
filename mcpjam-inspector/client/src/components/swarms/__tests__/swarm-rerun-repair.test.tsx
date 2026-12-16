@@ -7,8 +7,11 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  canShareRerunReplacement,
+  mergeJudgeModelPick,
   SwarmRerunRepairDialog,
   useSwarmRerunRepair,
   type RerunGoal,
@@ -19,14 +22,34 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   resolve: vi.fn(),
   models: new Array<ModelDefinition>(),
+  requireOrgKeys: true,
+  onManageOrgProviders: undefined as (() => void) | undefined,
 }));
+
 vi.mock("convex/react", () => ({ useConvex: () => mocks }));
+vi.mock("posthog-js/react", () => ({
+  usePostHog: () => ({ capture: vi.fn() }),
+}));
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
+  ProviderLogo: ({ provider }: { provider: string }) => (
+    <span aria-hidden="true">{provider}</span>
+  ),
+}));
+vi.mock("@/stores/preferences/preferences-provider", () => ({
+  usePreferencesStore: (
+    selector: (state: { themeMode: "light" | "dark" }) => unknown,
+  ) => selector({ themeMode: "light" }),
+}));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
 }));
 vi.mock("@/hooks/use-available-models", () => ({
   useAvailableModels: () => ({
     availableModels: mocks.models,
+    modelSelectionsSupported: true,
+    requireOrgKeys: mocks.requireOrgKeys,
+    onManageOrgProviders: mocks.onManageOrgProviders,
     onAddProvider: null,
   }),
 }));
@@ -47,27 +70,25 @@ vi.mock("@/components/environment-composer/environment-composer", () => ({
     </button>
   ),
 }));
-vi.mock("../new-swarm-judge-row", () => ({
-  NewSwarmJudgeRow: () => <div>Judge picker</div>,
-}));
-vi.mock("@/components/chat-v2/chat-input/model-selector", () => ({
-  ModelSelector: ({
-    currentModel,
-    availableModels,
-    onModelChange,
-  }: {
-    currentModel: ModelDefinition;
-    availableModels: ModelDefinition[];
-    onModelChange: (model: ModelDefinition) => void;
-  }) => (
-    <div>
-      <span>{currentModel.name}</span>
-      <button onClick={() => onModelChange(availableModels[1])}>
-        Choose second connection
-      </button>
-    </div>
-  ),
-}));
+
+const orgModelA: ModelDefinition = {
+  id: "gpt-4o",
+  name: "Connection A",
+  provider: "openai",
+  hosted: false,
+  judgeEligible: true,
+  orgProvider: { providerKey: "openai", id: "connection-a" },
+};
+
+const orgModelB: ModelDefinition = {
+  id: "gpt-4o-mini",
+  name: "Connection B",
+  provider: "openai",
+  hosted: false,
+  judgeEligible: true,
+  orgProvider: { providerKey: "openai", id: "connection-b" },
+};
+
 const goal: RerunGoal = {
   runId: "run-old",
   journeyRefId: "journey-old",
@@ -116,6 +137,8 @@ const RERUN = { swarmRunId: "sr_1", journeyRefIds: ["journey-old"] };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.models = [];
+  mocks.requireOrgKeys = true;
+  mocks.onManageOrgProviders = undefined;
   mocks.query.mockResolvedValue(plan(planned()));
   mocks.resolve.mockResolvedValue({ environmentIds: ["env-org"], skipped: [] });
 });
@@ -152,10 +175,10 @@ it("saves only an explicit pick and rechecks the persisted configuration", async
   });
   render(result.current.dialog);
   expect(
-    screen.getByText("Save replacements").closest("button")?.disabled,
-  ).toBe(true);
+    screen.getByRole("button", { name: "Save replacements" }),
+  ).toBeDisabled();
   fireEvent.click(screen.getByText("Choose organization target"));
-  fireEvent.click(screen.getByText("Save replacements"));
+  fireEvent.click(screen.getByRole("button", { name: "Save replacements" }));
   await waitFor(() =>
     expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), {
       runId: "run-old",
@@ -203,30 +226,62 @@ it("keeps the repair open after a rejected save", async () => {
     <SwarmRerunRepairDialog projectId="project" goal={goal} onDone={onDone} />,
   );
   fireEvent.click(screen.getByText("Choose organization target"));
-  fireEvent.click(screen.getByText("Save replacements"));
+  fireEvent.click(screen.getByRole("button", { name: "Save replacements" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "This connection is no longer available.",
   );
   expect(onDone).not.toHaveBeenCalled();
 });
 
-it("keeps the simulated user model tied to the explicitly picked connection", async () => {
-  mocks.models = [
-    {
-      id: "gpt-4o",
-      name: "Connection A",
-      provider: "openai",
-      hosted: false,
-      orgProvider: { providerKey: "openai", id: "connection-a" },
-    },
-    {
-      id: "gpt-4o",
-      name: "Connection B",
-      provider: "openai",
-      hosted: false,
-      orgProvider: { providerKey: "openai", id: "connection-b" },
-    },
-  ];
+it("lets the user pick the sole allowed simulated user model using the real ModelSelector", async () => {
+  const user = userEvent.setup();
+  mocks.models = [orgModelA];
+  mocks.mutation.mockResolvedValue("repaired");
+  const onDone = vi.fn();
+  render(
+    <SwarmRerunRepairDialog
+      projectId="project"
+      goal={{
+        ...goal,
+        problems: [
+          {
+            dependency: "persona",
+            label: "Simulated user",
+            reason: "Choose an organization model.",
+          },
+        ],
+      }}
+      onDone={onDone}
+    />,
+  );
+  const saveButton = screen.getByRole("button", { name: "Save replacements" });
+  expect(saveButton).toBeDisabled();
+  expect(screen.getByTestId("swarm-rerun-persona-model-trigger")).toHaveTextContent(
+    "Choose a simulated user model",
+  );
+
+  await user.click(screen.getByTestId("swarm-rerun-persona-model-trigger"));
+  await user.click(await screen.findByText("Connection A"));
+
+  expect(saveButton).toBeEnabled();
+  await user.click(saveButton);
+  await waitFor(() =>
+    expect(mocks.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        personaSelection: expect.objectContaining({
+          modelId: "openai/gpt-4o",
+          connectionRef: { kind: "orgProvider", id: "connection-a" },
+        }),
+      }),
+    ),
+  );
+  expect(onDone).toHaveBeenCalledWith(true);
+});
+
+it("lets the user pick the first of two allowed simulated user models using the real ModelSelector", async () => {
+  const user = userEvent.setup();
+  mocks.models = [orgModelA, orgModelB];
   mocks.mutation.mockResolvedValue("repaired");
   render(
     <SwarmRerunRepairDialog
@@ -244,18 +299,377 @@ it("keeps the simulated user model tied to the explicitly picked connection", as
       onDone={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByText("Choose second connection"));
-  expect(screen.getByText("Connection B")).toBeTruthy();
-  fireEvent.click(screen.getByText("Save replacements"));
+  const saveButton = screen.getByRole("button", { name: "Save replacements" });
+  expect(saveButton).toBeDisabled();
+
+  await user.click(screen.getByTestId("swarm-rerun-persona-model-trigger"));
+  await user.click(await screen.findByText("Connection A"));
+
+  expect(saveButton).toBeEnabled();
+  await user.click(saveButton);
   await waitFor(() =>
     expect(mocks.mutation).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         personaSelection: expect.objectContaining({
           modelId: "openai/gpt-4o",
-          connectionRef: { kind: "orgProvider", id: "connection-b" },
+          connectionRef: { kind: "orgProvider", id: "connection-a" },
         }),
       }),
     ),
   );
+});
+
+it("keeps Save disabled when only the judge is blocked until a replacement judge is picked", async () => {
+  const user = userEvent.setup();
+  mocks.models = [orgModelA];
+  mocks.mutation.mockResolvedValue("repaired");
+  const onDone = vi.fn();
+  render(
+    <SwarmRerunRepairDialog
+      projectId="project"
+      goal={{
+        ...goal,
+        judgeConfig: {
+          goalCompletion: {
+            judgeModel: "anthropic/claude-haiku-4.5",
+            threshold: 0.8,
+            role: "required",
+          },
+          rubricChecks: { enabled: true },
+        },
+        problems: [
+          {
+            dependency: "judge",
+            label: "The judge",
+            reason: "Choose a judge model from an organization provider.",
+          },
+        ],
+      }}
+      onDone={onDone}
+    />,
+  );
+  const saveButton = screen.getByRole("button", { name: "Save replacements" });
+  expect(saveButton).toBeDisabled();
+
+  await user.click(screen.getByTestId("new-swarm-judge-model-trigger"));
+  await user.click(await screen.findByText("Connection A"));
+
+  expect(saveButton).toBeEnabled();
+  await user.click(saveButton);
+  await waitFor(() =>
+    expect(mocks.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        judgeConfig: expect.objectContaining({
+          rubricChecks: { enabled: true },
+          goalCompletion: expect.objectContaining({
+            judgeModel: "openai/gpt-4o",
+            threshold: 0.8,
+            role: "required",
+            judgeSelection: expect.objectContaining({
+              connectionRef: { kind: "orgProvider", id: "connection-a" },
+            }),
+          }),
+        }),
+      }),
+    ),
+  );
+  expect(onDone).toHaveBeenCalledWith(true);
+});
+
+it("bulk applies only the picked models across goals, preserves per-goal judge settings, and continues after a partial failure", async () => {
+  const user = userEvent.setup();
+  mocks.models = [orgModelA];
+  const problems = [
+    {
+      dependency: "persona",
+      label: "Simulated user",
+      reason: "Choose an organization model.",
+    },
+    {
+      dependency: "judge",
+      label: "The judge",
+      reason: "Choose a judge model.",
+    },
+  ];
+  const goal1 = planned({
+    goalId: "journey-1",
+    originalGoalId: "journey-1",
+    sourceRunId: "run-1",
+    name: "Goal 1",
+    updatedAt: 10,
+    judgeConfig: {
+      goalCompletion: { threshold: 0.7, role: "required", autoRun: false },
+      rubricChecks: { enabled: true },
+    },
+    modelProblems: problems,
+  });
+  const goal2 = planned({
+    goalId: "journey-2",
+    originalGoalId: "journey-2",
+    sourceRunId: "run-2",
+    name: "Goal 2",
+    updatedAt: 20,
+    judgeConfig: {
+      goalCompletion: { threshold: 0.9, role: "advisory", autoRun: true },
+      customJudges: { enabled: true },
+    },
+    modelProblems: problems,
+  });
+  const goal3 = planned({
+    goalId: "journey-3",
+    originalGoalId: "journey-3",
+    sourceRunId: "run-3",
+    name: "Goal 3",
+    updatedAt: 30,
+    judgeConfig: {
+      goalCompletion: { threshold: 0.6 },
+    },
+    modelProblems: problems,
+  });
+
+  mocks.query
+    .mockResolvedValueOnce(plan(goal1, goal2, goal3))
+    .mockResolvedValueOnce(
+      plan(
+        { ...goal1, goalId: "journey-1-repaired", modelProblems: [] },
+        goal2,
+        { ...goal3, goalId: "journey-3-repaired", modelProblems: [] },
+      ),
+    )
+    .mockResolvedValueOnce(
+      plan(
+        { ...goal1, goalId: "journey-1-repaired", modelProblems: [] },
+        { ...goal2, goalId: "journey-2-repaired", modelProblems: [] },
+        { ...goal3, goalId: "journey-3-repaired", modelProblems: [] },
+      ),
+    );
+
+  mocks.mutation
+    .mockResolvedValueOnce("journey-1-repaired")
+    .mockRejectedValueOnce({ data: { message: "Goal 2 setup changed." } })
+    .mockResolvedValueOnce("journey-3-repaired")
+    .mockResolvedValueOnce("journey-2-repaired");
+
+  const { result } = renderHook(() => useSwarmRerunRepair("project"));
+  let prepared: Promise<string[] | null>;
+  await act(async () => {
+    prepared = result.current.prepare({
+      swarmRunId: "sr_1",
+      journeyRefIds: ["journey-1", "journey-2", "journey-3"],
+    });
+  });
+
+  const view = render(result.current.dialog);
+  expect(screen.getByText("Goal 1 of 3")).toBeTruthy();
+  const checkbox = screen.getByRole("checkbox", {
+    name: "Apply these choices to all 3 goals with the same blocked models",
+  });
+  expect(checkbox).not.toBeChecked();
+
+  await user.click(screen.getByTestId("swarm-rerun-persona-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /Connection A/ }));
+  await user.click(screen.getByTestId("new-swarm-judge-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /Connection A/ }));
+  await user.click(checkbox);
+  expect(checkbox).toBeChecked();
+
+  await user.click(screen.getByRole("button", { name: "Save replacements" }));
+
+  // Goal 1 and Goal 3 saved with their own judge settings preserved; Goal 2 failed.
+  await waitFor(() => expect(mocks.mutation).toHaveBeenCalledTimes(3));
+  expect(mocks.mutation).toHaveBeenNthCalledWith(
+    1,
+    expect.anything(),
+    expect.objectContaining({
+      runId: "run-1",
+      journeyRefId: "journey-1",
+      judgeConfig: expect.objectContaining({
+        rubricChecks: { enabled: true },
+        goalCompletion: expect.objectContaining({
+          threshold: 0.7,
+          role: "required",
+          autoRun: false,
+          judgeModel: "openai/gpt-4o",
+        }),
+      }),
+    }),
+  );
+  expect(mocks.mutation).toHaveBeenNthCalledWith(
+    2,
+    expect.anything(),
+    expect.objectContaining({
+      runId: "run-2",
+      journeyRefId: "journey-2",
+      judgeConfig: expect.objectContaining({
+        customJudges: { enabled: true },
+        goalCompletion: expect.objectContaining({
+          threshold: 0.9,
+          role: "advisory",
+          autoRun: true,
+          judgeModel: "openai/gpt-4o",
+        }),
+      }),
+    }),
+  );
+  expect(mocks.mutation).toHaveBeenNthCalledWith(
+    3,
+    expect.anything(),
+    expect.objectContaining({
+      runId: "run-3",
+      journeyRefId: "journey-3",
+      judgeConfig: expect.objectContaining({
+        goalCompletion: expect.objectContaining({
+          threshold: 0.6,
+          judgeModel: "openai/gpt-4o",
+        }),
+      }),
+    }),
+  );
+
+  // Dialog advances to remaining Goal 2 with accurate progress ("Goal 3 of 3") and failure alert.
+  await waitFor(() => expect(result.current.dialog).not.toBeNull());
+  view.rerender(result.current.dialog);
+  expect(screen.getByText("Goal 2")).toBeTruthy();
+  expect(screen.getByText("Goal 3 of 3")).toBeTruthy();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Saved 2 goals. Could not save Goal 2: Goal 2 setup changed.",
+  );
+  expect(
+    screen.queryByRole("checkbox", { name: /Apply these choices/i }),
+  ).toBeNull();
+
+  // User completes Goal 2 and the rerun proceeds with all 3 repaired goals.
+  await user.click(screen.getByTestId("swarm-rerun-persona-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /Connection A/ }));
+  await user.click(screen.getByTestId("new-swarm-judge-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /Connection A/ }));
+  await user.click(screen.getByRole("button", { name: "Save replacements" }));
+
+  expect(await prepared!).toEqual([
+    "journey-1-repaired",
+    "journey-2-repaired",
+    "journey-3-repaired",
+  ]);
+});
+
+it("shows admin and non-admin empty states when no organization models are allowed", async () => {
+  const user = userEvent.setup();
+  const openProviders = vi.fn();
+  mocks.models = [];
+  mocks.onManageOrgProviders = openProviders;
+
+  const blockedPersonaGoal: RerunGoal = {
+    ...goal,
+    problems: [
+      {
+        dependency: "persona",
+        label: "Simulated user",
+        reason: "Choose an organization model.",
+      },
+    ],
+  };
+
+  const view = render(
+    <SwarmRerunRepairDialog
+      projectId="project"
+      goal={blockedPersonaGoal}
+      onDone={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText(
+      "No organization models are available. Add a provider in Organization AI providers, then run again.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Save replacements" }),
+  ).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Open AI providers" }));
+  expect(openProviders).toHaveBeenCalledTimes(1);
+
+  mocks.onManageOrgProviders = undefined;
+  view.rerender(
+    <SwarmRerunRepairDialog
+      key="non-admin"
+      projectId="project"
+      goal={blockedPersonaGoal}
+      onDone={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText(
+      "No organization models are available. Ask an organization admin to add a provider, then run again.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Open AI providers" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Save replacements" }),
+  ).toBeDisabled();
+});
+
+describe("bulk replacement matching rules", () => {
+  it("reuses targets only between goals with the same prior clients and servers", () => {
+    const base: RerunGoal = {
+      ...goal,
+      hostIds: ["host-a", "host-b"],
+      serverAttachmentId: "srv-1",
+      environmentIds: ["env-1"],
+    };
+    expect(
+      canShareRerunReplacement(base, {
+        ...base,
+        journeyRefId: "journey-2",
+        hostIds: ["host-b", "host-a"],
+      }),
+    ).toBe(true);
+    expect(
+      canShareRerunReplacement(base, {
+        ...base,
+        journeyRefId: "journey-3",
+        hostIds: ["host-a"],
+      }),
+    ).toBe(false);
+    expect(
+      canShareRerunReplacement(base, {
+        ...base,
+        journeyRefId: "journey-4",
+        serverAttachmentId: "srv-2",
+      }),
+    ).toBe(false);
+  });
+
+  it("strips previous judge selection while keeping other judge settings on merge", () => {
+    const merged = mergeJudgeModelPick(
+      {
+        goalCompletion: {
+          judgeModel: "old/model",
+          judgeSelection: {
+            modelId: "old/model",
+            connectionRef: { kind: "orgProvider", id: "old-conn" },
+          },
+          threshold: 0.85,
+          role: "required",
+        },
+        rubricChecks: { enabled: true },
+      },
+      {
+        goalCompletion: {
+          judgeModel: "openai/gpt-4o",
+          threshold: 0.5,
+        },
+      },
+    );
+    expect(merged).toEqual({
+      goalCompletion: {
+        judgeModel: "openai/gpt-4o",
+        threshold: 0.85,
+        role: "required",
+      },
+      rubricChecks: { enabled: true },
+    });
+  });
 });
