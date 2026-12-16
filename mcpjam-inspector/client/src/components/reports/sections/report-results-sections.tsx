@@ -346,19 +346,18 @@ const AXIS_TITLES = {
 export function SessionAnalysisSection({
   document: report,
 }: ReportSectionBodyProps) {
+  const flow = sessionFlow(report);
+  if (flow.nodes.length === 0) {
+    return <Prose>No session was counted, so there is no flow to show.</Prose>;
+  }
   return (
     <>
       <Prose>
         Sessions with no matching label appear under Other / unclassified.
       </Prose>
-      {report.runs.length > 0 ? (
-        <div className="mt-4 overflow-hidden rounded-lg border border-border px-3 py-2">
-          <SessionFlowView
-            sankey={sessionFlow(report)}
-            scrollLayout="content"
-          />
-        </div>
-      ) : null}
+      <div className="mt-4 overflow-hidden rounded-lg border border-border px-3 py-2">
+        <SessionFlowView sankey={flow} scrollLayout="content" />
+      </div>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         {FLOW_AXES.map((axis) => (
           <ReportTable

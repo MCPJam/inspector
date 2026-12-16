@@ -176,10 +176,11 @@ const AXIS_TITLES = {
 } as const;
 
 function sessionAnalysisBody(report: EvaluationReport): Html {
-  if (report.runs.length === 0) {
+  const flow = sessionFlow(report);
+  if (flow.nodes.length === 0) {
     return markup`<p>No session was counted, so there is no flow to show.</p>`;
   }
-  return markup`<figure class="flow">${new Html(sessionFlowSvg(sessionFlow(report)))}</figure>
+  return markup`<figure class="flow">${new Html(sessionFlowSvg(flow))}</figure>
     ${(["behavior", "outcome", "sentiment"] as const).map(
       (axis) =>
         markup`<h3>${AXIS_TITLES[axis]}</h3>${table(

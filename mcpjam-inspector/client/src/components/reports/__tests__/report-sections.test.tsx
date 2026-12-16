@@ -5,6 +5,7 @@ import {
   acmeNotesDraft,
   acmeNotesReport,
   acmeNotesSwarmDraft,
+  approvalBlockedReport,
 } from "@/shared/__fixtures__/evaluation-report";
 import { REPORT_SECTIONS } from "@/shared/evaluation-report-sections";
 import { ReportSections } from "../ReportSections";
@@ -43,16 +44,7 @@ const rowTexts = (table: HTMLElement) =>
 
 describe("ReportSections", () => {
   it("shows a limited session as Didn't run alongside a 100% pass rate", async () => {
-    const report = acmeNotesSwarmDraft();
-    report.runs = report.runs.filter((run) => run.clientId === "client-a");
-    const blocked = report.runs[1]!;
-    blocked.judge = {
-      ...blocked.judge,
-      status: "not_applicable",
-      reason: "notRun",
-      assessment: "",
-    };
-    renderDocument(report);
+    renderDocument(approvalBlockedReport());
     const table = screen.getByRole("table", { name: "Results by client" });
     expect(rowTexts(table).at(-1)).toEqual([
       "All clients",
@@ -76,6 +68,17 @@ describe("ReportSections", () => {
       "Didn't run",
     ]);
     expect(verdicts).not.toHaveTextContent("notRun");
+  });
+
+  it("keeps the verdict but hides analysis when the only session is blocked", () => {
+    const report = approvalBlockedReport();
+    report.runs.shift();
+    renderDocument(report);
+    expect(screen.getByText("Session verdicts (1)")).toBeInTheDocument();
+    expect(screen.getByText(/No session was counted/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("table", { name: "Sessions by behavior" }),
+    ).toBeNull();
   });
 
   it("numbers the eleven sections in reading order", () => {

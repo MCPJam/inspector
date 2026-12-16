@@ -16,7 +16,7 @@ function affectedPeople(doc:Doc, sessions:string[]) {
 function SwarmResults({doc}:{doc:Doc}) {
   const [client,setClient]=useState("");
   const runs=client?doc.runs.filter(r=>r.clientId===client):doc.runs;
-  const flow=useMemo(()=>sessionFlowSvg(sessionFlow({...doc,runs})),[doc,runs]);
+  const flow=useMemo(()=>sessionFlowSvg(sessionFlow({...doc,runs},"recorded")),[doc,runs]);
   const people=personaGoals(doc), rows=resultsByClient(doc).rows;
   const showGoals=(goals:Doc["cases"])=>goals.map(g=>{const samples=runs.filter(r=>r.caseId===g.id);return <li key={g.id}><strong>{g.title}</strong><p>{g.goal}</p>
     {samples.length ? `${samples.filter(r=>r.status==="pass").length} passed in ${samples.length} recorded sessions` : "Unassessed · no recorded session"}

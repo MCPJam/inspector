@@ -294,6 +294,7 @@ export function labelCounts(
 ): { label: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const run of report.runs) {
+    if (sessionDidNotRun(run)) continue;
     const label = run.analysis[axis] ?? EVALUATION_REPORT_UNCLASSIFIED_LABEL;
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
@@ -323,12 +324,16 @@ export type ReportFlow = {
   foldedGoalCount: 0;
 };
 
-export function sessionFlow(report: EvaluationReport): ReportFlow {
+export function sessionFlow(
+  report: EvaluationReport,
+  scope: "counted" | "recorded" = "counted",
+): ReportFlow {
   const stages: FlowStage[] = ["goal", ...FLOW_AXES];
   const nodes = new Map<string, ReportFlow["nodes"][number]>();
   const links = new Map<string, ReportFlow["links"][number]>();
   const titles = new Map(report.cases.map((goal) => [goal.id, goal.title]));
   for (const run of report.runs) {
+    if (scope === "counted" && sessionDidNotRun(run)) continue;
     const path = stages.map((stage) => {
       const label =
         stage === "goal"
