@@ -126,8 +126,8 @@ beforeEach(() => {
   loadMore.mockClear();
 });
 it.each([
-  "/personas?persona=one&from=coverage&by=goal&gaps=1&q=Ann",
-  "?tab=coverage&by=goal&gaps=1&q=Ann",
+  "/personas?benchmark=b1&persona=one&from=coverage&by=goal&gaps=1&q=Ann",
+  "?tab=coverage&benchmark=b1&by=goal&gaps=1&q=Ann",
 ])(
   "keeps the exact panel URL through Journey open, save and Back: %s",
   (path) => {
@@ -224,17 +224,23 @@ it("retains an archived persona's goals and revision without offering a new Jour
 });
 it("opens the full profile by keyboard and returns to filtered coverage", async () => {
   const user = userEvent.setup();
-  render(panel("?tab=coverage&by=goal&gaps=1"));
+  render(panel("?tab=coverage&benchmark=b1&by=goal&gaps=1"));
   await user.type(screen.getByRole("searchbox"), "Ann");
   expect(screen.queryByText("Bob")).toBeNull();
   screen.getByRole("link", { name: "Ann" }).focus();
   await user.keyboard("{Enter}");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "/personas?benchmark=b1&by=goal&gaps=1&q=Ann&persona=one&from=coverage",
+  );
   expect(
     screen.getByRole("heading", { name: "Persona profile" }),
   ).toBeVisible();
   expect(screen.getByText("Review forecast")).toBeVisible();
   expect(screen.queryByText("Bob")).toBeNull();
   await user.click(screen.getByText("Back to Coverage"));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "?tab=coverage&benchmark=b1&by=goal&gaps=1&q=Ann",
+  );
   expect(screen.getByRole("searchbox")).toHaveValue("Ann");
   expect(screen.getByText("By goal")).toHaveAttribute("aria-checked", "true");
   expect(screen.getByText("Gaps")).toHaveAttribute("aria-checked", "true");
@@ -244,7 +250,10 @@ function renderProfile() {
   const router = createMemoryRouter(
     [{ path: "*", element: <EvalsAuthoring projectId={projectId} /> }],
     {
-      initialEntries: [base + "?tab=coverage", base + "/personas?persona=one"],
+      initialEntries: [
+        base + "?tab=coverage&benchmark=b1",
+        base + "/personas?benchmark=b1&persona=one",
+      ],
     },
   );
   render(<RouterProvider router={router} />);
@@ -293,7 +302,7 @@ it("blocks opening a Journey while the profile is saving", async () => {
   expect(await screen.findByText("Save revision")).toBeVisible();
 });
 it("patches only edited fields and leaves a denied goal edit open for retry", async () => {
-  renderProfile();
+  const router = renderProfile();
   fireEvent.change(screen.getByLabelText("Role"), {
     target: { value: "Analyst" },
   });
@@ -325,9 +334,12 @@ it("patches only edited fields and leaves a denied goal edit open for retry", as
     journeyRefId: "g1",
     goal: "Find renewals",
   });
+  expect(router.state.location.search).toBe("?benchmark=b1&persona=one");
 });
 it("uses the saved persona ID after creation, then creates a goal for that persona", async () => {
-  const { rerender } = render(panel("/personas", "Exhausted", [], [], []));
+  const { rerender } = render(
+    panel("/personas?benchmark=b1", "Exhausted", [], [], []),
+  );
   mutation.mockResolvedValueOnce(people[0]);
   fireEvent.click(screen.getByText("New persona"));
   for (const [label, value] of [
@@ -340,10 +352,14 @@ it("uses the saved persona ID after creation, then creates a goal for that perso
   fireEvent.click(screen.getByText("Save persona"));
   await waitFor(() =>
     expect(screen.getByRole("status")).toHaveTextContent(
-      base + "/personas?persona=one",
+      base + "/personas?benchmark=b1&persona=one",
     ),
   );
   rerender(panel("/personas", "Exhausted", [], people, []));
+  expect(screen.getByText("Back to Personas").closest("a")).toHaveAttribute(
+    "href",
+    base + "/personas?benchmark=b1",
+  );
   fireEvent.click(screen.getByText("New goal"));
   fireEvent.change(screen.getByLabelText("Goal"), {
     target: { value: "Find deals" },

@@ -90,7 +90,10 @@ export function PersonaCoverage({
   const [picking, setPicking] = useState(false);
   const base = buildProjectPath(projectId, "/evaluate/preview");
   const directory = base + "/personas";
-  const filters = new URLSearchParams();
+  const benchmark = search.get("benchmark");
+  const context = new URLSearchParams(benchmark ? { benchmark } : {});
+  const directoryLink = context.size ? directory + "?" + context : directory;
+  const filters = new URLSearchParams(context);
   if (search.get("by") === "goal") filters.set("by", "goal");
   if (search.get("gaps") === "1") filters.set("gaps", "1");
   const query = search.get("q") ?? "";
@@ -106,7 +109,7 @@ export function PersonaCoverage({
     ? base +
       "?" +
       new URLSearchParams({ tab: "coverage", ...Object.fromEntries(filters) })
-    : directory;
+    : directoryLink;
   const newPersona = (
     <Button size="sm" variant="outline" onClick={() => setForm({})}>
       <Plus /> New persona
@@ -119,7 +122,7 @@ export function PersonaCoverage({
           Couldn't find this persona. Choose another persona in this project.
         </p>
         <Button asChild variant="outline">
-          <Link to={directory}>Back to Personas</Link>
+          <Link to={directoryLink}>Back to Personas</Link>
         </Button>
       </div>
     );
