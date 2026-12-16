@@ -418,4 +418,37 @@ describe("SDK eval CLI login fallback for mcpjam/* models", () => {
     );
     expect(revokes).toHaveLength(1);
   });
+
+  it("stops a logged-out EvalSuite in startEvalRun with mcpjam cloud login guidance", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcpjam-cli-login-empty-"));
+    tempDirs.push(dir);
+    vi.stubEnv("MCPJAM_AUTH_FILE", join(dir, "missing-auth.json"));
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const suite = new EvalSuite({ name: "logged-out-suite" });
+    suite.add(
+      new EvalTest({
+        id: "c_logged_out",
+        name: "logged out case",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          return r.text.includes("hello");
+        },
+      })
+    );
+
+    await expect(
+      suite.run(runner, {
+        iterations: 1,
+        mcpjam: { baseUrl: PLATFORM_BASE, enabled: false },
+      })
+    ).rejects.toThrow(/mcpjam cloud login/);
+    expect(sent).toHaveLength(0);
+  });
 });
