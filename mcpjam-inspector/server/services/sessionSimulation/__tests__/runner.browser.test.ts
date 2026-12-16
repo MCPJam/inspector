@@ -2930,6 +2930,44 @@ describe("runSyntheticHostSession — execution budgets", () => {
     } as const,
   });
 
+  it("keeps each App follow-up's decisions on its own trace and outbox prompt", async () => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    browser.drainFollowUps.mockResolvedValueOnce(["second", "third"]);
+    createBrowserSessionContextMock.mockReturnValue(browser);
+    const adapter = baseAdapter();
+    const run = runAssistantTurnMock.getMockImplementation()!;
+    const enqueueClientActions = vi.fn();
+    await runSyntheticHostSession({
+      ...adapter,
+      maxTurns: 3,
+      nextPersonaClientAction: async () => '{"action":"approve"}',
+      browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
+      managerFactory: async (driver) => {
+        if (!driver) throw new Error("Expected persona driver");
+        for (const promptIndex of [0, 1, 2]) {
+          runAssistantTurnMock.mockImplementationOnce(async (options) => {
+            if (promptIndex !== 1) {
+              await driver.approve("lookup", "server-1", `call-${promptIndex}`);
+            }
+            return {
+              ...(await run(options)),
+              turnTrace: { ...TURN_TRACE, promptIndex, turnId: `turn-${promptIndex}` },
+            };
+          });
+        }
+        return adapter.managerFactory();
+      },
+    });
+    const traces = persistChatSessionToConvexMock.mock.calls.map(([args]) => args.turnTrace);
+    expect(traces[1].clientActions).toBeUndefined();
+    for (const index of [0, 2]) {
+      expect(traces[index].clientActions).toMatchObject([{ invocationId: `call-${index}` }]);
+      expect(enqueueClientActions).toHaveBeenCalledWith(index, {
+        clientActions: traces[index].clientActions,
+      });
+    }
+  });
+
   it.each([70, 270])(
     "allows %i approvals and sends the earliest records to both stores",
     async (count) => {

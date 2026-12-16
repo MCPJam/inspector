@@ -58,6 +58,7 @@ import { hostedCatalogModelDefinitions } from "../hosted-model-catalog.js";
 // when the scenario modelId isn't in SUPPORTED_MODELS, which is the common
 // case for org-BYOK scenarios (Ollama, custom: providers, OpenRouter ids).
 import { logger } from "../../utils/logger.js";
+import { getPromptIndex } from "../../utils/live-chat-trace-stream.js";
 import type { MCPJamHandlerOptions } from "../../utils/mcpjam-stream-handler.js";
 import {
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
@@ -1532,9 +1533,12 @@ export async function runSyntheticHostSession(
       // widget surface — a widget kept mounted by the previous turn must not
       // be advertised/targeted before this turn's own MCP App tool runs
       // (same per-turn hygiene as the eval runners).
-      lastPromptIndex = turn;
-      turnActions = new TurnClientActions();
-      browser.setActivePromptIndex(turn);
+      const startPrompt = () => {
+        lastPromptIndex = getPromptIndex(messageHistory);
+        turnActions = new TurnClientActions();
+        browser!.setActivePromptIndex(lastPromptIndex);
+      };
+      startPrompt();
       if (!clickMessages) await browser.dismissCarriedWidget();
       const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
         hostTools: builtInTools,
@@ -1954,6 +1958,7 @@ export async function runSyntheticHostSession(
           recursiveFollowUpAdmission = true;
           try {
             internalComputerScreenshotToolCallIds.clear();
+            startPrompt();
             latestTurn = await runDecoratedAssistantTurn(messageHistory);
           } finally {
             recursiveFollowUpAdmission = false;
@@ -2011,7 +2016,7 @@ export async function runSyntheticHostSession(
         // trace still has evidence. Without one, discard as before.
         if (browserArtifacts) {
           try {
-            browserArtifacts.take(browser, turn);
+            browserArtifacts.take(browser, lastPromptIndex);
           } catch {
             browser.drainNewArtifacts();
           }
@@ -2143,7 +2148,7 @@ export async function runSyntheticHostSession(
           browser,
           manager,
           connectedServerIds: selectedServerIds,
-          promptIndex: turn,
+          promptIndex: lastPromptIndex,
         });
       }
 
@@ -2157,7 +2162,7 @@ export async function runSyntheticHostSession(
       // breaking the thing it observes.
       if (browserArtifacts) {
         try {
-          browserArtifacts.take(browser, turn);
+          browserArtifacts.take(browser, lastPromptIndex);
           await browserArtifacts.flush();
         } catch (err) {
           logger.warn(
