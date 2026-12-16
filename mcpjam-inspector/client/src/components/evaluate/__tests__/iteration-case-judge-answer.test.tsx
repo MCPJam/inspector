@@ -72,7 +72,7 @@ describe("IterationCaseJudgeAnswer", () => {
     },
   );
   it.each([
-    ["judge_job_cap_reached", /grading budget/],
+    ["judge_job_cap_reached", /judge spending limit.*smaller judge model/],
     ["judge_gate_unresolved", /missing or invalid/],
     ["judge_context_limit", /context limit/],
   ] as const)("shows Not graded and a reason for %s", (errorCode, reason) => {
