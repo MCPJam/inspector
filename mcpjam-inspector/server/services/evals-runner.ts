@@ -205,11 +205,13 @@ import {
   buildLlmRuntimeConfigFromOrgConfig,
   deriveOrgProviderKey,
   isLocalRuntimeEligible,
+  matchOrgProviderForModelId,
   orgRequiresOwnKeys,
   resolveOrgProviderRuntimeForTarget,
   type ResolveOrgModelConfigTarget,
   type ResolvedOrgModelConfig,
 } from "../utils/org-model-config";
+import { providerForModelId } from "@/shared/model-provider";
 import { admitEachLocalOrgAttempt } from "../utils/local-org-attempt-admission.js";
 import {
   getCanonicalModelId,
@@ -2577,8 +2579,34 @@ function parseCustomProviderName(modelId: string): string | undefined {
 }
 
 export const buildModelDefinition = (
-  test: Pick<EvalTestCase, "title" | "model" | "provider">,
+  test: Pick<
+    EvalTestCase,
+    "title" | "model" | "provider" | "selection" | "legacySelection"
+  >,
+  context?: Pick<
+    RunEvalSuiteOptions,
+    "projectEnvironmentId" | "orgModelConfig" | "modelApiKeys"
+  >,
 ): ModelDefinition => {
+  // Environment projection can only guess a bare id's provider. Use chat's
+  // matcher on the config already loaded for this run, not a second fetch.
+  if (
+    context?.projectEnvironmentId &&
+    context.orgModelConfig &&
+    !test.selection &&
+    !hasExplicitModelApiKeys(context.modelApiKeys) &&
+    test.provider !== "custom" &&
+    test.provider !== "bedrock" &&
+    test.provider !== "cursor" &&
+    test.provider === providerForModelId(test.model) &&
+    decideTurnRail({
+      selection: test.legacySelection,
+      model: { id: test.model, provider: test.provider },
+    }) !== "hosted"
+  ) {
+    const match = matchOrgProviderForModelId(context.orgModelConfig, test.model);
+    if (match) return match;
+  }
   const supportedModel = getModelById(test.model);
   if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
     return supportedModel;
@@ -3700,7 +3728,11 @@ const executeTestCase = async (params: {
   // a non-sentinel on an external-account harness and refused a run it had
   // already admitted. A per-case model is normal in evals, so that refusal hit
   // legitimate Cursor suites.
-  const caseModel = buildModelDefinition(test);
+  const caseModel = buildModelDefinition(test, {
+    projectEnvironmentId,
+    orgModelConfig,
+    modelApiKeys,
+  });
   // Only an external-account host (Cursor) promotes its model, and its runtime
   // runs the case on the customer's own vendor account: neither MCPJam's spend
   // nor an org provider's. The org's key is checked at launch and at the box.
@@ -4705,7 +4737,11 @@ export const runEvalSuiteWithAiSdk = async ({
             .map((test) => {
               const { modelDefinition } = resolveEvalCaseModelDefinition({
                 hostConfig: suiteHostConfig,
-                caseModel: buildModelDefinition(test),
+                caseModel: buildModelDefinition(test, {
+                  projectEnvironmentId,
+                  orgModelConfig,
+                  modelApiKeys,
+                }),
               });
               const provider = modelDefinition.provider;
               const model = getCanonicalModelId(
