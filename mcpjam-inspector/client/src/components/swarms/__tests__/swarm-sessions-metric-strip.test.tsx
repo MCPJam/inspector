@@ -241,10 +241,8 @@ describe("SwarmSessionsMetricStrip", () => {
     metricsFixture = fullMetrics();
     render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} inline />);
 
-    for (const metric of ["tool-errors", "latency", "tool-calls", "tokens"]) {
-      const testId = metric === "latency"
-        ? "metric-sparkline-latency"
-        : `swarm-metric-sparkline-${metric}`;
+    for (const metric of ["tool-errors", "agent-time", "slowest-turn", "tool-calls", "tokens"]) {
+      const testId = `swarm-metric-sparkline-${metric}`;
       const chart = screen.getByTestId(testId);
       vi.spyOn(chart, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 120, 24),
@@ -270,7 +268,7 @@ describe("SwarmSessionsMetricStrip", () => {
     );
     const strip = within(screen.getByRole("region", { name: "Session metrics" }));
     const score = strip.getByRole("button", { name: "Goal score" });
-    expect(strip.getAllByText("—")).toHaveLength(5);
+    expect(strip.getAllByText("—")).toHaveLength(7);
     expect(strip.queryByText("No errors")).toBeNull();
     expect(strip.queryByText("No run metrics recorded")).toBeNull();
 

@@ -449,8 +449,8 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     const transcript = within(screen.getByTestId("viewer"));
     expect(transcript.getByRole("heading", { name: "Transcript" }).nextElementSibling)
       .toBe(transcript.getByTestId("swarm-sessions-metric-shell"));
-    expect(transcript.getByText("P50")).toBeVisible();
-    expect(transcript.getByText("P95")).toBeVisible();
+    expect(transcript.getAllByText("P50")).toHaveLength(2);
+    expect(transcript.getAllByText("P95")).toHaveLength(2);
     expect(within(conversations).queryByText("P50")).toBeNull();
     expect(within(panel).queryByRole("complementary", { name: "Session history" })).toBeNull();
     expect(transcript.getByText("14.0s")).toBeVisible();
@@ -679,7 +679,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
       personaRefId={null} onPersonaRefIdChange={() => {}} />);
     fireEvent.click(screen.getByRole("combobox", { name: "Group sessions by" }));
     fireEvent.click(await screen.findByRole("option", { name: "By session" }));
-    expect(screen.getByTestId("swarm-session-group-shared-launch")).toHaveTextContent("2 runs · 2 conversations");
+    expect(screen.getByTestId("swarm-session-group-shared-launch")).toHaveTextContent("2 runs · 3 conversations");
     expect(screen.getByTestId("swarm-session-group-other")).toHaveTextContent("1 run · 1 conversation");
   });
 

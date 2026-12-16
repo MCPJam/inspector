@@ -56,34 +56,21 @@ for (const theme of ["light", "dark"] as const) {
         await page
           .getByRole("button", { name: "Sessions", exact: true })
           .click();
-        await expect(
-          page.getByRole("complementary", { name: "Session history" }),
-        ).toBeVisible();
-        await page
-          .getByRole("region", { name: "Sessions in this run" })
-          .getByRole("button", {
-            name: /What is the weather in an unknown city\?/,
-          })
-          .click();
-        await expect(
-          page.getByText("Which city should I look up?", { exact: true }),
-        ).toBeVisible();
+        const history = page.getByRole("complementary", { name: "Session history" });
+        await expect(history).toBeVisible();
+        const conversations = page.getByRole("region", { name: "Sessions in this run" });
+        await conversations.getByRole("button", { name: /What is the weather in an unknown city\?/ }).click();
+        await expect(page.getByText("Which city should I look up?", { exact: true })).toBeVisible();
         const goalScore = page.getByRole("button", { name: /^Goal score/ });
         await goalScore.click();
-        const goalDetails = page.getByRole("dialog", {
-          name: "Goal score details",
-        });
-        await expect(
-          goalDetails.getByText(SWARM_FIXTURE_GOAL, { exact: true }),
-        ).toBeVisible();
+        const goalDetails = page.getByRole("dialog", { name: "Goal score details" });
+        await expect(goalDetails.getByText(SWARM_FIXTURE_GOAL, { exact: true })).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(goalScore).toBeFocused();
-        await expect(
-          page.getByText("P95", { exact: true }),
-        ).toBeVisible();
         const metrics = page.getByRole("region", { name: "Session metrics" });
+        await expect(metrics.getByText("P95", { exact: true })).toHaveCount(2);
         const labels = await Promise.all(
-          ["Tool errors", "Latency", "Tool calls", "Tokens", "Goal score"].map(
+          ["Tool errors", "Agent time", "Slowest turn", "Tool calls", "Tokens", "Goal score"].map(
             (label) => metrics.getByText(label, { exact: true }).boundingBox(),
           ),
         );
