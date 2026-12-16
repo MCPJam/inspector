@@ -1473,7 +1473,7 @@ describe("NewSwarmRunningStep — frame copy", () => {
     ).toBe("Swarm running: 3 of 15 sessions finished");
   });
 
-  it("distinguishes Didn't run from Failed based on whether a transcript exists", () => {
+  it("distinguishes Didn't run from Ended early based on whether a transcript exists", () => {
     expect(
       swarmCellHeadline({
         outcome: "failed",
@@ -1496,7 +1496,7 @@ describe("NewSwarmRunningStep — frame copy", () => {
         goal: "Verify echo",
         hasTranscript: true,
       }),
-    ).toBe("Failed: Verify echo");
+    ).toBe("Ended early: Verify echo");
   });
 
   it("leads each cell with the goal, not a score chip", () => {

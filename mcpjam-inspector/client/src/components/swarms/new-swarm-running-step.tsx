@@ -216,7 +216,7 @@ export function swarmCellHeadline(args: {
       : "Execution limited";
   }
   if (args.outcome === "failed") {
-    return args.hasTranscript ? `Failed: ${goal}` : `Didn't run: ${goal}`;
+    return args.hasTranscript ? `Ended early: ${goal}` : `Didn't run: ${goal}`;
   }
   return goal;
 }
