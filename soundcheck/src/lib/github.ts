@@ -29,7 +29,16 @@ export async function botGitHub(
   path: string,
   body?: object | null
 ): Promise<unknown> {
-  const response = await fetch(GITHUB_API + path, {
+  // Set the pathname on a fixed origin. A path can never supply a host,
+  // scheme or credentials, even if a future operation handles a new input.
+  const url = new URL(GITHUB_API);
+  const [pathname, query] = path.split("?");
+  url.pathname = pathname;
+  url.search = query ?? "";
+  const allowedRepo = /^\/repos\/MCPJam\/(inspector|mcpjam-backend)\//;
+  if (url.pathname !== pathname || !allowedRepo.test(url.pathname))
+    throw Error("Unexpected GitHub repository");
+  const response = await fetch(url, {
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     method: body === undefined ? "GET" : "POST",
     body: body ? JSON.stringify(body) : undefined,

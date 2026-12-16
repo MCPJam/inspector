@@ -94,7 +94,7 @@ export async function listJobs(
     const path =
       workflows[workflow][0] +
       "/actions/runs/" +
-      id +
+      encodeURIComponent(id) +
       "/jobs?filter=latest&per_page=50&page=" +
       page;
     const data = (await read(path)) as { jobs: Job[]; total_count: number };
@@ -229,7 +229,7 @@ function transient(workflow: Workflow, run: Run, jobs: Job[]) {
 async function inspect(read: ReadGitHub, workflow: Workflow, id?: number) {
   const repo = workflows[workflow][0];
   const run = id
-    ? ((await read(repo + "/actions/runs/" + id)) as Run)
+    ? ((await read(repo + "/actions/runs/" + encodeURIComponent(id))) as Run)
     : await latest(read, workflow);
   if (!run || !matchesRun(workflow, run) || (id && run.id !== id)) return null;
   const jobs = await listJobs(read, workflow, run.id);
@@ -373,7 +373,7 @@ export async function prepareOperation(read: ReadGitHub, op: Operation) {
     path:
       repo +
       "/actions/runs/" +
-      op.runId +
+      encodeURIComponent(op.runId) +
       (op.action === "cancel" ? "/cancel" : "/rerun-failed-jobs"),
     body: null
   };
