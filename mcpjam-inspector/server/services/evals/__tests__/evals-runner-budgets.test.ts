@@ -723,7 +723,9 @@ describe.each(["local", "hosted"] as const)(
           runTimeoutMs: options.runDeadline ? 50 : 1000,
         },
       } as any);
-      await vi.advanceTimersByTimeAsync(options.capacityAbort ? 350 : 150);
+      await vi.advanceTimersByTimeAsync(
+        options.capacity ? 30 * 60_000 + 150 : options.capacityAbort ? 91_000 : 150,
+      );
       await pending;
       return { rows, recorder, convexClient };
     }
@@ -780,15 +782,16 @@ describe.each(["local", "hosted"] as const)(
       for (const row of rows) {
         expect(row.status).toBe("setup_failed");
         expect(row.metadata.timeout.clock).toBe("sandboxCapacity");
-        expect(row.metadata.timeout.budgetMs).toBeLessThanOrEqual(100);
+        expect(row.metadata.timeout.budgetMs).toBe(30 * 60_000);
+        expect(row.error).toContain("30 minutes");
       }
     });
 
-    it("records iteration timeout when provisioning consumes the remaining unit budget", async () => {
+    it("bounds a stalled provision request separately from iteration time", async () => {
       const { rows } = await startRun({ capacityAbort: true });
       for (const row of rows) {
-        expect(row.status).toBe("timed_out");
-        expect(row.metadata.timeout.clock).toBe("iteration");
+        expect(row.status).toBe("setup_failed");
+        expect(row.metadata.timeout).toBeUndefined();
       }
     });
 
@@ -797,7 +800,6 @@ describe.each(["local", "hosted"] as const)(
         iterationId === "iter-2" ? "attempt-current" : undefined,
       );
       const { convexClient } = await startRun({
-        capacityAbort: true,
         attemptIdForIteration,
       });
       const timeoutWrites = convexClient.action.mock.calls.filter(
@@ -824,7 +826,6 @@ describe.each(["local", "hosted"] as const)(
         iterationId === "iter-2" ? "attempt-old" : "attempt-current",
       );
       const { convexClient, rows } = await startRun({
-        capacityAbort: true,
         attemptIdForIteration,
         activeAttemptId: "attempt-current",
         replacementVerdictOnStaleWrite: true,
@@ -882,7 +883,7 @@ describe.each(["local", "hosted"] as const)(
         status: "cancelled",
       });
 
-      const legacyRun = await startRun({ capacityAbort: true });
+      const legacyRun = await startRun();
       const legacyTimeout = legacyRun.convexClient.action.mock.calls.find(
         (call) =>
           call[0] === "testSuites:updateTestIteration" &&
@@ -1479,11 +1480,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(setupFailed).toEqual([]);
   });
 
-  it("falls back to the capacity retry when a released box stays counted", async () => {
-    // The documented limit: a lost release leaves three slots for four
-    // cases until the backend stops counting the box, so some of the fourth
-    // case's iterations exhaust the retry. Each iteration either gets a box
-    // or fails on capacity, nothing else.
+  it("waits past the old retry cap when a released box stays counted", async () => {
     const { rows, wire, setupFailed } = await runBrowserSuite({
       cases: 8,
       runsPerCase: 4,
@@ -1493,11 +1490,8 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(rows.size).toBe(32);
     expect(wire.refused).toBeGreaterThan(0);
     expect(wire.peak).toBe(4);
-    expect(setupFailed.length).toBeGreaterThan(0);
-    expect(wire.booted + setupFailed.length).toBe(32);
-    for (const row of setupFailed) {
-      expect(row.error).toMatch(/^Waiting on sandbox capacity:/);
-    }
+    expect(setupFailed).toHaveLength(0);
+    expect(wire.booted).toBe(rows.size);
   });
 });
 
