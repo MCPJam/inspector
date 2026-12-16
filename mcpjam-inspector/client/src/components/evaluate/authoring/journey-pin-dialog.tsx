@@ -25,6 +25,7 @@ import { convexErrMessage } from "@/lib/convex-error";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { JourneyRunReview } from "../journey-run-review";
 import type { Revision } from "./authoring-api";
+import { benchmarkApi } from "./benchmark-api";
 import {
   isSdkManagedCase,
   readPinSelection,
@@ -39,25 +40,33 @@ export function JourneyPinDialog({
   revision,
   disabled,
   intent = "pin",
+  initialSuiteId = "",
+  initialCaseId = "",
+  onResult,
 }: {
   projectId: string;
   revision: Revision;
   disabled: boolean;
   intent?: "pin" | "run";
+  initialSuiteId?: string;
+  initialCaseId?: string;
+  onResult?: (suiteId: string, runId: string) => void;
 }) {
   const client = useConvex();
   const update = useMutation(updateTestCase);
+  const createCase = useMutation(benchmarkApi.createCase);
+  const createKey = useRef<string | undefined>(undefined);
   const benchmarkLabel = useId();
   const caseLabel = useId();
   const pending = useRef(false);
   const [open, setOpen] = useState(false);
-  const [suiteId, setSuiteId] = useState("");
-  const [caseId, setCaseId] = useState("");
+  const [suiteId, setSuiteId] = useState(initialSuiteId);
+  const [caseId, setCaseId] = useState(initialCaseId);
   const [review, setReview] = useState<ReviewedCase | null>(null);
   const [busy, setBusy] = useState<"review" | "pin" | null>(null);
   const [error, setError] = useState("");
   const [pinned, setPinned] = useState(false);
-  const [reviewingRun, setReviewingRun] = useState(false);
+  const [reviewingRun, setReviewingRun] = useState(intent === "run" && !!initialSuiteId && !!initialCaseId);
   const [startingRun, setStartingRun] = useState(false);
   const running = intent === "run";
   const overview = useSoftQuery<EvalSuiteOverviewEntry[]>(
@@ -86,13 +95,19 @@ export function JourneyPinDialog({
     setPinned(false);
   };
   const readCase = async () => {
-    if (disabled || !selectedBenchmark || !selectedCase || pending.current) return;
+    if (disabled || !selectedBenchmark || (!selectedCase && caseId !== "new") || pending.current) return;
     pending.current = true;
     resetReview();
     setBusy("review");
     try {
+      let reviewedCaseId = caseId;
+      if (caseId === "new") {
+        createKey.current ??= crypto.randomUUID();
+        reviewedCaseId = await createCase({ suiteId, title: revision.content.caseDefinition.title, query: "", models: [], idempotencyKey: createKey.current });
+        setCaseId(reviewedCaseId);
+      }
       setReview(
-        await readPinSelection(client, projectId, suiteId, caseId, revision),
+        await readPinSelection(client, projectId, suiteId, reviewedCaseId, revision),
       );
     } catch (cause) {
       setError(convexErrMessage(cause, "Couldn’t read this case. Try again."));
@@ -126,10 +141,10 @@ export function JourneyPinDialog({
       onOpenChange={(nextOpen) => {
         if (pending.current || startingRun) return;
         if (!nextOpen) {
-          setSuiteId("");
-          setCaseId("");
+          setSuiteId(initialSuiteId);
+          setCaseId(initialCaseId);
           resetReview();
-          setReviewingRun(false);
+          setReviewingRun(intent === "run" && !!initialSuiteId && !!initialCaseId);
         }
         setOpen(nextOpen);
       }}
@@ -140,7 +155,7 @@ export function JourneyPinDialog({
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        {running && reviewingRun && selectedBenchmark ? (
+        {reviewingRun && selectedBenchmark ? (
           <>
             <DialogHeader>
               <DialogTitle>Review Journey run</DialogTitle>
@@ -155,9 +170,10 @@ export function JourneyPinDialog({
               caseId={caseId}
               revisionId={revision._id}
               revision={revision.revision}
-              pinned={selectionReady}
+              pinned={selectionReady && selectedCase?.evalScenarioRevisionId === revision._id}
               onStartingChange={setStartingRun}
               onBack={() => setReviewingRun(false)}
+              onResult={onResult}
             />
           </>
         ) : (
@@ -178,6 +194,7 @@ export function JourneyPinDialog({
                   onValueChange={(id) => {
                     setSuiteId(id);
                     setCaseId("");
+                    createKey.current = undefined;
                     resetReview();
                   }}
                   disabled={busy !== null || !benchmarks?.length}
@@ -212,12 +229,13 @@ export function JourneyPinDialog({
                     setCaseId(id);
                     resetReview();
                   }}
-                  disabled={busy !== null || !eligibleCases?.length}
+                  disabled={busy !== null || !suiteId || !cases.data || !!cases.error}
                 >
                   <SelectTrigger id={caseLabel} className="w-full min-w-0">
                     <SelectValue placeholder="Choose a case" />
                   </SelectTrigger>
                   <SelectContent>
+                    {!running && <SelectItem value="new">Create a new case</SelectItem>}
                     {eligibleCases?.map((row) => (
                       <SelectItem key={row._id} value={row._id}>
                         {row.title}
@@ -234,7 +252,7 @@ export function JourneyPinDialog({
                   <p className="text-sm text-muted-foreground">
                     {running
                       ? "Pin this Journey revision to a case in this Benchmark first."
-                      : "Add an editable case to this Benchmark first."}
+                      : "Choose Create a new case to add this Journey to the Benchmark."}
                   </p>
                 )}
               </div>
@@ -268,7 +286,7 @@ export function JourneyPinDialog({
                   {pinned ? "Done" : "Close"}
                 </Button>
               </DialogClose>
-              {running && (
+              {(running || pinned || (review && !adoption)) && (
                 <Button
                   disabled={!selectedBenchmark || !selectionReady}
                   onClick={() => setReviewingRun(true)}
@@ -279,10 +297,10 @@ export function JourneyPinDialog({
               {!running && !pinned && (adoption || !review) && (
                 <Button
                   variant={adoption ? "outline" : "default"}
-                  disabled={disabled || !selectedBenchmark || !selectedCase || busy !== null || !!readError}
+                  disabled={disabled || !selectedBenchmark || (!selectedCase && caseId !== "new") || busy !== null || !!readError}
                   onClick={readCase}
                 >
-                  {busy === "review" ? "Reading case…" : adoption ? "Refresh case" : "Review case"}
+                  {busy === "review" ? "Reading case…" : adoption ? "Refresh case" : caseId === "new" ? "Create case and review pin" : "Review case"}
                 </Button>
               )}
               {!running && !pinned && adoption && (

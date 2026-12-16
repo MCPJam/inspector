@@ -7,14 +7,20 @@ const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
 
 describe("Preview navigation", () => {
   it("offers project-scoped links with one accessible current page", () => {
-    render(<MemoryRouter><PreviewNavigation projectId={projectId} activeTab="coverage" personaCount={2} /></MemoryRouter>);
+    render(<MemoryRouter><PreviewNavigation projectId={projectId} activeTab="coverage" personaCount={2} showExperiments /></MemoryRouter>);
     for (const [label, suffix] of [
-      ["Benchmarks", ""], ["Personas 2", "/personas"], ["Goals", "?tab=coverage"],
-      ["Climbs", "?tab=experiments"], ["Journeys", "?tab=journeys"],
+      ["Benchmarks", ""], ["Personas 2", "/personas"], ["Coverage", "?tab=coverage"],
+      ["Experiments", "?tab=experiments"],
     ]) {
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", `/p/${projectId}/evaluate/preview${suffix}`);
     }
-    expect(screen.getByRole("link", { current: "page" })).toHaveTextContent("Goals");
+    expect(screen.getByRole("link", { current: "page" })).toHaveTextContent("Coverage");
+  });
+
+  it.each([undefined, false])("withholds Experiments while the gate or panel is unavailable: %s", (showExperiments) => {
+    render(<MemoryRouter><PreviewNavigation projectId={projectId} activeTab="benchmarks" showExperiments={showExperiments} /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: "Experiments" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link")).toHaveLength(3);
   });
 
   it("keeps Benchmark and Coverage origin through edit, save and Back", () => {
