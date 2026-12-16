@@ -192,6 +192,7 @@ export function PersonaCoverage(props: Props) {
       {(profile || !isPersonas) &&
         (personas.length > 0 || goals.length > 0) && (
           <GoalCoverage
+            key={profile ? "profile" : "coverage"}
             personas={personas}
             goals={goals}
             scenarios={scenarios}
@@ -203,7 +204,7 @@ export function PersonaCoverage(props: Props) {
               const next = new URLSearchParams(search);
               if (value) next.set(key, value);
               else next.delete(key);
-              setSearch(next, { replace: key === "q" });
+              setSearch(next, { replace: key === "q", flushSync: key === "q" });
             }}
             actions={{
               openEditor,

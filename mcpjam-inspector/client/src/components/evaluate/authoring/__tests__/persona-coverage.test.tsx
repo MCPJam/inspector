@@ -7,12 +7,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import {
-  createMemoryRouter,
-  RouterProvider,
-  MemoryRouter,
-  useLocation,
-} from "react-router";
+import { createMemoryRouter, MemoryRouter, useLocation } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PersonaCoverage } from "../persona-coverage";
 import { EvalsAuthoring } from "../evals-authoring";
@@ -252,16 +248,24 @@ it("opens the full profile by keyboard and returns to filtered coverage", async 
   expect(screen.getByText("By goal")).toHaveAttribute("aria-checked", "true");
   expect(screen.getByText("Gaps")).toHaveAttribute("aria-checked", "true");
 });
-function renderProfile() {
+it("expands saved Journeys when opening a profile from By persona", () => {
+  render(panel());
+  expect(screen.queryByText("Review forecast")).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "Ann" }));
+  expect(screen.getByText("Review forecast")).toBeVisible();
+});
+it("keeps the caret when inserting text before an existing Coverage query", async () => {
+  const user = userEvent.setup();
+  renderWorkspace("?tab=coverage&q=renewals");
+  await user.click(screen.getByRole("searchbox"));
+  await user.keyboard("{Home}XY");
+  expect(screen.getByRole("searchbox")).toHaveValue("XYrenewals");
+});
+function renderWorkspace(path = "/personas?benchmark=b1&persona=one") {
   vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
   const router = createMemoryRouter(
     [{ path: "*", element: <EvalsAuthoring projectId={projectId} /> }],
-    {
-      initialEntries: [
-        base + "?tab=coverage&benchmark=b1",
-        base + "/personas?benchmark=b1&persona=one",
-      ],
-    },
+    { initialEntries: [base + "?tab=coverage&benchmark=b1", base + path] },
   );
   render(<RouterProvider router={router} />);
   return router;
@@ -271,7 +275,7 @@ it.each([
   ["Role", 120],
   ["Use cases and context", 2000],
 ] as const)("blocks oversized profile %s without dropping the draft", (label, limit) => {
-  renderProfile();
+  renderWorkspace();
   const field = screen.getByLabelText(label);
   fireEvent.change(field, { target: { value: "a".repeat(limit + 1) } });
   expect(field).toHaveAttribute("aria-invalid", "true");
@@ -283,7 +287,7 @@ it.each([
   expect(mutation).not.toHaveBeenCalled();
 });
 it("guards drafts on Journey open, Back, tab change, history and reload until discarded", async () => {
-  const router = renderProfile();
+  const router = renderWorkspace();
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const notes = screen.getByLabelText("Use cases and context");
   fireEvent.change(notes, { target: { value: "Draft notes" } });
@@ -307,7 +311,7 @@ it("guards drafts on Journey open, Back, tab change, history and reload until di
   );
 });
 it("blocks opening a Journey while the profile is saving", async () => {
-  renderProfile();
+  renderWorkspace();
   const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
   const pending = Promise.withResolvers<void>();
   mutation.mockReturnValueOnce(pending.promise);
@@ -325,7 +329,7 @@ it("blocks opening a Journey while the profile is saving", async () => {
   expect(await screen.findByText("Save revision")).toBeVisible();
 });
 it("patches only edited fields and leaves a denied goal edit open for retry", async () => {
-  const router = renderProfile();
+  const router = renderWorkspace();
   fireEvent.change(screen.getByLabelText("Role"), {
     target: { value: "Analyst" },
   });
