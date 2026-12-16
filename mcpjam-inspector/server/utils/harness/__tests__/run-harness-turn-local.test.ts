@@ -1235,6 +1235,34 @@ describe("runHarnessTurn local continuity", () => {
     );
   });
 
+  it("streams and saves a stopped Claude turn under its request ID", async () => {
+    const stop = new AbortController();
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "read-1", toolName: "Read", input: {} },
+      { type: "tool-result", toolCallId: "read-1", toolName: "Read", output: "done" },
+    ];
+    let partCount = 0;
+    harnessState.afterPart = () => {
+      if (++partCount === 1) harnessState.observe?.(Buffer.from('{"tools":[]}'));
+      if (partCount === 2) stop.abort(new DOMException("Stopped", "AbortError"));
+    };
+    const save = vi.fn(async (_messages: unknown, _trace: PersistedTurnTrace) => ({ outcome: "saved" as const, version: 2 }));
+    const result = await runHarnessTurn(localOptions({
+      isGuest: false,
+      abortSignal: stop.signal,
+      harnessStartupRequestId: "request-stop-raw",
+      onConversationComplete: save,
+    }), "ui");
+    // Live Raw looks up saved names by the streamed turn ID.
+    expect(await result.response!.text()).toMatch(/"type":"turn_start","turnId":"request-stop-raw"/);
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]![1]).toMatchObject({
+      turnId: "request-stop-raw",
+      finishReason: "interrupted",
+      claudeInventory: { source: "local", attempts: [expect.objectContaining({ empty: true })] },
+    });
+  });
+
   it("fences a stopped unfinished turn after model handover without an observed tool event", async () => {
     harnessState.exitOnAbort = "throw";
     harnessState.session.hasUnfinishedTurn.mockReturnValue(true);
