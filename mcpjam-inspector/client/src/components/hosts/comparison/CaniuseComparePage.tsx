@@ -1,3 +1,4 @@
+import { MarkerEvidence } from "./MarkerEvidence";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
@@ -102,6 +103,7 @@ export function CaniuseComparePage() {
             selected={selected}
             onChange={updateSelection}
           />
+          <MarkerEvidence selected={selected} />
           <CaniuseMatrixPanel
             fields={fields}
             matrixFields={matrixFields}
