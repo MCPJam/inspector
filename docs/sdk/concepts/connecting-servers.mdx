@@ -228,7 +228,8 @@ You can call tools without involving an LLM, useful for unit tests:
 ```typescript
 import { assertCallToolResult } from "@mcpjam/sdk";
 
-// Direct tool execution
+// `executeTool` can also resolve to a task envelope, and a content block
+// can be an image or a resource, so narrow both before reading the text.
 const result = assertCallToolResult(
   await manager.executeTool("math", "get-sum", { a: 5, b: 3 }),
 );

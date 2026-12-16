@@ -768,7 +768,11 @@ const selected = selectElicitationFormSchema(params, { extensionForms: true });
 ## Complete Example
 
 ```typescript
-import { MCPClientManager, HostRunner } from "@mcpjam/sdk";
+import {
+  MCPClientManager,
+  HostRunner,
+  assertCallToolResult,
+} from "@mcpjam/sdk";
 
 async function main() {
   const manager = new MCPClientManager({
@@ -790,8 +794,12 @@ async function main() {
     await manager.connectToServer("asana");
 
     // Direct tool execution
-    const sum = await manager.executeTool("math", "get-sum", { a: 10, b: 5 });
-    console.log("Sum:", sum);
+    const sum = assertCallToolResult(
+      await manager.executeTool("math", "get-sum", { a: 10, b: 5 }),
+    );
+    const [block] = sum.content;
+    if (block.type !== "text") throw new Error("Expected a text block");
+    console.log("Sum:", block.text); // "The sum of 10 and 5 is 15."
 
     // List capabilities
     const mathTools = await manager.listTools("math");
