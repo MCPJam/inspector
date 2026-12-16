@@ -579,7 +579,10 @@ function uniqueToolNames(testCase: EvalCase): string[] {
 }
 
 export function summarizeTestCase(testCase: EvalCase): string {
-  const assertCount = (testCase.steps ?? []).filter(isAssertStep).length;
+  const caseChecks = testCase.predicates;
+  const assertCount =
+    (testCase.steps ?? []).filter(isAssertStep).length +
+    (caseChecks?.mode === "inherit" ? 0 : caseChecks?.list.length ?? 0);
   const tools = uniqueToolNames(testCase);
   const parts: string[] = [];
   if (assertCount > 0) {
