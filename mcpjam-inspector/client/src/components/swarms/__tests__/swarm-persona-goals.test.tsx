@@ -75,4 +75,36 @@ describe("SwarmPersonaGoals", () => {
       toastError.mockRestore();
     }
   });
+
+  it("shows the backend validation message inline and in the toast when the goal is rejected", async () => {
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const backendMessage =
+      "This goal has 26 parts, but the limit is 25. Shorten or split it into separate goals.";
+    const onSave = vi.fn().mockRejectedValueOnce({
+      data: { code: "VALIDATION", message: backendMessage },
+    });
+    try {
+      render(
+        <SwarmPersonaGoals
+          journeys={[{ _id: "journey-1", goal: "Reconcile payouts" }]}
+          onSave={onSave}
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /edit goal/i }));
+      const form = screen.getByRole("form", { name: "Edit goal" });
+      const input = within(form).getByRole("textbox", { name: "Goal" });
+      await user.clear(input);
+      await user.type(input, "Too many parts");
+
+      await user.click(within(form).getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(backendMessage),
+      );
+      expect(within(form).getByRole("alert")).toHaveTextContent(backendMessage);
+    } finally {
+      toastError.mockRestore();
+    }
+  });
 });
