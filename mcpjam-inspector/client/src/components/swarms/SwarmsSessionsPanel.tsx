@@ -383,31 +383,56 @@ export function SwarmsSessionsPanel({
     : "No swarm sessions yet";
 
   const activeFilterCount = Number(Boolean(personaRefId)) + Number(Boolean(hostFilter));
-  const personaAndClientFilters = [
-    { id: "persona", value: personaRefId, options: personas, change: onPersonaRefIdChange },
-    { id: "host", value: hostFilter, options: hostOptions, change: setHostFilter },
-  ].map(({ id, value, options, change }) => {
-    const client = id === "host";
-    if (client && !options.length) return null;
-    return (
-      <Select key={id} value={value ?? "all"} onValueChange={next => change(next === "all" ? null : next)}>
+  const personaAndClientFilters = (
+    <>
+      <Select
+        value={personaRefId ?? "all"}
+        onValueChange={(value) =>
+          onPersonaRefIdChange(value === "all" ? null : value)
+        }
+      >
         <SelectTrigger
-          data-testid={`swarms-sessions-${id}-filter`}
+          data-testid="swarms-sessions-persona-filter"
           className="w-full min-w-0"
-          aria-label={client ? "Filter sessions by client" : "Filter sessions by persona"}
+          aria-label="Filter sessions by persona"
         >
-          <SelectValue placeholder={client ? "Clients" : "Personas"} />
+          <SelectValue placeholder="Personas" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">{client ? "All clients" : "All personas"}</SelectItem>
-          {options.map(option => {
-            const key = "_id" in option ? option._id : option.hostId;
-            return <SelectItem key={key} value={key}>{option.name}</SelectItem>;
-          })}
+          <SelectItem value="all">All personas</SelectItem>
+          {personas.map((persona) => (
+            <SelectItem key={persona._id} value={persona._id}>
+              {persona.name}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
-    );
-  });
+      {hostOptions.length > 0 && (
+        <Select
+          value={hostFilter ?? "all"}
+          onValueChange={(value) =>
+            setHostFilter(value === "all" ? null : value)
+          }
+        >
+          <SelectTrigger
+            data-testid="swarms-sessions-host-filter"
+            className="w-full min-w-0"
+            aria-label="Filter sessions by client"
+          >
+            <SelectValue placeholder="Clients" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All clients</SelectItem>
+            {hostOptions.map((host) => (
+              <SelectItem key={host.hostId} value={host.hostId}>
+                {host.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </>
+  );
 
   if (runIdSet) {
     return (
@@ -462,11 +487,7 @@ export function SwarmsSessionsPanel({
         ) : (
           <div className="mr-auto text-sm font-semibold text-card-foreground">
             {isLoadingSessions ? <span role="status">Loading sessions…</span> : (
-              <SwarmSessionsGroupCount
-                groups={groups}
-                canLoadMore={canLoadMore}
-                unit={groupBy}
-              />
+              <SwarmSessionsGroupCount groups={groups} canLoadMore={canLoadMore} unit={groupBy} />
             )}
           </div>
         )}

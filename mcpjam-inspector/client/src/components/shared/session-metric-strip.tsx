@@ -103,7 +103,8 @@ export function SessionMetricsStripView({
   }, [metrics]);
 
   const showTrend = (metrics?.trend?.length ?? 0) >= MIN_TREND_POINTS;
-  const tooltipPlacement = inline ? "above" : undefined;
+  const chartProps = { bars: inline, tooltipPlacement: inline ? "above" as const : undefined };
+  const latencyProps = { ...chartProps, compact: inline, valuesFirst: inline };
 
   if (!inline && !metrics?.sessionCount) return null;
 
@@ -158,8 +159,7 @@ export function SessionMetricsStripView({
         chart={
           showTrend ? (
             <EvalSparkline
-              bars={inline}
-              tooltipPlacement={tooltipPlacement}
+              {...chartProps}
               points={series.toolErrorPct}
               pointLabels={pointLabels}
               formatValue={(v) => `${v.toFixed(1)}%`}
@@ -169,11 +169,8 @@ export function SessionMetricsStripView({
         }
       />
       <LatencyTrendMetric
-        bars={inline}
-        compact={inline}
+        {...latencyProps}
         divider={inline ? false : undefined}
-        valuesFirst={inline}
-        tooltipPlacement={tooltipPlacement}
         label="Agent time"
         hint={AGENT_TIME_TOOLTIP}
         p50={latencyP50Ms ?? null}
@@ -188,10 +185,7 @@ export function SessionMetricsStripView({
       />
       <LatencyTrendMetric
         divider={false}
-        compact={inline}
-        valuesFirst={inline}
-        bars={inline}
-        tooltipPlacement={tooltipPlacement}
+        {...latencyProps}
         className={inline ? undefined : "border-t border-border/60 sm:border-t-0 sm:border-l"}
         label="Slowest turn"
         hint={SLOWEST_TURN_TOOLTIP}
@@ -220,8 +214,7 @@ export function SessionMetricsStripView({
         chart={
           showTrend ? (
             <EvalSparkline
-              bars={inline}
-              tooltipPlacement={tooltipPlacement}
+              {...chartProps}
               points={series.toolCalls}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}
@@ -245,8 +238,7 @@ export function SessionMetricsStripView({
         chart={
           showTrend && tokenSampleCount > 0 ? (
             <EvalSparkline
-              bars={inline}
-              tooltipPlacement={tooltipPlacement}
+              {...chartProps}
               points={series.tokens}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}

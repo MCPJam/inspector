@@ -14,20 +14,7 @@ import { cn } from "@/lib/utils";
 import { SwarmFilters } from "./swarm-filters";
 import { SwarmSessionDetailSkeleton, SwarmSessionListSkeleton } from "./swarm-sessions-skeleton";
 
-export function ScopedSwarmSessions({
-  rows,
-  filters,
-  activeFilterCount,
-  loading,
-  canLoadMore,
-  emptyCopy,
-  selectedThreadId,
-  returnFocusId,
-  restoreFocus,
-  searchText,
-  renderRow,
-  renderTranscript,
-}: {
+export function ScopedSwarmSessions(props: {
   rows: JourneySessionRow[];
   filters: ReactNode;
   activeFilterCount: number;
@@ -41,11 +28,12 @@ export function ScopedSwarmSessions({
   renderRow: (row: JourneySessionRow, selected: boolean) => ReactNode;
   renderTranscript: (row: JourneySessionRow) => ReactNode;
 }) {
+  const { rows, loading, selectedThreadId, returnFocusId, canLoadMore } = props;
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("newest");
   const search = query.trim().toLowerCase();
   const visibleRows = rows
-    .filter((row) => !search || searchText(row).toLowerCase().includes(search))
+    .filter((row) => !search || props.searchText(row).toLowerCase().includes(search))
     .sort((a, b) => sort === "oldest" ? a.startedAt - b.startedAt : b.startedAt - a.startedAt);
   const selectedRow = rows.find((row) => row.id === selectedThreadId);
   const focusSearch = returnFocusId && !visibleRows.some((row) => row.id === returnFocusId);
@@ -54,7 +42,7 @@ export function ScopedSwarmSessions({
     ? "Loading sessions…"
     : `${count}${canLoadMore ? "+" : ""} ${count === 1 && !canLoadMore ? "session" : "sessions"}`;
   const emptyLabel =
-    search && rows.length ? "No loaded sessions match your search" : emptyCopy;
+    search && rows.length ? "No loaded sessions match your search" : props.emptyCopy;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-3 py-3 sm:px-5" data-testid="swarms-sessions-panel">
@@ -65,7 +53,7 @@ export function ScopedSwarmSessions({
         <div className="relative min-w-40 flex-[1_1_16rem]">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            ref={focusSearch ? restoreFocus : undefined}
+            ref={focusSearch ? props.restoreFocus : undefined}
             type="search"
             aria-label="Search sessions"
             placeholder="Search sessions"
@@ -88,7 +76,7 @@ export function ScopedSwarmSessions({
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <SwarmFilters activeCount={activeFilterCount}>{filters}</SwarmFilters>
+        <SwarmFilters activeCount={props.activeFilterCount}>{props.filters}</SwarmFilters>
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border">
         <section
@@ -111,7 +99,7 @@ export function ScopedSwarmSessions({
               {emptyLabel}
             </p>
           ) : (
-            visibleRows.map((row) => renderRow(row, row.id === selectedThreadId))
+            visibleRows.map((row) => props.renderRow(row, row.id === selectedThreadId))
           )}
         </section>
         <div className={cn(
@@ -121,7 +109,7 @@ export function ScopedSwarmSessions({
           {loading ? (
             <SwarmSessionDetailSkeleton />
           ) : selectedRow ? (
-            renderTranscript(selectedRow)
+            props.renderTranscript(selectedRow)
           ) : (
             <p className="m-auto p-4 text-sm text-muted-foreground">Select a session to view</p>
           )}
