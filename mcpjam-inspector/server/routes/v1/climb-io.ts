@@ -7,6 +7,7 @@ import type { RoundSkillEvidence } from "@mcpjam/sdk/mocks/definition";
 import { makeFunctionReference } from "convex/server";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { createConvexClient } from "./convex-client.js";
+import type { JourneyReferencePin } from "../../services/evals/journey-reference-server.js";
 
 const fn = {
   start: makeFunctionReference<"mutation">("climbs:start"),
@@ -27,6 +28,7 @@ type Row = Record<string, unknown>;
  */
 export type ClimbRow = {
   experimentLaunchVersion?: number;
+  journeyReference?: JourneyReferencePin;
   climb: Row;
   baseline: unknown;
   rounds: Row[];

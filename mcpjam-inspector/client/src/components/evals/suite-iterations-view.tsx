@@ -1880,10 +1880,11 @@ export function SuiteIterationsView({
     !isEditMode &&
     viewMode === "overview";
 
+  const pinnedJourneyResult = selectedRunDetails?.configSnapshot?.tests?.some(
+    (test) => test.evalScenarioRevisionId,
+  );
   const showEvaluateRunPage =
-    suiteDetailOverview &&
-    hideRunActions &&
-    !caseListInSidebar &&
+    (pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
     !isEditMode &&
     viewMode === "run-detail" &&
     Boolean(selectedRunDetails) &&

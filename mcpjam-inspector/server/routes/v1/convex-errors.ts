@@ -68,6 +68,8 @@ import { logger } from "../../utils/logger.js";
 import { redactForLog } from "./redact-log-message.js";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import { backendMockRunRefusal } from "./mock-sign-in-refusal.js";
+import { V1_ERROR_STATUS } from "./contract.js";
+import { v1EvalLaunchRefusal } from "./eval-launch-refusal.js";
 
 type ConvexErrorData = {
   code?: unknown;
@@ -466,6 +468,14 @@ export function translateConvexWriteError(
           structuredMessage ?? "You do not have permission to do that."
         )
       : new WebRouteError(404, ErrorCode.NOT_FOUND, notFoundMessage);
+  }
+
+  const launchRefusal = structuredMessage ? v1EvalLaunchRefusal(code) : undefined;
+  if (launchRefusal) {
+    const { code, message, details } = launchRefusal;
+    return code === ErrorCode.FORBIDDEN && !adminFailureIsForbidden
+      ? new WebRouteError(404, ErrorCode.NOT_FOUND, notFoundMessage)
+      : new WebRouteError(V1_ERROR_STATUS[code], code, message, details);
   }
 
   // ── Gate-waiver refusals (mcpjam-backend lib/gateWaivers.ts) ─────────────

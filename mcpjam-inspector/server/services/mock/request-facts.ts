@@ -12,6 +12,7 @@ export const TASKS_LEGACY_REVISION = "2025-11-25";
 const MAX_BODY_BYTES = 1_048_576;
 
 export interface MockRequestFacts {
+  method?: string;
   /** The revision the request names in `MCP-Protocol-Version`, if any. */
   revision?: string;
   /** Set for a `subscriptions/listen` on 2026-07-28: what the stream asked to hear. */
@@ -49,6 +50,7 @@ export async function readRequestFacts(request: Request): Promise<MockRequestFac
     return facts;
   }
   if (!isObject(body)) return facts;
+  if (typeof body.method === "string") facts.method = body.method;
   if (body.method === "subscriptions/listen" && revision === MODERN_REVISION) {
     facts.listen = listenFilter(body.params);
   } else if (
