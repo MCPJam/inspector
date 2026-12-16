@@ -33,7 +33,7 @@ export function JourneyClimbFromRunAction({
       ? { projectId: gatedProjectId, baselineRunId: runId }
       : "skip",
   );
-  if (!gatedProjectId) return null;
+  if (!gatedProjectId || (completed && !error && data === null)) return null;
   if (completed && !error && data?.eligible === true && referenceServerId) {
     return (
       <ClimbFromRunButton
