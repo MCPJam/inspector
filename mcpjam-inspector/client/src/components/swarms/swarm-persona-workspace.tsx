@@ -48,45 +48,15 @@ export type SwarmPersona = SwarmPersonaIdentity & {
   avatarPalette?: number;
 };
 
-export function SwarmPersonaWorkspace({
+export function PersonaProfileForm({
   persona,
-  personas,
-  running,
-  autoEditName,
-  creating,
-  tab,
-  onTabChange,
-  onSelect,
-  onCreate,
-  onGenerate,
+  autoEditName = false,
   onSave,
-  onSaveLook,
-  onDelete,
-  goals,
-  conversations,
 }: {
   persona: SwarmPersona;
-  personas: SwarmPersona[];
-  running: boolean;
-  autoEditName: boolean;
-  creating: boolean;
-  tab: string;
-  onTabChange: (tab: string) => void;
-  onSelect: (id: string) => void;
-  onCreate: () => void;
-  onGenerate: () => void;
+  autoEditName?: boolean;
   onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
-  onSaveLook: (look: {
-    avatarShape: number;
-    avatarPalette: number;
-  }) => Promise<void>;
-  onDelete: () => Promise<void>;
-  goals: ReactNode;
-  conversations: ReactNode;
 }) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const pickerTrigger = useRef<HTMLButtonElement>(null);
   const [drafts, setDrafts] = useState<Record<string, Partial<SwarmPersonaIdentity>>>({});
   const [saving, setSaving] = useState(false);
   const setDraft = (draft: Partial<SwarmPersonaIdentity>) =>
@@ -109,7 +79,7 @@ export function SwarmPersonaWorkspace({
     target?.focus();
   };
 
-  const profile = (
+  return (
     <form
       key={persona._id}
       tabIndex={-1}
@@ -195,7 +165,47 @@ export function SwarmPersonaWorkspace({
       )}
     </form>
   );
+}
 
+export function SwarmPersonaWorkspace({
+  persona,
+  personas,
+  running,
+  autoEditName,
+  creating,
+  tab,
+  onTabChange,
+  onSelect,
+  onCreate,
+  onGenerate,
+  onSave,
+  onSaveLook,
+  onDelete,
+  goals,
+  conversations,
+}: {
+  persona: SwarmPersona;
+  personas: SwarmPersona[];
+  running: boolean;
+  autoEditName: boolean;
+  creating: boolean;
+  tab: string;
+  onTabChange: (tab: string) => void;
+  onSelect: (id: string) => void;
+  onCreate: () => void;
+  onGenerate: () => void;
+  onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
+  onSaveLook: (look: {
+    avatarShape: number;
+    avatarPalette: number;
+  }) => Promise<void>;
+  onDelete: () => Promise<void>;
+  goals: ReactNode;
+  conversations: ReactNode;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="h-full overflow-y-auto px-4 py-5 sm:px-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -304,7 +314,7 @@ export function SwarmPersonaWorkspace({
           forceMount
           className="space-y-4 pt-5 data-[state=inactive]:hidden"
         >
-          {profile}
+          <PersonaProfileForm persona={persona} autoEditName={autoEditName} onSave={onSave} />
           {goals}
         </TabsContent>
         <TabsContent value="conversations" className="pt-5">
