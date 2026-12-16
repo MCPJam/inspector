@@ -138,8 +138,7 @@ it.each([
         <Path />
       </MemoryRouter>,
     );
-    if (path.startsWith("?"))
-      fireEvent.click(screen.getByText("View Journeys"));
+    if (path.startsWith("?")) fireEvent.click(screen.getByText("View Journeys"));
     fireEvent.click(screen.getByText("Review forecast"));
     const url = () => screen.getByRole("status").textContent;
     expect(url()).toBe(base + path + "&goal=g1&revision=r4");
@@ -199,6 +198,10 @@ it("waits for the last page, even under Gaps, and keeps possible tool gaps disti
   ).toBeDisabled();
   fireEvent.click(screen.getByText("Gaps"));
   expect(screen.getByText("Possible tool gap")).toBeVisible();
+  fireEvent.click(screen.getByText("View Journeys"));
+  fireEvent.click(screen.getByText("New Journey"));
+  expect(openEditor).toHaveBeenCalledWith("g1");
+  fireEvent.click(screen.getByText("Hide Journeys"));
   expect(screen.queryByText("Bob")).toBeNull();
   fireEvent.click(screen.getByText("Load more Journeys"));
   expect(loadMore).toHaveBeenCalledWith(50);
@@ -263,6 +266,22 @@ function renderProfile() {
   render(<RouterProvider router={router} />);
   return router;
 }
+it.each([
+  ["Name", 120],
+  ["Role", 120],
+  ["Use cases and context", 2000],
+] as const)("blocks oversized profile %s without dropping the draft", (label, limit) => {
+  renderProfile();
+  const field = screen.getByLabelText(label);
+  fireEvent.change(field, { target: { value: "a".repeat(limit + 1) } });
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveAccessibleDescription(/Shorten/);
+  expect(field).toHaveValue("a".repeat(limit + 1));
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  fireEvent.change(field, { target: { value: "a".repeat(limit) } });
+  expect(screen.getByText("Save changes")).toBeEnabled();
+  expect(mutation).not.toHaveBeenCalled();
+});
 it("guards drafts on Journey open, Back, tab change, history and reload until discarded", async () => {
   const router = renderProfile();
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);

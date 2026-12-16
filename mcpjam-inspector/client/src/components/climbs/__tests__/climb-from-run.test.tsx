@@ -147,7 +147,7 @@ describe("JourneyClimbFromRunAction", () => {
     expect(action()).toBeNull();
     state.eligibility.mockReturnValue({ data: null });
     rerender(<JourneyClimbFromRunAction {...props} />);
-    expect(screen.getByRole("status")).toHaveTextContent(/Reload the page or choose a different run/);
+    expect(screen.queryByRole("status")).toBeNull();
     expect(action()).toBeNull();
     state.eligibility.mockReturnValue({ data: { eligible: true } });
     rerender(<JourneyClimbFromRunAction {...props} referenceServerId={undefined} />);

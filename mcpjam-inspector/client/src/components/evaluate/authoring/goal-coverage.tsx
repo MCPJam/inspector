@@ -14,7 +14,8 @@ type Row = { persona?: Persona; goal: Goal; saved: ScenarioHead[] };
 const unavailable = "Unavailable persona";
 type Actions = {
   openEditor: (goalId: string, revisionId?: string) => void;
-  edit: (persona: Persona, goal?: Goal) => void;
+  edit: (persona: Persona, goal: Goal) => void;
+  newGoal: (persona: Persona, variant?: "ghost") => ReactNode;
   profileLink: (persona: Persona) => ReactNode;
 };
 
@@ -22,13 +23,7 @@ function goalLabel(goal: Goal) {
   return goal.name || goal.goal;
 }
 
-function GoalRow({
-  row,
-  status,
-  actions,
-  byGoal,
-  profile,
-}: {
+function GoalRow({ row, status, actions, byGoal, profile }: {
   row: Row;
   status: UsePaginatedQueryResult<ScenarioHead>["status"];
   actions: Actions;
@@ -44,7 +39,7 @@ function GoalRow({
     <Button
       size="sm"
       variant="outline"
-      disabled={!persona || !complete}
+      disabled={!persona || (!complete && !saved.length)}
       onClick={() => openEditor(goal._id)}
     >
       <Plus /> New Journey
@@ -94,12 +89,7 @@ function GoalRow({
         </span>
         <div className="flex @2xl:justify-end">
           {saved.length ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={expanded}
-              onClick={toggle}
-            >
+            <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={toggle}>
               {expanded ? "Hide Journeys" : "View Journeys"}
             </Button>
           ) : (
@@ -141,11 +131,7 @@ function GoalRow({
           {persona && (
             <div className="flex flex-wrap gap-2">
               {saved.length > 0 && add}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => edit(persona, goal)}
-              >
+              <Button size="sm" variant="ghost" onClick={() => edit(persona, goal)}>
                 <Pencil /> Edit goal
               </Button>
             </div>
@@ -155,6 +141,12 @@ function GoalRow({
     </div>
   );
 }
+
+export type CoverageData = {
+  personas: Persona[];
+  goals: Goal[];
+  scenarios: Pick<UsePaginatedQueryResult<ScenarioHead>, "results" | "status" | "loadMore">;
+};
 
 export function GoalCoverage({
   personas,
@@ -166,13 +158,7 @@ export function GoalCoverage({
   gaps,
   query,
   setFilter,
-}: {
-  personas: Persona[];
-  goals: Goal[];
-  scenarios: Pick<
-    UsePaginatedQueryResult<ScenarioHead>,
-    "results" | "status" | "loadMore"
-  >;
+}: CoverageData & {
   actions: Actions;
   profile?: Persona;
   byGoal: boolean;
@@ -181,6 +167,22 @@ export function GoalCoverage({
   setFilter: (key: "by" | "gaps" | "q", value?: string) => void;
 }) {
   const people = new Map(personas.map((p) => [p._id, p]));
+  function toggleFilter(key: "by" | "gaps", label: string, active: boolean, off: string, on: string) {
+    const enabled = key === "by" ? "goal" : "1";
+    return (
+      <ToggleGroup
+        type="single"
+        size="sm"
+        variant="outline"
+        aria-label={label}
+        value={active ? enabled : "off"}
+        onValueChange={(value) => value && setFilter(key, value === enabled ? value : undefined)}
+      >
+        <ToggleGroupItem className="flex-none" value="off">{off}</ToggleGroupItem>
+        <ToggleGroupItem className="flex-none" value={enabled}>{on}</ToggleGroupItem>
+      </ToggleGroup>
+    );
+  }
   const { status, results: heads } = scenarios;
   const complete = status === "Exhausted";
   const load = !complete && (
@@ -225,50 +227,12 @@ export function GoalCoverage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Goals</h3>
           {load}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => actions.edit(profile)}
-          >
-            <Plus /> New goal
-          </Button>
+          {actions.newGoal(profile)}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label="Group goals"
-            value={byGoal ? "goal" : "persona"}
-            onValueChange={(value) =>
-              value && setFilter("by", value === "goal" ? value : undefined)
-            }
-          >
-            <ToggleGroupItem className="flex-none" value="persona">
-              By persona
-            </ToggleGroupItem>
-            <ToggleGroupItem className="flex-none" value="goal">
-              By goal
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label="Filter goals"
-            value={gaps ? "gaps" : "all"}
-            onValueChange={(value) =>
-              value && setFilter("gaps", value === "gaps" ? "1" : undefined)
-            }
-          >
-            <ToggleGroupItem className="flex-none" value="all">
-              All
-            </ToggleGroupItem>
-            <ToggleGroupItem className="flex-none" value="gaps">
-              Gaps
-            </ToggleGroupItem>
-          </ToggleGroup>
+          {toggleFilter("by", "Group goals", byGoal, "By persona", "By goal")}
+          {toggleFilter("gaps", "Filter goals", gaps, "All", "Gaps")}
           {load}
           <Input
             className="@2xl:ml-auto @2xl:w-60"
@@ -298,21 +262,10 @@ export function GoalCoverage({
                     unavailable
                   )}
                 </h3>
-                <span className="hidden text-xs text-muted-foreground @2xl:block">
-                  MCP tool
-                </span>
-                <span className="hidden text-xs text-muted-foreground @2xl:block">
-                  Coverage
-                </span>
-                {!byGoal && person && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => actions.edit(person)}
-                  >
-                    <Plus /> New goal
-                  </Button>
-                )}
+                {["MCP tool", "Coverage"].map((label) => (
+                  <span key={label} className="hidden text-xs text-muted-foreground @2xl:block">{label}</span>
+                ))}
+                {!byGoal && person && actions.newGoal(person, "ghost")}
               </div>
             )}
             <div className="divide-y">

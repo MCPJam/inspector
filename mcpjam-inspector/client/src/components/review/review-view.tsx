@@ -2,6 +2,17 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { FileText, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@mcpjam/design-system/alert-dialog";
+import { cn } from "@/lib/utils";
 import { Progress } from "@mcpjam/design-system/progress";
 import { ErrorBoundary } from "../ui/error-boundary";
 import { ErrorCard } from "../ui/error-card";
@@ -36,18 +47,16 @@ import { SortStep } from "./review-sort";
 
 type Step = "queue" | "sort" | "result";
 
-export function ReviewView({
-  runId,
-  projectId,
-  serverNames,
-  journeyClimbAction,
-}: {
+type ReviewProps = {
+  blind?: boolean;
   runId: string;
   projectId?: string;
   /** The names of the servers the run used, so Climb offers only those. */
   serverNames?: string[];
   journeyClimbAction?: ReactNode;
-}) {
+};
+
+export function ReviewView(props: ReviewProps) {
   return (
     <ErrorBoundary
       name="review"
@@ -65,27 +74,18 @@ export function ReviewView({
         </div>
       )}
     >
-      <ReviewBody
-        runId={runId}
-        projectId={projectId}
-        serverNames={serverNames}
-        journeyClimbAction={journeyClimbAction}
-      />
+      <ReviewBody key={props.blind ? props.runId : "ordinary"} {...props} />
     </ErrorBoundary>
   );
 }
 
 function ReviewBody({
+  blind = false,
   runId,
   projectId,
   serverNames,
   journeyClimbAction,
-}: {
-  runId: string;
-  projectId?: string;
-  serverNames?: string[];
-  journeyClimbAction?: ReactNode;
-}) {
+}: ReviewProps) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
   const queue = useQuery(getQueue, { runId });
   const notes = useQuery(listRunNotes, run);
@@ -101,6 +101,7 @@ function ReviewBody({
   const propose = useMutation(proposeFindings);
 
   const [step, setStepState] = useState<Step>("queue");
+  const [confirmSort, setConfirmSort] = useState(false);
   const [currentId, setCurrentId] = useState<string | null>(null);
   // The session whose note composer is open, so a save that ends after the
   // member moved on closes only its own session's composer.
@@ -139,7 +140,13 @@ function ReviewBody({
     [],
   );
 
-  const items = useMemo(() => orderItems(queue?.items ?? []), [queue]);
+  const requestSort = () => blind ? setConfirmSort(true) : setStep("sort");
+  const items = useMemo(() => {
+    const sample = queue?.items ?? [];
+    return blind
+      ? [...sample].sort((a, b) => a.sessionId.localeCompare(b.sessionId))
+      : orderItems(sample);
+  }, [blind, queue]);
   const cards = useMemo(
     () => buildCards(found?.suggestions ?? [], found?.findings ?? []),
     [found],
@@ -235,6 +242,7 @@ function ReviewBody({
     );
 
   const onKey = (e: KeyboardEvent) => {
+    if (confirmSort) return;
     const t = e.target as HTMLElement;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)
       return;
@@ -244,7 +252,7 @@ function ReviewBody({
     if (step === "queue") {
       if (k === "j") return go(1);
       if (k === "k") return go(-1);
-      if (k === "s") return setStep("sort");
+      if (k === "s") return requestSort();
       if (!current) return;
       if (k === "n")
         return (e.preventDefault(), setComposing(current.sessionId));
@@ -332,26 +340,27 @@ function ReviewBody({
       />
     ) : (
       <>
-        <aside className="flex min-h-0 w-[300px] shrink-0 flex-col border-r border-border">
-          <div className="border-b border-border px-3 py-3">
+        <aside className="flex min-h-0 w-[300px] shrink-0 flex-col border-r border-border @max-[960px]/blind:max-h-[30%] @max-[960px]/blind:w-full @max-[960px]/blind:border-r-0 @max-[960px]/blind:border-b">
+          <div className="border-b border-border px-3 py-3 @max-[960px]/blind:flex @max-[960px]/blind:items-center @max-[960px]/blind:justify-between @max-[960px]/blind:gap-2 @max-[960px]/blind:py-2">
             <p className="text-sm font-medium" data-testid="progress">
               {read} of {items.length} read, {withNotes} with notes
             </p>
             <Progress
               value={(read / items.length) * 100}
-              className="mt-2 h-1.5"
+              className="mt-2 h-1.5 @max-[960px]/blind:hidden"
             />
             <Button
               size="sm"
               variant="outline"
-              className="mt-2"
-              onClick={() => setStep("sort")}
+              className="mt-2 @max-[960px]/blind:mt-0"
+              onClick={requestSort}
             >
               Sort your notes <Kbd>S</Kbd>
             </Button>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             <ReviewQueue
+              blind={blind}
               items={items}
               currentId={currentId}
               markOf={markOf}
@@ -362,6 +371,7 @@ function ReviewBody({
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           {current ? (
             <SessionReader
+              blind={blind}
               item={current}
               position={index + 1}
               total={items.length}
@@ -371,22 +381,27 @@ function ReviewBody({
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
               <ReviewOverview
+                blind={blind}
                 items={items}
-                suggestions={found.suggestions}
-                onStart={() => go(1)}
+                suggestions={blind ? [] : found.suggestions}
+                onStart={() => {
+                  if (blind) viewRef.current?.focus();
+                  go(1);
+                }}
               />
             </div>
           )}
         </main>
         {current ? (
-          <aside className="min-h-0 w-[340px] shrink-0 overflow-auto border-l border-border">
+          <aside className="min-h-0 w-[340px] shrink-0 overflow-auto border-l border-border @max-[960px]/blind:max-h-[30%] @max-[960px]/blind:w-full @max-[960px]/blind:border-l-0 @max-[960px]/blind:border-t">
             <NotesPane
+              blind={blind}
               key={current.sessionId}
               item={current}
               notes={noteCountOf(current.sessionId)}
               isMine={isMine}
               authorOf={authorOf}
-              guess={guess ?? null}
+              guess={blind ? null : guess ?? null}
               turns={turnCountOf(traces[current.iterationId]?.trace)}
               composing={composing === current.sessionId}
               onCompose={(open) =>
@@ -403,7 +418,7 @@ function ReviewBody({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col outline-none"
+      className={cn("flex min-h-0 flex-1 flex-col outline-none", blind && "@container/blind")}
       ref={viewRef}
       data-testid="review-view"
       data-step={step}
@@ -420,7 +435,25 @@ function ReviewBody({
           />
         </div>
       ) : null}
-      <div className="flex min-h-0 flex-1">{body}</div>
+      <div className="flex min-h-0 flex-1 @max-[960px]/blind:flex-col">{body}</div>
+      {blind && (
+        <AlertDialog open={confirmSort} onOpenChange={setConfirmSort}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Reveal suggestions and sort notes?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Suggestions can give away outcomes for sessions you haven’t read.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep reading</AlertDialogCancel>
+              <AlertDialogAction onClick={() => setStep("sort")}>
+                Reveal suggestions
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       <KeyBar step={step} />
     </div>
   );

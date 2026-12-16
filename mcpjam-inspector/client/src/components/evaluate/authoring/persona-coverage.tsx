@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import { useMutation, type UsePaginatedQueryResult } from "convex/react";
+import { useMutation } from "convex/react";
 import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
 import { Button } from "@mcpjam/design-system/button";
@@ -8,24 +8,13 @@ import { PersonaProfileForm } from "@/components/swarms/swarm-persona-workspace"
 import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { buildProjectPath } from "@/lib/project-route";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
-import {
-  authoringApi,
-  type Persona,
-  type Goal,
-  type ScenarioHead,
-} from "./authoring-api";
-import { AuthoringForm } from "./authoring-form";
-import { GoalCoverage } from "./goal-coverage";
+import { authoringApi, type Persona, type Goal } from "./authoring-api";
+import { AuthoringForm, personaLimitErrors } from "./authoring-form";
+import { GoalCoverage, type CoverageData } from "./goal-coverage";
 
-type Props = {
+type Props = CoverageData & {
   projectId: string;
-  personas: Persona[];
-  goals: Goal[];
   clients: { hostId: string; name: string }[];
-  scenarios: Pick<
-    UsePaginatedQueryResult<ScenarioHead>,
-    "status" | "loadMore" | "results"
-  >;
   openEditor: (goalId: string, revisionId?: string) => void;
 };
 
@@ -40,13 +29,7 @@ function Avatar({ persona, large }: { persona: Persona; large?: boolean }) {
   );
 }
 
-function DraftGuard({
-  discard,
-  saving,
-}: {
-  discard: () => void;
-  saving: boolean;
-}) {
+function DraftGuard({ discard, saving }: { discard: () => void; saving: boolean }) {
   useUnsavedChangesGuard(
     true,
     discard,
@@ -63,6 +46,7 @@ function Profile({ persona }: { persona: Persona }) {
   return (
     <PersonaProfileForm
       persona={persona}
+      validate={personaLimitErrors}
       draftGuard={(discard, saving) => (
         <DraftGuard discard={discard} saving={saving} />
       )}
@@ -73,14 +57,8 @@ function Profile({ persona }: { persona: Persona }) {
   );
 }
 
-export function PersonaCoverage({
-  projectId,
-  personas,
-  goals,
-  clients,
-  scenarios,
-  openEditor,
-}: Props) {
+export function PersonaCoverage(props: Props) {
+  const { projectId, personas, goals, clients, scenarios, openEditor } = props;
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const isPersonas = useLocation().pathname.endsWith("/personas");
@@ -110,6 +88,11 @@ export function PersonaCoverage({
       "?" +
       new URLSearchParams({ tab: "coverage", ...Object.fromEntries(filters) })
     : directoryLink;
+  const newGoal = (persona: Persona, variant: "outline" | "ghost" = "outline") => (
+    <Button size="sm" variant={variant} onClick={() => setForm({ persona })}>
+      <Plus /> New goal
+    </Button>
+  );
   const newPersona = (
     <Button size="sm" variant="outline" onClick={() => setForm({})}>
       <Plus /> New persona
@@ -201,49 +184,42 @@ export function PersonaCoverage({
                 </div>
                 <ChevronRight className="size-4 shrink-0" />
               </Link>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setForm({ persona })}
-              >
-                <Plus /> New goal
-              </Button>
+              {newGoal(persona)}
             </div>
           ))}
         </div>
       )}
       {(profile || !isPersonas) &&
         (personas.length > 0 || goals.length > 0) && (
-          <>
-            <GoalCoverage
-              personas={personas}
-              goals={goals}
-              scenarios={scenarios}
-              profile={profile}
-              byGoal={!profile && filters.has("by")}
-              gaps={!profile && filters.has("gaps")}
-              query={query}
-              setFilter={(key, value) => {
-                const next = new URLSearchParams(search);
-                if (value) next.set(key, value);
-                else next.delete(key);
-                setSearch(next, { replace: key === "q" });
-              }}
-              actions={{
-                openEditor,
-                edit: (persona, goal) => setForm({ persona, goal }),
-                profileLink: (persona) => (
-                  <Link
-                    className="inline-flex min-w-0 items-center gap-2 hover:underline"
-                    to={profilePath(persona)}
-                  >
-                    <Avatar persona={persona} />
-                    <span className="wrap-anywhere">{persona.name}</span>
-                  </Link>
-                ),
-              }}
-            />
-          </>
+          <GoalCoverage
+            personas={personas}
+            goals={goals}
+            scenarios={scenarios}
+            profile={profile}
+            byGoal={!profile && filters.has("by")}
+            gaps={!profile && filters.has("gaps")}
+            query={query}
+            setFilter={(key, value) => {
+              const next = new URLSearchParams(search);
+              if (value) next.set(key, value);
+              else next.delete(key);
+              setSearch(next, { replace: key === "q" });
+            }}
+            actions={{
+              openEditor,
+              newGoal,
+              edit: (persona, goal) => setForm({ persona, goal }),
+              profileLink: (persona) => (
+                <Link
+                  className="inline-flex min-w-0 items-center gap-2 hover:underline"
+                  to={profilePath(persona)}
+                >
+                  <Avatar persona={persona} />
+                  <span className="wrap-anywhere">{persona.name}</span>
+                </Link>
+              ),
+            }}
+          />
         )}
       {form && (
         <AuthoringForm
