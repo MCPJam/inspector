@@ -47,6 +47,22 @@ function DraftGuard({
   return null;
 }
 
+function Profile({ persona }: { persona: Persona }) {
+  const update = useMutation(authoringApi.updatePersona);
+  return (
+    <PersonaProfileForm
+      persona={persona}
+      validate={personaLimitError}
+      draftGuard={(discard, saving) => (
+        <DraftGuard discard={discard} saving={saving} />
+      )}
+      onSave={async (patch) => {
+        await update({ personaRefId: persona._id, ...patch });
+      }}
+    />
+  );
+}
+
 export function PersonaCoverage({
   projectId,
   personas,
@@ -56,7 +72,6 @@ export function PersonaCoverage({
   openEditor,
 }: Props) {
   const navigate = useNavigate();
-  const update = useMutation(authoringApi.updatePersona);
   const [search, setSearch] = useSearchParams();
   const isPersonas = useLocation().pathname.endsWith("/personas");
   const id = isPersonas ? search.get("persona") : null;
@@ -123,17 +138,7 @@ export function PersonaCoverage({
             </div>
             {newPersona}
           </div>
-          <PersonaProfileForm
-            validate={personaLimitError}
-            key={profile._id}
-            persona={profile}
-            draftGuard={(discard, saving) => (
-              <DraftGuard discard={discard} saving={saving} />
-            )}
-            onSave={async (patch) => {
-              await update({ personaRefId: profile._id, ...patch });
-            }}
-          />
+          <Profile key={profile._id} persona={profile} />
         </>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
