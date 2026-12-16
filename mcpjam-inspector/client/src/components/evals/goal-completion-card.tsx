@@ -298,7 +298,7 @@ export function GoalCompletionCard({
     (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
       (initialSelection ? selectionConfigKey(initialSelection) : "");
 
-  const regradeAll = (requireOrgKeys || capped) && failed && changedJudge;
+  const regradeAll = failed && changedJudge;
 
   const handleRun = (force: boolean) => {
     if (requireOrgKeys) {

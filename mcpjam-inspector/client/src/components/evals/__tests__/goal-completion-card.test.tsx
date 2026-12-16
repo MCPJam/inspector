@@ -516,18 +516,19 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     hosted: true,
   };
   it.each([
-    { model: hosted, explicit: true },
-    { model: hosted, explicit: false },
-    { model: mini, explicit: true },
-    { model: mini, explicit: false },
+    { model: hosted, explicit: true, error: "judge_job_cap_reached" },
+    { model: hosted, explicit: false, error: "judge_job_cap_reached" },
+    { model: mini, explicit: true, error: "judge_job_cap_reached" },
+    { model: mini, explicit: false, error: "judge_job_cap_reached" },
+    { model: hosted, explicit: false, error: "judge_context_limit" },
   ])(
-    "clears a capped override on return to $model.name (explicit: $explicit)",
-    async ({ model, explicit }) => {
+    "clears the override after $error on return to $model.name (explicit: $explicit)",
+    async ({ model, explicit, error }) => {
       const onRun = vi.fn();
       const user = userEvent.setup();
       const run = makeRun({
         goalCompletionStatus: "failed",
-        goalCompletionErrorCode: "judge_job_cap_reached",
+        goalCompletionErrorCode: error,
         judgeConfigOverride: {
           goalCompletion: { judgeModel: "openai/gpt-5.5" },
         },
