@@ -4,6 +4,14 @@ import { ArrowLeft, Search } from "lucide-react";
 import { DestinationIcon } from "./SettingsIcon";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@mcpjam/design-system/sheet";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useAppNavigate, useCurrentLocationParts } from "@/lib/app-navigation";
 import { buildProjectPath, isProjectIdShape } from "@/lib/project-route";
 import {
@@ -28,6 +36,8 @@ interface Props {
   }[];
   defaultHub: string;
   onSwitchLocalProject?: (projectId: string) => Promise<void>;
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
 }
 function focusDestination(target?: string) {
   const node =
@@ -46,7 +56,10 @@ export function SettingsRail({
   projects,
   defaultHub,
   onSwitchLocalProject,
+  mobileOpen = false,
+  onMobileOpenChange,
 }: Props) {
+  const isMobile = useIsMobile();
   const navigate = useAppNavigate();
   const location = useCurrentLocationParts();
   const previous = useRef<SettingsReturnLocation | null>(null);
@@ -135,6 +148,7 @@ export function SettingsRail({
   if (!enabled) return null;
 
   const select = (id: string, target?: string) => {
+    onMobileOpenChange?.(false);
     navigate(
       settingsPath(id, context, location.search, target) + location.hash,
     );
@@ -148,15 +162,16 @@ export function SettingsRail({
           aria-label="Back to app"
           title="Back to app"
           className="size-8 shrink-0"
-          onClick={() =>
+          onClick={() => {
+            onMobileOpenChange?.(false);
             navigate(
               settingsBackTarget(
                 previous.current,
                 context,
                 buildProjectPath(context.projectId ?? "", `/${defaultHub}`),
               ),
-            )
-          }
+            );
+          }}
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
         </Button>
@@ -364,10 +379,14 @@ export function SettingsRail({
       )}
     </>
   );
-  return (
+  const railContent = (
     <aside
       aria-label="Settings sidebar"
-      className="flex h-svh w-64 shrink-0 flex-col overflow-hidden bg-sidebar py-3 text-sidebar-foreground"
+      className={
+        isMobile
+          ? "flex h-full w-full flex-col overflow-hidden bg-sidebar py-3 text-sidebar-foreground"
+          : "flex h-svh w-64 shrink-0 flex-col overflow-hidden bg-sidebar py-3 text-sidebar-foreground"
+      }
     >
       {navigation("settings")}
       <nav
@@ -395,4 +414,23 @@ export function SettingsRail({
       </nav>
     </aside>
   );
+
+  if (isMobile) {
+    return (
+      <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
+        <SheetContent
+          side="left"
+          className="w-64 max-w-[85vw] bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+        >
+          <SheetHeader className="sr-only">
+            <SheetTitle>Settings</SheetTitle>
+            <SheetDescription>Settings navigation</SheetDescription>
+          </SheetHeader>
+          {railContent}
+        </SheetContent>
+      </Sheet>
+    );
+  }
+
+  return railContent;
 }
