@@ -78,6 +78,39 @@ describe("manual suite discovery", () => {
       },
     },
   };
+  it.each([
+    ["error", false, "failed"],
+    ["error", true, "timed out"],
+    ["partial", false, "incomplete"],
+    ["complete", false, undefined],
+  ] as const)("manual %s listing (timeout %s)", async (discovery, timedOut, reason) => {
+    const { mutation, client } = fixture();
+    mutation.mockResolvedValueOnce(saved);
+    const { recorder } = await startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "s", idempotencyKey: "key", manualSkills,
+    });
+    const capture = previewSkillCapture(
+      { ...recorder, executionAttemptIdFor: () => "attempt" },
+      "iteration",
+      () => ({ serverName:"Selected", turnIndex:0, discovery, skills:[], reads:[],
+        ...(timedOut ? { timedOut: true } : {}) }),
+    );
+    if (!reason) {
+      expect(capture?.setupFailure).toBeUndefined();
+      return;
+    }
+    expect(capture?.setupFailure).toContain("Ungraded: listing skills on Selected");
+    expect(capture?.setupFailure).toContain(reason);
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const post = vi.fn(async (_url: URL, _init: RequestInit) => Response.json({status:"duplicate"}));
+    vi.stubGlobal("fetch",post);
+    await capture?.persist();
+    expect(JSON.parse(String(post.mock.calls[0]![1].body)).evidence).toEqual({
+      discovery, serverName:"Selected", turnIndex:0, skills:[], reads:[],
+    });
+  });
+
   it("uses only the confirmed run binding and exclusions", async () => {
     const { action, mutation, client } = fixture();
     mutation.mockResolvedValueOnce(saved);
@@ -87,7 +120,7 @@ describe("manual suite discovery", () => {
     expect(mutation).toHaveBeenCalledWith("testSuites:startTestSuiteRun",
       expect.objectContaining({ manualSkills }));
     expect(recorder.previewSkillTarget).toEqual({
-      ...manualSkills, enabled: true, serverName: "Selected", turnIndex: 0,
+      ...manualSkills, manual: true, enabled: true, serverName: "Selected", turnIndex: 0,
     });
     expect(recorder.experiment).toBeUndefined();
     expect(action).toHaveBeenCalledOnce();

@@ -44,6 +44,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
@@ -289,7 +290,7 @@ export function EvaluateRunPage({
                   canCompare ? "Compare two runs" : "Need at least two runs"
                 }
                 onClick={() =>
-                  onOpenComparison ? onOpenComparison() : setComparing(true)
+                  onOpenComparison && !run.manualSkills ? onOpenComparison() : setComparing(true)
                 }
                 data-testid="evaluate-run-compare-open"
               >
@@ -419,6 +420,7 @@ export function EvaluateRunPage({
               )}
             </div>
           </header>
+          {run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {comparing ? (

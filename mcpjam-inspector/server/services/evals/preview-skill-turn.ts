@@ -21,6 +21,7 @@ import {
 
 /** Internal only. Never derive this from a chat request or a saved skill selection. */
 export interface PreviewSkillTarget {
+  manual?: true;
   enabled: true;
   serverId: string;
   serverName: string;
@@ -37,6 +38,7 @@ interface SkillRead {
 }
 
 export interface PreviewSkillEvidence {
+  timedOut?: true;
   serverName: string;
   turnIndex: number;
   discovery: "complete" | "partial" | "error";
@@ -72,7 +74,7 @@ async function discover(
   } catch {
     signal?.throwIfAborted();
     // Never log a server's response or treat an interrupted list as empty.
-    return { discovery: receivedPage ? "partial" : "error" } as const;
+    return { discovery: receivedPage ? "partial" : "error", timedOut: deadline.aborted } as const;
   }
 }
 
@@ -147,8 +149,9 @@ export async function preparePreviewSkillTurn(args: {
   if (!manager.hasServer(key) || !serverSkillsActive(manager, key)) {
     throw new Error("The preview connection does not support live skills.");
   }
-  const { listing, discovery } = await discover(manager, key, args.signal);
+  const { listing, discovery, timedOut } = await discover(manager, key, args.signal);
   const evidence: PreviewSkillEvidence = {
+    ...(timedOut ? { timedOut: true } : {}),
     serverName,
     turnIndex,
     discovery,
@@ -248,7 +251,8 @@ export async function preparePreviewSkillTurn(args: {
       },
     });
   }
-  if (!entries.length) return { plan, snapshot };
+  if (!entries.length || (target.manual && evidence.discovery !== "complete"))
+    return { plan, snapshot };
   const prepared = planWithLiveServerSkills(
     { ...plan, agent: { kind: "frozen" }, serverSkillsVia: "agent-tools" },
     {

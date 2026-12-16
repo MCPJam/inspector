@@ -177,6 +177,15 @@ export function previewSkillCapture(
     );
   const readEvidence = snapshot;
   const offsets = new Map<number, number>();
+  const initial = recorder.previewSkillTarget.manual ? snapshot() : undefined;
+  let setupFailure: string | undefined;
+  if (initial && initial.discovery !== "complete") {
+    const reason = initial.timedOut
+      ? "timed out"
+      : initial.discovery === "partial" ? "was incomplete" : "failed";
+    setupFailure = `Ungraded: listing skills on ${initial.serverName} ${reason}. Check the connection and start a new run.`;
+    offsets.set(initial.turnIndex, 0);
+  }
   function track<T extends { turnOrdinal: number }>(
     execute: (args: T) => Promise<StepEngineOutcome>,
   ) {
@@ -189,6 +198,7 @@ export function previewSkillCapture(
     };
   }
   return {
+    setupFailure,
     observe(handlers: StepExecutorHandlers): StepExecutorHandlers {
       return {
         ...handlers,
@@ -199,11 +209,11 @@ export function previewSkillCapture(
       };
     },
     async persist() {
-      const { reads, ...catalog } = snapshot();
+      const { reads, serverName, skills, discovery } = snapshot();
       let start = 0;
       for (const [turnIndex, end] of offsets) {
         const evidence = {
-          ...catalog,
+          serverName, skills, discovery,
           turnIndex,
           reads: reads.slice(start, end),
         };

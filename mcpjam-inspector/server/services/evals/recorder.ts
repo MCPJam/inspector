@@ -1121,7 +1121,7 @@ export const startSuiteRunWithRecorder = async ({
         if (origin || experiment || !isDeepStrictEqual(response.manualSkills, manualSkills)) {
           throw new Error("The writer did not confirm the selected skill server.");
         }
-        recorder.previewSkillTarget = liveSkillTarget(manualSkills, response);
+        recorder.previewSkillTarget = { ...liveSkillTarget(manualSkills, response), manual: true };
       } else if (recorder.experiment?.liveSkillsEnabled) {
         recorder.previewSkillTarget = liveSkillTarget(recorder.experiment, response);
       }

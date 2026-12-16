@@ -6132,6 +6132,7 @@ const runLocalIteration = async ({
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
     const stepOutcome = await executeStepsWithClientControls({
+      setupFailure: capture?.setupFailure,
       steps,
       state: stepState,
       browser,
@@ -8156,6 +8157,7 @@ const runHostedIterationWithBrowser = async (
   let evidenceFailed = false;
   try {
     result = await executeStepsWithClientControls({
+      setupFailure: capture?.setupFailure,
       steps,
       state: stepState,
       browser: webTurnSteps ? webTurnSteps.route(browser) : browser,

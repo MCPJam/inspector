@@ -122,6 +122,7 @@ const hostedRunEvalsSchema = RunEvalsRequestSchema.omit({
   .extend(hostedBatchSchema.shape)
   .extend({
     manualSkills: manualSkillsSchema.optional(),
+    scenarioSelection: z.never().optional(),
     // Environment launches resolve the connected server set before validation.
     serverIds: z.array(z.string().min(1)),
   });
