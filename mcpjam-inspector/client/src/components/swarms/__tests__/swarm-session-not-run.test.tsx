@@ -329,6 +329,60 @@ describe("describeLaunchFailures", () => {
       ]),
     ).toBe("xs8c7mv07818d1fwn4gdbj7v9d8m7dvk: connection refused.");
   });
+
+  it("keeps the most common non-server reason first when mixed with fewer server failures", () => {
+    const reason = describeLaunchFailures([
+      run("a", 11, [
+        {
+          errorCode: "insufficient_credits",
+          errorMessage: "Insufficient credits to launch session",
+          count: 10,
+        },
+        {
+          errorCode: "mcp_unreachable",
+          errorMessage:
+            'Couldn\'t reach MCP server "srv-orders" at connection refused (ECONNREFUSED).',
+          serverId: "srv-orders",
+          serverName: "orders-server",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(reason).not.toContain("orders-server");
+    expect(reason).toMatch(/\(10 of the 11 sessions that didn't run\)$/);
+  });
+
+  it("does not misread numbers in 500-599 as HTTP 5xx without HTTP/status prefix", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": timed out after 500 ms',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: timed out.");
+
+    const payload413 = describeLaunchFailures([
+      run("b", 1, [
+        {
+          errorCode: "mcp_unreachable",
+          errorMessage:
+            'Couldn\'t reach MCP server "srv-orders": HTTP 413 payload exceeds 512-byte limit',
+          serverId: "srv-orders",
+          serverName: "orders-server",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(payload413).not.toContain("HTTP 512");
+    expect(payload413).toMatch(/^orders-server:/);
+  });
 });
 
 describe("NeverRanTag", () => {

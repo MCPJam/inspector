@@ -168,7 +168,7 @@ export function SwarmSessionAttemptFailure({
 }
 
 const LAUNCH_FAILURE_SERVER_RE = /\bMCP server\s+"([^"]+)"/i;
-const LAUNCH_FAILURE_HTTP_5XX_RE = /\b(?:HTTP\s+|status\s+)?(5\d{2})\b/i;
+const LAUNCH_FAILURE_HTTP_5XX_RE = /\b(?:HTTP|status)\s+(5\d{2})\b/i;
 
 function extractServerFromLaunchMessage(
   errorMessage: string | null | undefined,
@@ -187,12 +187,12 @@ function conciseServerLaunchReason(
   if (/\bECONNREFUSED\b|connection refused/i.test(msg)) {
     return "connection refused";
   }
+  if (/\bETIMEDOUT\b|timed?\s*out/i.test(msg)) {
+    return "timed out";
+  }
   const httpMatch = LAUNCH_FAILURE_HTTP_5XX_RE.exec(msg);
   if (httpMatch?.[1]) {
     return `returned HTTP ${httpMatch[1]}`;
-  }
-  if (/\bETIMEDOUT\b|timed?\s*out/i.test(msg)) {
-    return "timed out";
   }
   if (/\bECONNRESET\b|connection reset/i.test(msg)) {
     return "connection reset";
@@ -261,29 +261,32 @@ export function describeLaunchFailures(
   }
   if (notRun === 0) return null;
 
+  const topNonServer = [...merged].sort((a, b) => b[1] - a[1])[0];
+
   if (serverEntries.size > 0) {
     const ordered = [...serverEntries.values()].sort(
       (a, b) => b.count - a.count || a.server.localeCompare(b.server),
     );
     const covered = ordered.reduce((sum, entry) => sum + entry.count, 0);
-    const byPhrase = new Map<string, string[]>();
-    for (const entry of ordered) {
-      const list = byPhrase.get(entry.phrase) ?? [];
-      if (!list.includes(entry.server)) list.push(entry.server);
-      byPhrase.set(entry.phrase, list);
+    if (!topNonServer || covered >= topNonServer[1]) {
+      const byPhrase = new Map<string, string[]>();
+      for (const entry of ordered) {
+        const list = byPhrase.get(entry.phrase) ?? [];
+        if (!list.includes(entry.server)) list.push(entry.server);
+        byPhrase.set(entry.phrase, list);
+      }
+      const clauses = [...byPhrase.entries()].map(
+        ([phrase, servers]) => `${joinServerNames(servers)}: ${phrase}`,
+      );
+      const sentence = `${clauses.join("; ")}.`;
+      return covered >= notRun
+        ? sentence
+        : `${sentence} (${covered} of the ${notRun} sessions that didn't run)`;
     }
-    const clauses = [...byPhrase.entries()].map(
-      ([phrase, servers]) => `${joinServerNames(servers)}: ${phrase}`,
-    );
-    const sentence = `${clauses.join("; ")}.`;
-    return covered >= notRun
-      ? sentence
-      : `${sentence} (${covered} of the ${notRun} sessions that didn't run)`;
   }
 
-  const top = [...merged].sort((a, b) => b[1] - a[1])[0];
-  if (!top) return null;
-  const [sentence, count] = top;
+  if (!topNonServer) return null;
+  const [sentence, count] = topNonServer;
   return count >= notRun
     ? sentence
     : `${sentence} (${count} of the ${notRun} sessions that didn't run)`;
