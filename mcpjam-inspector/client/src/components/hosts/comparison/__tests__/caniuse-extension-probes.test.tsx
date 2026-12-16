@@ -67,6 +67,13 @@ function withResults(
 }
 
 describe("extension probe level mapping", () => {
+  it("omits Work from Can I Use and comparisons", () => {
+    expect(presets.subjects["preset:chatgpt-work"]).toBeUndefined();
+    expect(presets.subjects["preset:chatgpt-work-desktop"]).toBeUndefined();
+    expect(presets.subjects["preset:chatgpt"]).toBeDefined();
+    expect(presets.subjects["preset:chatgpt-desktop"]).toBeDefined();
+  });
+
   it.each([
     ["supported", "supported"],
     ["partial", "partial"],
@@ -218,8 +225,8 @@ describe("ExtensionProbeCell", () => {
   });
 
   it("shows configured delivery even before an Events run", () => {
-    const work = presets.subjects["preset:chatgpt-work"];
-    render(<ExtensionProbeCell field={EVENTS} subject={work} />);
+    const subject = presets.subjects["preset:chatgpt"];
+    render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
     expect(screen.getByText("Configured for webhook delivery")).toBeVisible();
     expect(screen.getByText("Not yet tested")).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
@@ -300,7 +307,7 @@ describe("ExtensionProbeCell", () => {
 
   it("shows an Events run without counting it as a support verdict", () => {
     const run = result({ extension: "events", level: "untested" });
-    const subject = withResults(presets.subjects["preset:chatgpt-work"], [run]);
+    const subject = withResults(claude, [run]);
     const coverage = capabilityCoverage(EVENTS, [
       subject,
       presets.subjects["preset:cursor"],

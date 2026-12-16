@@ -583,6 +583,19 @@ describe("web routes — evals", () => {
     ).toBeDefined();
   });
 
+  it("rejects a manual skill run with Journey pins before starting it", async () => {
+    const { app, token } = createEvalsTestApp();
+    const response = await postJson(app, "/api/web/evals/run", {
+      ...runSuiteBody,
+      caseIds: ["case"],
+      manualSkills: {serverId: "server-1", excludedUris: []},
+      idempotencyKey: "existing",
+      scenarioSelection: {runner:"scripted-v1",pins:[{testCaseId:"case",evalScenarioRevisionId:"revision"}]},
+    }, token);
+    expect(response.status).toBe(400);
+    expect(prepareEvalRunMock).not.toHaveBeenCalled();
+  });
+
   it("gives a hosted run a token that keeps refreshing after the request ends", async () => {
     // The browser's access token lives minutes; a run that kept it lost its
     // heartbeat partway through ("Worker heartbeat lost").

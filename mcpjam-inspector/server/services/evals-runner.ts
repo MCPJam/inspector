@@ -119,6 +119,7 @@ import {
   buildHostedStepHandlers,
 } from "./evals/step-handlers";
 import { buildHostedEvalSinks } from "./evals/hosted-eval-sinks";
+import { withCaseArgumentMatching } from "./evals/tool-assertion-matching";
 import {
   buildStepResultRecords,
   buildStepScriptedCheckFailures,
@@ -462,6 +463,7 @@ export function resolveEnforcementGate(args: {
 }
 
 export type EvalTestCase = {
+  acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
   title: string;
   query: string;
   runs: number;
@@ -771,12 +773,13 @@ export type EvalIterationOutcome = {
    * backend's verdict does.
    */
   leftRecording?: true;
+  incompleteSkillListing?: boolean;
 };
 
 type GradeableEvalIterationOutcome =
   Pick<
     EvalIterationOutcome,
-    "infraError" | "leftRecording" | "skipped" | "timedOut"
+    "infraError" | "leftRecording" | "skipped" | "timedOut" | "incompleteSkillListing"
   > & { evaluation: Pick<EvaluationResult, "passed"> };
 
 export function summarizeGradeableEvalIterations(
@@ -787,6 +790,7 @@ export function summarizeGradeableEvalIterations(
     if (
       outcome.infraError ||
       outcome.leftRecording ||
+      outcome.incompleteSkillListing ||
       outcome.skipped
     ) continue;
     summary.total += 1;
@@ -6022,7 +6026,7 @@ const runLocalIteration = async ({
     // `test.steps` verbatim when the case carries them, so the note applied to
     // `promptTurns` above would never reach a step-authored case.
     const steps = annotateStepsWithAttachments(
-      resolveSteps(test),
+      withCaseArgumentMatching(resolvedSteps, test.matchOptions),
       attachmentsNote,
     );
     const stepHandlers = buildLocalStepHandlers({
@@ -6132,6 +6136,7 @@ const runLocalIteration = async ({
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
     const stepOutcome = await executeStepsWithClientControls({
+      setupFailure: capture?.setupFailure,
       steps,
       state: stepState,
       browser,
@@ -6217,7 +6222,10 @@ const runLocalIteration = async ({
       stepState,
       steps,
     );
-    const failOnToolError = failsOnToolError(advancedConfig);
+    const failOnToolError = failsOnToolError(
+      advancedConfig,
+      test.acceptancePolicy,
+    );
     const traceForGate =
       acc.capturedSpans.length > 0 || acc.conversationMessages.length > 0
         ? {
@@ -6481,15 +6489,17 @@ const runLocalIteration = async ({
     // MATCHER's answer at derivation time.
     evaluation.passed = finishParams.passed;
 
+    const incompleteSkillListing = !!capture?.setupFailure;
     await finalizeIterationWithBrowserArtifacts({
       browser,
       recorder,
       convexClient,
       convexAuthToken,
-      finishParams,
+      finishParams: { ...finishParams, incompleteSkillListing },
     });
 
     return {
+      incompleteSkillListing,
       creditsExhausted: isCreditExhaustion({
         message: acc.iterationError,
         details: acc.iterationErrorDetails,
@@ -6696,7 +6706,10 @@ const runLocalIteration = async ({
       // The same platform rows a finished iteration declares, so this case's
       // evaluation config does not change between iterations of one run.
       platformGates: {
-        failOnToolError: failsOnToolError(advancedConfig),
+        failOnToolError: failsOnToolError(
+          advancedConfig,
+          test.acceptancePolicy,
+        ),
         trace: { messages: failMessages, spans: acc.capturedSpans },
         pinnedToolErrors: acc.pinnedToolErrors,
         iterationError: errorMessage ?? acc.iterationError ?? "iteration failed",
@@ -7916,7 +7929,7 @@ const runHostedIterationWithBrowser = async (
   // case carries them — so the note `seedAndAnnotateEvalAttachments` put on
   // `promptTurns` would never reach the model on a step-authored case.
   const steps = annotateStepsWithAttachments(
-    resolveSteps(test),
+    withCaseArgumentMatching(resolvedSteps, test.matchOptions),
     attachmentsNote,
   );
   /**
@@ -8156,6 +8169,7 @@ const runHostedIterationWithBrowser = async (
   let evidenceFailed = false;
   try {
     result = await executeStepsWithClientControls({
+      setupFailure: capture?.setupFailure,
       steps,
       state: stepState,
       browser: webTurnSteps ? webTurnSteps.route(browser) : browser,
@@ -8281,7 +8295,10 @@ const runHostedIterationWithBrowser = async (
     mergeViewToolEvidence(toolsCalledByPrompt, browser.viewToolCalls ?? []),
     widgetToolCallsByPromptIndex(browser.browserInteractionSteps),
   );
-  const failOnToolError = failsOnToolError(advancedConfig);
+  const failOnToolError = failsOnToolError(
+    advancedConfig,
+    test.acceptancePolicy,
+  );
   // Which transcript the predicate gate reads. EVIDENCE grading gets the
   // trace transcript (raw results and reconstructed wire-only calls are what
   // evidence-aware predicates are for); narration grading keeps the model
@@ -8552,12 +8569,13 @@ const runHostedIterationWithBrowser = async (
   // MATCHER's answer at derivation time.
   evaluation.passed = finishParams.passed;
 
+  const incompleteSkillListing = !!capture?.setupFailure;
   await finalizeIterationWithBrowserArtifacts({
     browser,
     recorder,
     convexClient,
     convexAuthToken,
-    finishParams,
+    finishParams: { ...finishParams, incompleteSkillListing },
     // Collected by `releaseEvalSandboxIfAny` before the box went away — the
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
@@ -8566,6 +8584,7 @@ const runHostedIterationWithBrowser = async (
   });
 
   return {
+    incompleteSkillListing,
     // An external-account turn spends no MCPJam credits, so its errors (the
     // vendor's own words) never stop the run as if MCPJam's had run out.
     creditsExhausted:

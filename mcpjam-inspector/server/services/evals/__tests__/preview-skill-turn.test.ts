@@ -250,6 +250,17 @@ describe("built-in preview skill turns", () => {
     expect(await call(turn, "loadSkill", { uri: SKILL_URI })).toContain(BODY);
     expect(turn.previewSkillEvidence?.().reads[0]?.status).toBe("verified");
   });
+  it("keeps a complete listing when later reads exceed the evidence limit", async () => {
+    const { prepare } = await setup();
+    const turn = await prepare();
+    for (let i = 0; i < 257; i++) {
+      await call(turn, "loadSkill", { uri: SKILL_URI });
+    }
+    const saved = turn.previewSkillEvidence?.();
+    expect(saved?.reads).toHaveLength(256);
+    expect(saved).toMatchObject({ discovery: "complete", readsTruncated: true });
+  });
+
   it("distinguishes zero, failure, malformed entries and interrupted pagination", async () => {
     const { prepare, manager } = await setup();
     manager.listServerSkills

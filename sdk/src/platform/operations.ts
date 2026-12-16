@@ -53,6 +53,7 @@ import {
   pickGoalLineage,
 } from "./goal-lineage.js";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
+import { retiredTemplateError } from "../host-config/templates/retired.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { caseCreateSourceSchema } from "../contract/case-source.js";
@@ -10346,6 +10347,38 @@ export const getClientOperation: PlatformOperation<
   },
 };
 
+function refineClientCreation(
+  value: { template?: string; config?: Record<string, unknown> },
+  ctx: z.RefinementCtx
+) {
+  const hasConfig =
+    value.config !== undefined && Object.keys(value.config).length > 0;
+  if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Provide exactly one of `template` or a non-empty `config`.",
+    });
+    return;
+  }
+  const retired = retiredTemplateError(value.template ?? value.config?.hostStyle);
+  if (retired) {
+    ctx.addIssue({ code: "custom", message: retired });
+    return;
+  }
+  // Mirrors the v1 route's forward-client invariant. Enforced here too so an
+  // SDK/agent caller is told by the schema rather than by a 400 the published
+  // contract never predicted.
+  const modelId = hasConfig ? value.config!.modelId : undefined;
+  if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["config", "modelId"],
+      message:
+        '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
+    });
+  }
+}
+
 const createClientInput = z
   .object({
     project: z
@@ -10382,29 +10415,7 @@ const createClientInput = z
   // Counting the branch from a NON-EMPTY config makes `{}` read as "you picked
   // neither branch", and the early return keeps the model check off a request
   // that has no config branch to pin a model on.
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    // Mirrors the v1 route's forward-client invariant. Enforced here too so an
-    // SDK/agent caller is told by the schema rather than by a 400 the published
-    // contract never predicted.
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 export type CreateClientInput = z.infer<typeof createClientInput>;
 
 export const createClientOperation: PlatformOperation<
@@ -11051,26 +11062,7 @@ const createHostInput = z
     theme: z.enum(["light", "dark"]).optional(),
     config: z.record(z.string(), z.unknown()).optional(),
   })
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 /** @deprecated Use {@link CreateClientInput}. */
 export type CreateHostInput = z.infer<typeof createHostInput>;
 

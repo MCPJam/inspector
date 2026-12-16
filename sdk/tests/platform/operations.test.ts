@@ -4,6 +4,7 @@ import {
   callServerToolOperation,
   sendFeedbackOperation,
   closeTunnelOperation,
+  createClientOperation,
   createEvalSuiteOperation,
   createGoalOperation,
   createHostOperation,
@@ -3480,6 +3481,21 @@ describe("getProjectServerOperation", () => {
 });
 
 describe("createHostOperation input", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "refuses %s in both current and legacy creation requests",
+    (id) => {
+      for (const op of [createClientOperation, createHostOperation]) {
+        for (const source of [
+          { template: id },
+          { config: { hostStyle: id, modelId: "gpt-4o-mini" } },
+        ]) {
+          const input = { name: "New client", ...source };
+          expect(() => op.inputSchema.parse(input)).toThrow(/ChatGPT Work/);
+        }
+      }
+    }
+  );
+
   const CONFIG = { hostStyle: "claude", systemPrompt: "" } as const;
 
   it("requires a pinned model on the config branch", () => {
