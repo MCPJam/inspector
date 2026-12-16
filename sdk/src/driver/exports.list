@@ -1,13 +1,13 @@
-# Python coverage of every runtime export of @mcpjam/sdk, one line each, sorted:
-# <subpath>:<name><TAB><classification>. The root entry point is ".".
 #
-#   python                   the mcpjam package has it
+#
+#   app-internal             exists for MCPJam's own apps
 #   deferred <task>          Python should have it; holds Python feature releases and GA
 #   not-applicable <reason>  Python won't have it
-#   app-internal             exists for MCPJam's own apps
-#
+#   python                   the mcpjam package has it
+# <subpath>:<name><TAB><classification>. The root entry point is ".".
 # A class classified python also needs a member table in members.ts.
 # Check with `npm run build && npm run exports:check` in sdk/.
+# Python coverage of every runtime export of @mcpjam/sdk, one line each, sorted:
 .:AI_CATALOG_MEDIA_TYPE	not-applicable undocumented
 .:AI_CATALOG_PATH	not-applicable undocumented
 .:AI_CONFIGURATION_REFUSAL_CODES	not-applicable undocumented
@@ -457,6 +457,7 @@
 .:anthropicNativeModelId	not-applicable undocumented
 .:applyGateWaiver	app-internal
 .:applyRuntimeClientCapabilities	not-applicable undocumented
+.:applyUploadOutcomeToReport	app-internal
 .:argumentConsistency	not-applicable undocumented
 .:assembleEvalRunDecisionSummary	not-applicable undocumented
 .:assertBackgroundSafeCheck	app-internal
@@ -493,8 +494,10 @@
 .:buildDynamicClientRegistrationRequest	not-applicable undocumented
 .:buildEvalDecisionSummary	not-applicable undocumented
 .:buildEvalDecisionSummaryFromIterations	not-applicable undocumented
+.:buildEvalIterationsCommand	app-internal
 .:buildEvalRunDecisionSummary	app-internal
 .:buildEvalRunReport	app-internal
+.:buildEvalTraceCommand	app-internal
 .:buildEvaluationConfigSnapshot	not-applicable undocumented
 .:buildIssuerPublicationCandidates	not-applicable undocumented
 .:buildJwtBearerBody	app-internal
@@ -506,6 +509,7 @@
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
 .:buildPublishingArtifacts	app-internal
+.:buildRegisterSuiteCommand	app-internal
 .:buildRunCompareReport	app-internal
 .:buildRunEvaluatorContext	not-applicable undocumented
 .:buildRunUrl	not-applicable undocumented
@@ -1249,6 +1253,7 @@
 .:unwrapEraNegotiationCause	app-internal
 .:uploadConformanceSuiteReport	not-applicable undocumented
 .:uploadEvalArtifact	python
+.:uploadLocalEvalRun	app-internal
 .:usdPerTokenToPerMillion	not-applicable undocumented
 .:validateClientIdMetadataUrl	not-applicable undocumented
 .:validateDeferredToolInputs	app-internal
