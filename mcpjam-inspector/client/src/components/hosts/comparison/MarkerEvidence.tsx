@@ -24,9 +24,7 @@ export function MarkerEvidence({
     <section className="space-y-3" aria-label="Model visibility">
       <h2 className="text-lg font-medium">Model visibility</h2>
       <p className="text-sm text-muted-foreground">
-        Each plain tool result carried three random markers. The follow-up call
-        had to return at least one exactly. An omitted marker does not prove the
-        client filtered it.
+        Omitted markers do not prove the client filtered them.
       </p>
       {rows.map(({ hostName, run }) => (
         <div key={run.receipts[0].trialId} className="space-y-2">
