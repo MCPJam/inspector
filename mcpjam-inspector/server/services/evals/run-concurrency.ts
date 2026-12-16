@@ -1,4 +1,31 @@
+import { evalExecutionBudgetsSchema } from "@mcpjam/sdk/contract";
 import { createAdmissionLine } from "./admission-line";
+import { bootsIterationBox, type IterationHost } from "./iteration-pool";
+import {
+  hasIterationPhases,
+  type FrozenCodeGrading,
+} from "./sandbox-phases/frozen-config.js";
+
+// Suite files can contain more cases than the authoring ceiling. Bound
+// first attempts even when the author hasn't set Max concurrent cases.
+export function sandboxCaseLimiter(
+  args: IterationHost & {
+    cases: number;
+    harnessRuntimeVenue: "local" | "hosted";
+    codeGrading?: FrozenCodeGrading;
+  },
+) {
+  const ceiling =
+    evalExecutionBudgetsSchema.shape.maxConcurrentCases.unwrap().maxValue;
+  if (!args.runId || ceiling === null || args.cases <= ceiling) return;
+  const phaseBox = args.codeGrading && hasIterationPhases(args.codeGrading);
+  if (
+    phaseBox ||
+    (args.harnessRuntimeVenue !== "local" && bootsIterationBox(args))
+  ) {
+    return createConcurrencyLimiter(ceiling);
+  }
+}
 
 /**
  * Max render-check (`widget_probe`) cases that may execute at once. Each one

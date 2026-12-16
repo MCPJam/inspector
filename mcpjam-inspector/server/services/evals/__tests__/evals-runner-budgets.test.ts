@@ -1480,6 +1480,17 @@ describe("hosted Browser run with shared sandbox capacity", () => {
     return { rows, wire, setupFailed, finalize };
   }
 
+  it("bounds sandbox starts when Max concurrent cases is omitted", async () => {
+    const { wire, setupFailed } = await runBrowserSuite({
+      cases: 101,
+      capacity: 101,
+      runsPerCase: 1,
+      holdMs: 1000,
+    });
+    expect(setupFailed).toEqual([]);
+    expect(wire).toEqual({ booted: 101, refused: 0, peak: 100 });
+  });
+
   it("uses Max concurrent cases above four when capacity is available", async () => {
     const { rows, wire, setupFailed } = await runBrowserSuite({
       capacity: 8,

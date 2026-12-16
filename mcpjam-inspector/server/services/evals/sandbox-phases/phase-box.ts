@@ -5,8 +5,7 @@
  * The control plane decides everything that matters about it from the run's
  * frozen config: whether the run may have it, which image it boots and its
  * network (none for grading unless the suite allows it). This client only
- * names the phase. Capacity waits are bounded by the caller's clock, since a
- * phase box counts against the run's 4 boxes like any other.
+ * names the phase. Capacity waits are bounded by the caller's clock.
  */
 import {
   provisionEvalSandbox,

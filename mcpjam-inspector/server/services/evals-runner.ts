@@ -383,6 +383,7 @@ import type { RunAssistantTurnAuthContext } from "../utils/assistant-turn.js";
 import {
   createConcurrencyLimiter,
   MAX_CONCURRENT_RENDER_CHECKS,
+  sandboxCaseLimiter,
 } from "./evals/run-concurrency.js";
 import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
@@ -4894,11 +4895,22 @@ export const runEvalSuiteWithAiSdk = async ({
     };
     // A web client's account runs one turn per server at a time (a second
     // is refused as turn_running), so its cases take turns.
-    const caseLimit = isWebClientRuntimeId(
-      harnessOfHostConfig(suiteHostConfig),
-    )
+    const harness = harnessOfHostConfig(suiteHostConfig);
+    const caseLimit = isWebClientRuntimeId(harness)
       ? createConcurrencyLimiter(1)
       : undefined;
+    const sandboxLimit = sandboxCaseLimiter({
+      runId,
+      cases: tests.length,
+      harness,
+      harnessRuntimeVenue,
+      suiteHostConfig,
+      environment: config.environment,
+      codeGrading: recorder?.codeGrading,
+    });
+    const startCase = (test: EvalTestCase) => sandboxLimit
+      ? sandboxLimit(() => runOne(test), abortController.signal)
+      : runOne(test);
     runPhases = runPhaseContext({
       config: recorder?.codeGrading,
       runId,
@@ -4922,10 +4934,10 @@ export const runEvalSuiteWithAiSdk = async ({
         promptTurns: resolveEvalTestCase(test).promptTurns,
         steps: test.steps,
       })
-        ? renderCheckLimit(() => runOne(test), abortController.signal)
+        ? renderCheckLimit(() => startCase(test), abortController.signal)
         : caseLimit
-          ? caseLimit(() => runOne(test), abortController.signal)
-          : runOne(test),
+          ? caseLimit(() => startCase(test), abortController.signal)
+          : startCase(test),
     );
 
     // Poll the run status: user cancellation, or a `timed_out` status set

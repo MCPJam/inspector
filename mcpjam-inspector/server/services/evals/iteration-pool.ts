@@ -34,20 +34,16 @@ export function configuredIterationConcurrency(
     : 1;
 }
 
-export function iterationConcurrencyFor(args: {
-  hosted: boolean;
-  streaming: boolean;
+export type IterationHost = {
   harness: string | undefined;
-  harnessRuntimeVenue?: "local" | "hosted";
   suiteHostConfig: Record<string, unknown> | null | undefined;
   environment: unknown;
   runId: string | null;
-  env?: NodeJS.ProcessEnv;
-}): number {
-  if (args.hosted || args.streaming || isWebClientRuntimeId(args.harness)) return 1;
-  if (args.harnessRuntimeVenue === "local") return 1;
+};
+
+export function bootsIterationBox(args: IterationHost): boolean {
   const host = args.suiteHostConfig ?? {};
-  const bootsBox = needsEphemeralEvalSandbox({
+  return needsEphemeralEvalSandbox({
     pinnedEnvironmentId: (
       args.environment as { computerEnvironmentId?: string } | undefined
     )?.computerEnvironmentId,
@@ -58,7 +54,19 @@ export function iterationConcurrencyFor(args: {
     browserToolPolicy: host.browserToolPolicy,
     runId: args.runId,
   }).needed;
-  return bootsBox ? 1 : configuredIterationConcurrency(args.env);
+}
+
+export function iterationConcurrencyFor(
+  args: IterationHost & {
+    hosted: boolean;
+    streaming: boolean;
+    harnessRuntimeVenue?: "local" | "hosted";
+    env?: NodeJS.ProcessEnv;
+  },
+): number {
+  if (args.hosted || args.streaming || isWebClientRuntimeId(args.harness)) return 1;
+  if (args.harnessRuntimeVenue === "local") return 1;
+  return bootsIterationBox(args) ? 1 : configuredIterationConcurrency(args.env);
 }
 
 /**

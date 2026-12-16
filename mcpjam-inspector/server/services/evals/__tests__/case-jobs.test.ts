@@ -6,7 +6,42 @@ vi.mock("../../../utils/logger.js", () => ({
 
 import { caseJobKey, joinCaseJob, startRunDeadline } from "../case-jobs";
 import { createAdmissionLine } from "../admission-line";
-import { createConcurrencyLimiter } from "../run-concurrency";
+import { createConcurrencyLimiter, sandboxCaseLimiter } from "../run-concurrency";
+
+describe("sandbox case ceiling", () => {
+  const suite = {
+    runId: "run",
+    cases: 500,
+    harness: "claude-code",
+    harnessRuntimeVenue: "hosted",
+    suiteHostConfig: {},
+    environment: {},
+  } as const;
+
+  it("leaves quick runs, local harnesses and box-free cases alone", () => {
+    expect(sandboxCaseLimiter({ ...suite, runId: null })).toBeUndefined();
+    expect(
+      sandboxCaseLimiter({ ...suite, harnessRuntimeVenue: "local" }),
+    ).toBeUndefined();
+    expect(sandboxCaseLimiter({ ...suite, harness: undefined })).toBeUndefined();
+  });
+
+  it("only adds a gate above the ceiling, including phase-only boxes", () => {
+    expect(sandboxCaseLimiter({ ...suite, cases: 100 })).toBeUndefined();
+    expect(sandboxCaseLimiter(suite)).toBeDefined();
+    expect(
+      sandboxCaseLimiter({
+        ...suite,
+        harness: undefined,
+        codeGrading: {
+          scripts: { iterationSetup: "true" },
+          codeEvaluators: [],
+          grading: {},
+        },
+      }),
+    ).toBeDefined();
+  });
+});
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
