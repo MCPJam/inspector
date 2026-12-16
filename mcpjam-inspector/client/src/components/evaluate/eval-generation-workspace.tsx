@@ -154,13 +154,16 @@ function MemberEvalGenerationWorkspace({
 
   const error = startError || generation?.error;
   const running = generation?.status === "running" || (!generation && !error);
-  // The limit dialog already opened on the refusal; the inline line only has
-  // to say why generation stopped, not echo the raw JSON body.
-  const errorText = error
-    ? describeEvalDraftError(error, { retrying: running })
-    : undefined;
   const scopeIsUnfixableByRetry = isUnretryableGenerationScope(error);
   const serverDiscoveryFailed = isGenerationServerDiscoveryError(error);
+  // The limit dialog already opened on the refusal; the inline line only has
+  // to say why generation stopped, not echo the raw JSON body. Skip model-error
+  // rewording for discovery failures so a server's JSON refusal stays intact.
+  const errorText = error
+    ? serverDiscoveryFailed
+      ? error
+      : describeEvalDraftError(error, { retrying: running })
+    : undefined;
   /**
    * An empty list reads as "nothing was generated", but the usual way to
    * reach it is the opposite: every draft was saved or discarded, and the

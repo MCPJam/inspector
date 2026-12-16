@@ -5,6 +5,7 @@ import { useSuiteHarnessTargets } from "@/hooks/use-suite-harness-targets";
 import { explicitModelIds } from "@/components/environment-composer/environment-stack";
 import type { GeneratedDraft } from "@/lib/mcpjam-agent/eval-workspace";
 import { EVAL_DESCRIBE_ONLY_AGENT } from "@/shared/eval-agent-scope";
+import { isGenerationServerDiscoveryError } from "@/shared/eval-generation-errors";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Loader2, Trash2 } from "lucide-react";
 import {
@@ -102,6 +103,9 @@ export function describeEvalDraftError(
   message: string,
   options?: { retrying?: boolean },
 ): string {
+  if (isGenerationServerDiscoveryError(message)) {
+    return message;
+  }
   if (isModelContractError(message) || isModelReplyParseError(message)) {
     return options?.retrying
       ? "The model's reply did not match the case contract. Retrying."

@@ -417,6 +417,31 @@ it.each([
   },
 );
 
+it("preserves a server tool-listing refusal mentioning JSON instead of rewording it as a model error", () => {
+  const message = formatGenerationServerDiscoveryError({
+    unreachableServers: [],
+    refusedServers: [
+      {
+        serverName: "booking-mock",
+        reason: "Unexpected end of JSON input",
+      },
+    ],
+  });
+  seed("error", [], message);
+  renderWithProviders(
+    <EvalGenerationWorkspace
+      {...target}
+      autoStart={false}
+      onChangeServers={vi.fn()}
+    />,
+  );
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent(message);
+  expect(alert).not.toHaveTextContent("model's reply");
+  expect(screen.getByRole("button", { name: "Open servers" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Suite settings" })).toBeEnabled();
+});
+
 it("clears the previous job and hides stale job retry when a fresh attempt finds a server unreachable", async () => {
   const unregister = registerEvalSuite(target, {
     read: () => ({}),
