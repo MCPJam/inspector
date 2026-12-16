@@ -361,4 +361,61 @@ describe("SDK eval CLI login fallback for mcpjam/* models", () => {
     );
     expect(mint?.headers.authorization).toBe("Bearer cli_oauth_token");
   });
+
+  it("reuses a single model lease across multiple iterations and tests in a saved-login suite", async () => {
+    const authFile = writeSavedCliLogin("cli_oauth_token");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFile);
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const suite = new EvalSuite({ name: "cli-login-multi-iteration" });
+    suite.add(
+      new EvalTest({
+        id: "c_multi_1",
+        name: "first case",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          expect(r.getError()).toBeUndefined();
+          return r.text.includes("hello");
+        },
+      })
+    );
+    suite.add(
+      new EvalTest({
+        id: "c_multi_2",
+        name: "second case",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          expect(r.getError()).toBeUndefined();
+          return r.text.includes("hello");
+        },
+      })
+    );
+
+    const res = await suite.run(runner, {
+      iterations: 3,
+      concurrency: 1,
+      mcpjam: { baseUrl: PLATFORM_BASE, enabled: false },
+    });
+
+    expect(
+      res.tests.get("first case")?.iterationDetails.every((it) => it.passed)
+    ).toBe(true);
+    expect(
+      res.tests.get("second case")?.iterationDetails.every((it) => it.passed)
+    ).toBe(true);
+
+    const mints = sent.filter((req) => req.url.endsWith("/model-leases"));
+    expect(mints).toHaveLength(1);
+    expect(mints[0]?.headers.authorization).toBe("Bearer cli_oauth_token");
+    const revokes = sent.filter((req) =>
+      req.url.endsWith("/model-leases/revoke")
+    );
+    expect(revokes).toHaveLength(1);
+  });
 });

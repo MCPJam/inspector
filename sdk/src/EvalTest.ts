@@ -12,7 +12,12 @@ import {
   startEvalRun,
   executorProviders,
   type EvalIdentityOptions,
+  type EvalRunContext,
 } from "./eval-run-start.js";
+import type {
+  McpjamAuthContext,
+  McpjamGetAuth,
+} from "./mcpjam-model-lease.js";
 import {
   assertEvalCaptureWithinLimit,
   DEFAULT_MAX_CAPTURED_BYTES,
@@ -117,6 +122,25 @@ import {
 import { resolveServerReplayConfigs } from "./server-replay-configs.js";
 import { buildHostSnapshotMetadata } from "./host-config/internal.js";
 import { canonicalizeCheckRole } from "./predicates/policy.js";
+
+const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
+
+function toMcpjamFallbackAuth(
+  connection: EvalRunContext["connection"]
+): (McpjamAuthContext & { project?: string }) | undefined {
+  const auth = connection.auth;
+  if (!auth) return undefined;
+  let getAuth = fallbackAuthGetters.get(auth);
+  if (!getAuth) {
+    getAuth = () => auth.getAuth();
+    fallbackAuthGetters.set(auth, getAuth);
+  }
+  return {
+    getAuth,
+    ...(auth.headers ? { headers: auth.headers } : {}),
+    ...(connection.project ? { project: connection.project } : {}),
+  };
+}
 
 function snapshotEvaluator<T extends AnyEvaluator>(evaluator: T): T {
   return {
@@ -978,6 +1002,7 @@ export class EvalTest {
           options.mcpjam?.failOnToolError
         );
         this.lastEvaluationConfig = evaluationConfig;
+        const mcpjamFallbackAuth = toMcpjamFallbackAuth(runContext.connection);
 
         const runSingleIteration = async (
           iterationIndex: number
@@ -1022,23 +1047,7 @@ export class EvalTest {
                     // when the runner has no explicit key/auth or MCPJAM_API_KEY.
                     agent.withOptions({
                       mcpjamBaseUrl: runContext.connection.baseUrl,
-                      ...(runContext.connection.auth
-                        ? {
-                            mcpjamFallbackAuth: {
-                              getAuth: () =>
-                                runContext.connection.auth.getAuth(),
-                              ...(runContext.connection.auth.headers
-                                ? {
-                                    headers:
-                                      runContext.connection.auth.headers,
-                                  }
-                                : {}),
-                              ...(runContext.connection.project
-                                ? { project: runContext.connection.project }
-                                : {}),
-                            },
-                          }
-                        : {}),
+                      ...(mcpjamFallbackAuth ? { mcpjamFallbackAuth } : {}),
                     }),
                     abortController.signal
                   ),
