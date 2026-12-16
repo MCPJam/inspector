@@ -14,12 +14,18 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/components/evals/use-eval-handlers", () => ({
   useJourneyRunLaunch: () => mocks,
 }));
+vi.mock("@/components/project-environments/use-environment-label-context", () => ({
+  useEnvironmentLabelContext: () => ({
+    hostName: (id: string) => id === "host-1" ? "Checkout client" : undefined,
+    modelName: (id: string) => id === "model-1" ? "Test model" : undefined,
+  }),
+}));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: (projectId: string, options?: { includeAdhoc?: boolean }) => [
     { environmentId: "env-a", name: "Standalone sandbox", revision: 2 },
     { environmentId: "env-b", name: "Other environment", revision: 1 },
     ...(projectId === "project-1" && options?.includeAdhoc ? [
-      { environmentId: "composed", name: "Saved composition", revision: 3 },
+      { environmentId: "composed", origin: "adhoc", hostId: "host-1", modelId: "model-1", revision: 3 },
       { environmentId: "unrelated", name: "Other composition", revision: 4 },
     ] : []),
   ],
@@ -85,7 +91,8 @@ it("quotes and launches only the composition saved on this Benchmark", async () 
   render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["composed"] }} />);
   await userEvent.click(screen.getByRole("combobox"));
   expect(screen.getAllByRole("option")).toHaveLength(1);
-  await userEvent.click(screen.getByRole("option", { name: "Saved composition" }));
+  await userEvent.click(screen.getByRole("option", { name: "Checkout client · Test model" }));
+  expect(screen.getByText("Checkout client · Test model · revision 3")).toBeVisible();
   const composed = { ...selection, environmentId: "composed" };
   expect(mocks.quote.mock.lastCall).toEqual([composed, 3, 0]);
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
@@ -99,6 +106,7 @@ it("shows the quote before Run and submits the same selection once", async () =>
   expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   await chooseTarget();
   expect(screen.getByText("Revision 1")).toBeVisible();
+  expect(screen.getByText("Standalone sandbox · revision 2")).toBeVisible();
   expect(screen.getByText(/Required · 80% threshold/)).toBeVisible();
   expect(screen.getByText(/12 credits/)).toBeVisible();
   expect(screen.getByText(/can write to its isolated mock/)).toBeVisible();
