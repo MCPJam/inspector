@@ -197,7 +197,7 @@ it("waits for the last page, even under Gaps, and keeps possible tool gaps disti
     screen.getAllByRole("button", { name: "New Journey" })[0],
   ).toBeDisabled();
   fireEvent.click(screen.getByText("Gaps"));
-  expect(screen.getByText("Possible tool gap")).toBeVisible();
+  expect(screen.getByText("Tool gap flagged")).toBeVisible();
   fireEvent.click(screen.getByText("View Journeys"));
   fireEvent.click(screen.getByText("New Journey"));
   expect(openEditor).toHaveBeenCalledWith("g1");
@@ -216,7 +216,7 @@ it("waits for the last page, even under Gaps, and keeps possible tool gaps disti
     ]),
   );
   expect(screen.getByText("No Journey")).toBeVisible();
-  expect(screen.getByText("Possible tool gap")).toBeVisible();
+  expect(screen.getByText("Tool gap flagged")).toBeVisible();
   expect(screen.getByText("1 Journey")).toBeVisible();
   fireEvent.click(screen.getByText("New Journey"));
   expect(openEditor).toHaveBeenCalledWith("g3");

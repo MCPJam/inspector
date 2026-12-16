@@ -73,7 +73,7 @@ function GoalRow({ row, status, actions, byGoal, profile }: {
         </div>
         <div className="text-xs text-muted-foreground">
           {goal.possibleGap ? (
-            <Badge variant="outline">Possible tool gap</Badge>
+            <Badge variant="outline">Tool gap flagged</Badge>
           ) : (
             "Tool support unreviewed"
           )}
