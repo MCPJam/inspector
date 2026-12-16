@@ -298,13 +298,13 @@ describe("starting an evaluator from scratch", () => {
       click("Add evaluator");
       click("Assertions");
       click(label);
-      click("Advisory");
+      click("Report only");
 
       const filter = screen.getByRole("textbox", {
         name: "Limit to tool (optional)",
       });
       fireEvent.change(filter, { target: { value: "show_view" } });
-      expect(screen.getByRole("button", { name: "Advisory" })).toHaveAttribute(
+      expect(screen.getByRole("button", { name: "Report only" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
