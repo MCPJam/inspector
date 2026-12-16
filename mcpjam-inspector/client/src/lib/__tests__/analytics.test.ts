@@ -140,7 +140,8 @@ describe("track()", () => {
       flow: "cancel_subscription",
       failure_kind: "request_failed",
       error_code: "billing_cancellation_already_scheduled",
-      error_message: "Subscription cancellation is already scheduled.",
+      error_message:
+        "Subscription cancellation is already scheduled. Refresh the page to see the latest status.",
     });
 
     captureMock.mockClear();

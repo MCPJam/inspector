@@ -33,35 +33,46 @@ function usesOrganizationGroupOnly(event: ClientAnalyticsEventName): boolean {
 
 const APPROVED_BILLING_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   billing_cancellation_already_scheduled:
-    "Subscription cancellation is already scheduled.",
-  billing_popup_blocked: "Billing portal popup was blocked by the browser.",
+    "Subscription cancellation is already scheduled. Refresh the page to see the latest status.",
+  billing_popup_blocked:
+    "Couldn't open the billing portal because the browser blocked the pop-up. Allow pop-ups for this site, then try again.",
   billing_unavailable: "Couldn't reach billing. Try again in a few minutes.",
   billing_checkout_unavailable:
     "Couldn't open checkout. Try again in a few minutes.",
-  billing_checkout_already_completed: "Checkout session was already completed.",
-  billing_checkout_rate_limited: "Too many checkout attempts.",
+  billing_checkout_already_completed:
+    "This checkout is already complete. Check your current plan in billing settings.",
+  billing_checkout_rate_limited:
+    "Too many checkout attempts. Wait a few minutes, then try again.",
   billing_catalog_plan_not_for_sale:
-    "Selected plan is not available for purchase.",
+    "This plan isn't available for purchase. Choose another plan.",
   billing_upgrade_not_permitted:
-    "Organization role is not permitted to upgrade.",
-  billing_admin_upgrade_refused: "Billing change requires owner permission.",
+    "Your organization role can't upgrade the plan. Ask an organization owner to upgrade.",
+  billing_admin_upgrade_refused:
+    "Only an organization owner can change billing. Ask an owner to make this change.",
   billing_plan_change_requires_subscription:
-    "Active subscription is required to change plans.",
+    "Changing plans requires an active subscription. Start a subscription first.",
   billing_plan_change_requires_support:
-    "Plan change between billing models requires support.",
+    "Moving between billing models requires support. Contact support to switch plans.",
   billing_plan_change_use_scheduled:
-    "Plan change must be scheduled for the end of the billing period.",
-  billing_plan_change_scheduled: "A plan change is already scheduled.",
+    "This plan change can only take effect at the end of the billing period. Schedule it for then.",
+  billing_plan_change_scheduled:
+    "A plan change is already scheduled. Review or cancel it in billing settings.",
   billing_plan_change_cancel_scheduled:
-    "Subscription is scheduled to cancel at the end of the billing period.",
-  billing_plan_change_stale_plan: "Plan state is stale; refresh required.",
-  billing_plan_change_pending: "Another plan change is already in progress.",
+    "This subscription is scheduled to cancel. Refresh the page or manage billing to update it.",
+  billing_plan_change_stale_plan:
+    "Plan details are out of date. Refresh the page and try again.",
+  billing_plan_change_pending:
+    "Another plan change is in progress. Wait for it to finish, then try again.",
   billing_plan_change_payment_checking:
-    "Previous payment is still being verified.",
-  billing_plan_change_noop: "Organization is already on the selected plan.",
-  billing_limit_reached: "Organization billing limit reached.",
-  billing_feature_not_included: "Feature is not included in the current plan.",
-  billing_topup_cap_reached: "Credit top-up limit reached.",
+    "Your previous payment is still being verified. Check back soon to change your plan.",
+  billing_plan_change_noop:
+    "Your organization is already on this plan. Choose a different plan to make a change.",
+  billing_limit_reached:
+    "Your organization reached its billing limit. Contact support to raise it.",
+  billing_feature_not_included:
+    "Your current plan doesn't include this feature. Upgrade your plan to use it.",
+  billing_topup_cap_reached:
+    "You reached the credit top-up limit. Try again after the limit resets or contact support.",
 };
 
 function isForbiddenBillingProperty(name: string): boolean {
