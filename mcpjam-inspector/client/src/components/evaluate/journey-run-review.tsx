@@ -1,14 +1,11 @@
 import { useId, useRef, useState } from "react";
+import { ConvexError } from "convex/values";
 import { Button } from "@mcpjam/design-system/button";
 import { DialogFooter } from "@mcpjam/design-system/dialog";
 import { Label } from "@mcpjam/design-system/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@mcpjam/design-system/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@mcpjam/design-system/select";
+import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
+import { environmentLabel as environmentRowLabel } from "@/lib/environment-label";
 import { useJourneyRunLaunch } from "@/components/evals/use-eval-handlers";
 import type { EvalSuite } from "@/components/evals/types";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
@@ -17,12 +14,10 @@ import { isHostedMode } from "@/lib/apis/mode-client";
 import { isModelFree, type TestStep } from "@/shared/steps";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import type { BenchmarkCase } from "./authoring/journey-pin-api";
+import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
-  journeyRunAttemptScope,
-  journeyRunSelection,
-  readJourneyRunAttempt,
-  saveJourneyRunAttempt,
-  type JourneyRunAttempt,
+  journeyRunAttemptScope, journeyRunSelection, type JourneyRunAttempt,
+  readJourneyRunAttempt, saveJourneyRunAttempt,
 } from "@/lib/evals/journey-run-selection";
 
 const launchRefusals = new Map([
@@ -30,17 +25,28 @@ const launchRefusals = new Map([
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading is unavailable. Choose another environment or restore grading."],
   ["JOURNEY_ACCESS_DENIED", "You don’t have access to run this Journey. Ask a project admin for access."],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "This setup doesn’t support this Journey. Choose another environment or scripted Journey."],
-  ["JOURNEY_ISOLATION_BUSY", "This target is busy. Wait for the other run to finish or choose another environment."],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", "Couldn’t set up isolation for this target. Choose another environment or try again later."],
+  ["JOURNEY_ISOLATION_BUSY", "This environment is busy. Wait for the other run to finish or choose another environment."],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", "Couldn’t set up isolation for this environment. Choose another environment or try again later."],
   ["IDEMPOTENCY_CONFLICT", "This request conflicts with an earlier launch. Check the Benchmark run history before starting another run."],
 ]);
 
+function launchRefusal(error: unknown) {
+  if (!(error instanceof Error)) return;
+  const data = error instanceof ConvexError ? error.data : null;
+  if (data?.code === "billing_limit_reached" || data?.code === "billing_feature_not_included") {
+    // The shared formatter falls back to the payload message for incomplete billing details.
+    const message = "This plan doesn’t allow this run. Check Billing or ask an organization owner.";
+    return getBillingErrorMessage(new ConvexError({ ...data, message }), message);
+  }
+  if (!("code" in error) || typeof error.code !== "string") return;
+  if (error.code === "JOURNEY_STALE_PIN" && "reason" in error && error.reason === "JOURNEY_CAPABILITY_CHANGED") {
+    return "The environment or grading changed. Review the updated estimate before selecting Run.";
+  }
+  return launchRefusals.get(error.code);
+}
+
 export function JourneyRunReview({
-  projectId,
-  suite,
-  caseId,
-  revisionId,
-  revision,
+  projectId, suite, caseId, revisionId, revision,
   pinned,
   steps,
   caseChecks,
@@ -69,8 +75,9 @@ export function JourneyRunReview({
     legacyCase: caseChecks?.successPredicates,
     suppressedSuiteStandardCheckIds: caseChecks?.suppressedSuiteStandardCheckIds,
   })?.length);
-  const environments = useProjectEnvironments(canReview ? projectId : null);
+  const environments = useProjectEnvironments(canReview ? projectId : null, { includeAdhoc: true });
   const targets = environments?.filter((row) => suite.environmentIds?.includes(row.environmentId));
+  const labelContext = useEnvironmentLabelContext(canReview ? projectId : null, targets);
   const scope = journeyRunAttemptScope(projectId, suite._id, caseId, revisionId);
   const [attempt, setAttempt] = useState(() => readJourneyRunAttempt(scope));
   const [environmentId, setEnvironmentId] = useState(attempt?.environmentId ?? "");
@@ -135,22 +142,15 @@ export function JourneyRunReview({
       remember(null);
     } catch (error) {
       if (action === "check") {
-        setFailure("Couldn’t check for the run. Verify your Benchmark access, then select Check for run again.");
-        return;
+        return setFailure("Couldn’t check for the run. Verify your Benchmark access, then select Check for run again.");
       }
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
-      const refusal = typeof code === "string" && launchRefusals.get(code);
-      if (!refusal) {
-        setFailure("Couldn’t confirm the launch. Select Check for run to look it up.");
-        return;
-      }
+      const refusal = launchRefusal(error);
+      if (!refusal) return setFailure("Couldn’t confirm the launch. Select Check for run to look it up.");
       // A refused retry doesn't settle the original launch.
       if (attempt) setCheckedKey(attempt.key);
       else remember(null);
       setRefresh((value) => value + 1);
-      const changed = code === "JOURNEY_STALE_PIN" && error instanceof Error &&
-        "reason" in error && error.reason === "JOURNEY_CAPABILITY_CHANGED";
-      setFailure(changed ? "The target or grading changed. Review the updated estimate before selecting Run." : refusal);
+      setFailure(refusal);
     } finally {
       lock.current = false;
       setStarting(false);
@@ -177,7 +177,7 @@ export function JourneyRunReview({
             <SelectContent>
               {targets?.map((row) => (
                 <SelectItem key={row.environmentId} value={row.environmentId}>
-                  {row.name}
+                  {environmentRowLabel(row, labelContext)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -191,7 +191,7 @@ export function JourneyRunReview({
           {target && (
             <div>
               <dt className="text-muted-foreground">Target</dt>
-              <dd className="break-words">{target.name} · revision {target.revision}</dd>
+              <dd className="break-words">{environmentRowLabel(target, labelContext)} · revision {target.revision}</dd>
               {capability && (
                 <dd>{"reference" in capability
                   ? `Reference ${capability.reference.version}`
