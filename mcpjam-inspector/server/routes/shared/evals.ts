@@ -176,6 +176,7 @@ import {
   casePredicatesSchema,
   type MatchOptionsDTO,
 } from "@/shared/eval-matching";
+import { withToolCheck, withFailOnToolError } from "@/shared/tool-error-policy";
 import {
   bearerNow,
   followBearer,
@@ -1973,7 +1974,12 @@ export async function authorEvalSuite(args: {
    * sets it from its own validated body, and `RunEvalsRequestSchema` names
    * none, so `POST /eval-runs` cannot send one.
    */
-  tests: Array<RunEvalsRequest["tests"][number] & { source?: CaseCreateSource }>;
+  tests: Array<
+    RunEvalsRequest["tests"][number] & {
+      source?: CaseCreateSource;
+      failOnToolError?: boolean;
+    }
+  >;
   resolvedServerIds: string[];
   persistedServerRefs: string[];
   serverNames: string[] | undefined;
@@ -2058,6 +2064,7 @@ export async function authorEvalSuite(args: {
       predicates?: import("@/shared/eval-matching").CasePredicates;
       suppressedSuiteStandardCheckIds?: string[];
       source?: CaseCreateSource;
+      failOnToolError?: boolean;
     }
   >();
 
@@ -2091,6 +2098,7 @@ export async function authorEvalSuite(args: {
         inputAnswers: test.inputAnswers,
         toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
+        failOnToolError: test.failOnToolError,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
         suppressedSuiteStandardCheckIds: test.suppressedSuiteStandardCheckIds,
@@ -2412,6 +2420,20 @@ export async function authorEvalSuite(args: {
       item: EvalCaseBatchItem;
     }> = [];
     for (const [caseDedupeKey, testCaseData] of testCaseMap.entries()) {
+      if (
+        createdSuite.defaultAcceptancePolicy === "expectedOutcome" &&
+        testCaseData.failOnToolError !== undefined
+      ) {
+        testCaseData.predicates =
+          withToolCheck(
+            testCaseData.predicates,
+            testCaseData.failOnToolError,
+          ) ?? undefined;
+        testCaseData.advancedConfig = withFailOnToolError(
+          testCaseData.advancedConfig,
+          true,
+        );
+      }
       pendingCreates.push({
         slot: outcomes.length,
         title: testCaseData.title,

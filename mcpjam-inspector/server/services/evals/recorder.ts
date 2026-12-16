@@ -1257,6 +1257,7 @@ export const startSuiteRunWithRecorder = async ({
   const config = {
     tests: testCases.flatMap((tc: any) => {
       const savedDecisions = {
+        ...(tc.acceptancePolicy && { acceptancePolicy: tc.acceptancePolicy }),
         ...(tc.inputAnswers !== undefined && {
           inputAnswers: inputAnswersSchema.parse(tc.inputAnswers),
         }),
