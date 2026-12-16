@@ -382,6 +382,36 @@ describe("describeLaunchFailures", () => {
     ]);
     expect(payload413).not.toContain("HTTP 512");
     expect(payload413).toMatch(/^orders-server:/);
+
+    expect(
+      describeLaunchFailures([
+        run("c", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": HTTP 504 Gateway Timeout',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 504.");
+
+    expect(
+      describeLaunchFailures([
+        run("d", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": Non-200 status code (502)',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 502.");
   });
 });
 

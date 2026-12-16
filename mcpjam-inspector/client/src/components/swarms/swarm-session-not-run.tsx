@@ -168,7 +168,7 @@ export function SwarmSessionAttemptFailure({
 }
 
 const LAUNCH_FAILURE_SERVER_RE = /\bMCP server\s+"([^"]+)"/i;
-const LAUNCH_FAILURE_HTTP_5XX_RE = /\b(?:HTTP|status)\s+(5\d{2})\b/i;
+const LAUNCH_FAILURE_HTTP_5XX_RE = /\b(?:HTTP\s+|status(?:\s+code)?\s*\(?)(5\d{2})\b/i;
 
 function extractServerFromLaunchMessage(
   errorMessage: string | null | undefined,
@@ -187,12 +187,12 @@ function conciseServerLaunchReason(
   if (/\bECONNREFUSED\b|connection refused/i.test(msg)) {
     return "connection refused";
   }
-  if (/\bETIMEDOUT\b|timed?\s*out/i.test(msg)) {
-    return "timed out";
-  }
   const httpMatch = LAUNCH_FAILURE_HTTP_5XX_RE.exec(msg);
   if (httpMatch?.[1]) {
     return `returned HTTP ${httpMatch[1]}`;
+  }
+  if (/\bETIMEDOUT\b|timed?\s*out/i.test(msg)) {
+    return "timed out";
   }
   if (/\bECONNRESET\b|connection reset/i.test(msg)) {
     return "connection reset";
