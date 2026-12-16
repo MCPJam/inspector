@@ -87,7 +87,7 @@ function EditGoal({
   };
   if (draft === undefined) {
     return (
-      <div className="flex items-start gap-1">
+      <div className="flex items-center gap-1">
         <Button
           variant="ghost"
           data-goal-edit={journey._id}
