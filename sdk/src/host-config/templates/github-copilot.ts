@@ -1,5 +1,8 @@
 import { emptyHostConfigInputV2 } from "./empty-input.js";
-import { getGithubCopilotStyleVariables } from "./github-copilot-style.js";
+import {
+  GITHUB_COPILOT_FONT_CSS,
+  getGithubCopilotStyleVariables,
+} from "./github-copilot-style.js";
 import type { HostTemplate } from "./seed-host-template.js";
 
 export const githubCopilotTemplate: HostTemplate = {
@@ -66,6 +69,7 @@ export const githubCopilotTemplate: HostTemplate = {
       displayMode: "inline",
       availableDisplayModes: ["inline", "fullscreen"],
       styles: {
+        css: { fonts: GITHUB_COPILOT_FONT_CSS },
         variables: getGithubCopilotStyleVariables(),
       },
     },

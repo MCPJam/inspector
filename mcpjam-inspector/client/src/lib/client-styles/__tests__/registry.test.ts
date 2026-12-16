@@ -223,6 +223,12 @@ describe("host-styles registry", () => {
     expect(getHostCapabilitiesForStyle("perplexity")).toEqual({});
   });
 
+  it("includes the Copilot Desktop stylesheet in widget previews", () => {
+    const css = findHostStyle("github-copilot")?.mcp.fontCss;
+    expect(css).toContain('font-family:"Monaspace Neon"');
+    expect(css).toContain("font-style:normal;font-weight:700");
+  });
+
   it("enables verified Goose tool calls and text messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},

@@ -446,6 +446,17 @@ describe("seedHostTemplate", () => {
     expect(light.hostContext).not.toEqual(dark.hostContext);
   });
 
+  it("preserves Copilot Desktop fonts in both the SDK and backend templates", () => {
+    const seeded = seedHostTemplate("github-copilot");
+    const bundled = BUNDLED_HOST_COMPAT_CATALOG.hostsById["github-copilot"];
+    const { fonts } = bundled.hostContext.styles.css;
+    expect(fonts.match(/@font-face/g)).toHaveLength(10);
+    expect(fonts).not.toContain("localhost");
+    expect(canonicalizeHostConfigV2(seeded).hostContext.styles).toEqual(
+      bundled.hostContext.styles
+    );
+  });
+
   it("keeps Goose HostContext style variables faithful to the raw probe", () => {
     const config = seedHostTemplate("goose", { theme: "dark" });
     const variables = (config.hostContext as any).styles.variables;
