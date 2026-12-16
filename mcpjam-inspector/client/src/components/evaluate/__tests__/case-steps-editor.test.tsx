@@ -441,9 +441,7 @@ describe("After-run evaluators", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={base()} onChange={onChange} />);
-    expect(
-      screen.getByText("Report only"),
-    ).toBeTruthy();
+    expect(screen.getByText("Judge").parentElement).toHaveTextContent("Report only");
     await user.click(screen.getByLabelText("Skip the judge for this case"));
     expect(onChange.mock.lastCall![0].judgeConfigOverride).toEqual({
       goalCompletion: { enabled: false },
@@ -646,6 +644,24 @@ describe("Case evaluator library", () => {
       }),
     ]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("applies exact order to existing tool expectations without duplicating them", async () => {
+    flags.library = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={base()} onChange={onChange} />);
+
+    await user.click(screen.getByRole("button", { name: "Add evaluator after the run" }));
+    const modal = within(await screen.findByRole("dialog", { name: "Assertions" }));
+    await user.click(modal.getByTestId("add-step-item-route:exactOrder"));
+    await user.click(modal.getByRole("button", { name: "Add assertion" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: "regression", steps: sketch }),
+    );
+    expect(
+      screen.getByRole("button", { name: /^tools must be called in this exact order/i }),
+    ).toHaveTextContent(/read_me.*create_view/);
   });
 
   it("adds the first exact-order expectation only after valid arguments are submitted", async () => {
