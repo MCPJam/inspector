@@ -20,7 +20,7 @@ import type { EvalStreamEvent } from "@/shared/eval-stream-events";
 import type { PromptTurn } from "@/shared/steps";
 import type { EvalMatchOptions } from "@/shared/eval-matching";
 
-import type { JourneyRunSelection } from "@/lib/evals/journey-run-selection";
+import type { JourneyCapability, JourneyRunSelection } from "@/lib/evals/journey-run-selection";
 
 export const EVALS_API_ENDPOINTS = {
   local: {
@@ -487,6 +487,7 @@ export async function runPinnedJourney(
   projectId: string,
   selection: JourneyRunSelection,
   idempotencyKey: string,
+  reviewedCapability: JourneyCapability,
 ): Promise<string> {
   if (!isHostedMode()) {
     throw new Error("Open this Journey on hosted MCPJam to run it.");
@@ -501,9 +502,10 @@ export async function runPinnedJourney(
     tests: [],
     suiteRerun: true,
     idempotencyKey,
+    reviewedCapability,
   });
   if (!result?.success || result.suiteId !== selection.suiteId || !result.runId) {
-    throw new Error("Couldn’t confirm the run. Retry to recover its result.");
+    throw new Error("Couldn’t confirm the run. Select Check for run to look it up.");
   }
   return result.runId;
 }

@@ -9,10 +9,12 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
 import { toast } from "sonner";
 import {
   formatEnsureServersReadyError,
   useEvalHandlers,
+  useJourneyRunLaunch,
 } from "../use-eval-handlers";
 import { API_ENDPOINTS } from "../constants";
 import type { EvalSuite } from "../types";
@@ -132,6 +134,7 @@ vi.mock("sonner", () => ({
 }));
 
 const mockNavigateApp = vi.fn();
+const mockAppNavigate = vi.fn();
 vi.mock("@/lib/app-navigation", async () => {
   const actual = await vi.importActual<typeof import("@/lib/app-navigation")>(
     "@/lib/app-navigation",
@@ -139,7 +142,25 @@ vi.mock("@/lib/app-navigation", async () => {
   return {
     ...actual,
     navigateApp: (...args: unknown[]) => mockNavigateApp(...args),
+    useAppNavigate: () => mockAppNavigate,
   };
+});
+
+it("reopens an admitted Journey using a signed-in read with the original key", async () => {
+  vi.clearAllMocks();
+  mockConvexQuery.mockResolvedValueOnce({ runId: "admitted-run" });
+  const { result } = renderHook(() => useJourneyRunLaunch("project-1"));
+  expect(mockConvexQuery).not.toHaveBeenCalled();
+
+  await expect(result.current.recover("suite-1", "original-key")).resolves.toBe(true);
+
+  expect(mockConvexQuery).toHaveBeenCalledTimes(1);
+  const [query, args] = mockConvexQuery.mock.calls[0];
+  expect(getFunctionName(query)).toBe("testSuites:findSuiteRunByIdempotencyKey");
+  expect(args).toEqual({ suiteId: "suite-1", idempotencyKey: "original-key" });
+  expect(mockAppNavigate).toHaveBeenCalledWith(expect.stringContaining("admitted-run"));
+  expect(mockAuthFetch).not.toHaveBeenCalled();
+  expect(mockConvexMutation).not.toHaveBeenCalled();
 });
 
 const mockIsHostedMode = {

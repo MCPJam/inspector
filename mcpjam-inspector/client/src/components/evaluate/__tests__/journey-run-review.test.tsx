@@ -2,15 +2,16 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { EvalSuite } from "@/components/evals/types";
-import { journeyRunSelection } from "@/lib/evals/journey-run-selection";
+import { journeyRunSelection, saveJourneyRunAttempt } from "@/lib/evals/journey-run-selection";
 import { JourneyRunReview } from "../journey-run-review";
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
+  recover: vi.fn(),
   quote: vi.fn(),
 }));
 vi.mock("@/components/evals/use-eval-handlers", () => ({
-  useJourneyRunLaunch: () => mocks.start,
+  useJourneyRunLaunch: () => mocks,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [
@@ -33,6 +34,7 @@ const suite = {
   environmentIds: ["env-a"],
 } as EvalSuite;
 const selection = journeyRunSelection("suite-1", "env-a", "case-1", "r1");
+const attemptScope = 'journey-run:["project-1","suite-1","case-1","r1"]';
 const props = {
   projectId: "project-1",
   suite,
@@ -66,7 +68,9 @@ async function chooseTarget() {
 }
 
 beforeEach(() => {
+  saveJourneyRunAttempt(attemptScope, null);
   mocks.start.mockReset();
+  mocks.recover.mockReset();
   mocks.quote.mockImplementation((current) =>
     current ? quote : { status: "idle", error: null, estimate: null },
   );
@@ -88,7 +92,9 @@ it("shows the quote before Run and submits the same selection once", async () =>
   const run = screen.getByRole("button", { name: "Run" });
   fireEvent.click(run);
   fireEvent.click(run);
-  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(selection, expect.any(String));
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
+    selection, expect.any(String), quote.estimate.journeyCapability,
+  );
   await act(async () => finish?.());
 });
 
@@ -119,5 +125,124 @@ it("reviews the reference target from the estimate without launching it", async 
   expect(screen.getByText("This run uses the saved Journey reference server.")).toBeVisible();
   expect(screen.queryByText(/can write to its isolated mock/)).toBeNull();
   expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it("requires review when the target and grading change at the same environment revision", async () => {
+  const updatedCapability = {
+    ...quote.estimate.journeyCapability,
+    mockVersion: 2,
+    goalCompletion: { role: "advisory", threshold: 0.95 },
+  };
+  const updatedQuote = {
+    ...quote,
+    estimate: { ...quote.estimate, journeyCapability: updatedCapability },
+  };
+  const refused = Object.assign(new Error("Reviewed capability changed"), {
+    code: "JOURNEY_STALE_PIN",
+    reason: "JOURNEY_CAPABILITY_CHANGED",
+  });
+  let publishQuote: (() => void) | undefined;
+  mocks.start.mockRejectedValueOnce(refused);
+  const review = render(<JourneyRunReview {...props} />);
+  mocks.quote.mockImplementation((current, _revision, refresh) => {
+    if (!current) return { status: "idle", error: null, estimate: null };
+    if (!refresh) return quote;
+    publishQuote = () => {
+      mocks.quote.mockReturnValue(updatedQuote);
+      review.rerender(<JourneyRunReview {...props} />);
+    };
+    return { status: "loading", error: null, estimate: null };
+  });
+  await chooseTarget();
+  expect(screen.getByText("Mock version 1")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+
+  expect(screen.getByRole("alert")).toHaveTextContent("target or grading changed");
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  expect(screen.queryByText("Mock version 1")).toBeNull();
+  expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
+    selection, expect.any(String), quote.estimate.journeyCapability,
+  );
+
+  act(() => publishQuote?.());
+  expect(screen.getByText("Mock version 2")).toBeVisible();
+  expect(screen.getByText(/Advisory · 95% threshold/)).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(mocks.start).toHaveBeenLastCalledWith(selection, expect.any(String), updatedCapability);
+  expect(mocks.start.mock.calls[1][1]).not.toBe(mocks.start.mock.calls[0][1]);
+});
+
+it("recovers an admitted run by the original key after dismissal even if estimating would be busy", async () => {
+  const review = render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  mocks.start.mockImplementationOnce(async () => {
+    mocks.quote.mockImplementation((current) => current
+      ? { status: "error", error: "JOURNEY_ISOLATION_BUSY", estimate: null }
+      : { status: "idle", error: null, estimate: null });
+    throw new TypeError("Lost the launch response");
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  const originalKey = mocks.start.mock.calls[0][1];
+  expect(screen.getByRole("alert")).toHaveTextContent("Check for run");
+  expect(mocks.quote.mock.lastCall?.[0]).toBeNull();
+  expect(JSON.parse(sessionStorage.getItem(attemptScope) ?? "null"))
+    .toEqual({ environmentId: "env-a", key: originalKey });
+
+  review.unmount();
+  render(<JourneyRunReview {...props} />);
+  expect(mocks.recover).not.toHaveBeenCalled();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(mocks.quote.mock.lastCall?.[0]).toBeNull();
+  expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+
+  mocks.recover.mockRejectedValueOnce(new Error("Permission lost"));
+  await userEvent.click(screen.getByRole("button", { name: "Check for run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Verify your Benchmark access");
+  mocks.recover.mockResolvedValueOnce(true);
+  await userEvent.click(screen.getByRole("button", { name: "Check for run" }));
+  expect(mocks.recover.mock.calls).toEqual([["suite-1", originalKey], ["suite-1", originalKey]]);
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+});
+
+it("requires a fresh estimate and explicit Run with the same key after a lookup miss", async () => {
+  mocks.start.mockRejectedValueOnce(new TypeError("Lost the launch response"));
+  mocks.recover.mockResolvedValueOnce(false);
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  const originalKey = mocks.start.mock.calls[0][1];
+  mocks.quote.mockImplementation((current, _revision, refresh) =>
+    current && refresh
+      ? { status: "error", error: "Isolation is busy. Select Refresh estimate.", estimate: null }
+      : { status: "idle", error: null, estimate: null },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Check for run" }));
+  expect(mocks.recover).toHaveBeenCalledExactlyOnceWith("suite-1", originalKey);
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Check for run" })).toBeEnabled();
+
+  mocks.quote.mockReturnValue(quote);
+  await userEvent.click(screen.getByRole("button", { name: "Refresh estimate" }));
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(mocks.start).toHaveBeenLastCalledWith(selection, originalKey, quote.estimate.journeyCapability);
+});
+
+it("disables Run when required goal grading is unavailable", async () => {
+  mocks.quote.mockImplementation((current) => ({
+    status: current ? "error" : "idle",
+    estimate: null,
+    error: current ? "Required goal grading is unavailable." : null,
+  }));
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  expect(screen.getByRole("alert")).toHaveTextContent("Required goal grading is unavailable.");
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Refresh estimate" })).toBeEnabled();
   expect(mocks.start).not.toHaveBeenCalled();
 });

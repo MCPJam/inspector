@@ -149,6 +149,7 @@ export function JourneyPinDialog({
               </DialogDescription>
             </DialogHeader>
             <JourneyRunReview
+              key={JSON.stringify([projectId, selectedBenchmark._id, caseId, revision._id])}
               projectId={projectId}
               suite={selectedBenchmark}
               caseId={caseId}
