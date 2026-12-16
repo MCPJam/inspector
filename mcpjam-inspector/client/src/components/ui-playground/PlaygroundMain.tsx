@@ -189,9 +189,15 @@ import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
+import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
+import {
+  extractLimitBytesFromDetails,
+  extractRejectedChatTurn,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -216,6 +222,7 @@ import {
   MultiModelStartersEmptyLayout,
 } from "@/components/chat-v2/multi-model-starters-empty";
 import { TopupGatedErrorBox as ErrorBox } from "@/components/billing/TopupGatedErrorBox";
+import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { ConfirmChatResetDialog } from "@/components/chat-v2/chat-input/dialogs/confirm-chat-reset-dialog";
 import {
   DETACH_FORK_FAILED_MESSAGE,
@@ -244,6 +251,7 @@ import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-t
 import {
   type FileAttachment,
   attachmentsToFileUIParts,
+  createFileAttachment,
   revokeFileAttachmentUrls,
 } from "@/components/chat-v2/chat-input/attachments/file-utils";
 import { keepUnsent, keepUnsentText } from "@/components/chat-v2/composer-sent";
@@ -413,6 +421,7 @@ import {
 import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
+import { claudeRawViewer, matchesClaudeHistory } from "./claude-raw-access";
 import { shouldRunPreview } from "./preview-autorun";
 import { usePlaygroundAutoRun } from "./use-compare-auto-run";
 import {
@@ -1532,6 +1541,25 @@ export function PlaygroundMain({
     (...args) => pluginMessageDispatchRef.current(...args),
     [],
   );
+  const { activeMembers: senderActiveMembers } = useProjectMembers({
+    isAuthenticated: isConvexAuthenticated,
+    projectId: convexProjectId ?? null,
+  });
+  const rawActorId = isSignedInMember && !isConvexAuthLoading
+    ? currentUserForSender?._id : undefined;
+  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+    ? claudeRawViewer({
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        rowId: activeHistorySessionId,
+        hostId: previewedHostId,
+        role: senderActiveMembers.find(member =>
+          member.userId === rawActorId && member.projectId === convexProjectId &&
+          member.hasAccess && member.revokedAt == null
+        )?.role,
+        visibility: pendingDirectVisibility,
+      })
+    : undefined;
   const {
     messages,
     setMessages,
@@ -1569,6 +1597,7 @@ export function PlaygroundMain({
     mcpToolsTokenCount,
     mcpToolsTokenCountLoading,
     mcpToolsTokenCountErrors,
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -1577,6 +1606,7 @@ export function PlaygroundMain({
     readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
+    claudeRaw,
     hasTraceSnapshot,
     hasLiveTimelineContent,
     traceViewsSupported,
@@ -1609,6 +1639,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
@@ -3921,13 +3952,22 @@ export function PlaygroundMain({
     enabled: isConvexAuthenticated && !!activeHistorySessionId && !isStreaming,
   });
 
+  const showLiveClaude = !apiSessionViewOnly && !loadingHistorySessionId &&
+    (isStreaming || !activeHistorySessionId);
+  const claudeHistoryId =
+    claudeRawScope && !apiSessionViewOnly && !loadingHistorySessionId &&
+    !isStreaming && activeHistorySessionId && reactiveHistorySession &&
+    matchesClaudeHistory(reactiveHistorySession, {
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        visibility: pendingDirectVisibility,
+        sessionId: activeHistorySessionId,
+        chatSessionId,
+      }) ? activeHistorySessionId : null;
+
   // Shared-session sender attribution: only active for project-visible
   // threads. Members load via Convex for authenticated users with a
   // projectId; private sessions skip the avatar entirely.
-  const { activeMembers: senderActiveMembers } = useProjectMembers({
-    isAuthenticated: isConvexAuthenticated,
-    projectId: convexProjectId ?? null,
-  });
   const senderProfileByUserId = useMemo(
     () => buildProjectOwnerProfileByUserId(senderActiveMembers),
     [senderActiveMembers],
@@ -6010,6 +6050,20 @@ export function PlaygroundMain({
     skillResults.length > 0 ||
     fileAttachments.length > 0;
 
+  // Claude web or ChatGPT web on this computer waits for its sign-in.
+  const webClientGate = usePlaygroundWebClientGate({
+    hostConfig: previewedHost?.config,
+    compareMode: isCompareMode,
+    chatSessionId,
+    send: (text) => {
+      void composerSend.run(async (signal) => {
+        trackSendMessage({ single_model_send: true });
+        await handleSendFollowUp(text, () => !signal.aborted);
+      });
+    },
+    restore: (text) => composer.setInput(text),
+  });
+
   // Submit handler — the docked composer and the fullscreen overlays reach it
   // through `performComposerSubmit`, one submit at a time.
 
@@ -6044,6 +6098,16 @@ export function PlaygroundMain({
     // opened and was cancelled must leave the draft, the attachments and the
     // prompt/skill results exactly as they were.
     if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
+      return false;
+    }
+    // Only text can wait. The server refuses a file before it opens a browser,
+    // and says why; holding it would send the text without the file.
+    const admission =
+      fileAttachments.length > 0 || !composer.input.trim()
+        ? "send"
+        : await webClientGate.admit(composer.input);
+    if (admission !== "send" || !isCurrent()) {
+      if (admission === "held" && isCurrent()) composer.setInput("");
       return false;
     }
 
@@ -6150,6 +6214,12 @@ export function PlaygroundMain({
         left,
       });
       if (!sent) return false;
+      lastSubmittedExtrasRef.current = {
+        draftText: composerText,
+        files: fileAttachments.map((a) => a.file),
+        mcpPromptResults,
+        skillResults,
+      };
       composerMentions.discard(composerMentions.selections);
       appMessageDraft.discard(draftItems);
       setModelContextQueue(keepUnsent(modelContextQueue));
@@ -6177,6 +6247,7 @@ export function PlaygroundMain({
     ensureSelectedServerReadyForChat,
     ensureThreadReadyForSend,
     ensureComposerLocalConsent,
+    webClientGate.admit,
     isCompareMode,
     displayMode,
     isWidgetFullscreen,
@@ -6463,6 +6534,10 @@ export function PlaygroundMain({
     (errorMessage?.code === UPSTREAM_ERROR_PAGE_CODE ||
       (errorMessage?.code === "user_rate_limit" &&
         errorMessage.limitKind === "concurrency"));
+  const webClientSignInAndSend = webClientGate.signInAndSendAfter(
+    errorMessage?.message,
+    lastUserMessageText,
+  );
   const errorRetryHandler =
     !isCompareMode &&
     lastUserMessageText &&
@@ -6471,6 +6546,37 @@ export function PlaygroundMain({
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
+  const lastSubmittedExtrasRef = useRef<{
+    draftText: string;
+    files: File[];
+    mcpPromptResults: MCPPromptResult[];
+    skillResults: SkillResult[];
+  } | null>(null);
+  const requestTooLargeTurn = useMemo(
+    () =>
+      !isCompareMode && isRequestBodyTooLargeError(errorMessage)
+        ? extractRejectedChatTurn(
+            messages,
+            extractLimitBytesFromDetails(errorMessage?.details),
+          )
+        : null,
+    [errorMessage, isCompareMode, messages],
+  );
+  const handleEditOversizedMessage = useCallback(() => {
+    if (!requestTooLargeTurn?.canEditLastMessage) return;
+    discardRejectedTurn(requestTooLargeTurn.priorMessages);
+    if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
+    const extras = lastSubmittedExtrasRef.current;
+    lastSubmittedExtrasRef.current = null;
+    if (extras && extras.draftText === requestTooLargeTurn.draftText) {
+      if (extras.files.length) setFileAttachments(extras.files.map(createFileAttachment));
+      if (extras.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
+      if (extras.skillResults.length) setSkillResults(extras.skillResults);
+    }
+  }, [composer, discardRejectedTurn, requestTooLargeTurn]);
+  const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
+    ? handleEditOversizedMessage
+    : undefined;
 
   // Starter chips render in both empty states (compare grid and single-model
   // hero), so route by mode like `submitAgentToolPrompt`: compare mode feeds
@@ -6778,7 +6884,9 @@ export function PlaygroundMain({
         }
       : { model: selectedModel },
   );
+  const webClientWaitingLine = webClientGate.waitingLine;
   const composerNotice =
+    webClientWaitingLine ||
     stoppedTurnNotice ||
     multiModelSessions.notice ||
     apiSessionNotice ||
@@ -6788,6 +6896,7 @@ export function PlaygroundMain({
     clientInitNotice ||
     signInNotice ? (
       <div className="flex flex-col gap-2">
+        {webClientWaitingLine}
         {stoppedTurnNotice}
         {multiModelSessions.notice}
         {apiSessionNotice}
@@ -7258,6 +7367,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7332,6 +7442,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7471,6 +7582,11 @@ export function PlaygroundMain({
                         : handleEditUserMessage
                     }
                     editDisabled={sendBlocked || needsConversationTargetAck}
+                    disabledEditMessageId={
+                      requestTooLargeTurn?.priorHistoryExceedsLimit
+                        ? requestTooLargeTurn.rejectedMessageId
+                        : undefined
+                    }
                     renderUserMessageActions={
                       !tester && chatSessionId && convexProjectId
                         ? (message) => {
@@ -7532,6 +7648,11 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onEditLastMessage={requestTooLargeEditHandler}
+                      requestTooLargeHistoryExceeded={
+                        requestTooLargeTurn?.historyExceedsLimit
+                      }
+                      onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
                   </div>
@@ -7842,6 +7963,9 @@ export function PlaygroundMain({
           onConfirm={handleClearChat}
         />
 
+        {!tester && !isMultiModelLayoutMode && (
+          <ToolRenameNotice spans={effectiveLiveTraceEnvelope?.spans} />
+        )}
         <div className="flex-1 min-h-0 overflow-hidden">
           {isMultiModelLayoutMode ? (
             <PlaygroundCompareThemeScope
@@ -7887,6 +8011,10 @@ export function PlaygroundMain({
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
                             errorMessage.isMCPJamPlatformError
+                          }
+                          onEditLastMessage={requestTooLargeEditHandler}
+                          requestTooLargeHistoryExceeded={
+                            requestTooLargeTurn?.historyExceedsLimit
                           }
                           onResetChat={handleResetAllChats}
                         />
@@ -8315,6 +8443,17 @@ export function PlaygroundMain({
                             entries: requestPayloadHistory,
                             hasUiMessages: !isThreadEmpty,
                           }}
+                          claudeRaw={claudeRaw && {
+                            ...claudeRaw,
+                            turns: showLiveClaude
+                              ? claudeRaw.turns
+                              : claudeRaw.turns.map(({ turnId }) => ({ turnId })),
+                            sessionId: claudeHistoryId,
+                            scope: JSON.stringify([
+                              claudeRawScope, compareAuthUser?.id,
+                              chatSessionId, reactiveHistorySession?.version,
+                            ]),
+                          }}
                           rawEmptyTestId="playground-live-raw-pending"
                           timelineEmptyTestId="playground-live-trace-pending"
                           nonRawShellClassName="flex-1 min-h-0 overflow-hidden px-4 py-4"
@@ -8336,6 +8475,7 @@ export function PlaygroundMain({
                                     errorMessage.isMCPJamPlatformError
                                   }
                                   onRetry={errorRetryHandler}
+                                  onSignInAndSend={webClientSignInAndSend}
                                   onResetChat={handleResetAllChats}
                                 />
                               </div>

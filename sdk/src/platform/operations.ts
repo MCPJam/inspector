@@ -4446,6 +4446,8 @@ export type RunEvalSuiteResult = {
   caseUpsert?: PlatformEvalRunCreated["caseUpsert"];
 };
 
+type RoundLaunch = { climbId: string; experiment: import("./climb-types.js").PlatformExperimentLaunch };
+
 export const runEvalSuiteOperation: PlatformOperation<
   RunEvalSuiteInput,
   RunEvalSuiteResult
@@ -4481,10 +4483,14 @@ export const runEvalSuiteOperation: PlatformOperation<
         ];
   }),
   inputSchema: runEvalSuiteInput,
-  async execute(
-    rawInput,
-    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }
-  ) {
+  execute: (input, context) => executeSuite(input, context),
+};
+
+async function executeSuite(
+    rawInput: RunEvalSuiteInput,
+    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }: PlatformOperationContext,
+    round?: RoundLaunch
+  ): Promise<RunEvalSuiteResult & { roundNumber?: number }> {
     // One selector before anything reads one: `client`/`clients` fold onto
     // `host`/`hosts`, and both spellings of one selector is a refusal.
     const input = foldComposeClientSelector(foldClientSelectors(rawInput));
@@ -4776,11 +4782,7 @@ export const runEvalSuiteOperation: PlatformOperation<
     const suiteInfo = { id: suite.id, name: suite.name };
 
     if (plan.kind === "single") {
-      const created = await createEvalRunOrReportCompose(composed, () =>
-        client.createEvalRun(
-          {
-            projectId: project.id,
-            body: {
+      const body = {
               suiteId: suite.id,
               ...(plan.serverIds ? { serverIds: plan.serverIds } : {}),
               // Paired with `serverIds` by index. A launch that re-authors the
@@ -4797,10 +4799,11 @@ export const runEvalSuiteOperation: PlatformOperation<
               ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
               ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
               ...knobs,
-            },
-          },
-          { signal }
-        )
+      };
+      const created = await createEvalRunOrReportCompose(composed, () =>
+        round
+          ? client.launchClimbRound({ projectId: project.id, ...round, launch: body }, { signal })
+          : client.createEvalRun({ projectId: project.id, body }, { signal })
       );
       const servers =
         overrideServers?.map((server) => ({
@@ -4818,6 +4821,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       return {
         project: projectInfo,
         suite: suiteInfo,
+        ...("number" in created && typeof created.number === "number" ? { roundNumber: created.number } : {}),
         outcome: "started",
         startedCount: 1,
         failedCount: 0,
@@ -4846,6 +4850,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       };
     }
 
+    if (round) throw operationInputError("A round needs exactly one target.");
     const group = await createEvalRunOrReportCompose(composed, () =>
       createEvalRunGroupOrExplain(
         client,
@@ -4940,8 +4945,7 @@ export const runEvalSuiteOperation: PlatformOperation<
           }
         : {}),
     };
-  },
-};
+}
 
 const runEvalCaseInput = z
   .object({
@@ -7376,9 +7380,9 @@ export type GetEvalRunResult = {
   decisionSummary?: PlatformEvalRunDecisionSummary;
 };
 
-/** Registers a climb round after starting its eval run through `run_eval_suite`. */
+/** Launches a round through the isolated single-target path. */
 export const submitClimbRoundOperation =
-  createSubmitClimbRoundOperation(runEvalSuiteOperation);
+  createSubmitClimbRoundOperation({ execute: executeSuite });
 
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,
@@ -7630,6 +7634,34 @@ const evalIterationTraceInput = evalRunScopedInput.extend({
     .min(1)
     .describe("Iteration ID, as returned by list_eval_run_iterations."),
 });
+
+const evalIterationOriginInput = evalIterationTraceInput.partial({ project: true });
+
+export const getEvalIterationOriginOperation = {
+  name: "get_eval_iteration_origin",
+  title: "Get MCPJam eval iteration origin",
+  description:
+    "Read the verified source session, persona name, and goal saved when this eval iteration's case was imported. The origin describes the original session. It may be unavailable or differ from the current case.",
+  readOnly: true,
+  permalink: noPermalink(
+    "no-addressable-resource",
+    "The origin is a historical snapshot and has no page of its own."
+  ),
+  inputSchema: evalIterationOriginInput,
+  async execute(input, { client, signal, onScopeResolved }) {
+    const { project } = await resolveProjectOrThrow(
+      { client, signal, onScopeResolved },
+      input.project
+    );
+    return client.getEvalIterationOrigin(
+      { projectId: project.id, runId: input.runId, iterationId: input.iterationId },
+      { signal }
+    );
+  },
+} satisfies PlatformOperation<
+  z.infer<typeof evalIterationOriginInput>,
+  Awaited<ReturnType<PlatformApiClient["getEvalIterationOrigin"]>>
+>;
 
 export type GetEvalIterationTraceInput = z.infer<
   typeof evalIterationTraceInput
@@ -19859,6 +19891,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   cancelEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,

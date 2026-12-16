@@ -58,6 +58,7 @@ type ToolListResponse = {
 };
 
 type RunEvalsRequest = EvalRequestWithServers & {
+  manualSkills?: { serverId: string; excludedUris: string[] };
   idempotencyKey?: string;
   suiteId?: string;
   runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];

@@ -563,14 +563,15 @@ const createClientSchema = z
  * bare id and the selection to agree, and a caller who sent one has already
  * said which model they mean.
  */
-function setForWrite<T extends { modelId?: string; modelSelection?: unknown }>(
-  set: T,
-): T {
-  const selection = set.modelSelection as { modelId?: string } | null | undefined;
-  if (set.modelId === undefined && selection && selection.modelId) {
-    return { ...set, modelId: selection.modelId };
-  }
-  return set;
+function setForWrite(set: z.infer<typeof clientSetSchema>) {
+  return {
+    ...set,
+    // A saved client can use either key. Clear both before computer validation.
+    ...(set.harness === null ? { agentLoop: null } : {}),
+    ...(set.modelId === undefined && set.modelSelection?.modelId
+      ? { modelId: set.modelSelection.modelId }
+      : {}),
+  };
 }
 
 const impactSchema = z.strictObject({

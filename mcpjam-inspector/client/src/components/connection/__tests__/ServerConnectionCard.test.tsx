@@ -485,7 +485,33 @@ describe("ServerConnectionCard", () => {
       fireEvent.click(toggle);
 
       expect(onReconnect).toHaveBeenCalledWith("test-server", {
-        allowInteractiveOAuthFlow: false,
+        allowInteractiveOAuthFlow: true,
+      });
+    });
+
+    it("allows interactive OAuth fallback when toggling on an OAuth server with existing tokens", () => {
+      const server = createServer({
+        connectionStatus: "failed",
+        useOAuth: true,
+        oauthTokens: {
+          access_token: "stale-token",
+          token_type: "Bearer",
+        },
+        config: { url: "https://example.com/mcp" } as any,
+      });
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      render(
+        <ServerConnectionCard
+          server={server}
+          {...defaultProps}
+          onReconnect={onReconnect}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("switch"));
+
+      expect(onReconnect).toHaveBeenCalledWith("test-server", {
+        allowInteractiveOAuthFlow: true,
       });
     });
 

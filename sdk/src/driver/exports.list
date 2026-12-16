@@ -643,6 +643,7 @@
 .:dialToolCall	app-internal
 .:dialToolListing	not-applicable undocumented
 .:diffAcknowledgement	not-applicable undocumented
+.:diffRoundSkills	app-internal
 .:diffServerSnapshots	app-internal
 .:directoryDecisionQuestion	not-applicable undocumented
 .:directoryDeclaresNoSignIn	app-internal
@@ -2597,6 +2598,7 @@ contract:normalizeSuiteGatePolicy	app-internal
 contract:normalizeSuppressedStandardCheckIds	app-internal
 contract:notApplicableEvaluatorResult	not-applicable undocumented
 contract:notApplicableScoreResult	app-internal
+contract:omitUnsupportedJudgeArtifacts	not-applicable undocumented
 contract:opaqueIdSchema	app-internal
 contract:parseEvalRunServerFacts	not-applicable undocumented
 contract:parseSuiteGatePolicyForAuthoring	app-internal
@@ -2607,6 +2609,7 @@ contract:planEvalGradingPolicyEdit	not-applicable undocumented
 contract:platformExecutionBudgetCeilings	app-internal
 contract:platformExecutionBudgetDefaults	app-internal
 contract:predicateScoreDefinition	app-internal
+contract:prepareJudgeRequest	not-applicable undocumented
 contract:projectFrictionSignals	app-internal
 contract:projectRecordedAppTrace	app-internal
 contract:projectStageDerivation	app-internal
@@ -2620,6 +2623,7 @@ contract:recordedAppTraceSchema	not-applicable undocumented
 contract:recordedToolCallSchema	app-internal
 contract:referenceWindowShare	app-internal
 contract:renderGoalJudgeTemplate	not-applicable undocumented
+contract:resolveCaseAcceptancePolicy	app-internal
 contract:resolveEvalGradingIterations	not-applicable undocumented
 contract:resolveEvalGradingValidityPolicy	not-applicable undocumented
 contract:resolveEvaluatorDefinition	not-applicable undocumented
@@ -3003,6 +3007,7 @@ host-config/templates:MCPJAM_PLATFORM	app-internal
 host-config/templates:SLACK_FONT_CSS	app-internal
 host-config/templates:SLACK_PLATFORM	app-internal
 host-config/templates:emptyHostConfigInputV2	app-internal
+host-config/templates:getGithubCopilotStyleVariables	app-internal
 host-config/templates:getGooseStyleVariables	app-internal
 host-config/templates:getMcpJamStyleVariables	app-internal
 host-config/templates:getMistralStyleVariables	app-internal
@@ -3192,6 +3197,7 @@ internal/telemetry:rebuildSentryEvent	app-internal
 internal/telemetry:rebuildSentryFrameLocations	app-internal
 internal/telemetry:rebuildSentrySpan	app-internal
 internal/telemetry:rebuildSentryTransaction	app-internal
+internal/telemetry:reportToolNameRejection	app-internal
 internal/telemetry:restrictSentryEnvelope	app-internal
 internal/telemetry:sentryDropCategory	app-internal
 internal/telemetry:sentryEnvelopeHeaders	app-internal
@@ -3199,6 +3205,7 @@ internal/telemetry:sentryEventId	app-internal
 internal/telemetry:sentryInjectedDebugId	app-internal
 internal/telemetry:telemetryActorId	app-internal
 internal/telemetry:telemetryRecord	app-internal
+internal/telemetry:toolNameRejectionTags	app-internal
 internal/telemetry:withSentryBoundary	app-internal
 matchers:MATCH_OPTIONS_DEFAULTS	app-internal
 matchers:assertValidMatchOptions	not-applicable undocumented
@@ -3223,6 +3230,7 @@ mocks/definition:answersItself	not-applicable undocumented
 mocks/definition:definitionHasStep	not-applicable undocumented
 mocks/definition:definitionRunsTasks	not-applicable undocumented
 mocks/definition:diffMockDefinitions	app-internal
+mocks/definition:diffRoundSkills	app-internal
 mocks/definition:handOverPrompt	app-internal
 mocks/definition:handOverRounds	app-internal
 mocks/definition:isInputStep	not-applicable undocumented
@@ -3556,6 +3564,7 @@ platform:getEnvironmentOperation	app-internal
 platform:getEvalCaseOperation	app-internal
 platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
+platform:getEvalIterationOriginOperation	app-internal
 platform:getEvalIterationTraceOperation	app-internal
 platform:getEvalRunDisclosureOperation	app-internal
 platform:getEvalRunGateOperation	app-internal

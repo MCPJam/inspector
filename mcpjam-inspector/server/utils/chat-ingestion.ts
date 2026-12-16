@@ -1,3 +1,4 @@
+import { compactInventory, type ClaudeInventory } from "@/shared/claude-inventory";
 import { completedTurnPersistence, retryableIngest, type CompletedTurnOwner } from "../services/completed-turn-persistence.js";
 import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
 import {
@@ -79,9 +80,9 @@ export type PersistChatFailureKind =
 type PossibleIngestCommit = "committed" | "unknown";
 
 export type PersistChatOutcome =
-  | { outcome: "saved"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
+  | { outcome: "saved"; version: number; sessionDocId?: string; inventoryRevision?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** The backend recognized this exact turnId as already applied. As good as saved. */
-  | { outcome: "duplicate"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
+  | { outcome: "duplicate"; version: number; sessionDocId?: string; inventoryRevision?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** Legacy count-based replay skip (old backend, or a payload with no turnId). */
   | { outcome: "skipped"; version?: number; sessionDocId?: string; commitDisposition?: PossibleIngestCommit }
   | { outcome: "conflict"; currentVersion?: number; commitDisposition?: PossibleIngestCommit }
@@ -280,6 +281,7 @@ export function buildDirectHostConfig(input: {
  * Kept in one place so the producer callbacks and the wire body can't drift.
  */
 export interface PersistedTurnTrace {
+  claudeInventory?: ClaudeInventory;
   clientActions?: import("@mcpjam/sdk/contract").ClientActionReceipt[];
   runUnloadedToolCalls?: boolean;
   engineVersion?: string;
@@ -695,7 +697,11 @@ function buildIngestBody(
       : {}),
     ...(options.rewind ? { rewind: options.rewind } : {}),
     ...(options.multiModel ? { multiModel: options.multiModel } : {}),
-    ...(options.turnTrace ? { turnTrace: options.turnTrace } : {}),
+    ...(options.turnTrace ? {
+      turnTrace: options.turnTrace.claudeInventory
+        ? { ...options.turnTrace, claudeInventory: compactInventory(options.turnTrace.claudeInventory) }
+        : options.turnTrace,
+    } : {}),
     ...(options.turnLeaseOwnerToken
       ? { turnLeaseOwnerToken: options.turnLeaseOwnerToken }
       : {}),
@@ -724,9 +730,15 @@ function buildIngestBody(
   // only the ESCAPED form of a value can appear in real content. Searching the
   // raw form here could match the document's own punctuation and produce
   // invalid JSON out of a payload that never held the secret.
-  return options.secretScrubber
+  const scrubbed = options.secretScrubber
     ? options.secretScrubber.scrubSerializedJson(body)
     : body;
+  // Optional evidence must not push a transcript past the ingest byte limit.
+  if (options.turnTrace?.claudeInventory && Buffer.byteLength(scrubbed) > 5 * 1024 * 1024) {
+    const turnTrace = { ...options.turnTrace, claudeInventory: undefined };
+    return buildIngestBody({ ...options, turnTrace }, turnTraceUpdateId);
+  }
+  return scrubbed;
 }
 
 type IngestAttemptResult =

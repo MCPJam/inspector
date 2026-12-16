@@ -44,6 +44,7 @@ export type EnvironmentComposition = Pick<
   | "skillSelection"
   | "skillScope"
   | "serverSkillSelection"
+  | "evalServerSkillSelection"
   | "secretSelection"
   | "pluginVersionIds"
   | "computerEnvironmentId"
@@ -65,6 +66,8 @@ export function environmentComposition(
   if (environment.skillScope) out.skillScope = environment.skillScope;
   if (environment.serverSkillSelection?.serverSkillIds.length)
     out.serverSkillSelection = environment.serverSkillSelection;
+  if (environment.evalServerSkillSelection?.length)
+    out.evalServerSkillSelection = environment.evalServerSkillSelection;
   if (environment.secretSelection?.secretIds.length)
     out.secretSelection = environment.secretSelection;
   if (environment.pluginVersionIds?.length)
@@ -105,6 +108,7 @@ export function compositionKey(
           ]),
         ]
       : null,
+    c.evalServerSkillSelection?.map((pin) => [pin.selectionId, pin.versionId]) ?? null,
     c.secretSelection ? c.secretSelection.secretIds : null,
     c.pluginVersionIds ?? null,
     c.computerEnvironmentId ?? null,
@@ -227,6 +231,7 @@ export function composeAdhocStack(
       ? { serverAttachmentId: c.serverAttachmentId }
       : {}),
     ...(skillSelection ? { skillSelection } : {}),
+    ...(c.evalServerSkillSelection ? { evalServerSkillSelection: c.evalServerSkillSelection } : {}),
     ...(c.skillScope ? { skillScope: c.skillScope } : {}),
     ...(c.computerEnvironmentId
       ? { computerEnvironmentId: c.computerEnvironmentId }

@@ -1,0 +1,87 @@
+import { render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { ManualSkillReport } from "../manual-skill-report";
+
+const saved = new Map<string, unknown>();
+vi.mock("@/hooks/use-soft-query", () => ({
+  useSoftQuery: (_: string, args: { runId: string }) => ({
+    data: saved.get(args.runId),
+  }),
+}));
+
+function report(manifestDigest: string, discovery = "complete") {
+  return {
+    status: "completed",
+    suiteId: "suite",
+    serverId: "id",
+    truncated: false,
+    turns: [
+      {
+        serverName: "Acme",
+        iterationId: "iteration",
+        turnIndex: 0,
+        discovery,
+        skills: manifestDigest
+          ? [
+              {
+                uri: "skill://same",
+                manifestDigest,
+                delivery: "delivered",
+                reads: 1,
+              },
+            ]
+          : [],
+      },
+    ],
+  };
+}
+
+it("compares saved revisions without replacing the first observation", () => {
+  saved.set("original", report("alpha"));
+  saved.set("control", report("alpha"));
+  saved.set("changed", report("beta"));
+  const view = render(
+    <ManualSkillReport baseRunId="original" runId="changed" />,
+  );
+  expect(screen.getByText(/Skill revisions changed/)).toBeTruthy();
+  expect(screen.getByText("alpha")).toBeTruthy();
+  expect(screen.getByText("beta")).toBeTruthy();
+  expect(
+    screen.getAllByText(/Offered · delivered · Verified reads: 1/),
+  ).toHaveLength(2);
+  view.rerender(<ManualSkillReport baseRunId="original" runId="control" />);
+  expect(screen.getByText(/Same skill revisions/)).toBeTruthy();
+  view.rerender(<ManualSkillReport runId="original" />);
+  expect(screen.getByText("alpha")).toBeTruthy();
+  expect(screen.queryByText("beta")).toBeNull();
+});
+
+it.each([{ status: "running" }, { status: "failed" }, { suiteId: "other" }])(
+  "does not compare ineligible saved runs: %o",
+  (change) => {
+    saved.set("original", report("alpha"));
+    saved.set("other", { ...report("beta"), ...change });
+    const { container } = render(
+      <ManualSkillReport baseRunId="other" runId="original" />,
+    );
+    expect(container.textContent).toBe("");
+  },
+);
+
+it("keeps selected evidence visible without a recorded baseline", () => {
+  saved.set("ordinary", null);
+  saved.set("selected", report("revision"));
+  render(<ManualSkillReport baseRunId="ordinary" runId="selected" />);
+  expect(screen.getByText("No baseline evidence available.")).toBeTruthy();
+  expect(screen.getByText("revision")).toBeTruthy();
+  expect(screen.queryByText(/skill revisions/i)).toBeNull();
+});
+
+it("never equates incomplete evidence with a completed empty catalog", () => {
+  saved.set("empty", report(""));
+  saved.set("partial", report("", "partial"));
+  render(<ManualSkillReport baseRunId="empty" runId="partial" />);
+  expect(screen.getByText(/Incomplete evidence/)).toBeTruthy();
+  expect(screen.getByText("No skills offered.")).toBeTruthy();
+  expect(screen.getByText(/Ungraded/)).toBeTruthy();
+});

@@ -631,18 +631,26 @@ describe("v1 client routes", () => {
       );
     });
 
-    it("forwards a null in `set` verbatim — it is the clear/reset signal", async () => {
-      convexMutationMock.mockResolvedValue({ hostId: "h1" });
-      mockQuery({ "hosts:getHost": DETAIL_ROW });
-      const res = await request("PATCH", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients/h1", {
-        body: { expectedConfigId: "hc1", set: { harness: null } },
-      });
-      expect(res.status).toBe(200);
-      expect(convexMutationMock).toHaveBeenCalledWith(
-        "hosts:updateHostFields",
-        expect.objectContaining({ set: { harness: null } })
-      );
-    });
+    it.each([{ harness: null }, { harness: null, computer: null }])(
+      "clears both runtime keys and only the requested fields for %j",
+      async (set) => {
+        convexMutationMock.mockResolvedValue({ hostId: "h1" });
+        mockQuery({ "hosts:getHost": DETAIL_ROW });
+        const res = await request(
+          "PATCH",
+          "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients/h1",
+          {
+            body: { expectedConfigId: "hc1", set },
+          }
+        );
+        expect(res.status).toBe(200);
+        expect(convexMutationMock).toHaveBeenCalledTimes(1);
+        expect(convexMutationMock).toHaveBeenCalledWith(
+          "hosts:updateHostFields",
+          expect.objectContaining({ set: { ...set, agentLoop: null } })
+        );
+      }
+    );
 
     it("forwards `set.modelSelection` and pins its model when modelId is omitted", async () => {
       convexMutationMock.mockResolvedValue({ hostId: "h1" });

@@ -301,8 +301,9 @@ vi.mock("@/hooks/use-playground-hidden-environment", () => ({
   },
 }));
 
-// Mock convex/react
-vi.mock("convex/react", () => ({
+// Hosted browser availability subscribes through useQueries.
+vi.mock("convex/react", async () =>
+  (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
   useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }) }),
@@ -5524,6 +5525,24 @@ describe("PlaygroundMain", () => {
         screen.getByTestId("playground-trace-diagnostics")
       ).toHaveAttribute("data-theme-preset", "soft-pop");
       expect(screen.getByTestId("thread")).toBeInTheDocument();
+    });
+
+    it("shows a rename above chat before the user opens Trace", () => {
+      Object.assign(mockUseChatSession, {
+        messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Hello" }] }],
+        traceViewsSupported: true,
+        hasTraceSnapshot: true,
+        liveTraceEnvelope: {
+          ...sampleLiveTraceEnvelope,
+          spans: [{
+            id: "model", category: "llm", name: "LLM", startMs: 0, endMs: 1,
+            toolRenames: [{ originalName: "cart.add", modelName: "cart_add" }],
+          }],
+        },
+      });
+      render(<PlaygroundMain {...defaultProps} enableTraceViews={true} />);
+      expect(screen.getByText("cart.add")).toBeInTheDocument();
+      expect(screen.getByText("cart_add")).toBeInTheDocument();
     });
 
     it("passes controlled display mode props into live trace viewers", () => {

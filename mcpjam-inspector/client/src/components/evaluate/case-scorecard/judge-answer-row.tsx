@@ -150,7 +150,13 @@ function Body({
     return (
       <>
         <span className="text-xs text-muted-foreground">
-          The judge could not grade this iteration
+          {state.notGradedReason ? (
+            <>
+              <span>Not graded</span>: {state.notGradedReason}
+            </>
+          ) : (
+            "The judge could not grade this iteration"
+          )}
         </span>
         {onRetry ? <RetryButton onRetry={onRetry} /> : null}
       </>

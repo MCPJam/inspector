@@ -25,6 +25,7 @@ import {
   verdictWord,
 } from "./climb-format";
 import { ClimbDecisionDialog, type Decision } from "./ClimbDecisionDialog";
+import { RoundSkills } from "./RoundSkills";
 import { RoundCases } from "./ClimbCases";
 import { RoundChanges } from "./ClimbChanges";
 
@@ -190,6 +191,10 @@ export function RoundDetail({
       ) : null}
 
       <RoundCases climb={climb} round={round} rounds={rounds} />
+
+      {round.liveSkillsEnabled && round.status !== "running" ? (
+        <RoundSkills key={round.runId} climbId={climb._id} round={round} />
+      ) : null}
 
       <RoundChanges round={round} rounds={rounds} />
 

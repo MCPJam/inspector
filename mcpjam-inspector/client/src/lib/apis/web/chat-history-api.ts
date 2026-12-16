@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { claudeInventorySchema } from "@/shared/claude-inventory";
 import type { ChatMultiModelColumn } from "@/shared/chat-v2";
 import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
@@ -410,4 +412,22 @@ export async function createChatHistoryWidgetSnapshot(
     CreateChatHistoryWidgetSnapshotRequest,
     CreateChatHistoryWidgetSnapshotResponse
   >("/api/web/chat-history/widget-snapshot/create", payload, requestOptions);
+}
+
+const inventoryResponse = z.object({
+  ok: z.literal(true),
+  inventory: claudeInventorySchema.nullable(),
+});
+
+export async function getClaudeInventory(
+  sessionId: string,
+  turnId: string,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({ sessionId, turnId });
+  const body = await webGet<unknown>(
+    `/api/web/chat-history/claude-inventory?${query}`,
+    { signal },
+  );
+  return inventoryResponse.parse(body).inventory;
 }
