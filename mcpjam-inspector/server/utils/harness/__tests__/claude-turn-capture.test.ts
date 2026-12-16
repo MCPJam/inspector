@@ -211,6 +211,20 @@ it("reads but does not save hosted evidence before the stream driver exists", as
   });
 });
 
+it("stages a Stop before the stream driver exists with the trace it saves", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  const { capture, evidence } = fixture();
+  const snapshot = {
+    source: "hosted",
+    attempts: [{ id: crypto.randomUUID(), entries: [], empty: true }],
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(snapshot)));
+  capture.bindHosted("handle", "segment");
+  const stopped = { turnId: "turn", promptIndex: 2, traceBaseMs: 5 };
+  expect(await capture.finish(undefined, undefined, stopped)).toBeUndefined();
+  expect(evidence.finish).toHaveBeenCalledExactlyOnceWith("handle", snapshot, stopped);
+});
+
 it("ignores unsupported and wrong-source snapshots", async () => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
   for (const shape of [{ source: "local" }, { source: "hosted", version: 9 }]) {

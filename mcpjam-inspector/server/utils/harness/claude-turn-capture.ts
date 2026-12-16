@@ -9,6 +9,8 @@ import { limitInventory, projectDispatch } from "./claude-dispatch.js";
 import { withAbort } from "./forwarding/execution-gate.js";
 import { CLAUDE_PROOF, type ClaudeEvidence } from "./claude-evidence.js";
 
+type SavedTrace = Pick<StreamTurnDriver, "turnId" | "promptIndex" | "traceBaseMs">;
+
 export class ClaudeTurnCapture {
   private inventory?: ClaudeInventory;
   private hosted?: { handle: string; runId: string };
@@ -66,10 +68,11 @@ export class ClaudeTurnCapture {
     });
   }
 
-  async finish(driver?: StreamTurnDriver, writer?: ChunkWriter) {
+  /** `stopped` is the trace a Stop saves when no driver exists yet. */
+  async finish(driver?: StreamTurnDriver, writer?: ChunkWriter, stopped?: SavedTrace) {
     this.finalized = true;
     // Even a Stop before the driver starts can have dispatched a generation.
-    if (this.hosted) await this.refresh(true, driver);
+    if (this.hosted) await this.refresh(true, driver ?? stopped);
     this.settled = true;
     if (driver && writer) this.publish(driver, writer);
     if (!this.hosted) return this.inventory;
@@ -84,7 +87,7 @@ export class ClaudeTurnCapture {
     }
   }
 
-  private async refresh(final: boolean, driver?: StreamTurnDriver) {
+  private async refresh(final: boolean, trace?: SavedTrace) {
     // Bound authorization and response decoding too. Cleanup runs after revoke,
     // independently of a cancelled turn and any outstanding step read.
     const signal = AbortSignal.timeout(1500);
@@ -105,7 +108,7 @@ export class ClaudeTurnCapture {
         this.inventory = result.inventory;
         if (final) {
           this.settled = true;
-          if (driver && this.hosted) this.evidence.finish(this.hosted.handle, result.wire, driver);
+          if (trace && this.hosted) this.evidence.finish(this.hosted.handle, result.wire, trace);
         }
         return;
       }

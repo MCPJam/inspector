@@ -34,6 +34,7 @@ vi.mock("../../../config.js", async (original) => ({
 const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
   afterPart: undefined as (() => void | Promise<void>) | undefined,
+  beforeStream: undefined as (() => void) | undefined,
   finalText: "",
   finalError: undefined as Error | undefined,
   unfinished: false,
@@ -109,6 +110,7 @@ vi.mock("@ai-sdk/harness/agent", async (importOriginal) => {
 
     private fakeStream(options: unknown) {
       harnessState.streamCalls.push(options);
+      harnessState.beforeStream?.();
       return Promise.resolve({
         fullStream: (async function* () {
           for (const part of harnessState.streamParts) {
@@ -514,6 +516,7 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.nativeSandboxProvider = undefined;
     harnessState.nativeCodex = undefined;
     harnessState.afterPart = undefined;
+    harnessState.beforeStream = undefined;
   });
 
   it("refreshes after revoke and keeps hosted evidence out of the ordinary save", async () => {
@@ -566,6 +569,65 @@ describe("runHarnessTurn hosted resume", () => {
       expect(save.mock.calls[0][1]?.turnId).toBe(claudeCapture?.turnId);
       expect(save.mock.calls[0][1]?.claudeInventory).toBeUndefined();
       expect(evidence.finish).toHaveBeenCalledWith("handle",inventory,expect.objectContaining({turnId:claudeCapture?.turnId}));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([true, false])("binds hosted evidence to a stopped turn's saved trace (streamed=%s)", async (streamed) => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+    const inventory = {
+      source: "hosted",
+      attempts: [{ id: crypto.randomUUID(), entries: [["inline", "fixture"]] }],
+    };
+    const stop = new AbortController();
+    const start = vi.mocked(startHarnessModelBroker);
+    start.mockImplementationOnce(async ({ runId }) => ({
+      ok: true,
+      runId: runId ?? "missing",
+      expiresAt: Date.now() + 60_000,
+      protocol: "anthropic",
+      proxyBaseUrl: "https://broker.example",
+      delivery: "e2b-network-transform",
+      claudeCaptureHandle: "handle",
+    }));
+    if (streamed) {
+      harnessState.streamParts = [
+        { type: "tool-call", toolCallId: "read-call", toolName: "Read", input: {} },
+        { type: "tool-result", toolCallId: "read-call", toolName: "Read", result: "done" },
+      ];
+      let remaining = harnessState.streamParts.length;
+      harnessState.afterPart = () => { if (--remaining === 0) stop.abort(); };
+    } else {
+      // Stop after the generation may have dispatched, before the stream driver exists.
+      harnessState.unfinished = true;
+      harnessState.beforeStream = () => {
+        stop.abort(new DOMException("Stopped", "AbortError"));
+        throw stop.signal.reason;
+      };
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(inventory)));
+    const save = vi.fn<HarnessTurnCompletion>(async () => ({ outcome: "saved" }));
+    try {
+      const evidence = {current:()=>true,bind:vi.fn(),read:()=>"proof",finish:vi.fn(),forSave:vi.fn()};
+      const result = await runHarnessTurn(hostedTurnOptions({
+        abortSignal: stop.signal,
+        claudeEvidence: evidence,
+        harnessSandboxBinding: {sandboxRowId:"box",sandboxId:"sandbox-1"},
+        harnessStartupRequestId: "request-stop",
+        isGuest: false,
+        onConversationComplete: save,
+      }), "ui");
+      const body = await readHostedResponse(result);
+      expect(body.includes('"type":"turn_start","turnId":"request-stop"')).toBe(streamed);
+      expect(start.mock.calls.at(-1)?.[0].claudeCapture).toEqual({ sessionId: "chat-1", turnId: "request-stop" });
+      expect(save).toHaveBeenCalledOnce();
+      const trace = save.mock.calls[0]![1];
+      expect(trace).toMatchObject({ turnId: "request-stop", finishReason: "interrupted" });
+      // The proof binds the exact fields of the trace the Stop saves.
+      expect(evidence.finish).toHaveBeenCalledExactlyOnceWith("handle", inventory, expect.objectContaining({
+        turnId: "request-stop", promptIndex: trace.promptIndex, traceBaseMs: trace.startedAt,
+      }));
     } finally {
       vi.unstubAllGlobals();
     }

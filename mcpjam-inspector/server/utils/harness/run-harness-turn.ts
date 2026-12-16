@@ -5652,7 +5652,10 @@ export async function runHarnessTurn(
         logger.warn("[harness] broker cleanup deferred to expiry", { error });
       });
     }
-    const finalInventory = await claudeCapture?.finish(driver, receiptWriter);
+    // With no driver, a Stop saves this trace, so its proof binds the same fields.
+    const finalInventory = await claudeCapture?.finish(driver, receiptWriter, {
+      turnId: traceTurnId, promptIndex, traceBaseMs: turnStartedAt,
+    });
     // The box was claimed but never leased — preparation failed, or the turn was
     // aborted during it. Hand the box back now; the reservation's TTL would
     // otherwise make the next turn wait minutes for a box nobody is using.
