@@ -35,21 +35,17 @@ export function SourceSessionAction({
   projectId: string | null | undefined;
   reviewActive: boolean;
 }) {
-  const enabled = useEvalsPreview(
-    import.meta.env.VITE_MCPJAM_EVAL_SOURCE_SESSION === "true"
-      ? projectId
-      : null,
-  );
+  const dbUserReady = useDbUserReady();
   if (
     import.meta.env.VITE_MCPJAM_EVAL_SOURCE_SESSION !== "true" ||
     !projectId ||
     reviewActive ||
-    enabled !== true
+    !dbUserReady
   ) {
     return null;
   }
   return (
-    <AuthorizedSourceSessionAction
+    <PreviewSourceSessionAction
       key={`${projectId}:${iterationId}`}
       iterationId={iterationId}
       projectId={projectId}
@@ -57,16 +53,19 @@ export function SourceSessionAction({
   );
 }
 
+type ProjectSourceProps = { iterationId: string; projectId: string };
+
+function PreviewSourceSessionAction(props: ProjectSourceProps) {
+  const enabled = useEvalsPreview(props.projectId);
+  return enabled === true ? <AuthorizedSourceSessionAction {...props} /> : null;
+}
+
 function AuthorizedSourceSessionAction({
   iterationId,
   projectId,
-}: {
-  iterationId: string;
-  projectId: string;
-}) {
+}: ProjectSourceProps) {
   const { user, isLoading } = useAuth();
   const convexAuth = useConvexAuth();
-  const dbUserReady = useDbUserReady();
   const [open, setOpen] = useState(false);
   const showSource = useCallback(() => setOpen(true), []);
   const resolveLink = useReportLinkResolver(projectId);
@@ -74,8 +73,7 @@ function AuthorizedSourceSessionAction({
     !!user &&
     !isLoading &&
     convexAuth.isAuthenticated &&
-    !convexAuth.isLoading &&
-    dbUserReady;
+    !convexAuth.isLoading;
   const queries = useMemo(
     (): Parameters<typeof useQueries>[0] =>
       canRead && open
