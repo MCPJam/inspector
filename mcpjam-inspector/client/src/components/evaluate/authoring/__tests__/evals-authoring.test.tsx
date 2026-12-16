@@ -176,7 +176,7 @@ it("fails closed on an access error and offers retry and Back to Evaluate", () =
   mocks.enabled = false;
   mocks.gateError = new Error("Backend response");
   render(<MemoryRouter><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
-  expect(screen.getByRole("alert")).toHaveTextContent("Couldn't check access");
+  expect(screen.getByRole("alert")).toHaveTextContent("Retry or go back to Evaluate");
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Back to Evaluate" }));
   expect(mocks.navigate).toHaveBeenCalledWith("/evaluate");
@@ -188,7 +188,7 @@ it("recovers from an exact revision read failure without opening another revisio
     name === "testSuites:getEvalScenarioRevision" ? new Error("Revision unavailable") : [],
   );
   render(<MemoryRouter initialEntries={["/evaluate/preview?goal=goal&revision=r1"]}><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
-  expect(screen.getByRole("alert")).toHaveTextContent("Couldn't open this Journey revision");
+  expect(screen.getByRole("alert")).toHaveTextContent("Retry or choose a saved revision from Goals");
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Back to goals" }));
   expect(mocks.navigate).toHaveBeenCalledWith("/evaluate/preview");

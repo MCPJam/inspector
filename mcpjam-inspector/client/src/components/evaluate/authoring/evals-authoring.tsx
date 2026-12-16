@@ -50,7 +50,7 @@ export function EvalsAuthoring({
   const navigate = useAppNavigate();
   if (privateAuthoringEnabled && error)
     return <ReadRecovery
-      title="Couldn't check access to Evals Preview."
+      title="Couldn't check access to Evals Preview. Retry or go back to Evaluate."
       backLabel="Back to Evaluate"
       onBack={() => navigate("/evaluate")}
     />;
@@ -110,7 +110,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
     scenarios.status === "LoadingFirstPage";
   if (revisionError)
     return <ReadRecovery
-      title="Couldn't open this Journey revision."
+      title="Couldn't open this Journey revision. Retry or choose a saved revision from Goals."
       backLabel="Back to goals"
       onBack={() => navigate("/evaluate/preview")}
     />;
