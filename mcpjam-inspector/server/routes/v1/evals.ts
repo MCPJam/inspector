@@ -46,6 +46,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
+import { gatedFeatureRefusal } from "./gated-feature-errors.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
 import {
@@ -5047,7 +5048,11 @@ async function launchSingle(
     releaseSlotOnce();
     // An import refusal is actionable BY THE CALLER — approve the case for this
     // run or exclude it — so it must not escape as a 500.
-    throw translateImportIneligibleError(error) ?? error;
+    throw (
+      (experiment ? gatedFeatureRefusal(error) : undefined) ??
+      translateImportIneligibleError(error) ??
+      error
+    );
   }
 }
 
