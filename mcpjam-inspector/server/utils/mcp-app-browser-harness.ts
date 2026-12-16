@@ -633,7 +633,8 @@ export class McpAppBrowserHarness {
 
   // Overridable for tests (force the binary-missing path without uninstalling
   // Chromium). Prefer the runtime `playwright` package; fall back to
-  // `playwright-core` (present transitively).
+  // `playwright-core` (present transitively). The desktop app packages both,
+  // so once Chromium is installed this runs there as on the npm Inspector.
   protected async loadChromium(): Promise<{
     executablePath: () => string;
     launch: (opts: { headless: boolean; args?: string[] }) => Promise<Browser>;

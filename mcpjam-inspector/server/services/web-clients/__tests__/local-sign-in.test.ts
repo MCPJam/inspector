@@ -221,6 +221,7 @@ describe("the web-clients-enabled flag", () => {
       ["GET", "/claude/status"],
       ["POST", "/claude/sign-in"],
       ["POST", "/claude/sign-in/show"],
+      ["POST", "/browser/install"],
     ] as const) {
       expect((await t.app.request(path, { method })).status).toBe(404);
     }
@@ -229,12 +230,29 @@ describe("the web-clients-enabled flag", () => {
   });
 });
 
+describe("POST /browser/install", () => {
+  it("starts the install and answers with the browser's progress", async () => {
+    const installBrowser = vi.fn(async () => undefined);
+    const t = setup({ installBrowser, browserState: async () => ({ state: "installing", percent: 12 }) });
+    const response = await t.app.request("/browser/install", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ browser: { state: "installing", percent: 12 } });
+    expect(installBrowser).toHaveBeenCalledOnce();
+  });
+
+  it("answers ready when Chromium was already there", async () => {
+    const t = setup({ installBrowser: async () => undefined });
+    const response = await t.app.request("/browser/install", { method: "POST" });
+    expect(await response.json()).toEqual({ browser: { state: "ready" } });
+  });
+});
+
 describe("localBrowserState", () => {
   const failed = { status: "failed", error: "Download failed", attempts: 4 } as const;
 
   it("is ready once the browser is there, though the Inspector's own install failed", async () => {
     expect(await localBrowserState(failed, async () => true)).toEqual({ state: "ready" });
-    expect(await localBrowserState(failed, async () => false)).toEqual({ state: "failed" });
+    expect(await localBrowserState(failed, async () => false)).toEqual({ state: "failed", error: "Download failed" });
     expect(await localBrowserState({ status: "idle" }, async () => false)).toEqual({ state: "missing" });
   });
 });

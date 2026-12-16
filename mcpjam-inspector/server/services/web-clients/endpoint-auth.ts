@@ -11,6 +11,7 @@ import {
 import { HOSTED_MODE } from "../../config.js";
 import { isAllowedRequestOrigin } from "../../middleware/origin-validation.js";
 import { serverRolloutAnswer } from "../../utils/analytics.js";
+import { localPlatform } from "../../utils/local-platform.js";
 import { rolloutAnswerWithoutPostHog } from "../../utils/feature-flag-source.js";
 import {
   AuthKitConfigError,
@@ -78,11 +79,10 @@ export async function webClientsEnabledFor(userId?: string): Promise<boolean> {
     WEB_CLIENTS_FEATURE_FLAG,
     userId,
     // What `GET /api/web/flags` sends for this Inspector, so New Client and
-    // the turn agree. A local Inspector that runs web clients is the npm one:
-    // the desktop app mounts none, and the Docker build reports npm too.
+    // the turn agree. The Docker build reports npm here.
     HOSTED_MODE
       ? { deployment: "hosted", platform: "web" }
-      : { deployment: "self_hosted", platform: "npm" },
+      : { deployment: "self_hosted", platform: localPlatform() },
   );
   if (keptAnswers.size >= 1000) keptAnswers.clear();
   // A failed lookup is not kept, so one failure never holds a user off.
