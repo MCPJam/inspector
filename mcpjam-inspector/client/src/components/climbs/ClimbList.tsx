@@ -125,7 +125,7 @@ export function ClimbList({ projectId, preview }: { projectId: string; preview?:
         title={preview ? "No experiments yet" : "No climbs yet"}
         className={preview ? "py-12" : undefined}
         description={preview
-          ? "Open a completed Journey run in Benchmarks and choose Climb from this run to test changes on a mock server."
+          ? "Open a completed run in Benchmarks and choose Climb from this run to test changes on a mock server."
           : "Ask an agent to start one, or choose Climb from this run on a reviewed eval run."}
       />
     );

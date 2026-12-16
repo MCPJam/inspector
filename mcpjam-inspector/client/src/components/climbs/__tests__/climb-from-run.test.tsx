@@ -51,6 +51,20 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("ClimbFromRunAction", () => {
+  it("keeps the ordinary server picker and opens the created experiment in Preview", async () => {
+    const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
+    state.start.mockResolvedValue("c1");
+    render(<ClimbFromRunAction preview projectId={projectId} runId="r1" serverNames={["deepwiki"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Climb from this run" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("reruns this Benchmark");
+    expect(state.eligibility).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Start climb" }));
+    await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
+      `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
+    ));
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "srv-deepwiki" });
+  });
+
   it("offers only the servers the run used", async () => {
     render(<ClimbFromRunAction projectId="p1" runId="r1" serverNames={["deepwiki"]} />);
     fireEvent.click(screen.getByRole("button", { name: /Climb from this run/ }));

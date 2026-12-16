@@ -11,6 +11,7 @@ function CurrentPath() {
 }
 
 const mocks = vi.hoisted(() => ({
+  climbs: false as boolean | undefined,
   enabled: true as boolean | undefined,
   gateError: undefined as Error | undefined,
   navigate: vi.fn(),
@@ -21,7 +22,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useEvalsPreview", () => ({
   useEvalsPreviewStatus: () => ({ enabled: mocks.enabled, error: mocks.gateError }),
 }));
-vi.mock("@/lib/app-navigation", () => ({ useAppNavigate: () => mocks.navigate }));
+vi.mock("@/lib/feature-flags", () => ({
+  useFeatureFlagEnabled: (key: string) => key === "climbs-enabled" && mocks.climbs,
+}));
+vi.mock("@/lib/app-navigation", async (orig) => ({
+  ...(await orig<object>()),
+  useAppNavigate: () => mocks.navigate,
+}));
 vi.mock("../create-benchmark-dialog", () => ({ CreateBenchmarkDialog: () => <button>New Benchmark</button> }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
@@ -34,6 +41,7 @@ vi.mock("convex/react", () => ({
   }),
 }));
 beforeEach(() => {
+  mocks.climbs = false;
   mocks.read.mockReset();
   mocks.enabled = true;
   mocks.gateError = undefined;
@@ -194,6 +202,28 @@ it("recovers from an exact revision read failure without opening another revisio
   fireEvent.click(screen.getByRole("button", { name: "Back to Preview" }));
   expect(screen.getByRole("heading", { name: "Create your first Benchmark" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save journey" })).not.toBeInTheDocument();
+});
+
+it("mounts Experiments on refresh only after Climb access resolves", () => {
+  mocks.climbs = undefined;
+  mocks.read.mockReturnValue([]);
+  const workspace = () => (
+    <MemoryRouter initialEntries={["/evaluate/preview?tab=experiments"]}>
+      <EvalsAuthoring projectId={PROJECT_ID} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(workspace());
+  expect(screen.queryByRole("link", { name: "Experiments" })).toBeNull();
+  expect(mocks.read).not.toHaveBeenCalledWith("climbs:listForProject");
+  mocks.climbs = true;
+  rerender(workspace());
+  expect(screen.getByRole("link", { name: "Experiments" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByText("No experiments yet")).toBeVisible();
+  mocks.enabled = false;
+  mocks.read.mockClear();
+  rerender(workspace());
+  expect(screen.queryByRole("link", { name: "Experiments" })).toBeNull();
+  expect(mocks.read).not.toHaveBeenCalled();
 });
 
 it("keeps an unavailable Experiments destination out of the nav and offers working recovery", () => {

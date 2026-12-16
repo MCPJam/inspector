@@ -191,7 +191,7 @@ export function EvaluateRunPage({
       ?.testCaseSnapshot?.evalScenarioRevisionId;
   const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
   const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
-  const journeyClimbAction = isJourneyRun || preview ? (
+  const climbAction = isJourneyRun ? (
     <JourneyClimbFromRunAction
       inPreview={preview}
       projectId={run.projectId}
@@ -199,7 +199,14 @@ export function EvaluateRunPage({
       completed={run.status === "completed"}
       referenceServerId={referenceServerId}
     />
-  ) : undefined;
+  ) : (
+    <ClimbFromRunAction
+      preview={preview}
+      projectId={(run.projectId ?? launchReview?.projectId) || undefined}
+      runId={run._id}
+      serverNames={run.configSnapshot?.environment?.servers}
+    />
+  );
   const climbFromRun =
     useFeatureFlagEnabled("climbs-enabled") === true &&
     run.status === "completed";
@@ -387,15 +394,7 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
-              {climbFromRun && (journeyClimbAction ?? (
-                <ClimbFromRunAction
-                  projectId={
-                    (run.projectId ?? launchReview?.projectId) || undefined
-                  }
-                  runId={run._id}
-                  serverNames={run.configSnapshot?.environment?.servers}
-                />
-              ))}
+              {climbFromRun && climbAction}
               {(onShareReport ||
                 headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
@@ -480,7 +479,7 @@ export function EvaluateRunPage({
                     runId={run._id}
                     projectId={run.projectId}
                     serverNames={run.configSnapshot?.environment?.servers}
-                    journeyClimbAction={journeyClimbAction}
+                    journeyClimbAction={isJourneyRun || preview ? climbAction : undefined}
                   />
                 ) : (
                   <>

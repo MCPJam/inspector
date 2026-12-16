@@ -18,9 +18,11 @@ vi.mock("../review-view", () => ({
   ReviewView: ({ runId }: { runId: string }) => <div>review of {runId}</div>,
 }));
 // Every flag is on here, climbs too, and the climb button reads Convex.
-vi.mock("../../climbs/ClimbFromRunButton", () => ({ ClimbFromRunAction: () => null }));
+vi.mock("../../climbs/ClimbFromRunButton", () => ({
+  ClimbFromRunAction: () => <span>Ordinary server picker</span>,
+}));
 vi.mock("../../climbs/JourneyClimbFromRunAction", () => ({
-  JourneyClimbFromRunAction: () => null,
+  JourneyClimbFromRunAction: () => <span>Journey eligibility</span>,
 }));
 const envelope = vi.hoisted(() => vi.fn());
 vi.mock("../../shared/actionable-insights/use-insights-envelope", () => ({
@@ -64,6 +66,21 @@ beforeEach(() => {
 });
 
 describe("Review tab on the run page", () => {
+  it("uses ordinary eligibility in Preview but never falls back for a Journey without a reference", () => {
+    const { rerender } = render(page(undefined, undefined, true));
+    expect(screen.getByText("Ordinary server picker")).toBeVisible();
+    expect(screen.queryByText("Journey eligibility")).toBeNull();
+    rerender(page(undefined, undefined, true, {
+      ...run,
+      configSnapshot: {
+        ...run.configSnapshot,
+        tests: [{ title: "Visit", query: "Book", runs: 1, expectedToolCalls: [], evalScenarioRevisionId: "rev" }],
+      },
+    }));
+    expect(screen.getByText("Journey eligibility")).toBeVisible();
+    expect(screen.queryByText("Ordinary server picker")).toBeNull();
+  });
+
   it("removes saved findings when opening Compare", async () => {
     envelope.mockReturnValue({ status: "completed", findings: [], coverage: {} });
     render(page(undefined, undefined, true));

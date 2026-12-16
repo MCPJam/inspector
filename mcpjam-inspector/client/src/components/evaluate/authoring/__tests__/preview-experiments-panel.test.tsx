@@ -145,7 +145,7 @@ it("explains how to start when empty and stops reading after flag revocation", (
   const { rerender } = render(
     <PreviewExperimentsPanel projectId={projectId} />,
   );
-  expect(screen.getByText(/Open a completed Journey run/)).toBeVisible();
+  expect(screen.getByText(/Open a completed run/)).toBeVisible();
   state.enabled = false;
   state.query.mockClear();
   rerender(<PreviewExperimentsPanel projectId={projectId} climbId="c1" />);

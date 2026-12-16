@@ -781,7 +781,7 @@ export function SuiteIterationsView({
   const routeContext = useAppRouteContext() as
     | ReturnType<typeof useAppRouteContext>
     | undefined;
-  const previewOrigin = useVerifiedPreviewResultOrigin({ projectId, suite });
+  const previewOrigin = useVerifiedPreviewResultOrigin({ projectId, suite, experimentsAvailable: true });
   const navigatePreview = useAppNavigate();
 
   // ── CASE AUTHORING, WITHHELD RATHER THAN GATED ────────────────────────────
@@ -1888,7 +1888,7 @@ export function SuiteIterationsView({
     (test) => test.evalScenarioRevisionId,
   );
   const showEvaluateRunPage =
-    (pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
+    (previewOrigin || pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
     !isEditMode &&
     viewMode === "run-detail" &&
     Boolean(selectedRunDetails) &&
@@ -2586,6 +2586,7 @@ export function SuiteIterationsView({
               >
                 {previewOrigin && <Button className="self-start" size="sm" variant="ghost" onClick={() => navigatePreview(previewOrigin.path)}>{previewOrigin.label}</Button>}
                 <EvaluateRunPage
+                  preview={!!previewOrigin}
                   suiteName={suite.name}
                   ciTarget={
                     projectId

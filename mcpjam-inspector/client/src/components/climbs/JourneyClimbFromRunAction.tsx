@@ -39,7 +39,7 @@ export function JourneyClimbFromRunAction({
   if (completed && !error && data?.eligible === true && referenceServerId) {
     return (
       <ClimbFromRunButton
-        preview={inPreview}
+        previewSource={inPreview ? "Journey" : undefined}
         key={`${gatedProjectId}:${runId}:${referenceServerId}`}
         projectId={gatedProjectId}
         runId={runId}
