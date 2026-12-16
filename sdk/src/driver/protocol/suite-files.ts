@@ -44,7 +44,7 @@ type _ConnectionKeys = Expect<
   KeysCovered<
     z.infer<typeof mcpjamConnection>,
     McpjamInferenceConnection,
-    never
+    "projectName"
   >
 >;
 
