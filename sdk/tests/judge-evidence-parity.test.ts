@@ -387,3 +387,32 @@ it.each(["sdk", "escaped"])(
     );
   }
 );
+it("attributes retained screenshots to individual widgets outside the prompt", () => {
+  const source = input({ output: "ok" });
+  source.evidence.trace.widgetSnapshots = ["a", "b", "c"].map((toolCallId) => ({
+    toolCallId,
+    widgetHtmlBlobId: toolCallId,
+  }));
+  source.evidence.trace.resolvedArtifactText = { a: "<a>", b: "<b>", c: "<c>" };
+  source.evidence.trace.widgetRenderObservations = [
+    { toolCallId: "a", screenshotBlobId: "one" },
+    { toolCallId: "b", screenshotBlobId: "not-sent" },
+  ];
+  source.evidence.trace.browserInteractionSteps = [
+    { toolCallId: "c", screenshotBlobId: "two" },
+  ];
+  source.evidence.artifacts = ["one", "two"].map((sourceId) => ({
+    sourceId,
+    modality: "image" as const,
+    mediaType: "image/png",
+    data: "AQID",
+  }));
+  const { request, input: sent } = prepareJudgeRequest(source, limits, 0.7);
+  expect(request.manifest.changes?.map((c) => c.usedScreenshots)).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  expect(request.prompt).not.toContain("usedScreenshots");
+  expect(JSON.stringify(sent.evidence)).not.toContain("usedScreenshots");
+});

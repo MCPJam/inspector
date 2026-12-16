@@ -34,14 +34,12 @@ const swarm = { sessionId: "session", generationId: "grade" };
 it.each([true, false])(
   "displays the captured judge bytes after instructions change (swarm=%s)",
   async (isSwarm) => {
-    read
-      .mockClear()
-      .mockResolvedValue({
-        verified: { text: captured, instructions: null },
-        goal: "Read",
-        judgeNote: "Use the trace",
-        criteria: ["Check output"],
-      });
+    read.mockClear().mockResolvedValue({
+      verified: { text: captured, instructions: null },
+      goal: "Read",
+      judgeNote: "Use the trace",
+      criteria: ["Check output"],
+    });
     summary.mockReturnValue(counts);
     render(
       isSwarm ? (
@@ -93,3 +91,39 @@ it.each(["shortened", "omitted"])(
     expect(screen.getByText("80%")).toBeDefined();
   },
 );
+
+it("uses decimal KB and only credits screenshots to their own widget", () => {
+  summary.mockReturnValue({
+    ...counts,
+    changes: [
+      {
+        action: "shortened",
+        reason: "context_limit",
+        item: "messages[1]",
+        originalBytes: 320000,
+        sentBytes: 64000,
+      },
+      ...[true, false].map((usedScreenshots, i) => ({
+        action: "omitted",
+        reason: "widget_html",
+        item: `widgetSnapshots[${i}]`,
+        originalBytes: 468144,
+        sentBytes: 0,
+        usedScreenshots,
+      })),
+    ],
+  });
+  render(<JudgeVerdictCard source={swarm} verdict={verdict} />);
+  fireEvent.click(screen.getByText("What the judge saw"));
+  expect(screen.getByText("320 KB → 64 KB")).toBeDefined();
+  expect(
+    screen
+      .getByText("HTML left out. The judge used the screenshots.")
+      .closest("li")?.textContent,
+  ).toContain("Widget 1");
+  expect(
+    screen
+      .getByText("HTML left out. The judge used the recorded activity instead.")
+      .closest("li")?.textContent,
+  ).toContain("Widget 2");
+});

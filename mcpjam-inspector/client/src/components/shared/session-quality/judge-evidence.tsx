@@ -43,13 +43,24 @@ const readText = makeFunctionReference<
   Details | null
 >("goalCompletionAction:judgeEvidenceText");
 
-function describe(change: Change) {
+function kilobytes(bytes: number) {
+  if (bytes > 0 && bytes < 10) return "<0.01 KB";
+  return (
+    (bytes / 1000).toLocaleString("en-US", { maximumFractionDigits: 2 }) + " KB"
+  );
+}
+
+function describe(change: Change, screenshotCount?: number) {
   const index = Number(change.item.match(/\[(\d+)\]/)?.[1]) + 1;
   switch (change.reason) {
     case "widget_html":
       return [
         `Widget ${index}`,
-        "HTML left out. The judge uses the recorded activity instead.",
+        change.usedScreenshots
+          ? "HTML left out. The judge used the screenshots."
+          : change.usedScreenshots === false || screenshotCount === 0
+            ? "HTML left out. The judge used the recorded activity instead."
+            : "HTML left out.",
       ];
     case "unsupported_media":
       return [
@@ -194,9 +205,9 @@ function Disclosure({
         {!!summary.changes?.length && (
           <ul className="mt-2 divide-y border-t">
             {summary.changes.map((change, i) => {
-              const [label, reason] = describe(change);
-              const original = change.originalBytes.toLocaleString("en-US");
-              const sent = change.sentBytes.toLocaleString("en-US");
+              const [label, reason] = describe(change, summary.screenshotCount);
+              const original = kilobytes(change.originalBytes);
+              const sent = kilobytes(change.sentBytes);
               return (
                 <li
                   key={i}
@@ -210,9 +221,9 @@ function Disclosure({
                   </div>
                   <span
                     className="whitespace-nowrap tabular-nums"
-                    aria-label={`${original} original bytes, ${sent} bytes sent`}
+                    aria-label={`${original} original, ${sent} sent`}
                   >
-                    {original} → {sent} bytes
+                    {original} → {sent}
                   </span>
                 </li>
               );
