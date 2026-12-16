@@ -70,6 +70,7 @@ export const journeyMockRunSchema = z.object({
 export type HostedJourneyLaunch = {
   subject: string;
   mockVersion: number;
+  admissionClient: ConvexHttpClient;
   binding: MockRunBinding;
 };
 
@@ -271,6 +272,7 @@ export async function prepareHostedJourneyLaunch(
     const journey: HostedJourneyLaunch = {
       subject,
       mockVersion,
+      admissionClient: convex,
       binding: { run: null, bearer: () => bearer },
     };
     return { journey, mockPin: { mockServerId, mockVersion } };

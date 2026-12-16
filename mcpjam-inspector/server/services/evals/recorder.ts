@@ -998,11 +998,14 @@ export const startSuiteRunWithRecorder = async ({
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
+    // A renewed worker bearer is delegated. Saved Journey admission checks
+    // the member's interactive credential, even if renewal already finished.
+    const admissionClient = journey?.admissionClient ?? convexClient;
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
           ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
-          : convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
+          : admissionClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
       // A backend that predates run accounts rejects the argument outright.
