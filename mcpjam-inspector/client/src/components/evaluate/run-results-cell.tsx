@@ -1,6 +1,6 @@
 import { cn } from "@mcpjam/design-system/cn";
 import type { EvalIteration } from "../evals/types";
-import { resultCounts } from "./run-results-matrix-model";
+import { passFraction, resultCounts } from "./run-results-matrix-model";
 import { outcomeTextTone } from "./run-result-pages/outcome";
 import { cellStatus, type CellStatus } from "./run-queue-model";
 
@@ -11,6 +11,7 @@ const STATUS_WORD: Record<CellStatus, string> = {
   running: "Running",
   queued: "Queued",
   left_recording: "Left the recording",
+  setup_failed: "Setup failed",
 };
 
 /**
@@ -23,6 +24,7 @@ const STATUS_WORD: Record<CellStatus, string> = {
  */
 export function CellResults({ items }: { items: EvalIteration[] }) {
   const counts = resultCounts(items);
+  const total = items.length - counts.setupFailed;
   const status = cellStatus(items) ?? "passed";
   const queued = status === "queued";
   const statusTone = queued
@@ -31,7 +33,8 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
   const left = counts.leftRecording
     ? `, ${counts.leftRecording} left the recording`
     : "";
-  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}`;
+  const setup = counts.setupFailed ? `, ${counts.setupFailed} setup failed` : "";
+  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}${setup}`;
   return (
     <span className="w-full space-y-2">
       <span className="flex items-center justify-between gap-3 tabular-nums">
@@ -57,9 +60,9 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
             "shrink-0 text-lg font-semibold leading-6",
             queued ? "text-muted-foreground" : "text-card-foreground",
           )}
-          aria-label={`${counts.passed} of ${items.length} iterations passed`}
+          aria-label={total ? `${counts.passed} of ${total} iterations passed` : "No verdict"}
         >
-          {counts.passed}/{items.length}
+          {passFraction(counts, items.length)}
         </span>
       </span>
       <span
@@ -69,7 +72,7 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
         className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted"
       >
         {(
-          ["passed", "failed", "leftRecording", "pending", "cancelled"] as const
+          ["passed", "failed", "leftRecording", "setupFailed", "pending", "cancelled"] as const
         ).map(
           (outcome) =>
             counts[outcome] > 0 &&

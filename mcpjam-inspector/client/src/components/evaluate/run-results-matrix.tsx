@@ -43,6 +43,7 @@ import {
 import { runHistoryFilterClass } from "../evals/run-history-table";
 import {
   buildRunResultsMatrix,
+  passFraction,
   resultCounts,
   type RunResultsMatrixData,
 } from "./run-results-matrix-model";
@@ -73,6 +74,7 @@ const STATUS_LABEL: Record<CellStatus, string> = {
   // Shown on the cell, not offered as a filter: a recording that ended is a
   // finished result, the way the grid treated it before the cell moved out.
   left_recording: "Left the recording",
+  setup_failed: "Setup failed",
 };
 const STATUS_ORDER = [
   "failed",
@@ -429,7 +431,7 @@ export function RunResultsMatrix({
                   </div>
                   <div className="mt-3 flex items-baseline gap-1">
                     <span className="text-lg font-semibold tabular-nums">
-                      {target.counts.passed}/{target.iterations.length}
+                      {passFraction(target.counts, target.iterations.length)}
                     </span>
                     <span className="text-[10px] text-muted-foreground">
                       iters passed

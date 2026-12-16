@@ -10,6 +10,7 @@ import {
 import { formatRunCaseLatencyMs } from "../../evals/run-case-groups";
 import {
   cellIterationOrder,
+  passFraction,
   resultCounts,
   type RunResultsMatrixData,
 } from "../run-results-matrix-model";
@@ -53,9 +54,10 @@ export function CaseIterations({
     ),
   );
   const sorted = cellIterationOrder(items);
-  const passTone = counts.pending
+  const total = items.length - counts.setupFailed;
+  const passTone = !total ? "text-muted-foreground" : counts.pending
     ? "text-pending"
-    : counts.passed === items.length
+    : counts.passed === total
       ? "text-success"
       : counts.cancelled === items.length
         ? "text-muted-foreground"
@@ -73,7 +75,7 @@ export function CaseIterations({
               passTone,
             )}
           >
-            {counts.passed}/{items.length}
+            {passFraction(counts, items.length)}
           </span>
         </div>
         <DrawerAverage label="P50">
