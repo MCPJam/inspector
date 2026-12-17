@@ -113,6 +113,11 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
 });
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalMockPin = z.strictObject({
+  kind: z.literal("mock"),
+  serverId: text,
+  mockVersion: z.number().int().positive(),
+});
 const approvalPin = z.strictObject({
   kind: z.literal("preview"),
   serverId: text,
@@ -120,6 +125,12 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const approvalRequest = z.strictObject({
+  verificationOf: text.optional(),
+  approvedMock: z.strictObject({
+    climbId: text,
+    control: approvalMockPin,
+    candidate: approvalMockPin,
+  }).optional(),
   approvedPreview: z.strictObject({
     climbId: text,
     control: approvalPin,
@@ -136,10 +147,10 @@ const approvalRequest = z.strictObject({
 
 review.post("/projects/:projectId/benchmark-approvals", async (c) => {
   const projectId = projectIdOf(c);
-  const { planHash, inputHash, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
+  const { planHash, inputHash, verificationOf, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
   try {
     return v1Resource(c, await requestBenchmarkApproval(c, {
-      request: { ...selection, projectId }, planHash, inputHash,
+      request: { ...selection, projectId }, planHash, inputHash, ...(verificationOf && { verificationOf }),
     }));
   } catch (error) {
     throw gatedWriteError(error, "Benchmark approval");
