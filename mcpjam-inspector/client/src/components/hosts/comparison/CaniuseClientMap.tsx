@@ -1,3 +1,4 @@
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import { useState } from "react";
 import { Flag } from "lucide-react";
 import { cn } from "@mcpjam/design-system/cn";
@@ -42,12 +43,13 @@ export const RESULT_GROUPS = [
 export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows) {
   return RESULT_GROUPS.map((group) => ({
     ...group,
-    title:
-      group.status === "supported"
-        ? supportedResultLabel(coverage)
-        : coverage.reporting && group.status === "unsupported"
-          ? "Not reported"
-          : group.title,
+    title: group.status === "untested"
+      ? group.title
+      : capabilityResultLabel(
+          group.status,
+          coverage.isFrameNesting ? "sandbox.doubleIframed" : undefined,
+          coverage,
+        ),
     clients: orderPublicClients(
       rows
         .filter(({ status }) => status === group.status)
@@ -71,6 +73,7 @@ export function clientBadges(
 
 export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
   const [openClient, setOpenClient] = useState<string | null>(null);
+  const mode = useCaniuseMode();
   const touchTrigger = useTouchTooltip();
   const evidenceByHost = new Map(
     coverage.rows.map(({ subject, evidence }) => [subject.hostId, evidence]),
@@ -150,7 +153,7 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                             />
                           )}
                           <img
-                            src={clientLogo(client)}
+                            src={clientLogo(client, mode)}
                             alt=""
                             className="size-6 rounded object-contain"
                             loading="lazy"
@@ -169,7 +172,7 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                           )}
                         </div>
                       </TooltipTrigger>
-                      <TooltipContent variant="muted" className="dark caniuse-client-tooltip" sideOffset={6}>
+                      <TooltipContent variant="muted" className={`${mode} caniuse-client-tooltip`} sideOffset={6}>
                         <span className="block font-semibold">
                           {client.hostName}
                         </span>

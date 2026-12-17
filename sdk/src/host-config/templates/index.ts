@@ -48,4 +48,7 @@ export {
   SLACK_PLATFORM,
   getSlackStyleVariables,
 } from "./slack-style.js";
-export { getGithubCopilotStyleVariables } from "./github-copilot-style.js";
+export {
+  GITHUB_COPILOT_FONT_CSS,
+  getGithubCopilotStyleVariables,
+} from "./github-copilot-style.js";

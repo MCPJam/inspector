@@ -47,6 +47,7 @@ import { hasReplayArtifacts } from "@/components/evals/browser-step-replay";
 import {
   expectedTurnTraceSpanCount,
   hydrateTurnTraceSpans,
+  SAVED_CONVERSATION_LOAD_ERROR,
   SPAN_LOAD_FAILURE,
   SPAN_LOAD_FAILURE_CONSEQUENCE,
   turnTraceWallClockRange,
@@ -88,6 +89,7 @@ import {
 } from "./use-swarm-judge";
 import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import {
+  isSwarmJudgeRetryable,
   SwarmJudgeFindings,
   swarmJudgeFailureMessage,
   useSwarmJudgeFindings,
@@ -213,20 +215,21 @@ export function SwarmJudgeSection({
             />
             <span className="font-medium">Ungraded</span>
             <span className="min-w-0 flex-1 text-muted-foreground">
-              {swarmJudgeFailureMessage(partial?.reasonCodes)}
+              {swarmJudgeFailureMessage(partial?.reasonCodes, goalScore.error)}
             </span>
-            {!requestError && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void rerun()}
-                disabled={manualRequestPending}
-              >
-                <RotateCcw className="mr-1.5 size-3.5" />
-                Retry
-              </Button>
-            )}
+            {!requestError &&
+              isSwarmJudgeRetryable(partial?.reasonCodes, goalScore.error) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void rerun()}
+                  disabled={manualRequestPending}
+                >
+                  <RotateCcw className="mr-1.5 size-3.5" />
+                  Retry
+                </Button>
+              )}
           </div>
           {partial && partial.findings.length > 0 && (
             <SwarmJudgeFindings
@@ -434,9 +437,7 @@ export function ShareUsageThreadDetail({
         if (!isActive) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
         console.error("Failed to load thread messages:", err);
-        setError(
-          err instanceof Error ? err.message : "Failed to load messages",
-        );
+        setError(SAVED_CONVERSATION_LOAD_ERROR);
       } finally {
         if (isActive) {
           setIsLoadingMessages(false);

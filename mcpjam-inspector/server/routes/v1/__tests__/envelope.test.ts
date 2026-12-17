@@ -8,9 +8,63 @@
  * to UNAUTHORIZED, defeating the v1 closed-union contract.
  */
 import { describe, it, expect } from "vitest";
+import { ConvexError } from "convex/values";
+import { Hono } from "hono";
 import { mapErrorToV1, v1Error, v1OnError } from "../envelope.js";
 import { V1_ERROR_STATUS } from "../contract.js";
+import { translateConvexWriteError } from "../convex-errors.js";
 import { ErrorCode, WebRouteError } from "../../web/errors.js";
+
+describe("v1 Journey launch refusals", () => {
+  it.each([
+    [ErrorCode.JOURNEY_ACCESS_DENIED, "FORBIDDEN", 403],
+    [ErrorCode.JOURNEY_STALE_PIN, "CONFLICT", 409],
+    [ErrorCode.JOURNEY_UNSUPPORTED_LAUNCH, "VALIDATION_ERROR", 400],
+    [ErrorCode.JOURNEY_ISOLATION_UNAVAILABLE, "CONFLICT", 409],
+    [ErrorCode.JOURNEY_ISOLATION_BUSY, "CONFLICT", 409],
+    [ErrorCode.JOURNEY_REQUIRED_JUDGE_UNAVAILABLE, "CONFLICT", 409],
+    [ErrorCode.IDEMPOTENCY_CONFLICT, "CONFLICT", 409],
+  ] as const)("returns a safe envelope for %s", async (reason, code, status) => {
+    const privateMessage = "Permission state for private project sample";
+    const privateDetails = { projectId: "private-project-sample" };
+    for (const error of [
+      new WebRouteError(status, reason, privateMessage, privateDetails),
+      new ConvexError({
+        code: reason,
+        message: privateMessage,
+        details: privateDetails,
+      }),
+    ]) {
+      const app = new Hono().onError((error, context) => v1OnError(error, context));
+      app.get("/", () => {
+        throw error;
+      });
+      const response = await app.request("/");
+      expect(response.status).toBe(status);
+      const body = await response.json();
+      expect(body).toMatchObject({ code, message: expect.any(String) });
+      expect(body.details).toEqual({ reason });
+      expect(body.message).not.toContain(privateMessage);
+    }
+  });
+
+  it("keeps an addressed access refusal opaque when required by its route", () => {
+    const error = new ConvexError({
+      code: ErrorCode.JOURNEY_ACCESS_DENIED,
+      message: "Access denied for private project sample",
+    });
+    const refusal = translateConvexWriteError(error, {
+      resource: "Benchmark",
+      adminFailureIsForbidden: false,
+    });
+    expect(refusal).toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Benchmark not found",
+    });
+    expect(refusal.details).toBeUndefined();
+  });
+});
 
 describe("mapErrorToV1 — OAUTH_REQUIRED promotion", () => {
   it("promotes hosted authorize/connect oauthRequired errors to OAUTH_REQUIRED", () => {

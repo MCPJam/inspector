@@ -51,7 +51,8 @@ import {
   type NativeResultPresentation,
 } from "./forwarding/native-transcript.js";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
+  supportsProxyPlaygroundForms,
   harnessConnectionFingerprint,
   enhancedConnectionProfiles,
 } from "./harness-connection-profile.js";
@@ -466,6 +467,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   evidenceScope?: { iterationId: string; turnId: string };
   /** Interactive Playground chat session id for hosted proxy form elicitation. */
   chatSessionId?: string;
+  playgroundForms?: true;
 }) {
   const {
     manager,
@@ -496,6 +498,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
       caseToolScope: args.caseToolScope,
       toolCallTimeoutForServer: args.toolCallTimeoutForServer,
       refuseUnattendedTools: args.refuseUnattendedTools,
+      playgroundForms: args.playgroundForms,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
@@ -536,7 +539,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         serverId: id,
         authHeader,
       });
-      const profile = harnessConnectionProfile(manager, id);
+      const profile = harnessProxyConnectionProfile(manager, id, args.playgroundForms);
       const policy = forwardingToolPolicy(toolPolicy?.[id]);
       inputs.push({
         name: id,
@@ -553,6 +556,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
           policy,
           profile,
           ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
+          ...(args.playgroundForms && supportsProxyPlaygroundForms(profile) ? { playgroundForms: true } : {}),
           swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
           expiresAtMs:
             args.toolPolicySealExpiresAtMs ??
@@ -1376,6 +1380,10 @@ export async function runHarnessTurn(
   // so this keeps the harness trace gapless and on parity. Setup time still
   // shows in the [harness][timing] phase log.
   let traceBaseMs = turnStartedAt;
+  let streamEndedAt: number | undefined;
+  const markStreamEnded = (at: number = Date.now()) => {
+    streamEndedAt ??= at;
+  };
   let stepStartedAt = turnStartedAt;
   const toolSetForTrace: Record<string, { _serverId?: string }> = {};
   // The shared per-turn ritual (turn_start / onStepFinish / turn_finish /
@@ -1927,7 +1935,7 @@ export async function runHarnessTurn(
           : {}),
         ...(sourceType === "direct" && !evalIterationId && !journeyRunId && !scenarioId &&
           !options.harnessApiInput && streamSink === "ui" && chatSessionId
-          ? { chatSessionId }
+          ? { chatSessionId, ...(options.playgroundProxyForms ? { playgroundForms: true } : {}) }
           : {}),
       });
       const forwardingRuntime = qualifiedForwardingRuntime(harnessAdapter);
@@ -5021,7 +5029,10 @@ export async function runHarnessTurn(
         // full harness run finishes). The finally below destroys the harness
         // session, stopping the in-sandbox Claude Code run.
         if (isLivenessFailure()) throw effectiveAbortSignal.reason;
-        if (aborted) return;
+        if (aborted) {
+          markStreamEnded();
+          return;
+        }
 
         // Paused awaiting approval or form input. Do NOT `await res.text` — the turn
         // hasn't finished (it's suspended), so awaiting it would hang. Close
@@ -5044,6 +5055,7 @@ export async function runHarnessTurn(
           activeDriver.usage = usage;
           activeDriver.finishReason = "tool-calls" as FinishReason;
           activeDriver.emitErrorTurnFinish(writer);
+          markStreamEnded();
           return;
         }
         if (pausedForScopeStepUp) {
@@ -5056,6 +5068,7 @@ export async function runHarnessTurn(
             activeDriver.emitErrorTurnFinish(writer);
           };
           if (!managedHandoffUncommitted) finishScopePause();
+          markStreamEnded();
           return;
         }
 
@@ -5149,6 +5162,7 @@ export async function runHarnessTurn(
         activeDriver.finishTurn(writer, { alreadyEmittedFinish: true });
         runSucceeded = true;
         const tStream = turnEvent.mark("stream");
+        markStreamEnded(tStream);
         // Whether the box's runtime came from the baked template or was
         // installed this turn (and if so why), plus the pinned versions —
         // empty on the local path. Inlined for the console, and passed as
@@ -5205,6 +5219,7 @@ export async function runHarnessTurn(
           );
         }
       } finally {
+        markStreamEnded();
         if (scopeStepUpCreation) await scopeStepUpCreation;
         captureFinalizationEvidence(suspendedState);
         if (effectiveAbortSignal.aborted && !drainEndedByAbort) aborted = true;
@@ -5593,6 +5608,7 @@ export async function runHarnessTurn(
         reportedCaptured: report.captured,
       });
     } finally {
+      markStreamEnded();
       if (!sessionEstablished) {
         try {
           await removeTurnRuntimeCredentials();
@@ -5756,11 +5772,11 @@ export async function runHarnessTurn(
       } = interruptedSaveContext;
       flushInterruptedSegment?.();
       const trace: PersistedTurnTrace = {
-        ...(driver?.buildPersistedTrace() ?? {
+        ...(driver?.buildPersistedTrace(streamEndedAt) ?? {
           promptIndex,
           modelId,
           startedAt: turnStartedAt,
-          endedAt: Date.now(),
+          endedAt: streamEndedAt ?? Date.now(),
           spans: [],
           ...(finalInventory ? { claudeInventory: finalInventory } : {}),
         }),
@@ -5825,7 +5841,7 @@ export async function runHarnessTurn(
       // Stream start (matches the span offset base) so rehydrated traces align
       // with the live ones — see traceBaseMs.
       const trace: PersistedTurnTrace = {
-        ...driver.buildPersistedTrace(),
+        ...driver.buildPersistedTrace(streamEndedAt),
         ...(turnErrored ? { finishReason: "error" as const } : {}),
         ...inspectorDiscoveryRunMetadata(undefined, true),
       };
@@ -5907,7 +5923,7 @@ export async function runHarnessTurn(
       if (capturedSpans.length > 0 || messageHistory.length > messages.length) {
         driver.usage ??= usage;
         capturedTurnTrace = {
-          ...driver.buildPersistedTrace(),
+          ...driver.buildPersistedTrace(streamEndedAt),
           finishReason: turnErrored ? "error" : "interrupted",
         };
       }

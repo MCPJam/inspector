@@ -68,7 +68,7 @@ export function EvaluatorLibraryBrowse({
   onAdd,
   getAddDisabledReason,
 }: {
-  evaluators: LibraryEvaluator[];
+  evaluators: readonly LibraryEvaluator[];
   suite: LibrarySuiteParts;
   filters: LibraryFilters;
   onFiltersChange: (filters: LibraryFilters) => void;

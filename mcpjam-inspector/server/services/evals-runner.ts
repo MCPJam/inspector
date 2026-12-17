@@ -320,6 +320,7 @@ import { emitPinnedTurnSse } from "./evals/pinned-turn-sse.js";
 import { failCommittedQuickRun } from "./evals/quick-run-environment.js";
 import { type PinnedTurnSsePayload } from "./evals/pinned-turn-sse.js";
 import { previewSkillCapture } from "./evals/experiment-skill-evidence.js";
+import { recordClimbToolObservation } from "./evals/climb-tool-observation.js";
 import { LiveSkillStartError } from "./evals/live-skill-start.js";
 import { iterationTurnSkills } from "./evals/pinned-skill-source.js";
 import { reportBoxSkillsDelivered } from "./environments/skills-delivered-event.js";
@@ -6253,6 +6254,12 @@ const runLocalIteration = async ({
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
+    if (!resolvedExecution.harness) {
+      await recordClimbToolObservation(
+        recorder, iterationId, mcpClientManager, toolDeclarations, selectedServers,
+        getCanonicalModelId(String(modelDefinition.id), modelDefinition.provider),
+      );
+    }
     await capture?.persist();
     // Fail-fast skipped steps (PR6) → persisted to metadata.skippedSteps.
     stepSkippedSteps = [...(test.frozenRun?.skippedSteps ?? []), ...stepState.skippedSteps];
@@ -8306,6 +8313,11 @@ const runHostedIterationWithBrowser = async (
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
+    if (!resolvedExecution.harness) {
+      await recordClimbToolObservation(
+        recorder, iterationId, mcpClientManager, toolDeclarations, selectedServers, modelId,
+      );
+    }
     try {
       await capture?.persist();
     } catch (error) {

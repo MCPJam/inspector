@@ -17,21 +17,18 @@ import {
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
+import { JourneyRunFacts } from "./journey-run-facts";
+import { PreviewRunFindings } from "./authoring/preview-run-findings";
 import { UncertainWritesLine } from "./uncertain-writes-notice";
 import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
 import { launchRuns } from "./run-results-matrix-model";
 import {
-  NO_QUEUE,
   concurrencyLimitLine,
-  queueCountsLabel,
   runConcurrencyLimit,
-  runQueueCounts,
-  sumQueueCounts,
-  type QueueCounts,
 } from "./run-queue-model";
 import { RunServerGroups } from "./run-server-groups";
-import { cancellableRunIds, runClientIdentity } from "../evals/helpers";
+import { cancellableRunIds } from "../evals/helpers";
 import {
   ArrowUpRight,
   Copy,
@@ -46,8 +43,8 @@ import {
 import { Button } from "@mcpjam/design-system/button";
 import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
-import { buildEvaluatePath } from "@/lib/app-navigation";
-import { cn } from "@/lib/utils";
+import { buildEvaluatePath, useCurrentLocationParts } from "@/lib/app-navigation";
+import { previewResultOrigin } from "./authoring/preview-result-navigation";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -64,18 +61,12 @@ import { EvaluateRunCompare } from "./evaluate-run-compare";
 import { ReviewView } from "../review/review-view";
 import { RunPageTabs } from "../review/run-page-tabs";
 import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
+import { JourneyClimbFromRunAction } from "../climbs/JourneyClimbFromRunAction";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
-import { resolveHostLogo } from "@/lib/host-logo";
-import { modelsFromRun } from "./run-launch-context";
+import { RunActivity } from "./run-header-activity";
 import { RunAccountFacts, launchAccounts } from "./run-account-facts";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
-import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@mcpjam/design-system/tooltip";
 
 /** Hidden until we are ready to expose report export on this page. */
 const SHOW_EXPORT_REPORT = false;
@@ -145,8 +136,10 @@ export function EvaluateRunPage({
   view,
   onViewChange,
   ciTarget,
+  preview,
   children,
 }: {
+  preview?: boolean;
   run: EvalSuiteRun;
   hostNamesById: Map<string, string | null>;
   otherRuns: readonly EvalSuiteRunListItem[];
@@ -176,10 +169,36 @@ export function EvaluateRunPage({
   ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
-  const reviewTab =
-    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
+  const reviewEnabled = useFeatureFlagEnabled("session-review-enabled");
+  const reviewTab = reviewEnabled === true && onViewChange;
+  const { search } = useCurrentLocationParts();
+  // A URL hint can hide outcomes before access resolves, never grant Preview.
+  const blindPreview =
+    view === "review" && (preview || !!previewResultOrigin(search, run.suiteId));
   // A climb starts from a completed run, so a finished run offers one here,
   // not only at the end of its review.
+  const journeyRevisionId =
+    run.configSnapshot?.tests?.find((test) => test.evalScenarioRevisionId)?.evalScenarioRevisionId ??
+    iterations?.find((row) => row.suiteRunId === run._id && row.testCaseSnapshot?.evalScenarioRevisionId)
+      ?.testCaseSnapshot?.evalScenarioRevisionId;
+  const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
+  const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
+  const climbAction = isJourneyRun ? (
+    <JourneyClimbFromRunAction
+      inPreview={preview}
+      projectId={run.projectId}
+      runId={run._id}
+      completed={run.status === "completed"}
+      referenceServerId={referenceServerId}
+    />
+  ) : (
+    <ClimbFromRunAction
+      preview={preview}
+      projectId={(run.projectId ?? launchReview?.projectId) || undefined}
+      runId={run._id}
+      serverNames={run.configSnapshot?.environment?.servers}
+    />
+  );
   const climbFromRun =
     useFeatureFlagEnabled("climbs-enabled") === true &&
     run.status === "completed";
@@ -197,6 +216,10 @@ export function EvaluateRunPage({
     run,
     relatedRuns ?? otherRuns,
   );
+  const runLabel = targets[0].runNumber
+    ? `Run #${targets[0].runNumber}`
+    : `Run ${formatRunId(targets[0]._id)}`;
+  const suiteTitle = suiteName?.trim();
   const scope = runScopeSummary(targets, iterations);
   const targetIds = new Set<string>(targets.map((target) => target._id));
   const uncertainWrites = uncertainWriteToolNames(
@@ -222,6 +245,19 @@ export function EvaluateRunPage({
   const showRanAs =
     useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
+  if (blindPreview && !reviewTab) {
+    if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
+    return (
+      <div className="p-5" role="status">
+        Review is off. Close this tab to keep the results hidden.
+        {onViewChange && (
+          <Button variant="link" onClick={() => onViewChange(undefined)}>
+            Show results
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <HeaderActionsContext.Provider value={setHeaderActions}>
       <HeaderVerdictContext.Provider value={setHeaderVerdict}>
@@ -229,25 +265,19 @@ export function EvaluateRunPage({
           className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
           data-testid="evaluate-run-page"
         >
-          <header
-            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4"
+          {!blindPreview && <header
+            aria-label="Run details"
+            className="flex max-h-[50%] shrink-0 flex-wrap content-start items-start gap-x-6 gap-y-3 overflow-y-auto px-5 py-4"
             data-testid="evaluate-run-header"
           >
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <div className="flex min-w-0 items-center gap-3">
-                <h2 className="min-w-0 truncate text-2xl font-bold leading-8 tracking-tight text-foreground">
-                  {targets[0].runNumber
-                    ? `Run #${targets[0].runNumber}`
-                    : `Run ${formatRunId(targets[0]._id)}`}
-                  {suiteName ? ` of ${suiteName}` : ""}
-                </h2>
-                <RunPairingDecisions
-                  targets={targets}
-                  hostNamesById={hostNamesById}
-                  iterations={iterations}
-                />
-              </div>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
+              <h2
+                className="truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
+                title={suiteTitle || undefined}
+              >
+                {suiteTitle || runLabel}
+              </h2>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
                 {showRanAs ? <RunAccountFacts runs={targets} /> : null}
                 <RunServerGroups
                   targets={targets}
@@ -255,14 +285,16 @@ export function EvaluateRunPage({
                   lead={showRanAs ? "on" : undefined}
                 />
               </div>
-              {scope ? (
-                <p
-                  className="text-[12.5px] text-muted-foreground"
-                  data-testid="evaluate-run-scope"
-                >
-                  {scope}
-                </p>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-foreground/80 empty:hidden">
+                {suiteTitle && <span>{runLabel}</span>}
+                {scope && (
+                  <span className="flex flex-wrap gap-x-3" data-testid="evaluate-run-scope">
+                    {scope.cases > 0 && <span>{plural(scope.cases, "test case")}</span>}
+                    <span>{plural(scope.iterations, "iteration")}</span>
+                  </span>
+                )}
+                <RunActivity runs={targets} iterations={iterations} />
+              </div>
               {concurrencyLimit !== null ? (
                 <p
                   className="text-[12.5px] text-muted-foreground"
@@ -271,9 +303,15 @@ export function EvaluateRunPage({
                   {concurrencyLimitLine(concurrencyLimit, targets.length)}
                 </p>
               ) : null}
+              {journeyRevisionId && import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && (
+                <JourneyRunFacts
+                  projectId={run.projectId ?? launchReview?.projectId ?? undefined}
+                  revisionId={journeyRevisionId}
+                />
+              )}
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-1">
+            <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
               {SHOW_EXPORT_REPORT && onExport && (
                 <Button
                   type="button"
@@ -306,7 +344,7 @@ export function EvaluateRunPage({
                   projectId: run.projectId ?? launchReview?.projectId,
                   resourceType: "eval run",
                   resourceName: [
-                    suiteName,
+                    suiteTitle,
                     run.runNumber
                       ? `Run #${run.runNumber}`
                       : `Run ${formatRunId(run._id)}`,
@@ -348,7 +386,7 @@ export function EvaluateRunPage({
                   )}
                   Cancel run
                 </Button>
-              ) : launchReview ? (
+              ) : launchReview && !isJourneyRun ? (
                 <Button
                   type="button"
                   variant="default"
@@ -361,15 +399,7 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
-              {climbFromRun ? (
-                <ClimbFromRunAction
-                  projectId={
-                    (run.projectId ?? launchReview?.projectId) || undefined
-                  }
-                  runId={run._id}
-                  serverNames={run.configSnapshot?.environment?.servers}
-                />
-              ) : null}
+              {climbFromRun && climbAction}
               {(onShareReport ||
                 headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
@@ -423,11 +453,11 @@ export function EvaluateRunPage({
                 </DropdownMenu>
               )}
             </div>
-          </header>
-          {run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
+          </header>}
+          {!blindPreview && run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
-            {comparing ? (
+            {comparing && !blindPreview ? (
               <EvaluateRunCompare
                 thisRun={run}
                 otherRuns={comparisonRuns}
@@ -451,12 +481,19 @@ export function EvaluateRunPage({
                 ) : null}
                 {reviewTab && view === "review" ? (
                   <ReviewView
+                    blind={blindPreview}
                     runId={run._id}
                     projectId={run.projectId}
                     serverNames={run.configSnapshot?.environment?.servers}
+                    journeyClimbAction={isJourneyRun || preview ? climbAction : undefined}
                   />
                 ) : (
-                  children
+                  <>
+                    {preview && run.status === "completed" && !view && (
+                      <PreviewRunFindings key={run._id} runId={run._id} />
+                    )}
+                    {children}
+                  </>
                 )}
               </>
             )}
@@ -474,140 +511,22 @@ export function EvaluateRunPage({
   );
 }
 
-function pairingClientName(
-  target: EvalSuiteRunListItem,
-  hostNamesById: Map<string, string | null>,
-): string {
-  return runClientIdentity(target, hostNamesById).name;
-}
-
-const IN_FLIGHT_STATUSES = new Set(["pending", "running", "grading"]);
-
-export type PairingDecisionTone = "ship" | "hold" | "pending";
-
-export type PairingDecision = {
-  word: string;
-  tone: PairingDecisionTone;
-};
-
-/**
- * Per-client decision for the run header. Uses the run's own stored verdict —
- * the same result the page already settled for that pairing — and never
- * invents Hold/Ship while the run is still in flight.
- */
-export function pairingDecision(run: EvalSuiteRunListItem): PairingDecision {
-  const outcome = IN_FLIGHT_STATUSES.has(run.status)
-    ? run.status
-    : run.result && run.result !== "pending"
-      ? run.result
-      : run.status;
-  if (outcome === "passed") return { word: "Ship", tone: "ship" };
-  if (outcome === "failed" || outcome === "timed_out") {
-    return { word: "Hold", tone: "hold" };
-  }
-  const labels: Record<string, string> = {
-    running: "Running",
-    grading: "Grading",
-    pending: "Pending",
-    cancelled: "Cancelled",
-    inconclusive: "Inconclusive",
-    completed: "Completed",
-  };
-  return { word: labels[outcome] ?? "Pending", tone: "pending" };
-}
-
-function pairingPillClass(tone: PairingDecisionTone): string {
-  if (tone === "ship") return "border-success/30 bg-success/10 text-success";
-  if (tone === "hold") return "border-warning/30 bg-warning/10 text-warning";
-  return "border-border bg-muted/40 text-muted-foreground";
-}
-
-function pairingPillLabel(word: string, tone: PairingDecisionTone): string {
-  return tone === "pending" ? word : word.toUpperCase();
-}
-
-const DECISION_PILL_ORDER: PairingDecisionTone[] = ["hold", "ship", "pending"];
-
-type PairingMark = {
-  key: string;
-  label: string;
-  client: string;
-  hostStyle?: string;
-  /** This run's running and queued cases; none once it has stopped. */
-  queue: QueueCounts;
-};
-
-function pairingModel(
-  target: EvalSuiteRunListItem,
-  iterations: readonly EvalIteration[] | undefined,
-): string {
-  const recovered = modelsFromRun(
-    target,
-    (iterations ?? []).filter(
-      (iteration) => iteration.suiteRunId === target._id,
-    ),
-  );
-  return recovered[0] ?? "Client default";
-}
-
-function groupPairingsByDecision(
-  targets: readonly EvalSuiteRunListItem[],
-  hostNamesById: Map<string, string | null>,
-  iterations?: readonly EvalIteration[],
-): Array<{
-  tone: PairingDecisionTone;
-  word: string;
-  marks: PairingMark[];
-}> {
-  const buckets = new Map<
-    PairingDecisionTone,
-    { word: string; marks: PairingMark[] }
-  >();
-  for (const target of targets) {
-    const decision = pairingDecision(target);
-    const client = pairingClientName(target, hostNamesById);
-    const model = pairingModel(target, iterations);
-    const mark = {
-      key: target._id,
-      label: `${client} · ${model}`,
-      client,
-      hostStyle: runClientIdentity(target).hostStyle,
-      queue: IN_FLIGHT_STATUSES.has(target.status)
-        ? runQueueCounts(target, iterations ?? [])
-        : NO_QUEUE,
-    };
-    const bucket = buckets.get(decision.tone);
-    if (!bucket) {
-      buckets.set(decision.tone, { word: decision.word, marks: [mark] });
-      continue;
-    }
-    bucket.marks.push(mark);
-    if (decision.tone === "pending" && bucket.word !== decision.word) {
-      bucket.word = "Pending";
-    }
-  }
-  return DECISION_PILL_ORDER.flatMap((tone) => {
-    const bucket = buckets.get(tone);
-    return bucket ? [{ tone, ...bucket }] : [];
-  });
-}
-
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 /**
- * What this page measured: cases, iterations, and client/model pairings.
+ * What this page measured: test cases and iterations.
  *
  * `iterations` is the whole suite's rows, so the counts are taken only from
  * the runs actually on this page — a suite's lifetime totals would describe a
  * different population than the one above them. Null when no rows have
  * arrived, because a run that has recorded nothing has not recorded zero.
  */
-export function runScopeSummary(
+function runScopeSummary(
   targets: readonly EvalSuiteRunListItem[],
   iterations: readonly EvalIteration[] | undefined,
-): string | null {
+) {
   const targetIds = new Set(targets.map((target) => target._id));
   const rows = (iterations ?? []).filter(
     (iteration) =>
@@ -619,85 +538,5 @@ export function runScopeSummary(
       iteration.testCaseId ? [iteration.testCaseId] : [],
     ),
   ).size;
-  const parts = [
-    ...(cases > 0 ? [plural(cases, "case")] : []),
-    plural(rows.length, "iteration"),
-    plural(targets.length, "client-model combo"),
-  ];
-  return parts.join(" · ");
-}
-
-function RunPairingDecisions({
-  targets,
-  hostNamesById,
-  iterations,
-}: {
-  targets: readonly EvalSuiteRunListItem[];
-  hostNamesById: Map<string, string | null>;
-  iterations?: readonly EvalIteration[];
-}) {
-  const theme = usePreferencesStoreWithDefaults((state) => state.themeMode);
-  const groups = groupPairingsByDecision(
-    targets,
-    hostNamesById,
-    iterations,
-  ).filter((group) => group.tone === "pending");
-  if (!groups.length) return null;
-  return (
-    <span
-      className="flex min-w-0 flex-wrap items-center gap-2"
-      data-testid="run-header-pairings"
-    >
-      {groups.map((group) => (
-        <span
-          key={group.tone}
-          data-testid="run-header-decision-pill"
-          data-decision={group.tone}
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-full border py-0 pl-2.5 pr-1.5 text-[12px] font-medium",
-            pairingPillClass(group.tone),
-          )}
-        >
-          <span data-testid="run-header-pairing-decision" role="status">
-            {/* Counted in cases across the Run all while any case runs or waits. */}
-            {queueCountsLabel(
-              sumQueueCounts(group.marks.map((mark) => mark.queue)),
-            ) ?? pairingPillLabel(group.word, group.tone)}
-          </span>
-          <span className="flex items-center -space-x-1.5">
-            {group.marks.map((mark) => (
-              <Tooltip key={mark.key}>
-                <TooltipTrigger asChild>
-                  <span
-                    aria-label={[mark.label, queueCountsLabel(mark.queue)]
-                      .filter(Boolean)
-                      .join(", ")}
-                    tabIndex={0}
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-background"
-                  >
-                    <img
-                      src={resolveHostLogo(
-                        { name: mark.client, hostStyle: mark.hostStyle },
-                        theme,
-                      )}
-                      alt=""
-                      className="size-3.5 object-contain"
-                    />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent variant="muted" aria-hidden="true">
-                  {mark.label}
-                  {queueCountsLabel(mark.queue) ? (
-                    <span className="block">
-                      {queueCountsLabel(mark.queue)}
-                    </span>
-                  ) : null}
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </span>
-        </span>
-      ))}
-    </span>
-  );
+  return { cases, iterations: rows.length };
 }

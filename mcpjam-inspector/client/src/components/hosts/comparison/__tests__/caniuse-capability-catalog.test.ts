@@ -23,6 +23,58 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("keeps frame nesting results separate from iframe origin and missing data", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const field = hostConfigField("sandbox.doubleIframed");
+    expect(getCaniuseCapabilityBySlug("double-iframed")?.field).toBe(field);
+    for (const [id, result] of [
+      ["chatgpt", "Yes"],
+      ["goose", "Yes"],
+      ["mcpjam", "Yes"],
+      ["chatgpt-desktop", "No"],
+      ["codex", "No"],
+      ["github-copilot", "No"],
+      ["grokbot", "Not yet tested"],
+      ["mistral", "Not yet tested"],
+    ]) {
+      const level = getCaniuseSupportLevel(field, subjects[`preset:${id}`].config);
+      expect(getCaniuseSupportLabel(level, field.id), id).toBe(result);
+    }
+  });
+
+  it("reports all three storage APIs on GitHub Copilot Desktop", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:github-copilot"];
+    for (const api of ["localStorage", "sessionStorage", "indexedDB"]) {
+      const field = hostConfigField(`sandbox.browserStorage.${api}`);
+      expect(getCaniuseSupportLevel(field, config)).toBe("supported");
+    }
+  });
+
+  it("shows verified Goose widget behavior in the public fallback", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:goose"];
+    for (const id of [
+      "appsCap.serverTools",
+      "appsCap.hostContextChanged",
+      "appsCap.message",
+      "sandbox.sameOriginAppIframe",
+      "toolResult.structuredContent",
+      "toolResult.content.text",
+      "toolResult.content.image",
+      "toolResult.content.audio",
+      "toolResult.content.resource",
+      "toolResult.content.resourceLink",
+    ]) {
+      const field = hostConfigField(id);
+      expect(PUBLIC_CAN_I_USE_FIELDS).toContain(field);
+      const level = getCaniuseSupportLevel(field, config);
+      expect(getCaniuseSupportLabel(level, id), id).toBe(
+        id === "sandbox.sameOriginAppIframe" ? "Yes" : "Supported"
+      );
+    }
+  });
+
   it("includes stable public capability slugs", () => {
     expect(getCaniuseCapabilityBySlug("sampling")?.field.id).toBe(
       "capabilities.sampling"

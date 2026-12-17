@@ -289,7 +289,7 @@ export function getCaniuseSupportLevel(
   if (
     (field.id.startsWith("toolResult.") ||
       field.id.startsWith("sandbox.browserStorage.") ||
-      field.id === "sandbox.sameOriginAppIframe" ||
+      YES_NO_FIELD_IDS.has(field.id) ||
       field.id.startsWith("toolListChanged.") ||
       // Enum rather than boolean, so it resolves to "neutral" rather than
       // undefined when unset — and "neutral" renders as "Not supported".
@@ -332,6 +332,7 @@ export function getCaniuseSupportLevel(
 // lack, so a measured `false` reads "No" instead of "Not supported".
 const YES_NO_FIELD_IDS: ReadonlySet<string> = new Set([
   "sandbox.sameOriginAppIframe",
+  "sandbox.doubleIframed",
 ]);
 
 export function getCaniuseSupportLabel(

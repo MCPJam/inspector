@@ -10,6 +10,15 @@ import {
   type FrozenCodeGrading,
 } from "./sandbox-phases/frozen-config.js";
 import { codeEvaluatorRunRefusalError } from "./sandbox-phases/run-refusal.js";
+import {
+  asJourneyRefusal,
+  journeyMockRunSchema,
+  journeyReferenceSchema,
+  missingJourneyIsolation,
+  signJourneyLaunch,
+  type HostedJourneyLaunch,
+  type ScriptedJourneySelection,
+} from "./scripted-journey-launch.js";
 import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
@@ -127,6 +136,7 @@ export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperiment
 export type RoundLaunch = {
   request: ExperimentLaunch;
   serverId: string;
+  journeyReference?: import("./journey-reference-server.js").JourneyReferencePin;
   register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean }>;
 };
 
@@ -270,6 +280,7 @@ function isSuiteRunEnvironmentSnapshot(
 
 export const createSuiteRunRecorder = ({
   liveSkillsEnabled,
+  recordClimbEvidence,
   convexClient,
   suiteId,
   runId,
@@ -278,6 +289,7 @@ export const createSuiteRunRecorder = ({
   suiteId: string;
   runId: string;
   liveSkillsEnabled?: true;
+  recordClimbEvidence?: boolean;
 }): SuiteRunRecorder => {
   let runDeleted = false; // Track if run was deleted
   let runtimeAttempt:
@@ -479,6 +491,8 @@ export const createSuiteRunRecorder = ({
           if (requireRuntimeStartAck || liveSkillsEnabled) {
             const acknowledgement = await runtimeStartWrite;
             if (!acknowledgement.ok) throw acknowledgement.error;
+          } else if (recordClimbEvidence) {
+            await runtimeStartWrite;
           } else {
             trackRuntimeWrite(runtimeStartWrite);
           }
@@ -714,6 +728,8 @@ export const startSuiteRunWithRecorder = async ({
   toolSnapshotDebug,
   iterationOverride,
   caseIds,
+  scenarioSelection,
+  journey,
   matchOptionsOverride,
   namedHostId,
   runGroupId,
@@ -792,6 +808,8 @@ export const startSuiteRunWithRecorder = async ({
    * unchanged. Used by single-case runs from the public API / CLI.
    */
   caseIds?: string[];
+  scenarioSelection?: ScriptedJourneySelection;
+  journey?: HostedJourneyLaunch;
   /**
    * One-off match-option override for this run only. Convex
    * `precreateIterationsForRun` resolves it on top of suite default +
@@ -943,6 +961,13 @@ export const startSuiteRunWithRecorder = async ({
       toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),
+      ...(scenarioSelection && journey && {
+        scenarioSelection,
+        journeyHostedProof: signJourneyLaunch(journey, {
+          suiteId, environmentId, caseIds, iterationOverride, scenarioSelection, idempotencyKey, matchOptionsOverride,
+          expectedEnvironmentRevision, expectedEnvironmentHostConfigId, expectedEnvironmentServerIds,
+        }),
+      }),
       matchOptionsOverride,
       ...(namedHostId ? { namedHostId } : {}),
       ...(runGroupId ? { runGroupId } : {}),
@@ -987,7 +1012,10 @@ export const startSuiteRunWithRecorder = async ({
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
-    const startClient = manualSkills && manualStartClient ? manualStartClient : convexClient;
+    // Journey and manual skill admission require the member's interactive
+    // credential, even if the worker's delegated bearer has already renewed.
+    const startClient = journey?.admissionClient ??
+      (manualSkills && manualStartClient ? manualStartClient : convexClient);
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
@@ -1005,6 +1033,8 @@ export const startSuiteRunWithRecorder = async ({
       return start(older);
     });
   } catch (error) {
+    const journeyRefusal = journey && asJourneyRefusal(error);
+    if (journeyRefusal) throw journeyRefusal;
     // The eval-iteration cap is checked fail-fast inside startTestSuiteRun
     // (before any run row is created), so an out-of-quota launch rejects here
     // with the billing ConvexError and NO pending run group is stranded.
@@ -1102,6 +1132,7 @@ export const startSuiteRunWithRecorder = async ({
 
   const recorder = createSuiteRunRecorder({
     liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
+    recordClimbEvidence: Boolean(experiment),
     convexClient,
     suiteId,
     runId,
@@ -1133,6 +1164,15 @@ export const startSuiteRunWithRecorder = async ({
     // conflict server-side; the mutation it wraps still exists and is what
     // older inspector builds call.
     if (deduped !== true) {
+      if (journey?.reference) {
+        const reference = journeyReferenceSchema.safeParse(response.journeyReference);
+        if (!reference.success || !isDeepStrictEqual(reference.data, journey.reference))
+          throw missingJourneyIsolation();
+      } else if (journey) {
+        const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
+        if (!scope.success || scope.data.version !== journey.mockVersion) throw missingJourneyIsolation();
+        journey.binding.run = scope.data;
+      }
       if (manualSkills) {
         if (origin || experiment || !isDeepStrictEqual(response.manualSkills, manualSkills)) {
           throw new Error("The writer did not confirm the selected skill server.");
