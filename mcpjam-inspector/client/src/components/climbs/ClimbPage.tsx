@@ -266,6 +266,7 @@ export function ClimbPage({
         />
       ) : !baselineRound ? (
         <ClimbStart
+          objective={climb.objective}
           preview={preview}
           climbId={climbId}
           projectId={projectId}

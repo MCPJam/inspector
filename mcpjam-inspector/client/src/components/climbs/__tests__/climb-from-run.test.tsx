@@ -62,7 +62,19 @@ describe("ClimbFromRunAction", () => {
     await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
       `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
     ));
-    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "srv-deepwiki" });
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: "srv-deepwiki" });
+  });
+
+  it("starts from one accepted finding without making it a score target", async () => {
+    state.start.mockResolvedValue("c1");
+    render(<ClimbFromRunAction preview projectId="p1" runId="r1" findingId="accepted" />);
+    fireEvent.click(screen.getByRole("button", { name: "Start experiment" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Lower tokens per task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start climb" }));
+    await waitFor(() => expect(state.start).toHaveBeenCalledExactlyOnceWith({
+      projectId: "p1", baselineRunId: "r1", serverId: "srv-stateless",
+      findingId: "accepted", objective: "tokens",
+    }));
   });
 
   it("offers only the servers the run used", async () => {
@@ -111,7 +123,7 @@ describe("JourneyClimbFromRunAction", () => {
     await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
       `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
     ));
-    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "frozen-reference" });
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: "frozen-reference" });
   });
 
   it("uses only the eligible run and its frozen reference in the existing Climb dialog", async () => {

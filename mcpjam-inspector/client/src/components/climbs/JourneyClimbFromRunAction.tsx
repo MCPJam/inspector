@@ -12,6 +12,7 @@ type JourneySourceEligibility =
 export function JourneyClimbFromRunAction({
   projectId,
   runId,
+  findingId,
   completed,
   referenceServerId,
   inPreview,
@@ -19,6 +20,7 @@ export function JourneyClimbFromRunAction({
   inPreview?: boolean;
   projectId: string | undefined;
   runId: string;
+  findingId?: string;
   completed: boolean;
   referenceServerId: string | undefined;
 }) {
@@ -39,6 +41,7 @@ export function JourneyClimbFromRunAction({
   if (completed && !error && data?.eligible === true && referenceServerId) {
     return (
       <ClimbFromRunButton
+        findingId={findingId}
         previewSource={inPreview ? "Journey" : undefined}
         key={`${gatedProjectId}:${runId}:${referenceServerId}`}
         projectId={gatedProjectId}
