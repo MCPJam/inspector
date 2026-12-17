@@ -182,7 +182,7 @@ export async function startHostedEval(
   benchmark?: BenchmarkLaunch,
 ) {
       if (source === "api" && !benchmark && !rawBody.scenarioSelection) throw unsupportedJourneyLaunch();
-      const journeyRequest = rawBody.scenarioSelection === undefined ? undefined : hostedJourneySchema.safeParse(rawBody);
+      const journeyRequest = benchmark || rawBody.scenarioSelection === undefined ? undefined : hostedJourneySchema.safeParse(rawBody);
       let journey: HostedJourneyLaunch | undefined;
       let mockPin: { mockServerId: string; mockVersion: number } | undefined = benchmark?.mock;
       if (journeyRequest) {
