@@ -514,6 +514,12 @@ describe("tools listed per caller", () => {
           expect(guideText).toContain("Never pass a pair to `run_eval_benchmark`");
           expect(guideText).toContain("original allowance");
           expect(guideText).toContain("settled `controlRunId`");
+          const mock = guideText.split("## Compare linked mock versions")[1];
+          expect(mock).toContain("same mock `serverId`");
+          expect(mock).toContain("original allowance without `limitMicros`");
+          expect(mock).toMatch(
+            /unchanged selection.*planHash.*inputHash.*only to `request_benchmark_approval`.*approvedMock.*same requester.*get_benchmark_approval.*top-level `approvedMock`.*submit_experiment_round.*kind: "baseline".*measured control.*kind: "change".*controlRunId/s,
+          );
         }
         if (guide === "run-a-benchmark") {
           expect(guideText).toContain("only on the original request");
