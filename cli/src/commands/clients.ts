@@ -263,7 +263,8 @@ export function buildSetBlock(
     }
     set[field] = value;
   }
-  for (const field of unsetFields ?? []) {
+  for (const key of unsetFields ?? []) {
+    const field = key === "agentLoop" ? "harness" : key;
     const spec = fieldSpec(field);
     if (!spec) unknownFieldError(field);
     if (!spec.unsettable) {
@@ -431,7 +432,7 @@ export function registerClientsCommands(program: Command): void {
     )
     .option(
       "--unset <key...>",
-      "Clear an optional field to absent, or reset a required one to its default. Repeatable"
+      "Clear an optional field or reset a required one to its default. Use harness or agentLoop to clear the harness. Repeatable"
     )
     .option("--effort <level>", EFFORT_FLAG_DESCRIPTION)
     .option(

@@ -409,6 +409,7 @@ export async function driveLocalEvalTurn(
       kind: "direct",
       llmModel: admittedModel ?? llmModel,
       modelId: test.model,
+      toolNameProvider: test.provider,
       ...(providerOptions ? { providerOptions } : {}),
       // A personal key is priced here. A local org call is not: the org's
       // rates live in the backend, which prices it on usage writeback.

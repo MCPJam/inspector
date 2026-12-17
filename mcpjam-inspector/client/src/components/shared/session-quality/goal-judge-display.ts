@@ -2,13 +2,31 @@
  * What a screen shows for the platform's goal-judge result.
  *
  * The platform decides where an iteration stands with the goal judge; this
- * only maps that answer onto the answer row's existing states, so it adds no
- * copy. Both switches are exhaustive: a new status fails the build until it
- * has a display, and a status newer than this client shows nothing rather
- * than a guess.
+ * maps that answer onto the answer row's states. Both switches are exhaustive:
+ * a new status fails the build until it has a display, and a status newer
+ * than this client shows nothing rather than a guess.
  */
 
 import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
+
+const JUDGE_LIMIT = "This run reached its judge spending limit.";
+
+export const JUDGE_JOB_CAP_MESSAGE =
+  `${JUDGE_LIMIT} Try again with a smaller judge model.`;
+
+export function requiredJudgeRecoveryMessage(
+  capped: boolean,
+  canEdit: boolean,
+): string {
+  if (!capped) {
+    return canEdit
+      ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
+      : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run.";
+  }
+  return canEdit
+    ? `${JUDGE_LIMIT} Choose a smaller judge model in suite settings, then start a new run.`
+    : `${JUDGE_LIMIT} Ask a suite editor to choose a smaller judge model in suite settings before starting a new run.`;
+}
 
 /** The answer row's states. */
 export type JudgeAnswerState =
@@ -20,7 +38,8 @@ export type JudgeAnswerState =
       gating: boolean;
     }
   | { kind: "judging" }
-  | { kind: "failed" }
+  | { kind: "failed"; notGradedReason?: string }
+  | { kind: "jobCapReached"; gating: boolean }
   | { kind: "needsOrgModel"; gating: boolean }
   | { kind: "notRun" }
   | { kind: "quickRun" }
@@ -33,6 +52,7 @@ export type JudgeAnswerState =
 export type GoalJudgeDisplayOverlay = {
   /** Withhold a score while a reviewer labels the trial blind. */
   hidden?: boolean;
+  requiredCase?: boolean;
   /** Whether the run's judge decides its verdict. */
   gating: boolean;
   /** For a verdict that saved no threshold of its own. */
@@ -75,9 +95,19 @@ export function goalJudgeDisplay(
         gating: overlay.gating,
       };
     case "error":
+      if (result.errorCode === "judge_job_cap_reached")
+        return { kind: "jobCapReached", gating: overlay.gating };
       return result.errorCode === "org_keys_required"
         ? { kind: "needsOrgModel", gating: overlay.gating }
-        : { kind: "failed" };
+        : overlay.requiredCase || result.errorCode === "judge_gate_unresolved"
+          ? {
+              kind: "failed",
+              notGradedReason:
+                result.errorCode === "judge_context_limit"
+                  ? "The evidence exceeded the judge’s context limit."
+                  : "The required grade is missing or invalid.",
+            }
+          : { kind: "failed" };
     default:
       return newerStatus(result);
   }
