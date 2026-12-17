@@ -33,6 +33,7 @@ export interface LocalUploadPromptGate {
   format: string;
   hasUploader: boolean;
   projectId?: string;
+  suiteId?: string;
 }
 
 export function shouldPromptForLocalUpload(
@@ -46,6 +47,7 @@ export function shouldPromptForLocalUpload(
   if (gate.format === "json") return false;
   if (!gate.hasUploader) return false;
   if (!gate.projectId?.trim()) return false;
+  if (!gate.suiteId?.trim()) return false;
   return true;
 }
 

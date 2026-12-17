@@ -560,6 +560,7 @@ export function registerTestCommand(
             if (bindingError && error.code === "SERVER_BINDING_MISSING")
               throw bindingError;
             if (
+              options.upload === true &&
               error.code === "SUITE_FILE_INVALID" &&
               /\bsuite\.id\b/.test(error.message)
             ) {
@@ -656,42 +657,36 @@ export function registerTestCommand(
           format: globalOptions.format,
           hasUploader: Boolean(result.uploadRun),
           projectId: result.uploadTarget?.projectId,
+          suiteId: result.uploadTarget?.suiteId,
         })
       ) {
-        if (!result.uploadTarget?.suiteId) {
-          const outcome = await result.uploadRun!(dependencies.uploadReporter);
+        const projectLabel =
+          result.uploadTarget!.projectName || result.uploadTarget!.projectId!;
+        const promptFn = dependencies.promptUpload ?? promptLocalUploadOnTty;
+        const answer = await promptFn(
+          buildLocalUploadPromptQuestion(projectLabel)
+        );
+        if (isAffirmativeUploadAnswer(answer) && result.uploadRun) {
+          const outcome = await result.uploadRun(dependencies.uploadReporter);
+          result = {
+            ...result,
+            report: applyUploadOutcomeToReport(result.report, outcome),
+            upload: outcome,
+          };
+          if (artifactPath && options.out) {
+            try {
+              await writeReporterArtifact(
+                artifactPath,
+                reporter ?? "json-summary",
+                result.report
+              );
+            } catch (error) {
+              artifactWriteFailed = true;
+              writeError(error, globalOptions.format);
+            }
+          }
           for (const line of formatPostPromptUploadOutcome(outcome)) {
             process.stderr.write(`${line}\n`);
-          }
-        } else {
-          const projectLabel =
-            result.uploadTarget.projectName || result.uploadTarget.projectId!;
-          const promptFn = dependencies.promptUpload ?? promptLocalUploadOnTty;
-          const answer = await promptFn(
-            buildLocalUploadPromptQuestion(projectLabel)
-          );
-          if (isAffirmativeUploadAnswer(answer) && result.uploadRun) {
-            const outcome = await result.uploadRun(dependencies.uploadReporter);
-            result = {
-              ...result,
-              report: applyUploadOutcomeToReport(result.report, outcome),
-              upload: outcome,
-            };
-            if (artifactPath && options.out) {
-              try {
-                await writeReporterArtifact(
-                  artifactPath,
-                  reporter ?? "json-summary",
-                  result.report
-                );
-              } catch (error) {
-                artifactWriteFailed = true;
-                writeError(error, globalOptions.format);
-              }
-            }
-            for (const line of formatPostPromptUploadOutcome(outcome)) {
-              process.stderr.write(`${line}\n`);
-            }
           }
         }
       }

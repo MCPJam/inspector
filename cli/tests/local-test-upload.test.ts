@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { EvalReportingError, type LocalEvalRunReporter } from "@mcpjam/sdk";
 import { MockLanguageModelV3 } from "ai/test";
 import { main } from "../src/index.js";
+import { shouldPromptForLocalUpload } from "../src/lib/local-test-upload.js";
 import { captureProcessOutput, telemetryDisabled } from "./support/cli-run.js";
 import { evalIdentityFixture } from "./support/eval-identity.mjs";
 
@@ -469,6 +470,65 @@ cases:
       out.stderr,
       /mcpjam cloud eval run --file .*no-id\.yaml --project proj_1/
     );
+  } finally {
+    process.exitCode = 0;
+  }
+});
+
+test("missing suite.id without --upload on a TTY prints nothing about uploading", async () => {
+  assert.equal(
+    shouldPromptForLocalUpload({
+      isTTY: true,
+      env: {},
+      quiet: false,
+      format: "text",
+      hasUploader: true,
+      projectId: "proj_1",
+      suiteId: undefined,
+    }),
+    false
+  );
+
+  const cwd = mkdtempSync(path.join(tmpdir(), "mcpjam-missing-id-tty-"));
+  const suitePath = path.join(cwd, "no-id.yaml");
+  writeFileSync(
+    suitePath,
+    `schemaVersion: "2"
+mode: agentWorkflow
+reportingMode: standard
+suite:
+  name: Missing ID Suite
+target:
+  servers:
+    - name: notes
+defaults:
+  model: anthropic/claude-haiku-4.5
+cases:
+  - id: c1
+    title: Reads note
+    steps:
+      - id: s1
+        kind: prompt
+        prompt: Read note 1.
+`
+  );
+
+  try {
+    const out = await captureProcessOutput(() =>
+      main(["node", "mcpjam", "test", suitePath, "--project", "proj_1"], {
+        telemetry: telemetryDisabled,
+        localTest: {
+          cwd,
+          env: { ANTHROPIC_API_KEY: PROVIDER_KEY },
+          isTTY: true,
+        },
+      })
+    );
+
+    assert.equal(process.exitCode, 2);
+    assert.doesNotMatch(out.stderr, /Kept local:/);
+    assert.doesNotMatch(out.stderr, /before uploading/);
+    assert.doesNotMatch(out.stderr, /mcpjam cloud eval run/);
   } finally {
     process.exitCode = 0;
   }
