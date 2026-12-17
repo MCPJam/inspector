@@ -612,6 +612,14 @@ describe("canonicalizeHostConfigV2 — validation", () => {
     );
   });
 
+  it.each([true, false])("round-trips widget listing %s independently of reads", (serverResourcesList) => {
+    const mcpAppsOverrides = { serverResources: !serverResourcesList, serverResourcesList };
+    const saved = canonicalizeHostConfigV2(base({
+      mcpProfile: { profileVersion: 1, apps: { mcpAppsOverrides } },
+    }));
+    expect(saved.mcpProfile?.apps?.mcpAppsOverrides).toEqual(mcpAppsOverrides);
+  });
+
   it("rejects an unknown mcpAppsOverrides key (typo defense)", () => {
     expect(() =>
       canonicalizeHostConfigV2(

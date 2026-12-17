@@ -118,6 +118,7 @@ const MCP_APPS_CAPABILITY_KEYS = [
   "openLinks",
   "serverTools",
   "serverResources",
+  "serverResourcesList",
   "logging",
   "updateModelContext",
   "message",

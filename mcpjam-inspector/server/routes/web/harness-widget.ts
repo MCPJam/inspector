@@ -3,7 +3,7 @@ import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
 import { retainedResourceProofSchema, readRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedProfileFingerprint, retainedResourceLegGate, readRetainedResourceScope } from "../../utils/harness/forwarding/retained-resources";
 import { historyProvenanceContextFor, verifyToolResult, verifyAppResourceSource } from "../../utils/history-provenance";
-import { appResourcesEnabled, appToolsEnabled } from "@/shared/app-resource-capability";
+import { appResourceListingEnabled, appResourcesEnabled, appToolsEnabled } from "@/shared/app-resource-capability";
 import { buildMcpAppsWidgetContent, mcpAppsWidgetContentSchema } from "./apps";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -359,7 +359,10 @@ harnessWidgets.post("/widget-resources", async c => {
     connection = await authorizeWidgetConnection(c, body.context);
     if (connection instanceof Response) return connection;
     const { owner, authorized, input, scope, revalidateScope, resourceOnly, serverKey } = connection;
-    if (body.operation.method !== "widget/content" && !appResourcesEnabled(scope.hostConfig)) throw new Error("App resources unavailable");
+    const allowsResource = body.operation.method === "resources/list"
+      ? appResourceListingEnabled
+      : appResourcesEnabled;
+    if (body.operation.method !== "widget/content" && !allowsResource(scope.hostConfig)) throw new Error("App resources unavailable");
     const signal = c.req.raw.signal;
     const config = authorized.authorizedServerConfigs?.[serverKey];
     if (!config || !("url" in config)) throw new Error("App connection unavailable");

@@ -539,6 +539,21 @@ describe("owned model App resource operations", () => {
     expect(mocks.resolve).toHaveBeenCalledTimes(2);
     expect(mocks.release).toHaveBeenCalledOnce();
   });
+  it("lists without read access and checks listing permission again after the call", async () => {
+    const f = await fixture();
+    const owner = { ...await mocks.resolve(), resourcesEnabled: false, resourceListingEnabled: true };
+    mocks.resolve.mockResolvedValue(owner);
+    mocks.listResources.mockResolvedValue({ resources: [] });
+    const operation = { method: "resources/list" };
+    expect((await resourceRequest(f, operation)).status).toBe(200);
+    mocks.resolve.mockResolvedValueOnce(owner).mockResolvedValueOnce({
+      ...owner, resourcesEnabled: true, resourceListingEnabled: false,
+    });
+    expect((await resourceRequest(f, operation)).status).toBe(403);
+    expect(mocks.listResources).toHaveBeenCalledTimes(2);
+    expect(mocks.read).not.toHaveBeenCalled();
+  });
+
   it("refuses reads when the original host has resources disabled", async () => {
     const source = await mocks.resolve(); mocks.resolve.mockClear();
     mocks.resolve.mockResolvedValueOnce({ ...source, resourcesEnabled: false });

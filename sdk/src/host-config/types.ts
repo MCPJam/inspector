@@ -678,6 +678,8 @@ export type McpAppsCapabilities = {
   openLinks?: boolean;
   serverTools?: boolean;
   serverResources?: boolean;
+  /** Allow widget resources/list. Older profiles follow the resource read capability. */
+  serverResourcesList?: boolean;
   logging?: boolean;
   updateModelContext?: boolean;
   message?: boolean;

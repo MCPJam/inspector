@@ -29,8 +29,21 @@ export type McpAppsDimensionKey = Exclude<
 /** Per-dimension matrix metadata. Description is shown on row hover. */
 export type McpAppsDimensionMeta = {
   key: McpAppsDimensionKey;
+  label?: string;
+  comparisonDescription?: string;
   description: string;
 };
+
+/** Saved clients that predate widget listing used the read switch for both. */
+export function mcpAppsDimensionEnabled(
+  capabilities: McpAppsCapabilities,
+  key: McpAppsDimensionKey
+): boolean {
+  if (key === "serverResourcesList") {
+    return capabilities.serverResourcesList ?? !!capabilities.serverResources;
+  }
+  return Boolean(capabilities[key]);
+}
 
 /** All boolean MCP Apps matrix dimensions in display order. */
 export const MCP_APPS_DIMENSIONS: McpAppsDimensionMeta[] = [
@@ -56,6 +69,13 @@ export const MCP_APPS_DIMENSIONS: McpAppsDimensionMeta[] = [
   {
     key: "serverResources",
     description: "Advertise resources/read proxy capability in ui/initialize",
+  },
+  {
+    key: "serverResourcesList",
+    label: "resources/list(from widget)",
+    description: "Allow widgets to list server resources using resources/list.",
+    comparisonDescription:
+      "Can a widget list the resources available on its MCP server?",
   },
   {
     key: "logging",
