@@ -500,6 +500,7 @@ export function EvaluateRunPage({
                     blind={blindPreview}
                     suiteId={preview && run.status === "completed" ? run.suiteId : undefined}
                     findingAction={preview && climbFromRun ? renderClimb : undefined}
+                    preview={preview}
                     runId={run._id}
                     projectId={run.projectId}
                     serverNames={run.configSnapshot?.environment?.servers}
