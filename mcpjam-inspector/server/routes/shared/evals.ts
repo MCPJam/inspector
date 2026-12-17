@@ -45,6 +45,7 @@ import { mcpToolOptionsFor } from "../../utils/mcp-tool-options.js";
 import { browserMcpProfileSchema } from "../../utils/browser-host-capabilities.js";
 import { z } from "zod";
 import { generateTestCases } from "../../services/eval-agent";
+import { assertToolSnapshotCaptured } from "../../services/eval-generation-coverage";
 import {
   convertToEvalTestCases,
   generateNegativeTestCases,
@@ -4605,6 +4606,7 @@ export async function generateEvalTestsWithManager(
       serverNames,
     ),
   );
+  assertToolSnapshotCaptured(toolSnapshot);
   const filteredTools = flattenServerToolSnapshotTools(toolSnapshot);
 
   if (filteredTools.length === 0) {

@@ -17,10 +17,7 @@ export function hasToolSnapshotCaptureError(
   );
 }
 
-/** Unknown tools are not implicitly read-only. Keep server identities for attachment matching. */
-export function readOnlyGenerationSnapshot(
-  snapshot: ServerToolSnapshot,
-): ServerToolSnapshot {
+export function assertToolSnapshotCaptured(snapshot: ServerToolSnapshot): void {
   const failedServers = snapshot.servers
     .map((server) => ({
       serverName: server.serverId,
@@ -40,6 +37,13 @@ export function readOnlyGenerationSnapshot(
       }),
     );
   }
+}
+
+/** Unknown tools are not implicitly read-only. Keep server identities for attachment matching. */
+export function readOnlyGenerationSnapshot(
+  snapshot: ServerToolSnapshot,
+): ServerToolSnapshot {
+  assertToolSnapshotCaptured(snapshot);
   // Unqualified tool names must not resolve to a write tool on another server.
   const ambiguous = new Set(
     snapshot.servers.flatMap((server) =>
