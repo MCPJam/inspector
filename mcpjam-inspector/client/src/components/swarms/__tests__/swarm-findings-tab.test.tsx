@@ -138,7 +138,8 @@ vi.mock("@/hooks/useUsageInsights", () => ({
     mockUseGoalOutcomeDrilldown(...args),
 }));
 
-vi.mock("convex/react", () => ({
+vi.mock("convex/react", () => {
+  const mock = {
   useQuery: (query: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     const name = typeof query === "string" ? query : getFunctionName(query);
@@ -170,7 +171,21 @@ vi.mock("convex/react", () => ({
     loadMore: vi.fn(),
     isLoading: false,
   }),
-}));
+  };
+  return {
+    ...mock,
+    useQueries: (requests: Record<string, { query: string | FunctionReference<"query">; args: unknown }>) =>
+      Object.fromEntries(
+        Object.entries(requests).map(([key, { query, args }]) => {
+          try {
+            return [key, mock.useQuery(query, args)];
+          } catch (error) {
+            return [key, error];
+          }
+        }),
+      ),
+  };
+});
 
 // The Insights/Sessions surfaces are heavy and not under test — stub them.
 // (`run-insights` is gone since #5271; `signalSentence` lives beside the

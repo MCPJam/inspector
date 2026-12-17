@@ -2016,6 +2016,15 @@ export function useServerState({
           }
           return negotiated.result;
         }
+        // The version this connection was made with. A connect can run before
+        // the lead client's profile loads, so the revalidation effect has to
+        // compare against what was sent, not seed from the pin it sees later.
+        if (result?.success && (isCurrent?.() ?? true)) {
+          lastAppliedProtocolVersionRef.current.set(
+            serverName,
+            effectiveProtocolVersion,
+          );
+        }
         if (
           result?.success &&
           effectiveProtocolVersion &&
@@ -3039,20 +3048,37 @@ export function useServerState({
   const lastRevalidatedHostPinRef = useRef<McpProtocolVersion | undefined>(
     undefined,
   );
+  const lastRevalidatedHostLoadedRef = useRef(false);
+  // Servers still connecting when the client's pin was edited. The re-test
+  // after the connect lands has to report a refusal of that pin.
+  const pendingHostPinEditsRef = useRef(new Set<string>());
+  const lastRevalidatedOverrideRef = useRef(
+    new Map<string, McpProtocolVersion | undefined>(),
+  );
   useEffect(() => {
     const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
     const hostPin: McpProtocolVersion | undefined =
       typeof rawHostPin === "string" && isKnownProtocolVersion(rawHostPin)
         ? rawHostPin
         : undefined;
-    // Only a client switch, not a pin edit, may negotiate past the pin.
+    // Anything but a pin edit may negotiate past the pin: a client switch, or
+    // the lead client's profile arriving after its server connected.
     const clientSwitched = lastRevalidatedHostIdRef.current !== activeHostId;
     lastRevalidatedHostIdRef.current = activeHostId;
+    // The project default client has no host id, so its config loading is
+    // told apart from an edit by the config appearing.
+    const hostLoaded = activeHostConfig != null;
+    const hostArrived = hostLoaded && !lastRevalidatedHostLoadedRef.current;
+    lastRevalidatedHostLoadedRef.current = hostLoaded;
     // A pin edit is a new selection, so a pin the server turned down earlier
     // no longer exempts it: picking that pin again must report the refusal.
     const pinEdited =
-      !clientSwitched && lastRevalidatedHostPinRef.current !== hostPin;
+      !clientSwitched &&
+      !hostArrived &&
+      lastRevalidatedHostPinRef.current !== hostPin;
     lastRevalidatedHostPinRef.current = hostPin;
+    // An edit belongs to the client it was made on.
+    if (clientSwitched) pendingHostPinEditsRef.current.clear();
     if (pinEdited) {
       for (const [name, server] of Object.entries(appState.servers)) {
         if (server.unsupportedHostProtocolPin) {
@@ -3062,9 +3088,10 @@ export function useServerState({
     }
 
     const observed = new Set<string>();
+    const overrideObserved = new Set<string>();
     for (const [name, server] of Object.entries(appState.servers)) {
-      if (server.connectionStatus !== "connected") continue;
-      observed.add(name);
+      const connected = server.connectionStatus === "connected";
+      if (!connected && server.connectionStatus !== "connecting") continue;
 
       const resolved = tryResolveProjectServer(name);
       const serverId = resolved?.serverId;
@@ -3077,6 +3104,29 @@ export function useServerState({
         typeof rawOverride === "string" && isKnownProtocolVersion(rawOverride)
           ? rawOverride
           : undefined;
+      // A per-server override edit is a pin edit too, so a refusal of the pin
+      // it resolves to is reported rather than negotiated past.
+      const overrideEdited =
+        !clientSwitched &&
+        !hostArrived &&
+        lastRevalidatedOverrideRef.current.has(name) &&
+        lastRevalidatedOverrideRef.current.get(name) !== serverOverride;
+      overrideObserved.add(name);
+      if (!connected && pinEdited) pendingHostPinEditsRef.current.add(name);
+      // An override edited mid-connect stays unconsumed, so the re-test after
+      // the connect lands still knows about it.
+      if (!connected && overrideEdited) continue;
+      // The edit also drops a recorded refusal. Consume it on the next pass,
+      // once the cleared entry is what the reconnect resolves against.
+      if (overrideEdited && server.unsupportedHostProtocolPin) {
+        observed.add(name);
+        dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name, pin: undefined });
+        continue;
+      }
+      lastRevalidatedOverrideRef.current.set(name, serverOverride);
+      if (!connected) continue;
+      const pendingPinEdit = pendingHostPinEditsRef.current.delete(name);
+      observed.add(name);
       // Same precedence as the connect resolver (shared helper) so the
       // "did the effective version change?" decision matches what we would
       // actually connect with — including the config pin and the 2026 era
@@ -3109,7 +3159,7 @@ export function useServerState({
             serverConfig,
             { attempt: "protocol_revalidation" },
             undefined,
-            clientSwitched,
+            !pinEdited && !pendingPinEdit && !overrideEdited,
             undefined,
             () => !isStaleOp(name, token),
           );
@@ -3169,6 +3219,16 @@ export function useServerState({
     )) {
       if (!observed.has(name)) {
         lastAppliedProtocolVersionRef.current.delete(name);
+      }
+    }
+    for (const name of Array.from(lastRevalidatedOverrideRef.current.keys())) {
+      if (!overrideObserved.has(name)) {
+        lastRevalidatedOverrideRef.current.delete(name);
+      }
+    }
+    for (const name of Array.from(pendingHostPinEditsRef.current)) {
+      if (!overrideObserved.has(name)) {
+        pendingHostPinEditsRef.current.delete(name);
       }
     }
   }, [
@@ -7143,6 +7203,10 @@ export function useServerState({
               select: false,
               suppressErrors: true,
               waitForSignInExchange: true,
+              // A page load connects as the saved lead client, a selection as
+              // much as a client switch, and the connection is shared by
+              // every Compare pane.
+              negotiateUnsupportedHostPin: options?.automatic === true,
             });
 
             // "superseded" means a newer connect op took the pin mid-flight
