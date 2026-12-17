@@ -776,6 +776,37 @@ describe("useServerState hosted OAuth callback guards", () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
+  it("never sends a hosted session's code to the backend without its state", async () => {
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_asana",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      sessionId: "session_1",
+      accessScope: "project_member",
+      returnPath: "#servers",
+    });
+    localStorage.setItem("mcp-oauth-pending", "asana");
+    localStorage.setItem("mcp-oauth-issued-state-asana", "issued-state");
+    window.history.replaceState({}, "", "/oauth/callback?code=stateless-code");
+    const dispatch = vi.fn();
+
+    renderHostedServerState(dispatch);
+
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_FAILURE",
+          name: "asana",
+          error: expect.stringContaining("The response had no `state`"),
+        }),
+      ),
+    );
+    expect(mockHandleOAuthCallback).not.toHaveBeenCalled();
+  });
+
   it("completes hosted project OAuth callbacks through the backend path", async () => {
     writeHostedOAuthPendingMarker({
       surface: "project",

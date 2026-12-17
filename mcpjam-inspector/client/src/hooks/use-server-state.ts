@@ -81,6 +81,7 @@ import {
   rememberAbandonedSignIn,
   takeAbandonedSignIn,
 } from "@/lib/oauth/abandoned-sign-ins";
+import { describeUnconfirmedCallback } from "@/lib/oauth/unconfirmed-callback";
 import {
   SIGN_IN_TIMED_OUT_MESSAGE,
   startSignInTimeout,
@@ -775,6 +776,11 @@ interface ReconnectServerInternalOptions {
   suppressErrors?: boolean;
   suppressSuccessToast?: boolean;
   negotiateUnsupportedHostPin?: boolean;
+  /**
+   * Set by reconnects the user did not ask for by name. They wait for a
+   * sign-in that is exchanging its code instead of replacing it.
+   */
+  waitForSignInExchange?: boolean;
 }
 
 type StatelessProtocolConnectAttempt =
@@ -1066,6 +1072,16 @@ export function useServerState({
   // token deletes the row its in-flight save creates, which the removal missed.
   // A later connect for it clears that: both saves land on one row.
   const removedAtOpTokenRef = useRef(new Map<string, number>());
+  // The op token of each sign-in callback that is completing. Its card may not
+  // read "connecting": the callback can start before the server list loads.
+  const signInExchangesRef = useRef(new Map<string, number>());
+  const isSignInExchanging = useCallback(
+    (serverName: string) => {
+      const token = signInExchangesRef.current.get(serverName);
+      return token !== undefined && !isStaleOp(serverName, token);
+    },
+    [isStaleOp],
+  );
   // The stop function of each server's open browser sign-in clock.
   const signInClocksRef = useRef(new Map<string, () => void>());
   // abandonConnectAttempt is declared further down, so the clock reaches the
@@ -3352,7 +3368,16 @@ export function useServerState({
           ? effectiveServers[connectingName]
           : undefined;
         if (connectingName) {
+          // A reconnect still in the check queue ends here. Cancelling it later,
+          // on a client switch say, would take a new token and drop this sign-in.
+          const queuedScope = tryResolveProjectServer(connectingName);
+          if (queuedScope)
+            serverCheckQueue.cancelServer(
+              queuedScope.projectId,
+              connectingName,
+            );
           claim = { name: connectingName, token: nextOpToken(connectingName) };
+          signInExchangesRef.current.set(claim.name, claim.token);
           stopSignInClock(connectingName);
         }
         if (connectingName && callbackServer)
@@ -3788,6 +3813,9 @@ export function useServerState({
             error: errorMessage,
           });
         }
+      } finally {
+        if (claim && signInExchangesRef.current.get(claim.name) === claim.token)
+          signInExchangesRef.current.delete(claim.name);
       }
     },
     [
@@ -3858,7 +3886,16 @@ export function useServerState({
       Boolean(code || error) &&
       !(hostedOAuthCallbackContext && !isHostedProjectCallback) &&
       issuedState !== null &&
+      // A callback without a state names no attempt, so it proves no newer one.
+      Boolean(state) &&
       issuedState !== state;
+    // Anyone can open the callback URL without the issued state: its code is
+    // never redeemed and its error text is never shown.
+    const isUnconfirmed =
+      Boolean(code || error) &&
+      !(hostedOAuthCallbackContext && !isHostedProjectCallback) &&
+      issuedState !== null &&
+      !state;
     if (wasAbandoned || newerAttemptOwnsKey) {
       oauthCallbackHandledRef.current.add(attempt);
       consumeOAuthCallbackParams(callbackAttempt);
@@ -3897,7 +3934,7 @@ export function useServerState({
     if (isAuthenticated && (isLoadingProjects || !effectiveActiveProjectId)) {
       return;
     }
-    if (code) {
+    if (code && !isUnconfirmed) {
       if (hostedOAuthCallbackContext && !isHostedProjectCallback) {
         return; // Handled by App.tsx hosted OAuth interception
       }
@@ -3998,13 +4035,15 @@ export function useServerState({
         }
         restoreCallbackUrl();
       });
-    } else if (error) {
+    } else if (error || isUnconfirmed) {
       if (hostedOAuthCallbackContext && !isHostedProjectCallback) {
         return; // Handled by App.tsx hosted OAuth interception
       }
-      const errorMessage = errorDescription
-        ? `${error}: ${errorDescription}`
-        : error;
+      const errorMessage = isUnconfirmed
+        ? describeUnconfirmedCallback(error, errorDescription)
+        : errorDescription
+          ? `${error}: ${errorDescription}`
+          : `${error}`;
       const savedHash = localStorage.getItem("mcp-oauth-return-hash") || "";
 
       oauthCallbackHandledRef.current.add(attempt);
@@ -5788,6 +5827,8 @@ export function useServerState({
           getOpToken(serverName),
         );
       }
+      // Its sign-in may still be open in a browser tab.
+      abandonConnectAttempt(serverName);
       await handleDisconnect(serverName);
       if (options?.removeFromCloud === false) {
         cleanupServerLocalArtifacts(serverName);
@@ -5798,6 +5839,7 @@ export function useServerState({
     },
     [
       logger,
+      abandonConnectAttempt,
       handleDisconnect,
       getOpToken,
       cleanupServerLocalArtifacts,
@@ -5814,8 +5856,11 @@ export function useServerState({
     ): Promise<EnsureServerConnectionResult> =>
       await new Promise<EnsureServerConnectionResult>((resolve) => {
         const startedAt = Date.now();
+        let idleSince = startedAt;
 
         const check = () => {
+          const exchanging = isSignInExchanging(serverName);
+          if (exchanging) idleSince = Date.now();
           const server = latestEffectiveServersRef.current[serverName];
           if (!server) {
             resolve({
@@ -5839,9 +5884,9 @@ export function useServerState({
           }
 
           if (
-            server.connectionStatus === "failed" ||
+            (server.connectionStatus === "failed" && !exchanging) ||
             (server.connectionStatus === "disconnected" &&
-              Date.now() - startedAt > 250)
+              Date.now() - idleSince > 250)
           ) {
             resolve({
               status: "failed",
@@ -5863,7 +5908,7 @@ export function useServerState({
 
         check();
       }),
-    [],
+    [isSignInExchanging],
   );
 
   const executeReconnectServerInternal = useCallback(
@@ -6532,6 +6577,7 @@ export function useServerState({
           });
           startSignInClock(serverName, token);
         },
+        shouldContinue: () => !isStaleOp(serverName, token),
       };
       try {
         const authResult: OAuthResult = await ensureAuthorizedForReconnect(
@@ -6544,7 +6590,6 @@ export function useServerState({
             // orchestrator treats a tokenless auto server as
             // ready-unauthenticated instead of redirecting.
             interactiveOAuthConfirmed: autoInteractiveConfirmed,
-            shouldContinue: () => !isStaleOp(serverName, token),
           },
         );
         if (authResult.kind === "redirect") {
@@ -6759,6 +6804,11 @@ export function useServerState({
       serverName: string,
       options?: ReconnectServerInternalOptions,
     ): Promise<EnsureServerConnectionResult> => {
+      const yieldsToSignIn = () =>
+        options?.waitForSignInExchange === true &&
+        isSignInExchanging(serverName);
+      if (yieldsToSignIn())
+        return await waitForServerReconnectOutcome(serverName);
       const target = tryResolveProjectServer(serverName);
       if (!target || options?.allowInteractiveOAuthFlow !== false)
         return executeReconnectServerInternal(serverName, options);
@@ -6782,7 +6832,9 @@ export function useServerState({
         );
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError")
-          return { status: "failed", error: "Server check cancelled" };
+          return yieldsToSignIn()
+            ? await waitForServerReconnectOutcome(serverName)
+            : { status: "failed", error: "Server check cancelled" };
         const message =
           error instanceof Error ? error.message : "Connection failed";
         dispatch({
@@ -6794,7 +6846,12 @@ export function useServerState({
         return { status: "failed", error: message };
       }
     },
-    [executeReconnectServerInternal, dispatch],
+    [
+      executeReconnectServerInternal,
+      dispatch,
+      isSignInExchanging,
+      waitForServerReconnectOutcome,
+    ],
   );
 
   const reconnectServerWithResult = useCallback(
@@ -6924,6 +6981,7 @@ export function useServerState({
         allowInteractiveOAuthFlow: false,
         select: options?.select ?? true,
         suppressErrors: true,
+        waitForSignInExchange: true,
       }),
     [reconnectServerInternal],
   );
@@ -6944,6 +7002,7 @@ export function useServerState({
         select: false,
         suppressErrors: true,
         negotiateUnsupportedHostPin: true,
+        waitForSignInExchange: true,
       });
       // "superseded" means a newer connect/reconnect op for this server took
       // over while this one was in flight (e.g. the user kept switching
@@ -7074,6 +7133,7 @@ export function useServerState({
                 options?.allowInteractiveOAuthFlow ?? false,
               select: false,
               suppressErrors: true,
+              waitForSignInExchange: true,
             });
 
             // "superseded" means a newer connect op took the pin mid-flight
