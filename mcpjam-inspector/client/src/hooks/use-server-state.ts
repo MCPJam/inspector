@@ -4114,6 +4114,8 @@ export function useServerState({
       // Denied/failed authorizations return the user to where they started
       // too: same org restore + router-aware navigation as the success path.
       const leaveFailedCallback = () => {
+        // A newer answer arrived meanwhile: the page is that one's to leave.
+        if (readOAuthCallbackAttempt() !== callbackAttempt) return;
         const markerOrganizationId = hostedOAuthCallbackContext?.organizationId;
         if (markerOrganizationId) {
           restoreActiveOrganizationId?.(markerOrganizationId);
@@ -4615,6 +4617,9 @@ export function useServerState({
           startSignInClock(formData.name, token);
 
           const oauthInputs = await resolveOAuthInitiationInputs(formData);
+          // Canceled or replaced meanwhile: preparing the redirect would
+          // overwrite the newer sign-in's context.
+          if (isStaleOp(formData.name, token)) return;
           const existingServer = appState.servers[formData.name];
           const existingOAuthProfile = existingServer?.oauthFlowProfile;
           const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
@@ -6303,6 +6308,13 @@ export function useServerState({
         let oauthResult: Awaited<ReturnType<typeof initiateOAuth>>;
         try {
           if (!options?.connectionIntent) await deleteServer(serverName);
+          // As in handleConnect: leave a newer sign-in's context alone.
+          if (isStaleOp(serverName, token)) {
+            return {
+              status: "superseded",
+              error: "OAuth authorization was canceled.",
+            };
+          }
 
           prepareReconnectOAuthRedirect(serverUrl, options?.connectionIntent);
           oauthResult = await initiateOAuth(oauthOptions, {

@@ -1993,6 +1993,19 @@ describe("useServerState OAuth callback failures", () => {
       expect(localStorage.getItem("mcp-oauth-flow-state-demo-server")).toBeNull();
     });
 
+    it("keeps no copy of its state in storage", () => {
+      startSignIn("cancelled-state");
+      const { result } = renderUseServerState(vi.fn());
+
+      act(() => result.current.handleRuntimeDisconnect("demo-server"));
+
+      const record = localStorage.getItem("mcp-oauth-abandoned-sign-ins");
+      expect(record).toContain("stateHash");
+      expect(JSON.stringify({ ...localStorage })).not.toContain(
+        "cancelled-state"
+      );
+    });
+
     it("still ends the sign-in when storage is too full to record it", () => {
       startSignIn("cancelled-state");
       const dispatch = vi.fn();
@@ -2203,6 +2216,35 @@ describe("useServerState OAuth callback failures", () => {
       );
       expect(toastError).not.toHaveBeenCalled();
       expect(localStorage.getItem("mcp-oauth-pending")).toBe("demo-server");
+    });
+
+    it("leaves a newer callback's page alone when an older denial settles", async () => {
+      resetOAuthCallbackInboxForTests();
+      startNewerSignIn();
+      const restoreActiveOrganizationId = vi.fn();
+      const { rerender } = renderUseServerState(vi.fn(), createAppState(), {
+        restoreActiveOrganizationId,
+      });
+      handleOAuthCallbackMock.mockReturnValueOnce(new Promise(() => {}));
+      let finishDigest!: (digest: ArrayBuffer) => void;
+      vi.spyOn(crypto.subtle, "digest").mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishDigest = resolve;
+        })
+      );
+
+      deliver("error=access_denied&state=newer-state", rerender);
+      localStorage.setItem("mcp-oauth-issued-state-demo-server", "newest");
+      deliver("code=newest-code&state=newest", rerender);
+      await act(async () => {
+        finishDigest(new ArrayBuffer(32));
+        await flushAsyncWork();
+      });
+      vi.mocked(crypto.subtle.digest).mockRestore();
+
+      expect(handleOAuthCallbackMock).toHaveBeenCalledTimes(1);
+      expect(window.location.pathname).toBe("/oauth/callback");
+      expect(restoreActiveOrganizationId).not.toHaveBeenCalled();
     });
 
     it("ignores the older attempt's denial", async () => {
@@ -2512,6 +2554,32 @@ describe("useServerState OAuth callback failures", () => {
 
       expect(dispatch).not.toHaveBeenCalledWith(
         expect.objectContaining({ error: SIGN_IN_TIMED_OUT_MESSAGE })
+      );
+    });
+
+    it("keeps the error of a callback that had no state", async () => {
+      resetOAuthCallbackInboxForTests();
+      const appState = createAppState();
+      const dispatch = vi.fn((action: AppAction) => {
+        appState.servers = appReducer(appState, action).servers;
+      });
+      const { result, rerender } = renderUseServerState(dispatch, appState);
+      await act(() => result.current.handleReconnect("demo-server"));
+      rerender();
+      act(() => {
+        window.history.replaceState({}, "", "/oauth/callback?error=denied");
+        captureOAuthCallbackFromUrl();
+        rerender();
+      });
+      await waitFor(() =>
+        expect(appState.servers["demo-server"].connectionStatus).toBe("failed")
+      );
+      rerender();
+
+      act(() => elapseSignInTimeout());
+
+      expect(appState.servers["demo-server"].lastError).toContain(
+        "The response had no `state`"
       );
     });
 
@@ -4797,6 +4865,82 @@ describe("useServerState OAuth callback failures", () => {
       })
     );
   });
+
+  it.each(["reconnect", "connect"] as const)(
+    "a %s canceled while it prepares leaves a newer sign-in's context alone",
+    async (path) => {
+      let finishPreparing!: (value: any) => void;
+      const preparing = new Promise<any>((resolve) => {
+        finishPreparing = resolve;
+      });
+      const { deleteServer } = await import("@/state/mcp-api");
+      if (path === "reconnect") {
+        vi.mocked(deleteServer).mockReturnValueOnce(preparing);
+        readStoredOAuthConfigMock.mockReturnValueOnce({});
+      }
+      mockCreateServerIfMissing.mockResolvedValue("srv_demo");
+      mockUpdateServer.mockResolvedValue("srv_demo");
+      listOAuthConnectionsMock.mockResolvedValue({
+        connections: [],
+        shared: false,
+      });
+      testConnectionMock.mockResolvedValueOnce({
+        success: false,
+        error: "No hosted OAuth credential found",
+      });
+      const isRegistryLookup = (query: unknown) =>
+        query === "registryServers:getRegistryServerOAuthConfig";
+      mockConvexQuery.mockImplementation((query: unknown) =>
+        isRegistryLookup(query) ? preparing : Promise.resolve([])
+      );
+      const appState = createAppState();
+      appState.projects.default.sharedProjectId = "default";
+      const { result } = renderUseServerState(vi.fn(), appState, {
+        isAuthenticated: true,
+        hasSignedInUser: true,
+        isUserReady: true,
+        activeProjectServersFlat: [
+          { _id: "srv_demo", projectId: "default", name: "demo-server" },
+        ],
+      });
+
+      let settled!: Promise<unknown>;
+      act(() => {
+        settled =
+          path === "reconnect"
+            ? result.current.handleReconnect("demo-server", {
+                forceOAuthFlow: true,
+              })
+            : result.current.handleConnect({
+                name: "demo-server",
+                type: "http",
+                url: "https://example.com/mcp",
+                useOAuth: true,
+                registryServerId: "registry_1",
+              });
+      });
+      await waitFor(() =>
+        path === "reconnect"
+          ? expect(deleteServer).toHaveBeenCalled()
+          : expect(
+              mockConvexQuery.mock.calls.some(([q]) => isRegistryLookup(q))
+            ).toBe(true)
+      );
+      act(() => result.current.handleRuntimeDisconnect("demo-server"));
+      localStorage.setItem("mcp-hosted-oauth-pending", "newer-context");
+      localStorage.setItem("mcp-oauth-return-hash", "/newer");
+      await act(async () => {
+        finishPreparing(null);
+        await settled;
+      });
+
+      expect(localStorage.getItem("mcp-hosted-oauth-pending")).toBe(
+        "newer-context"
+      );
+      expect(localStorage.getItem("mcp-oauth-return-hash")).toBe("/newer");
+      expect(initiateOAuthMock).not.toHaveBeenCalled();
+    }
+  );
 
   it("marks reconnect failed if server cleanup fails before OAuth redirect", async () => {
     const { deleteServer } = await import("@/state/mcp-api");
