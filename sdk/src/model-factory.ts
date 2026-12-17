@@ -72,12 +72,17 @@ export interface CreateModelOptions {
    */
   mcpjamBaseUrl?: string;
   /**
-   * @internal Eval-run fallback credential from `EvalSuite` / `EvalTest`.
-   * Used for `mcpjam/…` models only after explicit `mcpjamAuth`/`apiKey`,
-   * a bound lease scope, and `MCPJAM_API_KEY`. Carries the run's resolved
-   * project so fallback inference bills the same project as the run.
+   * @internal Eval-run credential threaded from `EvalSuite` / `EvalTest`.
+   * Used for `mcpjam/…` models after the runner's explicit `mcpjamAuth`/`apiKey`
+   * and any bound lease scope. When `explicit` is true (caller supplied
+   * `mcpjam.apiKey` or `mcpjamAuth` on the run), it takes precedence over
+   * `MCPJAM_API_KEY` so run start and inference bill the same credential;
+   * otherwise (`mcpjam cloud login` fallback) `MCPJAM_API_KEY` wins.
    */
-  mcpjamFallbackAuth?: McpjamAuthContext & { project?: string };
+  mcpjamFallbackAuth?: McpjamAuthContext & {
+    project?: string;
+    explicit?: boolean;
+  };
   apiKey: string;
   baseUrls?: BaseUrls;
   /** Custom providers registry (name -> config) */
@@ -476,14 +481,40 @@ export function createModelFromString(
           options.mcpjamLeaseScope
         );
       } else {
-        // Precedence: explicit `apiKey`, then `MCPJAM_API_KEY`, then the eval
-        // run's credential (e.g. saved CLI login inside EvalSuite / EvalTest).
-        const mcpjamApiKey = apiKey || readEnvVar("MCPJAM_API_KEY") || "";
-        if (mcpjamApiKey) {
+        // Precedence: runner's explicit `apiKey`, then an explicit run
+        // credential (`mcpjam.apiKey` / `mcpjamAuth`), then `MCPJAM_API_KEY`,
+        // then the run's saved CLI login.
+        const envApiKey = readEnvVar("MCPJAM_API_KEY") || "";
+        if (apiKey) {
           client = getMcpjamLeaseClient(
             {
               baseUrl: mcpjamBaseUrl,
-              apiKey: mcpjamApiKey,
+              apiKey,
+              project: resolveMcpjamProject(mcpjamProject),
+              model,
+            },
+            options.mcpjamLeaseScope
+          );
+        } else if (options.mcpjamFallbackAuth?.explicit) {
+          client = getMcpjamLeaseClient(
+            {
+              baseUrl: mcpjamBaseUrl,
+              getAuth: options.mcpjamFallbackAuth.getAuth,
+              ...(options.mcpjamFallbackAuth.headers
+                ? { headers: options.mcpjamFallbackAuth.headers }
+                : {}),
+              project: resolveMcpjamProject(
+                mcpjamProject ?? options.mcpjamFallbackAuth.project
+              ),
+              model,
+            },
+            options.mcpjamLeaseScope
+          );
+        } else if (envApiKey) {
+          client = getMcpjamLeaseClient(
+            {
+              baseUrl: mcpjamBaseUrl,
+              apiKey: envApiKey,
               project: resolveMcpjamProject(mcpjamProject),
               model,
             },

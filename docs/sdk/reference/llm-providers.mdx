@@ -37,7 +37,7 @@ const agent = new HostRunner({
 });
 ```
 
-- **Inside `EvalSuite` / `EvalTest`:** The runner's `mcpjam/` inference uses its explicit `mcpjamAuth` or `apiKey` first, then `MCPJAM_API_KEY`, then the run's saved `mcpjam cloud login`. An `mcpjam/` judge does not receive the saved login and needs its own `apiKey` or `MCPJAM_API_KEY`.
+- **Inside `EvalSuite` / `EvalTest`:** The runner's `mcpjam/` inference uses its explicit `mcpjamAuth` or `apiKey` first, then an explicit `mcpjam.apiKey` or `mcpjamAuth` on the run, then `MCPJAM_API_KEY`, then the run's saved `mcpjam cloud login`. An `mcpjam/` judge does not receive the saved login and needs its own `apiKey` or `MCPJAM_API_KEY`.
 - **Standalone `HostRunner`:** Calls outside `EvalSuite` / `EvalTest` never read the saved CLI login. Pass `apiKey` (or `mcpjamAuth`) or set `MCPJAM_API_KEY`.
 
 #### Available models
@@ -72,7 +72,7 @@ await McpjamModelLeaseScope.run(
 
 #### Which project pays
 
-By default, an `sk_` API key bills its organization's Default project (where auto-saved results also land), and a saved `mcpjam cloud login` inside `EvalSuite` / `EvalTest` bills your default organization's Default project without auto-saving results. Set `MCPJAM_PROJECT_ID` or pass `mcpjamProject` on the runner to bill a specific project; `project` in the run's `mcpjam` config applies only to saved-login fallback inference, not when an API key is used.
+By default, an `sk_` API key bills its organization's Default project (where auto-saved results also land), and a saved `mcpjam cloud login` inside `EvalSuite` / `EvalTest` bills your default organization's Default project without auto-saving results. Set `MCPJAM_PROJECT_ID` or pass `mcpjamProject` on the runner to bill a specific project; `project` in the run's `mcpjam` config applies when inference uses the run's credential (an explicit `mcpjam.apiKey`/`mcpjamAuth` or saved-login fallback), not when the runner's own key or `MCPJAM_API_KEY` is used.
 
 #### Cost
 

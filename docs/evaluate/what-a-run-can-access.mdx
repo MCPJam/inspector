@@ -102,7 +102,7 @@ A hosted run started from the CLI uses the same models and credits as one starte
 
     Hosted `mcpjam/` models are `mcpjam/anthropic/claude-*` and `mcpjam/openai/gpt-5*`:
 
-    - **Inside `EvalSuite` / `EvalTest`:** The runner's `mcpjam/` inference resolves credentials in order: explicit `mcpjamAuth` or `apiKey` on the runner, then `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`. An `mcpjam/` judge does not receive the saved login and needs its own `apiKey` or `MCPJAM_API_KEY`.
+    - **Inside `EvalSuite` / `EvalTest`:** The runner's `mcpjam/` inference resolves credentials in order: explicit `mcpjamAuth` or `apiKey` on the runner, then an explicit `mcpjam.apiKey` or `mcpjamAuth` on the run, then `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`. An `mcpjam/` judge does not receive the saved login and needs its own `apiKey` or `MCPJAM_API_KEY`.
     - **Standalone `HostRunner`:** Calls outside a suite or test never read the saved CLI login and require an explicit `mcpjamAuth` or `apiKey`, or `MCPJAM_API_KEY`.
     - **Billing vs. server auth:** `mcpjam/` inference spends the run organization's MCPJam credits, not a server credential. Server credentials come from what you pass to `MCPClientManager`.
 

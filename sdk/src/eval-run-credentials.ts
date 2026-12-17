@@ -97,5 +97,6 @@ export async function resolveEvalRunCredential(
     auth,
     baseUrl,
     project: resolveMcpjamProject(options.project),
+    explicit: options.apiKey !== undefined || options.mcpjamAuth !== undefined,
   };
 }

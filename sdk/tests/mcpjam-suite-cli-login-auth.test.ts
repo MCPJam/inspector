@@ -451,4 +451,113 @@ describe("SDK eval CLI login fallback for mcpjam/* models", () => {
     ).rejects.toThrow(/mcpjam cloud login/);
     expect(sent).toHaveLength(0);
   });
+
+  it("lets explicit mcpjam.apiKey on the run win over MCPJAM_API_KEY so run start and inference bill the same key", async () => {
+    vi.stubEnv("MCPJAM_API_KEY", "sk_env_key_a");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const suite = new EvalSuite({ name: "explicit-run-key-suite" });
+    suite.add(
+      new EvalTest({
+        id: "c_run_key_wins",
+        name: "run key wins over env",
+        test: async (a) => {
+          const r = await a.run("Say hello.");
+          return r.text.includes("hello");
+        },
+      })
+    );
+
+    await suite.run(runner, {
+      iterations: 1,
+      mcpjam: {
+        apiKey: "sk_run_key_b",
+        project: "proj-b",
+        baseUrl: PLATFORM_BASE,
+        enabled: false,
+      },
+    });
+
+    expect(suite.accuracy()).toBe(1);
+    const startReq = sent.find((r) => r.url.includes("/start"));
+    expect(startReq?.headers.authorization).toBe("Bearer sk_run_key_b");
+    const mintReq = sent.find((r) => r.url.endsWith("/model-leases"));
+    expect(mintReq?.headers.authorization).toBe("Bearer sk_run_key_b");
+    expect(mintReq?.url).toBe(
+      `${PLATFORM_BASE}/api/v1/projects/proj-b/model-leases`
+    );
+  });
+
+  it("lets explicit mcpjamAuth on the run win over MCPJAM_API_KEY for inference", async () => {
+    vi.stubEnv("MCPJAM_API_KEY", "sk_env_key_a");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const evalTest = new EvalTest({
+      id: "c_run_auth_wins",
+      name: "run mcpjamAuth wins over env",
+      test: async (a) => {
+        const r = await a.run("Say hello.");
+        return r.text.includes("hello");
+      },
+    });
+
+    await evalTest.run(runner, {
+      iterations: 1,
+      mcpjamAuth: { getAuth: async () => "run-callback-token" },
+      mcpjam: { baseUrl: PLATFORM_BASE, enabled: false },
+    });
+
+    expect(evalTest.accuracy()).toBe(1);
+    const startReq = sent.find((r) => r.url.includes("/start"));
+    expect(startReq?.headers.authorization).toBe("Bearer run-callback-token");
+    const mintReq = sent.find((r) => r.url.endsWith("/model-leases"));
+    expect(mintReq?.headers.authorization).toBe("Bearer run-callback-token");
+  });
+
+  it("still lets the runner's explicit apiKey win over explicit mcpjam.apiKey on the run", async () => {
+    vi.stubEnv("MCPJAM_API_KEY", "sk_env_key_a");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "sk_runner_key",
+    });
+    const suite = new EvalSuite({ name: "runner-key-wins-suite" });
+    suite.add(
+      new EvalTest({
+        id: "c_runner_key_wins",
+        name: "runner key wins over run key",
+        test: async (a) => {
+          const r = await a.run("Say hello.");
+          return r.text.includes("hello");
+        },
+      })
+    );
+
+    await suite.run(runner, {
+      iterations: 1,
+      mcpjam: {
+        apiKey: "sk_run_key_b",
+        baseUrl: PLATFORM_BASE,
+        enabled: false,
+      },
+    });
+
+    expect(suite.accuracy()).toBe(1);
+    const startReq = sent.find((r) => r.url.includes("/start"));
+    expect(startReq?.headers.authorization).toBe("Bearer sk_run_key_b");
+    const mintReq = sent.find((r) => r.url.endsWith("/model-leases"));
+    expect(mintReq?.headers.authorization).toBe("Bearer sk_runner_key");
+  });
 });

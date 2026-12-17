@@ -96,7 +96,10 @@ export interface HostRuntimeDefaults {
   /** @internal Eval-run server base URL threaded by `EvalTest`. */
   mcpjamBaseUrl?: string;
   /** @internal Eval-run fallback auth threaded by `EvalTest`. */
-  mcpjamFallbackAuth?: McpjamAuthContext & { project?: string };
+  mcpjamFallbackAuth?: McpjamAuthContext & {
+    project?: string;
+    explicit?: boolean;
+  };
   /** @internal Explicit MCPJam project override. */
   mcpjamProject?: string;
   /** @internal Explicit MCPJam auth callback. */
