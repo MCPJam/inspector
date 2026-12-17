@@ -126,7 +126,7 @@ review.get("/projects/:projectId/eval-approval-status", async (c) => {
 const decisionQuery = z.strictObject({
   suiteId: text,
   findingId: text,
-  decidedAt: z.string().regex(/^[1-9]\d*$/).pipe(z.coerce.number().int()).optional(),
+  decidedAt: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int()).optional(),
 });
 
 review.get("/projects/:projectId/eval-runs/:runId/review-evidence", async (c) => {

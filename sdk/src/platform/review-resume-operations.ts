@@ -4,7 +4,7 @@ import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
 } from "./operation-support.js";
-import { derivePermalinks, noPermalink } from "./permalinks.js";
+import { derivePermalinks, isPlatformResourceType, noPermalink } from "./permalinks.js";
 import type {
   ApprovalStatus,
   ReviewDecision,
@@ -82,10 +82,14 @@ export const getExperimentDecisionOperation: PlatformOperation<
     "Resume an exact Experiment round, including a direct objective without a finding. A rule verdict is not member approval. Never Keep, Revert or start verification automatically.",
   readOnly: true,
   inputSchema: round,
-  permalink: noPermalink(
-    "no-addressable-resource",
-    "A round needs an exact decision destination."
-  ),
+  permalink: derivePermalinks((result) => {
+    if (result.status === "stale") return [];
+    const type = "preview_climb";
+    const run = { ...reviewRef(result), label: "View round run" };
+    return isPlatformResourceType(type)
+      ? [run, { type, projectId: result.projectId, id: result.climbId }]
+      : [run];
+  }),
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
     const { climbId, runId, suiteId } = input;
@@ -160,7 +164,7 @@ function reviewRef(
     id: runId,
     projectId,
     parent: { type: "eval_suite" as const, id: suiteId },
-    review: { findingId, decidedAt },
+    ...(findingId ? { review: { findingId, decidedAt } } : {}),
     label: "Open Review",
   };
 }

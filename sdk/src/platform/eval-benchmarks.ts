@@ -47,6 +47,11 @@ export interface PlatformBenchmarkPlan {
   planHash: string;
   inputHash: string;
   selectionHash: string;
+  comparisonHash: string;
+  caseIds: string[];
+  environmentIds: string[];
+  repetitions: number;
+  blocked?: string;
   requiresNarrowing: boolean;
   cases: Array<{
     pin: z.infer<typeof pin>;
