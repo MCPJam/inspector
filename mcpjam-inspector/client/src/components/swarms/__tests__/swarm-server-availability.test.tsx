@@ -243,6 +243,96 @@ describe("SwarmServerAvailabilityBanner", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("omits servers with launch failures from 'Still answering' and suppresses the line when launch failures are unresolved", () => {
+    const summary: RunServerAvailabilitySummary = {
+      totalSessions: 2,
+      analyzedSessions: 1,
+      updatedAt: 1000,
+      servers: [
+        {
+          serverId: "srv_orders",
+          serverName: "orders-server",
+          warn: true,
+          affectedSessions: 1,
+          totalSessions: 2,
+          unansweredCalls: 2,
+          primaryErrorType: "ECONNREFUSED",
+          primaryErrorReason: "unreachable",
+        },
+        {
+          serverId: "srv_shipping",
+          serverName: "shipping-server",
+          warn: false,
+          affectedSessions: 0,
+          totalSessions: 2,
+          unansweredCalls: 0,
+        },
+        {
+          serverId: "srv_catalog",
+          serverName: "catalog-server",
+          warn: false,
+          affectedSessions: 0,
+          totalSessions: 2,
+          unansweredCalls: 0,
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <SwarmServerAvailabilityBanner
+        summary={summary}
+        launchFailureServerIds={new Set(["srv_shipping"])}
+      />,
+    );
+    expect(
+      screen.getByTestId("swarm-server-availability-healthy"),
+    ).toHaveTextContent("Still answering: catalog-server.");
+
+    rerender(
+      <SwarmServerAvailabilityBanner
+        summary={summary}
+        hasUnknownLaunchFailures
+      />,
+    );
+    expect(
+      screen.queryByTestId("swarm-server-availability-healthy"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uses analyzedSessions as the denominator when fewer than totalSessions have been analyzed", () => {
+    const summary: RunServerAvailabilitySummary = {
+      totalSessions: 10,
+      analyzedSessions: 2,
+      updatedAt: 1000,
+      servers: [
+        {
+          serverId: "srv_orders",
+          serverName: "orders-server",
+          warn: true,
+          affectedSessions: 2,
+          totalSessions: 10,
+          unansweredCalls: 4,
+          primaryErrorType: "ECONNREFUSED",
+          primaryErrorReason: "unreachable",
+        },
+      ],
+    };
+    render(
+      <>
+        <SwarmServerAvailabilityBanner summary={summary} />
+        <SwarmOverviewRowAvailabilityTag summary={summary} />
+      </>,
+    );
+    expect(
+      screen.getByText(
+        "orders-server unreachable in 2 of 2 analyzed sessions (4 unanswered calls).",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("swarm-overview-row-server-warning"),
+    ).toHaveTextContent("orders-server unreachable (2/2 analyzed)");
+  });
+
   it("renders 3-goal Case 6 (HTTP 503 across 3 goals) with 3 of 3 sessions", () => {
     const summary: RunServerAvailabilitySummary = {
       totalSessions: 3,

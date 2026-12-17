@@ -255,6 +255,17 @@ export function SwarmFindingsView({
     someSessionsDidNotStart && launchFailures
       ? describeLaunchFailures(launchFailures)
       : null;
+  const launchFailureServerIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!launchFailures) return ids;
+    for (const run of launchFailures) {
+      for (const reason of run.reasons) {
+        if (reason.serverId) ids.add(reason.serverId);
+      }
+    }
+    return ids;
+  }, [launchFailures]);
+  const hasUnknownLaunchFailures = someSessionsDidNotStart && !launchFailures;
   const launchFailuresRead = someSessionsDidNotStart
     ? reads?.launchFailures
     : null;
@@ -355,6 +366,8 @@ export function SwarmFindingsView({
         {!overview ? (
           <SwarmServerAvailabilityBanner
             summary={wave.serverAvailabilitySummary}
+            launchFailureServerIds={launchFailureServerIds}
+            hasUnknownLaunchFailures={hasUnknownLaunchFailures}
             className="mb-3"
           />
         ) : null}

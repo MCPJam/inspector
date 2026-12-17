@@ -39,11 +39,16 @@ function isSingleSlowToolTimeout(entry: {
  */
 export function formatRunServerAvailabilityLine(
   entry: RunServerAvailabilityEntry,
+  analyzedSessions?: number,
 ): string {
-  const sessions = `${entry.affectedSessions} of ${entry.totalSessions} ${plural(
-    entry.totalSessions,
-    "session",
-  )}`;
+  const partialAnalysis =
+    analyzedSessions !== undefined &&
+    analyzedSessions > 0 &&
+    analyzedSessions < entry.totalSessions;
+  const denom = partialAnalysis ? analyzedSessions : entry.totalSessions;
+  const sessions = partialAnalysis
+    ? `${entry.affectedSessions} of ${denom} analyzed ${plural(denom, "session")}`
+    : `${entry.affectedSessions} of ${denom} ${plural(denom, "session")}`;
   const calls = `${entry.unansweredCalls} unanswered ${plural(
     entry.unansweredCalls,
     "call",
@@ -58,8 +63,15 @@ export function formatRunServerAvailabilityLine(
 /** Compact label for an Overview history row pill. */
 export function formatRunServerAvailabilityChip(
   entry: RunServerAvailabilityEntry,
+  analyzedSessions?: number,
 ): string {
-  const counts = `${entry.affectedSessions}/${entry.totalSessions}`;
+  const partialAnalysis =
+    analyzedSessions !== undefined &&
+    analyzedSessions > 0 &&
+    analyzedSessions < entry.totalSessions;
+  const counts = partialAnalysis
+    ? `${entry.affectedSessions}/${analyzedSessions} analyzed`
+    : `${entry.affectedSessions}/${entry.totalSessions}`;
   if (isSingleSlowToolTimeout(entry)) {
     return `${entry.slowToolName} timed out (${counts})`;
   }
@@ -100,22 +112,29 @@ export function warnedAvailabilityServers(
  */
 export function SwarmServerAvailabilityBanner({
   summary,
+  launchFailureServerIds,
+  hasUnknownLaunchFailures = false,
   className,
 }: {
   summary?: RunServerAvailabilitySummary;
+  launchFailureServerIds?: ReadonlySet<string>;
+  hasUnknownLaunchFailures?: boolean;
   className?: string;
 }) {
   const warned = warnedAvailabilityServers(summary);
   if (warned.length === 0 || !summary) return null;
 
-  const healthyServers = summary.servers
-    .filter(
-      (server) =>
-        !server.warn &&
-        server.affectedSessions === 0 &&
-        server.unansweredCalls === 0,
-    )
-    .map((server) => server.serverName);
+  const healthyServers = hasUnknownLaunchFailures
+    ? []
+    : summary.servers
+        .filter(
+          (server) =>
+            !server.warn &&
+            server.affectedSessions === 0 &&
+            server.unansweredCalls === 0 &&
+            !launchFailureServerIds?.has(server.serverId),
+        )
+        .map((server) => server.serverName);
 
   return (
     <section
@@ -123,17 +142,17 @@ export function SwarmServerAvailabilityBanner({
       aria-label="Server availability warning"
       data-testid="swarm-server-availability-warning"
       className={cn(
-        "rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground",
+        "rounded-xl border border-warning/40 bg-warning/15 px-4 py-3 text-sm text-foreground",
         className,
       )}
     >
       <div className="flex items-start gap-2.5">
         <AlertTriangle
-          className="mt-0.5 size-4 shrink-0 text-warning"
+          className="mt-0.5 size-4 shrink-0 text-warning-foreground"
           aria-hidden
         />
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-warning">
+          <p className="text-xs font-semibold uppercase tracking-wide text-warning-foreground">
             Server availability
           </p>
           <ul className="space-y-1 text-sm leading-snug text-foreground">
@@ -142,7 +161,10 @@ export function SwarmServerAvailabilityBanner({
                 key={entry.serverId}
                 data-testid="swarm-server-availability-item"
               >
-                {formatRunServerAvailabilityLine(entry)}
+                {formatRunServerAvailabilityLine(
+                  entry,
+                  summary.analyzedSessions,
+                )}
               </li>
             ))}
           </ul>
@@ -173,12 +195,16 @@ export function SwarmOverviewRowAvailabilityTag({
   return (
     <span
       data-testid="swarm-overview-row-server-warning"
-      className="inline-flex max-w-full items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-warning"
-      title={warned.map(formatRunServerAvailabilityLine).join(" ")}
+      className="inline-flex max-w-full items-center gap-1 rounded-md border border-warning/40 bg-warning/15 px-1.5 py-0.5 text-[11px] font-medium text-warning-foreground"
+      title={warned
+        .map((entry) =>
+          formatRunServerAvailabilityLine(entry, summary?.analyzedSessions),
+        )
+        .join(" ")}
     >
       <AlertTriangle className="size-3 shrink-0" aria-hidden />
       <span className="truncate">
-        {formatRunServerAvailabilityChip(first)}
+        {formatRunServerAvailabilityChip(first, summary?.analyzedSessions)}
         {extra > 0 ? ` +${extra} more` : ""}
       </span>
     </span>
@@ -227,7 +253,7 @@ export function SessionServerAvailabilityBadges({
             "call",
           )})`}
           className={cn(
-            "inline-flex max-w-full items-center gap-1 rounded-md border border-warning/40 bg-warning/10 font-medium text-warning",
+            "inline-flex max-w-full items-center gap-1 rounded-md border border-warning/40 bg-warning/15 font-medium text-warning-foreground",
             compact ? "px-1.5 py-0.5 text-[10px] leading-none" : "px-2 py-0.5 text-xs",
           )}
         >

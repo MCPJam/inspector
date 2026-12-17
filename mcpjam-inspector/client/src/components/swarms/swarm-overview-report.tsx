@@ -49,6 +49,9 @@ export function SwarmOverviewReport({
     goalJudge.passedCount += run.goalScoreSummary.passedCount;
     goalJudge.gradedCount += run.goalScoreSummary.gradedCount;
   }
+  const hasLaunchFailures = row.wave.runs.some(
+    (run) => (run.summary?.failed ?? 0) + (run.summary?.rateLimited ?? 0) > 0,
+  );
 
   return (
     <article
@@ -79,6 +82,7 @@ export function SwarmOverviewReport({
       </header>
       <SwarmServerAvailabilityBanner
         summary={row.wave.serverAvailabilitySummary}
+        hasUnknownLaunchFailures={hasLaunchFailures}
         className="mb-5"
       />
       <section aria-labelledby="swarm-overview-findings" className="mb-5 space-y-2">
