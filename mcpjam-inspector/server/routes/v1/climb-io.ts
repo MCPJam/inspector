@@ -3,13 +3,16 @@
  * Each is called with the caller's own bearer.
  */
 import type { Context } from "hono";
+import type { RoundSkillEvidence } from "@mcpjam/sdk/mocks/definition";
 import { makeFunctionReference } from "convex/server";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { createConvexClient } from "./convex-client.js";
+import type { JourneyReferencePin } from "../../services/evals/journey-reference-server.js";
 
 const fn = {
   start: makeFunctionReference<"mutation">("climbs:start"),
   get: makeFunctionReference<"query">("climbs:get"),
+  evidence: makeFunctionReference<"query">("climbs:roundSkillEvidence"),
   list: makeFunctionReference<"query">("climbs:listForProject"),
   stop: makeFunctionReference<"mutation">("climbs:stop"),
   submit: makeFunctionReference<"mutation">("climbRounds:submit"),
@@ -24,6 +27,8 @@ type Row = Record<string, unknown>;
  * sign-in (null before any round).
  */
 export type ClimbRow = {
+  experimentLaunchVersion?: number;
+  journeyReference?: JourneyReferencePin;
   climb: Row;
   baseline: unknown;
   rounds: Row[];
@@ -51,6 +56,13 @@ export const readClimb = async (
 ): Promise<ClimbRow> =>
   (await client(c)).query(fn.get, { climbId, ...(mockId ? { mockId } : {}) });
 
+export const readRoundSkillEvidence = async (
+  c: Context,
+  climbId: string,
+  number: number,
+): Promise<RoundSkillEvidence | null> =>
+  (await client(c)).query(fn.evidence, { climbId, number });
+
 export const listClimbs = async (
   c: Context,
   projectId: string,
@@ -58,6 +70,11 @@ export const listClimbs = async (
 
 export const stopClimb = async (c: Context, climbId: string) =>
   (await client(c)).mutation(fn.stop, { climbId });
+
+export const cancelUnregistered = async (
+  c: Context, args: { climbId: string; runId: string },
+): Promise<{ status: "registered" | "cancelled" }> =>
+  (await client(c)).mutation(makeFunctionReference<"mutation">("climbRounds:cancelUnregistered"), args);
 
 export const submitRound = async (
   c: Context,
@@ -69,8 +86,9 @@ export const submitRound = async (
     kind: "baseline" | "change";
     aimKey?: string;
     summary: string;
+    executorId?: string;
   },
-): Promise<{ roundId?: string; number: number }> =>
+): Promise<{ roundId?: string; number: number; ownsExecution?: boolean }> =>
   (await client(c)).mutation(fn.submit, args);
 
 /** A project server's name, for a hand-over that names the real server. */

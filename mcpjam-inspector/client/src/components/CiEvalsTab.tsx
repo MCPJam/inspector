@@ -124,6 +124,7 @@ export function CiEvalsTab({
     canDeleteRuns,
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useEvalTabContext({
@@ -842,6 +843,7 @@ export function CiEvalsTab({
                     deletingRunId={deletingRunId}
                     availableModels={availableModels}
                     requireOrgKeys={requireOrgKeys}
+                    orgDefaultReady={orgDefaultReady}
                     onManageOrgProviders={onManageOrgProviders}
                     onAddProvider={onAddProvider}
                     route={route}

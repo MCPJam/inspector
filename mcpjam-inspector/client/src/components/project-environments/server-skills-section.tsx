@@ -29,6 +29,7 @@ import type {
   SkillSelectionEdit,
 } from "./ProjectEnvironmentSkillsPicker";
 import { RemoveEverywhere, SkillVersionSelect } from "./skill-row-controls";
+import { EvalServerSkillRows, type EvalServerSkillsChoice } from "./eval-server-skill-rows";
 
 /** What a picker that offers server skills needs from its caller. */
 export type ServerSkillsChoice = {
@@ -39,6 +40,7 @@ export type ServerSkillsChoice = {
   onChange: (edit: SkillSelectionEdit) => void;
   /** Each environment's server group. */
   serverAttachmentIds: readonly (string | null)[];
+  evalSkills?: EvalServerSkillsChoice;
 };
 
 /** The servers every group holds; `null` while the groups load. */
@@ -120,12 +122,18 @@ export function ServerSkillsSection({
   const unavailable = [...selectedIds, ...choice.across.partialIds].filter(
     (id) => !known.has(id),
   );
-  if (!rows.length && !unavailable.length) return null;
+  if (!rows.length && !unavailable.length && !choice.evalSkills) return null;
   return (
     <>
-      <div className="px-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      {rows.length || unavailable.length ? <div className="px-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         From MCP servers
-      </div>
+      </div> : null}
+      {choice.evalSkills ? (
+        <EvalServerSkillRows projectId={projectId} choice={choice.evalSkills}
+          serverIds={[...served]} captured={rows.filter((row) => !row.unpinnable)}
+          hasHeading={rows.length > 0 || unavailable.length > 0}
+          disabled={disabled} />
+      ) : null}
       {rows.map((skill) => {
         const checked = selectedIds.has(skill.id);
         const partial = !checked && choice.across.partialIds.has(skill.id);

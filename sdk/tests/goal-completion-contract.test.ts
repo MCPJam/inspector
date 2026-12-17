@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertGoalJudgeRequestFits,
   buildGoalJudgeRequest,
+  goalJudgeArtifactTokenUpperBound,
   hasGoalJudgeRubric,
   interpretGoalJudgeOutput,
   validateJudgeRubric,
@@ -17,6 +18,32 @@ function input(): JudgeIterationInput {
     evidence: { version: 1, trace: { traceComplete: true, messages: [] } },
   };
 }
+
+it("only estimates supported images and returns zero for empty evidence", () => {
+  const image = {
+    sourceId: "tool",
+    modality: "image" as const,
+    data: "AQID",
+    mediaType: "image/png",
+  };
+  const bound = goalJudgeArtifactTokenUpperBound;
+  expect(bound("unknown", [])).toBe(0);
+  expect(
+    bound(
+      "unknown",
+      ["png", "jpeg", "webp", "gif"].map((format) => ({
+        ...image,
+        mediaType: "image/" + format,
+      }))
+    )
+  ).toBe(4 * 12_001);
+  expect(
+    bound("unknown", [image, { ...image, modality: "file" }])
+  ).toBeUndefined();
+  expect(
+    bound("unknown", [{ ...image, mediaType: "image/svg+xml" }])
+  ).toBeUndefined();
+});
 
 describe("the shared full-evidence judge", () => {
   it("sends the whole record, uncalled tool definitions, and unknown captured fields", () => {
@@ -41,7 +68,7 @@ describe("the shared full-evidence judge", () => {
         outputTokens: 1000,
         supportedModalities: [],
       })
-    ).toThrow(/full evidence exceeds/i);
+    ).toThrow(/remaining evidence exceeds/i);
     expect(request.prompt).toContain(":tail-99");
   });
 
@@ -135,7 +162,7 @@ describe("the shared full-evidence judge", () => {
   });
 });
 
-it("matches the hosted v4 contract fixture and template lock", async () => {
+it("matches the hosted v15 contract fixture and template lock", async () => {
   const { readFileSync } = await import("node:fs");
   const { sha256Hex } = await import("../src/contract/canonical.js");
   const {
@@ -145,7 +172,7 @@ it("matches the hosted v4 contract fixture and template lock", async () => {
   } = await import("../src/contract/goal-completion.js");
   const fixture = JSON.parse(
     readFileSync(
-      new URL("./fixtures/goal-judge-v4.json", import.meta.url),
+      new URL("./fixtures/goal-judge-v15.json", import.meta.url),
       "utf8"
     )
   );
