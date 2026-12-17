@@ -713,6 +713,14 @@ export async function startEventsFixture(
       firstRetained = log[0]?.position ?? position + 1;
     },
     openStreams: () => streams.size,
+    terminateStreams: async () => {
+      for (const stream of streams.values()) {
+        await stream.notify({
+          method: "notifications/events/terminated",
+          params: { error: { code: -32012, message: "Forbidden" } },
+        });
+      }
+    },
     dropStreams: () => {
       for (const res of openResponses) res.destroy();
     },

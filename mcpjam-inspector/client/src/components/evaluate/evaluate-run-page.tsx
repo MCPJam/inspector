@@ -200,8 +200,9 @@ export function EvaluateRunPage({
       ?.testCaseSnapshot?.evalScenarioRevisionId;
   const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
   const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
-  const climbAction = isJourneyRun ? (
+  const renderClimb = (findingId?: string) => isJourneyRun ? (
     <JourneyClimbFromRunAction
+      findingId={findingId}
       inPreview={preview}
       projectId={run.projectId}
       runId={run._id}
@@ -210,12 +211,14 @@ export function EvaluateRunPage({
     />
   ) : (
     <ClimbFromRunAction
+      findingId={findingId}
       preview={preview}
       projectId={(run.projectId ?? launchReview?.projectId) || undefined}
       runId={run._id}
       serverNames={run.configSnapshot?.environment?.servers}
     />
   );
+  const climbAction = renderClimb();
   const climbFromRun =
     useFeatureFlagEnabled("climbs-enabled") === true &&
     run.status === "completed";
@@ -506,6 +509,8 @@ export function EvaluateRunPage({
                   <ReviewView
                     decision={decision}
                     blind={blindPreview}
+                    suiteId={preview && run.status === "completed" ? run.suiteId : undefined}
+                    findingAction={preview && climbFromRun ? renderClimb : undefined}
                     runId={run._id}
                     projectId={run.projectId}
                     preview={preview}
