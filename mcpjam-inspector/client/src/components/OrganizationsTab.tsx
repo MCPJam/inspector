@@ -1,4 +1,9 @@
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
 import {
   DataManagementSettings,
@@ -80,6 +85,7 @@ import {
   formatPlanName,
   canShowSubscriptionNotices,
   getBillingErrorMessage,
+  getBillingFlowErrorTelemetry,
   isGateAccessDenied,
 } from "@/lib/billing-entitlements";
 import type { CheckoutIntentWithOrganization } from "@/lib/billing-deep-link";
@@ -515,11 +521,11 @@ export function OrganizationsTab({
   onOrganizationDeleted,
 }: OrganizationsTabProps) {
   const appNavigate = useAppNavigate();
-  const { user, signIn } = useInspectorAuth();
+  const { user, signIn, isLoading: isWorkOsLoading } = useInspectorAuth();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
 
   const { sortedOrganizations, isLoading } = useOrganizationQueries({
-    isAuthenticated,
+    isAuthenticated: isAuthenticated && Boolean(user),
   });
   const deletingOrganizationIds = useOrganizationDeletionStore(
     (state) => state.deletingOrganizationIds,
@@ -530,7 +536,7 @@ export function OrganizationsTab({
     ? sortedOrganizations.find((org) => org._id === organizationId)
     : null;
 
-  if (isAuthLoading) {
+  if (isAuthLoading || isWorkOsLoading) {
     return (
       <OrganizationStateShell organizationId={organizationId}>
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1037,6 +1043,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1100,6 +1107,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1201,6 +1209,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1360,7 +1369,6 @@ function OrganizationPage({
       `${buildOrganizationPath(organization._id, "discord")}?tab=${tab}`,
     );
   };
-  const handleViewBilling = () => navigateToSection("billing");
 
   const openBillingUrl = useCallback(
     async (
@@ -1418,6 +1426,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1465,6 +1474,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_interval: targetBillingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1548,6 +1558,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1603,6 +1614,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: "free",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1698,6 +1710,7 @@ function OrganizationPage({
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: tier,
         target_interval: billingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1995,7 +2008,21 @@ function OrganizationPage({
                                 type="button"
                                 size="sm"
                                 className="mt-1"
-                                onClick={handleViewBilling}
+                                onClick={() => {
+                                  const tier = upgradeTierFor(
+                                    memberInviteGate.upgradePlan,
+                                  );
+                                  if (!tier)
+                                    return navigateToSection("billing");
+                                  openUpgradePage(
+                                    buildUpgradeHref({
+                                      tier,
+                                      source: "member_invite",
+                                      organizationId: organization._id,
+                                      returnTo: window.location.pathname,
+                                    }),
+                                  );
+                                }}
                               >
                                 {memberUpsellCtaLabel}
                               </Button>

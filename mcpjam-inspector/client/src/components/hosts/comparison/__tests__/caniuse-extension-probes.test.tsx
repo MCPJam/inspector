@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   bundledHostCompatCatalog,
   EXTENSION_SUPPORT_LEVELS,
@@ -31,8 +31,10 @@ import {
 } from "../support-level";
 import { capabilityCoverage } from "../caniuse-coverage";
 import { ExtensionProbeCell } from "../caniuse-extension-cell";
+import { ClientMap } from "../CaniuseClientMap";
+import { createCaniuseQueries } from "../caniuse-mcp-matrix";
 
-const [TASKS, SKILLS] = CANIUSE_EXTENSION_FIELDS;
+const [TASKS, SKILLS, EVENTS] = CANIUSE_EXTENSION_FIELDS;
 
 function result(overrides: Partial<ExtensionProbeResult>): ExtensionProbeResult {
   return {
@@ -65,10 +67,55 @@ function withResults(
 }
 
 describe("extension probe level mapping", () => {
+  it("shows Copilot Desktop’s declaration without inventing a Tasks run", () => {
+    const desktop = presets.subjects["preset:github-copilot"];
+    expect(readExtensionProbe(desktop.config, "tasks")).toBeUndefined();
+    expect(getCaniuseSupportLevel(TASKS, desktop.config)).toBe("supported");
+    render(<ExtensionProbeCell field={TASKS} subject={desktop} />);
+    expect(screen.getByText("Advertised by client")).toBeTruthy();
+    expect(screen.getByText("Supported")).toBeTruthy();
+    const tested = withResults(desktop, [result({ level: "partial" })]);
+    expect(getCaniuseSupportLevel(TASKS, tested.config)).toBe("partial");
+    const withoutDeclaration = { ...desktop.config, clientCapabilities: {} };
+    expect(getCaniuseSupportLevel(TASKS, withoutDeclaration)).toBe("untested");
+  });
+
+  it("uses the Tasks declaration regardless of rendering style", () => {
+    const config = {
+      ...claude.config,
+      clientCapabilities: { extensions: { "io.modelcontextprotocol/tasks": {} } },
+    };
+    expect(getCaniuseSupportLevel(TASKS, config)).toBe("supported");
+    const otherStyle = { ...config, hostStyle: presets.subjects["preset:cursor"].config.hostStyle };
+    expect(getCaniuseSupportLevel(TASKS, otherStyle)).toBe("supported");
+    expect(getCaniuseSupportLevel(SKILLS, config)).toBe("untested");
+    const denied = withResults({ ...claude, config }, [
+      result({ level: "unsupported", advertised: false }),
+    ]);
+    expect(getCaniuseSupportLevel(TASKS, denied.config)).toBe("unsupported");
+  });
+
+  it("uses a recorded declaration when the Tasks run has no verdict", () => {
+    const subject = withResults(claude, [
+      result({ level: "untested", advertised: true }),
+    ]);
+    expect(getCaniuseSupportLevel(TASKS, subject.config)).toBe("supported");
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Advertised by client")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
+  });
+
+  it("omits Work from Can I Use and comparisons", () => {
+    expect(presets.subjects["preset:chatgpt-work"]).toBeUndefined();
+    expect(presets.subjects["preset:chatgpt-work-desktop"]).toBeUndefined();
+    expect(presets.subjects["preset:chatgpt"]).toBeDefined();
+    expect(presets.subjects["preset:chatgpt-desktop"]).toBeDefined();
+  });
+
   it.each([
     ["supported", "supported"],
     ["partial", "partial"],
-    ["beta", "beta"],
+    ["beta", "supported"],
     ["unsupported", "unsupported"],
     ["untested", "untested"],
   ] as const)("maps probe %s to the %s chip", (probe, chip) => {
@@ -114,7 +161,7 @@ describe("untested default", () => {
     expect(getCaniuseCapabilityBySlug("mcp-tasks")?.field.label).toBe("Tasks");
   });
 
-  it("shows every bundled client as untested for every extension", () => {
+  it("counts only Copilot Desktop’s declared Tasks support in the bundled catalog", () => {
     const subjects = Object.values(presets.subjects);
     expect(subjects.length).toBeGreaterThan(0);
     for (const field of CANIUSE_EXTENSION_FIELDS) {
@@ -122,9 +169,19 @@ describe("untested default", () => {
         expect(
           getCaniuseSupportLevel(field, subject.config),
           `${field.id} ${subject.hostId}`,
-        ).toBe("untested");
+        ).toBe(
+          field === TASKS && subject.hostId === "preset:github-copilot"
+            ? "supported"
+            : "untested",
+        );
       }
       const configs = subjects.map(({ config }) => config);
+      if (field === TASKS) {
+        expect(rowCoverage(field, configs)).toEqual({ supported: 1, total: 1 });
+        expect(rowPassesSupportFilter(field, configs, "supported")).toBe(true);
+        expect(capabilityCoverage(field, subjects).full).toBe(1);
+        continue;
+      }
       expect(rowCoverage(field, configs)).toBeNull();
       for (const mode of ["missing", "partial", "supported"] as const) {
         expect(rowPassesSupportFilter(field, configs, mode)).toBe(false);
@@ -144,17 +201,17 @@ describe("support derivations with probe results", () => {
   ];
   const configs = subjects.map(({ config }) => config);
 
-  it("counts only measured clients in the coverage stat", () => {
-    expect(rowCoverage(TASKS, configs)).toEqual({ supported: 1, total: 2 });
+  it("counts a client behind a flag as supported in the coverage stat", () => {
+    expect(rowCoverage(TASKS, configs)).toEqual({ supported: 2, total: 2 });
   });
 
-  it("puts beta in the partial filter and untested in no filter", () => {
-    expect(rowPassesSupportFilter(TASKS, configs, "partial")).toBe(true);
+  it("keeps flagged support out of the partial filter and untested in none", () => {
+    expect(rowPassesSupportFilter(TASKS, configs, "partial")).toBe(false);
     expect(rowPassesSupportFilter(TASKS, configs, "missing")).toBe(false);
     expect(cellPassesSupportFilter(TASKS, configs[2], "missing")).toBe(false);
   });
 
-  it("footnotes deviations for partial and the flag for beta", () => {
+  it("footnotes deviations for partial and the flag for flagged support", () => {
     const partial = withResults(claude, [
       result({ level: "partial", deviations: ["No tasks/cancel."] }),
     ]);
@@ -162,17 +219,23 @@ describe("support derivations with probe results", () => {
       "No tasks/cancel.",
     ]);
     expect(getCapabilityCaveats(TASKS, configs[1])).toEqual([
-      "Needs Developer mode turned on.",
+      "This feature needs Developer mode turned on.",
     ]);
   });
 
   it("publishes tested clients on the capability page", () => {
     const coverage = capabilityCoverage(TASKS, subjects);
     expect(coverage.published).toBe(2);
+    expect(coverage.full).toBe(2);
     expect(coverage.rows.map(({ status }) => status)).toEqual([
       "supported",
-      "beta",
+      "supported",
       "untested",
+    ]);
+    expect(coverage.rows.map(({ evidence }) => evidence?.behindFlag)).toEqual([
+      false,
+      true,
+      undefined,
     ]);
   });
 
@@ -192,6 +255,28 @@ describe("ExtensionProbeCell", () => {
     render(<ExtensionProbeCell field={TASKS} subject={claude} />);
     expect(screen.getByText("Not yet tested").closest("[data-support-level]"))
       .toHaveAttribute("data-support-level", "untested");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it.each(["mcp-events", "skills-over-mcp"])("lists %s once in MCP search", (slug) => {
+    const queries = createCaniuseQueries(bundledHostCompatCatalog());
+    expect(queries.searchCapabilities({ query: slug }).total).toBe(1);
+  });
+
+  it("shows the Skills declaration separately from the measured verdict", () => {
+    const subject = withResults(claude, [
+      result({ extension: "skills", advertised: false, level: "unsupported" }),
+    ]);
+    render(<ExtensionProbeCell field={SKILLS} subject={subject} />);
+    expect(screen.getByText("Not advertised")).toBeVisible();
+    expect(screen.getByText("Not supported")).toBeVisible();
+  });
+
+  it("shows configured delivery even before an Events run", () => {
+    const subject = presets.subjects["preset:chatgpt"];
+    render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
+    expect(screen.getByText("Configured for webhook delivery")).toBeVisible();
+    expect(screen.getByText("Not yet tested")).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
@@ -216,14 +301,90 @@ describe("ExtensionProbeCell", () => {
       result({ level: "beta", betaFlag: "Labs", runUrl: null, client: null }),
     ]);
     render(<ExtensionProbeCell field={TASKS} subject={subject} />);
-    expect(screen.getByText("Beta").closest("[data-support-level]"))
-      .toHaveAttribute("data-support-level", "beta");
     expect(screen.getByText("Version unknown · 2026-12-08")).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("has no evidence for an untested result record", () => {
-    expect(extensionProbeEvidence(result({ level: "untested" }))).toBeNull();
+  it("shows flagged support as Supported with a flag caveat", () => {
+    const subject = withResults(claude, [
+      result({ level: "beta", betaFlag: "Labs" }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Supported").closest("[data-support-level]"))
+      .toHaveAttribute("data-support-level", "supported");
+    expect(screen.queryByText("Beta")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /supports this behind a flag/ }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /differs from the spec/ }),
+    ).toBeNull();
+  });
+
+  it("opens the flag note on first tap and closes it on second tap", () => {
+    const subject = withResults(claude, [
+      result({ level: "beta", betaFlag: "Labs" }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    const flag = screen.getByRole("button", { name: /supports this behind a flag/ });
+    function tap(focus = false) {
+      fireEvent.pointerDown(flag, { pointerType: "touch" });
+      fireEvent.pointerUp(flag, { pointerType: "touch" });
+      if (focus) fireEvent.focus(flag);
+      fireEvent(
+        flag,
+        new PointerEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          pointerType: "touch",
+        }),
+      );
+    }
+
+    tap(true);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Labs turned on");
+    tap();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("omits untested placeholders without a run", () => {
+    expect(
+      extensionProbeEvidence(result({ level: "untested", runUrl: null })),
+    ).toBeNull();
+  });
+
+  it("shows an Events run without counting it as a support verdict", () => {
+    const run = result({ extension: "events", level: "untested" });
+    const subject = withResults(claude, [run]);
+    const coverage = capabilityCoverage(EVENTS, [
+      subject,
+      presets.subjects["preset:cursor"],
+    ]);
+    expect(coverage.published).toBe(0);
+    expect(coverage.score).toBeNull();
+    render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
+    expect(screen.getByText("No verdict")).toBeVisible();
+    expect(screen.getByRole("link")).toHaveAttribute("href", run.runUrl);
+  });
+
+  it("puts flagged clients in Supported on the client map with a flag mark", () => {
+    const subjects = [claude, presets.subjects["preset:cursor"]].map((host, i) =>
+      withResults(host, [
+        result({
+          extension: "skills",
+          level: i === 0 ? "beta" : "supported",
+          betaFlag: i === 0 ? "Labs" : null,
+        }),
+      ]),
+    );
+    render(<ClientMap coverage={capabilityCoverage(SKILLS, subjects)} />);
+    const supported = screen.getByRole("region", { name: "Supported" });
+    expect(supported.querySelectorAll("li")).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Behind a flag" })).toBeNull();
+    expect(supported.querySelectorAll("[data-behind-flag]")).toHaveLength(1);
+    expect(
+      screen.getByRole("img", { name: /Claude.*Behind a flag/ }),
+    ).toBeInTheDocument();
   });
 
   it("drops the run link once the prober has expired the run", () => {

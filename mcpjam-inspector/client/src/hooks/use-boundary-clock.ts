@@ -21,7 +21,7 @@ export function useBoundaryClock(
     }
     const timer = setTimeout(
       () => setNow(Date.now()),
-      Math.min(boundary - current + 1, 2_147_483_647),
+      Math.min(boundary - current, 2_147_483_647),
     );
     return () => clearTimeout(timer);
   }, [boundary, now]);

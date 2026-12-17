@@ -119,6 +119,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
   selectedServerIds: readonly string[];
   driver?: PersonaClientDriver;
   requireToolApproval: boolean;
+  onApprovalUnanswered?: (tool: { serverId: string; toolName: string }) => void;
   turnSignal?: () => AbortSignal | undefined;
 }) {
   const selected = new Set(options.selectedServerIds);
@@ -155,9 +156,11 @@ export function createPersonaWidgetToolCallPolicy(options: {
           input,
         )))
     ) {
-      return options.driver?.deniedByPersona(invocationId)
-        ? personaDeniedCallResult()
-        : widgetToolApprovalDenied();
+      if (options.driver?.deniedByPersona(invocationId)) return personaDeniedCallResult();
+      signal?.throwIfAborted();
+      if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
+      options.onApprovalUnanswered?.({ serverId, toolName });
+      return widgetToolApprovalDenied();
     }
     signal?.throwIfAborted();
     if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();

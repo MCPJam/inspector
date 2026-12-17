@@ -132,16 +132,33 @@ export function goalLineageFields(row: LineageInput): GoalLineage {
   };
 }
 
-export type FrozenGoal = GoalLineage & { goal: string };
+/** One rubric criterion as the run froze it: its id and the check it runs. */
+export type FrozenGoalCriterion = {
+  id: string;
+  label?: string;
+  predicate: { type: string } & Record<string, unknown>;
+};
+
+export type FrozenGoal = GoalLineage & {
+  goal: string;
+  rubric?: FrozenGoalCriterion[];
+};
 
 /**
  * The goal as the run launched it. Runs older than the lineage fields carry
  * the text alone and return `{ goal }`. A run with no goal text returns
- * nothing rather than an empty goal.
+ * nothing rather than an empty goal. The rubric appears when the goal had
+ * one, which only the app can set (KES-1222).
  */
 export function frozenGoalDto(
-  snapshot: (LineageInput & { goal?: string }) | undefined,
+  snapshot:
+    | (LineageInput & { goal?: string; rubric?: FrozenGoalCriterion[] })
+    | undefined,
 ): FrozenGoal | undefined {
   if (!snapshot?.goal) return undefined;
-  return { goal: snapshot.goal, ...goalLineageFields(snapshot) };
+  return {
+    goal: snapshot.goal,
+    ...goalLineageFields(snapshot),
+    ...(snapshot.rubric?.length ? { rubric: snapshot.rubric } : {}),
+  };
 }

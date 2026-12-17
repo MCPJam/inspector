@@ -1,3 +1,4 @@
+import { hasReadyOrgDefault } from "@/components/chat-v2/shared/org-ai-policy";
 import { useCursorModels } from "./use-cursor-models";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { useMemo } from "react";
@@ -53,6 +54,7 @@ export function useAvailableModels(options?: {
    * the list holds only organization models (and may be empty).
    */
   requireOrgKeys: boolean;
+  orgDefaultReady: boolean;
   /**
    * Opens the scoped organization's AI providers. Present only while the
    * organization requires its own keys and the viewer may manage its
@@ -170,6 +172,9 @@ export function useAvailableModels(options?: {
     modelSelectionsSupported,
     outOfCreditsReason,
     requireOrgKeys,
+    orgDefaultReady:
+      requireOrgKeys &&
+      hasReadyOrgDefault(hostedOrgModelConfig?.aiReadiness?.operations),
     pending: pending || cursor.pending,
     ...(requireOrgKeys && manageOrgProviders
       ? { onManageOrgProviders: manageOrgProviders }

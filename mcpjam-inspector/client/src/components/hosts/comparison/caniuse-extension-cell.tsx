@@ -1,26 +1,53 @@
-import { ArrowUpRight, Info } from "lucide-react";
+import { useState } from "react";
+import { ArrowUpRight, Flag, Info } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
-import type {
-  HostComparisonSubject,
-  HostConfigFieldDef,
+import {
+  hostConfigField,
+  type HostComparisonSubject,
+  type HostConfigFieldDef,
 } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
-import { fieldExtensionEvidence } from "./caniuse-extension-probes";
 import {
-  orderPublicClients,
-  type CapabilityCoverage,
-} from "./caniuse-coverage";
+  extensionFieldId,
+  fieldExtensionEvidence,
+  readExtensionProbe,
+  usesTasksDeclaration,
+} from "./caniuse-extension-probes";
+import { readEventsHostSetting } from "@mcpjam/sdk/browser";
 import { getSupportLevel } from "./support-level";
 import { SupportChip } from "./support-chip";
+import { useTouchTooltip } from "./use-touch-tooltip";
+
+function extensionDetail(fieldId: string, { config }: HostComparisonSubject) {
+  if (fieldId === extensionFieldId("tasks") && usesTasksDeclaration(config)) {
+    return "Advertised by client";
+  }
+  if (fieldId === extensionFieldId("skills")) {
+    const advertised = readExtensionProbe(config, "skills")?.advertised;
+    if (advertised != null) {
+      return advertised ? "Advertised" : "Not advertised";
+    }
+    return hostConfigField("capabilities.skillsExtension").read(config)
+      ? "Advertised in profile"
+      : null;
+  }
+  if (fieldId === extensionFieldId("events")) {
+    const setting = readEventsHostSetting(config);
+    if (setting.kind !== "valid") return null;
+    return setting.modes.length
+      ? `Configured for ${setting.modes.join(", ")} delivery`
+      : "No delivery configured";
+  }
+  return null;
+}
 
 /**
  * One client's result for one MCP extension: the level chip, then the client
- * version and test date it was measured on, linked to the probe run. An
- * untested cell is the chip alone, since there is no run to describe.
+ * version and date when available. A run may have no extension verdict.
  */
 export function ExtensionProbeCell({
   field,
@@ -29,28 +56,45 @@ export function ExtensionProbeCell({
   field: HostConfigFieldDef;
   subject: HostComparisonSubject;
 }) {
+  const [open, setOpen] = useState(false);
+  const touchTrigger = useTouchTooltip();
   const level = getSupportLevel(field, subject.config) ?? "untested";
-  const label = getCaniuseSupportLabel(level, field.id);
   const evidence = fieldExtensionEvidence(field, subject.config);
-  if (!evidence) return <SupportChip level={level} label={label} />;
+  const label =
+    level === "untested" && evidence?.level === "untested"
+      ? "No verdict"
+      : getCaniuseSupportLabel(level, field.id);
+  const detail = extensionDetail(field.id, subject);
+  if (!evidence && !detail) return <SupportChip level={level} label={label} />;
 
-  const measured = [
-    evidence.clientVersion ? `v${evidence.clientVersion}` : "Version unknown",
-    evidence.testedOn,
-  ].join(" · ");
+  const measured = evidence
+    ? [
+        evidence.clientVersion ? `v${evidence.clientVersion}` : "Version unknown",
+        evidence.testedOn,
+      ].join(" · ")
+    : null;
   return (
     <span className="inline-flex flex-col items-center gap-1">
       <span className="inline-flex items-center gap-1.5">
         <SupportChip level={level} label={label} />
-        {evidence.notes.length > 0 && (
-          <Tooltip>
+        {evidence && evidence.notes.length > 0 && (
+          <Tooltip open={open} onOpenChange={setOpen}>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={`How ${subject.hostName} differs from the spec`}
+                {...touchTrigger(open, setOpen)}
+                aria-label={
+                  evidence.behindFlag
+                    ? `${subject.hostName} supports this behind a flag`
+                    : `How ${subject.hostName} differs from the spec`
+                }
                 className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                <Info className="size-3" />
+                {evidence.behindFlag ? (
+                  <Flag className="size-3" />
+                ) : (
+                  <Info className="size-3" />
+                )}
               </button>
             </TooltipTrigger>
             <TooltipContent
@@ -68,7 +112,7 @@ export function ExtensionProbeCell({
         )}
       </span>
       <span className="text-[11px] leading-tight text-muted-foreground tabular-nums">
-        {evidence.runUrl ? (
+        {evidence?.runUrl ? (
           <a
             href={evidence.runUrl}
             target="_blank"
@@ -82,77 +126,8 @@ export function ExtensionProbeCell({
         ) : (
           measured
         )}
+        {detail && <span className="block">{detail}</span>}
       </span>
     </span>
-  );
-}
-
-/**
- * The capability page's evidence for an extension: every tested client with
- * its level, version, test date and probe run. Untested clients are left out;
- * the map above already groups them under "No result".
- */
-export function ExtensionProbeRunList({
-  coverage,
-  fieldId,
-}: {
-  coverage: CapabilityCoverage;
-  fieldId: string;
-}) {
-  const evidenceByHost = new Map(
-    coverage.rows.flatMap(({ subject, evidence }) =>
-      evidence ? [[subject.hostId, evidence] as const] : [],
-    ),
-  );
-  const tested = orderPublicClients(
-    coverage.rows
-      .map(({ subject }) => subject)
-      .filter(({ hostId }) => evidenceByHost.has(hostId)),
-  ).flatMap((subject) => {
-    const evidence = evidenceByHost.get(subject.hostId);
-    return evidence ? [{ subject, evidence }] : [];
-  });
-  if (tested.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No probe runs yet.
-      </p>
-    );
-  }
-  return (
-    <ul className="divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
-      {tested.map(({ subject, evidence }) => (
-          <li
-            key={subject.hostId}
-            className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[10rem_auto_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
-          >
-            <span className="font-medium">{subject.hostName}</span>
-            <SupportChip
-              level={evidence.level}
-              label={getCaniuseSupportLabel(evidence.level, fieldId)}
-              className="w-fit"
-            />
-            <span className="text-muted-foreground">
-              {[
-                evidence.clientVersion
-                  ? `Version ${evidence.clientVersion}`
-                  : "Version unknown",
-                `Tested ${evidence.testedOn}`,
-                ...evidence.notes,
-              ].join(" · ")}
-            </span>
-            {evidence.runUrl ? (
-              <a
-                href={evidence.runUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium underline decoration-primary/70 underline-offset-4"
-              >
-                Probe run <ArrowUpRight aria-hidden className="size-3" />
-              </a>
-            ) : null}
-          </li>
-      ))}
-    </ul>
   );
 }

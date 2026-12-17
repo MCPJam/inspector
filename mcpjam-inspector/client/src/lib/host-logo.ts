@@ -11,6 +11,12 @@ import { getHostLogoSrc, UNKNOWN_HOST_LOGO } from "@/lib/host-ui-metadata";
 
 export { UNKNOWN_HOST_LOGO };
 
+export function resolveWebHostAlias(hostId: string | null | undefined) {
+  if (hostId === "web-claude") return "claude";
+  if (hostId === "web-chatgpt") return "chatgpt";
+  return hostId ?? null;
+}
+
 /**
  * Hosts don't persist which catalog template they came from, so a client's logo
  * has to be inferred from its display name.
@@ -38,11 +44,15 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   // BEFORE the bare /claude/i below, same ordering trap as claude-code: a host
   // named "Claude Desktop" would otherwise resolve to the web app's mark.
   [/claude[ -]?desktop/i, "claude-desktop"],
+  [/claude[ -]?ios/i, "claude-ios"],
+  [/claude[ -]?android/i, "claude-android"],
   [/claude/i, "claude"],
   // BEFORE the bare /chatgpt|openai/i, most specific first.
   [/chatgpt[ -]?work[ -]?desktop/i, "chatgpt-work-desktop"],
   [/chatgpt[ -]?work/i, "chatgpt-work"],
   [/chatgpt[ -]?desktop/i, "chatgpt-desktop"],
+  [/chatgpt[ -]?ios/i, "chatgpt-ios"],
+  [/chatgpt[ -]?android/i, "chatgpt-android"],
   [/chatgpt|openai/i, "chatgpt"],
   [/codex[ -]?cli/i, "codex-cli"],
   [/codex/i, "codex"],
@@ -50,7 +60,10 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/n8n/i, "n8n"],
   [/opencode/i, "opencode"],
   [/copilot[ -]cli/i, "copilot-cli"],
-  [/copilot/i, "copilot"],
+  [/github[ -]copilot[ -]desktop/i, "github-copilot"],
+  // Skip GitHub names so "GitHub Copilot in VS Code" reaches /vs ?code/i and
+  // bare "GitHub Copilot" falls back to the generic mark instead of Microsoft 365.
+  [/^(?!.*github).*copilot/i, "copilot"],
   // BEFORE the bare /cursor/i, same ordering trap as claude-code above: a host
   // named "Cursor CLI" must resolve to the `cursor-cli` id, not to `cursor`.
   // The two happen to share a logo file today, so this is about the resolved ID
@@ -120,8 +133,9 @@ export function resolveHostLogo(
   host: { name: string; hostStyle?: string | null },
   themeMode?: HostThemeMode | null,
 ): string {
-  if (isKnownHostStyleId(host.hostStyle)) {
-    return getScenarioHostLogo(host.hostStyle, undefined, themeMode);
+  const hostStyle = resolveWebHostAlias(host.hostStyle);
+  if (isKnownHostStyleId(hostStyle)) {
+    return getScenarioHostLogo(hostStyle, undefined, themeMode);
   }
   return resolveHostLogoByName(host.name, themeMode);
 }

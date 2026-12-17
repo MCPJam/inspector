@@ -70,6 +70,7 @@ describe("CustomJudgePreview", () => {
   });
 
   it.each([
+    ["judge_job_cap_reached", "Try again with a smaller judge model"],
     ["spend_budget_reached", "spend budget is reached"],
     ["spend_cap_exceeded", "reached its AI spending limit"],
     ["missing_api_key", "has no provider key"],

@@ -43,6 +43,17 @@ const projectConfigState: { current: unknown } = {
   current: PROJECT_VISIBLE_CONFIG,
 };
 
+const mode = vi.hoisted<{ hosted?: boolean }>(() => ({}));
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    get HOSTED_MODE() {
+      return mode.hosted ?? actual.HOSTED_MODE;
+    },
+  };
+});
+
 // Soft reads (billing, credits, quota, notifications) go through useQueries;
 // withUseQueries answers them from this mock's useQuery.
 vi.mock("convex/react", async () =>
@@ -115,11 +126,13 @@ vi.mock("@/hooks/use-hosted-model-catalog", () => ({
   }),
 }));
 
+// The detection effect depends on this callback. Production keeps it stable.
+const getOllamaBaseUrl = () => "http://localhost:11434";
 vi.mock("@/hooks/use-ai-provider-keys", () => ({
   useAiProviderKeys: () => ({
     hasToken: () => false,
     getOpenRouterSelectedModels: () => [],
-    getOllamaBaseUrl: () => "http://localhost:11434",
+    getOllamaBaseUrl,
     getAzureBaseUrl: () => "",
   }),
 }));
@@ -156,6 +169,9 @@ import { useAvailableModels } from "../use-available-models";
 
 describe("useAvailableModels", () => {
   beforeEach(() => {
+    mode.hosted = undefined;
+    mockDetectOllamaModels.mockClear();
+    mockDetectOllamaToolCapableModels.mockClear();
     queryCalls.length = 0;
     authState.user = null;
     authState.isAuthenticated = true;
@@ -306,6 +322,7 @@ describe("useAvailableModels", () => {
   });
 
   it("appends locally-detected tool-capable Ollama models to the org list", async () => {
+    mode.hosted = false;
     mockDetectOllamaModels.mockResolvedValue({
       isRunning: true,
       availableModels: ["llama3.2"],
@@ -326,6 +343,34 @@ describe("useAvailableModels", () => {
     expect(
       result.current.availableModels.map((m) => String(m.id))
     ).toContain("amazon.nova-micro-v1:0");
+  });
+
+  it("offers a saved organization Ollama model without probing localhost in hosted mode", () => {
+    mode.hosted = true;
+    authState.user = { id: "member" };
+    authState.currentUser = { isAnonymous: false };
+    projectConfigState.current = {
+      providers: [
+        {
+          id: "org_ollama",
+          providerKey: "ollama",
+          enabled: true,
+          hasSecret: false,
+          baseUrl: "https://ollama.example.com",
+          modelIds: ["qwen3:8b"],
+          policyEligibility: { eligible: true },
+        },
+      ],
+    };
+
+    const { result } = renderHook(() => useAvailableModels());
+    expect(
+      result.current.availableModels.find((row) => row.id === "qwen3:8b"),
+    ).toMatchObject({
+      orgProvider: { id: "org_ollama", providerKey: "ollama" },
+    });
+    expect(mockDetectOllamaModels).not.toHaveBeenCalled();
+    expect(mockDetectOllamaToolCapableModels).not.toHaveBeenCalled();
   });
 
   it("offers only eligible org models while the organization requires its own keys", () => {
@@ -352,7 +397,9 @@ describe("useAvailableModels", () => {
       aiReadiness: {
         requireOrgKeys: true,
         features: [],
-        operations: [],
+        operations: [
+          { operation: "agent_chat", modelKind: "default", status: "ready" },
+        ],
         eligibleConnectionIds: ["conn_anthropic"],
       },
     };
@@ -362,6 +409,7 @@ describe("useAvailableModels", () => {
     );
 
     expect(result.current.requireOrgKeys).toBe(true);
+    expect(result.current.orgDefaultReady).toBe(true);
     // An admin's pickers can offer "Add a provider".
     expect(result.current.onManageOrgProviders).toBe(manageOrgProviders);
     const offered = result.current.availableModels.filter((m) => !m.disabled);
@@ -382,6 +430,7 @@ describe("useAvailableModels", () => {
   it("reports no policy for an organization that has not turned it on", () => {
     const { result } = renderHook(() => useAvailableModels());
     expect(result.current.requireOrgKeys).toBe(false);
+    expect(result.current.orgDefaultReady).toBe(false);
     // Off the policy the pickers look as they always have: no handoff.
     expect(result.current.onManageOrgProviders).toBeUndefined();
     // Only a search with no match offers an admin "Add a provider".
