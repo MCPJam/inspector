@@ -161,8 +161,8 @@ function useRuntime(
     return {
       serverName,
       error: catalog.support.beta
-        ? "ChatGPT can’t see these events because the server declares only the Beta extension. Also declare capabilities.events."
-        : "ChatGPT can’t see these events. Declare capabilities.events on the server.",
+        ? "ChatGPT can't see events listed only under the Beta key. Add capabilities.events to your server alongside it."
+        : "ChatGPT can't see these events. Add capabilities.events to your server.",
     };
   };
   const [loading, setLoading] = useState(false);
