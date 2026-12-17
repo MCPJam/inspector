@@ -37,6 +37,8 @@ export async function prepareTargetGrounding(args: {
   managerFactory: JourneyManagerFactory;
   convexHttpUrl: string;
   bearer: string;
+  /** Re-resolves a fresh bearer after long setup slot waits and before reports. */
+  getBearer?: () => Promise<string>;
   signal: AbortSignal;
   /** The target has sponsored conversations (setup and grounding are sponsored). */
   sponsored?: boolean;
@@ -55,9 +57,10 @@ export async function prepareTargetGrounding(args: {
   const report = async (body: Parameters<typeof reportTargetGrounding>[2]) => {
     if (args.signal.aborted) return;
     try {
+      const freshBearer = args.getBearer ? await args.getBearer() : args.bearer;
       await reportTargetGrounding(
         args.convexHttpUrl,
-        args.bearer,
+        freshBearer,
         body,
         args.signal,
         args.sponsored,
@@ -70,7 +73,6 @@ export async function prepareTargetGrounding(args: {
     }
   };
   if (args.setupWrites) {
-    const setupArgs = { ...args, authHeader: `Bearer ${args.bearer}` };
     const slotWaitStartedAt = Date.now();
     let acquiredSlot = false;
     const slotArgs = {
@@ -86,7 +88,7 @@ export async function prepareTargetGrounding(args: {
         if (waitedMs > 0) {
           logger.info("[swarm.runner] setup slot acquired", {
             ...identity,
-            slotWaitMs: waitedMs,
+            waitedMs,
           });
         }
       },
@@ -99,7 +101,15 @@ export async function prepareTargetGrounding(args: {
     let cause: unknown;
     let fromTargetServer = false;
     try {
-      setup = await withSetupSlot(slotArgs, () => runSwarmSetupTurn(setupArgs));
+      setup = await withSetupSlot(slotArgs, async () => {
+        const freshBearer = args.getBearer
+          ? await args.getBearer()
+          : args.bearer;
+        return runSwarmSetupTurn({
+          ...args,
+          authHeader: `Bearer ${freshBearer}`,
+        });
+      });
     } catch (error) {
       if (!acquiredSlot && args.isRunTimeout?.()) {
         const slotTimedOut: SetupRecord = {
@@ -121,9 +131,12 @@ export async function prepareTargetGrounding(args: {
           chatSessionId: swarmSetupChatSessionId(args.runId, args.target),
         };
         try {
+          const freshBearer = args.getBearer
+            ? await args.getBearer()
+            : args.bearer;
           await reportTargetGrounding(
             args.convexHttpUrl,
-            args.bearer,
+            freshBearer,
             { ...identity, setup: slotTimedOut },
             undefined,
             args.sponsored,
@@ -162,9 +175,16 @@ export async function prepareTargetGrounding(args: {
               args.signal,
             );
           }
-          setup = await withSetupSlot(slotArgs, () =>
-            runSwarmSetupTurn({ ...setupArgs, retried: true }),
-          );
+          setup = await withSetupSlot(slotArgs, async () => {
+            const freshBearer = args.getBearer
+              ? await args.getBearer()
+              : args.bearer;
+            return runSwarmSetupTurn({
+              ...args,
+              authHeader: `Bearer ${freshBearer}`,
+              retried: true,
+            });
+          });
           cause = undefined;
           fromTargetServer = false;
         } catch (retryError) {

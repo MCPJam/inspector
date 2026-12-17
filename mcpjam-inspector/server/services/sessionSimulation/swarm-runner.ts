@@ -1238,6 +1238,7 @@ async function runJourneyFanOut(
           managerFactory,
           convexHttpUrl,
           bearer,
+          getBearer,
           signal: targetSignal,
           sponsored: targetSponsored,
           swarmMcpTraffic: opts.swarmMcpTraffic,
@@ -2387,14 +2388,12 @@ async function runJourneyFanOut(
       // claim; an idempotent re-claim with the same chatSessionId) and every
       // never-claimed pending, reporting each `failed`.
       //
-      // `bearer` is undefined only when the failure WAS the initial mint, so
-      // try once more — a transient mint failure should not also cost us the
-      // cleanup. If that fails too there is no credential to write with; say so
-      // rather than throwing out of the catch, which would take the worker (and
-      // with it the other targets and the run-level finalize) down. The
-      // stale-run cron is the backstop for what stays pending.
+      // Always re-resolve before cleanup: `bearer` may have expired during a
+      // long setup or slot wait. Fall back to the prior `bearer` on a transient
+      // mint error; if neither is available, log rather than throwing out of
+      // the catch (which would take down the worker and run-level finalize).
       const cleanupBearer =
-        bearer ?? (await getBearer().catch(() => undefined));
+        (await getBearer().catch(() => undefined)) ?? bearer;
       if (!cleanupBearer) {
         logger.error(
           "[swarm.runner] no credential to finalize this target's attempts; leaving them for the stale-run sweep",

@@ -2640,6 +2640,9 @@ describe("target setup before claims", () => {
     });
     await holderReady;
 
+    let mints = 0;
+    const getBearer = async () => `token-${++mints}`;
+
     const callOrder: string[] = [];
     reportAttemptMock.mockImplementation(async (_url, _bearer, args: any) => {
       callOrder.push(`report:${args.sessionIdx}:${args.errorCode}`);
@@ -2658,6 +2661,7 @@ describe("target setup before claims", () => {
           setupWrites: true,
           sessionsPerTarget: 2,
           budgets: { runTimeoutMs: 200 },
+          getBearer,
           swarmMcpTraffic: {
             swarmRunId: "swarm-slot-timeout",
             requestsPerMinute: 10,
@@ -2670,6 +2674,12 @@ describe("target setup before claims", () => {
 
     // Slot was never acquired: no setup turn ran or retried.
     expect(setupTurnMock).not.toHaveBeenCalled();
+    // Both the grounding report and the target-cleanup attempt reports must
+    // re-resolve a fresh bearer rather than reusing the pre-wait token-1.
+    expect(reportTargetGroundingMock.mock.calls[0]?.[1]).not.toBe("token-1");
+    for (const call of reportAttemptMock.mock.calls) {
+      expect(call[1]).not.toBe("token-1");
+    }
     const terminals = reportAttemptMock.mock.calls
       .map((c) => c[2] as any)
       .filter((a) => a.targetId === "waiting" && a.status !== "running");

@@ -388,4 +388,96 @@ describe("target preparation", () => {
     releaseFirst();
     await first;
   });
+
+  it("refreshes bearer via getBearer after slot wait, on retry, and before grounding reports", async () => {
+    let token = "stale-token";
+    let releaseFirst!: () => void;
+    mocks.setup
+      .mockImplementationOnce(
+        () =>
+          new Promise<SetupRecord>((resolve) => {
+            releaseFirst = () => resolve(empty);
+          }),
+      )
+      .mockRejectedValueOnce(
+        new SwarmSetupError({
+          ...empty,
+          status: "failed",
+          readiness: "unavailable",
+          reason: "transport_failed",
+        }),
+      )
+      .mockResolvedValueOnce(empty);
+
+    const base = {
+      ...args(),
+      bearer: "stale-token",
+      getBearer: async () => token,
+      target: { hostId: "h", targetId: "env-tok", serverIds: ["srv-tok"] },
+      swarmMcpTraffic: { swarmRunId: "sr-tok", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(base);
+    const second = prepareTargetGrounding(base);
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    token = "after-wait-token";
+    releaseFirst();
+    await first;
+    // Wait for first setup attempt of `second` to fail and enter retry.
+    await new Promise((r) => setTimeout(r, 10));
+    await second;
+
+    // `second`'s setup turn received the refreshed token acquired after the slot wait.
+    expect(mocks.setup.mock.calls[1]?.[0]?.authHeader).toBe(
+      "Bearer after-wait-token",
+    );
+    expect(mocks.setup.mock.calls[2]?.[0]?.authHeader).toBe(
+      "Bearer after-wait-token",
+    );
+    // Grounding reports for `second` used the refreshed token, never the stale one.
+    const reportBearers = mocks.report.mock.calls.map((c) => c[1]);
+    expect(reportBearers).toContain("after-wait-token");
+    expect(reportBearers.at(-1)).toBe("after-wait-token");
+  });
+
+  it("refreshes bearer via getBearer before reporting queue_wait_exhausted on runTimeoutMs", async () => {
+    const ac = new AbortController();
+    let token = "expired-token";
+    let releaseFirst!: () => void;
+    mocks.setup.mockImplementationOnce(
+      () =>
+        new Promise<SetupRecord>((resolve) => {
+          releaseFirst = () => resolve(empty);
+        }),
+    );
+    const base = {
+      ...args(),
+      bearer: "expired-token",
+      getBearer: async () => token,
+      target: { hostId: "h", targetId: "env-tok-to", serverIds: ["srv-tok-to"] },
+      swarmMcpTraffic: { swarmRunId: "sr-tok-to", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(base);
+    const second = prepareTargetGrounding({
+      ...base,
+      signal: ac.signal,
+      isRunTimeout: () => true,
+    });
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    token = "fresh-timeout-token";
+    ac.abort(new DOMException("run timed out", "AbortError"));
+    await expect(second).rejects.toBeInstanceOf(SwarmSetupError);
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.any(String),
+      "fresh-timeout-token",
+      expect.objectContaining({
+        setup: expect.objectContaining({ reason: "queue_wait_exhausted" }),
+      }),
+      undefined,
+      undefined,
+    );
+    releaseFirst();
+    await first;
+  });
 });
