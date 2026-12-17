@@ -100,6 +100,7 @@ export async function gradeToolOutputSchemas(
    * miss keeps this check yellow at a cost; the rest is setup to change.
    */
   let serverMiss = false;
+  let interruptedCall: string | undefined;
   let badArgsMessage: string | undefined;
   const classifyFailedCall = async (
     toolName: string,
@@ -121,15 +122,11 @@ export async function gradeToolOutputSchemas(
       probe.signal?.throwIfAborted();
       if (!complete || declared.size > 0) {
         if (probe.era === "legacy") throw error;
-        // A lost call neither proves a mismatch nor erases one already seen.
+        // An independent fixture can still demonstrate a violation.
         const reason = errorMessage(error);
         unexercised.push(`${fixture.toolName} did not complete: ${reason}`);
-        if (problems.length > 0) break;
-        return couldNotRunResult(meta, reason, {
-          graded,
-          unexercised,
-          fixtureCount: fixtures.length,
-        });
+        interruptedCall ??= reason;
+        continue;
       }
       graded.push({
         tool: fixture.toolName,
@@ -275,6 +272,10 @@ export async function gradeToolOutputSchemas(
       `Tool results do not honor their declared output schemas: ${problems.join("; ")}`,
       details
     );
+  }
+
+  if (interruptedCall !== undefined) {
+    return couldNotRunResult(meta, interruptedCall, details);
   }
 
   // A result whose schema this check cannot read was never checked. The server

@@ -116,14 +116,15 @@ describe("transport loss during output validation", () => {
     expect(check.error?.message).toContain("transport loss");
   });
 
-  it("preserves a violation already observed before the loss", async () => {
-    const check = await runCheck([
-      { name: "broken", outputSchema: outputSchema(), returns: BROKEN },
-      lost,
-    ]);
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("broken structuredContent");
-  });
+  it.each(["before", "after"])(
+    "reports a violation %s the loss",
+    async (order) => {
+      const bad = { name: "broken", outputSchema: outputSchema(), returns: BROKEN };
+      const check = await runCheck(order === "before" ? [bad, lost] : [lost, bad]);
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toContain("broken structuredContent");
+    }
+  );
 });
 
 describe("an output schema in a dialect the check cannot read", () => {
