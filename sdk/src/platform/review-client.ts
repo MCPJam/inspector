@@ -72,13 +72,15 @@ type ApprovalMockPin = { kind: "mock"; serverId: string; mockVersion: number };
 export type BenchmarkApprovalRef = { projectId:string;requestId:string };
 export type BenchmarkApproval = BenchmarkApprovalRef & {
   suiteId:string;planHash:string;inputHash:string;expiresAt:number;limitMicros:number;
+  remainingMicros?: number;
+  requiredMicros?: number;
   coveredCosts:string[];allowedVariants:string[];requiresNarrowing:boolean;
   status:ApprovalStatus["status"] | "pending" | "declined" | "stale"; allowanceId?:string;
 };
 
 export abstract class ReviewClient extends MockServerClient {
   requestBenchmarkApproval(
-    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];verificationOf?:string;approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
+    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];verificationOf?:string;limitMicros?:number;approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
     options?:Options
   ):Promise<BenchmarkApprovalRef>{
     return this.request("POST", `${project(projectId)}/benchmark-approvals`, { body }, options);

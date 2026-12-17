@@ -201,11 +201,14 @@ describe("review operations", () => {
 
 it("resumes the exact Benchmark request with a new client and stops on decline", async () => {
   const ref = { projectId: PROJECT.id, requestId: "saved" };
-  const plan = { suiteId: "suite", repetitions: 1, planHash: "a".repeat(64), inputHash: "b".repeat(64) };
+  const plan = { suiteId: "suite", limitMicros: 3000000, repetitions: 1, planHash: "a".repeat(64), inputHash: "b".repeat(64) };
   const path = `${BASE}/benchmark-approvals`;
   const first = clientWith({ [`POST ${path}`]: ref });
   const input = { project: PROJECT.id, ...plan };
   expect(requestBenchmarkApprovalOperation.inputSchema.safeParse({ ...input, approve: true }).success).toBe(false);
+  for (const invalid of [{ verificationOf: "original" }, { limitMicros: -1 }, { limitMicros: 0.1 }, { limitMicros: Number.MAX_SAFE_INTEGER + 1 }]) {
+    expect(requestBenchmarkApprovalOperation.inputSchema.safeParse({ ...input, ...invalid }).success).toBe(false);
+  }
   expect(await run(requestBenchmarkApprovalOperation, input, first.client)).toMatchObject(ref);
   expect(first.bodyOf(`POST ${path}`)).toEqual(plan);
   for (const [status, nextAction] of [["pending","await_member_decision"],["active","check_plan"],["declined","stop"]]) {

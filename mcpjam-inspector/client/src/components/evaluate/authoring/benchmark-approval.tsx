@@ -42,6 +42,8 @@ type RequestDetails = Reference & {
   planHash: string;
   inputHash: string;
   limitMicros: number;
+  remainingMicros?: number;
+  requiredMicros?: number;
   expiresAt: number;
   coveredCosts: string[];
   allowedVariants: string[];
@@ -138,6 +140,13 @@ function Decision({ plan }: { plan: RequestDetails }) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const excluded = plan.cells.filter((cell) => cell.reason).length;
+  const pair = Boolean(plan.targets || plan.inventory?.length);
+  const remaining = plan.remainingMicros ?? plan.verification?.remainingMicros;
+  const unavailable =
+    (pair || plan.verification) &&
+    (remaining == null ||
+      plan.requiredMicros == null ||
+      plan.requiredMicros > remaining);
   const usd = (micros: number) =>
     (micros / 1_000_000).toLocaleString("en-US", {
       style: "currency",
@@ -186,10 +195,8 @@ function Decision({ plan }: { plan: RequestDetails }) {
         <section className="space-y-1 text-sm">
           <h2 className="font-medium">Verification only</h2>
           <p>
-            {usd(plan.verification.remainingMicros)} remains of the original{" "}
-            {usd(plan.verification.limitMicros)} budget. Approval does not add
-            funds or extend the expiry. Withdrawing stops future runs under the
-            whole budget.
+            Approval does not add funds or extend the expiry. Withdrawing stops
+            future runs under the whole budget.
           </p>
           <Link
             className="underline"
@@ -203,15 +210,39 @@ function Decision({ plan }: { plan: RequestDetails }) {
           </Link>
         </section>
       )}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-y py-4 text-sm">
+      {pair && (
+        <p className="text-sm">
+          Control and change share the original Benchmark budget. Approval does
+          not add funds or extend the expiry.
+        </p>
+      )}
+      <dl className="grid gap-x-6 gap-y-1 border-y py-4 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-2">
         <dt className="text-muted-foreground">
-          {plan.canWithdraw ||
+          {pair || plan.verification
+            ? "Original maximum"
+            : plan.canWithdraw ||
           plan.status === "active" ||
           plan.status === "revoked"
             ? "Approved maximum"
             : "Requested maximum"}
         </dt>
-        <dd>{usd(plan.limitMicros)} USD across all included work</dd>
+        <dd className="break-words">
+          {usd(plan.verification?.limitMicros ?? plan.limitMicros)} USD across all included work
+        </dd>
+        {remaining != null && (
+          <>
+            <dt className="text-muted-foreground">Remaining funds</dt>
+            <dd>{usd(remaining)}</dd>
+          </>
+        )}
+        {plan.requiredMicros != null && (
+          <>
+            <dt className="text-muted-foreground">
+              {pair ? "Both runs combined" : "Maximum for this plan"}
+            </dt>
+            <dd>{usd(plan.requiredMicros)}</dd>
+          </>
+        )}
         <dt className="text-muted-foreground">Included work</dt>
         <dd>{plan.coveredCosts.join(", ")}</dd>
         <dt className="text-muted-foreground">Run types</dt>
@@ -339,7 +370,13 @@ function Decision({ plan }: { plan: RequestDetails }) {
             </label>
           )}
 
-          <div className="flex justify-end gap-2">
+          {unavailable && (
+            <p role="alert">
+              The remaining budget cannot cover this plan. Check the original
+              approval before continuing.
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="outline"
               disabled={saving}
@@ -348,19 +385,19 @@ function Decision({ plan }: { plan: RequestDetails }) {
               Decline
             </Button>
             <Button
-              disabled={saving || (plan.requiresNarrowing && !narrow)}
+              disabled={saving || unavailable || (plan.requiresNarrowing && !narrow)}
               onClick={() => submit(true)}
             >
               {plan.verification
                 ? "Approve verification"
-                : plan.targets || plan.inventory?.length
-                  ? "Approve Benchmark and Experiment"
+                : pair
+                  ? "Approve control and change"
                   : "Approve Benchmark"}
             </Button>
           </div>
         </>
       ) : (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status">{decisionLabels[plan.status]}</p>
           {(plan.canWithdraw ?? plan.status === "active") && (
             <Button
