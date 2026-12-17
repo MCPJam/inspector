@@ -49,6 +49,8 @@ export interface PlatformClimbRunContext {
 }
 
 export interface PlatformClimb {
+  /** Only on an authorized detail read while the original acceptance holds. */
+  motivation?: { findingId: string };
   id: string;
   projectId: string;
   suiteId: string;
@@ -244,7 +246,7 @@ export interface PlatformClimbMock {
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
 type ExperimentPin =
-  | { kind: "preview"; serverId: string; buildId: string }
+  | { kind: "preview"; serverId: string; buildId: string; catalogHash: string }
   | { kind: "mock"; serverId: string; mockVersion: number };
 
 export interface PlatformExperimentLaunch {

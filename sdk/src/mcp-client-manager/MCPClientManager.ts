@@ -451,7 +451,22 @@ type UpstreamToolDefinition = NonNullable<
  */
 const SUPPRESSED_CANCELLATION_TIMEOUT_MS = 86_400_000;
 
+type ToolCallGuard = (
+  serverId: string,
+  toolName: string,
+  version: string | undefined,
+  catalog: ListToolsResult
+) => void;
+
 export class MCPClientManager {
+  private toolCallGuard?: ToolCallGuard;
+
+  /** Restrict this dedicated manager for its entire lifetime, including retries. */
+  restrictToolCalls(guard: ToolCallGuard) {
+    if (this.toolCallGuard) throw new Error("Tool calls already restricted.");
+    this.toolCallGuard = guard;
+  }
+
   // State management
   private readonly registeredServers = new Map<string, RegisteredServerState>();
   private readonly liveClientStates = new Map<string, LiveClientState>();
@@ -1787,6 +1802,9 @@ export class MCPClientManager {
     // result on the first leg exits immediately, so legacy servers are
     // unaffected.
     const mrtrCollect = this.resolveMrtrCollector(serverId);
+    if (this.toolCallGuard && (mrtrCollect || request.task !== undefined)) {
+      throw new Error("Restricted calls cannot use tasks or input continuations.");
+    }
     if (mrtrCollect && request.task === undefined) {
       // One result state machine: an extension-eligible call goes through the
       // SAME MRTR loop, because `resultType` is a tri-state — a call may run
@@ -1885,6 +1903,22 @@ export class MCPClientManager {
       }
 
       stopSignal?.throwIfAborted();
+      if (this.toolCallGuard) {
+        const catalog = await client.listTools(undefined, {
+          ...schemaLookupOptions,
+          cacheMode: "refresh",
+        });
+        if (this.getCapturedToolDeclarations(serverId)?.capture !== "complete") {
+          throw new Error("Restricted calls require a complete tool catalog.");
+        }
+        this.toolCallGuard(
+          serverId,
+          toolName,
+          client.getServerVersion()?.version,
+          catalog
+        );
+        stopSignal?.throwIfAborted();
+      }
       const plainResult = await this.withElicitationTimeoutSuspension(
         serverId,
         mergedOptions,

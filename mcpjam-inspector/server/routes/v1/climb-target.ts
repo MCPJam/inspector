@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { stableStringifyJson } from "@mcpjam/sdk/widget-runtime";
 import { z } from "zod";
 import type { ExperimentLaunch } from "../../services/evals/recorder.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
@@ -7,6 +9,7 @@ const pin = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("preview"),
     serverId: id,
+    catalogHash: z.string().regex(/^[a-f0-9]{64}$/),
     buildId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:+-]{0,127}$/),
   }),
   z.strictObject({
@@ -52,12 +55,24 @@ export function resolveRoundTarget(request: ExperimentLaunch) {
       pair.control.buildId === pair.candidate.buildId
     )
       refuse();
-    return { serverId: active.serverId, buildId: active.buildId };
+    return {
+      serverId: active.serverId,
+      buildId: active.buildId,
+      catalogHash: active.catalogHash,
+    };
   }
   if (mockVersion < 1 || (active && active.mockVersion !== mockVersion))
     refuse();
   return { serverId: mockServerId, mockPin: { mockServerId, mockVersion } };
 }
+
+type Catalog = {
+  tools: {
+    name: string;
+    annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  }[];
+  nextCursor?: string;
+};
 
 export interface TargetManager {
   getInitializationInfo(
@@ -65,34 +80,62 @@ export interface TargetManager {
   ): { serverVersion?: { version: string } } | undefined;
   listTools(
     id: string,
-  ): Promise<{
-    tools: {
-      annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
-    }[];
-    nextCursor?: string;
-  }>;
+    params: undefined,
+    options: { cacheMode: "refresh" },
+  ): Promise<Catalog>;
+  restrictToolCalls(
+    guard: (
+      serverId: string,
+      toolName: string,
+      version: string | undefined,
+      catalog: Catalog,
+    ) => void,
+  ): void;
 }
 
-// Completion must supply a newly authorized connection: initialization
-// metadata from the execution connection cannot detect a replaced build.
+export function previewCatalogHash(tools: Catalog["tools"]) {
+  return createHash("sha256").update(stableStringifyJson(tools)).digest("hex");
+}
+
 export async function verifyRoundTarget(
   request: ExperimentLaunch,
   manager: TargetManager,
 ) {
-  const { serverId, buildId } = resolveRoundTarget(request);
+  const { serverId, buildId, catalogHash } = resolveRoundTarget(request);
   if (!buildId) return;
-  const { tools, nextCursor } = await manager.listTools(serverId);
-  if (
-    manager.getInitializationInfo(serverId)?.serverVersion?.version !==
-      buildId ||
-    nextCursor ||
-    !tools.length ||
-    tools.some(
-      ({ annotations }) =>
-        annotations?.readOnlyHint !== true ||
-        annotations.destructiveHint === true,
+  function verify(
+    id: string,
+    version: string | undefined,
+    { tools, nextCursor }: Catalog,
+  ) {
+    const names = new Set(tools.map((tool) => tool.name));
+    if (
+      id !== serverId ||
+      version !== buildId ||
+      nextCursor !== undefined ||
+      !tools.length ||
+      names.size !== tools.length ||
+      names.has("") ||
+      tools.some(
+        ({ annotations }) =>
+          annotations?.readOnlyHint !== true ||
+          annotations.destructiveHint === true,
+      ) ||
+      previewCatalogHash(tools) !== catalogHash
     )
-  )
-    refuse();
+      refuse();
+    return names;
+  }
+  const catalog = await manager.listTools(serverId, undefined, {
+    cacheMode: "refresh",
+  });
+  verify(
+    serverId,
+    manager.getInitializationInfo(serverId)?.serverVersion?.version,
+    catalog,
+  );
+  manager.restrictToolCalls((id, name, version, current) => {
+    if (!verify(id, version, current).has(name)) refuse();
+  });
   return buildId;
 }
