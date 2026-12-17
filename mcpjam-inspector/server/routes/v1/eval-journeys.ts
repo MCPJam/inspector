@@ -28,7 +28,10 @@ import {
   unsupportedJourneyLaunch,
 } from "../../services/evals/scripted-journey-launch.js";
 
+import benchmarks from "./eval-benchmarks.js";
+
 const evalJourneys = new Hono();
+evalJourneys.route("/", benchmarks);
 const journeysPath = "/projects/:projectId/eval-journeys";
 const pinPath =
   "/projects/:projectId/eval-suites/:suiteId/cases/:caseId/journey";
