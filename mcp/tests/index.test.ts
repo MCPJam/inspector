@@ -495,6 +495,9 @@ describe("tools listed per caller", () => {
         }
         if (guide === "resume-benchmark-review") {
           expect(guideText).toContain("current support, not verification history");
+          expect(guideText).toContain("bounded history");
+          expect(guideText).toContain("Suggested from this finding");
+          expect(guideText).toContain("Only the member can choose **Save to Benchmark**");
         }
         if (guide === "run-a-benchmark") {
           expect(guideText).toContain("only on the original request");
