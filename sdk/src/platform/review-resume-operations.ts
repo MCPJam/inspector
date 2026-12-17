@@ -54,6 +54,12 @@ const round = z.strictObject({
   climbId: id,
   runId: id.describe("The exact Experiment round run ID."),
 });
+const roundEvidence = z.object({
+  measurement: z.object({
+    assessment: z.enum(["regression", "insufficient_evidence", "descriptive"]),
+  }),
+});
+
 type RoundDecision =
   | { status: "stale"; nextAction: "refresh_experiment" }
   | {
@@ -62,6 +68,7 @@ type RoundDecision =
       climbId: string;
       runId: string;
       status: "running" | "settled" | "failed";
+      measurement?: z.infer<typeof roundEvidence>["measurement"];
       verdict?: "kept" | "reverted" | "not_decided";
       decidedBy?: "member" | "rule";
       decidedAt?: number;
@@ -80,7 +87,7 @@ export const getExperimentDecisionOperation: PlatformOperation<
   name: "get_experiment_decision",
   title: "Check Keep or Revert",
   description:
-    "Resume an exact Experiment round, including a direct objective without a finding. Inspect the settled control. Only changes need Keep or Revert. A rule verdict is not member approval. Never Keep, Revert or start verification automatically.",
+    "Resume an exact Experiment round, including a direct objective without a finding. Inspect the settled control. Only changes need Keep or Revert. When present, measurement.assessment describes evidence, not a verdict. Use get_climb for supporting reasons and next checks. A rule verdict is not member approval. Never Keep, Revert or start verification automatically.",
   readOnly: true,
   inputSchema: round,
   permalink: derivePermalinks((result) => {
@@ -109,12 +116,14 @@ export const getExperimentDecisionOperation: PlatformOperation<
       return { status: "stale", nextAction: "refresh_experiment" };
     }
     const { status, verdict, decidedBy, decidedAt } = match;
+    const evidence = roundEvidence.safeParse(match);
     const result = {
       projectId,
       suiteId,
       climbId,
       runId,
       status,
+      ...(evidence.success ? evidence.data : {}),
       verdict,
       decidedBy,
       decidedAt,

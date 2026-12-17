@@ -76,6 +76,49 @@ describe("review operations", () => {
     expect(requests.every(({ key }) => key.startsWith("GET "))).toBe(true);
   });
 
+  it.each([
+    {
+      assessment: "regression",
+      control: { delta: { passRate: 0 }, goal: { delta: -0.25 } },
+      verdict: "kept",
+      decidedBy: "member",
+      nextAction: "check_verification_eligibility",
+    },
+    {
+      assessment: "insufficient_evidence",
+      control: { reasons: ["missing_goal_grade"], next: "repair_evidence" },
+      verdict: "not_decided",
+      decidedBy: undefined,
+      nextAction: "await_member_decision",
+    },
+    {
+      assessment: "descriptive",
+      control: {},
+      verdict: "kept",
+      decidedBy: "rule",
+      nextAction: "await_member_decision",
+    },
+  ])("keeps $assessment separate from the recorded verdict", async ({
+    assessment, control, verdict, decidedBy, nextAction,
+  }) => {
+    const input = { project: PROJECT.id, suiteId: "suite", climbId: "c", runId: "change" };
+    const { client } = clientWith({
+      [`GET ${BASE}/climbs/c`]: {
+        climb: { id: "c", projectId: PROJECT.id, suiteId: "suite" },
+        rounds: [
+          { runId: "other", measurement: { assessment: "descriptive" } },
+          {
+            runId: "change", kind: "change", status: "settled", decidedBy, verdict,
+            measurement: { assessment, control, parent: { assessment: "descriptive" } },
+          },
+        ],
+      },
+    });
+    const result = await run(getExperimentDecisionOperation, input, client);
+    expect(result).toMatchObject({ verdict, decidedBy, nextAction });
+    expect(result).toHaveProperty("measurement", { assessment });
+  });
+
   it("reopens only the named direct-objective round and distinguishes a rule from a member", async () => {
     const input = { project: PROJECT.id, suiteId: "suite", climbId: "c", runId: "change" };
     for (const [decidedBy, verdict, nextAction] of [
@@ -96,6 +139,7 @@ describe("review operations", () => {
       const result = await run(getExperimentDecisionOperation, input, client);
       expect(result).toMatchObject({ nextAction, verdict, decidedBy });
       expect(result).not.toHaveProperty("decisionReason");
+      expect(result).not.toHaveProperty("measurement");
       expect(await run(getExperimentDecisionOperation, { ...input, runId: "missing" }, client))
         .toEqual({ status: "stale", nextAction: "refresh_experiment" });
     }
