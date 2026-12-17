@@ -34,7 +34,15 @@ vi.mock("@/hooks/use-soft-query", () => ({
   useSoftQuery: (name: string, args: unknown) => state.read(name, args),
 }));
 vi.mock("../../journey-run-review", () => ({
-  JourneyRunReview: () => <div>Real run review entry</div>,
+  JourneyRunReview: ({
+    caseId,
+    revisionId,
+  }: {
+    caseId: string;
+    revisionId: string;
+  }) => (
+    <div data-testid={caseId + ":" + revisionId}>Real run review entry</div>
+  ),
 }));
 const revision: Revision = {
   _id: "revision",
@@ -151,21 +159,79 @@ it.each([1, 2, 3])(
     }
   },
 );
-it("blocks writes on ambiguous pins", async () => {
-  state.read.mockImplementation((name) =>
-    name === "testSuites:getJourneyPin"
-      ? { error: new Error("Duplicate entries") }
-      : {
-          data:
-            name === "testSuites:getTestSuitesOverview"
-              ? [{ suite: benchmark }]
-              : [],
-        },
-  );
-  render(<JourneyPinDialog {...props} />);
-  await open();
-  expect(screen.getByRole("alert")).toHaveTextContent("Duplicate entries");
-  expect(screen.queryByRole("button", { name: "Add Journey" })).toBeNull();
+function duplicatePins() {
+  state.cases = ["first", "second"].map((_id) => ({
+    _id,
+    title: "Trip",
+    testSuiteId: benchmark._id,
+    revisionNumber: 1,
+    evalScenarioRevisionId: revision._id,
+  }));
+  state.read.mockImplementation((name, args) => {
+    if (args === "skip") return {};
+    if (name === "testSuites:getJourneyPin")
+      return { error: new Error("Duplicate entries") };
+    return {
+      data:
+        name === "testSuites:getTestSuitesOverview"
+          ? [{ suite: benchmark }]
+          : state.cases,
+    };
+  });
+}
+
+it.each(["pin", "run"] as const)(
+  "blocks ambiguous %s selections",
+  async (intent) => {
+    duplicatePins();
+    render(<JourneyPinDialog {...props} intent={intent} />);
+    await userEvent.click(screen.getByRole("button"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Duplicate entries");
+    expect(
+      screen.queryByRole("button", {
+        name: /Add Journey|Update revision|Review run/,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("Real run review entry")).toBeNull();
+  },
+);
+
+it.each([
+  { _id: "replacement" },
+  { testSuiteId: "other" },
+  { evalScenarioRevisionId: "changed" },
+  { lastSdkWriteAt: 1 },
+])(
+  "reviews only the explicit duplicate row until it changes: %o",
+  async (change) => {
+    duplicatePins();
+    const dialog = (
+      <JourneyPinDialog {...props} intent="run" initialCaseId="second" />
+    );
+    const view = render(dialog);
+    await userEvent.click(screen.getByRole("button", { name: "Run journey" }));
+    expect(screen.getByTestId("second:revision")).toBeVisible();
+    state.cases[1] = { ...state.cases[1], ...change };
+    view.rerender(
+      <JourneyPinDialog {...props} intent="run" initialCaseId="second" />,
+    );
+    expect(screen.queryByText("Real run review entry")).toBeNull();
+    expect(screen.getByText(/no longer matches/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Review run" })).toBeNull();
+    expect(state.create).not.toHaveBeenCalled();
+  },
+);
+
+it("closes explicit review when access to the Benchmark is lost", async () => {
+  duplicatePins();
+  const run = { ...props, initialCaseId: "first" };
+  const view = render(<JourneyPinDialog {...run} intent="run" />);
+  await userEvent.click(screen.getByRole("button", { name: "Run journey" }));
+  expect(screen.getByTestId("first:revision")).toBeVisible();
+  state.read.mockReturnValue({ error: new Error("Access denied") });
+  view.rerender(<JourneyPinDialog {...run} intent="run" />);
+  expect(screen.queryByText("Real run review entry")).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("Access denied");
 });
 
 it("does not read cases for a stale Benchmark belonging to another accessible project", async () => {
