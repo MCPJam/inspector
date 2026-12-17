@@ -114,22 +114,41 @@ function parseHelp(help) {
 }
 
 /**
+ * Whether `help` is the page of the command at `commandPath`. Text a command
+ * adds after its help can look like a command row, and
+ * `mcpjam <group> <unknown> --help` prints the group's page with exit 0, so
+ * following such a row would never end.
+ */
+function isHelpFor(help, commandPath) {
+  const usage = help.match(/^Usage: (.*)$/m)?.[1] ?? "";
+  // Commander writes an aliased command as `name|alias`.
+  return `${usage.replace("|", " ")} `.startsWith(
+    `mcpjam ${commandPath.join(" ")} `,
+  );
+}
+
+/**
  * A command contacts MCPJam when it or a parent accepts `--api-url`, or when
  * it is asked to `--upload` (`cli/src/lib/deployment-preflight.ts`). The mark
  * goes on the highest command it applies to.
  */
-async function collectTree(main, commandPath, underApiUrl) {
-  const { options, commands } = parseHelp(await helpText(main, commandPath));
+async function collectTree(main, commandPath, help, underApiUrl) {
+  const { options, commands } = parseHelp(help);
   const apiUrl = options.has("--api-url") && !underApiUrl;
+  const children = [];
   for (const child of commands) {
-    Object.assign(
-      child,
-      await collectTree(
+    const childPath = [...commandPath, child.name];
+    const childHelp = await helpText(main, childPath);
+    if (!isHelpFor(childHelp, childPath)) continue;
+    children.push({
+      ...child,
+      ...(await collectTree(
         main,
-        [...commandPath, child.name],
+        childPath,
+        childHelp,
         underApiUrl || options.has("--api-url"),
-      ),
-    );
+      )),
+    });
   }
   return {
     mark: apiUrl
@@ -137,7 +156,7 @@ async function collectTree(main, commandPath, underApiUrl) {
       : options.has("--upload")
         ? "contacts MCPJam with --upload"
         : undefined,
-    children: commands,
+    children,
   };
 }
 
@@ -163,8 +182,8 @@ export async function renderCommandMap() {
   const { main } = await import(
     pathToFileURL(path.join(cliRoot, "dist/index.js")).href
   );
-  const { children: topLevel } = await withoutFeatureCache(() =>
-    collectTree(main, [], false),
+  const { children: topLevel } = await withoutFeatureCache(async () =>
+    collectTree(main, [], await helpText(main, []), false),
   );
   const out = [
     "# mcpjam command map",
