@@ -124,14 +124,17 @@ vi.mock("@/components/hosts/server-picker", () => ({
   ServerPicker: ({
     onChange,
     triggerId,
+    disabled,
   }: {
     onChange: (id: string) => void;
     triggerId?: string;
+    disabled?: boolean;
   }) => (
     <button
       type="button"
       id={triggerId}
       data-testid="generate-server-picker"
+      disabled={disabled}
       onClick={() => onChange("att-other")}
     >
       server group
@@ -314,6 +317,7 @@ describe("SwarmsTab — generate persona", () => {
       'Saved the persona and 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived.',
     );
     expect(toastMock.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("generate-server-picker")).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: /^cancel$/i }),
     ).not.toBeInTheDocument();
@@ -737,6 +741,7 @@ describe("SwarmsTab — generate journeys", () => {
       'Saved 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived.',
     );
     expect(toastMock.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("generate-server-picker")).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: /^cancel$/i }),
     ).not.toBeInTheDocument();

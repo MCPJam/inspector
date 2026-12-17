@@ -510,6 +510,7 @@ export function GenerateSwarmDialog({
                     customized: true,
                   }))
                 }
+                disabled={Boolean(partialSave)}
                 offerClear={false}
                 // BB-3: lead with "server", not "group" — the project
                 // environment editor's exact label.
