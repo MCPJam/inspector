@@ -189,8 +189,9 @@ export async function startHostedEval(
       if (journeyRequest) {
         if (!journeyRequest.success) throw unsupportedJourneyLaunch();
         const bearer = await getConvexBearerForRequest(c);
-        const subject = c.get("authMethod") === "authkit_jwt" ||
-          (source === "api" && c.get("authMethod") === "workos_api_key") ? c.get("workosUserId") : undefined;
+        const method = c.get("authMethod");
+        const delegated = method === "workos_api_key" || method === "workos_agent";
+        const subject = method === "authkit_jwt" || (source === "api" && delegated) ? c.get("workosUserId") : undefined;
         const preflight = await prepareHostedJourneyLaunch(createConvexClient(bearer), bearer, subject, journeyRequest.data, source);
         if (preflight.retry) {
           return {
