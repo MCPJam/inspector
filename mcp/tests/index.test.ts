@@ -498,6 +498,12 @@ describe("tools listed per caller", () => {
           expect(guideText).toContain("bounded history");
           expect(guideText).toContain("Suggested from this finding");
           expect(guideText).toContain("Only the member can choose **Save to Benchmark**");
+          expect(guideText).toMatch(
+            /original `runId` and exact `decidedAt`.*Set only `outcomeRunId`/s,
+          );
+          expect(guideText).toContain("advisory.iterations");
+          expect(guideText).toContain("mark the evidence incomplete");
+          expect(guideText).toContain("Only a member can verify a fix");
         }
         if (guide === "run-a-versioned-experiment") {
           expect(guideText).toMatch(

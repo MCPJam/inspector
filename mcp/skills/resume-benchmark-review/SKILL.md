@@ -23,4 +23,10 @@ Send the run link, finding ID, tool name and backtest summary. Do not put draft 
 
 Only the member can choose **Save to Benchmark**. Saving does not verify a fix or authorize a run.
 
+## Resume from a fresh client
+
+Recover the accepted finding with `list_review_findings`. Keep the same project, `suiteId`, `findingId`, original `runId` and exact `decidedAt`. If `get_finding_resolution` advertises `outcomeRunId`, call it once per authorized, completed ordinary follow-up in that Benchmark. Set only `outcomeRunId` to the follow-up run ID.
+
+Report the linked evaluator version and each `advisory.iterations` entry (`iterationId`, `passed`) by follow-up run, separately from verification state and its supporting run. If the read is unsupported, denied or missing results, mark the evidence incomplete. Do not infer a pass or failure. Only a member can verify a fix in Inspector.
+
 When tracing earlier decisions, treat bounded history as incomplete. A missing finding or run is not evidence that it never existed. Use saved IDs for direct reads and report any gaps.
