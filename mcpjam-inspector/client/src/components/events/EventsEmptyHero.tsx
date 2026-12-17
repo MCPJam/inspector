@@ -40,10 +40,17 @@ export function EventsEmptyHero({
         </p>
         <p className="mt-4 max-w-full text-sm wrap-anywhere">
           {catalog && serverName ? (
-            <>
-              <span className="font-medium">{serverName}</span> doesn’t advertise
-              Events.
-            </>
+            catalog.support.handshakeObserved ? (
+              <>
+                <span className="font-medium">{serverName}</span> doesn’t
+                advertise Events.
+              </>
+            ) : (
+              <>
+                Events support is unknown until Inspector sees the handshake with{" "}
+                <span className="font-medium">{serverName}</span>.
+              </>
+            )
           ) : (
             "Choose an MCP server to get started."
           )}

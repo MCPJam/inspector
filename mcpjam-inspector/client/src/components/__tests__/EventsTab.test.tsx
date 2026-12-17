@@ -319,6 +319,31 @@ describe("EventsTab (local)", () => {
     });
   });
 
+  it("keeps Events support unknown without an observed handshake", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(
+      catalog([], {
+        support: {
+          handshakeObserved: false,
+          declared: false,
+          listChanged: false,
+        },
+      }),
+    );
+    renderTab();
+
+    expect(
+      await screen.findByText(
+        /Events support is unknown until Inspector sees the handshake/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/doesn’t advertise Events/),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Capability details"));
+    expect(screen.getByText("Events support unknown")).toBeVisible();
+    expect(screen.getByText("no handshake observed yet")).toBeVisible();
+  });
+
   it("drops the previous server's capability details once no server is selected", async () => {
     mockLoadEventsCatalog.mockResolvedValue(
       catalog([], {
