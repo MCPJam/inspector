@@ -1,89 +1,51 @@
 import Conformance
 
 /-!
-Prints the S237 fixture table as JSON for the SDK to replay
-(`sdk/tests/verification/s237-lean-fixtures.test.ts`). The table is written
-from the definitions that `Conformance.S237` proves things about, so the
-SDK replays exactly what Lean checked.
+Writes or checks the fixture tables the SDK replays
+(`sdk/tests/verification/`). Each table is written from the definitions its
+rule module proves things about, so the SDK replays exactly what Lean
+checked.
 
-  lake exe export-fixtures > fixtures/s237.json
-  lake exe export-fixtures --check fixtures/s237.json
+  lake exe export-fixtures --write   # regenerate fixtures/*.json
+  lake exe export-fixtures --check   # fail on a stale, missing or extra table
 -/
 
-open Conformance Conformance.S237
+open Conformance
 
-/-- Every string here is an ASCII identifier or a path, so quotes and
-backslashes are the only characters to escape. -/
-def jsonString (s : String) : String :=
-  "\"" ++ ((s.replace "\\" "\\\\").replace "\"" "\\\"") ++ "\""
+def fixturesDir : System.FilePath := "fixtures"
 
-def jsonOption {α : Type} (render : α → String) : Option α → String
-  | some value => render value
-  | none => "null"
+def write : IO UInt32 := do
+  IO.FS.createDirAll fixturesDir
+  for t in allTables do
+    IO.FS.writeFile (fixturesDir / t.file) t.json
+    IO.println s!"wrote {fixturesDir / t.file}"
+  return 0
 
-def jsonBool (b : Bool) : String := if b then "true" else "false"
-
-/-- An object with one field per line at `indent` spaces. -/
-def jsonObject (indent : Nat) (fields : List (String × String)) : String :=
-  let pad := String.ofList (List.replicate (indent + 2) ' ')
-  let close := String.ofList (List.replicate indent ' ')
-  let lines := fields.map fun (key, value) => pad ++ jsonString key ++ ": " ++ value
-  "{\n" ++ ",\n".intercalate lines ++ "\n" ++ close ++ "}"
-
-def fixtureJson (f : Fixture) : String :=
-  let applicable := applies f.revision
-  let graded := f.graded
-  jsonObject 4 [
-    ("id", jsonString f.id),
-    ("server", jsonObject 6 [
-      ("missing", jsonString f.missing.wire),
-      ("loginWall", jsonBool f.loginWall),
-      ("noTools", jsonBool f.noTools),
-      ("protocolVersion", jsonString f.revision.wire)
-    ]),
-    ("expected", jsonString f.expected.wire),
-    ("probes", toString f.probes),
-    ("probedMethod", if applicable then jsonString f.probedMethod else "null"),
-    ("httpStatus", if applicable then jsonOption toString graded.status? else "null"),
-    ("jsonRpcCode", if applicable then jsonOption toString graded.code? else "null")
-  ]
-
-def render : String :=
-  let shape := probe "tools/list"
-  let table := ",\n".intercalate (fixtures.map fun f => "    " ++ fixtureJson f)
-  jsonObject 0 [
-    ("generatedBy", jsonString "sdk/verification: lake exe export-fixtures"),
-    ("check", jsonString "modern-missing-protocol-version-rejected"),
-    ("rule", jsonObject 2 [
-      ("repo", jsonString "modelcontextprotocol/modelcontextprotocol"),
-      ("commit", jsonString "8c5d07c80753556fa05e3f0445da224241a0c094"),
-      ("path", jsonString "docs/specification/2026-07-28/basic/index.mdx"),
-      ("lines", jsonString "381-383"),
-      ("excerptSha256",
-        jsonString "779ef97bfc6abe339d7aa0a28ed20ad68c19682a59dc8feaaa87e79a8f5040dc")
-    ]),
-    ("probe", jsonObject 2 [
-      ("method", jsonString shape.method),
-      ("headerVersion", jsonOption jsonString shape.headerVersion),
-      ("bodyVersion", jsonOption jsonString shape.bodyVersion),
-      ("bodyCapabilities", jsonBool shape.bodyCapabilities)
-    ]),
-    ("fixtures", "[\n" ++ table ++ "\n  ]")
-  ] ++ "\n"
+def check : IO UInt32 := do
+  let mut ok := true
+  for t in allTables do
+    let path := fixturesDir / t.file
+    if !(← path.pathExists) then
+      IO.eprintln s!"{path} is missing"
+      ok := false
+    else if (← IO.FS.readFile path) != t.json then
+      IO.eprintln s!"{path} is out of date"
+      ok := false
+  let written := allTables.map (·.file)
+  for entry in ← fixturesDir.readDir do
+    if entry.fileName.endsWith ".json" && !written.contains entry.fileName then
+      IO.eprintln s!"{entry.path} is not written by any rule"
+      ok := false
+  if ok then
+    IO.println s!"{allTables.length} fixture tables match the Lean models"
+    return 0
+  IO.eprintln "run `lake exe export-fixtures --write` and commit the result"
+  return 1
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | [] =>
-    IO.print render
-    return 0
-  | ["--check", path] =>
-    let current ← IO.FS.readFile path
-    if current == render then
-      IO.println s!"{path} matches the Lean model"
-      return 0
-    else
-      IO.eprintln s!"{path} is out of date: run `lake exe export-fixtures > {path}`"
-      return 1
+  | ["--write"] => write
+  | ["--check"] => check
   | _ =>
-    IO.eprintln "usage: export-fixtures [--check <path>]"
+    IO.eprintln "usage: export-fixtures --write | --check"
     return 2

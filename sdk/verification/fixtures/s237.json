@@ -1,13 +1,15 @@
 {
   "generatedBy": "sdk/verification: lake exe export-fixtures",
   "check": "modern-missing-protocol-version-rejected",
-  "rule": {
-    "repo": "modelcontextprotocol/modelcontextprotocol",
-    "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
-    "path": "docs/specification/2026-07-28/basic/index.mdx",
-    "lines": "381-383",
-    "excerptSha256": "779ef97bfc6abe339d7aa0a28ed20ad68c19682a59dc8feaaa87e79a8f5040dc"
-  },
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/basic/index.mdx",
+      "lines": "381-383",
+      "excerptSha256": "779ef97bfc6abe339d7aa0a28ed20ad68c19682a59dc8feaaa87e79a8f5040dc"
+    }
+  ],
   "probe": {
     "method": "tools/list",
     "headerVersion": "2026-07-28",

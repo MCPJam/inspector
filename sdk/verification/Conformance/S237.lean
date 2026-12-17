@@ -1,4 +1,5 @@
 import Conformance.Verdict
+import Conformance.Table
 
 /-!
 # S237 · `modern-missing-protocol-version-rejected`
@@ -327,5 +328,41 @@ def Answer.status? : Answer → Option Nat
 def Answer.code? : Answer → Option Int
   | .serverError _ code => some code
   | _ => none
+
+/-! ## Export: the table the SDK replays (`sdk/tests/verification/s237.test.ts`) -/
+
+def source : SpecSource :=
+  coreSpec "docs/specification/2026-07-28/basic/index.mdx" "381-383"
+    "779ef97bfc6abe339d7aa0a28ed20ad68c19682a59dc8feaaa87e79a8f5040dc"
+
+def Fixture.json (f : Fixture) : String :=
+  let applicable := applies f.revision
+  let graded := f.graded
+  jsonObject 4 [
+    ("id", jsonString f.id),
+    ("server", jsonObject 6 [
+      ("missing", jsonString f.missing.wire),
+      ("loginWall", jsonBool f.loginWall),
+      ("noTools", jsonBool f.noTools),
+      ("protocolVersion", jsonString f.revision.wire)
+    ]),
+    ("expected", jsonString f.expected.wire),
+    ("probes", toString f.probes),
+    ("probedMethod", if applicable then jsonString f.probedMethod else "null"),
+    ("httpStatus", if applicable then jsonOption toString graded.status? else "null"),
+    ("jsonRpcCode", if applicable then jsonOption jsonInt graded.code? else "null")
+  ]
+
+def table : RuleTable :=
+  let shape := probe "tools/list"
+  { file := "s237.json",
+    json := tableJson "modern-missing-protocol-version-rejected" [source]
+      [("probe", jsonObject 2 [
+        ("method", jsonString shape.method),
+        ("headerVersion", jsonOption jsonString shape.headerVersion),
+        ("bodyVersion", jsonOption jsonString shape.bodyVersion),
+        ("bodyCapabilities", jsonBool shape.bodyCapabilities)
+      ])]
+      (fixtures.map Fixture.json) }
 
 end Conformance.S237
