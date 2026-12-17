@@ -139,6 +139,19 @@ describe("bundledHostCompatCatalog", () => {
     expect(template).not.toHaveProperty("compatibilityEvidence");
   });
 
+  it("preserves both frame observations and accepts catalogs without them", () => {
+    const catalog = hostCompatCatalogSchema.parse({
+      hostsById: {
+        nested: { ...minimalHost("nested"), doubleIframed: true },
+        direct: { ...minimalHost("direct"), doubleIframed: false },
+        unknown: minimalHost("unknown"),
+      },
+    });
+    expect(catalog.hostsById.nested.doubleIframed).toBe(true);
+    expect(catalog.hostsById.direct.doubleIframed).toBe(false);
+    expect(catalog.hostsById.unknown.doubleIframed).toBeUndefined();
+  });
+
   // Catalog metadata and the creation config share one object, and callers
   // save that config straight back through `hosts:updateHost` — whose Convex
   // validator rejects unknown fields. `styleVariablesByTheme` shipped without
@@ -156,6 +169,7 @@ describe("bundledHostCompatCatalog", () => {
       "imageSupport",
       "compatibilityEvidence",
       "styleVariablesByTheme",
+      "doubleIframed",
     ] as const;
 
     for (const host of getCatalogHosts(catalog)) {

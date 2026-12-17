@@ -27,6 +27,7 @@ import {
   type V1ErrorCode,
 } from "./contract.js";
 import { translateStructuredConvexRefusal } from "./convex-errors.js";
+import { v1EvalLaunchRefusal } from "./eval-launch-refusal.js";
 
 /** Canonical error response. */
 export function v1Error(
@@ -302,6 +303,7 @@ export function mapErrorToV1(
       captured: routeError.captured === true,
     };
   }
+  const launchRefusal = v1EvalLaunchRefusal(routeError.code);
   return {
     // Inspector-only, so mapped here like the two above: this device has not
     // approved a stdio server's command. The credential is valid and
@@ -309,9 +311,9 @@ export function mapErrorToV1(
     code:
       routeError.code === ErrorCode.STDIO_COMMAND_APPROVAL_REQUIRED
         ? "FORBIDDEN"
-        : mapInternalCode(routeError.code),
-    message: routeError.message,
-    details: routeError.details,
+        : launchRefusal?.code ?? mapInternalCode(routeError.code),
+    message: launchRefusal?.message ?? routeError.message,
+    details: launchRefusal?.details ?? routeError.details,
     headers: routeError.headers,
     origin: routeError.origin,
     slug: routeError.normalized?.slug,

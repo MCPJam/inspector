@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { stepsSchema } from "../contract/steps.js";
+import { inputAnswersSchema } from "../contract/input-answers.js";
+import { toolApprovalsSchema } from "../contract/tool-approvals.js";
+
+const id = z.string().trim().min(1);
+const revisionNumber = z.number().int().nonnegative();
+
+const goalCompletionSchema = z.strictObject({
+  role: z.enum(["required", "advisory"]),
+  threshold: z.number().min(0).max(1).optional(),
+});
+
+export const saveEvalJourneySchema = z.strictObject({
+  scenarioId: id.optional().describe("Saved Evals Journey ID when editing."),
+  journeyId: id.describe(
+    "Goal ID from list_goals. This is the stored Swarms journeyId."
+  ),
+  expectedHeadRevision: revisionNumber.describe(
+    "Current Journey revision number, or 0 when creating."
+  ),
+  idempotencyKey: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((key) => key.trim().length > 0)
+    .describe("Use the same key only to retry the identical save."),
+  caseDefinition: z.strictObject({
+    title: id,
+    intent: z.string().optional(),
+    steps: stepsSchema.min(1),
+    inputAnswers: inputAnswersSchema.optional(),
+    toolApprovals: toolApprovalsSchema.optional(),
+    isNegativeTest: z.boolean().optional(),
+    scenario: z.string().optional(),
+  }),
+  goalCompletion: goalCompletionSchema.optional(),
+});
+
+export const adoptEvalJourneySchema = z.strictObject({
+  revisionId: id.describe("Exact saved Journey revision ID to pin."),
+  previous: id
+    .nullable()
+    .describe(
+      "Current pin from get_eval_journey_pin, or null for the first adoption."
+    ),
+  expectedCaseRevisionNumber: revisionNumber.describe(
+    "Current case revision number from get_eval_journey_pin."
+  ),
+});
+
+export type SaveEvalJourneyBody = z.infer<typeof saveEvalJourneySchema>;
+export type AdoptEvalJourneyBody = z.infer<typeof adoptEvalJourneySchema>;
+
+export interface PlatformSavedEvalJourney {
+  scenarioId: string;
+  revisionId: string;
+  revision: number;
+}
+
+export interface PlatformEvalJourneyHead extends PlatformSavedEvalJourney {
+  journeyId: string;
+  title: string;
+}
+
+export interface PlatformEvalJourneyRevision extends PlatformSavedEvalJourney {
+  journeyId: string;
+  createdAt: number;
+  createdByUserId: string;
+  goal: { name?: string; goal: string };
+  persona: {
+    personaRefId: string;
+    personaId: string;
+    name: string;
+    role: string;
+  };
+  goalCompletion?: SaveEvalJourneyBody["goalCompletion"];
+  caseDefinition?: SaveEvalJourneyBody["caseDefinition"];
+}
+
+export interface PlatformEvalJourneyPin {
+  caseId: string;
+  revisionId: string | null;
+  caseRevisionNumber: number;
+}

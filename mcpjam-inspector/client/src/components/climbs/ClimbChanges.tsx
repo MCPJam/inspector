@@ -137,7 +137,9 @@ export function HandOver({
   climb,
   rounds,
   serverName,
+  preview,
 }: {
+  preview?: boolean;
   climb: ClimbDoc;
   rounds: Round[];
   serverName: string;
@@ -197,7 +199,7 @@ export function HandOver({
         <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Round {best.number}&apos;s mock did best so far. Make these changes in the server&apos;s code to match it, then rerun the suite on the built server. A keep on a mock is an improvement only once the built server shows it too.
+            Round {best.number}&apos;s mock did best so far. Make these changes in the server&apos;s code to match it, then rerun the {preview ? "Benchmark" : "suite"} on the built server. A keep on a mock is an improvement only once the built server shows it too.
           </p>
         </div>
         {changes.length > 0 ? (
