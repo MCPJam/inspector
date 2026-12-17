@@ -124,7 +124,19 @@ type RoundTotals = {
   tokensPerPass: number | null;
 };
 
+type GoalChange = {
+  before: number | null;
+  after: number | null;
+  delta: number | null;
+};
+
 export interface PlatformClimbComparison {
+  assessment?: "regression" | "insufficient_evidence" | "descriptive";
+  goal?: GoalChange;
+  missingGoalCases?: string[];
+  /** After minus before. A negative token delta means fewer tokens used. */
+  delta?: { passRate: number | null; tokensPerTask: number | null };
+  identicalCalls?: { before: number; after: number };
   status: "descriptive" | "insufficient_evidence";
   reasons: string[];
   missingCases: string[];
@@ -134,6 +146,7 @@ export interface PlatformClimbComparison {
     after: TrialCounts;
     /** Difference in pass rates, after minus before. */
     quality: number;
+    goal?: GoalChange;
     /** Mean tokens saved per task, before minus after. */
     saving: number | null;
   }[];
@@ -155,6 +168,8 @@ export interface PlatformClimbComparison {
 export interface PlatformClimbRoundMeasurement {
   version: 2;
   target: "pass_rate" | "tokens";
+  assessment?: PlatformClimbComparison["assessment"];
+  control?: PlatformClimbComparison;
   parent: PlatformClimbComparison;
   /** The unchanged mock, even if a later round was kept. */
   original: PlatformClimbComparison;

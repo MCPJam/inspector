@@ -103,7 +103,7 @@ export type StartClimbResult = Scoped<{
 }>;
 export type GetClimbResult = Scoped<PlatformClimbRead>;
 export type GetClimbChangesResult = Scoped<PlatformClimbChanges>;
-export type ListClimbsResult = Scoped<PlatformClimbList>;
+export type ListClimbsResult = Scoped<PlatformClimbList & { historyCoverage: "bounded" }>;
 export type StopClimbResult = Scoped<{ stopped: true }>;
 export type SubmitClimbRoundResult = Scoped<{
   climb: string;
@@ -187,7 +187,7 @@ export const getClimbChangesOperation: PlatformOperation<GetClimbChangesInput, G
   name: "get_climb_changes",
   title: "Get a climb's changes",
   description:
-    "Read what a climb's mock changed. Without `round`, the hand-over: the changes a server's owner makes in the server's code so it matches the best round's mock, compared with round 0's unchanged mock. Each change has an `instruction`, the real server's value now (`now`, read from the listing saved with the mock when `listing` is `saved`) and the value to set (`to`). `standIn` marks a change the mock answered by itself, such as saved answers or a tool the server lacks, which needs code written. `prompt` gives the same list as one prompt for a coding agent, `keptRounds` the kept rounds the best mock was built on, and `keptElsewhere` kept rounds it does not carry. With `round`, what that round changed on the mock compared with the round it was measured against, each field with its value before and after, so you can check that a round tried one change. When present, `skillEvidence` reports the skills the server offered, which reached the model, and which files were read. Missing or partial observations are unknown. A read cannot prove a skill caused the result. A kept change held on a mock for the climb's client and models on its suite's cases: build it into the server and rerun the suite before calling it an improvement.",
+    "Read what a climb's mock changed. Without `round`, the hand-over: the changes a server's owner makes in the server's code so it matches the best round's mock, compared with round 0's unchanged mock. Each change has an `instruction`, the real server's value now (`now`, read from the listing saved with the mock when `listing` is `saved`) and the value to set (`to`). `standIn` marks a change the mock answered by itself, such as saved answers or a tool the server lacks, which needs code written. `prompt` gives the same list as one prompt for a coding agent, `keptRounds` the kept rounds the best mock was built on, and `keptElsewhere` kept rounds it does not carry. With `round`, what that round changed on the mock compared with the round it was measured against, each field with its value before and after, so you can check that a round tried one change. When present, `skillEvidence` reports the skills the server offered, which reached the model, and which files were read. Missing or partial observations are unknown. A read cannot prove a skill caused the result. Keeping a change selects it for review. Rebuild the server with the change and rerun the suite before calling it an improvement.",
   readOnly: true,
   permalink: noLink,
   inputSchema: changesInput,
@@ -205,14 +205,14 @@ export const listClimbsOperation: PlatformOperation<ListClimbsInput, ListClimbsR
   name: "list_climbs",
   title: "List climbs",
   description:
-    "List the project's climbs, newest first: each with its server, suite, baseline run, targets, state (ready, running or stopped) and best run so far. When available, previewTargets lists registered read-only builds, catalog hashes, allowed tools and expiry even before the first climb.",
+    "List the project's climbs, newest first: each with its server, suite, baseline run, targets, state (ready, running or stopped) and best run so far. When available, previewTargets lists registered read-only builds, catalog hashes, allowed tools and expiry even before the first climb. This is a bounded history without continuation. Missing entries do not establish absence.",
   readOnly: true,
   permalink: noLink,
   inputSchema: listInput,
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
     const listed = await context.client.listClimbs({ projectId: project.id }, { signal: context.signal });
-    return { ...listed, project: toSelectedProjectInfo(project) };
+    return { ...listed, historyCoverage: "bounded", project: toSelectedProjectInfo(project) };
   },
 };
 
