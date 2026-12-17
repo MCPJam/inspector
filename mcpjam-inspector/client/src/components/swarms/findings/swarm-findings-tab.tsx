@@ -388,6 +388,8 @@ export function SwarmFindingsView({
       {!overview ? (
         <SwarmServerAvailabilityBanner
           summary={wave.serverAvailabilitySummary}
+          launchFailureServerIds={launchFailureServerIds}
+          hasUnknownLaunchFailures={hasUnknownLaunchFailures}
           className="mb-3"
         />
       ) : null}
