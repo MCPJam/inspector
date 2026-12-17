@@ -114,6 +114,7 @@ interface HostRunnerBaseConfig {
   mcpjamFallbackAuth?: McpjamAuthContext & {
     project?: string;
     explicit?: boolean;
+    apiKey?: string;
   };
   mcpjamProject?: string;
   /**
@@ -350,6 +351,7 @@ export class HostRunner implements HostExecutor {
   private readonly mcpjamFallbackAuth?: McpjamAuthContext & {
     project?: string;
     explicit?: boolean;
+    apiKey?: string;
   };
   private readonly mcpjamProject?: string;
   private readonly mcpjamAuth?: McpjamAuthContext;

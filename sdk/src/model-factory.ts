@@ -82,6 +82,7 @@ export interface CreateModelOptions {
   mcpjamFallbackAuth?: McpjamAuthContext & {
     project?: string;
     explicit?: boolean;
+    apiKey?: string;
   };
   apiKey: string;
   baseUrls?: BaseUrls;
@@ -497,17 +498,26 @@ export function createModelFromString(
           );
         } else if (options.mcpjamFallbackAuth?.explicit) {
           client = getMcpjamLeaseClient(
-            {
-              baseUrl: mcpjamBaseUrl,
-              getAuth: options.mcpjamFallbackAuth.getAuth,
-              ...(options.mcpjamFallbackAuth.headers
-                ? { headers: options.mcpjamFallbackAuth.headers }
-                : {}),
-              project: resolveMcpjamProject(
-                mcpjamProject ?? options.mcpjamFallbackAuth.project
-              ),
-              model,
-            },
+            options.mcpjamFallbackAuth.apiKey
+              ? {
+                  baseUrl: mcpjamBaseUrl,
+                  apiKey: options.mcpjamFallbackAuth.apiKey,
+                  project: resolveMcpjamProject(
+                    mcpjamProject ?? options.mcpjamFallbackAuth.project
+                  ),
+                  model,
+                }
+              : {
+                  baseUrl: mcpjamBaseUrl,
+                  getAuth: options.mcpjamFallbackAuth.getAuth,
+                  ...(options.mcpjamFallbackAuth.headers
+                    ? { headers: options.mcpjamFallbackAuth.headers }
+                    : {}),
+                  project: resolveMcpjamProject(
+                    mcpjamProject ?? options.mcpjamFallbackAuth.project
+                  ),
+                  model,
+                },
             options.mcpjamLeaseScope
           );
         } else if (envApiKey) {

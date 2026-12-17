@@ -129,7 +129,13 @@ const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
 
 function toMcpjamFallbackAuth(
   connection: EvalRunContext["connection"]
-): (McpjamAuthContext & { project?: string; explicit?: boolean }) | undefined {
+):
+  | (McpjamAuthContext & {
+      project?: string;
+      explicit?: boolean;
+      apiKey?: string;
+    })
+  | undefined {
   const auth = connection.auth;
   if (!auth) return undefined;
   let getAuth = fallbackAuthGetters.get(auth);
@@ -142,6 +148,7 @@ function toMcpjamFallbackAuth(
     ...(auth.headers ? { headers: auth.headers } : {}),
     ...(connection.project ? { project: connection.project } : {}),
     ...(connection.explicit ? { explicit: true } : {}),
+    ...(connection.apiKey ? { apiKey: connection.apiKey } : {}),
   };
 }
 

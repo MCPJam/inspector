@@ -560,4 +560,45 @@ describe("SDK eval CLI login fallback for mcpjam/* models", () => {
     const mintReq = sent.find((r) => r.url.endsWith("/model-leases"));
     expect(mintReq?.headers.authorization).toBe("Bearer sk_runner_key");
   });
+
+  it("treats explicit mcpjam.apiKey as a fixed key for lease caching and non-loopback HTTP", async () => {
+    vi.stubEnv("MCPJAM_API_KEY", "sk_env_key_a");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const evalTest = new EvalTest({
+      id: "c_fixed_run_key",
+      name: "fixed run key lease reuse",
+      test: async (a) => {
+        const r = await a.run("Say hello.");
+        return r.text.includes("hello");
+      },
+    });
+
+    await evalTest.run(runner, {
+      iterations: 1,
+      mcpjam: {
+        apiKey: "sk_run_key_fixed",
+        baseUrl: "http://internal-staging.test:8000",
+        enabled: false,
+      },
+    });
+    await evalTest.run(runner, {
+      iterations: 1,
+      mcpjam: {
+        apiKey: "sk_run_key_fixed",
+        baseUrl: "http://internal-staging.test:8000",
+        enabled: false,
+      },
+    });
+
+    expect(evalTest.accuracy()).toBe(1);
+    const mints = sent.filter((r) => r.url.endsWith("/model-leases"));
+    expect(mints).toHaveLength(1);
+    expect(mints[0]?.headers.authorization).toBe("Bearer sk_run_key_fixed");
+  });
 });

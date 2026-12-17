@@ -99,6 +99,7 @@ export interface HostRuntimeDefaults {
   mcpjamFallbackAuth?: McpjamAuthContext & {
     project?: string;
     explicit?: boolean;
+    apiKey?: string;
   };
   /** @internal Explicit MCPJam project override. */
   mcpjamProject?: string;
