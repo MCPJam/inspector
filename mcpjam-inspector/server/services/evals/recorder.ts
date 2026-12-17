@@ -147,7 +147,7 @@ export type RoundLaunch = {
 };
 
 export type SuiteRunRecorder = {
-  reviewedPinnedTrace?: true;
+  reviewedBenchmarkCell?: true;
   benchmarkJourney?: BenchmarkLaunch;
   armExecution?: { ownsExecution: boolean; preflight?: ArmPreflight };
   runId: string;
@@ -1235,7 +1235,7 @@ export const startSuiteRunWithRecorder = async ({
       });
       // Ordinary cells of a reviewed Benchmark have no Journey model driver.
       if (benchmark || recorder.armExecution?.ownsExecution)
-        recorder.reviewedPinnedTrace = true;
+        recorder.reviewedBenchmarkCell = true;
     }
   } catch (error) {
     const cause = error instanceof Error ? error.message : String(error);
