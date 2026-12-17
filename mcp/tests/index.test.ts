@@ -494,6 +494,7 @@ describe("tools listed per caller", () => {
           expect(guideText).toContain("current support, not verification history");
         }
         if (guide === "run-a-benchmark") {
+          expect(guideText).toContain("only on the original request");
           expect(guideText).toContain("verificationOf: originalRequestId");
           expect(guideText).toContain("same approved spending limit");
         }
