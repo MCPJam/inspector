@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
   PLATFORM_FEATURE_KEYS,
+  featureAvailabilityFromReport,
   compareEvalRunOperation,
   expandComposeModelChoices,
   generateGoalsOperation,
@@ -97,9 +98,10 @@ function jsonBodyOf(result: ToolResult): Record<string, unknown> {
   return JSON.parse(separator === -1 ? text : text.slice(separator + 2));
 }
 
-const EVERY_FEATURE_ON: Record<string, boolean> = Object.fromEntries(
-  PLATFORM_FEATURE_KEYS.map((key) => [key, true]),
-);
+const EVERY_FEATURE_ON = featureAvailabilityFromReport({
+  enabled: [...PLATFORM_FEATURE_KEYS],
+  organizations: [{ organizationId: "org", enabled: [...PLATFORM_FEATURE_KEYS] }],
+});
 
 function fakeToolContext(
   overrides: {
@@ -176,6 +178,20 @@ const PLAIN_TOOLS = [
   "refresh_mock_server",
   "get_mock_forwarding_policy",
   "set_mock_forwarding_policy",
+  "plan_eval_benchmark",
+  "run_eval_benchmark",
+  "pin_eval_benchmark_journey",
+  "search_review_evidence",
+  "propose_review_evidence",
+  "get_review_status",
+  "get_approval_status",
+  "request_benchmark_approval",
+  "get_benchmark_approval",
+  "get_experiment_decision",
+  "propose_finding_evaluator",
+  "get_finding_resolution",
+  "start_experiment",
+  "submit_experiment_round",
   "get_review_queue",
   "list_session_notes",
   "add_session_note",
@@ -652,6 +668,20 @@ describe("platform tool registration", () => {
       "end_mock_sign_in",
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
+      "plan_eval_benchmark",
+      "run_eval_benchmark",
+      "pin_eval_benchmark_journey",
+      "search_review_evidence",
+      "propose_review_evidence",
+      "get_review_status",
+      "get_approval_status",
+      "request_benchmark_approval",
+      "get_benchmark_approval",
+      "get_experiment_decision",
+      "propose_finding_evaluator",
+      "get_finding_resolution",
+      "start_experiment",
+      "submit_experiment_round",
       "get_review_queue",
       "list_session_notes",
       "add_session_note",

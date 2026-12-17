@@ -272,6 +272,8 @@ The public catalog has six skills. `drive-mcpjam-playground` teaches agent-drive
 
 The hosted guides `review-an-mcp-run` and `climb-an-mcp-server` appear only alongside `get_review_queue` and `get_climb`, respectively. The worker applies the same check to manifest and resource reads. Skill results are private and expire immediately because availability depends on the caller.
 
+The hosted Benchmark, Review and Experiment guides follow the same gates as their tools. Compound gates require one organization with all required flags. Approval and project permissions are checked by the backend at call time.
+
 **The bundle is generated and committed.** `scripts/generate-skills-bundle.mjs` reads the SKILL.md sources, computes SHA-256 digests and byte sizes, and writes `src/generated/SkillsBundle.generated.ts`. After editing a skill, run `npm run bundle:skills -w @mcpjam/mcp` and commit the result; `tests/skillsBundleDrift.test.ts` fails if you forget. The generator is not a build hook because `build:ui` and `deploy` do not build `@mcpjam/sdk`, which it imports on purpose — it must parse frontmatter with the same function a host re-parses with, or we manufacture our own `frontmatter_drift`.
 
 The generator refuses to emit anything MCPJam's own host would refuse: it runs `checkSkillIdentity`, enforces the draft's 512-entry / 16 MiB per-skill limits, and fails the build rather than warning.

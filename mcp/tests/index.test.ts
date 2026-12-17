@@ -446,12 +446,22 @@ describe("tools listed per caller", () => {
   );
 
   it.each([
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", true],
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", false],
+    ["evals-preview climbs eval-experiment-launch", "run-a-versioned-experiment", "submit_experiment_round", true],
+    ["evals-preview climbs eval-experiment-launch", "run-a-versioned-experiment", "submit_experiment_round", false],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", true],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", false],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", false],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", false],
     ["session-review", "review-an-mcp-run", "get_review_queue", true],
     ["session-review", "review-an-mcp-run", "get_review_queue", false],
     ["climbs", "climb-an-mcp-server", "get_climb", true],
     ["climbs", "climb-an-mcp-server", "get_climb", false],
   ] as const)("matches %s guide %s to %s (enabled: %s)", async (feature, guide, tool, enabled) => {
-    const keys = enabled ? [feature] : [];
+    const keys = enabled ? feature.split(" ") : [];
     const uri = `skill://mcpjam/${guide}/SKILL.md`;
     const env = makeEnv({ guestAccess: "mixed" });
     stubOutboundFetch({

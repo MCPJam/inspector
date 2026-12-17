@@ -463,6 +463,7 @@ describe("the route registry is the type list", () => {
       host: `/hosts/id-1?project=${PROJECT}`,
       eval_suite: `/evaluate/suite/id-1?project=${PROJECT}`,
       eval_case: `/evaluate/suite/p-1/test/id-1?project=${PROJECT}`,
+      preview_approval: `/evaluate/preview?tab=benchmarks&approval=id-1&project=${PROJECT}`,
       preview_climb: `/evaluate/preview?tab=experiments&climb=id-1&project=${PROJECT}`,
       eval_run: `/evaluate/suite/p-1/runs/id-1?project=${PROJECT}`,
       eval_run_group: `/evaluate/suite/p-1?view=runs&project=${PROJECT}`,
@@ -740,4 +741,13 @@ describe("Preview decision links", () => {
       build({ ...run, review: { findingId: "id", decidedAt: NaN } })
     ).toThrow(PlatformPermalinkError);
   });
+});
+
+it("keeps a spending request in its project without an approval action", () => {
+  const request = { type: "preview_approval", id: "a&approve=true" } as const;
+  const link = build({ ...request, projectId: PROJECT });
+  expect(link.path).toBe(
+    `/evaluate/preview?tab=benchmarks&approval=a%26approve%3Dtrue&project=${PROJECT}`
+  );
+  expect(() => build(request)).toThrow(PlatformPermalinkError);
 });
