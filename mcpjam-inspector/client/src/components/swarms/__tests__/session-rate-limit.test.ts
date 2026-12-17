@@ -89,7 +89,7 @@ describe("describeSwarmAttemptFailure", () => {
       "Error: View is unavailable",
       undefined,
       "Your provider",
-      true,
+      "session-with-replay",
     );
     expect(error.oneLine).toContain("Open Replay to review recorded interactions.");
   });

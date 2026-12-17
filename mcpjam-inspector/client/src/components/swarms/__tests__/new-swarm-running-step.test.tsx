@@ -914,7 +914,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
           chatSessionId: null,
           status: "failed" as const,
           errorCode: "host_worker_failed",
-          errorMessage: "Backend dependency unavailable",
+          errorMessage: "Error: View is unavailable",
         },
       ],
     };
@@ -941,7 +941,9 @@ describe("NewSwarmRunningStep — session stream pane", () => {
         "Swarm failed",
       ),
     );
-    expect(screen.getByTestId("new-swarm-running-failure")).toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-running-failure")).toHaveTextContent(
+      "Select a failed session to see its error details.",
+    );
   });
 
   it.each(["provider", "account"] as const)(

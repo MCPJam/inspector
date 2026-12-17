@@ -1012,6 +1012,7 @@ export function NewSwarmRunningStep({
           attempt.errorMessage,
           attempt.errorCode,
           providerLabelForModelId(undefined),
+          "run-banner",
         );
         const summary = error.oneLine;
         // Keyed by what the banner prints, so two codes that read the same

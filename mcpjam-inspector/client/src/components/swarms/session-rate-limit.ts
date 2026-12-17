@@ -215,7 +215,7 @@ export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
   providerLabel: string,
-  hasReplay = false,
+  surface: "run-banner" | "session" | "session-with-replay" = "session",
 ): NormalizedError {
   const info = humanizeSwarmAttemptError(rawMessage, errorCode);
   const code = errorCode ?? info.code;
@@ -334,12 +334,18 @@ export function describeSwarmAttemptFailure(
     };
   }
   if (APP_VIEW_UNAVAILABLE.test(info.message)) {
+    const summary = {
+      "run-banner":
+        "The session lost access to the MCP App view. Select a failed session to see its error details.",
+      session:
+        "The session lost access to the MCP App view. Copy the error details for support.",
+      "session-with-replay":
+        "The session lost access to the MCP App view. Open Replay to review recorded interactions.",
+    };
     return {
       ...fallback,
       title: "App view unavailable",
-      oneLine: hasReplay
-        ? "The session lost access to the MCP App view. Open Replay to review recorded interactions."
-        : "The session lost access to the MCP App view. Copy the error details for support.",
+      oneLine: summary[surface],
       likelyCauses: [],
       nextSteps: [],
       ...diagnostics,
