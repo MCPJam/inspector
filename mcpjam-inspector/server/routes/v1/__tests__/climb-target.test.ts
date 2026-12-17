@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { McpServer } from "@modelcontextprotocol/server";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import {
+  previewCatalogHash,
+  type TargetManager,
   resolveRoundTarget,
   verifyRoundTarget,
   roundPair,
@@ -12,6 +14,7 @@ const control = {
   kind: "preview" as const,
   serverId: "search",
   buildId: "search-001",
+  catalogHash: "a".repeat(64),
 };
 const candidate = { ...control, serverId: "preview", buildId: "search-002" };
 const request: ExperimentLaunch = {
@@ -45,15 +48,26 @@ async function check(
   await server.connect(remote);
   await client.connect(local);
   try {
-    return await verifyRoundTarget(arm, {
-      listTools(id) {
-        expect(id).toBe(arm.mockServerId);
-        return client.listTools();
+    const catalogHash = previewCatalogHash((await client.listTools()).tools);
+    const pair = {
+      control: { ...control, catalogHash },
+      candidate: { ...candidate, catalogHash },
+      planHash: "plan",
+      controlRunId: arm.pair?.controlRunId,
+    };
+    return await verifyRoundTarget(
+      { ...arm, pair },
+      {
+        restrictToolCalls() {},
+        listTools(id) {
+          expect(id).toBe(arm.mockServerId);
+          return client.listTools();
+        },
+        getInitializationInfo() {
+          return { serverVersion: client.getServerVersion() };
+        },
       },
-      getInitializationInfo() {
-        return { serverVersion: client.getServerVersion() };
-      },
-    });
+    );
   } finally {
     await Promise.all([client.close(), server.close()]);
   }
@@ -112,4 +126,40 @@ it("preserves the pinned mock route and rejects version substitution", () => {
     mockVersion: 2,
   });
   expect(() => resolveRoundTarget({ ...change, mockVersion: 3 })).toThrow();
+});
+
+it("refuses changed schemas, missing names, another build and pagination at invocation", async () => {
+  const tools = [
+    {
+      name: "search",
+      annotations: { readOnlyHint: true },
+      inputSchema: { type: "object" },
+    },
+  ];
+  const pin = { ...candidate, catalogHash: previewCatalogHash(tools) };
+  let call: Parameters<TargetManager["restrictToolCalls"]>[0] | undefined;
+  await verifyRoundTarget(
+    { ...request, pair: { ...request.pair!, candidate: pin } },
+    {
+      getInitializationInfo: () => ({
+        serverVersion: { version: pin.buildId },
+      }),
+      listTools: async () => ({ tools }),
+      restrictToolCalls(guard) {
+        call = guard;
+      },
+    },
+  );
+  const invoke = (
+    name: string,
+    catalog: Parameters<NonNullable<typeof call>>[3],
+    version = pin.buildId,
+  ) => call!(pin.serverId, name, version, catalog);
+  invoke("search", { tools });
+  expect(() => invoke("other", { tools })).toThrow();
+  expect(() => invoke("search", { tools }, "other")).toThrow();
+  expect(() => invoke("search", { tools, nextCursor: "next" })).toThrow();
+  expect(() => invoke("search", { tools: [...tools, ...tools] })).toThrow();
+  tools[0].inputSchema.type = "string";
+  expect(() => invoke("search", { tools })).toThrow();
 });

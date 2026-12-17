@@ -314,6 +314,7 @@ export const memberClassifications = {
       removeNotificationHandler: UNDOCUMENTED,
       removeServer: UNDOCUMENTED,
       respondToElicitation: UNDOCUMENTED,
+      restrictToolCalls: UNDOCUMENTED,
       setElicitationCallback: UNDOCUMENTED,
       setElicitationHandler: UNDOCUMENTED,
       setLoggingLevel: UNDOCUMENTED,
