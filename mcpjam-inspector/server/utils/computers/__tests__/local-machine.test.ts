@@ -203,6 +203,31 @@ describe("localBashRunner", () => {
     20_000,
   );
 
+  // `setsid` is part of util-linux, so macOS does not have it.
+  it.runIf(process.platform === "linux")(
+    "returns at the deadline when a descendant leaves the process group",
+    async () => {
+      const started = Date.now();
+      const result = await localBashRunner({
+        sandboxId: "local-machine",
+        command: "setsid sleep 60 & echo $!",
+        timeoutMs: 500,
+      });
+      const pid = Number(result.stdout.trim());
+      // `kill(0)` would signal the test run itself.
+      expect(pid).toBeGreaterThan(1);
+      try {
+        expect(Date.now() - started).toBeLessThan(10_000);
+        expect(result.exitCode).toBe(124);
+        // Still running, so the deadline returned the call, not the kill.
+        expect(() => process.kill(pid, 0)).not.toThrow();
+      } finally {
+        process.kill(pid, "SIGKILL");
+      }
+    },
+    20_000,
+  );
+
   it("spawns with the sanitized env", async () => {
     process.env.MCPJAM_LOCAL_MACHINE_TEST_SECRET = "leak-me";
     try {

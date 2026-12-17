@@ -1,5 +1,6 @@
 /**
- * Ends every process a Windows (Git Bash / MSYS2) command started.
+ * Ends the processes a Windows (Git Bash / MSYS2) command started, as far as
+ * MSYS can see them.
  *
  * Windows has no process groups, and `taskkill /T` cannot do the job: MSYS
  * runs each command through a fork stub that exits, so the Windows parent of
