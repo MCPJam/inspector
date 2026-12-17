@@ -25,7 +25,12 @@ vi.mock("@/hooks/useViews", () => ({
   }),
 }));
 vi.mock("@/hooks/useProjects", () => ({
-  useProjectServers: () => ({ servers: [{ _id: "srv-asana", name: "Asana" }] }),
+  useProjectServers: () => ({
+    servers: [
+      { _id: "srv-asana", name: "Asana" },
+      { _id: "srv-linear", name: "Linear" },
+    ],
+  }),
 }));
 vi.mock("../../evals/use-runs-iterations", () => ({
   useRunsIterations: () => ({
@@ -128,6 +133,20 @@ describe("RunServerGroups", () => {
       [asanaAccount],
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps client assignments when accounts name every server and groups are hidden", () => {
+    mocks.showGroups = false;
+    renderWith(
+      [
+        makeRun("r1", "h-claude", ["Asana"], "g-uat"),
+        makeRun("r2", "h-codex", ["Linear"], "g-sim"),
+      ],
+      [asanaAccount, { ...asanaAccount, serverId: "srv-linear" }],
+    );
+    const entries = screen.getAllByTestId("evaluate-run-server-group");
+    expect(entries[0]).toHaveTextContent(/Asana\s*on Claude Code/);
+    expect(entries[1]).toHaveTextContent(/Linear\s*on Codex/);
   });
 
   it("keeps the group beside the servers the accounts name", () => {
