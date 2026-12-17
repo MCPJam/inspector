@@ -6,6 +6,7 @@ import {
   buildHeroStatDeltas,
   pairingKey,
   previousCompletedRunOf,
+  previousLaunchRuns,
   previousHeroIterations,
 } from "../run-verdict-hero-deltas";
 import type { HeroStats } from "../run-verdict-hero-model";
@@ -175,6 +176,16 @@ describe("previous completed run", () => {
         sameGroup,
       ])?._id,
     ).toBe("run-2");
+  });
+
+  it("skips a round even when the previous-run pointer names it", () => {
+    const history = [older, { ...previous, experimentOrigin: {} }, current];
+    expect(previousCompletedRunOf(current, history)).toBe(older);
+    expect(previousLaunchRuns([current], history, previous._id)).toEqual([older]);
+    expect(previousHeroIterations({
+      selectedRuns: [current], suiteRuns: history.slice(1), previousRunId: previous._id,
+      allIterations: [{ suiteRunId: previous._id } as EvalIteration],
+    })).toBeNull();
   });
 
   it("returns nothing for the first run of a pairing", () => {

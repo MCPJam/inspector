@@ -12,8 +12,10 @@ import {
   resultCounts,
   type RunResultsMatrixData,
 } from "../run-results-matrix-model";
-import { iterationOutcome } from "./outcome";
-import { RunOutcomeBadge } from "./run-outcome-badge";
+import {
+  iterationOutcome,
+} from "./outcome";
+import { IterationResultBadge } from "./result-page-parts";
 import { followLink } from "./result-page-links";
 
 export function CaseIterations({
@@ -110,7 +112,7 @@ export function CaseIterations({
                     {target.model}
                   </span>
                 </span>
-                <RunOutcomeBadge result={result} />
+                <IterationResultBadge result={result} />
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {formatRunCaseLatencyMs(iterationLatencyP95([item]))}
                 </span>

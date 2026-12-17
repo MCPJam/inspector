@@ -447,6 +447,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             image: false,
           },
         },
+        structuredContent: "fallback",
       },
       mcpToolResultImageRendering: {
         placement: "inline",
@@ -2366,9 +2367,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--shadow-lg": "0 4px 8px -2px rgb(0 0 0 / .1)",
         },
         dark: {
-          "--color-background-primary": "rgb(14, 14, 14)",
-          "--color-background-secondary": "rgb(33, 33, 33)",
-          "--color-background-tertiary": "rgb(14, 14, 14)",
+          "--color-background-primary": "rgb(0, 0, 0)",
+          "--color-background-secondary": "rgb(27, 27, 27)",
+          "--color-background-tertiary": "rgb(0, 0, 0)",
           "--color-background-inverse": "rgb(237, 237, 237)",
           "--color-background-ghost": "transparent",
           "--color-background-info": "rgb(19, 52, 99)",
@@ -2394,15 +2395,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
           "--color-border-inverse": "rgb(237, 237, 237)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(255, 255, 255)",
+          "--color-border-info": "rgb(2, 133, 255)",
           "--color-border-danger": "rgb(255, 103, 100)",
           "--color-border-success": "rgb(64, 201, 119)",
           "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-          "--color-ring-primary": "rgb(255, 255, 255)",
-          "--color-ring-secondary": "rgb(255, 255, 255)",
-          "--color-ring-inverse": "rgb(255, 255, 255)",
-          "--color-ring-info": "rgb(255, 255, 255)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
           "--color-ring-danger": "rgb(255, 103, 100)",
           "--color-ring-success": "rgb(64, 201, 119)",
           "--color-ring-warning": "rgb(226, 85, 7)",
@@ -2455,7 +2456,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1797292800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -2470,6 +2471,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             image: true,
           },
         },
+        structuredContent: "preferred",
       },
       mcpToolResultImageRendering: {
         placement: "inline",
@@ -2503,7 +2505,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         requestTimeout: 10000,
       },
       clientCapabilities: {
+        elicitation: {
+          form: {},
+          url: {},
+        },
         extensions: {
+          "openai/elicitation": {
+            userVerification: {},
+          },
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -2524,9 +2533,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         styles: {
           variables: {
-            "--color-background-primary": "rgb(14, 14, 14)",
-            "--color-background-secondary": "rgb(33, 33, 33)",
-            "--color-background-tertiary": "rgb(14, 14, 14)",
+            "--color-background-primary": "rgb(0, 0, 0)",
+            "--color-background-secondary": "rgb(27, 27, 27)",
+            "--color-background-tertiary": "rgb(0, 0, 0)",
             "--color-background-inverse": "rgb(237, 237, 237)",
             "--color-background-ghost": "transparent",
             "--color-background-info": "rgb(19, 52, 99)",
@@ -2552,15 +2561,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
             "--color-border-inverse": "rgb(237, 237, 237)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(255, 255, 255)",
+            "--color-border-info": "rgb(2, 133, 255)",
             "--color-border-danger": "rgb(255, 103, 100)",
             "--color-border-success": "rgb(64, 201, 119)",
             "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-            "--color-ring-primary": "rgb(255, 255, 255)",
-            "--color-ring-secondary": "rgb(255, 255, 255)",
-            "--color-ring-inverse": "rgb(255, 255, 255)",
-            "--color-ring-info": "rgb(255, 255, 255)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
             "--color-ring-danger": "rgb(255, 103, 100)",
             "--color-ring-success": "rgb(64, 201, 119)",
             "--color-ring-warning": "rgb(226, 85, 7)",
@@ -2625,7 +2634,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         extensions: {
-          "com.mcpjam/events": {},
+          "com.mcpjam/events": {
+            webhook: true,
+          },
         },
         mcpProtocolVersion: "auto",
         paginationTraversal: "full",
@@ -2636,7 +2647,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
-            name: "openai-mcp",
+            name: "openai-mcp (Codex)",
             version: "1.0.0",
           },
         },
@@ -2672,6 +2683,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "declared",
               cspDirectives: {
                 "frame-src": ["'self'", "data:", "blob:"],
+                "base-uri": ["'none'"],
               },
             },
             permissions: {
@@ -2700,7 +2712,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             toolCancelled: true,
             hostContextChanged: true,
             resourceTeardown: true,
-            toolInfo: true,
+            toolInfo: false,
             openLinks: true,
             serverTools: true,
             serverResources: true,
@@ -2747,45 +2759,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: true,
       styleVariablesByTheme: {
         dark: {
-          "--color-background-primary": "rgb(24, 24, 24)",
-          "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-          "--color-background-tertiary": "rgb(20, 20, 20)",
+          "--color-background-primary":
+            "oklab(0.209035 -0.000485203 -0.000705542)",
+          "--color-background-secondary":
+            "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+          "--color-background-tertiary":
+            "oklab(0.19125 -0.00048602 -0.000705878)",
           "--color-background-inverse": "rgb(255, 255, 255)",
           "--color-background-ghost": "transparent",
           "--color-background-info": "rgb(19, 52, 99)",
-          "--color-background-danger": "rgb(40, 11, 10)",
+          "--color-background-danger":
+            "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
           "--color-background-success":
-            "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-warning":
-            "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
           "--color-text-primary": "rgb(255, 255, 255)",
-          "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-          "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+          "--color-text-secondary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+          "--color-text-tertiary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-text-inverse": "rgb(13, 13, 13)",
-          "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-          "--color-text-info": "rgb(44, 103, 197)",
-          "--color-text-danger": "rgb(255, 103, 100)",
+          "--color-text-ghost":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+          "--color-text-info": "rgb(102, 181, 255)",
+          "--color-text-danger": "rgb(224, 46, 42)",
           "--color-text-success": "rgb(64, 201, 119)",
-          "--color-text-warning": "rgb(255, 133, 73)",
-          "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+          "--color-text-warning": "rgb(226, 85, 7)",
+          "--color-text-disabled":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-border-primary": "rgba(255, 255, 255, 0.157)",
           "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
           "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
           "--color-border-inverse": "rgb(255, 255, 255)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(58, 131, 247)",
-          "--color-border-danger": "rgb(255, 103, 100)",
+          "--color-border-info": "rgb(2, 133, 255)",
+          "--color-border-danger": "rgb(224, 46, 42)",
           "--color-border-success": "rgb(64, 201, 119)",
-          "--color-border-warning": "rgb(255, 133, 73)",
+          "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-          "--color-ring-primary": "rgb(58, 131, 247)",
-          "--color-ring-secondary": "rgb(58, 131, 247)",
-          "--color-ring-inverse": "rgb(58, 131, 247)",
-          "--color-ring-info": "rgb(58, 131, 247)",
-          "--color-ring-danger": "rgb(255, 103, 100)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
+          "--color-ring-danger": "rgb(224, 46, 42)",
           "--color-ring-success": "rgb(64, 201, 119)",
-          "--color-ring-warning": "rgb(255, 133, 73)",
+          "--color-ring-warning": "rgb(226, 85, 7)",
           "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
           "--font-mono":
             'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -2815,11 +2835,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--font-heading-xl-line-height": "1",
           "--font-heading-2xl-line-height": "1",
           "--font-heading-3xl-line-height": "1",
-          "--border-radius-xs": "5px",
-          "--border-radius-sm": "7.5px",
-          "--border-radius-md": "10px",
-          "--border-radius-lg": "12.5px",
-          "--border-radius-xl": "15px",
+          "--border-radius-xs": "4px",
+          "--border-radius-sm": "6px",
+          "--border-radius-md": "8px",
+          "--border-radius-lg": "10px",
+          "--border-radius-xl": "12px",
           "--border-radius-full": "9999px",
           "--border-width-regular": "1px",
           "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -2834,7 +2854,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794441600000,
+      verifiedAt: 1797292800000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "chatgpt-desktop",
@@ -2853,7 +2873,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         requestTimeout: 10000,
       },
       clientCapabilities: {
+        elicitation: {
+          form: {},
+          url: {},
+        },
         extensions: {
+          "openai/elicitation": {
+            userVerification: {},
+          },
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -2874,45 +2901,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         styles: {
           variables: {
-            "--color-background-primary": "rgb(24, 24, 24)",
-            "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-            "--color-background-tertiary": "rgb(20, 20, 20)",
+            "--color-background-primary":
+              "oklab(0.209035 -0.000485203 -0.000705542)",
+            "--color-background-secondary":
+              "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+            "--color-background-tertiary":
+              "oklab(0.19125 -0.00048602 -0.000705878)",
             "--color-background-inverse": "rgb(255, 255, 255)",
             "--color-background-ghost": "transparent",
             "--color-background-info": "rgb(19, 52, 99)",
-            "--color-background-danger": "rgb(40, 11, 10)",
+            "--color-background-danger":
+              "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
             "--color-background-success":
-              "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-warning":
-              "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
             "--color-text-primary": "rgb(255, 255, 255)",
-            "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-            "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+            "--color-text-secondary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+            "--color-text-tertiary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-text-inverse": "rgb(13, 13, 13)",
-            "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-            "--color-text-info": "rgb(44, 103, 197)",
-            "--color-text-danger": "rgb(255, 103, 100)",
+            "--color-text-ghost":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+            "--color-text-info": "rgb(102, 181, 255)",
+            "--color-text-danger": "rgb(224, 46, 42)",
             "--color-text-success": "rgb(64, 201, 119)",
-            "--color-text-warning": "rgb(255, 133, 73)",
-            "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+            "--color-text-warning": "rgb(226, 85, 7)",
+            "--color-text-disabled":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-border-primary": "rgba(255, 255, 255, 0.157)",
             "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
             "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
             "--color-border-inverse": "rgb(255, 255, 255)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(58, 131, 247)",
-            "--color-border-danger": "rgb(255, 103, 100)",
+            "--color-border-info": "rgb(2, 133, 255)",
+            "--color-border-danger": "rgb(224, 46, 42)",
             "--color-border-success": "rgb(64, 201, 119)",
-            "--color-border-warning": "rgb(255, 133, 73)",
+            "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-            "--color-ring-primary": "rgb(58, 131, 247)",
-            "--color-ring-secondary": "rgb(58, 131, 247)",
-            "--color-ring-inverse": "rgb(58, 131, 247)",
-            "--color-ring-info": "rgb(58, 131, 247)",
-            "--color-ring-danger": "rgb(255, 103, 100)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
+            "--color-ring-danger": "rgb(224, 46, 42)",
             "--color-ring-success": "rgb(64, 201, 119)",
-            "--color-ring-warning": "rgb(255, 133, 73)",
+            "--color-ring-warning": "rgb(226, 85, 7)",
             "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
             "--font-mono":
               'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -2942,11 +2977,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--font-heading-xl-line-height": "1",
             "--font-heading-2xl-line-height": "1",
             "--font-heading-3xl-line-height": "1",
-            "--border-radius-xs": "5px",
-            "--border-radius-sm": "7.5px",
-            "--border-radius-md": "10px",
-            "--border-radius-lg": "12.5px",
-            "--border-radius-xl": "15px",
+            "--border-radius-xs": "4px",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "10px",
+            "--border-radius-xl": "12px",
             "--border-radius-full": "9999px",
             "--border-width-regular": "1px",
             "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -2973,14 +3008,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         extensions: {
-          "com.mcpjam/events": {},
+          "com.mcpjam/events": {
+            webhook: true,
+          },
         },
         mcpProtocolVersion: "auto",
         toolResultAuthChallenge: "prompt",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
-            name: "openai-mcp",
+            name: "openai-mcp (Codex)",
             version: "1.0.0",
           },
         },
@@ -2991,7 +3028,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "chatgpt",
-              version: "26.1103.60933",
+              version: "26.1212.21740",
             },
           },
           compatRuntime: {
@@ -3010,11 +3047,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "declared",
               cspDirectives: {
                 "frame-src": ["'self'", "data:", "blob:"],
+                "base-uri": ["'none'"],
               },
             },
             permissions: {
               mode: "custom",
-              allow: {},
+              allow: {
+                microphone: true,
+                clipboardWrite: true,
+              },
             },
             browserStorage: {
               localStorage: true,
@@ -3038,7 +3079,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
-            sandboxPermissions: false,
+            sandboxPermissions: true,
+            toolInfo: false,
+            widgetDisplayModeRequests: "accept",
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -3055,8 +3098,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             toolResult: {
               structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
-            downloadFile: false,
+            downloadFile: true,
           },
         },
       },
@@ -4723,7 +4773,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26"],
-      verifiedAt: 1786665600000,
+      verifiedAt: 1797379200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4790,7 +4840,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
         platform: "desktop",
         deviceCapabilities: {
           touch: false,
@@ -4899,8 +4949,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: {
-            name: "goose-desktop",
-            version: "1.38.0",
+            name: "goose-app",
+            version: "1.63.0",
           },
         },
         apps: {
@@ -4914,15 +4964,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
             toolCancelled: false,
-            hostContextChanged: false,
+            hostContextChanged: true,
             resourceTeardown: false,
             toolInfo: true,
             openLinks: true,
-            serverTools: false,
+            serverTools: true,
             serverResources: false,
             logging: false,
             updateModelContext: false,
-            message: false,
+            message: true,
             sandboxPermissions: false,
             cspFrameDomains: false,
             cspBaseUriDomains: false,
@@ -4938,6 +4988,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               font: false,
               media: false,
             },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
             resourcePrefersBorder: true,
             downloadFile: false,
             requestTeardown: false,
@@ -4947,6 +5007,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openaiApps: false,
           },
           sandbox: {
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
               cspDirectives: {
@@ -5546,7 +5607,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "GitHub Copilot Desktop",
       provenance: "probe",
       rendersMcpApps: true,
-      verifiedAt: 1797120000000,
+      verifiedAt: 1797292800000,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
       modelVisibleMcpToolResults: {
         directContent: {
@@ -5574,6 +5635,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       clientCapabilities: {
         extensions: {
+          "io.modelcontextprotocol/tasks": {},
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -5615,6 +5677,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           left: 0,
         },
         locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
         containerDimensions: {
           width: 724,
           maxHeight: 6000,
@@ -5622,6 +5687,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         displayMode: "inline",
         availableDisplayModes: ["inline", "fullscreen"],
         styles: {
+          css: {
+            fonts:
+              '@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}',
+          },
           variables: {
             "--color-background-primary": "light-dark(#fff, #101112)",
             "--color-background-secondary": "light-dark(#f7f8f8, #191b1d)",
@@ -5703,10 +5772,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         paginationTraversal: "full",
+        extensions: {
+          "com.mcpjam/tasks": {
+            enabled: true,
+          },
+        },
         initialize: {
           clientInfo: {
             name: "github/autopilot",
-            version: "1.7.0",
+            version: "1.8.0",
           },
           supportedProtocolVersions: ["2025-11-25"],
         },
@@ -5721,6 +5795,12 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openaiApps: false,
           },
           sandbox: {
+            browserStorage: {
+              localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
+            },
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
             },
@@ -5729,6 +5809,20 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
           },
           mcpAppsOverrides: {
+            toolCancelled: true,
+            resourcePrefersBorder: true,
+            cspConnectDomains: {
+              fetch: true,
+              xhr: true,
+              websocket: true,
+            },
+            cspResourceDomains: {
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
             hostContextChanged: true,
             resourceTeardown: true,
             toolInfo: true,
@@ -5968,7 +6062,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1795996800000,
+      verifiedAt: 1797292800000,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "rgb(255, 255, 255)",
@@ -6053,45 +6147,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--shadow-lg": "rgba(0, 0, 0, 0.1) 0px 4px 8px -2px",
         },
         dark: {
-          "--color-background-primary": "rgb(24, 24, 24)",
-          "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-          "--color-background-tertiary": "rgb(20, 20, 20)",
+          "--color-background-primary":
+            "oklab(0.209035 -0.000485203 -0.000705542)",
+          "--color-background-secondary":
+            "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+          "--color-background-tertiary":
+            "oklab(0.19125 -0.00048602 -0.000705878)",
           "--color-background-inverse": "rgb(255, 255, 255)",
           "--color-background-ghost": "transparent",
           "--color-background-info": "rgb(19, 52, 99)",
-          "--color-background-danger": "rgb(40, 11, 10)",
+          "--color-background-danger":
+            "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
           "--color-background-success":
-            "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-warning":
-            "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+            "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
           "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
           "--color-text-primary": "rgb(255, 255, 255)",
-          "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-          "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+          "--color-text-secondary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+          "--color-text-tertiary":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-text-inverse": "rgb(13, 13, 13)",
-          "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-          "--color-text-info": "rgb(44, 103, 197)",
-          "--color-text-danger": "rgb(255, 103, 100)",
+          "--color-text-ghost":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+          "--color-text-info": "rgb(102, 181, 255)",
+          "--color-text-danger": "rgb(224, 46, 42)",
           "--color-text-success": "rgb(64, 201, 119)",
-          "--color-text-warning": "rgb(255, 133, 73)",
-          "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+          "--color-text-warning": "rgb(226, 85, 7)",
+          "--color-text-disabled":
+            "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
           "--color-border-primary": "rgba(255, 255, 255, 0.157)",
           "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
           "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
           "--color-border-inverse": "rgb(255, 255, 255)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(58, 131, 247)",
-          "--color-border-danger": "rgb(255, 103, 100)",
+          "--color-border-info": "rgb(2, 133, 255)",
+          "--color-border-danger": "rgb(224, 46, 42)",
           "--color-border-success": "rgb(64, 201, 119)",
-          "--color-border-warning": "rgb(255, 133, 73)",
+          "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-          "--color-ring-primary": "rgb(58, 131, 247)",
-          "--color-ring-secondary": "rgb(58, 131, 247)",
-          "--color-ring-inverse": "rgb(58, 131, 247)",
-          "--color-ring-info": "rgb(58, 131, 247)",
-          "--color-ring-danger": "rgb(255, 103, 100)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
+          "--color-ring-danger": "rgb(224, 46, 42)",
           "--color-ring-success": "rgb(64, 201, 119)",
-          "--color-ring-warning": "rgb(255, 133, 73)",
+          "--color-ring-warning": "rgb(226, 85, 7)",
           "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
           "--font-mono":
             'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -6121,11 +6223,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--font-heading-xl-line-height": "1",
           "--font-heading-2xl-line-height": "1",
           "--font-heading-3xl-line-height": "1",
-          "--border-radius-xs": "5px",
-          "--border-radius-sm": "7.5px",
-          "--border-radius-md": "10px",
-          "--border-radius-lg": "12.5px",
-          "--border-radius-xl": "15px",
+          "--border-radius-xs": "4px",
+          "--border-radius-sm": "6px",
+          "--border-radius-md": "8px",
+          "--border-radius-lg": "10px",
+          "--border-radius-xl": "12px",
           "--border-radius-full": "9999px",
           "--border-width-regular": "1px",
           "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -6191,11 +6293,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
           "openai/elicitation": {
             form: {},
+            userVerification: {},
           },
           "openai/form": {},
         },
         elicitation: {
           form: {},
+          url: {},
+        },
+        experimental: {
+          "openai/visibility": {
+            enabled: true,
+          },
         },
       },
       hostContext: {
@@ -6218,45 +6327,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         styles: {
           variables: {
-            "--color-background-primary": "rgb(24, 24, 24)",
-            "--color-background-secondary": "rgba(54, 54, 54, 0.96)",
-            "--color-background-tertiary": "rgb(20, 20, 20)",
+            "--color-background-primary":
+              "oklab(0.209035 -0.000485203 -0.000705542)",
+            "--color-background-secondary":
+              "oklab(0.332888 -0.000479704 -0.000703133 / 0.960784)",
+            "--color-background-tertiary":
+              "oklab(0.19125 -0.00048602 -0.000705878)",
             "--color-background-inverse": "rgb(255, 255, 255)",
             "--color-background-ghost": "transparent",
             "--color-background-info": "rgb(19, 52, 99)",
-            "--color-background-danger": "rgb(40, 11, 10)",
+            "--color-background-danger":
+              "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
             "--color-background-success":
-              "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(64, 201, 119) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-warning":
-              "color-mix(in srgb, rgb(255, 133, 73) 12%, rgb(40, 40, 40))",
+              "color-mix(in srgb, rgb(226, 85, 7) 12%, oklab(0.276846 -0.00048218 -0.000704213))",
             "--color-background-disabled": "rgba(255, 255, 255, 0.05)",
             "--color-text-primary": "rgb(255, 255, 255)",
-            "--color-text-secondary": "color(srgb 1 1 1 / 0.65)",
-            "--color-text-tertiary": "rgba(255, 255, 255, 0.498)",
+            "--color-text-secondary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.65)",
+            "--color-text-tertiary":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-text-inverse": "rgb(13, 13, 13)",
-            "--color-text-ghost": "rgba(255, 255, 255, 0.498)",
-            "--color-text-info": "rgb(44, 103, 197)",
-            "--color-text-danger": "rgb(255, 103, 100)",
+            "--color-text-ghost":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
+            "--color-text-info": "rgb(102, 181, 255)",
+            "--color-text-danger": "rgb(224, 46, 42)",
             "--color-text-success": "rgb(64, 201, 119)",
-            "--color-text-warning": "rgb(255, 133, 73)",
-            "--color-text-disabled": "rgba(255, 255, 255, 0.498)",
+            "--color-text-warning": "rgb(226, 85, 7)",
+            "--color-text-disabled":
+              "oklab(0.999994 -0.00150272 -0.00219881 / 0.498039)",
             "--color-border-primary": "rgba(255, 255, 255, 0.157)",
             "--color-border-secondary": "rgba(255, 255, 255, 0.082)",
             "--color-border-tertiary": "rgba(255, 255, 255, 0.082)",
             "--color-border-inverse": "rgb(255, 255, 255)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(58, 131, 247)",
-            "--color-border-danger": "rgb(255, 103, 100)",
+            "--color-border-info": "rgb(2, 133, 255)",
+            "--color-border-danger": "rgb(224, 46, 42)",
             "--color-border-success": "rgb(64, 201, 119)",
-            "--color-border-warning": "rgb(255, 133, 73)",
+            "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.157)",
-            "--color-ring-primary": "rgb(58, 131, 247)",
-            "--color-ring-secondary": "rgb(58, 131, 247)",
-            "--color-ring-inverse": "rgb(58, 131, 247)",
-            "--color-ring-info": "rgb(58, 131, 247)",
-            "--color-ring-danger": "rgb(255, 103, 100)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
+            "--color-ring-danger": "rgb(224, 46, 42)",
             "--color-ring-success": "rgb(64, 201, 119)",
-            "--color-ring-warning": "rgb(255, 133, 73)",
+            "--color-ring-warning": "rgb(226, 85, 7)",
             "--font-sans": '-apple-system, "system-ui", "Segoe UI", sans-serif',
             "--font-mono":
               'ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace',
@@ -6286,11 +6403,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--font-heading-xl-line-height": "1",
             "--font-heading-2xl-line-height": "1",
             "--font-heading-3xl-line-height": "1",
-            "--border-radius-xs": "5px",
-            "--border-radius-sm": "7.5px",
-            "--border-radius-md": "10px",
-            "--border-radius-lg": "12.5px",
-            "--border-radius-xl": "15px",
+            "--border-radius-xs": "4px",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "10px",
+            "--border-radius-xl": "12px",
             "--border-radius-full": "9999px",
             "--border-width-regular": "1px",
             "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -6319,7 +6436,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "chatgpt",
-              version: "26.1120.50957",
+              version: "26.1212.21740",
             },
           },
           pluginExtensions: {
@@ -6492,7 +6609,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: false,
       supportedProtocolVersions: ["2026-07-28"],
       verifiedAt: 1796860800000,
-      modelVisibleMcpToolResults: {},
+      modelVisibleMcpToolResults: {
+        structuredContent: "fallback",
+      },
       mcpToolResultImageRendering: {},
       hostStyle: "opencode",
       modelId: "anthropic/claude-haiku-4.5",
@@ -8087,7 +8206,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-11-25"],
       verifiedAt: 1794355200000,
-      modelVisibleMcpToolResults: {},
+      modelVisibleMcpToolResults: {
+        structuredContent: "both",
+      },
       mcpToolResultImageRendering: {},
       hostStyle: "grokbot",
       modelId: "anthropic/claude-haiku-5.5",

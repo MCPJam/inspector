@@ -29,6 +29,7 @@ import {
   clientAndModelLine,
   formatTargetNumber,
   plural,
+  previewClimbPath,
   runPath,
   targetNoise,
 } from "./climb-format";
@@ -51,7 +52,9 @@ export function ClimbPage({
   projectId,
   linkMockId,
   onLinkDone,
+  preview,
 }: {
+  preview?: boolean;
   climbId: string;
   projectId: string;
   /** The mock in the agent's sign-in link (`?signIn=`), if any. */
@@ -60,7 +63,8 @@ export function ClimbPage({
   onLinkDone?: () => void;
 }) {
   const navigate = useAppNavigate();
-  const detail = useQuery(getClimb, { climbId });
+  const result = useQuery(getClimb, { climbId });
+  const detail = preview && result?.climb.projectId !== projectId ? undefined : result;
   const servers = useQuery(getProjectServers, { projectId });
   const stop = useMutation(stopClimb);
   const [picked, setPicked] = useState<number | null>(null);
@@ -87,6 +91,19 @@ export function ClimbPage({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const openDetails = ready ? () => setDetailsOpen(true) : undefined;
 
+  if (preview && result !== undefined && !detail) {
+    return (
+      <EmptyState
+        icon={Mountain}
+        title="Climb unavailable in this project"
+        description="Choose a climb from this project or switch projects."
+      >
+        <Button variant="outline" onClick={() => navigate(previewClimbPath(projectId))}>
+          Back to Experiments
+        </Button>
+      </EmptyState>
+    );
+  }
   if (detail === undefined) {
     return (
       <div className="flex flex-col gap-3 p-6" role="status" aria-label="Loading climb">
@@ -103,7 +120,7 @@ export function ClimbPage({
   const selected =
     listed.find((r) => r.number === picked) ?? listed[listed.length - 1];
   const server = servers?.find((s) => s._id === climb.serverId)?.name;
-  const baselinePath = runPath(climb.suiteId, climb.baselineRunId);
+  const baselinePath = runPath(climb, climb.baselineRunId, preview);
   const best = bestSoFar(climb, rounds);
 
   const onStop = async () => {
@@ -122,9 +139,9 @@ export function ClimbPage({
             variant="ghost"
             size="sm"
             className="-ml-2 w-fit text-muted-foreground"
-            onClick={() => navigate("/climbs")}
+            onClick={() => navigate(preview ? previewClimbPath(projectId) : "/climbs")}
           >
-            <ArrowLeft /> Back to climbs
+            <ArrowLeft /> {preview ? "Back to Experiments" : "Back to climbs"}
           </Button>
           <h1 className="text-xl font-semibold tracking-tight">
             Climb on {server ?? "a server"}
@@ -234,6 +251,7 @@ export function ClimbPage({
       </section>
 
       <HandOver
+        preview={preview}
         climb={climb}
         rounds={rounds}
         serverName={server ?? "the server"}
@@ -248,6 +266,7 @@ export function ClimbPage({
         />
       ) : !baselineRound ? (
         <ClimbStart
+          preview={preview}
           climbId={climbId}
           projectId={projectId}
           serverId={climb.serverId}
@@ -286,7 +305,7 @@ export function ClimbPage({
             ) : null}
           </ol>
           {selected ? (
-            <RoundDetail climb={climb} round={selected} rounds={rounds} knownModels={hostedCatalog} />
+            <RoundDetail climb={climb} round={selected} rounds={rounds} knownModels={hostedCatalog} preview={preview} />
           ) : null}
         </div>
       )}

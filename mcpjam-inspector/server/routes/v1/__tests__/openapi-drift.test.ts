@@ -159,6 +159,7 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "get /projects/{projectId}/climbs/{climbId}",
       "get /projects/{projectId}/climbs/{climbId}/changes",
       "post /projects/{projectId}/climbs/{climbId}/stop",
+      "post /projects/{projectId}/climbs/{climbId}/launch",
       "post /projects/{projectId}/climbs/{climbId}/rounds",
     ],
   },
@@ -561,6 +562,17 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
   {
     reason: "Not shown to everyone yet, and it has no per-organization gate.",
     routes: ["get /projects/{projectId}/eval-suites/{suiteId}/run-disclosure"],
+  },
+  {
+    features: ["evals-preview"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",
+      "get /projects/{projectId}/eval-journeys",
+      "post /projects/{projectId}/eval-journeys",
+      "get /projects/{projectId}/eval-journeys/revisions/{revisionId}",
+      "get /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey",
+      "put /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey",
+    ],
   },
   // Evaluation reports.
   {

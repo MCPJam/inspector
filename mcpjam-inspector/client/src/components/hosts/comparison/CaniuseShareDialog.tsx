@@ -1,3 +1,4 @@
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@mcpjam/design-system/cn";
 import { Download, Link2, Share2 } from "lucide-react";
@@ -86,6 +87,7 @@ export function CaniuseImageShareDialog({
   iconOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const mode = useCaniuseMode();
   const [imageState, setImageState] = useState<"loading" | "ready" | "error">("loading");
   const [feedback, setFeedback] = useState("");
   const [showLink, setShowLink] = useState(false);
@@ -160,7 +162,7 @@ export function CaniuseImageShareDialog({
       </DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
-        className="dark caniuse-dialog max-h-[calc(100dvh-2rem)] overflow-auto border-0 text-foreground sm:max-w-[680px]"
+        className={`${mode} caniuse-dialog max-h-[calc(100dvh-2rem)] overflow-auto border-0 text-foreground sm:max-w-[680px]`}
       >
         <DialogTitle>{title}</DialogTitle>
         <div className="relative aspect-[1200/630] overflow-hidden rounded-lg bg-background">
@@ -168,7 +170,7 @@ export function CaniuseImageShareDialog({
             ref={setCanvas}
             width={CARD_WIDTH}
             height={CARD_HEIGHT}
-            className="block h-auto w-full"
+            className="dark caniuse-artwork block h-auto w-full"
             role="img"
             aria-label={post}
           />

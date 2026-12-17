@@ -67,6 +67,7 @@ export const PLATFORM_FEATURE_KEYS = [
   "scheduled-evals",
   "export-destinations",
   "evaluation-reports",
+  "evals-preview",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -106,6 +107,7 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "scheduled-evals": "Scheduled evals",
   "export-destinations": "Export destinations",
   "evaluation-reports": "Evaluation reports",
+  "evals-preview": "Evals preview",
 };
 
 /**
@@ -395,6 +397,12 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   compare_eval_run: null,
   list_eval_run_iterations: null,
   get_eval_iteration_trace: null,
+  list_eval_journeys: "evals-preview",
+  get_eval_journey_revision: "evals-preview",
+  save_eval_journey: "evals-preview",
+  get_eval_journey_pin: "evals-preview",
+  adopt_eval_journey: "evals-preview",
+  get_eval_iteration_origin: "evals-preview",
   cancel_eval_run: null,
   waive_eval_gate: null,
   get_eval_gate_waiver: null,

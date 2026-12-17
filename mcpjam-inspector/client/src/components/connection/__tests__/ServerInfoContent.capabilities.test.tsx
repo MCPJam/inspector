@@ -13,24 +13,16 @@ const server = createConnectedServer({
   initializationInfo: {
     protocolVersion: "2025-11-25",
     serverCapabilities: { tools: {}, prompts: {} },
+    clientCapabilities: { elicitation: {} },
   },
 });
 
 describe("ServerInfoContent's capabilities", () => {
-  it("reads initializationInfo when the canvas gives it nothing", () => {
+  it("shows the raw server and client JSON without a summary line", () => {
     render(<ServerInfoContent sections="info" server={server} />);
-    expect(screen.getByText("Tools, Prompts")).toBeInTheDocument();
-  });
-
-  it("shows the server canvas's evaluated capabilities instead", () => {
-    render(
-      <ServerInfoContent
-        sections="info"
-        server={server}
-        evaluatedCapabilities={["Tools", "Resources"]}
-      />,
-    );
-    expect(screen.getByText("Tools, Resources")).toBeInTheDocument();
+    expect(screen.getByText("Server Capabilities")).toBeInTheDocument();
+    expect(screen.getByText("Client Capabilities")).toBeInTheDocument();
+    expect(screen.queryByText("Capabilities")).toBeNull();
     expect(screen.queryByText("Tools, Prompts")).toBeNull();
   });
 

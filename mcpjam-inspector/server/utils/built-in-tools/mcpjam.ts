@@ -436,6 +436,18 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  list_eval_journeys:
+    "Evals Preview and its gated agent APIs own saved Journey discovery within a selected project.",
+  get_eval_journey_revision:
+    "Evals Preview and its gated agent APIs show the frozen persona, goal and grading settings of a selected revision.",
+  save_eval_journey:
+    "Evals Preview owns scripted authoring, and its gated agent APIs save against an explicit Journey head revision.",
+  get_eval_journey_pin:
+    "Evals Preview and its gated agent APIs show which exact Journey revision a Benchmark case uses.",
+  adopt_eval_journey:
+    "Evals Preview and its gated agent APIs require the current case revision and previous pin before replacing a Benchmark case pin.",
+  get_eval_iteration_origin:
+    "The Evals preview limits source session lookup to the iteration view and agent APIs.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:

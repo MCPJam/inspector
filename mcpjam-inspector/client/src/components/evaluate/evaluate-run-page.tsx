@@ -17,6 +17,8 @@ import {
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
+import { JourneyRunFacts } from "./journey-run-facts";
+import { PreviewRunFindings } from "./authoring/preview-run-findings";
 import { UncertainWritesLine } from "./uncertain-writes-notice";
 import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
@@ -39,8 +41,10 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
-import { buildEvaluatePath } from "@/lib/app-navigation";
+import { buildEvaluatePath, useCurrentLocationParts } from "@/lib/app-navigation";
+import { previewResultOrigin } from "./authoring/preview-result-navigation";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -57,6 +61,7 @@ import { EvaluateRunCompare } from "./evaluate-run-compare";
 import { ReviewView } from "../review/review-view";
 import { RunPageTabs } from "../review/run-page-tabs";
 import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
+import { JourneyClimbFromRunAction } from "../climbs/JourneyClimbFromRunAction";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { RunActivity } from "./run-header-activity";
@@ -131,8 +136,10 @@ export function EvaluateRunPage({
   view,
   onViewChange,
   ciTarget,
+  preview,
   children,
 }: {
+  preview?: boolean;
   run: EvalSuiteRun;
   hostNamesById: Map<string, string | null>;
   otherRuns: readonly EvalSuiteRunListItem[];
@@ -162,10 +169,36 @@ export function EvaluateRunPage({
   ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
-  const reviewTab =
-    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
+  const reviewEnabled = useFeatureFlagEnabled("session-review-enabled");
+  const reviewTab = reviewEnabled === true && onViewChange;
+  const { search } = useCurrentLocationParts();
+  // A URL hint can hide outcomes before access resolves, never grant Preview.
+  const blindPreview =
+    view === "review" && (preview || !!previewResultOrigin(search, run.suiteId));
   // A climb starts from a completed run, so a finished run offers one here,
   // not only at the end of its review.
+  const journeyRevisionId =
+    run.configSnapshot?.tests?.find((test) => test.evalScenarioRevisionId)?.evalScenarioRevisionId ??
+    iterations?.find((row) => row.suiteRunId === run._id && row.testCaseSnapshot?.evalScenarioRevisionId)
+      ?.testCaseSnapshot?.evalScenarioRevisionId;
+  const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
+  const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
+  const climbAction = isJourneyRun ? (
+    <JourneyClimbFromRunAction
+      inPreview={preview}
+      projectId={run.projectId}
+      runId={run._id}
+      completed={run.status === "completed"}
+      referenceServerId={referenceServerId}
+    />
+  ) : (
+    <ClimbFromRunAction
+      preview={preview}
+      projectId={(run.projectId ?? launchReview?.projectId) || undefined}
+      runId={run._id}
+      serverNames={run.configSnapshot?.environment?.servers}
+    />
+  );
   const climbFromRun =
     useFeatureFlagEnabled("climbs-enabled") === true &&
     run.status === "completed";
@@ -204,10 +237,27 @@ export function EvaluateRunPage({
   const [headerActions, setHeaderActions] =
     useState<EvaluateRunPageHeaderActions | null>(null);
   const [, setHeaderVerdict] = useState<HeaderVerdict | null>(null);
-  const canCompare = otherRuns.length >= 1;
+  const comparisonRuns = run.manualSkills
+    ? otherRuns.filter(other => run.status === "completed" &&
+        other.status === "completed" && other.suiteId === run.suiteId && !other.experimentOrigin)
+    : otherRuns;
+  const canCompare = comparisonRuns.length >= 1;
   const showRanAs =
     useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
+  if (blindPreview && !reviewTab) {
+    if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
+    return (
+      <div className="p-5" role="status">
+        Review is off. Close this tab to keep the results hidden.
+        {onViewChange && (
+          <Button variant="link" onClick={() => onViewChange(undefined)}>
+            Show results
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <HeaderActionsContext.Provider value={setHeaderActions}>
       <HeaderVerdictContext.Provider value={setHeaderVerdict}>
@@ -215,7 +265,7 @@ export function EvaluateRunPage({
           className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
           data-testid="evaluate-run-page"
         >
-          <header
+          {!blindPreview && <header
             aria-label="Run details"
             className="flex max-h-[50%] shrink-0 flex-wrap content-start items-start gap-x-6 gap-y-3 overflow-y-auto px-5 py-4"
             data-testid="evaluate-run-header"
@@ -253,6 +303,12 @@ export function EvaluateRunPage({
                   {concurrencyLimitLine(concurrencyLimit, targets.length)}
                 </p>
               ) : null}
+              {journeyRevisionId && import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && (
+                <JourneyRunFacts
+                  projectId={run.projectId ?? launchReview?.projectId ?? undefined}
+                  revisionId={journeyRevisionId}
+                />
+              )}
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
@@ -276,7 +332,7 @@ export function EvaluateRunPage({
                   canCompare ? "Compare two runs" : "Need at least two runs"
                 }
                 onClick={() =>
-                  onOpenComparison ? onOpenComparison() : setComparing(true)
+                  onOpenComparison && !run.manualSkills ? onOpenComparison() : setComparing(true)
                 }
                 data-testid="evaluate-run-compare-open"
               >
@@ -330,7 +386,7 @@ export function EvaluateRunPage({
                   )}
                   Cancel run
                 </Button>
-              ) : launchReview ? (
+              ) : launchReview && !isJourneyRun ? (
                 <Button
                   type="button"
                   variant="default"
@@ -343,15 +399,7 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
-              {climbFromRun ? (
-                <ClimbFromRunAction
-                  projectId={
-                    (run.projectId ?? launchReview?.projectId) || undefined
-                  }
-                  runId={run._id}
-                  serverNames={run.configSnapshot?.environment?.servers}
-                />
-              ) : null}
+              {climbFromRun && climbAction}
               {(onShareReport ||
                 headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
@@ -405,13 +453,14 @@ export function EvaluateRunPage({
                 </DropdownMenu>
               )}
             </div>
-          </header>
+          </header>}
+          {!blindPreview && run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
-            {comparing ? (
+            {comparing && !blindPreview ? (
               <EvaluateRunCompare
                 thisRun={run}
-                otherRuns={otherRuns}
+                otherRuns={comparisonRuns}
                 defaultOtherRunId={defaultCompareRunId}
                 hostNamesById={hostNamesById}
                 onSelect={(baseRunId) => {
@@ -432,12 +481,19 @@ export function EvaluateRunPage({
                 ) : null}
                 {reviewTab && view === "review" ? (
                   <ReviewView
+                    blind={blindPreview}
                     runId={run._id}
                     projectId={run.projectId}
                     serverNames={run.configSnapshot?.environment?.servers}
+                    journeyClimbAction={isJourneyRun || preview ? climbAction : undefined}
                   />
                 ) : (
-                  children
+                  <>
+                    {preview && run.status === "completed" && !view && (
+                      <PreviewRunFindings key={run._id} runId={run._id} />
+                    )}
+                    {children}
+                  </>
                 )}
               </>
             )}

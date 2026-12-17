@@ -1,3 +1,4 @@
+import { pinClaudeEvidence } from "../../utils/harness/claude-evidence.js";
 import { managedTurnFailureResponse } from "./managed-turn-error.js";
 import { prepareTurnAuthorization } from "./turn-authorization.js";
 import { TurnResources } from "./resources.js";
@@ -189,6 +190,7 @@ export async function handleManagedChatTurn(
     let {
       tasksSeam,
       harnessOwnedInput,
+      playgroundProxyForms,
       scopeStepUpResumeRequest,
       scopeStepUpCancelRequest,
       scopeStepUpEnabled,
@@ -692,6 +694,13 @@ export async function handleManagedChatTurn(
           respectToolVisibility,
         },
         runtime: {
+          claudeEvidence: ingress === "web" && !normalizedBody &&
+            turnMode === "interactive" && surface === undefined && !scenarioId &&
+            !scenarioParticipant && !externalAccountHarnessTurn && !harnessExecutionTarget &&
+            resolvedExecution.harness === "claude-code" && boxPlan.reason === "conversation" &&
+            scenarioBox && body.chatSessionId
+            ? pinClaudeEvidence(c, hostedBody.projectId, body.chatSessionId, scenarioBox.binding.sandboxRowId)
+            : undefined,
           turnAuthorization,
           turnTiming: timing,
           isGuest: Boolean(c.get("guestId")),
@@ -703,6 +712,7 @@ export async function handleManagedChatTurn(
           rpcCollector,
           elicitationBridge,
           harnessOwnedInput,
+          playgroundProxyForms,
           // One-time sandbox notices PEEKED from the control plane above (the
           // stream writer doesn't exist yet at provision time). Flushed once
           // the writer is ready, and acked only for the chunks that actually

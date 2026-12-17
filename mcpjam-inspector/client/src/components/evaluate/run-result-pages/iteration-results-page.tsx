@@ -5,18 +5,18 @@ import type {
 import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { IterationTab } from "@/lib/eval-route-types";
+import { IterationResultHeader } from "@/components/evals/iteration-result-header";
+import { runClientLogo } from "../../evals/helpers";
 import type { EvalIteration } from "../../evals/types";
 import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
-import { IterationHeaderFacts } from "./iteration-header-facts";
 import { IterationReport } from "./iteration-report";
-import { iterationOutcome } from "./outcome";
-import { ResultPageTitle } from "./result-page-parts";
-import { RunOutcomeBadge } from "./run-outcome-badge";
+import { iterationOutcome, outcomeLabel } from "./outcome";
 import type { MatrixTarget } from "./result-page-links";
 
 export function IterationResultsPage({
   iteration,
   iterationNumber,
+  sourceProjectId,
   target,
   diagnostic,
   chain,
@@ -32,6 +32,7 @@ export function IterationResultsPage({
 }: {
   iteration: EvalIteration;
   iterationNumber: number;
+  sourceProjectId?: string | null;
   target: MatrixTarget;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
@@ -51,12 +52,17 @@ export function IterationResultsPage({
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
       data-testid="iteration-results-page"
     >
-      <ResultPageTitle
+      <IterationResultHeader
         title={`Iteration #${iterationNumber}`}
-        badge={
-          <RunOutcomeBadge result={iterationOutcome(iteration)} size="header" />
+        result={iterationOutcome(iteration)}
+        resultLabel={outcomeLabel(iterationOutcome(iteration))}
+        clientName={target.client}
+        clientLogo={runClientLogo(target.run)}
+        model={target.model}
+        timestamp={
+          iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
         }
-        meta={<IterationHeaderFacts iteration={iteration} target={target} />}
+        iterationId={iteration._id}
         actions={
           <>
             {pager}
@@ -71,6 +77,7 @@ export function IterationResultsPage({
         <IterationReport
           fullIterationPage
           iteration={iteration}
+          sourceProjectId={sourceProjectId}
           target={target}
           diagnostic={diagnostic}
           chain={chain}

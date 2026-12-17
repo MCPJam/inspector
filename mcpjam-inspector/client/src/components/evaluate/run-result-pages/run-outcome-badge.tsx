@@ -1,5 +1,4 @@
 import { Badge } from "@mcpjam/design-system/badge";
-import { cn } from "@mcpjam/design-system/cn";
 import { Check, CircleAlert, CircleMinus, Clock3, LoaderCircle, LogOut } from "lucide-react";
 import { outcomeLabel } from "./outcome";
 
@@ -26,19 +25,15 @@ const appearance: Record<string, typeof inactive> = {
   },
 };
 
-export function RunOutcomeBadge({ result, size, failureCount }: {
+export function RunOutcomeBadge({ result, failureCount }: {
   result: string;
-  size?: "header";
   failureCount?: number;
 }) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
     <Badge
       variant="outline"
-      className={cn(
-        tone,
-        size === "header" && "gap-1.5 py-1 text-sm [&>svg]:size-3.5",
-      )}
+      className={tone}
       data-result={result}
     >
       <Icon aria-hidden />

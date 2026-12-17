@@ -789,15 +789,30 @@ describe("run results matrix", () => {
     );
     expect(
       drawer.getByRole("button", { name: "Back to test case iterations" }),
-    ).toHaveTextContent("Refund order › Run #3");
+    ).toHaveTextContent("Refund order › excalidraw #3");
     expect(
-      drawer.getByRole("heading", { name: "Iteration #1 of excalidraw" }),
+      drawer.getByRole("heading", { name: "Iteration #1" }),
     ).toBeVisible();
-    expect(drawer.getByText("Cursor")).toBeVisible();
-    expect(drawer.getByTitle("gpt")).toHaveAttribute("data-slot", "badge");
-    expect(drawer.getByTitle("gpt")).toHaveTextContent("gpt");
-    expect(drawer.getByText("Failed")).toBeVisible();
+    expect(drawer.getByText("Cursor", { exact: true })).toBeVisible();
+    expect(drawer.getByText("Model", { exact: true })).toBeVisible();
+    expect(drawer.getByText("gpt", { exact: true })).toBeVisible();
+    expect(drawer.getByTestId("iteration-result-timestamp")).toHaveClass(
+      "text-muted-foreground",
+    );
+    const details = drawer.getByTestId("iteration-result-details");
+    expect(details).not.toHaveAttribute("open");
+    expect(
+      within(details).getByRole("button", { name: "Copy iteration ID" }),
+    ).toBeInTheDocument();
+    const summary = within(details).getByText("Details").closest("summary");
+    expect(summary).not.toBeNull();
+    expect(summary).toHaveAttribute("aria-label", "Iteration details");
+    await user.click(summary!);
+    expect(details).toHaveAttribute("open");
+    expect(drawer.getByTestId("iteration-verdict-label")).toHaveTextContent("Failed");
     expect(drawer.getByRole("button", { name: "Scorecard" })).toBeVisible();
+    expect(drawer.getByRole("tab", { name: "Evaluator results" })).toBeVisible();
+    expect(drawer.getByRole("tab", { name: "User-value chain" })).toBeVisible();
   });
 
   it.each([

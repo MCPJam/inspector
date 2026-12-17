@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { IterationResultBadge as SharedIterationResultBadge } from "@/components/evals/iteration-result-header";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { outcomeLabel } from "./outcome";
 
 export function ResultPageTitle({
   title,
@@ -29,6 +31,14 @@ export function ResultPageTitle({
       ) : null}
     </div>
   );
+}
+
+export function IterationResultBadge({
+  result,
+  label = outcomeLabel(result),
+  ...props
+}: { result: string; label?: string; className?: string; "data-testid"?: string }) {
+  return <SharedIterationResultBadge result={result} label={label} {...props} />;
 }
 
 /**

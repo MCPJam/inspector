@@ -911,6 +911,7 @@ both(
     } catch (error) {
       throw translateConvexWriteError(error, {
         resource: surface.legacy ? "Journey" : "Goal",
+        preserveNotFoundMessage: true,
       });
     }
 
@@ -994,6 +995,7 @@ both(
     } catch (error) {
       throw translateConvexWriteError(error, {
         resource: surface.legacy ? "Journey" : "Goal",
+        preserveNotFoundMessage: true,
       });
     }
 

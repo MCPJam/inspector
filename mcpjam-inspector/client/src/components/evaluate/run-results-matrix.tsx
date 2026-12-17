@@ -28,6 +28,10 @@ import {
 } from "../evals/helpers";
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
+import {
+  IterationResultBadge,
+  IterationResultMetadata,
+} from "../evals/iteration-result-header";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -48,10 +52,8 @@ import { CellResults } from "./run-results-cell";
 import { RunModelBadge } from "./run-model-badge";
 import { RunReviewQueue, type RunCaseLinkProps } from "./run-review-queue";
 import { CaseIterations } from "./run-result-pages/case-iterations";
-import { IterationHeaderFacts } from "./run-result-pages/iteration-header-facts";
 import { IterationReport } from "./run-result-pages/iteration-report";
-import { iterationOutcome } from "./run-result-pages/outcome";
-import { RunOutcomeBadge } from "./run-result-pages/run-outcome-badge";
+import { iterationOutcome, outcomeLabel } from "./run-result-pages/outcome";
 import {
   trackCaseResultViewed,
   trackIterationViewed,
@@ -690,24 +692,33 @@ function IterationDrawer({
   onEditEvaluator?: () => void;
   onEditJudge?: () => void;
 }) {
-  const runName = suiteName ?? target.run.name;
+  const result = iterationOutcome(iteration);
   return (
     <>
       <EvalInspectHeader
         crumb={
           <>
-            {caseTitle} <span aria-hidden="true">›</span> Run #
-            {target.run.runNumber}
+            {caseTitle} <span aria-hidden="true">›</span>{" "}
+            {suiteName ?? target.run.name ?? "Run"} #{target.run.runNumber}
           </>
         }
         onBack={onBack}
         backAriaLabel="Back to test case iterations"
-        title={`Iteration #${iterationNumber}${runName ? ` of ${runName}` : ""}`}
+        title={`Iteration #${iterationNumber}`}
         badge={
-          <RunOutcomeBadge result={iterationOutcome(iteration)} size="header" />
+          <IterationResultBadge result={result} label={outcomeLabel(result)} />
         }
-        description={
-          <IterationHeaderFacts iteration={iteration} target={target} />
+        metadata={
+          <IterationResultMetadata
+            clientName={target.client}
+            clientLogo={runClientLogo(target.run)}
+            model={target.model}
+            timestamp={
+              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
+            }
+            iterationId={iteration._id}
+            density="compact"
+          />
         }
       />
       {/* `fill` keeps IterationDetails / TraceViewer in a definite flex
