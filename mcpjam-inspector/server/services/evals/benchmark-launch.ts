@@ -1,3 +1,4 @@
+import {verifyPreview,type TargetManager} from "../../routes/v1/climb-target.js";
 import { createHmac } from "node:crypto";
 import type { ConvexHttpClient } from "convex/browser";
 import type {
@@ -22,6 +23,8 @@ export type BenchmarkLaunch = {
   review: BenchmarkReview;
   cellIndex: number;
   subject: string;
+  preview?: NonNullable<PlanEvalBenchmarkBody["approvedPreview"]>["control"];
+  verifyCompletion?: () => Promise<void>;
   mock?: { mockServerId: string; mockVersion: number };
   binding: import("../mock/registry.js").MockRunBinding;
   admissionClient: ConvexHttpClient;
@@ -47,4 +50,19 @@ export function signBenchmark({ review, cellIndex, subject }: BenchmarkLaunch) {
     expiresAt,
     signature: createHmac("sha256", secret).update(payload).digest("hex"),
   };
+}
+
+export async function verifyBenchmarkPreview(benchmark:BenchmarkLaunch|undefined, manager:TargetManager, open:()=>Promise<{manager:TargetManager & {disconnectAllServers():Promise<unknown>}}>) {
+        if (benchmark?.preview) {
+          const preview = benchmark.preview;
+          await verifyPreview(preview, manager);
+          benchmark.verifyCompletion = async () => {
+            const fresh = await open();
+            try {
+              await verifyPreview(preview, fresh.manager);
+            } finally {
+              await fresh.manager.disconnectAllServers();
+            }
+          };
+        }
 }
