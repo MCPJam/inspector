@@ -94,6 +94,8 @@ describe("resolveHostLogoByName", () => {
     expect(resolveHostStyleByName("Codex CLI")).toBe("codex-cli");
     expect(resolveHostStyleByName("Grokbot")).toBe("grokbot");
     expect(resolveHostStyleByName("Grokbot via Cursor")).toBe("grokbot");
+    expect(resolveHostStyleByName("Cursor - Grok")).toBe("grokbot");
+    expect(resolveHostStyleByName("Gemini - Grok")).toBe("gemini");
     expect(resolveHostStyleByName("Muse")).toBe("muse");
     // The families themselves are unaffected.
     expect(resolveHostStyleByName("ChatGPT")).toBe("chatgpt");

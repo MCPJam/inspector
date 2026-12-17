@@ -65,8 +65,9 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   // bare "GitHub Copilot" falls back to the generic mark instead of Microsoft 365.
   [/^(?!.*github).*copilot/i, "copilot"],
   // BEFORE both Cursor hints: Grokbot's connector sends Cursor's handshake, so
-  // a name like "Grokbot via Cursor" is Grokbot.
-  [/grok/i, "grokbot"],
+  // a name like "Grokbot via Cursor" is Grokbot. Other names that mention Grok
+  // keep their own host and reach the bare /grok/i below.
+  [/grok.*cursor|cursor.*grok/i, "grokbot"],
   // BEFORE the bare /cursor/i, same ordering trap as claude-code above: a host
   // named "Cursor CLI" must resolve to the `cursor-cli` id, not to `cursor`.
   // The two happen to share a logo file today, so this is about the resolved ID
@@ -81,6 +82,7 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/gemini|google[ -]?adk/i, "gemini"],
   [/perplexity/i, "perplexity"],
   [/notion/i, "notion"],
+  [/grok/i, "grokbot"],
   [/\bmuse\b/i, "muse"],
   [/slack/i, "slack"],
   [/mistral/i, "mistral"],
