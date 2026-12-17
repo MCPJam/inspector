@@ -100,7 +100,7 @@ const toolSteps: TestStep[] = [{
   toolName: "search",
   arguments: { location: "Paris" },
 }];
-const widgetDefaultHint = "Without case or Benchmark checks, this Journey must display a widget to pass.";
+const widgetDefaultHint = "Without Journey or Benchmark checks, this Journey must display a widget to pass.";
 
 it("explains the widget default only while reviewing a pinned tool-only Journey", async () => {
   const view = render(<JourneyRunReview {...props} steps={toolSteps} />);

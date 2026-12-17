@@ -20,23 +20,25 @@ import {
   SelectValue,
 } from "@mcpjam/design-system/select";
 import type { EvalSuiteOverviewEntry } from "@/components/evals/types";
+import { ErrorCard } from "@/components/ui/error-card";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { convexErrMessage } from "@/lib/convex-error";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { JourneyRunReview } from "../journey-run-review";
 import type { Revision } from "./authoring-api";
-import { benchmarkApi } from "./benchmark-api";
-import { createAndPinJourneyCase, newJourneyCaseInput } from "./new-journey-case";
 import {
   isSdkManagedCase,
   readPinSelection,
-  updateTestCase,
+  addJourney,
+  type JourneyPin,
   type BenchmarkCase,
 } from "./journey-pin-api";
 
 type ReviewedCase = Awaited<ReturnType<typeof readPinSelection>>;
 
-export function JourneyPinDialog(props: ComponentProps<typeof ProjectJourneyPinDialog>) {
+export function JourneyPinDialog(
+  props: ComponentProps<typeof ProjectJourneyPinDialog>,
+) {
   return <ProjectJourneyPinDialog key={props.projectId} {...props} />;
 }
 
@@ -60,21 +62,22 @@ function ProjectJourneyPinDialog({
   onCaseSelected?: (suiteId: string, caseId?: string) => void;
 }) {
   const client = useConvex();
-  const update = useMutation(updateTestCase);
-  const createCase = useMutation(benchmarkApi.createCase);
-  const createKeys = useRef(new Map<string, string>());
+  const save = useMutation(addJourney);
   const benchmarkLabel = useId();
   const caseLabel = useId();
   const pending = useRef(false);
   const [open, setOpen] = useState(false);
   const [suiteId, setSuiteId] = useState(initialSuiteId);
-  const [caseId, setCaseId] = useState(initialCaseId);
+  const [legacyId, setLegacyId] = useState("");
+  const [legacy, setLegacy] = useState(false);
   const [review, setReview] = useState<ReviewedCase | null>(null);
   const [busy, setBusy] = useState<"review" | "pin" | null>(null);
   const [error, setError] = useState("");
   const [pinned, setPinned] = useState(false);
-  const [newCaseReviewed, setNewCaseReviewed] = useState(false);
-  const [reviewingRun, setReviewingRun] = useState(intent === "run" && !!initialSuiteId && !!initialCaseId);
+
+  const [reviewingRun, setReviewingRun] = useState(
+    intent === "run" && !!initialSuiteId && !!initialCaseId,
+  );
   const [startingRun, setStartingRun] = useState(false);
   const running = intent === "run";
   const overview = useSoftQuery<EvalSuiteOverviewEntry[]>(
@@ -89,79 +92,105 @@ function ProjectJourneyPinDialog({
     "testSuites:listTestCases",
     open && selectedBenchmark ? { suiteId: selectedBenchmark._id } : "skip",
   );
-  const eligibleCases = selectedBenchmark ? cases.data?.filter(
-    (row) => row.testSuiteId === suiteId && !isSdkManagedCase(row) &&
-      (!running || row.evalScenarioRevisionId === revision._id),
-  ) : undefined;
-  const selectedCase = eligibleCases?.find((row) => row._id === caseId);
-  const selectionReady = Boolean(!disabled && selectedCase && !cases.error && !overview.error);
-  const readError = overview.error || cases.error;
-  const adoption = review?.adoption;
+  const pin = useSoftQuery<JourneyPin | null>(
+    "testSuites:getJourneyPin",
+    open && selectedBenchmark
+      ? { projectId, suiteId, revisionId: revision._id }
+      : "skip",
+  );
+  const match = pin.data;
+  const legacyCases = cases.data?.filter(
+    (row) =>
+      row.testSuiteId === suiteId &&
+      !row.evalScenarioRevisionId &&
+      !isSdkManagedCase(row),
+  );
+  const legacyCase = legacyCases?.find((row) => row._id === legacyId);
+  const caseId = match?.testCaseId ?? "";
+  const selectedCase = cases.data?.find(
+    (row) =>
+      row.testSuiteId === suiteId &&
+      row._id === caseId &&
+      !isSdkManagedCase(row) &&
+      row.evalScenarioRevisionId === match?.previous,
+  );
+  const readError = overview.error || cases.error || pin.error;
+  const ready =
+    !!selectedBenchmark &&
+    !readError &&
+    !!cases.data &&
+    (match === null || !!selectedCase);
+  const current = match?.previous === revision._id;
+  const selectionReady = ready && current && !disabled;
+  const staleLink =
+    suiteId === initialSuiteId && !!initialCaseId && initialCaseId !== caseId;
+  const adopting = legacy && match === null;
+  const canWrite =
+    ready &&
+    !running &&
+    !staleLink &&
+    !disabled &&
+    !pinned &&
+    !current &&
+    (!match || match.revision < revision.revision);
   const resetReview = () => {
+    setLegacyId("");
+    setLegacy(false);
     setReview(null);
     setError("");
     setPinned(false);
-    setNewCaseReviewed(false);
   };
-  const readCase = async () => {
-    if (disabled || !selectedBenchmark || (!selectedCase && caseId !== "new") || pending.current) return;
+  const confirm = async () => {
+    if (!canWrite || pending.current || (adopting && !legacyCase)) return;
     pending.current = true;
-    resetReview();
-    setBusy("review");
+    setError("");
     try {
-      if (caseId === "new") {
-        newJourneyCaseInput(revision);
-        setNewCaseReviewed(true);
+      if (adopting && !review) {
+        setBusy("review");
+        const result = await readPinSelection(
+          client,
+          projectId,
+          suiteId,
+          legacyId,
+          revision,
+        );
+        if (!result.adoption || result.adoption.adoptJourney.previous !== null)
+          throw new Error("This test changed. Choose a standalone test again.");
+        setReview(result);
         return;
       }
-      setReview(
-        await readPinSelection(client, projectId, suiteId, caseId, revision),
+      setBusy("pin");
+      const target = match
+        ? {
+            testCaseId: caseId,
+            previous: match.previous,
+            expectedCaseRevisionNumber: match.revisionNumber,
+          }
+        : adopting && review?.adoption
+          ? {
+              testCaseId: legacyId,
+              previous: null,
+              expectedCaseRevisionNumber:
+                review.adoption.adoptJourney.expectedCaseRevisionNumber,
+            }
+          : undefined;
+      const id = await save({
+        projectId,
+        suiteId,
+        revisionId: revision._id,
+        target,
+      });
+      if (!id || (target && id !== target.testCaseId))
+        throw new Error("Reopen the Benchmark to check the saved revision.");
+      setPinned(true);
+      onCaseSelected?.(suiteId, id);
+    } catch (cause) {
+      setError(
+        convexErrMessage(
+          cause,
+          "Couldn’t confirm the revision. Reopen the Benchmark to check it.",
+        ),
       );
-    } catch (cause) {
-      setError(convexErrMessage(cause, "Couldn’t read this case. Try again."));
-    } finally {
-      pending.current = false;
-      setBusy(null);
-    }
-  };
-  const createAndPin = async () => {
-    if (disabled || !selectedBenchmark || caseId !== "new" || !newCaseReviewed || pending.current) return;
-    pending.current = true;
-    setBusy("pin");
-    setError("");
-    let created = false;
-    try {
-      const idempotencyKey = createKeys.current.get(suiteId) ?? crypto.randomUUID();
-      createKeys.current.set(suiteId, idempotencyKey);
-      await createAndPinJourneyCase({ client, create: createCase, update, projectId, suiteId, revision, idempotencyKey, onCreated: (id) => {
-        created = true;
-        createKeys.current.delete(suiteId);
-        setCaseId(id);
-        setNewCaseReviewed(false);
-        onCaseSelected?.(suiteId, id);
-      } });
-      setPinned(true);
-    } catch (cause) {
-      const reason = convexErrMessage(cause, "Try again to recover this case.");
-      setError(created ? `The case was created, but its pin wasn't confirmed. Review this same case to recover. ${reason}` : reason);
-    } finally {
-      pending.current = false;
-      setBusy(null);
-    }
-  };
-  const pin = async () => {
-    if (disabled || !adoption || !selectedBenchmark || !selectedCase || pending.current)
-      return;
-    pending.current = true;
-    setBusy("pin");
-    setError("");
-    try {
-      const row = await update(adoption);
-      if (row._id !== caseId || row.evalScenarioRevisionId !== revision._id)
-        throw new Error("Couldn’t confirm the pin. Refresh the case to check it.");
-      setPinned(true);
-    } catch (cause) {
-      setError(convexErrMessage(cause, "Couldn’t pin this revision. Try again."));
     } finally {
       pending.current = false;
       setBusy(null);
@@ -174,34 +203,41 @@ function ProjectJourneyPinDialog({
       onOpenChange={(nextOpen) => {
         if (pending.current || startingRun) return;
         setSuiteId(initialSuiteId);
-        setCaseId(initialCaseId);
         resetReview();
-        setReviewingRun(intent === "run" && !!initialSuiteId && !!initialCaseId);
+        setReviewingRun(
+          intent === "run" && !!initialSuiteId && !!initialCaseId,
+        );
         setOpen(nextOpen);
       }}
     >
       <DialogTrigger asChild>
         <Button variant="outline" disabled={disabled}>
-          {running ? "Run journey" : "Pin to Benchmark"}
+          {running ? "Run journey" : "Choose Benchmark"}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        {reviewingRun && selectedBenchmark ? (
+        {reviewingRun && selectedBenchmark && selectionReady && !staleLink ? (
           <>
             <DialogHeader>
               <DialogTitle>Review Journey run</DialogTitle>
               <DialogDescription>
-                {selectedBenchmark.name} · {revision.content.caseDefinition.title}
+                {selectedBenchmark.name} ·{" "}
+                {revision.content.caseDefinition.title}
               </DialogDescription>
             </DialogHeader>
             <JourneyRunReview
-              key={JSON.stringify([projectId, selectedBenchmark._id, caseId, revision._id])}
+              key={JSON.stringify([
+                projectId,
+                selectedBenchmark._id,
+                caseId,
+                revision._id,
+              ])}
               projectId={projectId}
               suite={selectedBenchmark}
               caseId={caseId}
               revisionId={revision._id}
               revision={revision.revision}
-              pinned={selectionReady && selectedCase?.evalScenarioRevisionId === revision._id}
+              pinned={selectionReady}
               steps={revision.content.caseDefinition.steps}
               caseChecks={selectedCase}
               onStartingChange={setStartingRun}
@@ -212,11 +248,12 @@ function ProjectJourneyPinDialog({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>{running ? "Choose a pinned case" : "Pin Journey revision"}</DialogTitle>
+              <DialogTitle>
+                {running ? "Run Journey" : "Choose Benchmark"}
+              </DialogTitle>
               <DialogDescription className="break-words">
-                {running
-                  ? `Choose a case pinned to revision ${revision.revision}.`
-                  : `Choose a Benchmark case for ${revision.content.caseDefinition.title}, revision ${revision.revision}. Pinning updates the case without starting a run.`}
+                {revision.content.caseDefinition.title} · Revision{" "}
+                {revision.revision}
               </DialogDescription>
             </DialogHeader>
             <div className="grid min-w-0 gap-4">
@@ -226,7 +263,7 @@ function ProjectJourneyPinDialog({
                   value={suiteId}
                   onValueChange={(id) => {
                     setSuiteId(id);
-                    setCaseId("");
+
                     resetReview();
                     onCaseSelected?.(id);
                   }}
@@ -254,108 +291,131 @@ function ProjectJourneyPinDialog({
                   </p>
                 )}
               </div>
-              <div className="grid min-w-0 gap-2">
-                <Label htmlFor={caseLabel}>Case</Label>
-                <Select
-                  value={caseId}
-                  onValueChange={(id) => {
-                    setCaseId(id);
-                    resetReview();
-                    onCaseSelected?.(suiteId, id === "new" ? undefined : id);
-                  }}
-                  disabled={busy !== null || !suiteId || !cases.data || !!cases.error}
-                >
-                  <SelectTrigger id={caseLabel} className="w-full min-w-0">
-                    <SelectValue placeholder="Choose a case" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {!running && <SelectItem value="new">Create a new case</SelectItem>}
-                    {eligibleCases?.map((row) => (
-                      <SelectItem key={row._id} value={row._id}>
-                        {row.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {selectedBenchmark && !eligibleCases && !cases.error && (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    Loading cases…
-                  </p>
-                )}
-                {suiteId && eligibleCases?.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    {running
-                      ? "Pin this Journey revision to a case in this Benchmark first."
-                      : "Choose Create a new case to add this Journey to the Benchmark."}
-                  </p>
-                )}
-              </div>
-              {readError && (
-                <p role="alert" className="text-sm text-destructive">
-                  Couldn’t load Benchmark cases. Close this dialog and try again.
-                </p>
+              {selectedBenchmark && !ready && !readError && (
+                <p role="status">Checking Journey…</p>
               )}
-              {error && (
-                <p role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              )}
-              {newCaseReviewed && (
-                <div role="status" className="space-y-2 text-sm text-muted-foreground">
-                  <p>Create “{revision.content.caseDefinition.title}” in {selectedBenchmark?.name} and pin revision {revision.revision}.</p>
-                  <p>{createKeys.current.has(suiteId) ? "The previous creation wasn't confirmed. Confirm again to recover that same case, not create another." : "Nothing is created until you confirm."}</p>
-                  <p className="whitespace-pre-wrap">{revision.goal.goal}</p>
-                  <p>If pinning fails, the case keeps the Journey's prompts and goal. Review that same case to finish pinning.</p>
+              {(readError || error) && (
+                <div role="alert">
+                  <ErrorCard
+                    error={
+                      readError
+                        ? convexErrMessage(
+                            readError,
+                            "Couldn’t load this Benchmark. Reopen it to try again.",
+                          )
+                        : error
+                    }
+                    density="card"
+                    action={{
+                      label: "Choose another Benchmark",
+                      onClick: () => {
+                        setSuiteId("");
+                        resetReview();
+                        setReviewingRun(false);
+                      },
+                    }}
+                  />
                 </div>
               )}
-              {pinned || (review && !adoption) ? (
-                <p role="status" className="text-sm">
-                  Revision {revision.revision} is pinned to this case.
-                </p>
-              ) : review ? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  {review.previousRevision === undefined
-                    ? "This case has no Journey pin."
-                    : `This case uses revision ${review.previousRevision}.`}{" "}
-                  Pinning replaces the case title, query, expected output, steps,
-                  input answers, tool approvals, intent, scenario, and negative test setting.
-                </p>
-              ) : null}
+              {ready && (
+                <div className="space-y-2 text-sm">
+                  <p className="whitespace-pre-wrap break-words">
+                    {revision.goal.goal}
+                  </p>
+                  <p role="status" className="text-muted-foreground">
+                    {staleLink
+                      ? "This link no longer matches the Benchmark. Reopen the Journey from the Benchmark."
+                      : match
+                        ? `This Benchmark uses revision ${match.revision}.`
+                        : running
+                          ? "Add this Journey to the Benchmark first."
+                          : "Adding this Journey won’t start a run."}
+                  </p>
+                  {canWrite && match && (
+                    <p>
+                      Update to revision {revision.revision} for future runs.
+                      Past results and other Benchmarks stay unchanged.
+                    </p>
+                  )}
+                </div>
+              )}
+              {canWrite && !match && !!legacyCases?.length && (
+                <div className="grid gap-2">
+                  <Button
+                    variant="link"
+                    className="justify-self-start px-0"
+                    disabled={!!busy}
+                    onClick={() => {
+                      resetReview();
+                      setLegacy(!legacy);
+                    }}
+                  >
+                    {legacy
+                      ? "Add as new instead"
+                      : "Use a standalone test instead"}
+                  </Button>
+                  {legacy && (
+                    <>
+                      <Label htmlFor={caseLabel}>Standalone test</Label>
+                      <Select
+                        value={legacyId}
+                        disabled={!!busy}
+                        onValueChange={(id) => {
+                          setLegacyId(id);
+                          setReview(null);
+                          setError("");
+                        }}
+                      >
+                        <SelectTrigger id={caseLabel}>
+                          <SelectValue placeholder="Choose a test" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {legacyCases.map((row) => (
+                            <SelectItem key={row._id} value={row._id}>
+                              {row.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {review && (
+                        <p className="text-sm text-muted-foreground">
+                          This replaces the title, query, expected output,
+                          steps, input answers, tool approvals, intent,
+                          scenario, and negative test setting. Past runs stay
+                          unchanged.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
             <DialogFooter>
               <DialogClose asChild>
-                <Button variant="outline" disabled={busy !== null}>
+                <Button variant="outline" disabled={!!busy}>
                   {pinned ? "Done" : "Close"}
                 </Button>
               </DialogClose>
-              {(running || pinned || (review && !adoption)) && (
-                <Button
-                  disabled={!selectedBenchmark || !selectionReady}
-                  onClick={() => setReviewingRun(true)}
-                >
+              {selectionReady && !staleLink && (
+                <Button onClick={() => setReviewingRun(true)}>
                   Review run
                 </Button>
               )}
-              {!running && !pinned && !newCaseReviewed && (adoption || !review) && (
+              {canWrite && (
                 <Button
-                  variant={adoption ? "outline" : "default"}
-                  disabled={disabled || !selectedBenchmark || (!selectedCase && caseId !== "new") || busy !== null || !!readError}
-                  onClick={readCase}
+                  key={match?.previous ?? (adopting ? "legacy" : "add")}
+                  disabled={!!busy || (adopting && !legacyCase)}
+                  onClick={confirm}
                 >
-                  {busy === "review" ? "Reading case…" : adoption ? "Refresh case" : caseId === "new" ? "Review new case" : "Review case"}
-                </Button>
-              )}
-              {!running && newCaseReviewed && (
-                <Button disabled={disabled || busy !== null || !!readError} onClick={createAndPin}>
-                  {busy === "pin" ? "Creating and pinning…" : "Create and pin"}
-                </Button>
-              )}
-              {!running && !pinned && adoption && (
-                <Button
-                  disabled={disabled || !selectedBenchmark || !selectedCase || busy !== null || !!readError}
-                  onClick={pin}
-                >
-                  {busy === "pin" ? "Pinning…" : "Pin revision"}
+                  {busy
+                    ? "Working…"
+                    : match
+                      ? "Update revision"
+                      : adopting
+                        ? review
+                          ? "Replace test"
+                          : "Review test"
+                        : "Add Journey"}
                 </Button>
               )}
             </DialogFooter>
