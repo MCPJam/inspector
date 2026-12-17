@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { copyToClipboard } from "@/lib/clipboard";
 import type {
@@ -107,14 +107,15 @@ describe("selected subscription", () => {
   });
 
   it("labels test and quarantined deliveries and reports clipboard denial", async () => {
+    const data = { text: "<img src=x>", issue: { nested: { labels: ["one", "two"] } } };
     vi.mocked(copyToClipboard).mockResolvedValue(false);
     render(
       activity([
         entry(1, {
           kind: "quarantined",
+          data,
           namespace: "test",
           idConflict: true,
-          data: { text: "<img src=x>" },
         }),
       ]),
     );
@@ -125,6 +126,12 @@ describe("selected subscription", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't copy the payload",
     );
+    const fallback = screen.getByRole("textbox", { name: "Payload JSON" });
+    expect(fallback).toHaveAttribute("readonly");
+    expect(fallback).toHaveValue(JSON.stringify(data, null, 2));
+    vi.mocked(copyToClipboard).mockResolvedValue(true);
+    fireEvent.click(screen.getByText("Copy payload"));
+    await waitFor(() => expect(fallback).not.toBeInTheDocument());
   });
 
   it.each([

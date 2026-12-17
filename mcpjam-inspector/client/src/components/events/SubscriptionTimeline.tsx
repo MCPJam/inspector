@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Copy, History } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { Textarea } from "@mcpjam/design-system/textarea";
 import {
   Collapsible,
   CollapsibleContent,
@@ -37,21 +38,30 @@ function Payload({ data }: { data: NonNullable<EventsFeedEntryView["data"]> }) {
           Copy payload
         </Button>
       </div>
-      {copyFailed && (
-        <p role="alert" className="px-3 pt-2">
-          Couldn't copy the payload. Select the JSON and copy it manually.
-        </p>
+      {copyFailed ? (
+        <div className="space-y-2 p-3">
+          <p role="alert">
+            Couldn't copy the payload. Select the JSON and copy it manually.
+          </p>
+          <Textarea
+            aria-label="Payload JSON"
+            readOnly
+            className="max-h-80 font-mono"
+            value={JSON.stringify(data, null, 2)}
+          />
+        </div>
+      ) : (
+        <div className="max-h-80 overflow-auto">
+          <JsonEditor
+            value={data}
+            viewOnly
+            collapsible
+            defaultExpandDepth={2}
+            height="100%"
+            className="p-3"
+          />
+        </div>
       )}
-      <div className="max-h-80 overflow-auto">
-        <JsonEditor
-          value={data}
-          viewOnly
-          collapsible
-          defaultExpandDepth={2}
-          height="100%"
-          className="p-3"
-        />
-      </div>
     </>
   );
 }
