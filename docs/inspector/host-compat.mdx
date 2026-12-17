@@ -65,11 +65,11 @@ When a tool declares an `oauth2` security scheme (in `securitySchemes` or `_meta
 
 The compatibility engine (used by `@mcpjam/sdk/host-compat` and `mcpjam compat`) computes four `CompatVerdict` values. In the Clients tab, `works` (without a protocol-version mismatch) renders as **Supported**, `degraded` and `blocked` render as **Unsupported**, and `unknown` or a protocol-version mismatch renders as **Not verified**.
 
-### Works
+### Works (Supported)
 
 All checks passed. The server's tools, widgets, and declared capabilities are fully supported by this host.
 
-### Degraded
+### Degraded (Unsupported)
 
 One or more features will be lost, but the server still connects and the model can still call tools. Common degraded findings:
 
@@ -77,7 +77,7 @@ One or more features will be lost, but the server still connects and the model c
 - A widget calls `ui/message` (follow-up messages) but the host doesn't support it.
 - A widget calls `tools/call` (server tool calls from within the widget) but the host doesn't support `serverTools`.
 
-### Blocked
+### Blocked (Unsupported)
 
 A hard blocker makes the server unusable in this host. Currently this only fires when a widget tool is declared app-only and the host can't render it: the tool is hidden from the model and has no text fallback, so it's effectively dead.
 
@@ -85,7 +85,7 @@ A hard blocker makes the server unusable in this host. Currently this only fires
 Transport and auth blockers (for example, a local stdio server that a cloud host can't reach) are intentionally omitted from the report. A local dev server is expected not to be reachable from ChatGPT or Copilot, flagging it would be noise during development.
 </Note>
 
-### Unknown
+### Unknown (Not verified)
 
 The report doesn't have enough information. This happens when:
 
