@@ -20,9 +20,10 @@ import {
   runPlatformOperation,
 } from "../src/tools/platformTools.js";
 import type { PlatformToolContext } from "../src/server.js";
-import { ALL_OPERATIONS, operationFeature } from "@mcpjam/sdk/platform";
-import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
+import { ALL_OPERATIONS, isOperationAvailable, operationFeature } from "@mcpjam/sdk/platform";
 import { SKILLS_BUNDLE_CONTENTS } from "../src/generated/SkillsBundle.generated.js";
+import { skillsForCaller } from "../src/tools/skillsSurface.js";
+import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
 
 const ORIGIN = "https://mcp.test";
 const CLIENT_ID = "client_test_0123456789";
@@ -149,12 +150,16 @@ function mcpRequest(
 }
 
 /** Legacy-era responses are SSE (`event: message\ndata: {…}`); unwrap them. */
-async function jsonRpcResult(response: Response): Promise<any> {
+async function jsonRpcResponse(response: Response) {
   const text = await response.text();
   const json = text.startsWith("event:")
     ? JSON.parse(text.slice(text.indexOf("data: ") + 6).split("\n")[0]!)
     : JSON.parse(text);
-  return json.result;
+  return json;
+}
+
+async function jsonRpcResult(response: Response): Promise<any> {
+  return (await jsonRpcResponse(response)).result;
 }
 
 function expectOAuthChallenge(response: Response, error?: "invalid_token") {
@@ -426,16 +431,56 @@ describe("tools listed per caller", () => {
     expect(fetched).not.toContain(FEATURES_URL);
   });
 
-  it("are not named by any skill this worker serves", () => {
-    // Skills are served to every caller, so one that teaches a beta sends a
-    // model without it after a tool its list never offered.
-    const named = Object.entries(SKILLS_BUNDLE_CONTENTS).flatMap(
-      ([uri, text]) =>
-        GATED_TOOLS.filter((name) => new RegExp(`\\b${name}\\b`).test(text)).map(
-          (name) => `${uri}: ${name}`
-        )
-    );
-    expect(named).toEqual([]);
+  it.each([{}, { climbs: true }, { "session-review": true }])(
+    "never teaches unavailable beta tools for %j",
+    (features) => {
+      for (const skill of skillsForCaller(features)) {
+        for (const { uri } of skill.resources) {
+          const named = GATED_TOOLS.filter((name) =>
+            new RegExp(`\\b${name}\\b`).test(SKILLS_BUNDLE_CONTENTS[uri]!)
+          );
+          expect(named.filter((name) => !isOperationAvailable(name, features)), uri).toEqual([]);
+        }
+      }
+    }
+  );
+
+  it.each([
+    ["session-review", "review-an-mcp-run", "get_review_queue"],
+    ["climbs", "climb-an-mcp-server", "get_climb"],
+  ])("serves the %s guide only alongside its tools", async (feature, guide, tool) => {
+    const uri = `skill://mcpjam/${guide}/SKILL.md`;
+    const env = makeEnv({ guestAccess: "mixed" });
+    stubOutboundFetch({
+      [FEATURES_URL]: {
+        enabled: [feature],
+        organizations: [{ organizationId: "org-a", enabled: [feature] }],
+      },
+    });
+    const member = await authkitToken();
+    const guest = await guestToken();
+    for (const token of [member, guest]) {
+      const call = async (method: string, params = {}) =>
+        jsonRpcResponse(await worker.fetch(mcpRequest(method, params, token), env));
+      const tools = await listedFor(token);
+      const { result: catalog } = await call("skills/list");
+      const { result: resources } = await call("resources/list");
+      const visible = token === member;
+      expect(tools.includes(tool)).toBe(visible);
+      expect(catalog.cacheScope).toBe("private");
+      expect(catalog.skills.some((s: { uri: string }) => s.uri === uri)).toBe(visible);
+      expect(resources.resources.some((r: { uri: string }) => r.uri === uri)).toBe(visible);
+      const manifest = await call("skills/get", { uri });
+      const file = await call("resources/read", { uri });
+      if (visible) {
+        expect(manifest.result.skill.uri).toBe(uri);
+        expect(manifest.result.cacheScope).toBe("private");
+        expect(file.result.contents[0].text).toContain(tool);
+      } else {
+        expect(manifest.error.code).toBe(-32602);
+        expect(file.error.code).toBe(-32602);
+      }
+    }
   });
 });
 
