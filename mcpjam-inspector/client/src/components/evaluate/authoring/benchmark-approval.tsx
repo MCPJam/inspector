@@ -19,6 +19,14 @@ import { buildProjectPath } from "@/lib/project-route";
 
 type Reference = { projectId: string; requestId: string };
 type RequestDetails = Reference & {
+  inventory?: {
+    name: string;
+    serverId: string;
+    buildId: string;
+    catalogHash: string;
+    allowedTools: string[];
+    expiresAt: number;
+  }[];
   name: string;
   planHash: string;
   inputHash: string;
@@ -41,6 +49,9 @@ type RequestDetails = Reference & {
     reason?: string;
   }[];
 };
+const withdraw = makeFunctionReference<"mutation", Reference, null>(
+  "evalRunStarts:withdrawBenchmarkApproval"
+);
 const decide = makeFunctionReference<
   "mutation",
   Reference & { approve: boolean; approveNarrowing: boolean },
@@ -59,7 +70,7 @@ export function BenchmarkApproval(ref: Reference) {
   const { projectId, requestId } = ref;
   const { data, error } = useSoftQuery<RequestDetails>(
     "evalRunStarts:reviewBenchmarkApproval",
-    requestId ? { projectId, requestId } : "skip",
+    requestId ? { projectId, requestId } : "skip"
   );
   return (
     <section className="mx-auto w-full max-w-3xl space-y-5 px-6 py-6">
@@ -76,8 +87,8 @@ export function BenchmarkApproval(ref: Reference) {
       (data &&
         (data.projectId !== projectId || data.requestId !== requestId)) ? (
         <p role="alert">
-          This request is unavailable. Check your project access or ask for a
-          new plan.
+          Couldn't open this Benchmark request. Check your project access or ask
+          for a new plan.
         </p>
       ) : !data ? (
         <Skeleton className="h-48 w-full" />
@@ -90,6 +101,7 @@ export function BenchmarkApproval(ref: Reference) {
 
 function Decision({ plan }: { plan: RequestDetails }) {
   const save = useMutation(decide);
+  const revoke = useMutation(withdraw);
   const [narrow, setNarrow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -99,10 +111,14 @@ function Decision({ plan }: { plan: RequestDetails }) {
     currency: "USD",
     maximumFractionDigits: 6,
   });
-  async function submit(approve: boolean) {
+  async function submit(approve: boolean | "withdraw") {
     setSaving(true);
     setFailed(false);
     try {
+      if (approve === "withdraw") {
+        await revoke({ projectId: plan.projectId, requestId: plan.requestId });
+        return;
+      }
       await save({
         projectId: plan.projectId,
         requestId: plan.requestId,
@@ -138,6 +154,38 @@ function Decision({ plan }: { plan: RequestDetails }) {
         <dt className="text-muted-foreground">Expires</dt>
         <dd>{new Date(plan.expiresAt).toLocaleString()}</dd>
       </dl>
+      {plan.inventory?.length === 2 && (
+        <section className="space-y-3">
+          <h2 className="font-medium">Read-only Experiment</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {plan.inventory.map((target, index) => (
+              <div
+                key={target.serverId}
+                className="min-w-0 space-y-2 rounded-lg border p-4 text-sm"
+              >
+                <h3 className="break-words font-medium">
+                  {index === 0 ? "Control" : "Candidate"}: {target.name}
+                </h3>
+                <p className="break-all">Build: {target.buildId}</p>
+                <p className="break-words">
+                  Allowed tools: {target.allowedTools.join(", ")}
+                </p>
+                <p>Expires {new Date(target.expiresAt).toLocaleString()}</p>
+                <p className="break-all font-mono text-xs text-muted-foreground">
+                  Server: {target.serverId}
+                  <br />
+                  Catalog: {target.catalogHash}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {failed && (
+        <p role="alert">
+          Could not save this decision. Reload to check the current plan.
+        </p>
+      )}
       <div className="overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
@@ -185,11 +233,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
               I agree to exclude the checks listed above.
             </label>
           )}
-          {failed && (
-            <p role="alert">
-              Could not save this decision. Reload to check the current plan.
-            </p>
-          )}
+
           <div className="flex justify-end gap-2">
             <Button
               variant="outline"
@@ -202,16 +246,29 @@ function Decision({ plan }: { plan: RequestDetails }) {
               disabled={saving || (plan.requiresNarrowing && !narrow)}
               onClick={() => submit(true)}
             >
-              Approve Benchmark
+              {plan.inventory?.length
+                ? "Approve Benchmark and Experiment"
+                : "Approve Benchmark"}
             </Button>
           </div>
         </>
       ) : (
-        <p role="status">
-          {plan.status === "active"
-            ? "Approved. No run was started."
-            : `Request ${plan.status}. No further action is available.`}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p role="status">
+            {plan.status === "active"
+              ? "Approved. No run was started."
+              : `Request ${plan.status}. No further action is available.`}
+          </p>
+          {plan.status === "active" && (
+            <Button
+              variant="outline"
+              disabled={saving}
+              onClick={() => submit("withdraw")}
+            >
+              Withdraw approval
+            </Button>
+          )}
+        </div>
       )}
     </>
   );
