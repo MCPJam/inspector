@@ -145,13 +145,13 @@ export async function confirmRoundBuild(
   );
 }
 
-export async function readPreviewTarget(
+export async function readReviewedTarget(
   c: Context,
   projectId: string,
   experiment: import("../../services/evals/recorder.js").ExperimentLaunch,
-): Promise<{ name: string; registrationHash: string }> {
+): Promise<{ name: string; registrationHash?: string; hostConfig: Record<string, unknown>; caseIds: string[]; repetitions: number }> {
   return (await client(c)).query(
-    makeFunctionReference<"query">("climbs:previewTarget"),
+    makeFunctionReference<"query">("climbRounds:reviewedTarget"),
     { projectId, experiment },
   );
 }

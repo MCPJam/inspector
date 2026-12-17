@@ -425,3 +425,116 @@ describe("live skill launches", () => {
     }
   });
 });
+
+vi.mock("../../../config.js", async (original) => ({
+  ...(await original<typeof import("../../../config.js")>()),
+  HOSTED_MODE: true,
+}));
+
+describe("attached Benchmark environments", () => {
+  const tools = [{ name: "echo", annotations: { readOnlyHint: true } }];
+  beforeEach(() => {
+    convexQueryMock.mockImplementation(async (fn) => {
+      switch (typeof fn === "string" ? fn : getFunctionName(fn)) {
+        case "testSuites:getTestSuite":
+          return {
+            _id: SUITE_ID,
+            projectId: PROJECT_ID,
+            environmentIds: ["attached"],
+          };
+        case "climbs:get":
+          return {
+            climb: {
+              projectId: PROJECT_ID,
+              suiteId: SUITE_ID,
+              baselineRunId: "real",
+              serverId: "source",
+            },
+            experimentLaunchVersion: 1,
+            rounds: [],
+          };
+        case "climbRounds:reviewedTarget":
+          return {
+            name: "Echo",
+            hostConfig: PINNED_HOST,
+            caseIds: ["saved"],
+            repetitions: 2,
+          };
+        default:
+          return null;
+      }
+    });
+  });
+  it("still refuses ordinary overrides", async () => {
+    const response = await request({ suiteId: SUITE_ID, serverIds: ["mock"] });
+    expect(await response.text()).toContain(
+      "ENVIRONMENT_SERVERS_NOT_OVERRIDABLE",
+    );
+    expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["mock", "baseline"],
+    ["mock", "change"],
+    ["preview", "baseline"],
+    ["preview", "change"],
+  ])(
+    "connects only the reviewed %s %s with the frozen host",
+    async (kind, arm) => {
+      const { previewCatalogHash } = await import("../climb-target.js");
+      const pin = (version: number) =>
+        kind === "mock"
+          ? { kind, serverId: "mock", mockVersion: version }
+          : {
+              kind,
+              serverId: version === 1 ? "source" : "candidate",
+              buildId: "v" + version,
+              catalogHash: previewCatalogHash(tools),
+            };
+      const change = arm === "change";
+      const version = change ? 2 : 1;
+      const active = pin(version);
+      createAuthorizedManagerMock.mockResolvedValueOnce({
+        manager: {
+          disconnectAllServers: vi.fn(),
+          listTools: async () => ({ tools }),
+          restrictToolCalls: vi.fn(),
+          getInitializationInfo: () => ({
+            serverVersion: { version: "v" + version },
+          }),
+        },
+      });
+      const response = await request(
+        {
+          launch: { suiteId: SUITE_ID, serverIds: [active.serverId] },
+          experiment: {
+            version: 1,
+            requestKey: arm,
+            baselineRunId: "real",
+            parentRunId: change ? "control" : "real",
+            kind: arm,
+            aimKey: change ? "tokens" : undefined,
+            mockServerId: active.serverId,
+            mockVersion: kind === "mock" ? version : 0,
+            summary: "Check",
+            removals: [],
+            pair: {
+              control: pin(1),
+              candidate: pin(2),
+              controlRunId: change ? "control" : undefined,
+              planHash: "reviewed",
+            },
+          },
+        },
+        "climbs/climb-1/launch",
+      );
+      expect(response.ok, await response.text()).toBe(true);
+      expect(loadSuiteHostConfigMock).not.toHaveBeenCalled();
+      expect(managerOptions()[3]).toEqual([active.serverId]);
+      expect(managerOptions()[4]).toBe(12000);
+      expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+        caseIds: ["saved"],
+        iterationOverride: 2,
+      });
+    },
+  );
+});

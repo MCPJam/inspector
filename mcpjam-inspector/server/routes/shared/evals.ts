@@ -2931,10 +2931,10 @@ export async function prepareEvalRun(
     serverNames,
   });
 
-  const launchHostConfig = environmentHostConfig ?? await loadSuiteHostConfig(
+  const launchHostConfig = experiment?.reviewed?.hostConfig ?? environmentHostConfig ?? await loadSuiteHostConfig(
     convexClient, resolvedSuiteId, environmentLaunch?.hostId ?? namedHostId,
   );
-  if (!environmentId && venueProjectId) {
+  if (!experiment?.reviewed && !environmentId && venueProjectId) {
     localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
   let manualStartClient: ConvexHttpClient | undefined;

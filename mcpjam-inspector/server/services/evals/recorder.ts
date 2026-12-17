@@ -138,6 +138,7 @@ type VerifyCompletion = (manager: import("../../routes/v1/climb-target.js").Targ
 type ArmPreflight = Parameters<typeof import("./experiment-journey.js").runBoundedExperimentCell>[0]["preflight"];
 
 export type RoundLaunch = {
+  reviewed?: { hostConfig: Record<string, unknown>; caseIds: string[]; repetitions: number };
   verifyFresh?: (confirm: VerifyCompletion) => Promise<void>;
   request: ExperimentLaunch;
   serverId: string;
