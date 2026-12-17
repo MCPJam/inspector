@@ -18,9 +18,16 @@ import { EntryFlags } from "./EventsFeedPanel";
 import { formatTime, logicalIdOf } from "./event-utils";
 import type { EventsFeedStatus } from "./use-events-feed";
 
-function Payload({ data }: { data: NonNullable<EventsFeedEntryView["data"]> }) {
+function Payload({
+  data,
+  onCopyStart,
+}: {
+  data: NonNullable<EventsFeedEntryView["data"]>;
+  onCopyStart: () => void;
+}) {
   const [copyFailed, setCopyFailed] = useState(false);
   async function copy() {
+    onCopyStart();
     try {
       const copied = await copyToClipboard(JSON.stringify(data, null, 2));
       setCopyFailed(!copied);
@@ -109,7 +116,10 @@ function Arrival({
             {entry.data === undefined ? (
               <p className="p-3">No payload received.</p>
             ) : (
-              <Payload data={entry.data} />
+              <Payload
+                data={entry.data}
+                onCopyStart={() => setExpanded(true)}
+              />
             )}
             <div className="flex flex-wrap justify-between gap-2 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
               {entry.eventId && (
@@ -150,6 +160,11 @@ export function SubscriptionTimeline({
   hasGaps: boolean;
 }) {
   const id = logicalIdOf(subscription);
+  const incomplete =
+    hasGaps ||
+    entries.some(
+      (entry) => entry.logicalSubscriptionId === id && entry.kind === "gap",
+    );
   const events = entries
     .filter(
       (entry) =>
@@ -177,10 +192,10 @@ export function SubscriptionTimeline({
           {emptyMessage(status, subscription)}
         </p>
       )}
-      {(hasGaps || events.length > 0) && (
+      {(incomplete || events.length > 0) && (
         <p className="flex items-center gap-2 text-muted-foreground">
           <History className="size-3.5 shrink-0" />
-          {hasGaps
+          {incomplete
             ? "Some entries are no longer available."
             : `Showing ${events.length} ${events.length === 1 ? "event" : "events"} from the loaded history.`}
         </p>

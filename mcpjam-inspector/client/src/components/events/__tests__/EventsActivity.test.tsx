@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { copyToClipboard } from "@/lib/clipboard";
 import type {
@@ -107,7 +113,10 @@ describe("selected subscription", () => {
   });
 
   it("labels test and quarantined deliveries and reports clipboard denial", async () => {
-    const data = { text: "<img src=x>", issue: { nested: { labels: ["one", "two"] } } };
+    const data = {
+      text: "<img src=x>",
+      issue: { nested: { labels: ["one", "two"] } },
+    };
     vi.mocked(copyToClipboard).mockResolvedValue(false);
     render(
       activity([
@@ -134,6 +143,25 @@ describe("selected subscription", () => {
     await waitFor(() => expect(fallback).not.toBeInTheDocument());
   });
 
+  it("preserves the selected JSON when arrivals interrupt copying and manual recovery", async () => {
+    vi.mocked(copyToClipboard).mockResolvedValueOnce(false);
+    const first = entry(1);
+    const { rerender } = render(activity([first]));
+    fireEvent.click(screen.getByText("Copy payload"));
+    rerender(activity([first, entry(2)]));
+    const fallback = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+      name: "Payload JSON",
+    });
+    fallback.focus();
+    fallback.select();
+    rerender(activity([first, entry(2), entry(3)]));
+    expect(fallback).toHaveFocus();
+    expect(
+      fallback.value.slice(fallback.selectionStart, fallback.selectionEnd),
+    ).toBe(JSON.stringify(first.data, null, 2));
+    expect(screen.getAllByText("Copy payload")).toHaveLength(2);
+  });
+
   it.each([
     ["connecting", "Loading events"],
     ["live", "No events"],
@@ -145,14 +173,17 @@ describe("selected subscription", () => {
     expect(screen.queryByText("Copy payload")).toBeNull();
   });
 
+  it("warns only for the selected journal's gap without project gaps", () => {
+    const gap = entry(1, { kind: "gap" });
+    const { rerender } = render(activity([gap]));
+    expect(screen.getByText(/Some entries are no longer/)).toBeVisible();
+    rerender(activity([{ ...gap, logicalSubscriptionId: "other" }]));
+    expect(screen.queryByText(/Some entries are no longer/)).toBeNull();
+  });
+
   it("shows gaps and never offers to copy an absent payload", () => {
     render(
-      activity(
-        [entry(2, { data: undefined }), entry(1, { kind: "gap" })],
-        subscription,
-        "live",
-        true,
-      ),
+      activity([entry(2, { data: undefined })], subscription, "live", true),
     );
     expect(screen.getByText(/Some entries are no longer/)).toBeVisible();
     expect(screen.getByText("No payload received.")).toBeVisible();
