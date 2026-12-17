@@ -290,23 +290,144 @@ describe("SwarmsTab — generate persona", () => {
     );
   });
 
-  it("keeps created rows and reports the shortfall when a journey fails", async () => {
+  it("keeps the dialog open on partial failure and retries only the failed goals", async () => {
     generatePersonaMock.mockResolvedValue({
       persona: { name: "P", role: "R" },
-      journeys: [{ goal: "one" }, { goal: "two" }],
+      journeys: [
+        { name: "G1", goal: "goal one" },
+        { name: "G2", goal: "goal two" },
+        { name: "G3", goal: "goal three" },
+      ],
     });
     createJourneyMutation
       .mockResolvedValueOnce({ _id: "journey-1" })
-      .mockRejectedValueOnce(new Error("nope"));
+      .mockRejectedValueOnce(new ConvexError('Environment "Staging" is archived'))
+      .mockRejectedValueOnce(new ConvexError('Environment "Staging" is archived'))
+      .mockResolvedValueOnce({ _id: "journey-2" })
+      .mockResolvedValueOnce({ _id: "journey-3" });
 
     await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      'Saved the persona and 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived.',
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /^cancel$/i }),
+    ).not.toBeInTheDocument();
+
+    const retryBtn = screen.getByRole("button", {
+      name: /^Save 2 remaining goals$/i,
+    });
+    fireEvent.click(retryBtn);
+
     await waitFor(() => {
       expect(toastMock.success).toHaveBeenCalledWith(
-        "Created persona + 1 of 2 goals",
+        "Created persona + 3 goals",
       );
     });
+    expect(generatePersonaMock).toHaveBeenCalledTimes(1);
+    expect(createPersonaMutation).toHaveBeenCalledTimes(1);
+    expect(createJourneyMutation).toHaveBeenCalledTimes(5);
+    expect(createJourneyMutation).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({
+        personaRefId: "persona-new",
+        name: "G2",
+        goal: "goal two",
+      }),
+    );
+    expect(createJourneyMutation).toHaveBeenNthCalledWith(
+      5,
+      expect.objectContaining({
+        personaRefId: "persona-new",
+        name: "G3",
+        goal: "goal three",
+      }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("updates count, reason, and button when a second try also partially fails", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "P", role: "R" },
+      journeys: [
+        { name: "G1", goal: "goal one" },
+        { name: "G2", goal: "goal two" },
+        { name: "G3", goal: "goal three" },
+      ],
+    });
+    createJourneyMutation
+      .mockResolvedValueOnce({ _id: "journey-1" })
+      .mockRejectedValueOnce(new ConvexError("Temporary write limit"))
+      .mockRejectedValueOnce(new ConvexError("Temporary write limit"))
+      .mockResolvedValueOnce({ _id: "journey-2" })
+      .mockRejectedValueOnce(
+        new Error(
+          "[CONVEX M(journeys:createJourney)] [Request ID: da0bbc6cf9261481] Server Error\nCalled by client",
+        ),
+      );
+
+    await openGeneratePersona();
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saved the persona and 1 of 3 goals. Couldn't save the other 2: Temporary write limit.",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Save 2 remaining goals$/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Saved the persona and 2 of 3 goals. Couldn't save the other goal: Something went wrong (ref da0bbc6cf9261481).",
+      );
+    });
+    expect(screen.getByRole("alert").textContent).not.toContain("[CONVEX");
+    expect(screen.getByRole("alert").textContent).not.toContain(
+      "Called by client",
+    );
+    expect(
+      screen.getByRole("button", { name: /^Save 1 remaining goal$/i }),
+    ).toBeEnabled();
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(generatePersonaMock).toHaveBeenCalledTimes(1);
+    expect(createPersonaMutation).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps saved rows when closing after a partial persona save", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "P", role: "R" },
+      journeys: [
+        { name: "G1", goal: "goal one" },
+        { name: "G2", goal: "goal two" },
+      ],
+    });
+    createJourneyMutation
+      .mockResolvedValueOnce({ _id: "journey-1" })
+      .mockRejectedValueOnce(new Error(""));
+
+    await openGeneratePersona();
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saved the persona and 1 of 2 goals. Couldn't save the other goal.",
+    );
+    expect(
+      screen.getByRole("button", { name: /^Save 1 remaining goal$/i }),
+    ).toBeVisible();
+
+    const closeButtons = screen.getAllByRole("button", { name: /^close$/i });
+    fireEvent.click(closeButtons[0]!);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(createPersonaMutation).toHaveBeenCalledTimes(1);
+    expect(createJourneyMutation).toHaveBeenCalledTimes(2);
   });
 
   it("reports the mutation error when no journey survives, keeping the persona", async () => {
@@ -587,6 +708,141 @@ describe("SwarmsTab — generate journeys", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Goal is required");
     expect(toastMock.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog open on partial failure and retries only the failed goals", async () => {
+    generateJourneysMock.mockResolvedValue({
+      journeys: [
+        { name: "JA", goal: "goal a" },
+        { name: "JB", goal: "goal b" },
+        { name: "JC", goal: "goal c" },
+      ],
+    });
+    createJourneyMutation
+      .mockResolvedValueOnce({ _id: "journey-a" })
+      .mockRejectedValueOnce(new ConvexError('Environment "Staging" is archived'))
+      .mockRejectedValueOnce(new ConvexError('Environment "Staging" is archived'))
+      .mockResolvedValueOnce({ _id: "journey-b" })
+      .mockResolvedValueOnce({ _id: "journey-c" });
+
+    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
+    openPersonasTab();
+    fireEvent.click(
+      screen.getByRole("button", { name: /generate goals with ai/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate goals/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      'Saved 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived.',
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /^cancel$/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Save 2 remaining goals$/i }),
+    );
+
+    await waitFor(() => {
+      expect(toastMock.success).toHaveBeenCalledWith("Created 3 goals");
+    });
+    expect(generateJourneysMock).toHaveBeenCalledTimes(1);
+    expect(createPersonaMutation).not.toHaveBeenCalled();
+    expect(createJourneyMutation).toHaveBeenCalledTimes(5);
+    expect(createJourneyMutation).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({
+        personaRefId: "persona-1",
+        name: "JB",
+        goal: "goal b",
+      }),
+    );
+    expect(createJourneyMutation).toHaveBeenNthCalledWith(
+      5,
+      expect.objectContaining({
+        personaRefId: "persona-1",
+        name: "JC",
+        goal: "goal c",
+      }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("updates count, reason, and button when a second goal save try also partially fails", async () => {
+    generateJourneysMock.mockResolvedValue({
+      journeys: [
+        { name: "JA", goal: "goal a" },
+        { name: "JB", goal: "goal b" },
+        { name: "JC", goal: "goal c" },
+      ],
+    });
+    createJourneyMutation
+      .mockResolvedValueOnce({ _id: "journey-a" })
+      .mockRejectedValueOnce(new ConvexError("Temporary write limit"))
+      .mockRejectedValueOnce(new ConvexError("Temporary write limit"))
+      .mockResolvedValueOnce({ _id: "journey-b" })
+      .mockRejectedValueOnce(new ConvexError("Still unavailable"));
+
+    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
+    openPersonasTab();
+    fireEvent.click(
+      screen.getByRole("button", { name: /generate goals with ai/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate goals/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saved 1 of 3 goals. Couldn't save the other 2: Temporary write limit.",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Save 2 remaining goals$/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Saved 2 of 3 goals. Couldn't save the other goal: Still unavailable.",
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: /^Save 1 remaining goal$/i }),
+    ).toBeEnabled();
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(generateJourneysMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps saved rows when closing after a partial goals save and omits empty reason", async () => {
+    generateJourneysMock.mockResolvedValue({
+      journeys: [
+        { name: "JA", goal: "goal a" },
+        { name: "JB", goal: "goal b" },
+        { name: "JC", goal: "goal c" },
+      ],
+    });
+    createJourneyMutation
+      .mockResolvedValueOnce({ _id: "journey-a" })
+      .mockRejectedValueOnce(new Error(""))
+      .mockRejectedValueOnce(new Error(""));
+
+    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
+    openPersonasTab();
+    fireEvent.click(
+      screen.getByRole("button", { name: /generate goals with ai/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate goals/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saved 1 of 3 goals. Couldn't save the other 2.",
+    );
+
+    const closeButtons = screen.getAllByRole("button", { name: /^close$/i });
+    fireEvent.click(closeButtons[0]!);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(createJourneyMutation).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -60,6 +60,41 @@ const randomAvatarIndex = (count: number) => Math.floor(Math.random() * count);
 const EMPTY_SLATE_MESSAGE =
   "Generation returned no goals. Try again, or make sure the environment's servers have been connected so their tools are inspected.";
 
+interface PartialSaveState {
+  personaRefId: string;
+  target: {
+    hostIds: string[];
+    environmentIds: string[];
+  };
+  total: number;
+  created: number;
+  failedJourneys: SwarmGeneratedJourney[];
+  message: string;
+}
+
+function formatPartialSaveMessage(
+  mode: "persona" | "journeys",
+  created: number,
+  total: number,
+  firstError: Error | null,
+): string {
+  const failed = total - created;
+  const savedPrefix =
+    mode === "persona"
+      ? `Saved the persona and ${created} of ${total} goals.`
+      : `Saved ${created} of ${total} goals.`;
+  const failedClause =
+    failed === 1
+      ? "Couldn't save the other goal"
+      : `Couldn't save the other ${failed}`;
+  const shaped = firstError ? convexErrMessage(firstError, "").trim() : "";
+  if (!shaped) {
+    return `${savedPrefix} ${failedClause}.`;
+  }
+  const reason = /[.!?]$/.test(shaped) ? shaped : `${shaped}.`;
+  return `${savedPrefix} ${failedClause}: ${reason}`;
+}
+
 export interface GenerateSwarmDialogProps {
   mode: "persona" | "journeys";
   open: boolean;
@@ -125,6 +160,7 @@ export function GenerateSwarmDialog({
   const { state: targetState, setState: setTargetState, noServers } = target;
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [partialSave, setPartialSave] = useState<PartialSaveState | null>(null);
   // Latched once the persona row is written. Re-running generation after that
   // point would spend quota AND create a SECOND persona rather than retrying
   // the journeys, so the submit button stays locked for the rest of this
@@ -140,6 +176,7 @@ export function GenerateSwarmDialog({
     if (!open) {
       setPending(false);
       setErrorMessage(null);
+      setPartialSave(null);
       setPersonaCommitted(false);
       generateInFlightRef.current = false;
     }
@@ -152,8 +189,9 @@ export function GenerateSwarmDialog({
   const personaCountKnown =
     mode !== "persona" || typeof personaCount === "number";
   const targetsValid = target.ready;
-  const canSubmit =
-    !pending && !personaCommitted && personaCountKnown && targetsValid;
+  const canSubmit = partialSave
+    ? !pending
+    : !pending && !personaCommitted && personaCountKnown && targetsValid;
 
   const createJourneyRows = async (
     personaRefId: string,
@@ -163,8 +201,13 @@ export function GenerateSwarmDialog({
       hostIds: string[];
       environmentIds: string[];
     },
-  ): Promise<{ created: number; firstError: Error | null }> => {
+  ): Promise<{
+    created: number;
+    failedJourneys: SwarmGeneratedJourney[];
+    firstError: Error | null;
+  }> => {
     let created = 0;
+    const failedJourneys: SwarmGeneratedJourney[] = [];
     let firstError: Error | null = null;
     for (const journey of journeys) {
       try {
@@ -177,16 +220,58 @@ export function GenerateSwarmDialog({
         created += 1;
       } catch (error) {
         // Partial failure keeps the rows that landed — the persona and any
-        // created journeys stay editable rather than being rolled back. The
-        // first error is kept so a run where NOTHING landed can report why
-        // instead of closing on a "0 of N" success toast.
+        // created journeys stay editable rather than being rolled back. Failed
+        // journeys and the first error are kept so the user can retry only the
+        // failed writes without spending generation quota again.
+        failedJourneys.push(journey);
         if (!firstError) {
           firstError =
             error instanceof Error ? error : new Error(String(error));
         }
       }
     }
-    return { created, firstError };
+    return { created, failedJourneys, firstError };
+  };
+
+  const handleRetryFailedGoals = async () => {
+    if (!partialSave || generateInFlightRef.current) return;
+    generateInFlightRef.current = true;
+    setPending(true);
+    try {
+      const {
+        created: retryCreated,
+        failedJourneys,
+        firstError,
+      } = await createJourneyRows(
+        partialSave.personaRefId,
+        partialSave.failedJourneys,
+        partialSave.target,
+      );
+      const totalCreated = partialSave.created + retryCreated;
+      if (failedJourneys.length === 0) {
+        toast.success(
+          mode === "persona"
+            ? `Created persona + ${partialSave.total} ${partialSave.total === 1 ? "goal" : "goals"}`
+            : `Created ${partialSave.total} ${partialSave.total === 1 ? "goal" : "goals"}`,
+        );
+        onOpenChange(false);
+        return;
+      }
+      setPartialSave({
+        ...partialSave,
+        created: totalCreated,
+        failedJourneys,
+        message: formatPartialSaveMessage(
+          mode,
+          totalCreated,
+          partialSave.total,
+          firstError,
+        ),
+      });
+    } finally {
+      generateInFlightRef.current = false;
+      setPending(false);
+    }
   };
 
   const handleGenerate = async () => {
@@ -251,7 +336,7 @@ export function GenerateSwarmDialog({
         });
         // The row exists now — no second generation from this dialog.
         setPersonaCommitted(true);
-        const { created, firstError } = await createJourneyRows(
+        const { created, failedJourneys, firstError } = await createJourneyRows(
           personaRefId,
           result.journeys,
           journeyTarget,
@@ -279,10 +364,24 @@ export function GenerateSwarmDialog({
           );
           return;
         }
+        if (failedJourneys.length > 0) {
+          setPartialSave({
+            personaRefId,
+            target: journeyTarget,
+            total: result.journeys.length,
+            created,
+            failedJourneys,
+            message: formatPartialSaveMessage(
+              "persona",
+              created,
+              result.journeys.length,
+              firstError,
+            ),
+          });
+          return;
+        }
         toast.success(
-          created === result.journeys.length
-            ? `Created persona + ${created} ${created === 1 ? "goal" : "goals"}`
-            : `Created persona + ${created} of ${result.journeys.length} goals`,
+          `Created persona + ${created} ${created === 1 ? "goal" : "goals"}`,
         );
         onOpenChange(false);
         return;
@@ -309,7 +408,7 @@ export function GenerateSwarmDialog({
       if (result.journeys.length === 0) {
         throw new Error(EMPTY_SLATE_MESSAGE);
       }
-      const { created, firstError } = await createJourneyRows(
+      const { created, failedJourneys, firstError } = await createJourneyRows(
         persona._id,
         result.journeys,
         journeyTarget,
@@ -327,10 +426,24 @@ export function GenerateSwarmDialog({
         journeysRequested: result.journeys.length,
         journeysCreated: created,
       });
+      if (failedJourneys.length > 0) {
+        setPartialSave({
+          personaRefId: persona._id,
+          target: journeyTarget,
+          total: result.journeys.length,
+          created,
+          failedJourneys,
+          message: formatPartialSaveMessage(
+            "journeys",
+            created,
+            result.journeys.length,
+            firstError,
+          ),
+        });
+        return;
+      }
       toast.success(
-        created === result.journeys.length
-          ? `Created ${created} ${created === 1 ? "goal" : "goals"}`
-          : `Created ${created} of ${result.journeys.length} goals`,
+        `Created ${created} ${created === 1 ? "goal" : "goals"}`,
       );
       onOpenChange(false);
     } catch (error) {
@@ -437,6 +550,15 @@ export function GenerateSwarmDialog({
             </p>
           ) : null}
 
+          {partialSave ? (
+            <p
+              role="alert"
+              className="rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-xs leading-snug text-warning-foreground"
+            >
+              {partialSave.message}
+            </p>
+          ) : null}
+
           {errorMessage ? (
             <p
               role="alert"
@@ -453,19 +575,25 @@ export function GenerateSwarmDialog({
             onClick={() => onOpenChange(false)}
             disabled={pending}
           >
-            {personaCommitted ? "Close" : "Cancel"}
+            {personaCommitted || partialSave ? "Close" : "Cancel"}
           </Button>
           <Button
             type="button"
             disabled={!canSubmit}
-            onClick={() => void handleGenerate()}
+            onClick={() =>
+              void (partialSave ? handleRetryFailedGoals() : handleGenerate())
+            }
           >
             {pending ? (
               <Loader2 className="mr-1 size-3 animate-spin" />
-            ) : (
+            ) : partialSave ? null : (
               <Sparkles className="mr-1 size-3" />
             )}
-            {mode === "persona" ? "Generate persona" : "Generate goals"}
+            {partialSave
+              ? `Save ${partialSave.failedJourneys.length} remaining ${partialSave.failedJourneys.length === 1 ? "goal" : "goals"}`
+              : mode === "persona"
+                ? "Generate persona"
+                : "Generate goals"}
           </Button>
         </DialogFooter>
       </DialogContent>
