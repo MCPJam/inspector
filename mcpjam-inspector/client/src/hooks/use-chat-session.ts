@@ -1,4 +1,5 @@
 import { useCursorModels } from "./use-cursor-models";
+import type { AppMessageReplyState } from "@/lib/app-message-dispatch";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
 import { harnessModelSupport, harnessPinnedVersion } from "@/shared/harness-model-support";
@@ -352,8 +353,11 @@ import { acknowledgeHostedMrtrContinuation, cancelHostedMrtrContinuation } from 
 import {
   buildMrtrChatResumeBody,
   buildOwnedMrtrChatResumeBody,
+  createInlineFormOutcomes,
+  createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
+import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
 import {
   useHostedMrtrStore,
   type HostedMrtrRound,
@@ -1169,6 +1173,7 @@ export interface UseChatSessionReturn {
   traceViewsSupported: boolean;
 
   // Computed state for UI
+  readAppMessageReplyState: () => AppMessageReplyState;
   isStreaming: boolean;
   canStopApproval: boolean;
   disableForAuthentication: boolean;
@@ -1590,8 +1595,12 @@ export function shouldAutoSendCompletedClientToolCalls(
   ) {
     return false;
   }
-  const message = options.messages.at(-1);
-  if (!message || message.role !== "assistant") return false;
+  return lastStepClientToolCalls(options.messages).length > 0;
+}
+
+function lastStepClientToolCalls(messages: UIMessage[]) {
+  const message = messages.at(-1);
+  if (!message || message.role !== "assistant") return [];
   const lastStepStartIndex = message.parts.reduce(
     (lastIndex, part, index) =>
       part.type === "step-start" ? index : lastIndex,
@@ -1599,10 +1608,8 @@ export function shouldAutoSendCompletedClientToolCalls(
   );
   return message.parts
     .slice(lastStepStartIndex + 1)
-    .some(
-      (part) =>
-        isToolUIPart(part) && isClientFulfilledToolName(getToolName(part)),
-    );
+    .filter(isToolUIPart)
+    .filter((part) => isClientFulfilledToolName(getToolName(part)));
 }
 
 // SEP-2350: a JSON-RPC message that carries a `result` (and no `error`) is a
@@ -2507,6 +2514,7 @@ export function useChatSession(
   const lastFinishRef = useRef<{
     chatSessionId: string;
     finishReason: string | undefined;
+    interrupted: boolean;
   } | null>(null);
   /**
    * What the latest auto-resume decision held back, and for which session.
@@ -2545,13 +2553,26 @@ export function useChatSession(
    * before it — the same late-binding shape the transport refs use.
    */
   const ownedMrtrAnswers = useRef(new Map<string, ReturnType<typeof createPrivateFormAnswer>>());
-  useEffect(() => () => { for (const answer of ownedMrtrAnswers.current.values()) answer.dispose(); ownedMrtrAnswers.current.clear(); }, []);
+  const [inlineFormOutcomes] = useState(createInlineFormOutcomes);
+  useEffect(() => {
+    // An inline form's answer (a Codex turn) is applied when the running
+    // turn's open tool call that asked for it has its output.
+    const release = ownLegacyFormAnswers(({ toolCallId }) =>
+      toolCallId &&
+      (statusRef.current === "submitted" || statusRef.current === "streaming")
+        ? inlineFormOutcomes.track(toolCallId, messagesRef.current)
+        : undefined,
+    );
+    const answers = ownedMrtrAnswers.current;
+    return () => { release(); for (const answer of answers.values()) answer.dispose(); answers.clear(); };
+  }, [inlineFormOutcomes]);
   const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
+  const [mrtrResumeOutcomes] = useState(createMrtrResumeOutcomes);
   const mrtrResumeSenderRef = useRef<
     | ((
         round: HostedMrtrRound,
         responses: Record<string, MrtrElicitationResponse>,
-      ) => Promise<boolean>)
+      ) => Promise<false | { applied?: Promise<unknown> }>)
     | null
   >(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
@@ -2775,7 +2796,16 @@ export function useChatSession(
           ? { operationLabel: event.operationLabel }
           : {}),
         requests: event.inputRequests,
-        ...(event.pluginModelOperation ? { pluginModelOperation: event.pluginModelOperation, pluginFormProfile: event.pluginFormProfile, pluginFormServiceScope: event.pluginFormServiceScope } : {}),
+        // Owned chat rounds come only from an emulated turn (`chatPluginFormPlan`
+        // gives harness turns none), so they run the ChatGPT profile.
+        ...(event.pluginModelOperation
+          ? {
+              pluginModelOperation: event.pluginModelOperation,
+              pluginFormProfile: event.pluginFormProfile,
+              pluginFormServiceScope: event.pluginFormServiceScope,
+              hostProfile: "chatgpt" as const,
+            }
+          : {}),
         expiresAt: event.expiresAt,
         timestamp: new Date().toISOString(),
       };
@@ -2792,7 +2822,9 @@ export function useChatSession(
           // The chat the person answered in, in case they move to another
           // before the answers are sent.
           const origin = { chatSessionId: chatSessionIdRef.current, messages: messagesRef.current };
-          if (await send(round, responses)) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
+          const sent = await send(round, responses);
+          if (sent) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
+          return sent || undefined;
         },
         cancel: () => withdraw("dismissed by user"),
       });
@@ -3142,6 +3174,11 @@ export function useChatSession(
           // on stream end) and the answer re-drives a fresh chat turn.
           const event = part.data;
           const store = useHostedMrtrStore.getState();
+          if (event.pluginModelOperation)
+            mrtrResumeOutcomes.settle(
+              event.pluginModelOperation.toolCallId,
+              event.kind === "resolved" ? event : undefined,
+            );
           if (event.kind === "resolved") {
             store.resolveContinuation(event.continuationId);
             if (event.pluginModelOperation) {
@@ -3342,6 +3379,7 @@ export function useChatSession(
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
+      mrtrResumeOutcomes,
     ],
   );
 
@@ -4753,6 +4791,40 @@ export function useChatSession(
   const scopeStepUpResumeInFlightRef = useRef(false);
   const [signInReplayTick, setSignInReplayTick] = useState(0);
 
+  const decideChatAutoResume = (messages: UIMessage[]): {
+    resume: boolean;
+    heldBack?: AutoResumeStopReason;
+  } => {
+    const options = { messages: withoutForwardingGateParts(messages) };
+    if (
+      stoppedTurnBlockRef.current ||
+      harnessStopBlockedRef.current ||
+      lastStepHasPendingApproval(options)
+    ) {
+      return { resume: false };
+    }
+    if (
+      shouldAutoSendCompletedClientToolCalls(
+        options,
+        scopeStepUpResumeInFlightRef.current,
+      )
+    ) {
+      const lastFinish = lastFinishRef.current;
+      const reason = autoResumeStopReason({
+        ...options,
+        finishReason:
+          lastFinish?.chatSessionId === chatSessionIdRef.current
+            ? lastFinish.finishReason
+            : undefined,
+        maxSteps: DEFAULT_TURN_MAX_STEPS,
+      });
+      return reason ? { resume: false, heldBack: reason } : { resume: true };
+    }
+    return {
+      resume: lastAssistantMessageIsCompleteWithApprovalResponses(options),
+    };
+  };
+
   // useChat hook
   const {
     messages,
@@ -4773,6 +4845,8 @@ export function useChatSession(
     onError: (error) => {
       turnAuthorizationRenewal.stop();
       disposeLocalElicitationOwners(chatSessionId);
+      mrtrResumeOutcomes.fail(error);
+      inlineFormOutcomes.fail(error);
       handleChatError(error);
     },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
@@ -4780,13 +4854,16 @@ export function useChatSession(
     // React renders that status — so a post-stream effect reading it on the
     // ready transition sees the final request's answer. Client-tool continuations
     // can start before that effect; receipts advance the cursor in onData.
-    onFinish: ({ isAbort, message, finishReason }) => {
+    onFinish: ({ isAbort, isError, isDisconnect, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
+      mrtrResumeOutcomes.finish(isAbort);
+      inlineFormOutcomes.finish(isAbort, message);
       disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
         finishReason,
+        interrupted: isAbort || isError || isDisconnect,
       };
       baseSetMessages((current) =>
         timestampMessageById(current, message.id, Date.now()),
@@ -5008,35 +5085,13 @@ export function useChatSession(
     // by an automatic follow-up. Bounded like the agent surface: never past a
     // cut-off reply or a spent step budget, or a turn the server can no
     // longer serve is re-posted indefinitely (`autoResumeStopReason`).
-    sendAutomaticallyWhen: (incoming) => {
-      if (stoppedTurnBlockRef.current || harnessStopBlockedRef.current) return false;
-      const options = { ...incoming, messages: withoutForwardingGateParts(incoming.messages) };
-      autoResumeHeldBackRef.current = null;
-      if (lastStepHasPendingApproval(options)) return false;
-      if (
-        shouldAutoSendCompletedClientToolCalls(
-          options,
-          scopeStepUpResumeInFlightRef.current,
-        )
-      ) {
-        const lastFinish = lastFinishRef.current;
-        const reason = autoResumeStopReason({
-          ...options,
-          finishReason:
-            lastFinish?.chatSessionId === chatSessionIdRef.current
-              ? lastFinish.finishReason
-              : undefined,
-          maxSteps: DEFAULT_TURN_MAX_STEPS,
-        });
-        if (reason && chatSessionIdRef.current) {
-          autoResumeHeldBackRef.current = {
-            chatSessionId: chatSessionIdRef.current,
-            reason,
-          };
-        }
-        return reason === null;
-      }
-      return lastAssistantMessageIsCompleteWithApprovalResponses(options);
+    sendAutomaticallyWhen: ({ messages }) => {
+      const decision = decideChatAutoResume(messages);
+      autoResumeHeldBackRef.current =
+        decision.heldBack && chatSessionIdRef.current
+          ? { chatSessionId: chatSessionIdRef.current, reason: decision.heldBack }
+          : null;
+      return decision.resume;
     },
   });
   const messagesRef = useRef(messages);
@@ -5487,7 +5542,8 @@ export function useChatSession(
       // Fire the turn without awaiting the whole stream: the round is answered
       // the moment the request is dispatched, and holding the dialog's
       // `responding` flag for the turn's lifetime would freeze the NEXT round's
-      // dialog behind a spinner. Stream failures surface through `onError`.
+      // dialog behind a spinner. Stream failures surface through `onError`;
+      // an owned answer's outcome waits for the turn through `applied`.
       if (round.pluginModelOperation) {
         let answer = ownedMrtrAnswers.current.get(round.key);
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
@@ -5495,9 +5551,20 @@ export function useChatSession(
           const responsesBlobId = await answer.prepare(responses);
           // The policy can change while the answer uploads.
           refuseIfPolicyBlocks();
-          void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
+          const body = buildOwnedMrtrChatResumeBody({
+            operation: round.pluginModelOperation,
+            serverId: round.serverId,
+            continuationId: round.continuationId,
+            round: round.round,
+            responsesBlobId,
+          });
+          return {
+            applied: mrtrResumeOutcomes.track(
+              round.pluginModelOperation.toolCallId,
+              () => baseSendMessage(undefined, { body }),
+            ),
+          };
         }
-        return true;
       }
       void baseSendMessage(undefined, {
         body: buildMrtrChatResumeBody({
@@ -5510,9 +5577,9 @@ export function useChatSession(
       }).catch((error) => {
         console.warn("[hosted-mrtr] resume turn failed", error);
       });
-      return true;
+      return {};
     },
-    [baseSendMessage],
+    [baseSendMessage, mrtrResumeOutcomes],
   );
   mrtrResumeSenderRef.current = submitMrtrResume;
   onMrtrRoundAnsweredRef.current = options.onMrtrRoundAnswered;
@@ -5663,6 +5730,7 @@ export function useChatSession(
   >(null);
 
   useEffect(() => {
+    inlineFormOutcomes.observe(messages);
     const persistent = messages.filter(
       (message) => !isTransientMessage(message),
     );
@@ -5684,7 +5752,7 @@ export function useChatSession(
     return () => {
       cancelled = true;
     };
-  }, [messages]);
+  }, [inlineFormOutcomes, messages]);
 
   const [previewWallTick, setPreviewWallTick] = useState(0);
 
@@ -5933,7 +6001,16 @@ export function useChatSession(
   // The SDK status reaches React after admission. Hold a synchronous lease so
   // manual and event sends cannot both enter that gap in the same conversation.
   const activeSendSessions = useRef(new Set<string>());
+  const [, notifySendReleased] = useState(0);
+  const releaseActiveSend = useCallback((sessionId: string) => {
+    if (
+      activeSendSessions.current.delete(sessionId) &&
+      chatSessionIdRef.current === sessionId
+    )
+      notifySendReleased((revision) => revision + 1);
+  }, []);
   const canStartTurn = useCallback(() =>
+    !scopeStepUpResumeInFlightRef.current &&
     !activeSendSessions.current.has(chatSessionIdRef.current) &&
     statusRef.current !== "submitted" && statusRef.current !== "streaming",
   []);
@@ -6221,7 +6298,7 @@ export function useChatSession(
           } else {
             sent = baseSendMessage({ text, ...extra }, requestOptions);
           }
-          const release = () => { activeSendSessions.current.delete(sessionAtSend); };
+          const release = () => releaseActiveSend(sessionAtSend);
           void Promise.resolve(sent).then(release, release);
           if (cancelClaim) {
             // The settle effect then clears the marker once the server's
@@ -6237,7 +6314,7 @@ export function useChatSession(
             void Promise.resolve(sent).then(settle, settle);
           }
         } catch (error) {
-          if (admitted) activeSendSessions.current.delete(sessionAtSend);
+          if (admitted) releaseActiveSend(sessionAtSend);
           pendingWidgetModelContextRef.current = undefined;
           resolvedHostedServersRef.current = null;
           throw error;
@@ -6250,6 +6327,7 @@ export function useChatSession(
       hiddenEnvironmentActive,
       baseSendMessage,
       canStartTurn,
+      releaseActiveSend,
       setMessages,
       savedClientSendGuard,
       stoppedTurnBlockRef,
@@ -6965,6 +7043,7 @@ export function useChatSession(
         : null;
       skipNextForkDetectionRef.current = true;
       rewindRef.current = null;
+      for (const override of Object.values(overrides)) override.restoredChat = true;
       await queueSessionHydration({
         sessionId: session.chatSessionId,
         messages: uiMessages,
@@ -7410,15 +7489,6 @@ export function useChatSession(
       !hostedHiddenEnvironment?.blockingError);
   const isStreaming = status === "streaming" || status === "submitted";
 
-  // The blocked tool call cannot outlive the stream: when it ends (finished,
-  // stopped, or errored) the server has already resolved every outstanding
-  // elicitation to `cancel`, so any dialog still open is answering into a dead
-  // rendezvous. Drop them instead of letting the user submit into the void.
-  useEffect(() => {
-    if (isStreaming) return;
-    setPendingElicitations((queue) => (queue.length > 0 ? [] : queue));
-  }, [isStreaming]);
-
   const ownedElicitations = useOwnedChatElicitations({
     enabled:
       isAuthenticated && (HOSTED_MODE || hostedRequiresWebChatApi),
@@ -7503,6 +7573,33 @@ export function useChatSession(
     stop();
   }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn, directHarnessOwner, recoverStoppedTurn, workOsUserId]);
 
+  const readAppMessageReplyState = (): AppMessageReplyState => {
+    // Auth recovery claims its turn in an effect, before the SDK can
+    // publish "submitted". Read its lock when dispatch checks readiness.
+    if (scopeStepUpResumeInFlightRef.current) return "busy";
+
+    const lastFinish = lastFinishRef.current;
+    const finishedHere = lastFinish?.chatSessionId === chatSessionId;
+    if (
+      status === "error" ||
+      (!isStreaming && finishedHere && lastFinish.interrupted)
+    ) {
+      return "interrupted";
+    }
+    // The SDK can publish "ready" between linked tool requests.
+    return isStreaming ||
+      activeSendSessions.current.has(chatSessionId) ||
+      canStopApproval ||
+      lastStepHasPendingApproval({ messages }) ||
+      (finishedHere &&
+        (decideChatAutoResume(messages).resume ||
+          lastStepClientToolCalls(messages).some(
+            (part) => part.state === "input-available",
+          )))
+      ? "busy"
+      : "ready";
+  };
+
   const submitBlocked =
     Boolean(stoppedTurnSendBlock) || stoppingHarness || stopFailed ||
     disableForAuthentication ||
@@ -7528,6 +7625,8 @@ export function useChatSession(
       setHarnessStartupPhase(null);
       turnAuthorizationRenewal.stop();
       harnessStartupRequestRef.current = null;
+      // The server cancels pending elicitations when their stream ends.
+      setPendingElicitations((queue) => (queue.length > 0 ? [] : queue));
     }
   }, [status]);
   useEffect(() => {
@@ -7585,6 +7684,7 @@ export function useChatSession(
     sendMessage,
     stop: stopChat,
     canStopApproval,
+    readAppMessageReplyState,
     status,
     error,
     autoResumeNotice,

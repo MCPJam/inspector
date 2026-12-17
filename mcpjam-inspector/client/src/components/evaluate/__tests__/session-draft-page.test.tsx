@@ -73,7 +73,8 @@ vi.mock("@mcpjam/design-system/select", async () => {
 const suite = {
   _id: "suite-1",
   name: "Flights booking",
-  defaultPredicates: [],
+  defaultPredicates: [{ type: "noToolErrors" }],
+  judgeConfig: { goalCompletion: { enabled: false } },
   environment: { servers: ["flights"] },
   updatedAt: 1,
 } as unknown as EvalSuite;
@@ -122,15 +123,15 @@ const session: SessionCaseDraft = {
   },
 };
 
-function renderDraft() {
+function renderDraft(suiteId = "suite-1") {
   const navigation = {
     toSuiteOverview: vi.fn(),
     toTestEdit: vi.fn(),
     toSuiteEdit: vi.fn(),
   };
-  renderWithProviders(
+  const { unmount } = renderWithProviders(
     <CaseStepsPage
-      suiteId="suite-1"
+      suiteId={suiteId}
       testCaseId="draft:session"
       projectId="project-1"
       readOnly={false}
@@ -138,7 +139,7 @@ function renderDraft() {
       navigation={navigation}
     />,
   );
-  return navigation;
+  return { ...navigation, unmount };
 }
 
 beforeEach(() => {
@@ -181,21 +182,129 @@ describe("CaseStepsPage for a case proposed from a session", () => {
       inputAnswers: session.draft.inputAnswers,
       toolApprovals: [],
     });
+    expect(body.source).toStrictEqual({ chatSessionId: "cs_1" });
     expect(body.steps.map((step: { id: string }) => step.id)).toEqual(["p1", "check-1"]);
     expect(navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-new", { replace: true });
     expect(storedDraft()).toBeNull();
   });
 
-  it("carries the draft, edits included, to another suite", async () => {
+  it("saves the selected source and edited steps after moving the draft to another suite", async () => {
+    act(() => setSessionCaseDraft({ ...session, origin: "session", promptIndex: 0 }));
     const navigation = renderDraft();
     const user = userEvent.setup();
     await screen.findByTestId("case-steps-editor");
     await user.click(screen.getAllByRole("button", { name: /Remove proposed check/ })[0]);
     await user.click(screen.getByRole("button", { name: "Smoke tests" }));
     expect(navigation.toTestEdit).toHaveBeenCalledWith("suite-2", "draft:session", { replace: true });
-    const moved = storedDraft();
-    expect(moved?.suiteId).toBe("suite-2");
-    expect(moved?.draft.steps.map((step) => step.id)).toEqual(["p1", "check-2"]);
+    navigation.unmount();
+    renderDraft("suite-2");
+    await user.click(await screen.findByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(state.create).toHaveBeenCalledOnce());
+    const body = state.create.mock.lastCall![0];
+    expect(body.suiteId).toBe("suite-2");
+    expect(body.source).toEqual({ chatSessionId: "cs_1", promptIndex: 0 });
+    expect(body.steps.map((step: { id: string }) => step.id)).toEqual(["p1", "check-2"]);
+  });
+
+  it.each([
+    { sessionId: "cs_1", promptIndex: 0 },
+    { sessionId: "cs_2", promptIndex: undefined },
+  ])("keeps the visible steps with a replacement source %j in the same suite", async (source) => {
+    const user = userEvent.setup();
+    renderDraft();
+    expect(await screen.findByRole("textbox", { name: "Test case title" })).toHaveValue(session.draft.title);
+    await user.click(screen.getAllByRole("button", { name: /Remove proposed check/ })[0]);
+
+    const step = { id: "p2", kind: "prompt", prompt: "Find a different flight" } as const;
+    act(() => setSessionCaseDraft({
+      ...session,
+      ...source,
+      draft: { ...session.draft, title: step.prompt, steps: [step, session.draft.steps[1]] },
+    }));
+
+    expect(screen.getByRole("textbox", { name: "Test case title" })).toHaveValue(step.prompt);
+    await user.click(screen.getByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(state.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        suiteId: "suite-1",
+        title: step.prompt,
+        steps: [step, session.draft.steps[1]],
+        source: {
+          chatSessionId: source.sessionId,
+          ...(source.promptIndex === undefined ? {} : { promptIndex: source.promptIndex }),
+        },
+      }),
+    ));
+  });
+
+  it("does not clear a replacement draft when the previous save finishes", async () => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    state.create.mockReturnValueOnce(promise);
+    const navigation = renderDraft();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Save case" }));
+    expect(state.create).toHaveBeenCalledOnce();
+
+    const next = { ...session, sessionId: "cs_2" };
+    act(() => setSessionCaseDraft(next));
+    await act(async () => resolve("case-old"));
+
+    expect(navigation.toTestEdit).not.toHaveBeenCalled();
+    expect(storedDraft()).toBe(next);
+    expect(screen.getByTestId("recorded-session")).toHaveTextContent("cs_2");
+  });
+
+  it.each(["Suite settings", "Edit in suite settings", "Open suite settings"])(
+    "does not leave a second draft when %s is clicked during a save",
+    async (name) => {
+      act(() => setSessionCaseDraft({ ...session, serverNames: ["flights", "trips"] }));
+      const { promise, resolve } = Promise.withResolvers<string>();
+      state.create.mockReturnValueOnce(promise);
+      const navigation = renderDraft();
+      const user = userEvent.setup();
+      if (name === "Open suite settings") {
+        await user.click(await screen.findByRole("button", { name: /^No tool errors/ }));
+      }
+      const settings = await screen.findByRole("button", { name });
+      expect(settings).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: "Save case" }));
+      expect(state.create).toHaveBeenCalledOnce();
+      const disabledWhileSaving = settings.matches(":disabled");
+      await user.click(settings);
+      await act(async () => resolve("case-new"));
+
+      expect(navigation.toSuiteEdit).not.toHaveBeenCalled();
+      expect(navigation.toTestEdit).toHaveBeenCalledExactlyOnceWith(
+        "suite-1", "case-new", { replace: true },
+      );
+      expect(storedDraft()).toBeNull();
+      expect(disabledWhileSaving).toBe(true);
+    },
+  );
+
+  it("keeps the draft open and restores settings navigation when the backend refuses its source", async () => {
+    act(() => setSessionCaseDraft({ ...session, serverNames: ["flights", "trips"] }));
+    state.create.mockRejectedValue(
+      Object.assign(new Error("Server Error"), {
+        data: { message: "ChatSession not found or unauthorized" },
+      }),
+    );
+    const navigation = renderDraft();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save case" })).toBeEnabled());
+
+    expect(state.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ source: { chatSessionId: "cs_1" } }),
+    );
+    expect(navigation.toTestEdit).not.toHaveBeenCalled();
+    expect(storedDraft()?.sessionId).toBe("cs_1");
+    expect(screen.getByRole("button", { name: "Suite settings" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Edit in suite settings" }));
+    expect(navigation.toSuiteEdit).toHaveBeenCalledExactlyOnceWith(
+      "suite-1", undefined, "evaluators",
+    );
   });
 
   it("keeps the edits when the author leaves for suite settings", async () => {

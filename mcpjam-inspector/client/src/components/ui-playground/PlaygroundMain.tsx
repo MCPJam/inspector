@@ -1,4 +1,10 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
+import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
+import {
+  HISTORY_ACCESS_EXPIRED_LINK_COPY,
+  HISTORY_ACCESS_LIMITED_ERROR_CODE,
+} from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
@@ -50,6 +56,7 @@ import {
   type PluginNoticeData,
 } from "@/lib/plugins/plugin-notice-display";
 import { usePluginMessage } from "@/hooks/use-plugin-message";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAppMessageDraft } from "@/components/host-workspace/use-app-message-draft";
 import { useChatThreadTransition } from "@/hooks/use-chat-thread-transition";
@@ -182,6 +189,7 @@ import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
+import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
@@ -1523,12 +1531,9 @@ export function PlaygroundMain({
     () => extensionContextRefs.current?.global,
     [],
   );
-  const pluginMessageDispatchRef = useRef<
-    (intent: PluginMessageIntent, isLive: () => boolean) => Promise<boolean>
-  >(async () => false);
-  const dispatchPluginMessage = useCallback(
-    (intent: PluginMessageIntent, isLive: () => boolean) =>
-      pluginMessageDispatchRef.current(intent, isLive),
+  const pluginMessageDispatchRef = useRef<AppMessageSender>(async () => false);
+  const dispatchPluginMessage = useCallback<AppMessageSender>(
+    (...args) => pluginMessageDispatchRef.current(...args),
     [],
   );
   const {
@@ -1573,6 +1578,7 @@ export function PlaygroundMain({
     detachToLocalFork,
     consumePersistReceipt,
     consumeTurnAborted,
+    readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
     hasTraceSnapshot,
@@ -3139,6 +3145,11 @@ export function PlaygroundMain({
     !showPostConnectGuide;
   const multiModelTracePanelModel =
     selectedModel ?? resolvedSelectedModels[0] ?? null;
+  const cancelQueuedAppMessage = useRef<() => void>(() => {});
+  const stopChatAndCancelAppMessage = useCallback(() => {
+    cancelQueuedAppMessage.current();
+    stop();
+  }, [stop]);
   const { isStreamingActive, stopActiveChat: stopChatTurn } =
     useChatStopControls({
       isCompareMode,
@@ -3146,7 +3157,7 @@ export function PlaygroundMain({
       canStopApproval,
       multiModelSummaries: compareSummaries,
       setStopBroadcastRequestId,
-      stop,
+      stop: stopChatAndCancelAppMessage,
     });
   // Stopping a run cancels this chat's pending extension forms once (D6).
   // Streaming merely ending does not: MRTR rounds outlive their turn.
@@ -3245,11 +3256,11 @@ export function PlaygroundMain({
     sendOutOfCreditsReason ??
     (waitingForAutoConnectedServers ? "Connecting MCP servers…" : undefined);
 
-  // Ongoing App admission excludes only this action's own connection preparation.
-  // Read-only, target, history and streaming denials remain live across awaits.
+  // Reuse the non-streaming blocks when admitting a queued message.
+  // Live dispatch still checks streaming without blocking on its own preparation.
   const studyComposerBlocked = tester?.composerBlocked === true;
   const pluginActionInteractivity = getChatComposerInteractivity({
-    isStreamingActive,
+    isStreamingActive: false,
     composerDisabled:
       apiSessionViewOnly ||
       disableChatInput ||
@@ -4473,7 +4484,35 @@ export function PlaygroundMain({
           (error.status === 403 || error.status === 404)
         ) {
           if (error.status === 403) {
-            toast.error("You no longer have access to that chat.");
+            if (error.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
+              const { organizationId } = getFreeHistoryAccessState();
+              track("plan_limit_history_expired_link_shown", {
+                location: "playground",
+                organization_id: organizationId,
+                surface: "playground",
+              });
+              toast.error(HISTORY_ACCESS_EXPIRED_LINK_COPY, {
+                action: organizationId
+                  ? {
+                      label: "Upgrade",
+                      onClick: () => {
+                        track("plan_limit_history_upgrade_clicked", {
+                          location: "playground",
+                          organization_id: organizationId,
+                          surface: "playground",
+                          variant: "expired_link",
+                          context: "expired_link",
+                        });
+                        navigateApp(
+                          buildOrganizationPath(organizationId, "plans"),
+                        );
+                      },
+                    }
+                  : undefined,
+              });
+            } else {
+              toast.error("You no longer have access to that chat.");
+            }
           }
           return "unavailable";
         }
@@ -5225,20 +5264,36 @@ export function PlaygroundMain({
     convexProjectId,
     previewedHostId,
   ]);
+  const appMessagesUnavailable =
+    !extensionScope || isCompareMode || !pluginExtensions.capabilities.messages;
   const pluginMessage = usePluginMessage({
     threadId: chatSessionId,
     scope: JSON.stringify([extensionOwnerScope, chatSessionId]),
+    queue: {
+      scope: JSON.stringify([
+        extensionOwnerScope,
+        chatSessionId,
+        extensionScope?.pluginWorkspace.workspaceId,
+        composerExecutionTarget,
+        appMessagesUnavailable,
+      ]),
+      readReply: () => {
+        const reply = readAppMessageReplyState();
+        return reply === "ready" && isExecuting ? "busy" : reply;
+      },
+      blocked:
+        appMessagesUnavailable ||
+        pluginActionInteractivity.sendBlocked ||
+        isPreparingServerForSend ||
+        conversationSendBlockedRef.current,
+      captureSource: (signal) => beginThreadSend(undefined, signal).isCurrent,
+    },
     disabled:
-      !extensionScope ||
-      isCompareMode ||
-      composerDisabled ||
-      sendBlocked ||
-      isStreaming,
+      appMessagesUnavailable || composerDisabled || sendBlocked || isStreaming,
     liveBlocked:
-      !extensionScope ||
-      isCompareMode ||
-      pluginActionInteractivity.composerDisabled ||
+      appMessagesUnavailable ||
       pluginActionInteractivity.sendBlocked ||
+      isStreamingActive ||
       isStreaming,
     ...getAppDraftInteractivity({
       readOnly:
@@ -5289,6 +5344,7 @@ export function PlaygroundMain({
     onSent: onFirstMessageSent,
   });
   pluginMessageDispatchRef.current = pluginMessage.send;
+  cancelQueuedAppMessage.current = pluginMessage.cancelPending;
 
   const handleSendFollowUp = useCallback(
     // `eventAtTurn`: an MCP event turn's record of the event that started it.
@@ -5958,6 +6014,20 @@ export function PlaygroundMain({
     skillResults.length > 0 ||
     fileAttachments.length > 0;
 
+  // Claude web or ChatGPT web on this computer waits for its sign-in.
+  const webClientGate = usePlaygroundWebClientGate({
+    hostConfig: previewedHost?.config,
+    compareMode: isCompareMode,
+    chatSessionId,
+    send: (text) => {
+      void composerSend.run(async (signal) => {
+        trackSendMessage({ single_model_send: true });
+        await handleSendFollowUp(text, () => !signal.aborted);
+      });
+    },
+    restore: (text) => composer.setInput(text),
+  });
+
   // Submit handler — the docked composer and the fullscreen overlays reach it
   // through `performComposerSubmit`, one submit at a time.
 
@@ -5992,6 +6062,16 @@ export function PlaygroundMain({
     // opened and was cancelled must leave the draft, the attachments and the
     // prompt/skill results exactly as they were.
     if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
+      return false;
+    }
+    // Only text can wait. The server refuses a file before it opens a browser,
+    // and says why; holding it would send the text without the file.
+    const admission =
+      fileAttachments.length > 0 || !composer.input.trim()
+        ? "send"
+        : await webClientGate.admit(composer.input);
+    if (admission !== "send" || !isCurrent()) {
+      if (admission === "held" && isCurrent()) composer.setInput("");
       return false;
     }
 
@@ -6125,6 +6205,7 @@ export function PlaygroundMain({
     ensureSelectedServerReadyForChat,
     ensureThreadReadyForSend,
     ensureComposerLocalConsent,
+    webClientGate.admit,
     isCompareMode,
     displayMode,
     isWidgetFullscreen,
@@ -6411,6 +6492,10 @@ export function PlaygroundMain({
     (errorMessage?.code === UPSTREAM_ERROR_PAGE_CODE ||
       (errorMessage?.code === "user_rate_limit" &&
         errorMessage.limitKind === "concurrency"));
+  const webClientSignInAndSend = webClientGate.signInAndSendAfter(
+    errorMessage?.message,
+    lastUserMessageText,
+  );
   const errorRetryHandler =
     !isCompareMode &&
     lastUserMessageText &&
@@ -6726,7 +6811,9 @@ export function PlaygroundMain({
         }
       : { model: selectedModel },
   );
+  const webClientWaitingLine = webClientGate.waitingLine;
   const composerNotice =
+    webClientWaitingLine ||
     stoppedTurnNotice ||
     multiModelSessions.notice ||
     apiSessionNotice ||
@@ -6736,6 +6823,7 @@ export function PlaygroundMain({
     clientInitNotice ||
     signInNotice ? (
       <div className="flex flex-col gap-2">
+        {webClientWaitingLine}
         {stoppedTurnNotice}
         {multiModelSessions.notice}
         {apiSessionNotice}
@@ -7129,6 +7217,7 @@ export function PlaygroundMain({
                 ? [globalOwnerWorkspace(extensionIdentity).workspaceId]
                 : []
             }
+            hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
           />
           {showPinnedConversationTargetNotice ? (
             <div
@@ -7205,6 +7294,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7279,6 +7369,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7479,6 +7570,7 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
                   </div>
@@ -7640,6 +7732,9 @@ export function PlaygroundMain({
                         retainWhileLoading
                         projectId={globalFormScope.projectId}
                         workspaceId={globalFormScope.pluginWorkspace.workspaceId}
+                        hostProfile={pluginExtensionProfileForHost(
+                          previewedHost?.config,
+                        )}
                       />
                     </WorkspaceFileActionsProvider>
                   </ChatDeepLinkProvider>
@@ -8281,6 +8376,7 @@ export function PlaygroundMain({
                                     errorMessage.isMCPJamPlatformError
                                   }
                                   onRetry={errorRetryHandler}
+                                  onSignInAndSend={webClientSignInAndSend}
                                   onResetChat={handleResetAllChats}
                                 />
                               </div>
@@ -8409,7 +8505,9 @@ export function PlaygroundMain({
       {/* Hosted MRTR (§12.5): a suspended `input_required` round. Durable, so
           it outlives its turn — answering it re-drives the chat turn. */}
       <MrtrElicitationHost />
-      <HostedMrtrHost />
+      <HostedMrtrHost
+        hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
+      />
     </WidgetSurfaceProvider>
   );
 

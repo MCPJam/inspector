@@ -144,6 +144,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
         operationId: secret,
         serverId: secret,
@@ -167,6 +168,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
       },
     });
@@ -418,4 +420,14 @@ describe("strict app launches", () => {
     expect(result?.properties).not.toHaveProperty("policy_wait_ms");
     expect(JSON.stringify(result)).not.toContain("SENTINEL");
   });
+});
+
+it("keeps only bounded App admission failure fields", () => {
+  const properties = { reason: "receipt_expired", phase: "open", status: 400 };
+  const event = "app_admission_failed";
+  const row = rebuildStrictPostHogEvent({ event, properties: { ...properties, message: secret } });
+  expect(row?.properties).toMatchObject(properties);
+  expect(JSON.stringify(row)).not.toContain(secret);
+  expect(rebuildStrictPostHogEvent({ event, properties: { ...properties, reason: secret } })?.properties)
+    .not.toHaveProperty("reason");
 });

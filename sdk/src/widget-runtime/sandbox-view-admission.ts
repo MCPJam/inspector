@@ -33,6 +33,7 @@ export interface PrepareSandboxViewRequest {
   viewInstanceId: string;
   /** Prior admission to renew only when its bytes, policy and owner still match. */
   admissionId?: string;
+  recover?: boolean;
   source: SandboxViewSource;
   /** Receipt issued with live resource bytes after metadata resolution. */
   sourceReceipt?: string;
@@ -45,6 +46,7 @@ export interface PrepareSandboxViewRequest {
 
 export interface PreparedSandboxView {
   admissionId: string;
+  recoverable?: boolean;
   proxyUrl: string;
   htmlSha256: string;
   expiresAt: number;

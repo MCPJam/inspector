@@ -12,7 +12,7 @@ import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
 import { useSuiteCapabilities } from "@/hooks/use-suite-capabilities";
-import { mintCaseId } from "@mcpjam/sdk/contract";
+import { mintCaseId, type SessionCaseSource } from "@mcpjam/sdk/contract";
 import {
   buildCaseSavePayload,
   buildCaseUpdatePayload,
@@ -67,12 +67,14 @@ export function useCaseStepsDraft({
   suiteId,
   testCaseId,
   seed,
+  source,
 }: {
   suiteId: string;
   /** null = New case */
   testCaseId: string | null;
   /** The starting draft, in place of a blank one or the stored case's. */
   seed?: CaseStepsDraft;
+  source?: SessionCaseSource;
 }) {
   const canQuery = useActorCanQuery();
   const suite = useQuery(
@@ -217,6 +219,7 @@ export function useCaseStepsDraft({
         models,
         caseId: mintCaseId(),
         requireUniqueTitle: true,
+        ...(source ? { source } : {}),
         ...buildCaseSavePayload(form, { isNegativeTest }),
       });
       track("eval_test_case_created", {
@@ -265,6 +268,7 @@ export function useCaseStepsDraft({
     capabilities,
     save,
     saving,
+    isSaveInFlight: () => inFlight.current,
     assertionBlockReason,
     invalidField,
     setInvalidField,

@@ -76,6 +76,8 @@ request body, path or header is not one, whatever its shape. Other IDs,
 | `computer.terminal.input_failed` | `routes/web/computer-terminal.ts` | `errorCode` |
 | `mcp.connection.closed_with_pending_requests` | `index.ts` (system event) | `errorCode` |
 | `process.vitals` | `utils/process-vitals.ts` (system event) | `reason`, `heapUsedBytes`, `heapLimitBytes`, `oldSpaceUsedBytes`, `rpcLogBufferBytes`, `peakHeapUsedBytes`, `openFdCount`, `openFdError` |
+| `caniuse_mcp.tool_call` | `routes/caniuse-mcp.ts` (system event) | `tool`, `outcome`, `catalogSource?`, `durationMs` |
+| `caniuse_mcp.request_rejected` | `routes/caniuse-mcp.ts` (system event) | none |
 
 All events live in `server/utils/log-events.ts`. Add new events there before emitting them.
 
