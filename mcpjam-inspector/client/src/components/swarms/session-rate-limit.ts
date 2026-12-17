@@ -19,6 +19,10 @@ import {
 } from "@/shared/swarm-attempt-error";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import {
+  MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+  MCP_QUEUE_WAIT_EXHAUSTED_SENTENCE,
+} from "@/shared/mcp-queue-wait";
+import {
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
 } from "@/lib/mcpjam-limit";
@@ -213,6 +217,7 @@ export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
   providerLabel: string,
+  messageCount?: number,
 ): NormalizedError {
   const info = humanizeSwarmAttemptError(rawMessage, errorCode);
   const code = errorCode ?? info.code;
@@ -221,6 +226,20 @@ export function describeSwarmAttemptFailure(
     rawMessage ?? undefined,
   );
   const diagnostics = { rawMessage: fallback.rawMessage, rawCode: code };
+  if (info.code === MCP_QUEUE_WAIT_EXHAUSTED_CODE) {
+    return {
+      ...fallback,
+      title:
+        messageCount === 0
+          ? "This conversation couldn’t start"
+          : "A request timed out in MCPJam's queue",
+      oneLine: info.message,
+      likelyCauses: [],
+      nextSteps: [],
+      rawCode: info.code,
+      rawMessage: MCP_QUEUE_WAIT_EXHAUSTED_SENTENCE,
+    };
+  }
   if (code === SWARM_SPONSORSHIP_REJECTED_CODE) {
     return {
       ...fallback,

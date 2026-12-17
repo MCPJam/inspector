@@ -532,11 +532,15 @@ export function humanizeSwarmAttemptError(
     errorCode === MCP_QUEUE_WAIT_EXHAUSTED_CODE ||
     isMcpQueueWaitExhausted(input)
   ) {
+    const subject =
+      input.includes("Version negotiation probe failed") ||
+      input.startsWith("The connection check timed out")
+        ? "The connection check"
+        : "A request";
     return {
       code: MCP_QUEUE_WAIT_EXHAUSTED_CODE,
       hasUserFacingMessage: true,
-      message:
-        "A request to the MCP server waited too long in MCPJam's request queue, so it was never sent. Run fewer goals at once, or raise the swarm's requests/min limit if it has one, then run it again.",
+      message: `${subject} timed out in MCPJam's request queue before we could send it to the server. Run fewer goals at once so fewer requests compete for a spot in the queue.`,
     };
   }
   if (isXaaConnectFailureReason(errorCode)) {

@@ -580,10 +580,24 @@ describe("describeSwarmAttemptFailure MCP queue wait", () => {
       stored.message,
       stored.code,
       "OpenAI",
+      0,
     );
     expect(result.slug).toBe("swarm/attempt_failed");
+    expect(result.title).toBe("This conversation couldn’t start");
     expect(result.oneLine).toBe(stored.message);
-    expect(result.oneLine).toMatch(/MCPJam's request queue/);
+    expect(result.oneLine).toContain("The connection check timed out");
+    expect(result.oneLine).toContain("Run fewer goals at once");
     expect(result.oneLine).not.toMatch(/srv_1/);
+  });
+
+  it("does not imply a conversation never started for a later request", () => {
+    const result = describeSwarmAttemptFailure(
+      null,
+      "mcp_queue_wait_exhausted",
+      "OpenAI",
+      3,
+    );
+    expect(result.title).toBe("A request timed out in MCPJam's queue");
+    expect(result.oneLine).toContain("A request timed out");
   });
 });
