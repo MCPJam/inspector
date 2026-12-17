@@ -52,10 +52,10 @@ body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
   --border: #bdb7af;
   --input: var(--border);
   --primary: #e07856;
-  --primary-foreground: var(--background);
+  --primary-foreground: var(--foreground);
   --ring: var(--primary);
   --accent: #ffebdc;
-  --accent-foreground: var(--primary);
+  --accent-foreground: var(--foreground);
   --secondary: var(--muted);
   --secondary-foreground: var(--foreground);
   --success: #087456;
@@ -168,7 +168,7 @@ body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
   border-bottom-color: var(--primary);
 }
 
-.caniuse-glow {
+.dark .caniuse-glow {
   background-image: radial-gradient(
     ellipse at 16% 110%,
     color-mix(in oklab, var(--primary) 18%, transparent),

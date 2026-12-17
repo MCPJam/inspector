@@ -251,7 +251,7 @@ export function CaniuseCapabilityPage({
                     aria-current={
                       slug === capability?.slug ? "page" : undefined
                     }
-                    className="rounded-md border border-transparent px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+                    className="rounded-md border border-transparent px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-accent-foreground"
                   >
                     {caniuseTitle(field)}
                   </Link>
