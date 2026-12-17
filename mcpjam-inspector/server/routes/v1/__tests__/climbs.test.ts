@@ -149,6 +149,37 @@ describe("climb routes", () => {
     });
   });
 
+  it("preserves legacy reads only for unsupported additions", async () => {
+    queries["climbs:listForProject"] = () => [climbDoc()];
+    queries["climbs:discoverPreviewTargets"] = () => {
+      throw new Error("Could not find public function for 'climbs:discoverPreviewTargets'");
+    };
+    queries["climbs:get"] = ({ referenceProjectId }) => {
+      if (referenceProjectId) throw new Error(
+        "ArgumentValidationError: Object contains extra field `referenceProjectId` that is not in the validator.",
+      );
+      return { climb: climbDoc(), baseline: {}, rounds: [] };
+    };
+    expect(await json(request("GET", `${BASE}/climbs`))).toMatchObject({
+      climbs: [{ id: "climb1" }],
+    });
+    expect(await json(request("GET", `${BASE}/climbs/climb1?mock=m1&launchVersion=1`))).toMatchObject({
+      climb: { id: "climb1" },
+    });
+    expect(calls(mocks.query, "climbs:get")).toEqual([
+      { climbId: "climb1", mockId: "m1", referenceProjectId: PROJECT },
+      { climbId: "climb1", mockId: "m1" },
+    ]);
+  });
+
+  it("does not retry a rejected project read without its scope", async () => {
+    queries["climbs:get"] = () => {
+      throw new Error("ArgumentValidationError: Invalid referenceProjectId");
+    };
+    expect((await request("GET", `${BASE}/climbs/climb1`)).ok).toBe(false);
+    expect(calls(mocks.query, "climbs:get")).toHaveLength(1);
+  });
+
   it("lists climbs and reads one with its rounds", async () => {
     queries["climbs:discoverPreviewTargets"] = () => [];
     queries["climbs:listForProject"] = () => [climbDoc()];

@@ -56,12 +56,20 @@ export const readClimb = async (
   climbId: string,
   mockId?: string,
   referenceProjectId?: string,
-): Promise<ClimbRow> =>
-  (await client(c)).query(fn.get, {
-    climbId,
-    ...(mockId && { mockId }),
-    ...(referenceProjectId && { referenceProjectId }),
-  });
+): Promise<ClimbRow> => {
+  const convex = await client(c);
+  const args = { climbId, ...(mockId && { mockId }) };
+  if (!referenceProjectId) return convex.query(fn.get, args);
+  try {
+    return await convex.query(fn.get, { ...args, referenceProjectId });
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !/ArgumentValidationError:[^\n]*extra field .?referenceProjectId.? that is not in the validator/.test(error.message)
+    ) throw error;
+    return convex.query(fn.get, args);
+  }
+};
 
 export const readRoundSkillEvidence = async (
   c: Context,
@@ -76,10 +84,19 @@ export const listClimbs = async (
 ) => {
   const convex = await client(c);
   const climbs: Row[] = await convex.query(fn.list, { projectId });
-  const previewTargets: Row[] = await convex.query(
-    makeFunctionReference<"query">("climbs:discoverPreviewTargets"),
-    { projectId },
-  );
+  let previewTargets: Row[];
+  try {
+    previewTargets = await convex.query(
+      makeFunctionReference<"query">("climbs:discoverPreviewTargets"),
+      { projectId },
+    );
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !/Could not find public function[^\n]*climbs:discoverPreviewTargets\b/.test(error.message)
+    ) throw error;
+    previewTargets = [];
+  }
   return { climbs, previewTargets };
 };
 
