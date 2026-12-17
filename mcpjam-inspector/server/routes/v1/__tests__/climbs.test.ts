@@ -127,19 +127,77 @@ describe("climb routes", () => {
   });
 
   it("returns a stored comparison without the private measurement plan", async () => {
+    const stored: typeof measurement = {
+      ...measurement,
+      assessment: "insufficient_evidence",
+      control: {
+        ...measurement.parent,
+        assessment: "insufficient_evidence",
+        reasons: ["missing_goal_grade"],
+        goal: { before: 1, after: null, delta: null },
+        missingGoalCases: ["search"],
+        delta: { passRate: 0, tokensPerTask: -200 },
+        identicalCalls: { before: 2, after: 0 },
+      },
+    };
     queries["climbs:get"] = () => ({
       climb: climbDoc(),
       baseline: {},
-      rounds: [{ _id: "r2", number: 2, measurement, measurementPlan: { inventory: "internal" } }],
+      rounds: [{ _id: "r2", number: 2, measurement: stored, measurementPlan: { inventory: "internal" } }],
     });
     const read = await json(request("GET", `${BASE}/climbs/climb1`));
-    expect(read.rounds).toEqual([{ id: "r2", number: 2, measurement }]);
+    expect(read.rounds).toEqual([{ id: "r2", number: 2, measurement: stored }]);
+  });
+
+  it("discovers scoped builds before the first climb", async () => {
+    const previewTargets = [{ serverId: "one", buildId: "v1", catalogHash: "a".repeat(64) }];
+    queries["climbs:listForProject"] = () => [];
+    queries["climbs:discoverPreviewTargets"] = ({ projectId }) => {
+      expect(projectId).toBe(PROJECT);
+      return previewTargets;
+    };
+    expect(await json(request("GET", `${BASE}/climbs`))).toMatchObject({
+      climbs: [],
+      previewTargets,
+    });
+  });
+
+  it("preserves legacy reads only for unsupported additions", async () => {
+    queries["climbs:listForProject"] = () => [climbDoc()];
+    queries["climbs:discoverPreviewTargets"] = () => {
+      throw new Error("Could not find public function for 'climbs:discoverPreviewTargets'");
+    };
+    queries["climbs:get"] = ({ referenceProjectId }) => {
+      if (referenceProjectId) throw new Error(
+        "ArgumentValidationError: Object contains extra field `referenceProjectId` that is not in the validator.",
+      );
+      return { climb: climbDoc(), baseline: {}, rounds: [] };
+    };
+    expect(await json(request("GET", `${BASE}/climbs`))).toMatchObject({
+      climbs: [{ id: "climb1" }],
+    });
+    expect(await json(request("GET", `${BASE}/climbs/climb1?mock=m1&launchVersion=1`))).toMatchObject({
+      climb: { id: "climb1" },
+    });
+    expect(calls(mocks.query, "climbs:get")).toEqual([
+      { climbId: "climb1", mockId: "m1", referenceProjectId: PROJECT },
+      { climbId: "climb1", mockId: "m1" },
+    ]);
+  });
+
+  it("does not retry a rejected project read without its scope", async () => {
+    queries["climbs:get"] = () => {
+      throw new Error("ArgumentValidationError: Invalid referenceProjectId");
+    };
+    expect((await request("GET", `${BASE}/climbs/climb1`)).ok).toBe(false);
+    expect(calls(mocks.query, "climbs:get")).toHaveLength(1);
   });
 
   it("lists climbs and reads one with its rounds", async () => {
+    queries["climbs:discoverPreviewTargets"] = () => [];
     queries["climbs:listForProject"] = () => [climbDoc()];
-    queries["climbs:get"] = () => ({
-      climb: climbDoc(),
+    queries["climbs:get"] = ({ referenceProjectId }) => ({
+      climb: climbDoc(referenceProjectId === PROJECT ? { motivation: { findingId: "accepted" } } : {}),
       baseline: { pass_rate: { passed: 3 } },
       rounds: [
         {
@@ -155,10 +213,10 @@ describe("climb routes", () => {
       (await json(request("GET", `${BASE}/climbs`))).climbs[0],
     ).toMatchObject({ id: "climb1", state: "ready" });
     const read = await json(request("GET", `${BASE}/climbs/climb1`));
-    expect(read.climb).toMatchObject({ id: "climb1" });
+    expect(read.climb).toMatchObject({ id: "climb1", motivation: { findingId: "accepted" } });
     expect(read.baseline).toEqual({ pass_rate: { passed: 3 } });
     expect(read.rounds).toEqual([{ id: "r1", number: 0, kind: "baseline" }]);
-    expect(calls(mocks.query, "climbs:get")).toEqual([{ climbId: "climb1" }]);
+    expect(calls(mocks.query, "climbs:get")).toEqual([{ climbId: "climb1", referenceProjectId: PROJECT }]);
   });
 
   it("reads a climb with the mock asked for and its sign-in", async () => {
@@ -185,8 +243,8 @@ describe("climb routes", () => {
       (await json(request("GET", `${BASE}/climbs/climb1`))).mock,
     ).toBeNull();
     expect(calls(mocks.query, "climbs:get")).toEqual([
-      { climbId: "climb1", mockId: "m1" },
-      { climbId: "climb1" },
+      { climbId: "climb1", mockId: "m1", referenceProjectId: PROJECT },
+      { climbId: "climb1", referenceProjectId: PROJECT },
     ]);
     expect((await request("GET", `${BASE}/climbs/climb1?mock=`)).status).toBe(
       400,
@@ -311,6 +369,7 @@ describe("climb changes", () => {
     1: {},
     2: { tools: { search: { title: "Search" } } },
     3: { tools: { search: { description: "Search docs by keyword." } } },
+    4: { tools: { search: { description: "Search docs by keyword." } } },
   };
   const round = (
     number: number,
@@ -464,17 +523,47 @@ describe("climb changes", () => {
     });
   });
 
-  it("says the climb's mock was deleted when its versions are gone", async () => {
+  it("distinguishes a readable empty diff from an unavailable version", async () => {
+    setUp("run2");
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({ serverId: "srv1", bestRunId: "run2" }),
+      baseline: {},
+      rounds: [
+        round(0, "real"),
+        round(2, "run0", { verdict: "kept", decidedBy: "member" }),
+        round(3, "run2"),
+        round(4, "run2"),
+      ],
+    });
+    const readVersion = queries["mockServers:getMock"];
+    queries["mockServers:getMock"] = ({ version }) => {
+      if (version === 5) throw new ConvexError({ code: "MOCK_VERSION_NOT_FOUND", message: "Missing private version" });
+      return readVersion({ version });
+    };
+    const path = `${BASE}/climbs/climb1/changes`;
+    const handover = await json(request("GET", path));
+    expect(handover.prompt).toContain("A member selected round 2.");
+    expect(handover.prompt).not.toContain("did better");
+    expect(await json(request("GET", path + "?round=3"))).toMatchObject({ fromVersion: 3, toVersion: 4, changes: [] });
+    const missing = await request("GET", path + "?round=4");
+    expect(missing.status).toBe(404);
+    const body = await missing.text();
+    expect(body).toContain("NOT_FOUND");
+    expect(body).toContain("Mock changes are unavailable.");
+    expect(body).not.toMatch(/deleted|private version/);
+  });
+
+  it("does not disclose why a mock is unavailable", async () => {
     setUp("run2");
     queries["mockServers:getMock"] = () => {
-      throw new ConvexError({ code: "MOCK_NOT_FOUND", message: "Mock server not found" });
+      throw new ConvexError({ code: "MOCK_NOT_FOUND", message: "Private mock details" });
     };
     for (const path of ["changes", "changes?round=2"]) {
       const response = await request("GET", `${BASE}/climbs/climb1/${path}`);
       expect(response.status).toBe(404);
-      expect(JSON.stringify(await response.json())).toContain(
-        "This climb's mock was deleted, so its changes can't be read.",
-      );
+      const body = await response.text();
+      expect(body).toContain("Mock changes are unavailable.");
+      expect(body).not.toMatch(/deleted|Private mock details/);
     }
   });
 
@@ -491,9 +580,10 @@ describe("climb changes", () => {
       baseline: {},
       rounds: [],
     });
-    expect(
-      (await request("GET", `${BASE}/climbs/climb1/changes`)).status,
-    ).toBe(404);
+    const denied = await request("GET", `${BASE}/climbs/climb1/changes`);
+    expect(denied.status).toBe(404);
+    expect(await denied.text()).not.toMatch(/mock|version|docs/i);
+    expect(calls(mocks.query, "mockServers:getMock")).toEqual([]);
   });
 });
 

@@ -479,6 +479,9 @@ describe("tools listed per caller", () => {
         expect(manifest.result.skill.uri).toBe(uri);
         expect(manifest.result.cacheScope).toBe("private");
         expect(file.result.contents[0].text).toContain(tool);
+        if (feature === "climbs") {
+          expect(file.result.contents[0].text).toContain("Keeping a change selects it for review.");
+        }
       } else {
         expect(manifest.error.code).toBe(-32602);
         expect(file.error.code).toBe(-32602);

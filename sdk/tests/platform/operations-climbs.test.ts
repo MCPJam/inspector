@@ -139,14 +139,19 @@ describe("climb operations", () => {
 
   it("get, list and stop use the climb routes", async () => {
     const read = { climb: CLIMB, baseline: {}, rounds: [] };
+    const previewTargets = [{
+      kind: "preview", serverId: "server", buildId: "build", catalogHash: "a".repeat(64),
+      name: "Search", expiresAt: 2000000000000, allowedTools: ["search"],
+    }];
     const { client, requests } = clientWith({
       [`GET ${BASE}/climbs/climb-1`]: read,
-      [`GET ${BASE}/climbs`]: { climbs: [CLIMB] },
+      [`GET ${BASE}/climbs`]: { climbs: [CLIMB], previewTargets },
       [`POST ${BASE}/climbs/climb-1/stop`]: { stopped: true },
     });
     expect((await run(getClimbOperation, { climb: "climb-1" }, client)).climb).toEqual(CLIMB);
     const listed = await run(listClimbsOperation, {}, client);
     expect(listed.climbs).toEqual([CLIMB]);
+    expect(listed.previewTargets).toEqual(previewTargets);
     expect(listed.historyCoverage).toBe("bounded");
     expect((await run(stopClimbOperation, { climb: "climb-1" }, client)).stopped).toBe(true);
     expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects"))).toEqual([
@@ -668,5 +673,57 @@ describe("submit_climb_round", () => {
     expect(bodyOf(launch)).toMatchObject({experiment: {
       mockServerId: "mock-1", mockVersion: 4, parentRunId: "run-0", kind: "baseline", summary: "Unchanged mock",
     }});
+  });
+});
+
+describe("hosted Experiment rounds", () => {
+  it("starts directly with an objective, with or without an observation", async () => {
+    const { startExperimentOperation } = await import("../../src/platform/experiment-round-operation.js");
+    for (const reason of [{}, { findingId: "reason" }]) {
+      const route = `POST ${BASE}/climbs`;
+      const { client, bodyOf } = clientWith({ [route]: { id: "climb-1" } });
+      const input = { runId: "run-0", serverId: "real", objective: "tokens" as const, ...reason };
+      await expect(startExperimentOperation.execute(input, { client })).resolves.toEqual({ id: "climb-1" });
+      expect(bodyOf(route)).toEqual(input);
+    }
+  });
+
+  it("passes registered IDs and exact pins through the isolated launch endpoint", async () => {
+    const { submitExperimentRoundOperation: operation } =
+      await import("../../src/platform/experiment-round-operation.js");
+    const route = `POST ${BASE}/climbs/climb-1/launch`;
+    const { client, bodyOf } = clientWith({
+      [`GET ${BASE}/climbs/climb-1`]: {
+        climb: CLIMB,
+        experimentLaunchVersion: 1,
+        rounds: [SETTLED_BASELINE],
+      },
+      [route]: { runId: "changed", number: 1 },
+    });
+    const input = operation.inputSchema.parse({
+      climbId: "climb-1",
+      kind: "change",
+      requestKey: "change-1",
+      summary: "Shorter search results",
+      aimKey: "tokens",
+      planHash: "plan",
+      controlRunId: "base",
+      control: { kind: "preview", serverId: "real", buildId: "search-001", catalogHash:"a".repeat(64) },
+      candidate: { kind: "preview", serverId: "preview", buildId: "search-002",catalogHash:"b".repeat(64) },
+    });
+    await expect(operation.execute(input, { client })).resolves.toMatchObject({ runId: "changed" });
+    expect(bodyOf(route)).toMatchObject({
+      experiment: {
+        parentRunId: "base",
+        pair: { control: input.control, candidate: input.candidate, planHash: "plan" },
+      },
+      launch: { serverIds: ["preview"] },
+    });
+    expect(operation.inputSchema.safeParse({ ...input, url: "https://preview.example.com" }).success).toBe(
+      false
+    );
+    await expect(operation.execute({ ...input, controlRunId: "missing" }, { client })).rejects.toThrow(
+      "settled parent"
+    );
   });
 });
