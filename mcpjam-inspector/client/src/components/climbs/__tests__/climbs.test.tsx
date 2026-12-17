@@ -23,6 +23,10 @@ vi.mock("convex/react", () => ({
   useQueries: (wanted: Record<string, { query: never; args: { mockId?: string; version?: number } }>) =>
     Object.fromEntries(
       Object.entries(wanted).flatMap(([name, { query, args }]) => {
+        if (getFunctionName(query) === "climbs:findingReason") {
+          queries.push([getFunctionName(query), args]);
+          return [[name, data["climbs:findingReason"]]];
+        }
         if (getFunctionName(query) === "climbs:roundSkillEvidence") {
           queries.push([getFunctionName(query), args]);
           return [[name, data["climbs:roundSkillEvidence"]]];
@@ -954,6 +958,19 @@ describe("Starting a climb", () => {
     ).toMatch(/\/skills\/climb-an-mcp-server$/);
     fireEvent.click(start.getByRole("button", { name: "Copy the prompt" }));
     await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(prompt));
+  });
+
+  it("keeps the finding out of the prompt and the aim off the control", async () => {
+    data["climbs:get"] = { ...detail, climb: { ...climb, objective: "tokens" }, rounds: [] };
+    data["climbs:findingReason"] = "Repeated private lookup";
+    render(<ClimbPage preview climbId="c1" projectId="p1" />);
+    expect(queries).toContainEqual(["climbs:findingReason", { projectId: "p1", climbId: "c1" }]);
+    expect(screen.getByText("Finding: Repeated private lookup")).toBeTruthy();
+    const start = within(screen.getByRole("region", { name: "Start the climb" }));
+    expect(start.getByText(/--baseline --request-key/).textContent).not.toContain("--aim");
+    fireEvent.click(start.getByRole("button", { name: "Copy the prompt" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(expect.stringContaining("--aim tokens")));
+    expect(vi.mocked(copyToClipboard).mock.calls.at(-1)?.[0]).not.toContain("private lookup");
   });
 
   it("quotes a name for the shell and leaves IDs bare", () => {
