@@ -966,7 +966,9 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "provider/fallback_prohibited",
     "Provider failed, fallback not permitted",
     "The model's provider failed and this model selection does not allow a fallback provider, so the request stopped rather than running somewhere other than where it was asked to.",
-    ["The provider for this model returned an error or couldn't be reached."],
+    [
+      "The provider for this model returned an error or couldn't be reached. Retry, or pick a different model.",
+    ],
     [
       "Retry — the provider's failure may be temporary.",
       "Pick a different model, or a model on a connection you control.",
