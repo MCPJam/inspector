@@ -13,6 +13,8 @@ export type InsightStatus = "pending" | "completed" | "failed" | undefined;
 export interface InsightConfig<TResult, TRun = EvalSuiteRun> {
   /** Read the insight status from the run document. */
   getStatus: (run: TRun) => InsightStatus;
+  /** A failed job can leave the previous result intact. */
+  getJobId?: (run: TRun) => string | undefined;
   /** Read the insight result from the run document. */
   getResult: (run: TRun) => TResult | undefined;
   /** Convex mutation path for requesting generation, e.g. "runInsights:requestRunInsights". */
@@ -214,19 +216,21 @@ export function useInsight<
    * one already open. The suppression and its remedy have to travel together.
    */
   const signInRefusalMessageRef = useRef<string | null>(null);
-  // The result `generatedAt` captured at request time. Lets us clear the
+  // The job and result timestamp captured at request time. Lets us clear the
   // optimistic `requested` flag the instant a NEW result lands — even when a
   // reactive update skips an observable `pending` frame — so the controls
   // never stay stuck disabled.
-  const latestResultStampRef = useRef<number | undefined>(undefined);
-  const requestedAtStampRef = useRef<number | undefined>(undefined);
+  const latestResultStampRef = useRef<string | undefined>(undefined);
+  const requestedAtStampRef = useRef<string | undefined>(undefined);
 
   const requestMut = useMutation(config.requestMutation as any);
   const cancelMut = useMutation(config.cancelMutation as any);
 
   const status = run ? config.getStatus(run) : undefined;
   const result = run ? config.getResult(run) : undefined;
-  latestResultStampRef.current = resultGeneratedAt(result);
+  const jobId = run ? config.getJobId?.(run) : undefined;
+  const resultStamp = JSON.stringify([jobId, resultGeneratedAt(result)]);
+  latestResultStampRef.current = resultStamp;
 
   const canRequest =
     run != null &&
@@ -351,20 +355,13 @@ export function useInsight<
   // result still lingers (clearing there would re-enable a re-run/retry trigger
   // and allow a duplicate request). Progress is either:
   //   - status flips to `pending` (job started); or
-  //   - a fresh result lands — its `generatedAt` advances past the value
-  //     captured at request time.
-  // Both completion AND failure write a fresh `generatedAt` (the failed
-  // fallback in each *Action's catch stamps Date.now()), so a re-run that ends
-  // in failure clears here too; the request mutation's catch covers a request
-  // that errors before it ever starts.
+  //   - the job ID or result timestamp changes. An iteration limit can
+  //     fail a new job without overwriting the previous grade.
   useEffect(() => {
-    if (
-      status === "pending" ||
-      resultGeneratedAt(result) !== requestedAtStampRef.current
-    ) {
+    if (status === "pending" || resultStamp !== requestedAtStampRef.current) {
       setRequested(false);
     }
-  }, [status, result, run?._id]);
+  }, [status, resultStamp, run?._id]);
 
   // Auto-request on first view of a completed run with no insight.
   useEffect(() => {

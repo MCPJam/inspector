@@ -13,8 +13,13 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 const selectedRun = vi.hoisted(() => vi.fn());
 vi.mock("../use-selected-run", () => ({ useSelectedRun: selectedRun }));
-vi.mock("../use-goal-completion", () => ({
-  useGoalCompletion: () => ({ failedGeneration: true }),
+const member = vi.hoisted(() => vi.fn(() => true));
+vi.mock("@/hooks/use-is-member-actor", () => ({ useIsMemberActor: member }));
+const request = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useMutation: (name: string) =>
+    name === "goalCompletion:requestGoalCompletion" ? request : vi.fn(),
 }));
 
 // Whether the deployment stores saved selections. Most tests run against one
@@ -92,6 +97,296 @@ const baseProps = {
   onRun: vi.fn(),
 };
 
+describe("Evaluate saved run judge", () => {
+  const grade = {
+    modelUsed: "custom:acme/qwen",
+    threshold: 0.7,
+    generatedAt: 1,
+    summary: "Completed",
+    cases: [
+      { caseKey: "ck-1", score: 1, passed: true, reason: "OK", rubricHits: [] },
+    ],
+  };
+  const run = makeRun({
+    goalCompletionStatus: "completed",
+    goalCompletion: grade,
+  });
+  const props = {
+    run,
+    iterations: baseProps.iterations,
+    availableModels: [],
+    onAddProvider: null,
+  };
+
+  it("only regrades on click, using the organization default once", async () => {
+    selectedRun.mockReturnValue({ run });
+    request.mockClear();
+    render(<SavedRunJudgeRecovery {...props} requireOrgKeys orgDefaultReady />);
+    expect(request).not.toHaveBeenCalled();
+    const button = screen.getByRole("button", { name: "Re-run judge" });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(request.mock.calls).toEqual([
+      [{ suiteRunId: run._id, force: true }],
+    ]);
+  });
+
+  const judge: ModelDefinition = {
+    id: "anthropic/claude-haiku-4.5",
+    name: "Claude Haiku 4.5",
+    provider: "anthropic",
+    hosted: true,
+  };
+  const selection = {
+    modelId: String(judge.id),
+    source: "hosted",
+    fallback: { provider: "none", model: "none" },
+  } as const;
+
+  async function pickJudge() {
+    await userEvent.click(screen.getByRole("button", { name: "Judge model" }));
+    await userEvent.type(screen.getByPlaceholderText("Search models"), "Haiku");
+    await userEvent.click(screen.getByRole("option", { name: /Claude Haiku/ }));
+  }
+
+  it.each(["all error", "job failure"])(
+    "allows another judge after a regrade ends in %s",
+    async (failure) => {
+      const card = (
+        <SavedRunJudgeRecovery {...props} availableModels={[judge]} />
+      );
+      selectedRun.mockReturnValue({ run });
+      request.mockClear();
+      const view = render(card);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Re-run judge" }),
+      );
+      selectedRun.mockReturnValue({
+        run: { ...run, goalCompletionStatus: "pending" },
+      });
+      view.rerender(
+        <SavedRunJudgeRecovery {...props} availableModels={[judge]} />,
+      );
+      expect(screen.getByText(/Grading recorded traces/)).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Judge model" }),
+      ).toBeDisabled();
+      const pending = screen.getByRole("button", { name: "Re-run judge" });
+      expect(pending).toBeDisabled();
+      await userEvent.click(pending);
+      selectedRun.mockReturnValue({
+        run: {
+          ...run,
+          goalCompletionStatus: "failed",
+          goalCompletion:
+            failure === "all error"
+              ? { ...grade, cases: [{ ...grade.cases[0], status: "error" }] }
+              : undefined,
+          judgeConfigOverride: { goalCompletion: { threshold: 0.9 } },
+        },
+      });
+      view.rerender(card);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+      await pickJudge();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Regrade all" }),
+      );
+      expect(request).toHaveBeenLastCalledWith({
+        suiteRunId: run._id,
+        force: true,
+        runOverride: {
+          judgeModel: judge.id,
+          judgeSelection: selection,
+          threshold: 0.9,
+        },
+      });
+    },
+  );
+
+  it("unlocks failed-only retry if a new job fails before replacing the old grade", async () => {
+    selectedRun.mockReturnValue({ run });
+    request.mockClear();
+    const view = render(<SavedRunJudgeRecovery {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Re-run judge" }));
+    selectedRun.mockReturnValue({
+      run: {
+        ...run,
+        goalCompletionStatus: "failed",
+        goalCompletionJobId: "next-job",
+        goalCompletionErrorCode: "iteration_limit",
+        goalCompletionStageFanout: "failed",
+      },
+    });
+    view.rerender(<SavedRunJudgeRecovery {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(request.mock.calls).toEqual([
+      [{ suiteRunId: run._id, force: true }],
+      [{ suiteRunId: run._id, force: true, scope: "failed" }],
+    ]);
+  });
+
+  it("does not carry progress to a different pending run", async () => {
+    selectedRun.mockReturnValue({ run });
+    request.mockClear();
+    const view = render(<SavedRunJudgeRecovery {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Re-run judge" }));
+    const other = makeRun({ _id: "other", goalCompletionStatus: "pending" });
+    selectedRun.mockReturnValue({ run: other });
+    view.rerender(<SavedRunJudgeRecovery {...props} run={other} />);
+    expect(view.container).toBeEmptyDOMElement();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses a run enable over a disabled snapshot unless the current suite is off", async () => {
+    selectedRun.mockReturnValue({
+      run: {
+        ...run,
+        configSnapshot: { judgeConfig: { goalCompletion: { enabled: false } } },
+        judgeConfigOverride: { goalCompletion: { enabled: true } },
+      },
+    });
+    request.mockClear();
+    const view = render(
+      <SavedRunJudgeRecovery
+        {...props}
+        currentSuiteJudgeConfig={{ goalCompletion: { enabled: false } }}
+      />,
+    );
+    expect(screen.queryByText("Re-run judge")).toBeNull();
+    view.rerender(<SavedRunJudgeRecovery {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Re-run judge" }));
+    expect(request.mock.calls).toEqual([
+      [{ suiteRunId: run._id, force: true, runOverride: { enabled: true } }],
+    ]);
+  });
+
+  it.each([
+    { reset: false, thresholdOnly: false },
+    { reset: true, thresholdOnly: false },
+    { reset: false, thresholdOnly: true },
+    { reset: true, thresholdOnly: true },
+  ])(
+    "restores suite threshold only on explicit selection (reset: $reset, threshold only: $thresholdOnly)",
+    async ({ reset, thresholdOnly }) => {
+      const mini: ModelDefinition = {
+        id: "openai/gpt-5.4-mini",
+        name: "GPT-5.4 Mini",
+        provider: "openai",
+        hosted: true,
+      };
+      const override = thresholdOnly
+        ? { threshold: 0.9 }
+        : { judgeModel: "openai/gpt-5.4-mini", threshold: 0.9 };
+      const saved = makeRun({
+        ...run,
+        configSnapshot: {
+          tests: [],
+          environment: { servers: [] },
+          judgeConfig: {
+            goalCompletion: {
+              judgeModel: String(judge.id),
+              judgeSelection: selection,
+              threshold: 0.7,
+            },
+          },
+        },
+        judgeConfigOverride: { goalCompletion: override },
+      });
+      const onRun = vi.fn();
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          run={saved}
+          goalCompletion={grade}
+          availableModels={[judge, mini]}
+          onRun={onRun}
+          onAddProvider={null}
+        />,
+      );
+      if (reset && thresholdOnly) {
+        await userEvent.click(
+          screen.getByRole("button", { name: "Judge model" }),
+        );
+        await userEvent.click(screen.getByRole("option", { name: /Mini/i }));
+      }
+      if (reset) await pickJudge();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Re-run judge" }),
+      );
+      expect(onRun).toHaveBeenCalledWith(
+        reset ? {} : { runOverride: override },
+        true,
+      );
+    },
+  );
+
+  it("only retries failed grades in a mixed result", async () => {
+    const failed = { ...grade.cases[0], caseKey: "other", status: "error" };
+    selectedRun.mockReturnValue({
+      run: {
+        ...run,
+        goalCompletion: { ...grade, cases: [...grade.cases, failed] },
+        judgeConfigOverride: { goalCompletion: { threshold: 0.8 } },
+      },
+    });
+    request.mockClear();
+    render(<SavedRunJudgeRecovery {...props} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry grading" }),
+    );
+    expect(request.mock.calls).toEqual([
+      [{ suiteRunId: run._id, force: true, scope: "failed" }],
+    ]);
+  });
+
+  it("retains a saved advisory override on a required suite", async () => {
+    const override = { role: "advisory", threshold: 0.9, severity: "warn" };
+    selectedRun.mockReturnValue({
+      run: {
+        ...run,
+        configSnapshot: {
+          judgeConfig: { goalCompletion: { role: "required" } },
+        },
+        judgeConfigOverride: { goalCompletion: override },
+      },
+    });
+    request.mockClear();
+    render(<SavedRunJudgeRecovery {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Re-run judge" }));
+    expect(request.mock.calls).toEqual([
+      [{ suiteRunId: run._id, force: true, runOverride: override }],
+    ]);
+  });
+
+  it.each([
+    { status: "running" },
+    { goalCompletionStatus: "pending" },
+    { goalCompletionStageFanout: "pending" },
+    { goalCompletion: undefined },
+    { judgeConfigOverride: { goalCompletion: { enabled: false } } },
+    ...[{ role: "required" }, { role: "gating" }, { enabled: false }].map(
+      (goalCompletion) => ({
+        configSnapshot: { judgeConfig: { goalCompletion } },
+      }),
+    ),
+  ])("does not regrade a cached result over live state %j", (patch) => {
+    selectedRun.mockReturnValue({ run: { ...run, ...patch } });
+    render(<SavedRunJudgeRecovery {...props} />);
+    expect(screen.queryByText("Re-run judge")).toBeNull();
+  });
+
+  it("waits for member access and a readable live run", () => {
+    selectedRun.mockReturnValue({ run: null, isLoading: true });
+    const view = render(<SavedRunJudgeRecovery {...props} />);
+    expect(screen.queryByText("Re-run judge")).toBeNull();
+    selectedRun.mockReturnValue({ run });
+    member.mockReturnValueOnce(false);
+    view.rerender(<SavedRunJudgeRecovery {...props} />);
+    expect(screen.queryByText("Re-run judge")).toBeNull();
+  });
+});
+
 describe("GoalCompletionCard", () => {
   it("associates each judge model label with its own picker", () => {
     render(
@@ -131,6 +426,34 @@ describe("GoalCompletionCard", () => {
     expect(
       screen.getByText(/Grading needs an organization judge model/),
     ).toBeVisible();
+  });
+
+  it("shows only new-run recovery for a capped required saved run", () => {
+    const run = makeRun({
+      goalCompletionStatus: "failed",
+      goalCompletionErrorCode: "judge_job_cap_reached",
+      configSnapshot: {
+        tests: [],
+        environment: { servers: [] },
+        judgeConfig: { goalCompletion: { role: "required" } },
+      },
+    });
+    selectedRun.mockReturnValue({ run });
+    request.mockClear();
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={baseProps.iterations}
+        availableModels={[]}
+        onEditJudge={vi.fn()}
+        onAddProvider={null}
+      />,
+    );
+    expect(screen.getByText(/then start a new run/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Retry|Judge model|Regrade/i }),
+    ).toBeNull();
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("shows the judge limit and model picker for a capped saved run", () => {

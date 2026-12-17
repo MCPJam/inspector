@@ -45,6 +45,7 @@ export function useGoalCompletion(run: EvalSuiteRun | null) {
     run,
     {
       getStatus: (r) => r.goalCompletionStatus,
+      getJobId: (r) => r.goalCompletionJobId,
       getResult: (r) => r.goalCompletion,
       requestMutation: "goalCompletion:requestGoalCompletion",
       cancelMutation: "goalCompletion:cancelGoalCompletion",
