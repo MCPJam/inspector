@@ -564,6 +564,13 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
     routes: ["get /projects/{projectId}/eval-suites/{suiteId}/run-disclosure"],
   },
   {
+    features: ["evals-preview", "session-review"],
+    routes: [
+      "get /projects/{projectId}/review-findings/resolution",
+      "post /projects/{projectId}/review-findings/evaluator-draft",
+    ],
+  },
+  {
     features: ["evals-preview"],
     routes: [
       "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",

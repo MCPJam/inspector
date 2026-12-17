@@ -158,6 +158,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "delete /projects/{projectId}/session-notes/{noteId}": "removeSessionNote",
   "post /projects/{projectId}/eval-runs/{runId}/review-findings": "proposeReviewFindings",
   "get /projects/{projectId}/review-findings": "listReviewFindings",
+  "get /projects/{projectId}/review-findings/resolution": "getFindingResolution",
+  "post /projects/{projectId}/review-findings/evaluator-draft": "proposeFindingEvaluator",
   "post /projects/{projectId}/climbs": "startClimb",
   "get /projects/{projectId}/climbs": "listClimbs",
   "get /projects/{projectId}/climbs/{climbId}": "getClimb",
