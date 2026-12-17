@@ -2,6 +2,7 @@ import {
   verifyPreview,
   type TargetManager,
 } from "../../routes/v1/climb-target.js";
+import { canonicalDigest } from "@mcpjam/sdk/contract";
 import { createHmac } from "node:crypto";
 import type { ConvexHttpClient } from "convex/browser";
 import type {
@@ -33,7 +34,11 @@ export type BenchmarkLaunch = {
   binding: import("../mock/registry.js").MockRunBinding;
   admissionClient: ConvexHttpClient;
 };
-export function signBenchmark({ review, cellIndex, subject }: BenchmarkLaunch) {
+export function signBenchmark(
+  { review, cellIndex, subject }: BenchmarkLaunch,
+  discovery?: { toolSnapshot: unknown; toolSnapshotDebug: unknown },
+) {
+  const discoveryHash = discovery && canonicalDigest(discovery);
   const secret = getServiceCredential();
   if (!secret) throw unsupportedJourneyLaunch();
   const expiresAt = Date.now() + 30000;
@@ -48,11 +53,13 @@ export function signBenchmark({ review, cellIndex, subject }: BenchmarkLaunch) {
     !!review.approveNarrowing,
     cellIndex,
     expiresAt,
+    ...(discoveryHash ? [discoveryHash] : []),
   ]);
   return {
     review,
     cellIndex,
     expiresAt,
+    ...(discoveryHash && { discoveryHash }),
     signature: createHmac("sha256", secret).update(payload).digest("hex"),
   };
 }

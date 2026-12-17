@@ -956,6 +956,10 @@ export const startSuiteRunWithRecorder = async ({
 }) => {
   let response: any;
   try {
+    const discovery = {
+      toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
+      toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
+    };
     const mutationArgs = {
       suiteId,
       notes,
@@ -967,11 +971,10 @@ export const startSuiteRunWithRecorder = async ({
       ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
-      toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
-      toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
+      ...discovery,
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),
-      ...(benchmark && { benchmarkProof: signBenchmark(benchmark), scenarioSelection }),
+      ...(benchmark && { benchmarkProof: signBenchmark(benchmark, discovery), scenarioSelection }),
       ...(scenarioSelection && journey && {
         scenarioSelection,
         journeyHostedProof: signJourneyLaunch(journey, {

@@ -1,3 +1,5 @@
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { captureToolSnapshotForEvalAuthoring } from "../route-helpers.js";
 import { getFunctionName } from "convex/server";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
@@ -14,23 +16,27 @@ import {
   startSuiteRunWithRecorder,
 } from "../recorder.js";
 
+function connectMock() {
+  return dialMock((request) =>
+    serveMock(
+      request,
+      "mock",
+      {
+        kind: "in-process",
+        grant: "fixture-grant",
+        caller: { authMethod: "authkit_jwt", workosUserId: "member" },
+        bearerToken: "fixture-bearer",
+        projectId: "proj1",
+        profile: { timeoutMs: 5_000 },
+      },
+      { resolve: async () => resolvedMock({ mockId: "mock" }) },
+    ),
+  );
+}
+
 describe("startSuiteRunWithRecorder", () => {
   it("sends the unauthenticated round mock's empty account row to the experiment writer", async () => {
-    const manager = await dialMock((request) =>
-      serveMock(
-        request,
-        "mock",
-        {
-          kind: "in-process",
-          grant: "fixture-grant",
-          caller: { authMethod: "authkit_jwt", workosUserId: "member" },
-          bearerToken: "fixture-bearer",
-          projectId: "proj1",
-          profile: { timeoutMs: 5_000 },
-        },
-        { resolve: async () => resolvedMock({ mockId: "mock" }) },
-      ),
-    );
+    const manager = await connectMock();
     const client = new ConvexHttpClient("https://experiment.test");
     const request = {
       version: 1 as const,
@@ -78,6 +84,7 @@ describe("startSuiteRunWithRecorder", () => {
       .mockResolvedValue({ runId: "run", testCases: [] });
     vi.spyOn(client, "action").mockResolvedValue(undefined);
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-test-service");
+    const manager = await connectMock();
     const args = { convexClient: client, suiteId: "suite" };
     const benchmark = {
       subject: "member",
@@ -100,10 +107,18 @@ describe("startSuiteRunWithRecorder", () => {
       expect(
         (await startSuiteRunWithRecorder(args)).recorder.reviewedBenchmarkCell,
       ).toBeUndefined();
+      const discovery = await captureToolSnapshotForEvalAuthoring(manager, ["mock"]);
+      expect(discovery.toolSnapshot.servers[0]?.initialize?.serverInfo?.version).toBeTruthy();
       const { recorder } = await startSuiteRunWithRecorder({
         ...args,
+        ...discovery,
         benchmark,
       });
+      const sent = start.mock.calls[1]![1]!;
+      expect(sent.benchmarkProof.discoveryHash).toBe(canonicalDigest({
+        toolSnapshot: sent.toolSnapshot,
+        toolSnapshotDebug: sent.toolSnapshotDebug,
+      }));
       expect(recorder.reviewedBenchmarkCell).toBe(true);
       expect(recorder.benchmarkJourney).toBeUndefined();
       start.mockResolvedValueOnce({
@@ -117,6 +132,7 @@ describe("startSuiteRunWithRecorder", () => {
       ).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();
+      await manager.disconnectAllServers();
     }
   });
 
