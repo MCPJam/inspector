@@ -354,6 +354,15 @@ describe("Accepted finding follow-up", () => {
       );
     },
   );
+  it("shows the verified run instead of asking for a later one", () => {
+    if (!mock.resolution) throw Error();
+    mock.resolution.state = "verified";
+    mock.resolution.history = [{ state: "verified", at: 100, runId: "later" }];
+    renderWithProviders(actions);
+    inspect();
+    expect(screen.getByText("Fix verified on this run.")).toBeVisible();
+    expect(screen.queryByText(/No matching evidence/)).toBeNull();
+  });
   it("shows a recurrence separately from acceptance and refuses missing evidence", () => {
     if (!mock.resolution) throw Error();
     mock.resolution.state = "reopened";
