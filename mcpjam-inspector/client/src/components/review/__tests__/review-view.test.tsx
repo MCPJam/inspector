@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 
 const state = vi.hoisted(() => ({
+  decision: undefined as unknown,
   matches: undefined as unknown,
   queue: undefined as unknown,
   notes: [] as unknown[],
@@ -20,6 +21,7 @@ const mutations = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useQuery: (ref: never) => {
     const name = getFunctionName(ref);
+    if (name === "reviewQueue:decisionStatus") return state.decision;
     if (name === "reviewQueue:similarSessions") return state.matches;
     if (name === "reviewQueue:getForRun") return state.queue;
     if (name === "sessionNotes:listForRun") return state.notes;
@@ -86,6 +88,35 @@ beforeEach(() => {
 });
 
 describe("ReviewView", () => {
+  it.each(["proposed", "stale"])("reveals only the linked decision (%s)", async (status) => {
+    state.found = {
+      suggestions: [suggestion],
+      findings: ["first", "second"].map((_id) => ({
+        _id, title: _id, source: "agent", status: "proposed", sessionIds: ["s1"],
+      })),
+    };
+    state.decision = { status, findingId: "second" };
+    const user = userEvent.setup();
+    render(<ReviewView runId="r1" projectId="p1" preview blind
+      decision={{ suiteId: "suite", findingId: "second", decidedAt: null }} />);
+    expect(screen.queryByText("second")).toBeNull();
+    screen.getByTestId("review-view").focus();
+    await user.keyboard("s");
+    await user.click(screen.getByRole("button", { name: "Reveal suggestions" }));
+    expect(mutations.calls).toEqual([]);
+    expect(screen.queryByText("first")).toBeNull();
+    if (status === "stale") {
+      expect(screen.queryByText("second")).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent("no longer available");
+    } else {
+      expect(screen.getByText("second")).toBeVisible();
+      await user.keyboard("d");
+      expect(mutations.calls).toContainEqual([
+        "reviewFindings:decide", expect.objectContaining({ findingId: "second", decision: "dismiss" }),
+      ]);
+    }
+  });
+
   it.each(["cancel", "escape", "confirm"])(
     "keeps shortcuts working after Sort %s",
     async (exit) => {

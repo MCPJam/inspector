@@ -21,6 +21,7 @@ import {
   FIX_OPTIONS,
   addNote,
   decideFinding,
+  decisionStatus,
   getCurrentUser,
   getQueue,
   listRunFindings,
@@ -48,6 +49,7 @@ import { SortStep } from "./review-sort";
 type Step = "queue" | "sort" | "result";
 
 type ReviewProps = {
+  decision?: { suiteId: string; findingId: string; decidedAt: string | null };
   blind?: boolean;
   preview?: boolean;
   runId: string;
@@ -76,7 +78,7 @@ export function ReviewView(props: ReviewProps) {
       )}
     >
       <ReviewBody
-        key={props.blind ? `${props.projectId}:${props.runId}` : "ordinary"}
+        key={props.blind ? JSON.stringify([props.projectId, props.runId, props.decision]) : "ordinary"}
         {...props}
       />
     </ErrorBoundary>
@@ -84,6 +86,7 @@ export function ReviewView(props: ReviewProps) {
 }
 
 function ReviewBody({
+  decision,
   blind = false,
   preview = false,
   runId,
@@ -152,10 +155,32 @@ function ReviewBody({
       ? [...sample].sort((a, b) => a.sessionId.localeCompare(b.sessionId))
       : orderItems(sample);
   }, [blind, queue]);
-  const cards = useMemo(
+  const linked = preview && blind && step !== "queue" ? decision : undefined;
+  const validLink =
+    linked?.suiteId && linked.findingId &&
+    (linked.decidedAt === null ||
+      (/^[1-9]\d*$/.test(linked.decidedAt) && Number.isSafeInteger(Number(linked.decidedAt))));
+  const status = useQuery(
+    decisionStatus,
+    linked && projectId && validLink
+      ? {
+          projectId,
+          suiteId: linked.suiteId,
+          runId,
+          findingId: linked.findingId,
+          ...(linked.decidedAt === null ? {} : { decidedAt: Number(linked.decidedAt) }),
+        }
+      : "skip",
+  );
+  const allCards = useMemo(
     () => buildCards(found?.suggestions ?? [], found?.findings ?? []),
     [found],
   );
+  const cards = linked
+    ? allCards.filter((card) =>
+        status && status.status !== "stale" && status.findingId === linked.findingId &&
+        (card.findingId ?? card.decidedId) === linked.findingId)
+    : allCards;
   const allNotes = notes ?? [];
   // Members review a run together, but each reads it for themselves: another
   // member's notes don't mark a session read for you.
@@ -295,7 +320,7 @@ function ReviewBody({
       }
     }
   };
-  if (!queue || !notes || !found) {
+  if (!queue || !notes || !found || (validLink && projectId && !status)) {
     return (
       <div
         className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
@@ -315,6 +340,10 @@ function ReviewBody({
         className="flex-1 py-16"
       />
     );
+  }
+
+  if (linked && !cards.length) {
+    return <p role="status">This decision is no longer available. Open Review from the Benchmark.</p>;
   }
 
   const noteCountOf = (id: string) =>
