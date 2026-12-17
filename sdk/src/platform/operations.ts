@@ -6173,7 +6173,7 @@ const updateEvalSuiteInput = z
           .max(100)
           .optional()
           .describe(
-            "Verdict policy v2 only: trials per case unless the case overrides it. On a legacy suite, sending this together with passThreshold UPGRADES the suite to policy v2; neither alone is accepted there."
+            "Verdict policy v2 only: trials per case unless the case overrides it. On a legacy suite, this operation rejects repetitions even with passThreshold. Use the API to change the grading criterion."
           ),
         passThreshold: z
           .number()
