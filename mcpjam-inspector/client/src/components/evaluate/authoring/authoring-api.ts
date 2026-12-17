@@ -10,6 +10,8 @@ export type Persona = {
   name: string;
   role: string;
   notes: string;
+  avatarShape?: number;
+  avatarPalette?: number;
 };
 type GoalSnapshot = {
   name?: string;
@@ -129,8 +131,13 @@ export const authoringApi = {
       role: string;
       notes: string;
     },
-    string
+    Persona
   >("personas:createPersona"),
+  updatePersona: makeFunctionReference<
+    "mutation",
+    { personaRefId: string; name?: string; role?: string; notes?: string },
+    Persona
+  >("personas:updatePersona"),
   createGoal: makeFunctionReference<
     "mutation",
     {
@@ -140,6 +147,11 @@ export const authoringApi = {
       hostIds: string[];
       config: { sessionsPerTarget: number; maxTurns: number };
     },
-    string
+    Goal
   >("journeys:createJourney"),
+  updateGoal: makeFunctionReference<
+    "mutation",
+    { journeyRefId: string; goal?: string; name?: string },
+    Goal
+  >("journeys:updateJourney"),
 };

@@ -765,6 +765,14 @@ export function SuiteDetailOverview({
         suiteId={suite._id}
         suiteName={suite.name}
         onChangeSettings={changeGenerationSettings}
+        onChangeServers={
+          openSettings
+            ? () => {
+                exitGeneration();
+                openSettings();
+              }
+            : undefined
+        }
         onDone={exitGeneration}
       />
     );
