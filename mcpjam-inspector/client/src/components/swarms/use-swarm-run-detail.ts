@@ -43,7 +43,8 @@ export function useSwarmRunDetail(
   // holds this swarm run; only the search back for it waits for every page.
   const held =
     view != null &&
-    overview?.swarmRuns.some((run) => run.swarmRunId === view.swarmRunId);
+    // A backend that has not shipped `swarmRuns` yet answers without it.
+    (overview?.swarmRuns ?? []).some((run) => run.swarmRunId === view.swarmRunId);
   const wave = useMemo(
     () =>
       view && overview && (!loadingOlder || held)

@@ -1114,6 +1114,12 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     }
   });
 
+  it("renders a known wave from a backend that answers without swarmRuns", async () => {
+    overviewData = { ...overview, swarmRuns: undefined };
+    renderTab("run-2b");
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
+  });
+
   it("does not render the retired launch-outcome strip", async () => {
     // The wave needs a durable group id, or the detail page dispatches
     // `getWaveSignals` with "skip" and this fixture never reaches the
