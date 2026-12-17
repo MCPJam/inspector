@@ -49,6 +49,8 @@ export interface PlatformClimbRunContext {
 }
 
 export interface PlatformClimb {
+  /** Only on an authorized detail read while the original acceptance holds. */
+  motivation?: { findingId: string };
   id: string;
   projectId: string;
   suiteId: string;
@@ -243,7 +245,17 @@ export interface PlatformClimbMock {
 }
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
+type ExperimentPin =
+  | { kind: "preview"; serverId: string; buildId: string; catalogHash: string }
+  | { kind: "mock"; serverId: string; mockVersion: number };
+
 export interface PlatformExperimentLaunch {
+  pair?: {
+    planHash: string;
+    control: ExperimentPin;
+    candidate: ExperimentPin;
+    controlRunId?: string;
+  };
   liveSkillsEnabled?: true;
   version: 1;
   requestKey: string;
@@ -257,7 +269,17 @@ export interface PlatformExperimentLaunch {
   removals: { kind: "tool" | "skill"; name: string }[];
 }
 
+export interface PlatformClimbList {
+  climbs: PlatformClimb[];
+  previewTargets?: (Extract<ExperimentPin, { kind: "preview" }> & {
+    name: string;
+    expiresAt: number;
+    allowedTools: string[];
+  })[];
+}
+
 export interface PlatformClimbRead {
+  previewTargets?: PlatformClimbList["previewTargets"];
   experimentLaunchVersion?: number;
   climb: PlatformClimb;
   baseline: Record<string, unknown>;

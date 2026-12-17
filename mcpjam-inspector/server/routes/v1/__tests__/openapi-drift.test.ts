@@ -567,6 +567,9 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
     features: ["evals-preview"],
     routes: [
       "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",
+      "post /projects/{projectId}/eval-benchmarks/plan",
+      "post /projects/{projectId}/eval-benchmarks/pin",
+      "post /projects/{projectId}/eval-benchmarks/run",
       "get /projects/{projectId}/eval-journeys",
       "post /projects/{projectId}/eval-journeys/estimate",
       "post /projects/{projectId}/eval-journeys/run",

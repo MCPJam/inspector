@@ -3650,6 +3650,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   rawBody: Record<string, unknown>,
   schema: S,
   options?: {
+    runBearer?: RunBearer;
     mockPin?: { mockServerId: string; mockVersion: number };
     journeyBinding?: MockRunBinding;
     journeyReferencePin?: { serverId: string; version: string };
@@ -3750,7 +3751,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   // their original bearer back unchanged. `authorizeBatch` is unaffected
   // either way — `buildConvexAuthHeaders` branches on `authMethod`, not on
   // this value.
-  const bearerToken = await getConvexBearerForRequest(c);
+  const bearerToken = options?.runBearer
+    ? bearerNow(options.runBearer)
+    : await getConvexBearerForRequest(c);
   // The manager can outlive an exchanged token, so its 401 refresh resolves
   // the bearer again when it runs.
   const refreshBearer = exchangedBearerResolver(c);
