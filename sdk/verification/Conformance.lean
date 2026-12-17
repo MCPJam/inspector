@@ -3,11 +3,13 @@ import Conformance.Table
 import Conformance.S237
 import Conformance.PostResponseContentType
 import Conformance.HeaderMismatch
+import Conformance.SubscriptionAck
 
 namespace Conformance
 
 /-- Every exported fixture table, one per modeled rule. -/
 def allTables : List RuleTable :=
-  [S237.table, PostResponseContentType.table, HeaderMismatch.table]
+  [S237.table, PostResponseContentType.table, HeaderMismatch.table,
+    SubscriptionAck.table]
 
 end Conformance
