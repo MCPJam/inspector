@@ -57,6 +57,7 @@ type OptionalCapabilityRecords =
   | "serverResourcesList"
   | "cspConnectDomains"
   | "cspResourceDomains"
+  | "messageContent"
   | "toolResult";
 
 export type ResolvedMcpAppsCapabilities = Required<
@@ -138,6 +139,15 @@ export function buildHostCapabilities(
       (caps as Record<string, unknown>)[key] = value;
     }
   }
+  // Explicit choices win over the style's message defaults.
+  if (caps.message && matrix.messageContent) {
+    const message = { ...caps.message };
+    for (const key of ["text", "image", "audio", "resource", "resourceLink"] as const) {
+      if (matrix.messageContent[key] === true) message[key] = {};
+      if (matrix.messageContent[key] === false) delete message[key];
+    }
+    caps.message = message;
+  }
   return caps;
 }
 
@@ -204,6 +214,9 @@ export function mergeMcpAppsCapabilities(
     logging: override.logging ?? base.logging,
     updateModelContext: override.updateModelContext ?? base.updateModelContext,
     message: override.message ?? base.message,
+    ...(base.messageContent || override.messageContent
+      ? { messageContent: { ...base.messageContent, ...override.messageContent } }
+      : {}),
     sandboxPermissions: override.sandboxPermissions ?? base.sandboxPermissions,
     cspFrameDomains: override.cspFrameDomains ?? base.cspFrameDomains,
     cspBaseUriDomains: override.cspBaseUriDomains ?? base.cspBaseUriDomains,

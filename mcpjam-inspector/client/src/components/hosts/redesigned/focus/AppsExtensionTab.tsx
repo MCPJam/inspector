@@ -30,6 +30,7 @@ import { Switch } from "@mcpjam/design-system/switch";
 import { hostConfigField } from "@/lib/host-config-field-schema";
 import {
   ALL_DISPLAY_MODES,
+  MESSAGE_CONTENT_TYPES,
   MCP_APPS_DIMENSIONS,
   mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
@@ -39,6 +40,7 @@ import {
 import { hostSupportsWidgetRendering, isRecord } from "@/lib/host-capabilities";
 import type { HostAttentionIssue, SandboxConfigSubKey } from "../types";
 import { HostStyleTokens } from "./HostStyleTokens";
+import { MessageContentCard } from "./MessageContentCard";
 import { SameOriginAppIframeCard } from "./SameOriginAppIframeCard";
 import {
   PLUGIN_EXTENSION_CAPABILITY_KEYS,
@@ -441,7 +443,7 @@ function liftSandboxIntoPolicy(args: {
   return next;
 }
 
-function appsToJson(draft: HostConfigInputV2): AppsDoc {
+export function appsToJson(draft: HostConfigInputV2): AppsDoc {
   // hostContext is required by the type and always present — render even
   // when empty so the user sees the literal field rather than wondering
   // why it disappears.
@@ -616,14 +618,14 @@ export function applyJsonToDraft(
         (out as Record<string, unknown>)[key] = value;
       }
     }
-    // cspConnectDomains / cspResourceDomains are the only object-valued
-    // override keys. They are NOT in `booleanKeys`, so without this pass an
+    // Nested records are not in `booleanKeys`, so without this pass an
     // apply would silently drop them — and seeded ChatGPT / Claude / Cursor
     // rows carry them, so the user would lose their subtype policy by
     // touching anything else in the editor. Soft-validate per leaf the same
     // way the boolean rows do: keep known keys with boolean values, drop the
     // rest, and only emit the object when at least one leaf survived.
     for (const [key, leafKeys] of [
+      ["messageContent", MESSAGE_CONTENT_TYPES.map(([key]) => key)],
       ["cspConnectDomains", ["fetch", "xhr", "websocket"]],
       [
         "cspResourceDomains",
@@ -2278,6 +2280,7 @@ export function AppsExtensionTab({
           draft={draft}
           onDraftChange={onDraftChange}
         />
+        <MessageContentCard draft={draft} onDraftChange={onDraftChange} />
         <WidgetToolResultsCard draft={draft} onDraftChange={onDraftChange} />
       </fieldset>
       <PluginExtensionsCard

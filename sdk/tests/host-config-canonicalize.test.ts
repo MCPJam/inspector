@@ -1614,3 +1614,15 @@ describe("canonicalizeHostConfigV2 — skillSelection", () => {
     ).toThrow(/skillSelection\.skillIds entries must be non-empty strings/);
   });
 });
+
+it("preserves explicit message declarations and leaves unknown types unset", () => {
+  const messageContent = { text: true, audio: false };
+  const config = canonicalizeHostConfigV2({
+    ...base(),
+    mcpProfile: {
+      profileVersion: 1,
+      apps: { mcpAppsOverrides: { messageContent } },
+    },
+  });
+  expect(config.mcpProfile?.apps?.mcpAppsOverrides?.messageContent).toEqual(messageContent);
+});

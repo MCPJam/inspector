@@ -33,6 +33,11 @@ export type ServerPickerGroupRow = {
   name: string;
   serverNames: string[];
   /**
+   * Set when this group cannot be selected (for example, a server in the group
+   * was deleted). The row is greyed out, refuses clicks, and shows this reason.
+   */
+  disabledReason?: string;
+  /**
    * Set when the backend would refuse the delete. The control is greyed out
    * and this shows on hover. Copy, not a flag: the reason is a product rule.
    */
@@ -463,30 +468,68 @@ export function ServerPickerPanel({
                 chipRoomPx,
               );
               const hidden = rest.length;
-              return (
-                <div key={group.id} className={ROW_WRAP}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectGroup(group.id)}
-                    disabled={busy}
-                    aria-current={selected ? "true" : undefined}
-                    className={cn(
-                      ROW,
-                      "min-w-0 flex-1 flex-col !items-start gap-1 disabled:opacity-50",
-                    )}
-                  >
-                    <span className="truncate text-sm">{group.name}</span>
-                    <span className="flex flex-wrap items-center gap-1">
-                      {shown.map((name, i) => (
-                        <Badge key={`${group.id}-${i}`} className={CHIP}>
-                          {name}
-                        </Badge>
-                      ))}
-                      {hidden > 0 ? (
-                        <Badge className={CHIP}>{`+${hidden}`}</Badge>
-                      ) : null}
+              const rowBody = (
+                <>
+                  <span className="truncate text-sm">{group.name}</span>
+                  <span className="flex flex-wrap items-center gap-1">
+                    {shown.map((name, i) => (
+                      <Badge key={`${group.id}-${i}`} className={CHIP}>
+                        {name}
+                      </Badge>
+                    ))}
+                    {hidden > 0 ? (
+                      <Badge className={CHIP}>{`+${hidden}`}</Badge>
+                    ) : null}
+                  </span>
+                  {group.disabledReason ? (
+                    <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                      {group.disabledReason}
                     </span>
-                  </button>
+                  ) : null}
+                </>
+              );
+              return (
+                <div
+                  key={group.id}
+                  className={cn(
+                    "group flex items-center gap-1 rounded pr-1",
+                    !group.disabledReason && "hover:bg-accent",
+                  )}
+                >
+                  {group.disabledReason ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          aria-disabled="true"
+                          aria-current={selected ? "true" : undefined}
+                          className={cn(
+                            ROW,
+                            "min-w-0 flex-1 cursor-not-allowed flex-col !items-start gap-1 opacity-55",
+                          )}
+                        >
+                          {rowBody}
+                        </div>
+                      </TooltipTrigger>
+                      <TooltipContent variant="muted">
+                        {group.disabledReason}
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onSelectGroup(group.id)}
+                      disabled={busy}
+                      aria-current={selected ? "true" : undefined}
+                      className={cn(
+                        ROW,
+                        "min-w-0 flex-1 flex-col !items-start gap-1 disabled:opacity-50",
+                      )}
+                    >
+                      {rowBody}
+                    </button>
+                  )}
                   {selected ? <SelectionDot /> : null}
                   {onDeleteGroup && (canDeleteSelected || !selected) ? (
                     group.deleteDisabledReason ? (

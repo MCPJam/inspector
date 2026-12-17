@@ -43,7 +43,9 @@ export const RESULT_GROUPS = [
 export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows) {
   return RESULT_GROUPS.map((group) => ({
     ...group,
-    title: group.status === "untested"
+    title: coverage.messageField
+      ? getCaniuseSupportLabel(group.status, coverage.messageField)
+      : group.status === "untested"
       ? group.title
       : capabilityResultLabel(
           group.status,

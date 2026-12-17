@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  estimateEvalJourneySchema,
+  runEvalJourneySchema,
   adoptEvalJourneySchema,
   saveEvalJourneySchema,
 } from "./eval-journeys.js";
@@ -124,3 +126,32 @@ export const adoptEvalJourneyOperation = {
     );
   },
 } satisfies JourneyOperation<typeof adoptInput, "adoptEvalJourney">;
+
+const estimateInput = estimateEvalJourneySchema.extend({ project });
+export const estimateEvalJourneyOperation = {
+  name: "estimate_eval_journey",
+  title: "Estimate a pinned MCPJam Evals Journey",
+  description: "Estimate one iteration of a pinned scripted Journey. Review the credit estimate, grading and isolated target with the user before run_eval_journey.",
+  readOnly: true,
+  permalink,
+  inputSchema: estimateInput,
+  async execute({ project: selector, ...body }, context) {
+    const { project } = await resolveProjectOrThrow(context, selector);
+    return context.client.estimateEvalJourney({ projectId: project.id, body }, { signal: context.signal });
+  },
+} satisfies JourneyOperation<typeof estimateInput, "estimateEvalJourney">;
+
+const runInput = runEvalJourneySchema.extend({ project });
+export const runEvalJourneyOperation = {
+  name: "run_eval_journey",
+  title: "Run a pinned MCPJam Evals Journey",
+  description: "After the user confirms the estimate, run one scripted Journey once. Pass the exact journeyCapability as reviewedCapability and reuse the idempotency key only for retries. Read results with get_eval_run.",
+  readOnly: false,
+  risk: "spend",
+  permalink,
+  inputSchema: runInput,
+  async execute({ project: selector, ...body }, context) {
+    const { project } = await resolveProjectOrThrow(context, selector);
+    return context.client.runEvalJourney({ projectId: project.id, body }, { signal: context.signal });
+  },
+} satisfies JourneyOperation<typeof runInput, "runEvalJourney">;

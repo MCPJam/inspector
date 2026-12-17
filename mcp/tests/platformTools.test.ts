@@ -321,6 +321,8 @@ const PLAIN_TOOLS = [
   "save_eval_journey",
   "get_eval_journey_pin",
   "adopt_eval_journey",
+  "estimate_eval_journey",
+  "run_eval_journey",
   "get_eval_iteration_origin",
   "compare_eval_run",
   // The gate-waiver read: an agent-oriented payload, no widget view.
@@ -562,6 +564,8 @@ describe("platform tool registration", () => {
       "save_eval_journey",
       "get_eval_journey_pin",
       "adopt_eval_journey",
+      "estimate_eval_journey",
+      "run_eval_journey",
     ];
     for (const operation of journeys) {
       expect(released).not.toContain(operation);
@@ -765,6 +769,8 @@ describe("platform tool registration", () => {
       "save_eval_journey",
       "get_eval_journey_pin",
       "adopt_eval_journey",
+      "estimate_eval_journey",
+      "run_eval_journey",
       "get_eval_iteration_origin",
       "get_eval_run_steps",
       "cancel_eval_run",

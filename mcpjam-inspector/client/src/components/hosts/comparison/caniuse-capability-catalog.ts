@@ -340,6 +340,11 @@ export function getCaniuseSupportLabel(
   level: CaniuseSupportLevel,
   fieldId?: string,
 ): string {
+  if (fieldId?.startsWith("appsCap.messageContent.")) {
+    if (level === "supported") return "Declared";
+    if (level === "untested") return "Unverified";
+    return "Undeclared";
+  }
   if (fieldId !== undefined && YES_NO_FIELD_IDS.has(fieldId)) {
     if (level === "supported") return "Yes";
     if (level === "neutral" || level === "unsupported") return "No";

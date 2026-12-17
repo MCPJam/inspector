@@ -125,6 +125,7 @@ const MCP_APPS_CAPABILITY_KEYS = [
   "sandboxPermissions",
   "cspFrameDomains",
   "cspBaseUriDomains",
+  "messageContent",
   "cspConnectDomains",
   "cspResourceDomains",
   "resourceCacheTtl",
@@ -1471,6 +1472,13 @@ function canonicalizeMcpProfile(
             MCP_APPS_DISPLAY_MODE_VALUES.filter((m) =>
               seen.has(m)
             ) as McpAppsCapabilities["availableDisplayModes"];
+        } else if (key === "messageContent") {
+          const content = canonicalBooleanCapabilityRecord(
+            "mcpProfile.apps.mcpAppsOverrides.messageContent",
+            value,
+            ["text", "image", "audio", "resource", "resourceLink"]
+          );
+          if (Object.keys(content).length) mcpAppsOverridesOut.messageContent = content;
         } else if (key === "cspConnectDomains") {
           const domains = canonicalBooleanCapabilityRecord(
             "mcpProfile.apps.mcpAppsOverrides.cspConnectDomains",
