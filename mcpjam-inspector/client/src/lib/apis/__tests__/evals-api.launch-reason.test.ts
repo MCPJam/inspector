@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFetchResponse } from "@/test";
 
 const authFetchMock = vi.fn();
@@ -139,6 +139,11 @@ describe("an eval launch the organization cannot pay for", () => {
   beforeEach(() => {
     authFetchMock.mockReset();
     trackMock.mockReset();
+    vi.setSystemTime(Date.now() + 60_000);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it.each(["PLATFORM_FEE_REQUIRED", "ORGANIZATION_SPEND_BUDGET_REACHED"])(
