@@ -987,19 +987,13 @@ export function applyJsonToDraft(
     ...baseProfile,
     apps: hasApps ? appsBlock : undefined,
   };
-  const hasInitialize =
-    nextProfile.initialize !== undefined &&
-    (nextProfile.initialize.clientInfo !== undefined ||
-      (nextProfile.initialize.supportedProtocolVersions &&
-        nextProfile.initialize.supportedProtocolVersions.length > 0));
-  const profileEmpty = !hasApps && !hasInitialize && !nextProfile.extensions;
 
   return {
     ...prev,
     clientCapabilities: nextCaps,
     hostCapabilitiesOverride: nextOverride,
     hostContext: nextHostContext,
-    mcpProfile: profileEmpty ? undefined : nextProfile,
+    mcpProfile: isMcpProfileEmpty(nextProfile) ? undefined : nextProfile,
   };
 }
 

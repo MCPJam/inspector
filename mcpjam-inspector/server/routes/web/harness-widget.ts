@@ -74,7 +74,8 @@ async function authorizeWidgetConnection(c: Context, context: z.infer<typeof req
     const revalidateScope = source ? async () => {
       const current = await readRetainedResourceScope(source.owner, source.digest);
       if (current.binding.owner.userId !== user._id || current.binding.projectId !== source.projectId || current.binding.chatSessionId !== source.chatSessionId) throw new Error("App source changed");
-    } : async () => { await control.widgetScope(); };
+      return current.hostConfig;
+    } : async () => (await control.widgetScope()).hostConfig;
     const retained = source ? await readRetainedResourceScope(source.owner, source.digest) : undefined;
     if (retained && (retained.binding.projectId !== source?.projectId || retained.binding.chatSessionId !== source?.chatSessionId)) throw new Error("App source changed");
     const scope = retained ? {...retained.binding, organizationId: retained.organizationId, hostConfig: retained.hostConfig, expiresAt: retained.expiresAt, turnId: source?.turnId ?? source?.toolCallId ?? ""} : await control.widgetScope();
@@ -253,8 +254,13 @@ harnessWidgets.post("/widget", async (c) => {
             await revalidateScope();
             const currentTools = await authorized.manager.listTools(serverKey, undefined, {signal: abort.signal, cacheMode: "bypass"});
             const currentTool = currentTools.tools.find(entry => entry.name === params.name);
-            if (!currentTool || isWidgetToolBlocked(currentTool._meta, blockModelOnlyCalls)) throw new Error("App tool unavailable");
-            await revalidateScope();
+            // The saved client can change while approval is pending.
+            const currentHost = await revalidateScope();
+            if (
+              !currentTool ||
+              !appToolsEnabled(currentHost) ||
+              isWidgetToolBlocked(currentTool._meta, blocksModelOnlyCalls(currentHost))
+            ) throw new Error("App tool unavailable");
             abort.signal.throwIfAborted();
             const result = await authorized.manager.executeTool(
               serverKey,
@@ -366,7 +372,7 @@ harnessWidgets.post("/widget-resources", async c => {
     if (!config || !("url" in config)) throw new Error("App connection unavailable");
     if (input) authorized.manager.setMrtrInputCollector(serverKey, input.host.collectMrtrForServer(owner.serverId), {
       // Resource reads have parent authority but no dispatched tool frame.
-      aroundLeg: retainedResourceLegGate(revalidateScope, signal),
+      aroundLeg: retainedResourceLegGate(async () => { await revalidateScope(); }, signal),
     });
     await authorized.manager.connectToServer(serverKey, config, { signal });
     if (resourceOnly ? !("claim" in body.context) || retainedProfileFingerprint(authorized.manager, serverKey) !== readRetainedResourceSource(body.context.claim.output)?.profile : !isEnhancedMcpProfile(authorized.manager, serverKey, !!input)) throw new Error("App connection no longer matches its producing profile");

@@ -69,6 +69,19 @@ describe("AppsExtensionTab — modelContextPolicy", () => {
     );
   });
 
+  it("keeps protocol settings when the last widget setting is removed", () => {
+    const prev = emptyHostConfigInputV2({
+      mcpProfile: {
+        profileVersion: 1,
+        paginationTraversal: "firstPageOnly",
+        apps: { blockModelOnlyCalls: false },
+      },
+    });
+    const result = applyJsonToDraft({ hostContext: {} }, prev);
+    expect(result?.mcpProfile?.paginationTraversal).toBe("firstPageOnly");
+    expect(result?.mcpProfile?.apps).toBeUndefined();
+  });
+
   it("keeps typed budgets, drops unknown keys, and clears when removed", () => {
     const prev = chatgptWithPolicy();
     const kept = applyJsonToDraft(

@@ -736,6 +736,8 @@ export async function runSyntheticHostSession(
   const nativeSwarmAppActions = Boolean(
     harness && persist.sourceType === "swarm",
   );
+  // A widget can request an effectful call on either simulation path.
+  const gateWidgetCalls = nativeSwarmAppActions || requireToolApproval;
   let widgetToolCallPolicy:
     | ReturnType<typeof createPersonaWidgetToolCallPolicy>
     | undefined;
@@ -1299,13 +1301,13 @@ export async function runSyntheticHostSession(
         nativeSwarmAppActions && (harness === "codex" || harness === "copilot-cli"),
       mcpClientManager: manager,
       ...(manager &&
-        (clientDriver || nativeSwarmAppActions)
+        (clientDriver || gateWidgetCalls)
         ? {
             callWidgetTool: async (serverId, toolName, args, isCurrentView) => {
               const signal = turnDeadline?.signal;
               const dispatch = () =>
                 manager!.executeTool(serverId, toolName, args, { signal });
-              const call = nativeSwarmAppActions
+              const call = gateWidgetCalls
                 ? widgetToolCallPolicy?.(
                     serverId,
                     toolName,
@@ -1540,7 +1542,7 @@ export async function runSyntheticHostSession(
       });
       // Arm once the first input is accepted. Later inputs can click the
       // previous turn's App inside inputs.next(), under the new deadline.
-      if (nativeSwarmAppActions && manager && !widgetToolCallPolicy) {
+      if (gateWidgetCalls && manager && !widgetToolCallPolicy) {
         widgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
           manager,
           selectedServerIds,
@@ -1833,7 +1835,7 @@ export async function runSyntheticHostSession(
         content: extractAssistantText(updatedHistory),
       });
       const settleAppActions = async () => {
-        if (nativeSwarmAppActions && requireToolApproval) {
+        if (requireToolApproval) {
           await Promise.allSettled(pendingWidgetCalls);
         }
         const actions = clientDriver?.takeReceipts();

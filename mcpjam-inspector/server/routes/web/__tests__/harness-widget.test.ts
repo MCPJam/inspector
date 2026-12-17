@@ -220,6 +220,22 @@ it.each([true, false])("still gates model-only calls with the block off and appr
   expect(state.gate).toHaveBeenCalledTimes(1);
   expect(state.dispatch).toHaveBeenCalledTimes(approved ? 1 : 0);
 });
+it("rechecks a newly enabled widget block after approval", async () => {
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  const scope = await state.scope();
+  state.scope.mockResolvedValue({
+    ...scope,
+    hostConfig: { hostStyle: "claude", mcpProfile: { apps: { blockModelOnlyCalls: false } } },
+  });
+  state.gate.mockImplementation(async ({ dispatch, operation }) => {
+    state.scope.mockResolvedValue(scope);
+    return dispatch(async () => {}, operation);
+  });
+  expect(await (await request()).text()).toContain('"type":"error"');
+  expect(state.gate).toHaveBeenCalledTimes(1);
+  expect(state.dispatch).not.toHaveBeenCalled();
+});
+
 it("returns the unprojected App result only after the gate dispatches", async () => {
   const response = await request();
   expect(await response.text()).toContain('"_meta":{"private":"widget-only"}');
