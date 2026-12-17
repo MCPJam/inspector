@@ -313,9 +313,6 @@ const PAIRS: Readonly<Record<string, string>> = {
  * come off in the change that documents the feature.
  */
 const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {
-  // API Journey run detail requires evals-preview on every read. Remove
-  // this exemption when Journeys graduate and EvalRun documents the field.
-  EvalRun: ["journey"],
   // Plugin pins and sandbox images are not on for everyone, so the public spec
   // leaves these fields out while the SDK still types them for flagged-in
   // organizations. Drop each entry when its feature is documented.
@@ -327,6 +324,9 @@ const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {
   // the spec leaves them out the same way.
   EvalSuiteSettings: ["codeEvaluators", "scripts", "grading"],
   EvalSuiteSettingsV2: ["codeEvaluators", "scripts", "grading"],
+  // Eval Journeys are behind `evals-preview`, so the spec leaves out the run's
+  // `journey` pin along with the routes that launch one.
+  EvalRun: ["journey"],
   // Export destinations are behind `export-destinations`: a destination
   // export's fields, and the `private_session` skip only it produces.
   SessionExport: ["destinationId", "manifestKey"],
