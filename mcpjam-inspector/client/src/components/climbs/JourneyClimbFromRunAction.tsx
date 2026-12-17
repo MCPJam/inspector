@@ -5,7 +5,7 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { ClimbFromRunButton } from "./ClimbFromRunButton";
 
 type JourneySourceEligibility =
-  | { eligible: true }
+  | { eligible: true; serverId?: string }
   | { eligible: false; code: string; message: string }
   | null;
 
@@ -38,15 +38,16 @@ export function JourneyClimbFromRunAction({
       : "skip",
   );
   if (!gatedProjectId || (completed && !error && data === null)) return null;
-  if (completed && !error && data?.eligible === true && referenceServerId) {
+  const serverId = data?.eligible === true ? data.serverId ?? referenceServerId : undefined;
+  if (completed && !error && serverId && (!referenceServerId || referenceServerId === serverId)) {
     return (
       <ClimbFromRunButton
         findingId={findingId}
         previewSource={inPreview ? "Journey" : undefined}
-        key={`${gatedProjectId}:${runId}:${referenceServerId}`}
+        key={`${gatedProjectId}:${runId}:${serverId}`}
         projectId={gatedProjectId}
         runId={runId}
-        serverOptions={[{ id: referenceServerId, name: "Journey reference server" }]}
+        serverOptions={[{ id: serverId, name: referenceServerId ? "Journey reference server" : "Benchmark server" }]}
       />
     );
   }

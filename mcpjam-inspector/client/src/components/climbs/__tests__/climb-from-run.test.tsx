@@ -123,11 +123,14 @@ describe("JourneyClimbFromRunAction", () => {
   const props = { projectId: "p1", runId: "r1", completed: true, referenceServerId: "frozen-reference" };
   const action = () => screen.queryByRole("button", { name: "Climb from this run" });
 
-  it("opens the new climb in the same Preview project after confirmation", async () => {
+  it.each([
+    { referenceServerId: "frozen-reference", serverId: undefined, expected: "frozen-reference" },
+    { referenceServerId: undefined, serverId: "validated-target", expected: "validated-target" },
+  ])("confirms only $expected in the same Preview project", async ({ referenceServerId, serverId, expected }) => {
     const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
-    state.eligibility.mockReturnValue({ data: { eligible: true } });
+    state.eligibility.mockReturnValue({ data: { eligible: true, serverId } });
     state.start.mockResolvedValue("c1");
-    render(<JourneyClimbFromRunAction {...props} projectId={projectId} inPreview />);
+    render(<JourneyClimbFromRunAction {...props} projectId={projectId} referenceServerId={referenceServerId} inPreview />);
     fireEvent.click(screen.getByRole("button", { name: "Climb from this run" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("reruns this Journey");
     expect(state.start).not.toHaveBeenCalled();
@@ -135,7 +138,14 @@ describe("JourneyClimbFromRunAction", () => {
     await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
       `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
     ));
-    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: "frozen-reference" });
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: expected });
+  });
+
+  it("does not choose between conflicting targets", () => {
+    state.eligibility.mockReturnValue({ data: { eligible: true, serverId: "different" } });
+    render(<JourneyClimbFromRunAction {...props} inPreview />);
+    expect(action()).toBeNull();
+    expect(state.start).not.toHaveBeenCalled();
   });
 
   it("uses only the eligible run and its frozen reference in the existing Climb dialog", async () => {
