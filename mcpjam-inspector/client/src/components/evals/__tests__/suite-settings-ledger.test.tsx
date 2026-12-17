@@ -75,7 +75,7 @@ vi.mock("@/hooks/useComputersEnabled", () => ({
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
-vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: (flag: string) => flag !== "eval-suite-settings-tabs" }));
+vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: () => true }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
   useModelMatrixCapability: () => composeCapability.value,
@@ -231,7 +231,10 @@ describe("suite settings ledger", () => {
     // grouped by the same six stages — but each group now lists the graders
     // that actually run, and the judge, rubric and matcher editors are on the
     // page again rather than asserted absent.
-    const { container } = renderSettingsSheet({ suite: v2Suite });
+    const { container } = renderSettingsSheet({
+      suite: v2Suite,
+      route: { type: "suite-edit", suiteId: "suite-1", tab: "evaluators" },
+    });
     expect(screen.getByRole("heading", { name: "Evaluators" })).toBeTruthy();
     expect(container.querySelectorAll("[data-stage-group]")).toHaveLength(6);
     expect(
