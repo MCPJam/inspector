@@ -3,7 +3,11 @@ import { ChevronDown } from "lucide-react";
 import { SwarmRunDetail } from "./swarm-run-detail";
 import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import type { ModelSelection } from "@mcpjam/sdk/browser";
+import {
+  selectionKey,
+  type ModelSelection,
+  type RequestedModelSelection,
+} from "@mcpjam/sdk/browser";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { Label } from "@mcpjam/design-system/label";
@@ -35,6 +39,14 @@ import {
   findModelForStoredChoice,
   storedModelChoice,
 } from "@/components/chat-v2/shared/model-selection";
+import {
+  reasoningEffortOptions,
+  reasoningEffortRouteForRow,
+} from "@/lib/reasoning-effort-options";
+import {
+  selectionReasoningEffort,
+  withReasoningEffort,
+} from "@/lib/reasoning-effort-selection";
 import { NewSwarmJudgeRow } from "./new-swarm-judge-row";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import type { PlannedGoal } from "@/shared/swarm-launch";
@@ -62,14 +74,20 @@ export type RerunGoal = {
   hostIds: string[];
   serverAttachmentId?: string;
   environmentIds?: string[];
-  config: { personaModel?: string };
+  config: {
+    personaModel?: string;
+    personaSelection?: RequestedModelSelection;
+  };
   judgeConfig?: GoalJudgeConfig;
   problems: Array<{ dependency: string; label: string; reason: string }>;
 };
 
 /** A goal of the launch plan, with the config fields the dialog reads. */
 type PlannedRerunGoal = Omit<PlannedGoal, "config" | "judgeConfig"> & {
-  config: { personaModel?: string };
+  config: {
+    personaModel?: string;
+    personaSelection?: RequestedModelSelection;
+  };
   judgeConfig?: GoalJudgeConfig;
 };
 
@@ -133,6 +151,25 @@ function sameSortedIds(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
+ * Identity of a goal's stored model choice for bulk-replacement matching.
+ * Uses the selection's source and connection reference when present so two
+ * organization connections with the same model id do not collide, while
+ * keeping the bare-id fallback for legacy goals with no stored selection.
+ */
+function blockedModelIdentity(
+  modelId: string | undefined,
+  selection: RequestedModelSelection | undefined,
+): string | null {
+  if (selection) {
+    if (selection.source === "legacy") {
+      return `legacy:${selection.modelId}`;
+    }
+    return selectionKey(selection);
+  }
+  return modelId ? `legacy:${modelId}` : null;
+}
+
+/**
  * Two goals can share a bulk replacement only when they have the same blocked
  * models, and when targets are blocked, the same prior clients and servers.
  */
@@ -151,15 +188,27 @@ export function canShareRerunReplacement(
   }
   if (
     sourceDeps.personaBlocked &&
-    (source.config.personaModel ?? null) !==
-      (candidate.config.personaModel ?? null)
+    blockedModelIdentity(
+      source.config.personaModel,
+      source.config.personaSelection,
+    ) !==
+      blockedModelIdentity(
+        candidate.config.personaModel,
+        candidate.config.personaSelection,
+      )
   ) {
     return false;
   }
   if (
     sourceDeps.judgeBlocked &&
-    (source.judgeConfig?.goalCompletion?.judgeModel ?? null) !==
-      (candidate.judgeConfig?.goalCompletion?.judgeModel ?? null)
+    blockedModelIdentity(
+      source.judgeConfig?.goalCompletion?.judgeModel,
+      source.judgeConfig?.goalCompletion?.judgeSelection,
+    ) !==
+      blockedModelIdentity(
+        candidate.judgeConfig?.goalCompletion?.judgeModel,
+        candidate.judgeConfig?.goalCompletion?.judgeSelection,
+      )
   ) {
     return false;
   }
@@ -180,17 +229,46 @@ export function canShareRerunReplacement(
   return true;
 }
 
-/** Copy only the picked judge model onto a goal so its other judge settings stay intact. */
+/**
+ * Copy only the picked judge model onto a goal so its other judge settings
+ * — including its own reasoning effort when the new judge supports it —
+ * stay intact instead of inheriting another goal's effort.
+ */
 export function mergeJudgeModelPick(
   targetJudgeConfig: GoalJudgeConfig | undefined,
   pickedJudgeConfig: GoalJudgeConfig,
+  availableModels: readonly ModelDefinition[] = [],
 ): GoalJudgeConfig {
   const {
     judgeModel: _previousModel,
-    judgeSelection: _previousSelection,
+    judgeSelection: previousSelection,
     ...preservedGoalCompletion
   } = targetJudgeConfig?.goalCompletion ?? {};
   const pickedGoalCompletion = pickedJudgeConfig.goalCompletion;
+  const pickedSelection = pickedGoalCompletion?.judgeSelection;
+  let nextSelection = pickedSelection;
+  if (pickedSelection) {
+    const targetEffort = selectionReasoningEffort(previousSelection);
+    const pickedRow = findModelForStoredChoice(
+      {
+        modelId: pickedGoalCompletion?.judgeModel ?? pickedSelection.modelId,
+        selection: pickedSelection,
+      },
+      availableModels,
+      undefined,
+    );
+    const keepsTargetEffort =
+      targetEffort !== undefined &&
+      pickedRow !== undefined &&
+      reasoningEffortOptions(
+        pickedRow,
+        reasoningEffortRouteForRow(pickedRow),
+      ).includes(targetEffort);
+    nextSelection = withReasoningEffort(
+      pickedSelection,
+      keepsTargetEffort ? targetEffort : undefined,
+    );
+  }
   return {
     ...targetJudgeConfig,
     goalCompletion: {
@@ -198,9 +276,7 @@ export function mergeJudgeModelPick(
       ...(pickedGoalCompletion?.judgeModel !== undefined
         ? { judgeModel: pickedGoalCompletion.judgeModel }
         : {}),
-      ...(pickedGoalCompletion?.judgeSelection !== undefined
-        ? { judgeSelection: pickedGoalCompletion.judgeSelection }
-        : {}),
+      ...(nextSelection !== undefined ? { judgeSelection: nextSelection } : {}),
     },
   };
 }
@@ -445,6 +521,7 @@ export function SwarmRerunRepairDialog({
                   judgeConfig: mergeJudgeModelPick(
                     item.judgeConfig,
                     judgeReplacement,
+                    models.availableModels,
                   ),
                 }
               : {}),

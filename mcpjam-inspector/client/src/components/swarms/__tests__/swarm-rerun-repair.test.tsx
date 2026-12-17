@@ -829,6 +829,206 @@ describe("bulk replacement matching rules", () => {
     ).toBe(false);
   });
 
+  it("matches blocked persona and judge selections by source and connection while keeping legacy id fallback", () => {
+    const blockedPersona: RerunGoal = {
+      ...goal,
+      config: {
+        personaModel: "openai/gpt-4o",
+        personaSelection: {
+          modelId: "openai/gpt-4o",
+          source: "org",
+          connectionRef: { kind: "orgProvider", id: "conn-1" },
+          fallback: { provider: "none", model: "none" },
+        },
+      },
+      problems: [
+        {
+          dependency: "persona",
+          label: "Simulated user",
+          reason: "Choose an organization model.",
+        },
+      ],
+    };
+
+    // Same model ID on a different org connection must not match.
+    expect(
+      canShareRerunReplacement(blockedPersona, {
+        ...blockedPersona,
+        journeyRefId: "journey-other-conn",
+        config: {
+          personaModel: "openai/gpt-4o",
+          personaSelection: {
+            modelId: "openai/gpt-4o",
+            source: "org",
+            connectionRef: { kind: "orgProvider", id: "conn-2" },
+            fallback: { provider: "none", model: "none" },
+          },
+        },
+      }),
+    ).toBe(false);
+
+    // Same model ID on hosted vs org must not match.
+    expect(
+      canShareRerunReplacement(blockedPersona, {
+        ...blockedPersona,
+        journeyRefId: "journey-hosted",
+        config: {
+          personaModel: "openai/gpt-4o",
+          personaSelection: {
+            modelId: "openai/gpt-4o",
+            source: "hosted",
+            fallback: { provider: "none", model: "none" },
+          },
+        },
+      }),
+    ).toBe(false);
+
+    // Same model ID and same org connection matches.
+    expect(
+      canShareRerunReplacement(blockedPersona, {
+        ...blockedPersona,
+        journeyRefId: "journey-same-conn",
+      }),
+    ).toBe(true);
+
+    // Same check for blocked judge selections.
+    const blockedJudge: RerunGoal = {
+      ...goal,
+      judgeConfig: {
+        goalCompletion: {
+          judgeModel: "openai/gpt-4o",
+          judgeSelection: {
+            modelId: "openai/gpt-4o",
+            source: "org",
+            connectionRef: { kind: "orgProvider", id: "conn-1" },
+            fallback: { provider: "none", model: "none" },
+          },
+        },
+      },
+      problems: [
+        {
+          dependency: "judge",
+          label: "Judge",
+          reason: "Choose an organization model.",
+        },
+      ],
+    };
+    expect(
+      canShareRerunReplacement(blockedJudge, {
+        ...blockedJudge,
+        journeyRefId: "journey-judge-other-conn",
+        judgeConfig: {
+          goalCompletion: {
+            judgeModel: "openai/gpt-4o",
+            judgeSelection: {
+              modelId: "openai/gpt-4o",
+              source: "org",
+              connectionRef: { kind: "orgProvider", id: "conn-2" },
+              fallback: { provider: "none", model: "none" },
+            },
+          },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      canShareRerunReplacement(blockedJudge, {
+        ...blockedJudge,
+        journeyRefId: "journey-judge-same-conn",
+      }),
+    ).toBe(true);
+
+    // Legacy goals with only bare model IDs still match each other.
+    const legacyPersona: RerunGoal = {
+      ...blockedPersona,
+      config: { personaModel: "openai/gpt-4o" },
+    };
+    expect(
+      canShareRerunReplacement(legacyPersona, {
+        ...legacyPersona,
+        journeyRefId: "journey-legacy-2",
+      }),
+    ).toBe(true);
+    expect(canShareRerunReplacement(blockedPersona, legacyPersona)).toBe(false);
+  });
+
+  it("preserves each destination goal's own supported reasoning effort on merge instead of copying the picked goal's effort", () => {
+    const reasoningJudgeRow: ModelDefinition = {
+      id: "openai/o3",
+      name: "o3",
+      provider: "openai",
+      hosted: true,
+      judgeEligible: true,
+      supportedReasoningEfforts: ["low", "medium", "high"],
+    };
+    const pickedFromGoal1 = {
+      goalCompletion: {
+        judgeModel: "openai/o3",
+        judgeSelection: {
+          modelId: "openai/o3",
+          source: "hosted" as const,
+          settings: { reasoningEffort: "low" as const },
+          fallback: { provider: "none" as const, model: "none" as const },
+        },
+      },
+    };
+
+    // Destination goal with "high" keeps "high" rather than inheriting Goal 1's "low".
+    const highGoalMerged = mergeJudgeModelPick(
+      {
+        goalCompletion: {
+          judgeModel: "anthropic/claude-sonnet-4.5",
+          judgeSelection: {
+            modelId: "anthropic/claude-sonnet-4.5",
+            source: "hosted",
+            settings: { reasoningEffort: "high" },
+            fallback: { provider: "none", model: "none" },
+          },
+          threshold: 0.85,
+        },
+      },
+      pickedFromGoal1,
+      [reasoningJudgeRow],
+    );
+    expect(highGoalMerged.goalCompletion?.judgeSelection?.settings).toEqual({
+      reasoningEffort: "high",
+    });
+
+    // Destination goal with no prior effort does not inherit Goal 1's "low".
+    const noEffortMerged = mergeJudgeModelPick(
+      {
+        goalCompletion: {
+          judgeModel: "anthropic/claude-sonnet-4.5",
+          threshold: 0.7,
+        },
+      },
+      pickedFromGoal1,
+      [reasoningJudgeRow],
+    );
+    expect(
+      noEffortMerged.goalCompletion?.judgeSelection?.settings,
+    ).toBeUndefined();
+
+    // Destination goal with an effort unsupported by the new judge drops it.
+    const unsupportedEffortMerged = mergeJudgeModelPick(
+      {
+        goalCompletion: {
+          judgeModel: "anthropic/claude-sonnet-4.5",
+          judgeSelection: {
+            modelId: "anthropic/claude-sonnet-4.5",
+            source: "hosted",
+            settings: { reasoningEffort: "max" },
+            fallback: { provider: "none", model: "none" },
+          },
+        },
+      },
+      pickedFromGoal1,
+      [reasoningJudgeRow],
+    );
+    expect(
+      unsupportedEffortMerged.goalCompletion?.judgeSelection?.settings,
+    ).toBeUndefined();
+  });
+
   it("strips previous judge selection while keeping other judge settings on merge", () => {
     const merged = mergeJudgeModelPick(
       {
@@ -836,7 +1036,9 @@ describe("bulk replacement matching rules", () => {
           judgeModel: "old/model",
           judgeSelection: {
             modelId: "old/model",
+            source: "org",
             connectionRef: { kind: "orgProvider", id: "old-conn" },
+            fallback: { provider: "none", model: "none" },
           },
           threshold: 0.85,
           role: "required",
@@ -859,4 +1061,107 @@ describe("bulk replacement matching rules", () => {
       rubricChecks: { enabled: true },
     });
   });
+});
+
+it("keeps each goal's own reasoning effort when bulk applying a judge replacement across two goals", async () => {
+  const user = userEvent.setup();
+  const reasoningJudge: ModelDefinition = {
+    id: "openai/o3",
+    name: "o3",
+    provider: "openai",
+    hosted: true,
+    judgeEligible: true,
+    supportedReasoningEfforts: ["low", "medium", "high"],
+  };
+  mocks.models = [reasoningJudge];
+  mocks.requireOrgKeys = false;
+  mocks.mutation.mockResolvedValue("repaired");
+  const onDone = vi.fn();
+
+  const makeJudgeGoal = (
+    index: number,
+    reasoningEffort: "low" | "high",
+  ): RerunGoal => ({
+    ...goal,
+    runId: `run-${index}`,
+    journeyRefId: `journey-${index}`,
+    name: `Goal ${index}`,
+    updatedAt: index,
+    judgeConfig: {
+      goalCompletion: {
+        judgeModel: "anthropic/claude-sonnet-4.5",
+        judgeSelection: {
+          modelId: "anthropic/claude-sonnet-4.5",
+          source: "hosted",
+          settings: { reasoningEffort },
+          fallback: { provider: "none", model: "none" },
+        },
+        threshold: index === 1 ? 0.8 : 0.9,
+      },
+    },
+    problems: [
+      {
+        dependency: "judge",
+        label: "Judge",
+        reason: "Choose a replacement model.",
+      },
+    ],
+  });
+
+  const goals = [makeJudgeGoal(1, "low"), makeJudgeGoal(2, "high")];
+  render(
+    <SwarmRerunRepairDialog
+      projectId="project"
+      goal={goals[0]}
+      matchingGoals={goals}
+      progress={{ current: 1, total: 2 }}
+      onDone={onDone}
+    />,
+  );
+
+  await user.click(screen.getByTestId("new-swarm-judge-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /o3/ }));
+  await user.click(
+    screen.getByRole("checkbox", {
+      name: "Apply these choices to all 2 goals with the same blocked models",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save replacements" }));
+
+  await waitFor(() => expect(mocks.mutation).toHaveBeenCalledTimes(2));
+  expect(mocks.mutation).toHaveBeenNthCalledWith(
+    1,
+    expect.anything(),
+    expect.objectContaining({
+      journeyRefId: "journey-1",
+      judgeConfig: expect.objectContaining({
+        goalCompletion: expect.objectContaining({
+          judgeModel: "openai/o3",
+          threshold: 0.8,
+          judgeSelection: expect.objectContaining({
+            modelId: "openai/o3",
+            settings: { reasoningEffort: "low" },
+          }),
+        }),
+      }),
+    }),
+  );
+  expect(mocks.mutation).toHaveBeenNthCalledWith(
+    2,
+    expect.anything(),
+    expect.objectContaining({
+      journeyRefId: "journey-2",
+      judgeConfig: expect.objectContaining({
+        goalCompletion: expect.objectContaining({
+          judgeModel: "openai/o3",
+          threshold: 0.9,
+          judgeSelection: expect.objectContaining({
+            modelId: "openai/o3",
+            settings: { reasoningEffort: "high" },
+          }),
+        }),
+      }),
+    }),
+  );
+  expect(onDone).toHaveBeenCalledWith(true);
 });
