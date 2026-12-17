@@ -792,12 +792,12 @@ test("process failure and unsafe report write cannot produce success", async (t)
 
 test("hosted mode forwards MCPJAM_API_URL when only MCPJAM_BASE_URL is set", async (t) => {
   const f = await fixture(t, {
-    MCPJAM_BASE_URL: "https://gcp.mcpjam.com/",
+    MCPJAM_BASE_URL: "https://gcp.mcpjam.com/custom-path",
   });
   const result = await f.run();
   assert.equal(result.result, "passed");
   assert.equal(f.calls[0].env.MCPJAM_API_URL, "https://gcp.mcpjam.com/api/v1");
-  assert.equal(f.calls[0].env.MCPJAM_BASE_URL, "https://gcp.mcpjam.com/");
+  assert.equal(f.calls[0].env.MCPJAM_BASE_URL, "https://gcp.mcpjam.com");
 
   const explicit = await fixture(t, {
     MCPJAM_BASE_URL: "https://gcp.mcpjam.com",

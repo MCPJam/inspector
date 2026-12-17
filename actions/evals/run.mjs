@@ -482,7 +482,7 @@ export async function runAction(
         ...env,
         MCPJAM_API_KEY: inputs.apiKey,
         ...(!env.MCPJAM_API_URL?.trim() && env.MCPJAM_BASE_URL?.trim()
-          ? { MCPJAM_API_URL: `${origin}/api/v1` }
+          ? { MCPJAM_BASE_URL: origin, MCPJAM_API_URL: `${origin}/api/v1` }
           : {}),
       };
       const run = await invoke(args, cliEnv);
