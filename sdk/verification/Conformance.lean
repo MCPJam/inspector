@@ -7,6 +7,7 @@ import Conformance.SubscriptionAck
 import Conformance.CacheHintValues
 import Conformance.ToolOrder
 import Conformance.CheckEras
+import Conformance.RequestIds
 
 namespace Conformance
 
@@ -14,6 +15,7 @@ namespace Conformance
 def allTables : List RuleTable :=
   [S237.table, PostResponseContentType.table, HeaderMismatch.table,
     SubscriptionAck.table, CacheHintValues.table,
-    ToolOrder.table, CheckEras.table]
+    ToolOrder.table, CheckEras.table,
+    RequestIds.table]
 
 end Conformance
