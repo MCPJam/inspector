@@ -1572,10 +1572,12 @@ function McpAppsCapabilityMatrix({
   // most-restrictive decline policy) is the off state. If an edit lands
   // the effective surface there, advertising auto-disables — the inverse
   // of build-from-off.
-  const mcpAppsSurfaceIsEmpty = (
+  const shouldDisableMcpApps = (
     overrides: McpAppsCapabilities,
     prev: HostConfigInputV2
   ): boolean => {
+    // Removing the extension would also erase the saved delivery preference.
+    if (overrides.contextDelivery !== undefined) return false;
     const effective = resolveEffectiveMcpAppsCapabilities({
       profile: { profileVersion: 1, apps: { mcpAppsOverrides: overrides } },
       hostStyle: prev.hostStyle,
@@ -1609,8 +1611,7 @@ function McpAppsCapabilityMatrix({
       } else {
         (nextOverrides as Record<string, unknown>)[key] = nextEffective;
       }
-      // Keep the saved delivery preference when acceptance was the last switch.
-      if (nextOverrides.contextDelivery === undefined && mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1661,7 +1662,7 @@ function McpAppsCapabilityMatrix({
       } else {
         nextOverrides.availableDisplayModes = nextModesList as DisplayMode[];
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1689,7 +1690,7 @@ function McpAppsCapabilityMatrix({
       } else {
         nextOverrides.widgetDisplayModeRequests = next;
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);

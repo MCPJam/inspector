@@ -62,6 +62,23 @@ async function expandMcpAppsDimensions(
 }
 
 describe("AppsExtensionTab — McpAppsCapabilityMatrix", () => {
+  it.each(["fullscreen", "Accept"])("keeps delivery off when clearing %s last", async (mode) => {
+    const user = userEvent.setup();
+    renderMatrix();
+    await expandMcpAppsDimensions(user);
+    await user.click(screen.getByRole("switch", { name: "Advertise MCP App support" }));
+    const acceptance = screen.getByRole("switch", { name: "ui/update-model-context (widget → host)" });
+    const delivery = screen.getByRole("switch", { name: "ui/update-model-context (host → model)" });
+    await user.click(acceptance);
+    await user.click(delivery);
+    await user.click(screen.getByRole("button", { name: mode }));
+    await user.click(acceptance);
+    await user.click(screen.getByRole("button", { name: mode === "Accept" ? "Decline" : mode }));
+    await user.click(acceptance);
+    expect(delivery).toBeEnabled();
+    expect(delivery).not.toBeChecked();
+  });
+
   it("retains the delivery preference without advertising it to the widget", async () => {
     const user = userEvent.setup();
     const { draftRef } = renderMatrix();
