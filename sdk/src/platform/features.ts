@@ -554,7 +554,7 @@ const previewRequirements: Readonly<
   propose_finding_evaluator: ["session-review"],
   get_experiment_decision: ["climbs"],
   get_finding_resolution: ["session-review"],
-  start_experiment: ["climbs", "eval-experiment-launch"],
+  start_experiment: ["climbs", "eval-experiment-launch", "mock-servers"],
   submit_experiment_round: ["climbs", "eval-experiment-launch"],
 };
 

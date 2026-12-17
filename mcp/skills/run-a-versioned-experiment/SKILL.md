@@ -5,6 +5,8 @@ description: Compare one authorized MCPJam change with the original control and 
 
 # Run a versioned Experiment
 
+Starting an Experiment requires Mock servers and permission to write mocks in the same project, even for registered Preview builds. If `start_experiment` is unavailable, stop and ask a member to check access. Do not switch targets or change project settings.
+
 Check that the required tools are available. Start from a completed ordinary Benchmark run on the registered server, without a pair. Keep its selection, ordered Journey pins, repetitions, plan hash and allowance ID. Never pass a pair to `run_eval_benchmark`.
 
 ## Compare registered Preview builds

@@ -86,7 +86,7 @@ export function skillsForCaller(features: FeatureAvailability) {
       case "review-an-mcp-run":
         return isOperationAvailable("get_review_queue", features);
       case "run-a-versioned-experiment":
-        return isOperationAvailable("submit_experiment_round", features);
+        return isOperationAvailable("start_experiment", features);
       case "climb-an-mcp-server":
         return isOperationAvailable("get_climb", features);
       default:

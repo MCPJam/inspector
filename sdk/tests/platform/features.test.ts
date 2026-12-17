@@ -272,7 +272,7 @@ describe("Preview operation discovery", () => {
   const preview = "evals-preview";
   const review = "session-review";
   const launch = "eval-experiment-launch";
-  const enabled = [preview, review, launch, "climbs"];
+  const enabled = [preview, review, launch, "climbs", "mock-servers"];
   const availability = (...orgs: string[][]) =>
     featureAvailabilityFromReport({
       enabled,
@@ -301,6 +301,25 @@ describe("Preview operation discovery", () => {
       ])
         expect(isOperationAvailable(name, features), name).toBe(false);
     }
+  });
+
+  it("requires mock access in the same organization only for starting an Experiment", () => {
+    const withoutMocks = enabled.filter((key) => key !== "mock-servers");
+    for (const features of [
+      availability(withoutMocks),
+      availability(withoutMocks, ["mock-servers"]),
+    ]) {
+      expect(isOperationAvailable("start_experiment", features)).toBe(false);
+      for (const name of [
+        "get_experiment_decision",
+        "get_climb",
+        "list_climbs",
+        "stop_climb",
+        "submit_experiment_round",
+      ])
+        expect(isOperationAvailable(name, features), name).toBe(true);
+    }
+    expect(isOperationAvailable("start_experiment", availability(enabled))).toBe(true);
   });
 
   it("allows decision reads without granting launches", () => {
