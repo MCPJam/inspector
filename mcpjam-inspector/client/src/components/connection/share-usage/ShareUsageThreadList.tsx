@@ -20,6 +20,7 @@ import {
   NeverRanTag,
   threadNeverRan,
 } from "@/components/swarms/swarm-session-not-run";
+import { SessionServerAvailabilityBadges } from "@/components/swarms/swarm-server-availability";
 import { cn } from "@/lib/utils";
 
 interface ShareUsageThreadListProps {
@@ -214,6 +215,11 @@ export function ThreadCard({
         {preview ? (
           <p className="truncate text-xs text-muted-foreground">{preview}</p>
         ) : null}
+        <SessionServerAvailabilityBadges
+          entries={thread.serverAvailability}
+          compact
+          className="mt-1"
+        />
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <SessionFeedbackMark thread={thread} />

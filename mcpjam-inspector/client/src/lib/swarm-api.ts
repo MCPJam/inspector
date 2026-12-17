@@ -362,6 +362,8 @@ export interface JourneySessionRow {
     verdict?: string;
     issueCount?: number;
   };
+  /** Per-server availability resolved with saved serverName (absent on old runs). */
+  serverAvailability?: SessionServerAvailabilityEntry[];
   /** Server-denormalized judge verdict subset (see `swarmJudge.ts` backend). */
   goalScore?: SessionGoalScore;
   /**
@@ -446,6 +448,48 @@ export interface SwarmOverviewTarget {
   environmentName?: string;
 }
 
+export type SessionServerAvailabilityStatus =
+  | "healthy"
+  | "transient_recovered"
+  | "slow_tool_timeout"
+  | "single_isolated_error"
+  | "down_until_end";
+
+export interface SessionServerAvailabilityEntry {
+  serverId: string;
+  serverName: string;
+  mcpServerName?: string;
+  totalCalls: number;
+  answeredCalls: number;
+  unansweredCalls: number;
+  endedUnanswered: boolean;
+  answeringAtEnd: boolean;
+  status: SessionServerAvailabilityStatus;
+  primaryErrorType?: string;
+  primaryErrorReason?: string;
+  slowToolName?: string;
+}
+
+export interface RunServerAvailabilityEntry {
+  serverId: string;
+  serverName: string;
+  mcpServerName?: string;
+  warn: boolean;
+  affectedSessions: number;
+  totalSessions: number;
+  unansweredCalls: number;
+  primaryErrorType?: string;
+  primaryErrorReason?: string;
+  slowToolName?: string;
+}
+
+export interface RunServerAvailabilitySummary {
+  totalSessions: number;
+  analyzedSessions: number;
+  servers: RunServerAvailabilityEntry[];
+  updatedAt: number;
+}
+
 export interface SwarmOverviewRun {
   cancelRequested?: boolean;
   cleanupPending?: boolean;
@@ -476,6 +520,8 @@ export interface SwarmOverviewRun {
   status: string;
   summary: JourneyRunSummary;
   goalScoreSummary?: GoalScoreRollup;
+  /** Per-server availability rollup for this goal run (absent on old runs). */
+  serverAvailabilitySummary?: RunServerAvailabilitySummary;
   /**
    * Failing rubric criteria for this run. Today the backend populates these on
    * each journey's LATEST run in the overview window only (`[]` on older rows);
@@ -524,6 +570,7 @@ export interface SwarmOverview {
 
 export type SwarmWaveDetectorId =
   | "tool_errors"
+  | "server_outage"
   | "hallucinated_tool"
   | "criterion_fail"
   | "target_failures"
@@ -538,10 +585,11 @@ export type SwarmWaveDetectorId =
 
 export interface SwarmWaveSignalCandidate {
   detector: SwarmWaveDetectorId;
-  /** Identity component (toolName / criterionId / environmentId / hostId /
+  /** Identity component (toolName / serverId / criterionId / environmentId / hostId /
    * personaRefId / journeyRefId) — stable across waves; never a label. */
   subjectKind:
     | "tool"
+    | "server"
     | "criterion"
     | "environment"
     | "host"
@@ -786,6 +834,9 @@ export function journeySessionRowToThread(
     personaId: row.personaRefId,
     personaLabel: row.personaLabel ?? fallbackPersonaName,
     readiness: row.readiness as SharedChatThread["readiness"] | undefined,
+    ...(row.serverAvailability
+      ? { serverAvailability: row.serverAvailability }
+      : {}),
     // Without this the shared criterion matcher sees a graded swarm session as
     // having no stamp at all and classifies it `ungraded`.
     criteria: row.criteria,

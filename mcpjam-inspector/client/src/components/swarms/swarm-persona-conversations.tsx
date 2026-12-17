@@ -242,6 +242,7 @@ export function SwarmPersonaConversations({
             <div className="min-h-0 flex-1">
               <ShareUsageThreadDetail
                 threadId={selected.row.id}
+                serverAvailability={selected.row.serverAvailability}
                 hideHeader
                 actionMenuContainer={actionMenuContainer}
                 shareTarget={

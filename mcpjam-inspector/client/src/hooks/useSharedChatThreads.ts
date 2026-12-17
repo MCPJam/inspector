@@ -11,7 +11,10 @@ import type { SessionReadiness } from "@/components/scenarios/session-readiness"
 import type { ChatSessionStageDerivation } from "@/components/shared/user-value-chain/user-value-chain-types";
 // Type-only import, so the SharedChatThread import on the other side is not a
 // runtime cycle. One declaration of the backend contract, not two.
-import type { SessionCriteria } from "@/lib/swarm-api";
+import type {
+  SessionCriteria,
+  SessionServerAvailabilityEntry,
+} from "@/lib/swarm-api";
 import type { SessionSentiment } from "@/hooks/scenario-usage-filters";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import type { EventAtTurn } from "@/shared/event-at-turn";
@@ -42,6 +45,8 @@ export interface SharedChatThread {
   recordedContext?: Record<string, unknown>;
   /** Saved project server names keyed by serverId, when loaded with recordedContext. */
   serverNamesById?: Record<string, string>;
+  /** Per-server availability for swarm sessions (absent on old sessions). */
+  serverAvailability?: SessionServerAvailabilityEntry[];
   /**
    * Flat projections of the session's per-turn ratings, carrying the
    * WORST-TURN policy: `feedbackRating` is the minimum rating across the

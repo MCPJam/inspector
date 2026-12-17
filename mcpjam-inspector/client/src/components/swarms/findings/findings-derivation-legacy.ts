@@ -145,6 +145,7 @@ export const DETECTOR_STAGE_MAP: Record<
   no_tools_used: { stage: "selection", tone: "warn" },
   approval_unanswered: { stage: "call", tone: "fail" },
   tool_errors: { stage: "response", tone: "fail" },
+  server_outage: { stage: "response", tone: "fail" },
   target_failures: { stage: "response", tone: "fail" },
   error_recovered_pass: { stage: "response", tone: "warn" },
   latency_outlier: { stage: "response", tone: "warn" },

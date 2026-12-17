@@ -41,6 +41,7 @@ import {
   type SwarmWaveSignals,
 } from "@/lib/swarm-api";
 import { describeLaunchFailures } from "@/components/swarms/swarm-session-not-run";
+import { SwarmServerAvailabilityBanner } from "@/components/swarms/swarm-server-availability";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { reportCaught } from "@/lib/error-reporting";
 import { cn } from "@/lib/utils";
@@ -254,6 +255,17 @@ export function SwarmFindingsView({
     someSessionsDidNotStart && launchFailures
       ? describeLaunchFailures(launchFailures)
       : null;
+  const launchFailureServerIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!launchFailures) return ids;
+    for (const run of launchFailures) {
+      for (const reason of run.reasons) {
+        if (reason.serverId) ids.add(reason.serverId);
+      }
+    }
+    return ids;
+  }, [launchFailures]);
+  const hasUnknownLaunchFailures = someSessionsDidNotStart && !launchFailures;
   const launchFailuresRead = someSessionsDidNotStart
     ? reads?.launchFailures
     : null;
@@ -351,6 +363,14 @@ export function SwarmFindingsView({
       <div data-testid="swarm-findings-tab">
         {launchFailuresRead}
         {jobStatus}
+        {!overview ? (
+          <SwarmServerAvailabilityBanner
+            summary={wave.serverAvailabilitySummary}
+            launchFailureServerIds={launchFailureServerIds}
+            hasUnknownLaunchFailures={hasUnknownLaunchFailures}
+            className="mb-3"
+          />
+        ) : null}
         {summaryCard ?? launchStatus ?? (
           <p className="text-sm text-muted-foreground">
             No session evidence available.
@@ -365,6 +385,14 @@ export function SwarmFindingsView({
       {journeyFindings ? null : reads?.funnels}
       {launchFailuresRead}
       {jobStatus}
+      {!overview ? (
+        <SwarmServerAvailabilityBanner
+          summary={wave.serverAvailabilitySummary}
+          launchFailureServerIds={launchFailureServerIds}
+          hasUnknownLaunchFailures={hasUnknownLaunchFailures}
+          className="mb-3"
+        />
+      ) : null}
       {summaryCard ?? launchStatus}
       {overview ? (
         <ul

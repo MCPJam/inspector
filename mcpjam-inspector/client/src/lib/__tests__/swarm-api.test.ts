@@ -256,6 +256,34 @@ describe("swarm rollup DTO contracts", () => {
       messageCount: 3,
       personaLabel: "Fallback Name",
     });
+    expect(thread).not.toHaveProperty("serverAvailability");
+  });
+
+  it("journeySessionRowToThread keeps serverAvailability entries when present", () => {
+    const serverAvailability = [
+      {
+        serverId: "srv_orders",
+        serverName: "orders-server",
+        totalCalls: 4,
+        answeredCalls: 1,
+        unansweredCalls: 3,
+        endedUnanswered: true,
+        answeringAtEnd: false,
+        status: "down_until_end" as const,
+        primaryErrorType: "ECONNREFUSED",
+        primaryErrorReason: "unreachable",
+      },
+    ];
+    const thread = journeySessionRowToThread({
+      id: "thread-2",
+      chatSessionId: "synth_2",
+      projectId: "proj-1",
+      hostId: "host-1",
+      startedAt: 10,
+      messageCount: 2,
+      serverAvailability,
+    });
+    expect(thread.serverAvailability).toEqual(serverAvailability);
   });
 
   it("journeySessionRowToThread resolves whether the session never ran (#5188)", () => {

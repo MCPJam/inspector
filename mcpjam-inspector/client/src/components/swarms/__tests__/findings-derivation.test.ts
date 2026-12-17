@@ -103,6 +103,7 @@ const ALL_DETECTORS: SwarmWaveDetectorId[] = [
   "latency_outlier",
   "no_tools_used",
   "approval_unanswered",
+  "server_outage",
 ];
 
 describe("detector → stage map", () => {

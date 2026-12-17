@@ -7,7 +7,11 @@
  * The server groups the runs, so a swarm run is never rebuilt here from run
  * times. A run launched before swarm run ids is a swarm run of its own.
  */
-import type { SwarmOverview, SwarmOverviewRun } from "@/lib/swarm-api";
+import type {
+  RunServerAvailabilitySummary,
+  SwarmOverview,
+  SwarmOverviewRun,
+} from "@/lib/swarm-api";
 import type { SwarmWave } from "./swarm-overview-panel";
 
 /** What names a swarm run: both reads carry these. */
@@ -16,6 +20,7 @@ export interface SwarmRunSummary {
   state: SwarmWave["state"];
   settled: boolean;
   createdAt: number;
+  serverAvailabilitySummary?: RunServerAvailabilitySummary;
 }
 
 /**
@@ -40,6 +45,9 @@ export function swarmRunWave(
     anchor: runs[0],
     createdAt: summary.createdAt,
     runs,
+    ...(summary.serverAvailabilitySummary
+      ? { serverAvailabilitySummary: summary.serverAvailabilitySummary }
+      : {}),
   };
 }
 

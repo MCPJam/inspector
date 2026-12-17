@@ -19,6 +19,10 @@ export function signalSentence(
       return `${c.subjectLabel} failed ${
         c.metric ?? c.affectedSessions
       }× across ${c.affectedSessions} of ${c.sliceTotal} sessions`;
+    case "server_outage":
+      return `${c.subjectLabel} stopped answering in ${c.affectedSessions} of ${
+        c.sliceTotal
+      } ${plural(c.sliceTotal, "session")}`;
     case "approval_unanswered":
       return `"${c.subjectLabel}" needed human approval in ${
         c.affectedSessions

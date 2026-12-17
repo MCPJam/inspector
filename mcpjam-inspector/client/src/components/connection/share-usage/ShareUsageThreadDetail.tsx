@@ -87,6 +87,8 @@ import {
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
 import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
+import type { SessionServerAvailabilityEntry } from "@/lib/swarm-api";
+import { SessionServerAvailabilityBadges } from "@/components/swarms/swarm-server-availability";
 import {
   SwarmJudgeFindings,
   swarmJudgeFailureMessage,
@@ -271,6 +273,8 @@ function SessionDetailHeader({
 interface ShareUsageThreadDetailProps {
   shareTarget?: ProjectLinkTarget | null;
   threadId: string;
+  /** Optional per-server availability from the session list row (absent on old sessions). */
+  serverAvailability?: SessionServerAvailabilityEntry[];
   /**
    * Full URL that deep-links back to this session. When provided the copy
    * button copies it; otherwise it falls back to the raw session id (the
@@ -357,6 +361,7 @@ export function ShareUsageThreadDetail({
   actionMenuContainer,
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
+  serverAvailability,
 }: ShareUsageThreadDetailProps) {
   const projectLink = useProjectLink(shareTarget ?? null);
   const savedHost = useHostSnapshotForSession(threadId);
@@ -907,6 +912,10 @@ export function ShareUsageThreadDetail({
         <div className="flex h-full flex-col">
           {actionMenuPortal}
           {header}
+          <SessionServerAvailabilityBadges
+            entries={serverAvailability}
+            className="shrink-0 px-4 pt-2"
+          />
           <SwarmJudgeSection
             threadId={threadId}
             goalScore={thread.goalScore}
@@ -1030,11 +1039,17 @@ export function ShareUsageThreadDetail({
       {/* Swarm-only: render before the first score exists so deployments with
           automatic judging disabled still expose the on-demand entry point. */}
       {thread.sourceType === "swarm" ? (
-        <SwarmJudgeSection
-          threadId={threadId}
-          goalScore={thread.goalScore}
-          automatic={automaticJudge}
-        />
+        <>
+          <SessionServerAvailabilityBadges
+            entries={serverAvailability}
+            className="shrink-0 px-4 pt-2"
+          />
+          <SwarmJudgeSection
+            threadId={threadId}
+            goalScore={thread.goalScore}
+            automatic={automaticJudge}
+          />
+        </>
       ) : null}
 
       {/* Trace / Chat / [Browser] / Raw tabs. The Browser tab appears when the
