@@ -923,7 +923,8 @@ export class EvalTest {
           mcpjam: await awaitWithSignal(
             prepareReportingConfig({
               ...options.mcpjam,
-              apiKey: options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
+              apiKey:
+                options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
             }),
             controller.signal
           ),

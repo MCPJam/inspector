@@ -1480,7 +1480,8 @@ function canonicalizeMcpProfile(
             value,
             ["text", "image", "audio", "resource", "resourceLink"]
           );
-          if (Object.keys(content).length) mcpAppsOverridesOut.messageContent = content;
+          if (Object.keys(content).length)
+            mcpAppsOverridesOut.messageContent = content;
         } else if (key === "cspConnectDomains") {
           const domains = canonicalBooleanCapabilityRecord(
             "mcpProfile.apps.mcpAppsOverrides.cspConnectDomains",

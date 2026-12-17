@@ -99,9 +99,7 @@ export async function payEvalIteration(
         ? "MCPJam is receiving too many iteration payment requests. Wait a moment and run the eval again."
         : "MCPJam refused this iteration payment. Check your credits and organization limits.";
       throw new EvalPaymentError(
-        typeof error.body.message === "string"
-          ? error.body.message
-          : fallback,
+        typeof error.body.message === "string" ? error.body.message : fallback,
         reason,
         error
       );

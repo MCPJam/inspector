@@ -164,10 +164,13 @@ describe("plan_swarm_run", () => {
       swarm: "s",
       compose: { client: "client", server: "tools", models: ["a", "b"] },
     };
-    expect(planSwarmRunOperation.inputSchema.safeParse(input).success).toBe(false);
+    expect(planSwarmRunOperation.inputSchema.safeParse(input).success).toBe(
+      false
+    );
     const { client, sent } = clientWith({});
-    await expect(planSwarmRunOperation.execute(input, { client, ...CONTEXT }))
-      .rejects.toThrow(/compose/);
+    await expect(
+      planSwarmRunOperation.execute(input, { client, ...CONTEXT })
+    ).rejects.toThrow(/compose/);
     expect(sent).toHaveLength(0);
   });
 

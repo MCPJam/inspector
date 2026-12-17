@@ -25,7 +25,9 @@ function nameRules({
   // Only use an explicit model family. Auto routing has no known target.
   if (provider === "openrouter") {
     const id = modelId?.replace(/^openrouter\//, "");
-    const vendor = id?.match(/^(openai|anthropic|google|deepseek|mistralai)\/[^/]+$/)?.[1];
+    const vendor = id?.match(
+      /^(openai|anthropic|google|deepseek|mistralai)\/[^/]+$/
+    )?.[1];
     provider = vendor === "mistralai" ? "mistral" : vendor;
   }
   switch (provider) {
@@ -135,12 +137,20 @@ export function createToolNameAliases(
     }
     const tooLong = rules.limit && name.length > rules.limit;
     if (tooLong)
-      reasons.push(qualifiedLimit ? "claude-code-qualified-length" : `length-${rules.limit}`);
+      reasons.push(
+        qualifiedLimit
+          ? "claude-code-qualified-length"
+          : `length-${rules.limit}`
+      );
     if (alias !== base) reasons.push("collision");
     if (!tooLong || !rules.lengthSource || matches) {
       reasons.push(`rule-${rules.source}`);
     }
-    if (tooLong && rules.lengthSource && !reasons.includes(`rule-${rules.lengthSource}`))
+    if (
+      tooLong &&
+      rules.lengthSource &&
+      !reasons.includes(`rule-${rules.lengthSource}`)
+    )
       reasons.push(`rule-${rules.lengthSource}`);
     renames.set(name, { originalName: name, modelName: alias, reasons });
     fromWire.set(alias, name);

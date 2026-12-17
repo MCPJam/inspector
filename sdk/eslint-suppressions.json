@@ -163,14 +163,14 @@
       "count": 1
     }
   },
-  "src/platform-auth.ts": {
-    "preserve-caught-error": {
-      "count": 1
-    }
-  },
   "src/platform/browser-agent-contract.ts": {
     "prettier/prettier": {
       "count": 1
+    }
+  },
+  "src/platform/climb-operations.ts": {
+    "prettier/prettier": {
+      "count": 126
     }
   },
   "src/platform/rate-limit-retry.ts": {
@@ -198,6 +198,9 @@
   },
   "src/suite-file-run/preflight.ts": {
     "no-useless-assignment": {
+      "count": 1
+    },
+    "prettier/prettier": {
       "count": 1
     }
   },

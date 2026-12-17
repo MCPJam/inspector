@@ -111,7 +111,9 @@ function setup(
       return Response.json({ items: [{ id: "project-1", name: "Trips" }] });
     }
     if (url.pathname.endsWith("/eval-suites")) {
-      return Response.json({ items: [{ id: "suite-1", name: "Flights", projectId: "project-1" }] });
+      return Response.json({
+        items: [{ id: "suite-1", name: "Flights", projectId: "project-1" }],
+      });
     }
     if (url.pathname.endsWith("/cases") && init?.method === "POST") {
       return Response.json({ id: "case-1" }, { status: 201 });
@@ -173,38 +175,54 @@ function setup(
 
 describe("propose_eval_case", () => {
   it("documents the create-only source fields", () => {
-    expect(proposeEvalCaseOperation.description).toContain("source.chatSessionId");
-    expect(proposeEvalCaseOperation.description).toContain("source.promptIndex");
+    expect(proposeEvalCaseOperation.description).toContain(
+      "source.chatSessionId"
+    );
+    expect(proposeEvalCaseOperation.description).toContain(
+      "source.promptIndex"
+    );
   });
 
-  it.each([0, undefined])("saves the reviewed proposal with promptIndex %s", async (promptIndex) => {
-    const { client, requests } = setup();
-    const proposal = await proposeEvalCaseOperation.execute({ session: "session-1", promptIndex }, { client });
-    expect(requests.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
-    expect(proposal.case).not.toHaveProperty("source");
+  it.each([0, undefined])(
+    "saves the reviewed proposal with promptIndex %s",
+    async (promptIndex) => {
+      const { client, requests } = setup();
+      const proposal = await proposeEvalCaseOperation.execute(
+        { session: "session-1", promptIndex },
+        { client }
+      );
+      expect(
+        requests.mock.calls.every(
+          ([, init]) => (init?.method ?? "GET") === "GET"
+        )
+      ).toBe(true);
+      expect(proposal.case).not.toHaveProperty("source");
 
-    const input = createEvalCaseOperation.inputSchema.parse({
-      suite: "Flights",
-      ...proposal.case,
-      source: {
-        chatSessionId: proposal.sessionId,
-        ...(promptIndex !== undefined && { promptIndex }),
-      },
-    });
-    await createEvalCaseOperation.execute(input, { client });
+      const input = createEvalCaseOperation.inputSchema.parse({
+        suite: "Flights",
+        ...proposal.case,
+        source: {
+          chatSessionId: proposal.sessionId,
+          ...(promptIndex !== undefined && { promptIndex }),
+        },
+      });
+      await createEvalCaseOperation.execute(input, { client });
 
-    const posts = requests.mock.calls.filter(([, init]) => init?.method === "POST");
-    expect(posts).toHaveLength(1);
-    const [url, init] = posts[0]!;
-    expect(String(url)).toMatch(/\/eval-suites\/suite-1\/cases$/);
-    expect(JSON.parse(String(init?.body))).toEqual({
-      ...proposal.case,
-      source:
-        promptIndex === undefined
-          ? { chatSessionId: "session-1" }
-          : { chatSessionId: "session-1", promptIndex: 0 },
-    });
-  });
+      const posts = requests.mock.calls.filter(
+        ([, init]) => init?.method === "POST"
+      );
+      expect(posts).toHaveLength(1);
+      const [url, init] = posts[0]!;
+      expect(String(url)).toMatch(/\/eval-suites\/suite-1\/cases$/);
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ...proposal.case,
+        source:
+          promptIndex === undefined
+            ? { chatSessionId: "session-1" }
+            : { chatSessionId: "session-1", promptIndex: 0 },
+      });
+    }
+  );
 
   it("reads the transcript, every turn's spans and the receipts, and proposes the case", async () => {
     const { client, requests } = setup();

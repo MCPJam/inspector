@@ -1617,5 +1617,7 @@ it("preserves explicit message declarations and leaves unknown types unset", () 
       apps: { mcpAppsOverrides: { messageContent } },
     },
   });
-  expect(config.mcpProfile?.apps?.mcpAppsOverrides?.messageContent).toEqual(messageContent);
+  expect(config.mcpProfile?.apps?.mcpAppsOverrides?.messageContent).toEqual(
+    messageContent
+  );
 });

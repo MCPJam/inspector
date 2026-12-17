@@ -123,17 +123,31 @@ const META = ["load_mcp_tools", "search_mcp_tools"];
 
 describe("HostRunner progressive tool discovery", () => {
   it("reports a name refusal once and still fails the eval", async () => {
-    const capture = vi.spyOn(sentry, "captureMessage").mockResolvedValue(undefined);
+    const capture = vi
+      .spyOn(sentry, "captureMessage")
+      .mockResolvedValue(undefined);
     try {
       const model = new MockLanguageModelV3({
-        doGenerate: async () => { throw new Error("tools.0.name: must match pattern (private)"); },
+        doGenerate: async () => {
+          throw new Error("tools.0.name: must match pattern (private)");
+        },
       });
       const result = await runner(false, makeTools(1), model).run("test");
       expect(result.hasError()).toBe(true);
-      expect(capture.mock.calls).toEqual([["MCPJam tool name rejected", {
-        level: "error",
-        tags: {surface: "tool_naming", tool_provider: "anthropic", tool_harness: "direct", tool_restriction: "characters"},
-      }]]);
+      expect(capture.mock.calls).toEqual([
+        [
+          "MCPJam tool name rejected",
+          {
+            level: "error",
+            tags: {
+              surface: "tool_naming",
+              tool_provider: "anthropic",
+              tool_harness: "direct",
+              tool_restriction: "characters",
+            },
+          },
+        ],
+      ]);
     } finally {
       capture.mockRestore();
     }
@@ -312,8 +326,14 @@ describe("HostRunner progressive tool discovery", () => {
     const tools = { "files/read": makeTools(1).ctrl_tool_0 };
     const result = await runner(false, tools, model).run("Say hi");
     expect(result.toolsCalled()).toEqual([]);
-    expect(result.getSpans().find((span) => span.category === "llm")?.toolRenames).toEqual([
-      { originalName: "files/read", modelName: "files_read", reasons: ["slashes", "rule-anthropic"] },
+    expect(
+      result.getSpans().find((span) => span.category === "llm")?.toolRenames
+    ).toEqual([
+      {
+        originalName: "files/read",
+        modelName: "files_read",
+        reasons: ["slashes", "rule-anthropic"],
+      },
     ]);
   });
 

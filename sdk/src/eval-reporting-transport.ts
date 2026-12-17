@@ -42,7 +42,9 @@ export class ReportingHttpError extends Error {
   }
 }
 
-export function isTemporaryReportingRateLimit(error: ReportingHttpError): boolean {
+export function isTemporaryReportingRateLimit(
+  error: ReportingHttpError
+): boolean {
   return (
     error.status === 429 &&
     (error.bodyReadable || error.retryAfterMs !== undefined) &&
@@ -121,9 +123,12 @@ async function readBody(
     try {
       for (;;) {
         const next = await reader.read().catch((error: unknown) => {
-          throw new ReportingConnectionError("MCPJam response was interrupted", {
-            cause: error,
-          });
+          throw new ReportingConnectionError(
+            "MCPJam response was interrupted",
+            {
+              cause: error,
+            }
+          );
         });
         if (next.done) break;
         size += next.value.byteLength;
@@ -224,7 +229,9 @@ export async function reportingRequest<T>(
     for (let attempt = 0; ; attempt++) {
       const timeout = Math.min(
         remaining(),
-        attempt === 0 ? options.timeoutMs : (options.retryTimeoutMs ?? options.timeoutMs)
+        attempt === 0
+          ? options.timeoutMs
+          : (options.retryTimeoutMs ?? options.timeoutMs)
       );
       const attemptEndAt = Date.now() + timeout;
       onAttempt?.(attempt + 1);
@@ -294,8 +301,7 @@ export async function reportingRequest<T>(
               controller.signal.reason === requestTimeout ||
               error instanceof ReportingConnectionError ||
               error instanceof PlatformAuthConnectionError;
-        if (!retryable || attempt >= options.retryDelaysMs.length)
-          throw error;
+        if (!retryable || attempt >= options.retryDelaysMs.length) throw error;
         const base = options.retryDelaysMs[attempt];
         const advertised =
           error instanceof ReportingHttpError ? error.retryAfterMs : undefined;

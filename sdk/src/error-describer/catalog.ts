@@ -1026,7 +1026,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Edit an earlier message before a large tool result, or start a new chat.",
     ],
     "provider-errors",
-    "warning",
+    "warning"
   ),
   "provider/mcpjam_limit": entry(
     "provider/mcpjam_limit",

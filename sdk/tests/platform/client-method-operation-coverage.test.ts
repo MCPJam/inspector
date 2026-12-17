@@ -30,7 +30,8 @@ const PLATFORM_DIR = join(SDK_SRC, "platform");
 /** Methods no operation calls, each with why. Remove an entry when an
  * operation starts calling the method; the test fails until you do. */
 const CLIENT_METHODS_WITHOUT_OPERATION: Readonly<Record<string, string>> = {
-  submitClimbRound: "Legacy registration only. New rounds use launchClimbRound so registration precedes execution.",
+  submitClimbRound:
+    "Legacy registration only. New rounds use launchClimbRound so registration precedes execution.",
   browserSession:
     "CLI only: `mcpjam browser` drives a browser session directly; agents use the chat session browser operations.",
   syncFileOwnedEvalSuite:

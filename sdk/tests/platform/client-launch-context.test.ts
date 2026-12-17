@@ -58,7 +58,12 @@ describe("declared launch context", () => {
       ci: { provider: "github_actions", commitSha: "a1b2c3" },
     });
     const projectId = "p";
-    const selection = { suiteId: "s", caseId: "c", revisionId: "r", environmentId: "e" };
+    const selection = {
+      suiteId: "s",
+      caseId: "c",
+      revisionId: "r",
+      environmentId: "e",
+    };
     await client.estimateEvalJourney({ projectId, body: selection });
     await client.runEvalJourney({
       projectId,
@@ -76,8 +81,9 @@ describe("declared launch context", () => {
       },
     });
     expect(headersOf(fetchMock)[RUN_LAUNCH_HEADERS.ci]).toBeUndefined();
-    expect(JSON.parse(headersOf(fetchMock, 1)[RUN_LAUNCH_HEADERS.ci]!))
-      .toMatchObject({ commitSha: "a1b2c3" });
+    expect(
+      JSON.parse(headersOf(fetchMock, 1)[RUN_LAUNCH_HEADERS.ci]!)
+    ).toMatchObject({ commitSha: "a1b2c3" });
   });
 
   it("rides headers on a run launch", async () => {

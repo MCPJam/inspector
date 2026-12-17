@@ -53,13 +53,15 @@ export const mcpAppsCapabilitiesSchema = z.object({
   logging: z.boolean().optional(),
   updateModelContext: z.boolean().optional(),
   message: z.boolean().optional(),
-  messageContent: z.object({
-    text: z.boolean().optional(),
-    image: z.boolean().optional(),
-    audio: z.boolean().optional(),
-    resource: z.boolean().optional(),
-    resourceLink: z.boolean().optional(),
-  }).optional(),
+  messageContent: z
+    .object({
+      text: z.boolean().optional(),
+      image: z.boolean().optional(),
+      audio: z.boolean().optional(),
+      resource: z.boolean().optional(),
+      resourceLink: z.boolean().optional(),
+    })
+    .optional(),
   sandboxPermissions: z.boolean().optional(),
   cspFrameDomains: z.boolean().optional(),
   cspBaseUriDomains: z.boolean().optional(),

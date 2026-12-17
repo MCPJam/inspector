@@ -192,9 +192,12 @@ describe("sdk sentry wrapper", () => {
     const { module, captureScopes } = createMockSentryModule();
     __setSentryModuleLoaderForTests(jest.fn().mockResolvedValue(module));
     await import("../src/internal/tool-name-reporter-node.js");
-    const { reportToolNameRejection } = await import("../src/internal/tool-name-rejection.js");
+    const { reportToolNameRejection } =
+      await import("../src/internal/tool-name-rejection.js");
     await reportToolNameRejection(
-      new Error("tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'"),
+      new Error(
+        "tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'"
+      ),
       "anthropic"
     );
     expect(captureScopes).toHaveLength(1);
@@ -202,8 +205,14 @@ describe("sdk sentry wrapper", () => {
       "MCPJam tool name rejected",
       "error"
     );
-    expect(captureScopes[0].setTag).toHaveBeenCalledWith("surface", "tool_naming");
-    expect(captureScopes[0].setTag).toHaveBeenCalledWith("tool_restriction", "characters");
+    expect(captureScopes[0].setTag).toHaveBeenCalledWith(
+      "surface",
+      "tool_naming"
+    );
+    expect(captureScopes[0].setTag).toHaveBeenCalledWith(
+      "tool_restriction",
+      "characters"
+    );
   });
 
   it("lazy initializes only once", async () => {
