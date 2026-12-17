@@ -1439,6 +1439,7 @@ async function runEvalGate(
     iterationError?: string;
     baselineProvenance?: Record<string, unknown>;
   };
+  let webOrigin = "";
   try {
     outcome = await runPlatformCommand(
       platformOptionsOf(command),
@@ -1449,7 +1450,8 @@ async function runEvalGate(
         globalOptions.timeout,
         options.wait ? waitTimeoutMs + gradingExtensionMs : 0
       ),
-      async ({ client, signal }) => {
+      async ({ client, signal, webOrigin: resolvedWebOrigin }) => {
+        webOrigin = resolvedWebOrigin;
         const projects = await client.listProjects({}, { signal });
         const resolution = resolveProject(projects.items, resolved.project);
         if (!resolution.ok) {
@@ -1949,7 +1951,15 @@ async function runEvalGate(
     writeEvalDecisionSummary(
       globalOptions.format,
       decisionSummary,
-      process.stderr
+      process.stderr,
+      {
+        traceUrl: (item) =>
+          buildEvalIterationTraceUrl(
+            webOrigin,
+            { projectId: resolvedProjectId, suiteId: outcome.run?.suiteId },
+            item
+          ),
+      }
     );
   }
   if (exitCode !== 0) {
@@ -2177,12 +2187,16 @@ async function runEvalCompare(
     decisionSummary?: EvalRunDecisionSummary;
   };
 
+  let webOrigin = "";
+  let resolvedProjectId: string | undefined;
+  let compareSuiteId: string | undefined;
   let outcome: CompareOutcome;
   try {
     outcome = await runPlatformCommand(
       platformOptionsOf(command),
       globalOptions.timeout,
-      async ({ client, signal }) => {
+      async ({ client, signal, webOrigin: resolvedWebOrigin }) => {
+        webOrigin = resolvedWebOrigin;
         const projects = await client.listProjects({}, { signal });
         const resolution = resolveProject(projects.items, resolved.project);
         if (!resolution.ok) {
@@ -2191,6 +2205,7 @@ async function runEvalCompare(
           );
         }
         const project = resolution.project;
+        resolvedProjectId = project.id;
 
         const compare = await client.compareEvalRun(
           {
@@ -2278,6 +2293,7 @@ async function runEvalCompare(
             { signal }
           )
           .catch(() => undefined);
+        compareSuiteId = compareRunDetail?.suiteId;
 
         return {
           report: evaluateCompareGates(input, policy),
@@ -2369,7 +2385,15 @@ async function runEvalCompare(
     writeEvalDecisionSummary(
       globalOptions.format,
       outcome.decisionSummary,
-      process.stderr
+      process.stderr,
+      {
+        traceUrl: (item) =>
+          buildEvalIterationTraceUrl(
+            webOrigin,
+            { projectId: resolvedProjectId, suiteId: compareSuiteId },
+            item
+          ),
+      }
     );
   }
   if (exitCode !== 0) {
@@ -3601,6 +3625,14 @@ export function registerEvalCommands(program: Command): void {
               // already no-ops there regardless of stream.
               const disclosureStream =
                 reporter !== undefined ? process.stderr : process.stdout;
+              const handleDisclosureFailure = () => {
+                if (globalOptions.format === "human") {
+                  disclosureStream.write(
+                    "Pre-run disclosure unavailable: the disclosure could not be displayed\n"
+                  );
+                }
+                return false;
+              };
               const onDisclosure = (disclosure: PlatformEvalRunDisclosure) => {
                 pendingDisclosureNotice = writeDisclosureNoticeOnce(
                   globalOptions.format,
@@ -3608,7 +3640,7 @@ export function registerEvalCommands(program: Command): void {
                   disclosure,
                   undefined,
                   disclosureStream
-                );
+                ).catch(handleDisclosureFailure);
               };
               const onDisclosureUnavailable = (reason: string) => {
                 pendingDisclosureNotice = writeDisclosureNoticeOnce(
@@ -3617,7 +3649,7 @@ export function registerEvalCommands(program: Command): void {
                   undefined,
                   reason,
                   disclosureStream
-                );
+                ).catch(handleDisclosureFailure);
               };
               if (options.file) {
                 const source = readSuiteFileInput(options.file);
@@ -3794,8 +3826,11 @@ export function registerEvalCommands(program: Command): void {
         try {
           preflightCloudCredentials(platformOptionsOf(command));
         } catch (error) {
-          writeResult({ launch: result, runs: [] }, globalOptions.format);
-          writeRunGroupSummary(globalOptions.format, webOrigin, result);
+          if (globalOptions.format === "json") {
+            writeResult({ launch: result, runs: [] }, globalOptions.format);
+          } else {
+            writeRunGroupSummary(globalOptions.format, webOrigin, result);
+          }
           if (error instanceof CliError && error.exitCode === 2) throw error;
           if (error instanceof CliError) {
             throw new CliError(error.code, error.message, 3, error.details);
