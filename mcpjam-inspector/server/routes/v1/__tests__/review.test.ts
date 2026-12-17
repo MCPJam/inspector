@@ -73,6 +73,19 @@ beforeEach(() => {
 });
 
 describe("review routes", () => {
+  it("reads the review queue of a run", async () => {
+    const queue = { total: 2, items: [{ sessionId: "s1" }] };
+    queries["reviewQueue:getForRun"] = () => queue;
+    const response = await request(
+      "GET",
+      `${BASE}/eval-runs/run1/review-queue`,
+    );
+    expect(await json(response)).toEqual(queue);
+    expect(calls(mocks.query, "reviewQueue:getForRun")).toEqual([
+      { runId: "run1", projectId: PROJECT },
+    ]);
+  });
+
   it("requires the exact acceptance to read a resolution", async () => {
     const fn = "reviewFindings:getFindingResolution";
     const url = BASE + "/review-findings/resolution?suiteId=s&runId=r&findingId=f";
@@ -99,19 +112,6 @@ describe("review routes", () => {
       { ...scope, projectId: PROJECT, sourceRunId: "run", acceptedAt: 100 },
     ]);
     expect(mocks.mutation).not.toHaveBeenCalled();
-  });
-
-  it("reads the review queue of a run", async () => {
-    const queue = { total: 2, items: [{ sessionId: "s1" }] };
-    queries["reviewQueue:getForRun"] = () => queue;
-    const response = await request(
-      "GET",
-      `${BASE}/eval-runs/run1/review-queue`,
-    );
-    expect(await json(response)).toEqual(queue);
-    expect(calls(mocks.query, "reviewQueue:getForRun")).toEqual([
-      { runId: "run1", projectId: PROJECT },
-    ]);
   });
 
   it("lists notes by session or by run, and only this project's", async () => {
