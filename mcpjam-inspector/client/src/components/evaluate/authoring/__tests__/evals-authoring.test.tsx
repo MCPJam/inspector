@@ -285,3 +285,18 @@ it.each([{ ...approval, status: "active" }, { ...approval, requestId: "other" },
     expect(mocks.decide).not.toHaveBeenCalled();
   },
 );
+
+it("shows the exact reviewed pair and only withdraws on click", () => {
+  const inventory = ["control", "candidate"].map((name) => ({
+    name, serverId: name, buildId: name + "-001", catalogHash: name + "-hash",
+    allowedTools: ["lookup"], expiresAt: approval.expiresAt,
+  }));
+  mocks.read.mockReturnValue({ ...approval, inventory, status: "active" });
+  openApproval();
+  expect(screen.getByText("Build: control-001")).toBeVisible();
+  expect(screen.getByText("Build: candidate-001")).toBeVisible();
+  expect(screen.getAllByText("Allowed tools: lookup")).toHaveLength(2);
+  expect(mocks.decide).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Withdraw approval" }));
+  expect(mocks.decide).toHaveBeenCalledWith({ projectId: PROJECT_ID, requestId: "saved" });
+});
