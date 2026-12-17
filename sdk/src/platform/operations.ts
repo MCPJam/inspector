@@ -3710,6 +3710,7 @@ const evalSuiteScopedInput = z.object({
 export type ListEvalSuiteRunsInput = z.infer<typeof evalSuiteScopedInput>;
 
 export type ListEvalSuiteRunsResult = {
+  historyCoverage: "bounded";
   project: SelectedProjectInfo;
   suite: { id: string; name: string | null };
   items: PlatformEvalRun[];
@@ -3726,7 +3727,7 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
   name: "list_eval_suite_runs",
   title: "List MCPJam eval suite runs",
   description:
-    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has, from any suite in the project when none was named (`latestFinishedRunSuite` says which).",
+    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has, from any suite in the project when none was named (`latestFinishedRunSuite` says which). This is a bounded history without continuation. Missing entries do not establish absence.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     [
@@ -3768,6 +3769,7 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
     return {
       project: toSelectedProjectInfo(project),
       suite: { id: suite.id, name: suite.name },
+      historyCoverage: "bounded",
       items,
       ...(elsewhere
         ? {
