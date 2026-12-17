@@ -1607,6 +1607,26 @@ describe("canonicalizeHostConfigV2 — skillSelection", () => {
   });
 });
 
+it("preserves delivery independently of acceptance and leaves legacy profiles sparse", async () => {
+  const profile = (delivery?: boolean) =>
+    base({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: {
+          mcpAppsOverrides: {
+            updateModelContext: true,
+            ...(delivery !== undefined ? { contextDelivery: delivery } : {}),
+          },
+        },
+      },
+    });
+  const overrides = (delivery?: boolean) =>
+    canonicalizeHostConfigV2(profile(delivery)).mcpProfile?.apps?.mcpAppsOverrides;
+  expect(overrides()).toEqual({ updateModelContext: true });
+  expect(overrides(false)).toEqual({ updateModelContext: true, contextDelivery: false });
+  expect(await hash(profile(false))).not.toBe(await hash(profile(true)));
+});
+
 it("preserves explicit message declarations and leaves unknown types unset", () => {
   const messageContent = { text: true, audio: false };
   const config = canonicalizeHostConfigV2({

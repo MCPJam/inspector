@@ -7395,6 +7395,9 @@
               "updateModelContext": {
                 "type": "boolean"
               },
+              "contextDelivery": {
+                "type": "boolean"
+              },
               "message": {
                 "type": "boolean"
               },
@@ -7954,6 +7957,9 @@
                 "type": "boolean"
               },
               "updateModelContext": {
+                "type": "boolean"
+              },
+              "contextDelivery": {
                 "type": "boolean"
               },
               "message": {

@@ -602,6 +602,7 @@ export function applyJsonToDraft(
       "serverResources",
       "logging",
       "updateModelContext",
+      "contextDelivery",
       "message",
       "sandboxPermissions",
       "cspFrameDomains",
@@ -1580,7 +1581,7 @@ function McpAppsCapabilityMatrix({
       hostStyle: prev.hostStyle,
     });
     return (
-      MCP_APPS_DIMENSIONS.every(({ key }) => !effective[key]) &&
+      MCP_APPS_DIMENSIONS.every(({ key }) => key === "contextDelivery" || !effective[key]) &&
       effective.widgetDisplayModeRequests === "decline" &&
       effective.availableDisplayModes.length === 1 &&
       effective.availableDisplayModes[0] === "inline"
@@ -1600,14 +1601,16 @@ function McpAppsCapabilityMatrix({
         hostStyle: prev.hostStyle,
       });
       const nextOverrides: McpAppsCapabilities = { ...prevOverrides };
-      if (nextEffective === prevPreset[key]) {
+      const presetValue = key === "contextDelivery" ? prevPreset.contextDelivery ?? true : prevPreset[key];
+      if (nextEffective === presetValue) {
         // Toggle matches preset → drop the override (revert to preset
         // semantics; sparse on save).
         delete (nextOverrides as Record<string, unknown>)[key];
       } else {
         (nextOverrides as Record<string, unknown>)[key] = nextEffective;
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      // Keep the saved delivery preference when acceptance was the last switch.
+      if (nextOverrides.contextDelivery === undefined && mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1709,6 +1712,7 @@ function McpAppsCapabilityMatrix({
         widgetDisplayModeRequests: "decline",
       };
       for (const { key } of MCP_APPS_DIMENSIONS) {
+        if (key === "contextDelivery") continue;
         (target as Record<string, unknown>)[key] = false;
       }
       apply(target);
@@ -1857,13 +1861,17 @@ function McpAppsCapabilityMatrix({
           </div>
 
           <div className="flex flex-col">
-            {MCP_APPS_DIMENSIONS.map(({ key, description }) => (
+            {MCP_APPS_DIMENSIONS.map(({ key, label, description }) => (
               <McpAppsDimensionRow
                 key={key}
                 dimensionKey={key}
+                label={label ?? key}
                 description={description}
+                disabled={key === "contextDelivery" && (!advertised || !effectiveCapabilities.updateModelContext)}
                 effective={
-                  advertised ? Boolean(effectiveCapabilities[key]) : false
+                  advertised && (key === "contextDelivery"
+                    ? effectiveCapabilities.updateModelContext && effectiveCapabilities.contextDelivery !== false
+                    : Boolean(effectiveCapabilities[key]))
                 }
                 onToggle={(next) =>
                   advertised
@@ -1886,11 +1894,15 @@ function McpAppsCapabilityMatrix({
 /** Single boolean dimension row — technical key + toggle. */
 function McpAppsDimensionRow({
   dimensionKey,
+  label,
+  disabled,
   description,
   effective,
   onToggle,
 }: {
   dimensionKey: McpAppsDimensionKey;
+  label: string;
+  disabled: boolean;
   description: string;
   effective: boolean;
   onToggle: (next: boolean) => void;
@@ -1901,11 +1913,13 @@ function McpAppsDimensionRow({
       className="flex items-center justify-between gap-3 border-b border-border/50 px-3.5 py-2 last:border-b-0"
       title={description}
     >
-      <span className="min-w-0 font-mono text-[12px]">{dimensionKey}</span>
+      <span className="min-w-0 break-words font-mono text-[12px]">{label}</span>
       <Switch
+        disabled={disabled}
         checked={effective}
         onCheckedChange={onToggle}
-        aria-label={dimensionKey}
+        aria-label={label}
+        aria-description={description}
       />
     </div>
   );

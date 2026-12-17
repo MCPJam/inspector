@@ -23,6 +23,30 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("publishes both context directions and only reports measured delivery", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const acceptance = hostConfigField("appsCap.updateModelContext");
+    const delivery = hostConfigField("appsCap.contextDelivery");
+    expect(acceptance.label).toBe("ui/update-model-context (widget → host)");
+    expect(delivery.label).toBe("ui/update-model-context (host → model)");
+    expect(getCaniuseCapabilityBySlug("mcp-apps-update-model-context")?.field).toBe(acceptance);
+    expect(getCaniuseCapabilityBySlug("mcp-apps-context-delivery")?.field).toBe(delivery);
+    expect(publicCaniuseFieldsWithData({})).toContain(delivery);
+    expect(clientCompareFieldsWithData({})).toContain(delivery);
+    const { config } = subjects["preset:claude"];
+    const profile = (contextDelivery?: boolean) => ({
+      ...config,
+      mcpProfile: {
+        profileVersion: 1 as const,
+        apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery } },
+      },
+    });
+    expect(acceptance.read(profile(false))).toBe(true);
+    expect(getCaniuseSupportLevel(delivery, profile())).toBe("untested");
+    expect(getCaniuseSupportLevel(delivery, profile(false))).toBe("neutral");
+    expect(getCaniuseSupportLevel(delivery, profile(true))).toBe("supported");
+  });
+
   it("shows measured message declarations independently of emulation defaults", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     for (const [key, label] of [

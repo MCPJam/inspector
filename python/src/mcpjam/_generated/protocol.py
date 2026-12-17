@@ -1961,6 +1961,7 @@ class McpAppsCapabilities(_Model):
     server_resources: bool | None = Field(default=None, alias="serverResources")
     logging: bool | None = Field(default=None)
     update_model_context: bool | None = Field(default=None, alias="updateModelContext")
+    context_delivery: bool | None = Field(default=None, alias="contextDelivery")
     message: bool | None = Field(default=None)
     message_content: McpAppsCapabilitiesMessageContent | None = Field(default=None, alias="messageContent")
     sandbox_permissions: bool | None = Field(default=None, alias="sandboxPermissions")

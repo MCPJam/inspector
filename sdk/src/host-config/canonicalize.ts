@@ -120,6 +120,7 @@ const MCP_APPS_CAPABILITY_KEYS = [
   "serverResources",
   "logging",
   "updateModelContext",
+  "contextDelivery",
   "message",
   "sandboxPermissions",
   "cspFrameDomains",

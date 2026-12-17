@@ -29,6 +29,7 @@ export type McpAppsDimensionKey = Exclude<
 /** Per-dimension matrix metadata. Description is shown on row hover. */
 export type McpAppsDimensionMeta = {
   key: McpAppsDimensionKey;
+  label?: string;
   description: string;
 };
 
@@ -75,7 +76,13 @@ export const MCP_APPS_DIMENSIONS: McpAppsDimensionMeta[] = [
   },
   {
     key: "updateModelContext",
-    description: "Accept ui/update-model-context requests from the app",
+    label: "ui/update-model-context (widget → host)",
+    description: "Accept context updates from the widget.",
+  },
+  {
+    key: "contextDelivery",
+    label: "ui/update-model-context (host → model)",
+    description: "Pass widget context to the model on the next turn.",
   },
   {
     key: "message",

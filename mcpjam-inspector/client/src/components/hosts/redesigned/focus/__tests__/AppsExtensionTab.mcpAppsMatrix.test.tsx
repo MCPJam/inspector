@@ -62,6 +62,31 @@ async function expandMcpAppsDimensions(
 }
 
 describe("AppsExtensionTab — McpAppsCapabilityMatrix", () => {
+  it("retains the delivery preference without advertising it to the widget", async () => {
+    const user = userEvent.setup();
+    const { draftRef } = renderMatrix();
+    await expandMcpAppsDimensions(user);
+    const acceptance = screen.getByRole("switch", { name: "ui/update-model-context (widget → host)" });
+    const delivery = screen.getByRole("switch", { name: "ui/update-model-context (host → model)" });
+    expect(acceptance).toBeChecked();
+    expect(delivery).toBeChecked();
+    await user.click(delivery);
+    const draft = draftRef.current;
+    expect(draft.mcpProfile?.apps?.mcpAppsOverrides).toEqual({ contextDelivery: false });
+    const json = appsToJson(draft);
+    expect(json.hostCapabilities?.updateModelContext).toBeDefined();
+    expect(json.hostCapabilities).not.toHaveProperty("contextDelivery");
+    expect(applyJsonToDraft(json, draft)?.mcpProfile).toEqual(draft.mcpProfile);
+    await user.click(acceptance);
+    expect(delivery).toBeDisabled();
+    expect(appsToJson(draftRef.current).hostCapabilities?.updateModelContext).toBeUndefined();
+    await user.click(acceptance);
+    expect(delivery).toBeEnabled();
+    expect(delivery).not.toBeChecked();
+    await user.click(delivery);
+    expect(draftRef.current.mcpProfile?.apps?.mcpAppsOverrides).toBeUndefined();
+  });
+
   it("round trips message declarations independently of tool results", async () => {
     const user = userEvent.setup();
     const { draftRef } = renderMatrix({ hostStyle: "chatgpt" });

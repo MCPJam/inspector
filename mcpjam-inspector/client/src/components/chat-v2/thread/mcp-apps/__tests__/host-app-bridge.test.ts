@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { resolveEffectiveHostCapabilities } from "@/lib/client-config-v2";
 import {
   registerHostBridgeHandlers,
   resolveIframeSandboxPolicy,
@@ -86,6 +87,24 @@ function register(
 }
 
 describe("registerHostBridgeHandlers — capability gating (advertise = enforce)", () => {
+  it("acknowledges updates when the host accepts them but delivery is disabled", async () => {
+    const bridge = makeStubBridge();
+    const onUpdateModelContext = vi.fn();
+    register(bridge, {
+      effectiveHostCapabilities: resolveEffectiveHostCapabilities({
+        hostStyle: "claude",
+        profile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery: false } },
+        },
+      }),
+      callbacks: { onUpdateModelContext },
+    });
+    const params = { content: [{ type: "text", text: "board marker" }] };
+    await expect(bridge.onupdatemodelcontext?.(params)).resolves.toEqual({});
+    expect(onUpdateModelContext).toHaveBeenCalledWith("tc-1", params);
+  });
+
   it("refuses resource reads and installs no other gated handlers when all caps are off", async () => {
     const bridge = makeStubBridge();
     register(bridge, { effectiveHostCapabilities: NO_CAPS });

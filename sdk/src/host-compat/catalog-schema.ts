@@ -52,6 +52,7 @@ export const mcpAppsCapabilitiesSchema = z.object({
   serverResources: z.boolean().optional(),
   logging: z.boolean().optional(),
   updateModelContext: z.boolean().optional(),
+  contextDelivery: z.boolean().optional(),
   message: z.boolean().optional(),
   messageContent: z.object({
     text: z.boolean().optional(),

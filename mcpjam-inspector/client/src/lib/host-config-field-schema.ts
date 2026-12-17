@@ -603,17 +603,24 @@ const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
           ? undefined
           : effMcpApps(cfg).widgetDisplayModeRequests,
   },
-  ...MCP_APPS_DIMENSIONS.flatMap(({ key, description }) => {
+  ...MCP_APPS_DIMENSIONS.flatMap(({ key, label, description }) => {
     const field: HostConfigFieldDef = {
       id: `appsCap.${key}`,
       section: "apps",
       subsection: "MCP Apps capabilities",
-      label: key,
+      label: label ?? key,
       path: `mcpProfile.apps.mcpAppsOverrides.${key} (effective)`,
       description,
       kind: { kind: "boolean" },
-      read: (cfg) =>
-        untestedCatalogAppValue(cfg, [key]) ? undefined : effMcpApps(cfg)[key],
+      read: (cfg) => {
+        if (key === "contextDelivery") {
+          // Only Prober's contextDelivery.delivered is evidence of delivery.
+          if (isCatalogRow(cfg)) return cfg.mcpProfile?.apps?.mcpAppsOverrides?.contextDelivery;
+          const caps = effMcpApps(cfg);
+          return caps.updateModelContext && caps.contextDelivery !== false;
+        }
+        return untestedCatalogAppValue(cfg, [key]) ? undefined : effMcpApps(cfg)[key];
+      },
     };
     return key === "message" ? [field, ...MESSAGE_FIELDS] : [field];
   }),
