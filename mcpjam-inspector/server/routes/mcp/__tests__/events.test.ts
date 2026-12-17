@@ -479,8 +479,10 @@ describe("local events routes", () => {
     expect((await current()).observedState).toBe("terminated");
     if (action === "ResumeThenPause") {
       const subscribe = manager.subscribeServerEvents.bind(manager);
+      let cursor: string | null | undefined;
       const spy = vi.spyOn(manager, "subscribeServerEvents").mockImplementationOnce(async (...args) => {
         const result = await subscribe(...args);
+        cursor = result.cursor;
         await call("POST", `/subscriptions/${id}/state`, { desiredState: "paused" });
         return result;
       });
@@ -488,6 +490,10 @@ describe("local events routes", () => {
         await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
         await vi.waitFor(async () => expect((await current()).observedState).toBe("paused"));
         expect(fixture.subscriptions().some((row) => row.arguments.document_id === document_id)).toBe(false);
+        await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+        await vi.waitFor(async () => expect((await current()).observedState).toBe("active"));
+        expect(spy.mock.calls[1][1].cursor).toEqual(expect.any(String));
+        expect(spy.mock.calls[1][1].cursor).toBe(cursor);
       } finally {
         spy.mockRestore();
       }
@@ -504,7 +510,6 @@ describe("local events routes", () => {
     expect(after.callbackUrl).not.toBe(old.url);
     expect(after.serverSubscriptionId).not.toBe(old.id);
     expect(after.callbackVerifiedAt).toEqual(expect.any(Number));
-
     const body = JSON.stringify({
       eventId: "late_" + action, name: request.eventName,
       timestamp: new Date().toISOString(), data: { document_id },

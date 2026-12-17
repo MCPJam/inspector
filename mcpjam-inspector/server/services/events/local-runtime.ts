@@ -684,11 +684,11 @@ export class LocalEventsRuntime {
       const current = this.subscriptions.get(id);
       if (!current || this.closed) return;
       if (current.record.generation !== snapshot.generation) {
-        // Keep the edit, but give a racing pause the receiver it must unsubscribe.
+        // Pause needs the new receiver to unsubscribe and its cursor for resume.
         if (current.record.desiredState === "paused" && outcome.action === "subscribed") {
-          const { slotId, callbackUrl, serverSubscriptionId } = outcome.patch;
+          const { slotId, callbackUrl, serverSubscriptionId, lastCursor } = outcome.patch;
           if (slotId && callbackUrl && serverSubscriptionId) {
-            current.record = { ...current.record, slotId, callbackUrl, serverSubscriptionId };
+            current.record = { ...current.record, slotId, callbackUrl, serverSubscriptionId, lastCursor };
           }
         }
         current.record = { ...current.record, nextActionAt: this.clock.now() };
