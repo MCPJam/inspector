@@ -309,9 +309,10 @@ import {
   prepareChatV2,
   type PrepareChatV2Result,
 } from "../utils/chat-v2-orchestration.js";
-import type {
-  LocalEvalTurnAcc,
-  LocalEvalTurnSinks,
+import {
+  localTraceMessages,
+  type LocalEvalTurnAcc,
+  type LocalEvalTurnSinks,
 } from "./evals/drive-local-eval-turn.js";
 import { sanitizeForConvexTransport } from "./evals/convex-sanitize.js";
 import { emitPinnedTurnSse } from "./evals/pinned-turn-sse.js";
@@ -5591,6 +5592,7 @@ const runLocalIteration = async ({
   // fields stay empty/false here (streaming quick-run rejects pinned/model-free
   // up front in `streamTestCase` until PR5).
   const acc: LocalEvalTurnAcc = {
+    ...(!caseNeedsModel && !test.frozenRun ? { pinnedTrace: new Map<ModelMessage, ModelMessage[]>() } : {}),
     conversationMessages: [],
     capturedSpans: [],
     requestPayloads: [],
@@ -6432,7 +6434,7 @@ const runLocalIteration = async ({
       passed,
       evaluation,
       usage: usageFinal,
-      messages: acc.conversationMessages,
+      messages: localTraceMessages(acc),
       // Same gate as the `model` field above: a model-free case reaches this
       // runner with a DISPLAY-ONLY sentinel (`executeTestCase` hands it a
       // `pinned-only` definition and never resolves a real id), and attributing
@@ -6795,7 +6797,7 @@ const runLocalIteration = async ({
       passed: false,
       evaluation,
       usage: copyUsageTotals(acc.accumulatedUsage),
-      messages: failMessages,
+      messages: localTraceMessages(acc, failMessages),
       // Gated exactly as on the success path: a model-free case carries a
       // DISPLAY-ONLY sentinel, and a case that throws mid-iteration must not be
       // attributed to a model it never called just because it failed rather
