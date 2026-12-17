@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useConvexAuth, useMutation } from "convex/react";
 import { Mountain } from "lucide-react";
+import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Dialog,
@@ -36,11 +37,13 @@ export function ClimbFromRunAction({
   preview,
   projectId,
   runId,
+  findingId,
   serverNames,
 }: {
   preview?: boolean;
   projectId: string | undefined;
   runId: string;
+  findingId?: string;
   serverNames?: string[];
 }) {
   const enabled = useFeatureFlagEnabled("climbs-enabled") === true;
@@ -52,6 +55,7 @@ export function ClimbFromRunAction({
   if (!enabled || !projectId || !servers) return null;
   return (
     <ClimbFromRunButton
+      findingId={findingId}
       previewSource={preview ? "Benchmark" : undefined}
       projectId={projectId}
       runId={runId}
@@ -74,11 +78,13 @@ export function ClimbFromRunButton({
   projectId,
   previewSource,
   runId,
+  findingId,
   serverOptions,
 }: {
   previewSource?: "Benchmark" | "Journey";
   projectId: string;
   runId: string;
+  findingId?: string;
   serverOptions: ClimbServerOption[];
 }) {
   const navigate = useAppNavigate();
@@ -86,13 +92,18 @@ export function ClimbFromRunButton({
   const options = serverOptions.filter((s) => !s.isMock);
   const [open, setOpen] = useState(false);
   const [serverId, setServerId] = useState(options[0]?.id ?? "");
+  const [objective, setObjective] = useState<"tokens" | "pass_rate">("pass_rate");
   const [busy, setBusy] = useState(false);
   if (options.length === 0) return null;
 
   const submit = async () => {
     setBusy(true);
     try {
-      const climbId = await start({ baselineRunId: runId, serverId });
+      const climbId = await start({
+        baselineRunId: runId,
+        serverId,
+        ...(previewSource && { projectId, objective, findingId }),
+      });
       setOpen(false);
       navigate(previewSource ? previewClimbPath(projectId, climbId) : `/climbs/${climbId}`);
     } catch (error) {
@@ -106,12 +117,12 @@ export function ClimbFromRunButton({
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        <Mountain /> Climb from this run
+        <Mountain /> {findingId ? "Start experiment" : "Climb from this run"}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Climb from this run</DialogTitle>
+            <DialogTitle>{findingId ? "Start experiment from this finding" : "Climb from this run"}</DialogTitle>
             <DialogDescription>
               Choose the server to improve. Each round reruns this {previewSource ?? "suite"} against a mock of it.
             </DialogDescription>
@@ -128,11 +139,34 @@ export function ClimbFromRunButton({
               ))}
             </SelectContent>
           </Select>
+          {previewSource && (
+            <fieldset className="space-y-2 text-sm">
+              <legend className="font-medium">What should improve?</legend>
+              <RadioGroup
+                aria-label="Objective"
+                value={objective}
+                onValueChange={(key) => {
+                  if (key === "tokens" || key === "pass_rate") setObjective(key);
+                }}
+              >
+                <label className="flex items-center gap-2">
+                  <RadioGroupItem value="pass_rate" /> Higher pass rate
+                </label>
+                <label className="flex items-center gap-2">
+                  <RadioGroupItem value="tokens" /> Lower tokens per task
+                </label>
+              </RadioGroup>
+              <p className="text-xs text-muted-foreground">
+                Check that passing cases stay healthy and graded goals still pass.
+                {findingId && " The finding explains why you’re testing. Review the traces to verify the fix."}
+              </p>
+            </fieldset>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={busy || !serverId} onClick={submit}>
+            <Button disabled={busy || !options.some((s) => s.id === serverId)} onClick={submit}>
               Start climb
             </Button>
           </DialogFooter>

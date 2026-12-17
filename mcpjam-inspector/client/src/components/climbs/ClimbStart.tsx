@@ -24,8 +24,10 @@ export function ClimbStart({
   serverId,
   serverName,
   preview,
+  objective,
 }: {
   preview?: boolean;
+  objective?: "pass_rate" | "tokens";
   climbId: string;
   projectId: string;
   serverId: string;
@@ -36,7 +38,10 @@ export function ClimbStart({
   // that change as its baseline.
   const mock = shellWord(`${serverName ?? "Server"} (climb ${climbId.slice(-6)})`);
   const project = shellWord(projectId);
-  const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.`;
+  const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.` +
+    (objective
+      ? ` Leave the baseline without an aim. For each change, use --aim ${objective} to ${objective === "tokens" ? "reduce tokens per task" : "raise the pass rate"}. Check for regressions and report uncertain results separately.`
+      : "");
   const makeMock = `mcpjam cloud mocks create --project ${project} --name ${mock} --server ${shellWord(serverId)} --definition '{}'`;
   const checkForwarding = `mcpjam cloud mocks policy get --project ${project} --mock ${mock}`;
   // Each climb has one baseline. Keep its key stable if the user copies the command again.
