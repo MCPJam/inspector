@@ -14,11 +14,17 @@ import { getHostLogoSrc } from "@/lib/host-ui-metadata";
 // different mark in each. This helper is the one resolver both now share.
 describe("resolveHostLogoByName", () => {
   it("distinguishes Copilot Desktop, the CLI and Microsoft 365", () => {
+    expect(resolveHostStyleByName("GitHub Copilot Desktop")).toBe(
+      "github-copilot",
+    );
     expect(resolveHostStyleByName("GitHub Copilot Desktop QA")).toBe(
       "github-copilot",
     );
     expect(resolveHostStyleByName("GitHub Copilot CLI")).toBe("copilot-cli");
     expect(resolveHostStyleByName("Microsoft 365 Copilot")).toBe("copilot");
+    expect(resolveHostStyleByName("GitHub Copilot in VS Code")).toBe("vscode");
+    expect(resolveHostStyleByName("GitHub Copilot")).toBeNull();
+    expect(resolveHostLogoByName("GitHub Copilot")).toBe(UNKNOWN_HOST_LOGO);
   });
 
   it("falls back to the generic MCP mark for a name it cannot place", () => {
