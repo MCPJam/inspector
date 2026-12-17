@@ -63,10 +63,10 @@ function projectIdOf(c: Context): string {
 }
 
 /** The climb the path names, or a 404 when it is another project's. */
-async function climbOf(c: Context, projectId: string, mockId?: string) {
+async function climbOf(c: Context, projectId: string, mockId?: string, includeReference = false) {
   let read;
   try {
-    read = await readClimb(c, c.req.param("climbId") ?? "", mockId);
+    read = await readClimb(c, c.req.param("climbId") ?? "", mockId, includeReference ? projectId : undefined);
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");
   }
@@ -121,8 +121,10 @@ async function startedRunContext(c: Context, climbId: string) {
 climbs.get("/projects/:projectId/climbs", async (c) => {
   const projectId = projectIdOf(c);
   try {
+    const { climbs, previewTargets } = await listClimbs(c, projectId);
     return v1Resource(c, {
-      climbs: (await listClimbs(c, projectId)).map(publicDoc),
+      climbs: climbs.map(publicDoc),
+      ...(previewTargets.length && { previewTargets }),
     });
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");
@@ -141,7 +143,7 @@ climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
       "Upgrade your MCPJam client to check a mock or start a round. Omit the mock to read climb history.",
     );
   }
-  const read = await climbOf(c, projectIdOf(c), mock);
+  const read = await climbOf(c, projectIdOf(c), mock, true);
   return v1Resource(c, {
     ...read,
     climb: publicDoc(read.climb),

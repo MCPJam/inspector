@@ -136,10 +136,24 @@ describe("climb routes", () => {
     expect(read.rounds).toEqual([{ id: "r2", number: 2, measurement }]);
   });
 
+  it("discovers scoped builds before the first climb", async () => {
+    const previewTargets = [{ serverId: "one", buildId: "v1", catalogHash: "a".repeat(64) }];
+    queries["climbs:listForProject"] = () => [];
+    queries["climbs:discoverPreviewTargets"] = ({ projectId }) => {
+      expect(projectId).toBe(PROJECT);
+      return previewTargets;
+    };
+    expect(await json(request("GET", `${BASE}/climbs`))).toMatchObject({
+      climbs: [],
+      previewTargets,
+    });
+  });
+
   it("lists climbs and reads one with its rounds", async () => {
+    queries["climbs:discoverPreviewTargets"] = () => [];
     queries["climbs:listForProject"] = () => [climbDoc()];
-    queries["climbs:get"] = () => ({
-      climb: climbDoc(),
+    queries["climbs:get"] = ({ referenceProjectId }) => ({
+      climb: climbDoc(referenceProjectId === PROJECT ? { motivation: { findingId: "accepted" } } : {}),
       baseline: { pass_rate: { passed: 3 } },
       rounds: [
         {
@@ -155,10 +169,10 @@ describe("climb routes", () => {
       (await json(request("GET", `${BASE}/climbs`))).climbs[0],
     ).toMatchObject({ id: "climb1", state: "ready" });
     const read = await json(request("GET", `${BASE}/climbs/climb1`));
-    expect(read.climb).toMatchObject({ id: "climb1" });
+    expect(read.climb).toMatchObject({ id: "climb1", motivation: { findingId: "accepted" } });
     expect(read.baseline).toEqual({ pass_rate: { passed: 3 } });
     expect(read.rounds).toEqual([{ id: "r1", number: 0, kind: "baseline" }]);
-    expect(calls(mocks.query, "climbs:get")).toEqual([{ climbId: "climb1" }]);
+    expect(calls(mocks.query, "climbs:get")).toEqual([{ climbId: "climb1", referenceProjectId: PROJECT }]);
   });
 
   it("reads a climb with the mock asked for and its sign-in", async () => {
@@ -185,8 +199,8 @@ describe("climb routes", () => {
       (await json(request("GET", `${BASE}/climbs/climb1`))).mock,
     ).toBeNull();
     expect(calls(mocks.query, "climbs:get")).toEqual([
-      { climbId: "climb1", mockId: "m1" },
-      { climbId: "climb1" },
+      { climbId: "climb1", mockId: "m1", referenceProjectId: PROJECT },
+      { climbId: "climb1", referenceProjectId: PROJECT },
     ]);
     expect((await request("GET", `${BASE}/climbs/climb1?mock=`)).status).toBe(
       400,
