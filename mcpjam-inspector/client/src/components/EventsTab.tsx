@@ -693,6 +693,7 @@ function EventsTabContent({
 
   const centerContent = (
     <EventsActivity
+      serverName={serverName}
       activeTab={activeTab}
       subscription={selectedSubscription}
       occurrence={selectedOccurrence}

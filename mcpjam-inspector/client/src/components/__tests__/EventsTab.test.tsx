@@ -963,6 +963,7 @@ describe("EventsTab (local)", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("select-subscription-esub_2"));
     const orphan = await screen.findByTestId("subscription-esub_2");
+    fireEvent.click(within(orphan).getByRole("button", { name: "Details" }));
     expect(
       within(orphan).getByRole("button", { name: /Stop polling/ }),
     ).toBeInTheDocument();
@@ -1129,6 +1130,7 @@ describe("EventsTab (local)", () => {
       "The server suspended delivery.",
     );
     expect(within(suspended).queryByText("Delivering")).toBeNull();
+    fireEvent.click(within(suspended).getByRole("button", { name: "Details" }));
     expect(
       within(suspended).getByText("null (replay not supported)"),
     ).toBeInTheDocument();
