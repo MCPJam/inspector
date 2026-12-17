@@ -263,15 +263,19 @@ export function planQuickRunTargets(args: {
  * environment's, or the one a derivation carries. Only that selection says
  * whether the run spends MCPJam credits, since an organization model and the
  * hosted one can share an id. A reused environment that inherits its
- * client's model runs the client's saved selection, from `clientSelections`.
- * A target missing from the map has no known selection.
+ * client's model runs the client's saved selection, from `clientSelections`,
+ * or maps to `null` while that selection is unresolved. A target missing from
+ * the map has no selection of its own.
  */
 export function plannedTargetSelections(
   plans: readonly QuickRunTargetPlan[],
   attached: readonly ProjectEnvironmentView[],
   clientSelections?: Readonly<Record<string, PreflightSelection>>,
-): Map<string, ModelSelection | PreflightSelection> {
-  const selections = new Map<string, ModelSelection | PreflightSelection>();
+): Map<string, ModelSelection | PreflightSelection | null> {
+  const selections = new Map<
+    string,
+    ModelSelection | PreflightSelection | null
+  >();
   for (const plan of plans) {
     const reused =
       plan.kind === "reuse"
@@ -279,18 +283,29 @@ export function plannedTargetSelections(
             (environment) => environment.environmentId === plan.environmentId,
           )
         : undefined;
-    const selection =
-      plan.kind === "reuse"
-        ? (reused?.modelSelection ??
-          (reused && reused.modelId === undefined
-            ? clientSelections?.[reused.hostId]
-            : undefined))
-        : plan.kind === "derive"
-          ? plan.overrides.modelSelection
-          : undefined;
-    if (selection) selections.set(plan.key, selection);
+    const selection = reused
+      ? environmentRunSelection(reused, clientSelections)
+      : plan.kind === "derive"
+        ? plan.overrides.modelSelection
+        : undefined;
+    if (selection !== undefined) selections.set(plan.key, selection);
   }
   return selections;
+}
+
+/**
+ * The saved selection a run of `environment` uses: its own, else its client's
+ * when it inherits the client's model. `null` when that client selection is
+ * unresolved; `undefined` when the environment names a model with no
+ * selection.
+ */
+export function environmentRunSelection(
+  environment: ProjectEnvironmentView,
+  clientSelections?: Readonly<Record<string, PreflightSelection>>,
+): ModelSelection | PreflightSelection | null | undefined {
+  if (environment.modelSelection) return environment.modelSelection;
+  if (environment.modelId !== undefined) return undefined;
+  return clientSelections?.[environment.hostId] ?? null;
 }
 
 type ConvexLike = {

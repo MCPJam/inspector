@@ -351,7 +351,7 @@ describe("plannedTargetSelections", () => {
     }
   });
 
-  it("reads a derivation's selection and skips blocked or unknown targets", () => {
+  it("reads a derivation's selection and skips blocked targets", () => {
     const attached = [env("inherits")];
     const blocked = planQuickRunTargets({
       attached,
@@ -372,7 +372,15 @@ describe("plannedTargetSelections", () => {
     });
     const plans = [...blocked, ...inherited];
     expect(plans.map((plan) => plan.kind)).toEqual(["blocked", "reuse"]);
-    expect(plannedTargetSelections(plans, attached).size).toBe(0);
+    // The client's selection is unresolved, which is not the same as none.
+    expect([...plannedTargetSelections(plans, attached)]).toEqual([
+      ["inherits", null],
+    ]);
+    expect(
+      plannedTargetSelections(plans, attached, {
+        "host-1": selection("org"),
+      }).get("inherits"),
+    ).toEqual(selection("org"));
 
     const derived = planQuickRunTargets({
       attached,

@@ -218,6 +218,16 @@ describe("allModelsOutOfCredits", () => {
     ).toBe(true);
   });
 
+  it("never blocks an inherited client selection it could not resolve", () => {
+    const inherited = { model: "openai/gpt-5-mini", provider: "openai" };
+    expect(
+      allModelsOutOfCredits([{ ...inherited, selectionKnown: false }], models),
+    ).toBe(false);
+    expect(
+      allModelsOutOfCredits([{ ...inherited, selectionKnown: true }], models),
+    ).toBe(true);
+  });
+
   it("never blocks a provider that has no row of its own", () => {
     expect(
       allModelsOutOfCredits(

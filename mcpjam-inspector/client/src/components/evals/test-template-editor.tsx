@@ -128,6 +128,7 @@ import {
 import { shouldQueryProjectId, type RemoteServer } from "@/hooks/useProjects";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useEnvironmentResolutions } from "../evaluate/suite-run-preflight";
+import type { PreflightSelection } from "../evaluate/suite-run-preflight-org-keys";
 import {
   createInspectorCommandClientError,
   registerInspectorCommandHandler,
@@ -145,6 +146,7 @@ import {
   attachedSuiteEnvironments,
   defaultQuickRunServerGroup,
   ensureLocalEnvironmentServers,
+  environmentRunSelection,
   plannedTargetSelections,
   planQuickRunTargets,
   quickRunClientIds,
@@ -2339,6 +2341,15 @@ export function TestTemplateEditor({
       parseModelValue,
       (entry) => caseModelEntryValue(entry, availableModels),
     );
+  // A planned environment's model, with its selection or (null) a client's that
+  // is still unresolved, which no gate can judge.
+  const plannedEntry = (
+    value: string,
+    selection: PreflightSelection | null,
+  ) => ({
+    ...parseModelValue(value),
+    ...(selection ? { selection } : { selectionKnown: false }),
+  });
   // The saved entries a pick launches, selections included: an organization
   // entry saved under the hosted model's canonical id reads back as the hosted
   // row's value, and only its selection says it spends no credits. An
@@ -2359,8 +2370,8 @@ export function TestTemplateEditor({
     return modelValues
       .flatMap((value) => {
         const selection = planned?.get(value);
-        return selection
-          ? [{ ...parseModelValue(value), selection }]
+        return selection !== undefined
+          ? [plannedEntry(value, selection)]
           : savedCaseEntries(value);
       })
       .filter((entry) => Boolean(entry.provider) && Boolean(entry.model));
@@ -2381,18 +2392,17 @@ export function TestTemplateEditor({
           (candidate) => candidate.environmentId === environmentId,
         )
       : undefined;
-    const selection =
-      environment?.modelSelection ??
-      (environment && environment.modelId === undefined
-        ? hostModelSelections?.[environment.hostId]
-        : undefined);
-    const entries = selection
-      ? [{ ...parseModelValue(modelValue), selection }]
-      : environmentId
-        ? savedCaseEntries(modelValue).filter(
-            (entry) => Boolean(entry.provider) && Boolean(entry.model),
-          )
-        : caseRunEntries([modelValue]);
+    const selection = environment
+      ? environmentRunSelection(environment, hostModelSelections)
+      : undefined;
+    const entries =
+      selection !== undefined
+        ? [plannedEntry(modelValue, selection)]
+        : environmentId
+          ? savedCaseEntries(modelValue).filter(
+              (entry) => Boolean(entry.provider) && Boolean(entry.model),
+            )
+          : caseRunEntries([modelValue]);
     return allModelsOutOfCredits(entries, availableModels)
       ? creditsReason
       : null;

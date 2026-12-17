@@ -103,14 +103,17 @@ export function applyOutOfCreditsLocks(
  * so the run could only be refused. A hosted row and a BYOK row can share an
  * id, so a model counts as locked only when every row it can mean is locked
  * (narrowed to its provider when one is known). A saved own-key selection
- * (org, local, legacy) never spends credits, whatever rows share its id. No
- * known model, or any model still usable, keeps the run available.
+ * (org, local, legacy) never spends credits, whatever rows share its id. An
+ * unresolved client selection (`selectionKnown: false`) may be one of those,
+ * so it is left to the backend's launch check. No known model, or any model
+ * still usable, keeps the run available.
  */
 export function allModelsOutOfCredits(
   models: readonly {
     model: string;
     provider?: string;
     selection?: { source?: string } | null;
+    selectionKnown?: boolean;
   }[],
   availableModels: readonly Pick<
     ModelDefinition,
@@ -119,7 +122,8 @@ export function allModelsOutOfCredits(
 ): boolean {
   return (
     models.length > 0 &&
-    models.every(({ model, provider, selection }) => {
+    models.every(({ model, provider, selection, selectionKnown }) => {
+      if (selectionKnown === false) return false;
       if (selection?.source && selection.source !== "hosted") return false;
       // An older case can name a catalog model without its provider prefix.
       const ids =
@@ -632,7 +636,8 @@ function lockEveryRow(
   models: ModelDefinition[],
   reason: string,
 ): ModelDefinition[] {
-  return models.map((model) => ({
+  // A code left from another lock would contradict the new reason.
+  return models.map(({ disabledReasonCode: _code, ...model }) => ({
     ...model,
     disabled: true,
     disabledReason: reason,

@@ -3441,6 +3441,70 @@ describe("TestTemplateEditor run view from route", () => {
     );
   });
 
+  it("keeps Quick Run on while an inheriting environment's client selection is unresolved", async () => {
+    const originalQuery = useQueryMock.getMockImplementation()!;
+    // The case's saved entry names no connection, and the backend refuses to
+    // resolve the environment for the browser.
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (name === "testSuites:getTestSuite") {
+        return { _id: "suite-1", environmentIds: ["env-inherits"] };
+      }
+      if (name === "projectEnvironments:listEnvironments") {
+        return [
+          {
+            environmentId: "env-inherits",
+            hostId: "host-current",
+            serverAttachmentId: "group-1",
+          },
+        ];
+      }
+      if (name === "hosts:listHosts") {
+        return [
+          { hostId: "host-current", name: "Current client", modelId: "gpt-4" },
+        ];
+      }
+      return originalQuery(name, args);
+    });
+    useConvexAuthMock.isAuthenticated = true;
+    dbUserReadyMock.mockReturnValue(true);
+    useQueriesMock.mockImplementation((requests: unknown) =>
+      requests && typeof requests === "object" && "env-inherits" in requests
+        ? {
+            "env-inherits": Object.assign(new Error("Local servers required"), {
+              data: { code: "ENV_LOCAL_SERVERS_REQUIRED" },
+            }),
+          }
+        : {},
+    );
+    activeCaseDoc = {
+      ...threeModelCompareCase,
+      models: [{ provider: "openai", model: "gpt-4" }],
+    };
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId="project-1"
+        availableModels={compareAvailableModels.map((model) =>
+          model.id === "gpt-4"
+            ? {
+                ...model,
+                hosted: true,
+                disabled: true,
+                disabledReasonCode: "out_of_credits",
+              }
+            : model,
+        )}
+        outOfCreditsReason="Not enough MCPJam credits"
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Quick Run" }),
+    ).toBeEnabled();
+  });
+
   it("shows a saved running row after reload without offering Stop", async () => {
     const iteration: EvalIteration = {
       ...baseIteration,

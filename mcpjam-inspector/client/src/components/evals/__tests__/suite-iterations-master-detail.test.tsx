@@ -1022,6 +1022,48 @@ describe("SuiteIterationsView out-of-credits gate", () => {
         caseReason().runTestCaseOutOfCreditsReason?.(inheritingCase),
       ).toBeNull();
     });
+
+    it("keeps runs on when the browser cannot resolve the client's selection", () => {
+      session.signedIn = true;
+      session.hostModelId = CANONICAL;
+      cloudState.environments = [
+        { environmentId: "env-1", hostId: "client-a1b2c3" },
+      ];
+      // Local servers: the browser resolves as hosted, so the backend refuses
+      // and never says which connection the client's model is saved on.
+      mocks.useQueries.mockImplementation((queries) =>
+        queries["env-1"]
+          ? {
+              "env-1": Object.assign(new Error("Local servers required"), {
+                data: { code: "ENV_LOCAL_SERVERS_REQUIRED" },
+              }),
+            }
+          : {},
+      );
+
+      renderView([inheritingCase], {
+        suite: { ...baseSuite, environmentIds: ["env-1"] },
+        projectId: "proj-1",
+        availableModels: [
+          {
+            id: CANONICAL,
+            name: "GPT-5",
+            provider: "openai",
+            hosted: true,
+            disabled: true,
+            disabledReason: OUT_OF_CREDITS_MODEL_REASON,
+            disabledReasonCode: "out_of_credits",
+          },
+        ],
+      });
+
+      expect(mocks.suiteHeader).toHaveBeenLastCalledWith(
+        expect.objectContaining({ evalRunsDisabledReason: null }),
+      );
+      expect(
+        caseReason().runTestCaseOutOfCreditsReason?.(inheritingCase),
+      ).toBeNull();
+    });
   });
 });
 
