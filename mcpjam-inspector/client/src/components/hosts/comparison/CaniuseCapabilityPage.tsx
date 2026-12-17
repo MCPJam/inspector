@@ -296,7 +296,7 @@ export function CaniuseCapabilityPage({
                 </p>
               )}
             </div>
-            {capability && coverage && (
+            {capability && coverage && !coverage.isFrameNesting && (
               <div className="flex flex-wrap items-center gap-2">
                 <Button asChild variant="outline" size="sm" className="h-9">
                   <a
@@ -321,69 +321,71 @@ export function CaniuseCapabilityPage({
           </div>
           {capability && coverage ? (
             <>
-              <section
-                aria-label={coverageLabel}
-                className="caniuse-glow mt-5 overflow-hidden rounded-xl border border-primary/25 bg-card text-card-foreground"
-              >
-                <div className="grid sm:grid-cols-2">
-                  <div className="px-5 py-5 sm:px-7 sm:py-6">
-                    <p className="text-sm font-medium text-foreground">
-                      {coverageLabel}
-                    </p>
-                    <div className="mt-1 text-5xl font-bold tracking-normal text-primary tabular-nums sm:text-7xl">
-                      {coverage.score === null ? "—" : `${coverage.score}%`}
+              {!coverage.isFrameNesting && (
+                <section
+                  aria-label={coverageLabel}
+                  className="caniuse-glow mt-5 overflow-hidden rounded-xl border border-primary/25 bg-card text-card-foreground"
+                >
+                  <div className="grid sm:grid-cols-2">
+                    <div className="px-5 py-5 sm:px-7 sm:py-6">
+                      <p className="text-sm font-medium text-foreground">
+                        {coverageLabel}
+                      </p>
+                      <div className="mt-1 text-5xl font-bold tracking-normal text-primary tabular-nums sm:text-7xl">
+                        {coverage.score === null ? "—" : `${coverage.score}%`}
+                      </div>
+                      <p className="mt-2 text-pretty text-sm text-foreground/85">
+                        {coverage.score === null
+                          ? "No published client results yet."
+                          : coverage.eventsMode
+                            ? eventsSupportSummary(coverage)
+                            : coverage.reporting
+                              ? `${coverage.full} of ${coverage.probed} probed clients report a value.`
+                              : `${coverage.full} of ${coverage.probed} probed clients fully support this capability.`}
+                      </p>
                     </div>
-                    <p className="mt-2 text-pretty text-sm text-foreground/85">
-                      {coverage.score === null
-                        ? "No published client results yet."
-                        : coverage.eventsMode
-                          ? eventsSupportSummary(coverage)
-                          : coverage.reporting
-                            ? `${coverage.full} of ${coverage.probed} probed clients report a value.`
-                            : `${coverage.full} of ${coverage.probed} probed clients fully support this capability.`}
-                    </p>
+                    <div className="border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
+                      <p className="text-sm font-medium text-foreground">
+                        Published results
+                      </p>
+                      <p className="mt-1 text-3xl font-bold tracking-normal sm:text-5xl">
+                        <span className="text-primary">{coverage.published}</span>
+                        <span className="text-foreground/85">/{coverage.probed}</span>
+                      </p>
+                      <p className="mt-2 text-sm text-foreground/85">Probed clients</p>
+                    </div>
                   </div>
-                  <div className="border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
-                    <p className="text-sm font-medium text-foreground">
-                      Published results
-                    </p>
-                    <p className="mt-1 text-3xl font-bold tracking-normal sm:text-5xl">
-                      <span className="text-primary">{coverage.published}</span>
-                      <span className="text-foreground/85">/{coverage.probed}</span>
-                    </p>
-                    <p className="mt-2 text-sm text-foreground/85">Probed clients</p>
-                  </div>
-                </div>
-                {slices.length > 0 && (
-                  <div
-                    className="flex flex-wrap gap-1.5 border-t border-primary/20 bg-card/85 px-4 py-2 sm:px-7"
-                    role="group"
-                    aria-label="Coverage breakdown"
-                  >
-                    {(slices.includes("any") ? slices : ["", ...slices]).map(
-                      (slice) => {
-                        const active =
-                          (selected ||
-                            (slices.includes("any") ? "any" : "")) === slice;
-                        return (
-                          <Button
-                            key={slice}
-                            variant="outline"
-                            size="sm"
-                            className="h-10 bg-muted text-xs aria-pressed:border-primary/65 aria-pressed:bg-accent aria-pressed:text-accent-foreground sm:h-8"
-                            aria-pressed={active}
-                            onClick={() =>
-                              selectSlice(slice === "any" ? "" : slice)
-                            }
-                          >
-                            {slice ? sliceLabel(slice) : "All versions"}
-                          </Button>
-                        );
-                      },
-                    )}
-                  </div>
-                )}
-              </section>
+                  {slices.length > 0 && (
+                    <div
+                      className="flex flex-wrap gap-1.5 border-t border-primary/20 bg-card/85 px-4 py-2 sm:px-7"
+                      role="group"
+                      aria-label="Coverage breakdown"
+                    >
+                      {(slices.includes("any") ? slices : ["", ...slices]).map(
+                        (slice) => {
+                          const active =
+                            (selected ||
+                              (slices.includes("any") ? "any" : "")) === slice;
+                          return (
+                            <Button
+                              key={slice}
+                              variant="outline"
+                              size="sm"
+                              className="h-10 bg-muted text-xs aria-pressed:border-primary/65 aria-pressed:bg-accent aria-pressed:text-accent-foreground sm:h-8"
+                              aria-pressed={active}
+                              onClick={() =>
+                                selectSlice(slice === "any" ? "" : slice)
+                              }
+                            >
+                              {slice ? sliceLabel(slice) : "All versions"}
+                            </Button>
+                          );
+                        },
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
               <section
                 className="mt-6"
                 aria-labelledby="caniuse-map-heading"
@@ -391,7 +393,12 @@ export function CaniuseCapabilityPage({
                 <h2 id="caniuse-map-heading" className="mb-3 text-xl font-bold tracking-tight">
                   Client map
                 </h2>
-                {coverage.rows.length !== coverage.probed && (
+                {coverage.isFrameNesting ? (
+                  <p className="mb-3 text-sm text-muted-foreground">
+                    Results come from widget captures and the MCPJam renderer.
+                    Playground does not emulate frame nesting.
+                  </p>
+                ) : coverage.rows.length !== coverage.probed && (
                   <p className="mb-3 text-sm text-muted-foreground">
                     The map shows every client in the catalog. Coverage scores
                     use only the clients we tested.

@@ -1403,6 +1403,17 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
   ...SANDBOX_PERMISSION_FIELDS,
   ...BROWSER_STORAGE_FIELDS,
   SAME_ORIGIN_APP_IFRAME_FIELD,
+  {
+    id: "sandbox.doubleIframed",
+    section: "apps",
+    subsection: "Sandbox",
+    label: "Double iframed",
+    path: "doubleIframed",
+    description:
+      "Does the widget have an intermediate frame between it and the top window? Frame nesting alone does not tell you how the client isolates the widget.",
+    kind: { kind: "boolean" },
+    read: (cfg) => (cfg as HostConfigDtoWithCatalogFacts).doubleIframed,
+  },
 
   // ============================================================
   // Apps · Widget tool results
@@ -1580,6 +1591,8 @@ export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
    * non-optional shape, so the rows would otherwise print the preset filler.
    */
   rendersMcpApps?: boolean;
+  /** Observed frame nesting, independent of the emulated sandbox settings. */
+  doubleIframed?: boolean;
   /**
    * Style variables per theme, for hosts that resolve their tokens instead of
    * emitting `light-dark(…)`. `hostContext.styles` can only carry the one
