@@ -175,6 +175,7 @@ beforeEach(() => {
   mock.library = true;
   mock.denied = false;
   mock.trace.mockImplementation(async ({ iterationId }) => ({
+    messages: [{ role: "assistant", content: "One lookup." }],
     text: "Trace " + iterationId,
   }));
   mock.resolution = {
@@ -291,6 +292,26 @@ describe("Accepted finding follow-up", () => {
     expect(
       screen.getByRole("button", { name: "Save to Benchmark" }),
     ).toBeDisabled();
+  });
+  it.each([
+    null,
+    { messages: [] },
+    { messages: [{ role: "assistant", parts: [] }] },
+  ])("blocks unavailable or blank trace %j", async (trace) => {
+    if (!mock.resolution) throw Error();
+    mock.resolution.evidence = {
+      eligible: true,
+      reason: null,
+      method: "trace",
+      sessionIds: ["one"],
+      iterationIds: ["a"],
+    };
+    mock.trace.mockResolvedValueOnce(trace);
+    renderWithProviders(actions);
+    inspect();
+    click("Iteration 1");
+    await screen.findByText(/no readable evidence/i);
+    expect(screen.getByRole("button", { name: "Confirm fix" })).toBeDisabled();
   });
   it.each(["trace", "check"] as const)(
     "requires every repetition for %s despite an unrelated regression",
