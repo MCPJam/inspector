@@ -335,3 +335,102 @@ describe("merging main while origin/main lags behind it", () => {
     assert.match(result.stderr, /sdk\/src\/f\.ts`: as-any \+1/);
   });
 });
+
+describe("a merge where both sides changed the same file", () => {
+  const { repo, git } = makeRepo();
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  main(repo, {});
+  const plain = (name) => `export const ${name} = 1;\n`;
+  const cast = (name) => `export const ${name} = x as any;\n`;
+  const filler = (name, lines) =>
+    Array.from({ length: lines }, (_, i) => plain(`${name}${i}`)).join("");
+  const write = (files) => {
+    for (const [path, text] of Object.entries(files)) {
+      writeFileSync(join(repo, "sdk/src", path), text);
+    }
+    git("add", ".");
+  };
+  const middle = filler("middle", 40);
+  const blob = (path) => git("show", `:sdk/src/${path}`);
+
+  /** Both sides edit `conflict.ts` too, so git stops for a resolution. */
+  const startMerge = ({ base, ours, theirs }) => {
+    git("reset", "-q", "--hard");
+    git("checkout", "-q", "-B", "base", "origin/main");
+    write({ ...base, "conflict.ts": plain("start") });
+    git("commit", "-qm", "base", "--no-verify");
+    git("checkout", "-q", "-B", "theirs");
+    write({ ...theirs, "conflict.ts": plain("theirs") });
+    git("commit", "-qm", "theirs", "--no-verify");
+    git("checkout", "-q", "-B", "ours", "base");
+    write({ ...ours, "conflict.ts": plain("ours") });
+    git("commit", "-qm", "ours", "--no-verify");
+    const merge = spawnSync("git", ["merge", "-q", "theirs"], { cwd: repo });
+    assert.equal(merge.status, 1);
+    assert.equal(
+      git("diff", "--name-only", "--diff-filter=U").trim(),
+      "sdk/src/conflict.ts",
+    );
+  };
+  const moves = {
+    base: { "a.ts": cast("a"), "b.ts": cast("b"), "shared.ts": middle },
+    ours: { "a.ts": plain("a"), "shared.ts": cast("a") + middle },
+    theirs: { "b.ts": plain("b"), "shared.ts": middle + cast("b") },
+  };
+
+  it("passes when each side moved a cast into it", () => {
+    startMerge(moves);
+    write({ "conflict.ts": plain("resolved") });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
+  it("passes when each side added a cast to it", () => {
+    startMerge({
+      base: { "shared.ts": middle },
+      ours: { "shared.ts": cast("a") + middle },
+      theirs: { "shared.ts": middle + cast("b") },
+    });
+    write({ "conflict.ts": plain("resolved") });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
+  it("blocks a cast the resolution adds to it or to the conflict", () => {
+    startMerge(moves);
+    write({
+      "conflict.ts": cast("resolved"),
+      "shared.ts": blob("shared.ts") + cast("extra"),
+    });
+    const blocked = commit(repo);
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.stderr, /sdk\/src\/conflict\.ts`: as-any \+1/);
+    assert.match(blocked.stderr, /sdk\/src\/shared\.ts`: as-any \+1/);
+  });
+
+  it("charges only the resolution for crossing the line budget", () => {
+    const body = filler("line", FILE_BUDGET - 30);
+    startMerge({
+      base: { "shared.ts": body, "near.ts": body },
+      ours: {
+        "shared.ts": filler("ours", 20) + body,
+        "near.ts": filler("ours", 5) + body,
+      },
+      theirs: {
+        "shared.ts": body + filler("theirs", 20),
+        "near.ts": body + filler("theirs", 5),
+      },
+    });
+    write({
+      "conflict.ts": plain("resolved"),
+      "near.ts": blob("near.ts") + filler("extra", 40),
+    });
+    const blocked = commit(repo);
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.stderr, /sdk\/src\/near\.ts: \d+ -> \d+ lines/);
+    assert.doesNotMatch(blocked.stderr, /shared\.ts/);
+    write({ "near.ts": filler("ours", 5) + body + filler("theirs", 5) });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+});

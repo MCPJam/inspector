@@ -24,6 +24,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { mergedFile, pendingMerge } from "./merge.mjs";
 import { RULES, countFile, isMeasuredFile } from "./rules.mjs";
 
 function git(args) {
@@ -47,19 +48,6 @@ function argValue(argv, name) {
 function readPathList(file) {
   if (!file) return undefined;
   return new Set(readFileSync(file, "utf8").split("\n").filter(Boolean));
-}
-
-/**
- * The bases for --staged: HEAD, and MERGE_HEAD too while concluding a merge.
- * A merge commit is charged only for what it adds beyond both parents, so
- * merging main never charges what main changed, and does not depend on how
- * current origin/main is.
- */
-export function stagedBases() {
-  const merging =
-    spawnSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status ===
-    0;
-  return merging ? ["HEAD", "MERGE_HEAD"] : ["HEAD"];
 }
 
 /**
@@ -116,8 +104,11 @@ function mainFor(ref) {
  * What the change is compared against, and what it is:
  *   default:      base = merge-base with origin/main, change = the working
  *                 tree plus untracked files (CI and the Stop hook).
- *   --staged:     bases = stagedBases(), change = what is staged (git
- *                 pre-commit).
+ *   --staged:     base = HEAD, change = what is staged (git pre-commit).
+ *                 Concluding a merge, each file is measured from the
+ *                 three-way merge of both parents instead, so the commit is
+ *                 charged only for what its resolution adds, however stale
+ *                 origin/main is.
  *   --head REF:   base = merge-base of REF with mainFor(REF), change = REF
  *                 (git pre-push).
  * --base REF overrides the base in every mode.
@@ -128,11 +119,13 @@ export function resolveScope(argv) {
   const base =
     argValue(argv, "--base") ??
     (staged
-      ? stagedBases()
+      ? "HEAD"
       : head === WORKTREE
         ? git(["merge-base", "HEAD", "origin/main"]).trim()
         : git(["merge-base", head, mainFor(head)]).trim());
-  return { base, head };
+  const merge =
+    staged && !argValue(argv, "--base") ? pendingMerge() : undefined;
+  return { base, head, merge };
 }
 
 export function changedPaths(
@@ -174,25 +167,24 @@ function readChanged(head, path) {
   return readAt(head === INDEX ? "" : head, path);
 }
 
-/**
- * `base` is one ref, or a merge's parents. With parents, a path counts only
- * if it differs from every one, and each rule rises only past the highest
- * parent's count.
- */
 export function compare(base, head = WORKTREE, options = {}) {
-  const bases = [base].flat();
+  const { merge } = options;
   const deltas = Object.fromEntries(RULES.map((rule) => [rule.id, 0]));
   const increases = [];
-  const [paths, ...others] = bases.map(
-    (ref) => new Set(changedPaths(ref, head, options)),
-  );
+  let paths = changedPaths(base, head, options);
+  if (merge) {
+    // A file staged exactly as the merged commit has it adds nothing.
+    const differs = new Set(changedPaths(merge.theirs, head, options));
+    paths = paths.filter((path) => differs.has(path));
+  }
   for (const path of paths) {
-    if (!others.every((changed) => changed.has(path))) continue;
-    const before = bases.map((ref) => countFile(path, readAt(ref, path)));
+    const before = countFile(
+      path,
+      merge ? mergedFile(merge, path) : readAt(base, path),
+    );
     const after = countFile(path, readChanged(head, path));
     for (const rule of RULES) {
-      const delta =
-        after[rule.id] - Math.max(...before.map((counts) => counts[rule.id]));
+      const delta = after[rule.id] - before[rule.id];
       deltas[rule.id] += delta;
       if (delta > 0) increases.push({ path, rule: rule.id, delta });
     }
@@ -241,10 +233,11 @@ if (
 ) {
   try {
     const argv = process.argv.slice(2);
-    const { base, head } = resolveScope(argv);
+    const { base, head, merge } = resolveScope(argv);
     const waived = process.env.SLOP_WAIVER === "true";
     process.exitCode = report(
       compare(base, head, {
+        merge,
         trackedOnly: argv.includes("--tracked-only"),
         ignoreUntracked: readPathList(argValue(argv, "--ignore-untracked")),
       }),
