@@ -313,6 +313,9 @@ const PAIRS: Readonly<Record<string, string>> = {
  * come off in the change that documents the feature.
  */
 const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {
+  // API Journey run detail requires evals-preview on every read. Remove
+  // this exemption when Journeys graduate and EvalRun documents the field.
+  EvalRun: ["journey"],
   // Plugin pins and sandbox images are not on for everyone, so the public spec
   // leaves these fields out while the SDK still types them for flagged-in
   // organizations. Drop each entry when its feature is documented.

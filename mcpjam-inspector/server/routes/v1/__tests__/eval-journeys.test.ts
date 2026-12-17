@@ -83,6 +83,45 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("projects the reviewed API Journey only on an authorized run read", async () => {
+  const runId = "x".repeat(32);
+  const goalCompletion = { role: "required", threshold: 0.8 };
+  const run = {
+    ...scope,
+    _id: runId,
+    status: "completed",
+    source: "api",
+    configSnapshot: {
+      tests: [
+        {
+          testCaseId: caseId,
+          evalScenarioRevisionId: revisionId,
+          acceptancePolicy: { goalCompletion },
+        },
+      ],
+    },
+  };
+  const api = client();
+  const read = () => api.getEvalRun({ projectId, runId });
+  query.mockResolvedValue(null).mockResolvedValueOnce({
+    ...run,
+    scriptedJourneyRequestKey: "reviewed",
+  });
+  expect((await read()).journey).toEqual({ caseId, revisionId, goalCompletion });
+  expect(query).toHaveBeenCalledWith("testSuites:getTestSuiteRun", { runId });
+
+  query.mockResolvedValueOnce(run);
+  expect(await read()).not.toHaveProperty("journey");
+
+  query.mockRejectedValueOnce(
+    new ConvexError({
+      code: "JOURNEY_ACCESS_DENIED",
+      message: "Ask a project member with Evals Preview access to launch this Journey.",
+    }),
+  );
+  await expect(read()).rejects.toMatchObject({ status: 403 });
+});
+
 it("uses the calling bearer for scoped save, pin read, and adoption", async () => {
   mutation.mockResolvedValueOnce(saved).mockResolvedValueOnce({
     evalScenarioRevisionId: revisionId,
