@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { conformanceRuling } from "../../src/conformance-rulings.js";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
 import { verdict } from "../mcp-conformance/missing-meta-fake-server.js";
 import { loadFixtureTable, tableHeader, Verdict } from "./lean-table.js";
@@ -135,9 +136,13 @@ function stubFor(fixture: Fixture): typeof fetch {
 describe("modern-protocol-version-header-mismatch replays the Lean-checked table", () => {
   it("is the table for this check, awaiting ruling PVH-A1", () => {
     expect(table.check).toBe(ID);
-    expect(table.awaitingRuling).toMatchObject({
-      id: "PVH-A1",
-      currentReading: "mismatch-first",
+    // The SDK's open ruling names the same readings the Lean model does.
+    const ruling = conformanceRuling("PVH-A1");
+    expect(ruling.checkId).toBe(ID);
+    expect(table.awaitingRuling).toEqual({
+      id: ruling.id,
+      currentReading: ruling.currentReading,
+      alternative: ruling.alternative,
     });
     expect(
       table.fixtures
@@ -147,7 +152,7 @@ describe("modern-protocol-version-header-mismatch replays the Lean-checked table
   });
 
   it.each(table.fixtures)(
-    "$id: the SDK reaches the verdict Lean checked",
+    "$id: the SDK reaches the verdict Lean checked, unscored only if contested",
     async (fixture) => {
       const result = await new MCPConformanceTest({
         serverUrl: "http://localhost/mcp",
@@ -157,8 +162,14 @@ describe("modern-protocol-version-header-mismatch replays the Lean-checked table
         checkTimeout: 5_000,
         fetchFn: stubFor(fixture),
       }).run();
-      expect(verdict(result.checks.find((entry) => entry.id === ID))).toBe(
-        fixture.expected
+      const check = result.checks.find((entry) => entry.id === ID);
+      expect(verdict(check)).toBe(fixture.expected);
+      // Exactly the answers a ruling would change are marked and unscored.
+      expect(check?.awaitingRuling).toBe(
+        fixture.contested ? "PVH-A1" : undefined
+      );
+      expect(result.profile?.pendingCheckIds.includes(ID)).toBe(
+        fixture.contested
       );
     }
   );
