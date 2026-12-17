@@ -1123,6 +1123,7 @@ export const startSuiteRunWithRecorder = async ({
   let deduped: boolean | undefined = response?.deduped;
   if (experiment && (origin?.serverId !== experiment.serverId ||
       origin.version !== experiment.request.version || origin.kind !== experiment.request.kind ||
+      !isDeepStrictEqual(origin.pair, experiment.request.pair) ||
       origin.aimKey !== experiment.request.aimKey || origin.summary !== experiment.request.summary ||
       !isDeepStrictEqual(origin.removals, experiment.request.removals) ||
       origin.mockServerId !== experiment.request.mockServerId ||

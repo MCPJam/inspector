@@ -1,3 +1,6 @@
+import { ConvexHttpClient } from "convex/browser";
+import { startSuiteRunWithRecorder } from "../recorder.js";
+import { driveBenchmark } from "../benchmark-driver.js";
 import {
   runBoundedExperimentCell,
   type ExperimentCellReceipt,
@@ -140,6 +143,107 @@ export function registerExperimentTests(
           "In stock?",
           "Yes",
         ]);
+      },
+    );
+    it.each(["baseline", "change"] as const)(
+      "records and verifies the owned %s before completion",
+      async (kind) => {
+        const { options, cell, calls } = experimentCell(kind);
+        const { runId, iterationId } = cell.launch;
+        const pin = (serverId: string) => ({
+          kind: "preview" as const,
+          serverId,
+          buildId: serverId,
+          catalogHash: "catalog",
+        });
+        const request = {
+          version: 1 as const,
+          kind,
+          climbId: "climb",
+          baselineRunId: "original",
+          parentRunId: "original",
+          requestKey: cell.launch.requestKey,
+          mockServerId: cell.serverId,
+          mockVersion: 0,
+          summary: "Reviewed pair",
+          removals: [],
+          pair: {
+            ...options.recorder.experiment.pair,
+            control: pin("baseline-target"),
+            candidate: pin("change-target"),
+          },
+        };
+        const client = new ConvexHttpClient("https://experiment.test");
+        const mutation = vi
+          .spyOn(client, "mutation")
+          .mockResolvedValue({
+            runId,
+            testCases: [],
+            experimentOrigin: { ...request, serverId: "real" },
+          });
+        vi.spyOn(client, "query").mockResolvedValue({
+          status: "running",
+          iterations: [
+            { _id: iterationId, testCaseId: "case", iterationNumber: 1 },
+          ],
+        });
+        const action = vi
+          .spyOn(client, "action")
+          .mockResolvedValue({ locked: true, skipped: false });
+        const verifyCompletion = vi.fn(async () => {});
+        const { recorder } = await startSuiteRunWithRecorder({
+          convexClient: client,
+          suiteId: "suite",
+          experiment: {
+            serverId: "real",
+            request,
+            register: async () => ({
+              number: cell.number,
+              ownsExecution: true,
+              preflight: options.preflight,
+              verifyCompletion,
+            }),
+            verifyFresh: async (confirm) =>
+              confirm({
+                getInitializationInfo: vi.fn(),
+                listTools: vi.fn(),
+                restrictToolCalls: vi.fn(),
+              }),
+          },
+        });
+        const id = await recorder.startIteration({
+          testCaseId: "case",
+          iterationNumber: 1,
+          startedAt: Date.now(),
+          executionType: "model",
+        });
+        if (!id) throw Error("missing iteration");
+        expect(id).toBe(iterationId);
+        await driveBenchmark(options.ctx, {
+          recorder,
+          runId,
+          iterationId: id,
+          prompts: cell.prompts,
+        });
+        expect(calls).toHaveLength(3);
+        await recorder.finishIteration({
+          iterationId: id,
+          passed: true,
+          status: "completed",
+          toolsCalled: [],
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+          messages: options.ctx.acc.messageHistory,
+        });
+        await recorder.finalize({ status: "completed" });
+        expect(action).toHaveBeenCalledWith(
+          "testSuites:updateTestIteration",
+          expect.objectContaining({ iterationId }),
+        );
+        expect(verifyCompletion).toHaveBeenCalledOnce();
+        expect(mutation).toHaveBeenCalledWith(
+          "testSuites:updateTestSuiteRun",
+          expect.objectContaining({ runId, status: "completed" }),
+        );
       },
     );
     it("does not execute or check scope on replay", async () => {
