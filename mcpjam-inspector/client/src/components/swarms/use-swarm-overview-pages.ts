@@ -59,13 +59,14 @@ export function useSwarmOverviewPages(
   // Each older page reads from the cursor the page before it answers now:
   // adjusted during render, React's pattern for state derived from props.
   const chain = cursorChain(pages, pageCount);
-  if (JSON.stringify(chain) !== JSON.stringify(cursors)) setCursors(chain);
+  const chained = JSON.stringify(chain) === JSON.stringify(cursors);
+  if (!chained) setCursors(chain);
 
   const overview = useMemo(() => mergePages(pages), [pages]);
   const last = pages[pages.length - 1];
-  // Every requested page has answered: none is loading, or reloading after
-  // the cursor before it moved.
-  const complete = pages.length === chain.length + 1;
+  // Every requested page has answered from the cursor the page before it
+  // answers now: none is loading, or still holds rows read from a moved cursor.
+  const complete = chained && pages.length === chain.length + 1;
   if (complete && pageCount > pages.length) setPageCount(pages.length);
   // While a page reloads, keep the rows it showed so a selection on it holds.
   const settled = useRef<{ projectId: string | null; overview: SwarmOverview } | null>(

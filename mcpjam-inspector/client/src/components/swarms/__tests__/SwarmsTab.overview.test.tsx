@@ -929,37 +929,69 @@ describe("Overview — history and report", () => {
     expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull();
   });
 
-  it("keeps an older page's rows while it reloads from a moved cursor", async () => {
+  it("keeps a selected row that a new run pushes onto the next page", async () => {
     const [first] = overview.runs;
-    const older: OverviewFixture = {
+    const boundary = withGroup(
+      { ...first!, runId: "run-boundary", createdAt: 2 },
+      "wave-boundary",
+    );
+    const olderRun = withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older");
+    const newRun = withGroup(
+      { ...first!, runId: "run-new", createdAt: first!.createdAt + 1 },
+      "wave-new",
+    );
+    const movedCursor = { createdAt: 456, creationTime: 456.5 };
+    const older = (runs: SwarmOverviewRun[]): OverviewFixture => ({
       ...overview,
-      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      runs,
       continueBefore: null,
+    });
+    overviewData = {
+      ...overview,
+      runs: [...overview.runs, boundary],
+      continueBefore: OLDER_CURSOR,
     };
-    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
     olderOverviewFor = (before) =>
-      JSON.stringify(before) === JSON.stringify(OLDER_CURSOR) ? older : undefined;
-    const panel = (
+      JSON.stringify(before) === JSON.stringify(OLDER_CURSOR) ? older([olderRun]) : undefined;
+    const panel = () => (
       <SwarmOverviewPanel
         projectId="proj-1"
         personas={[persona]}
-        selectedId="wave-older"
+        selectedId="wave-boundary"
         onSelectRun={vi.fn()}
         onNewSwarm={vi.fn()}
         onOpenSwarm={vi.fn()}
       />
     );
-    const { rerender } = render(panel);
-    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+    const { rerender } = render(panel());
+    fireEvent.click(await screen.findByRole("button", { name: "Load older runs" }));
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(5);
+    expect(waveRow("wave-boundary")).toHaveAttribute("aria-pressed", "true");
 
     overviewData = {
       ...overview,
-      continueBefore: { createdAt: 456, creationTime: 456.5 },
+      runs: [newRun, ...overview.runs],
+      continueBefore: movedCursor,
     };
-    rerender(panel);
+    rerender(panel());
 
-    expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(4);
-    expect(waveRow("wave-older")).toBeTruthy();
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: movedCursor },
+    });
+    expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(5);
+    expect(document.querySelector('[data-wave-id="wave-new"]')).toBeNull();
+    expect(waveRow("wave-boundary")).toHaveAttribute("aria-pressed", "true");
+
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(movedCursor)
+        ? older([boundary, olderRun])
+        : undefined;
+    rerender(panel());
+
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(6);
+    expect(waveRow("wave-new")).toBeTruthy();
+    expect(waveRow("wave-boundary")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("places a saved descriptive name beside the report's server and date", async () => {
