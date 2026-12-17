@@ -701,6 +701,7 @@ export function handleLocalOrgChatModel(
     turnAuthorization: options.turnAuthorization,
     llmModel,
     modelId,
+    toolNameProvider: provider.providerKey,
     messageHistory: messages,
     systemPrompt,
     temperature,

@@ -226,6 +226,33 @@ describe("window.openai in extension Apps", () => {
 });
 
 
+it("allows listing only for the original server without granting reads", async () => {
+  const source = { ...handle, resourcesEnabled: false, resourceListingEnabled: true };
+  const controller = new AbortController();
+  const resource = vi.fn(async () => ({ resources: [] }));
+  const base = {
+    ...host,
+    resolvers: {
+      ...host.resolvers,
+      resolveEffectiveMcpAppsCapabilities: () => ({
+        ...host.resolvers.resolveEffectiveMcpAppsCapabilities({ hostStyle: "claude" }),
+        serverResourcesList: true,
+      }),
+    },
+  };
+  const owned = withModelAppResources(
+    createThreadAppHost(base, source, "original", "model"),
+    base, source, "original", { resource }, controller.signal,
+  );
+  expect(owned.resolvers.resolveEffectiveMcpAppsCapabilities({ hostStyle: "claude" }))
+    .toMatchObject({ serverResources: false, serverResourcesList: true });
+  await expect(owned.services.listResources("original", "next")).resolves.toEqual({ resources: [] });
+  expect(resource).toHaveBeenCalledWith(source, { method: "resources/list", cursor: "next" }, controller.signal);
+  await expect(owned.services.listResources("other")).rejects.toThrow("App resource unavailable");
+  await expect(owned.services.readResource("original", "test://item")).rejects.toThrow("App resource unavailable");
+  expect(resource).toHaveBeenCalledOnce();
+});
+
 it("uses the owned resource service and refuses other servers and expired instances", async () => {
   const source = { ...handle, resourcesEnabled: true };
   const controller = new AbortController();

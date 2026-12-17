@@ -155,7 +155,7 @@ export function ServerConfigSaveButton({ controller }: ControllerProps) {
           form.offersReconnect
             ? () =>
                 void connection.connect({
-                  allowInteractiveOAuthFlow: false,
+                  allowInteractiveOAuthFlow: true,
                 })
             : undefined
         }

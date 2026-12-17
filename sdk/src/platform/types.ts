@@ -1175,6 +1175,11 @@ export interface PlatformEvalRunAttribution {
  * the condensed latest-run projection embedded in `PlatformEvalSuite`.
  */
 export interface PlatformEvalRun {
+  journey?: {
+    caseId: string;
+    revisionId: string;
+    goalCompletion: { role: "required" | "advisory"; threshold: number };
+  };
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -2915,6 +2920,14 @@ export interface PlatformRunCompare {
   };
   baseRun: PlatformRunCompareSide;
   compareRun: PlatformRunCompareSide;
+  /** Saved environment differences for organizations with the Evals preview enabled. */
+  environmentSummary?: {
+    client: "same" | "changed" | "unknown";
+    model: "same" | "changed" | "unknown";
+    serverVersions: "same" | "changed" | "unknown";
+    skillPins: "same" | "changed" | "unknown";
+    accounts: "redacted" | "unknown";
+  };
   /**
    * Run-summary counters — NOT score-contract data. Named `passSummary` here
    * precisely because the internal field is called `scores` and the collision
@@ -3261,6 +3274,9 @@ export interface PlatformAdhocEnvironmentEnsured {
  * always resolves to the same environment.
  */
 export interface PlatformAdhocEnvironmentBody {
+  /** Check the explicit override against hosted and organization models before Swarm launch. */
+  validateSwarmModel?: boolean;
+  serverSelection?: { mode: "none" };
   hostId: string;
   serverAttachmentId?: string;
   modelId?: string;
@@ -3714,6 +3730,18 @@ export interface PlatformEvalInfraError {
   code?: string;
   /** The upstream HTTP status, when there was one. */
   httpStatus?: number;
+}
+
+export interface PlatformEvalIterationOrigin {
+  sourceSessionId: string;
+  goalRunId: string;
+  personaName: string;
+  goal: string;
+}
+
+export interface PlatformEvalIterationOriginResult {
+  /** The verified import origin, when the caller may still read it. */
+  origin: PlatformEvalIterationOrigin | null;
 }
 
 export interface PlatformEvalIteration {

@@ -168,6 +168,10 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci --legacy-peer-deps
 
+      # Playwright imports the local SDK during test discovery, even for a deployed target.
+      - name: Build SDK exports for the smoke tests
+        run: npm run build:js -w @mcpjam/sdk
+
       - name: Run Playwright smoke against the deployed target
         # PLAYWRIGHT_BASE_URL makes the config skip the local webServer and drive
         # the deployed URL, so no inspector build is needed here. Sourced from the

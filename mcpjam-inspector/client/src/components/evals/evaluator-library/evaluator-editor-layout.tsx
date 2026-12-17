@@ -11,6 +11,8 @@ export function draftChanged(draft: unknown, start: unknown): boolean {
 
 export function EvaluatorEditorLayout({
   inDialog = false,
+  draftNotice = "Adds to your unsaved suite changes.",
+  cancelLabel = "Cancel",
   inlineClassName,
   children,
   tray,
@@ -21,6 +23,8 @@ export function EvaluatorEditorLayout({
   error,
 }: {
   inDialog?: boolean;
+  draftNotice?: string;
+  cancelLabel?: string;
   inlineClassName?: string;
   children: ReactNode;
   /**
@@ -37,7 +41,7 @@ export function EvaluatorEditorLayout({
   const buttons = (
     <>
       <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-        Cancel
+        {cancelLabel}
       </Button>
       <Button type="button" size="sm" disabled={disabled} onClick={onSubmit}>
         {action}
@@ -84,7 +88,7 @@ export function EvaluatorEditorLayout({
         {problem}
         <DialogFooter className="flex-row flex-wrap items-center justify-between">
           <span className="text-xs text-muted-foreground">
-            Adds to your unsaved suite changes.
+            {draftNotice}
           </span>
           <div className="ml-auto flex gap-2">{buttons}</div>
         </DialogFooter>

@@ -130,7 +130,7 @@ export function requiredRoleRefusal(
 ): string | undefined {
   return mode === "enforce"
     ? undefined
-    : "Required needs this suite's grading set to Enforce. Until it is, this evaluator can only be Advisory.";
+    : "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.";
 }
 
 /** Why runs won't start with the evaluators the suite holds, if they won't. */
@@ -145,7 +145,7 @@ export function codeEvaluatorRunRefusal(
     code.gradingMode !== "enforce" &&
     code.evaluators.some((evaluator) => evaluator.role === "required")
   ) {
-    return "Make each Required code evaluator Advisory to run this suite. Required needs grading set to Enforce.";
+    return "Choose Report only for each Must pass code evaluator to run this suite with its current grading settings.";
   }
   return undefined;
 }
