@@ -37,29 +37,6 @@ vi.mock("@/lib/app-navigation", () => ({
   buildEvaluateSuiteRunPath: (id: string) => `/evaluate/${id}`,
 }));
 vi.mock("@/hooks/use-soft-query", () => ({ useSoftQuery: () => ({ data: [] }) }));
-vi.mock("@/components/ui/error-card", () => ({
-  ErrorCard: ({
-    error,
-    action,
-  }: {
-    error: unknown;
-    action?: { label: string; onClick: () => void; disabled?: boolean };
-  }) => (
-    <div data-testid="mock-error-card">
-      <span>{String(error)}</span>
-      {action ? (
-        <button
-          type="button"
-          data-testid="error-card-action"
-          disabled={action.disabled}
-          onClick={action.onClick}
-        >
-          {action.label}
-        </button>
-      ) : null}
-    </div>
-  ),
-}));
 vi.mock("@/lib/app-route-context", () => ({
   useAppRouteContext: () => mockContext,
 }));
@@ -263,7 +240,7 @@ describe("Sign in recovery on Home checklist", () => {
     });
   });
 
-  it("surfaces the OAuth error and keeps Sign in when sign-in fails", async () => {
+  it("surfaces the OAuth error without a click and keeps Sign in when sign-in fails", async () => {
     setSingleServer("oauth-srv", { authMethod: "oauth" });
     mockReconnectServerWithResult.mockResolvedValue({
       status: "failed",
@@ -271,6 +248,10 @@ describe("Sign in recovery on Home checklist", () => {
     });
 
     await openEvalsAndHitReauth("oauth-srv");
+    // Before clicking Sign in, the row stays compact without expanding details.
+    expect(
+      screen.queryByText(/sign-in expired/i),
+    ).not.toBeInTheDocument();
     const signInButton = screen.getByTestId("error-card-action");
 
     await act(async () => {
@@ -278,11 +259,12 @@ describe("Sign in recovery on Home checklist", () => {
     });
 
     expect(mockEnsureServersReady).toHaveBeenCalledTimes(1);
-    expect(signInButton).not.toBeDisabled();
-    expect(signInButton).toHaveTextContent("Sign in");
-    expect(screen.getByTestId("mock-error-card")).toHaveTextContent(
-      "Dynamic client registration failed",
-    );
+    const retryButton = screen.getByTestId("error-card-action");
+    expect(retryButton).not.toBeDisabled();
+    expect(retryButton).toHaveTextContent("Sign in");
+    expect(
+      screen.getByText("Dynamic client registration failed"),
+    ).toBeVisible();
   });
 
   it("navigates directly when reconnectServerWithResult returns connected", async () => {
@@ -296,6 +278,6 @@ describe("Sign in recovery on Home checklist", () => {
 
     expect(mockEnsureServersReady).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith("/evaluate");
-    expect(screen.queryByTestId("mock-error-card")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("error-card-action")).not.toBeInTheDocument();
   });
 });

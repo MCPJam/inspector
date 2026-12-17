@@ -50,7 +50,12 @@ const SKIP_REST_AFTER = 3;
 const FINISH_HOLD_MS = 1500;
 const REAUTH_RESET_MS = 5000;
 
-type GuardFailure = { step: StepId; message: string; reauth: boolean };
+type GuardFailure = {
+  step: StepId;
+  message: string;
+  reauth: boolean;
+  signInFailed?: boolean;
+};
 
 function trackStep(step: StepId, action: string, extra: object = {}) {
   track("home_checklist_step", {
@@ -272,6 +277,7 @@ export function HomeChecklist({
       setGuardFailure({
         step,
         reauth: isReauth,
+        signInFailed: isReauth,
         message:
           error instanceof Error && error.message
             ? error.message
@@ -323,6 +329,7 @@ export function HomeChecklist({
     setGuardFailure({
       step,
       reauth: isReauth,
+      signInFailed: isReauth,
       message:
         result?.error ||
         (isReauth
@@ -367,7 +374,7 @@ export function HomeChecklist({
     <>
       {guardFailure?.step === step ? (
         <ErrorCard
-          density="row"
+          density={guardFailure.signInFailed ? "card" : "row"}
           error={guardFailure.message}
           action={{
             label:
