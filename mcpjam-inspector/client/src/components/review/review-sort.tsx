@@ -114,9 +114,15 @@ function NewFinding({
         ticked.includes(n._id),
     );
   const ready = ticked.length > 0 && title.trim().length > 0;
-  const [choices, setChoices] = useState<Choices>({});
-  const sessionIds = Object.keys(choices).filter(
-    (id) => choices[id] === "included",
+  const [choices, setChoices] = useState<Record<string, Choices>>({});
+  const sessionIds = Array.from(
+    new Set(
+      ticked.flatMap((noteId) =>
+        Object.entries(choices[noteId] ?? {})
+          .filter(([, decision]) => decision === "included")
+          .map(([id]) => id),
+      ),
+    ),
   );
   const controls = (
     <div className="flex flex-wrap items-center gap-2">
@@ -153,7 +159,14 @@ function NewFinding({
               checked={ticked.includes(n._id)}
               aria-label={`Include note: ${n.body}`}
               onCheckedChange={(on) => {
-                if (!on && source === n._id) setSource(null);
+                if (!on) {
+                  if (source === n._id) setSource(null);
+                  setChoices((current) => {
+                    const next = { ...current };
+                    delete next[n._id];
+                    return next;
+                  });
+                }
                 setTicked((t) =>
                   on ? [...t, n._id] : t.filter((id) => id !== n._id),
                 );
@@ -193,8 +206,13 @@ function NewFinding({
           key={selected._id}
           scope={discovery}
           noteId={selected._id}
-          choices={choices}
-          setChoices={setChoices}
+          choices={choices[selected._id] ?? {}}
+          setChoices={(update) =>
+            setChoices((current) => ({
+              ...current,
+              [selected._id]: update(current[selected._id] ?? {}),
+            }))
+          }
         />
       )}
       {sessionIds.length > 0 && (

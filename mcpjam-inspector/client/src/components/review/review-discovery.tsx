@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useState } from "react";
 import { useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { Badge } from "@mcpjam/design-system/badge";
@@ -16,7 +16,7 @@ type Props = {
   scope: DiscoveryScope;
   noteId: string;
   choices: Choices;
-  setChoices: Dispatch<SetStateAction<Choices>>;
+  setChoices: (update: (current: Choices) => Choices) => void;
 };
 
 export function Discovery(props: Props) {
@@ -173,7 +173,10 @@ function Matches({
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                          setChoices((c) => ({ ...c, [id]: "dismissed" }))
+                          setChoices((c) => ({
+                            ...c,
+                            [id]: "dismissed",
+                          }))
                         }
                       >
                         Dismiss
