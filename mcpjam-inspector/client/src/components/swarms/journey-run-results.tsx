@@ -609,6 +609,7 @@ export function SwarmLiveStreamPane({
               attempt?.errorMessage ?? live?.errorMessage,
               errorCode,
               providerLabelForModelId(convexSession?.modelId),
+              hasReplay,
             )}
           />
         </div>

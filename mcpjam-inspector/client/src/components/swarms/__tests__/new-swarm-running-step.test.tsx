@@ -596,8 +596,10 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     const error = screen.getByTestId("swarm-live-pane-failure");
     expect(error).toHaveTextContent("App view unavailable");
     expect(error).toHaveTextContent(
-      "The session lost access to the MCP App view. Open Replay if available to review recorded interactions.",
+      "The session lost access to the MCP App view. Copy the error details for support.",
     );
+    expect(error).not.toHaveTextContent("Open Replay");
+    expect(screen.getByTestId("error-card-copy")).toBeInTheDocument();
     expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent(
       "Execution failed · Not graded",
     );

@@ -215,6 +215,7 @@ export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
   providerLabel: string,
+  hasReplay = false,
 ): NormalizedError {
   const info = humanizeSwarmAttemptError(rawMessage, errorCode);
   const code = errorCode ?? info.code;
@@ -336,8 +337,9 @@ export function describeSwarmAttemptFailure(
     return {
       ...fallback,
       title: "App view unavailable",
-      oneLine:
-        "The session lost access to the MCP App view. Open Replay if available to review recorded interactions.",
+      oneLine: hasReplay
+        ? "The session lost access to the MCP App view. Open Replay to review recorded interactions."
+        : "The session lost access to the MCP App view. Copy the error details for support.",
       likelyCauses: [],
       nextSteps: [],
       ...diagnostics,
