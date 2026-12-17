@@ -1,7 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { ChevronDown } from "lucide-react";
 import { SwarmRunDetail } from "./swarm-run-detail";
-import { backendErrorMessage } from "./swarm-target-materialize";
 import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
@@ -205,21 +204,40 @@ export function mergeJudgeModelPick(
   };
 }
 
+const SAVE_FAILURE_FALLBACK = "Couldn't save replacements. Try again.";
+
+/** Read only a structured message the backend sent in `err.data`, never raw `err.message`. */
+function structuredBackendErrorMessage(err: unknown): string | undefined {
+  const data = (err as { data?: unknown } | null)?.data;
+  if (typeof data === "string" && data) return data;
+  if (data && typeof data === "object") {
+    const message = (data as { message?: unknown }).message;
+    if (typeof message === "string" && message) return message;
+  }
+  return undefined;
+}
+
 function formatGoalFailures(
-  failures: Array<{ goalName: string; message: string }>,
+  failures: Array<{ goalName: string; reason?: string }>,
 ): string {
   if (failures.length === 1) {
-    return `Could not save ${failures[0].goalName}: ${failures[0].message}`;
+    const { goalName, reason } = failures[0];
+    return reason
+      ? `Couldn't save ${goalName}. Try saving it again. ${reason}`
+      : `Couldn't save ${goalName}. Try saving it again.`;
   }
   const details = failures
-    .map((failure) => `${failure.goalName}: ${failure.message}`)
+    .map(
+      (failure) =>
+        `${failure.goalName}: ${failure.reason ?? SAVE_FAILURE_FALLBACK}`,
+    )
     .join(" ");
-  return `Could not save ${failures.length} goals. ${details}`;
+  return `Couldn't save ${failures.length} goals. Try saving them again. ${details}`;
 }
 
 function formatPartialFailureNotice(
   savedCount: number,
-  failures: Array<{ goalName: string; message: string }>,
+  failures: Array<{ goalName: string; reason?: string }>,
 ): string {
   const savedLabel = savedCount === 1 ? "1 goal" : `${savedCount} goals`;
   return `Saved ${savedLabel}. ${formatGoalFailures(failures)}`;
@@ -403,14 +421,16 @@ export function SwarmRerunRepairDialog({
               max: 10,
             })
           : undefined;
-      if (resolved?.skipped.length)
-        throw new Error(
+      if (resolved?.skipped.length) {
+        setError(
           "Some targets cannot use that model. Choose a model supported by every selected client.",
         );
+        return;
+      }
       const environmentIds = resolved?.environmentIds;
       const targetsToSave = applyToMatching ? matchingGoals : [goal];
       let savedCount = 0;
-      const failures: Array<{ goalName: string; message: string }> = [];
+      const failures: Array<{ goalName: string; reason?: string }> = [];
       for (const item of targetsToSave) {
         try {
           await convex.mutation(saveRef, {
@@ -432,9 +452,7 @@ export function SwarmRerunRepairDialog({
         } catch (cause) {
           failures.push({
             goalName: item.name,
-            message:
-              backendErrorMessage(cause) ??
-              "Could not save replacements. Try again.",
+            reason: structuredBackendErrorMessage(cause),
           });
         }
       }
@@ -443,17 +461,14 @@ export function SwarmRerunRepairDialog({
       } else if (savedCount === 0) {
         setError(
           failures.length === 1
-            ? failures[0].message
+            ? (failures[0].reason ?? SAVE_FAILURE_FALLBACK)
             : formatGoalFailures(failures),
         );
       } else {
         onDone(true, formatPartialFailureNotice(savedCount, failures));
       }
     } catch (cause) {
-      setError(
-        backendErrorMessage(cause) ??
-          "Could not save replacements. Try again.",
-      );
+      setError(structuredBackendErrorMessage(cause) ?? SAVE_FAILURE_FALLBACK);
     } finally {
       setBusy(false);
     }

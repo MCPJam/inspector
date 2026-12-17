@@ -219,7 +219,9 @@ it("plans nothing for a swarm run from before swarm run ids", async () => {
 
 it("keeps the repair open after a rejected save", async () => {
   mocks.mutation.mockRejectedValue(
-    new Error("This connection is no longer available."),
+    Object.assign(new Error("ConvexError"), {
+      data: { message: "This connection is no longer available." },
+    }),
   );
   const onDone = vi.fn();
   render(
@@ -534,7 +536,7 @@ it("bulk applies only the picked models across goals, preserves per-goal judge s
   expect(screen.getByText("Goal 2")).toBeTruthy();
   expect(screen.getByText("Goal 3 of 3")).toBeTruthy();
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Saved 2 goals. Could not save Goal 2: Goal 2 setup changed.",
+    "Saved 2 goals. Couldn't save Goal 2. Try saving it again. Goal 2 setup changed.",
   );
   expect(
     screen.queryByRole("checkbox", { name: /Apply these choices/i }),
@@ -614,9 +616,104 @@ it("shows each failed goal with its own reason when multiple bulk saves fail", a
   await waitFor(() =>
     expect(onDone).toHaveBeenCalledWith(
       true,
-      "Saved 1 goal. Could not save 2 goals. Goal 2: Goal 2 setup changed. Goal 3: Goal 3 connection was removed.",
+      "Saved 1 goal. Couldn't save 2 goals. Try saving them again. Goal 2: Goal 2 setup changed. Goal 3: Goal 3 connection was removed.",
     ),
   );
+});
+
+it("falls back to generic text instead of raw error.message when an error has no data", async () => {
+  const user = userEvent.setup();
+  mocks.models = [orgModelA];
+  const onDone = vi.fn();
+  mocks.mutation.mockRejectedValueOnce(new Error("ECONNRESET: socket hang up"));
+
+  render(
+    <SwarmRerunRepairDialog
+      projectId="project"
+      goal={{
+        ...goal,
+        problems: [
+          {
+            dependency: "persona",
+            label: "Simulated user",
+            reason: "Choose an organization model.",
+          },
+        ],
+      }}
+      onDone={onDone}
+    />,
+  );
+
+  await user.click(screen.getByTestId("swarm-rerun-persona-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /Connection A/ }));
+  await user.click(screen.getByRole("button", { name: "Save replacements" }));
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Couldn't save replacements. Try again.");
+  expect(alert.textContent).not.toContain("ECONNRESET");
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it("uses generic text for a failed goal without backend data alongside one with a backend reason", async () => {
+  const user = userEvent.setup();
+  mocks.models = [orgModelA];
+  const onDone = vi.fn();
+  const makeGoal = (index: number): RerunGoal => ({
+    ...goal,
+    runId: `run-${index}`,
+    journeyRefId: `journey-${index}`,
+    name: `Goal ${index}`,
+    updatedAt: index,
+    problems: [
+      {
+        dependency: "persona",
+        label: "Simulated user",
+        reason: "Choose an organization model.",
+      },
+    ],
+  });
+  const goals = [makeGoal(1), makeGoal(2), makeGoal(3)];
+
+  mocks.mutation.mockImplementation((_ref, args: { journeyRefId: string }) => {
+    if (args.journeyRefId === "journey-2") {
+      return Promise.reject(
+        Object.assign(new Error("ConvexError"), {
+          data: { message: "Goal 2 setup changed." },
+        }),
+      );
+    }
+    if (args.journeyRefId === "journey-3") {
+      return Promise.reject(new Error("TypeError: raw transport failure"));
+    }
+    return Promise.resolve({ journeyRefId: `${args.journeyRefId}-repaired` });
+  });
+
+  render(
+    <SwarmRerunRepairDialog
+      projectId="project"
+      goal={goals[0]}
+      matchingGoals={goals}
+      progress={{ current: 1, total: 3 }}
+      onDone={onDone}
+    />,
+  );
+
+  await user.click(screen.getByTestId("swarm-rerun-persona-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /Connection A/ }));
+  await user.click(
+    screen.getByRole("checkbox", {
+      name: "Apply these choices to all 3 goals with the same blocked models",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save replacements" }));
+
+  await waitFor(() =>
+    expect(onDone).toHaveBeenCalledWith(
+      true,
+      "Saved 1 goal. Couldn't save 2 goals. Try saving them again. Goal 2: Goal 2 setup changed. Goal 3: Couldn't save replacements. Try again.",
+    ),
+  );
+  expect(onDone.mock.calls[0][1]).not.toContain("TypeError");
 });
 
 it("shows admin and non-admin empty states when no organization models are allowed", async () => {
