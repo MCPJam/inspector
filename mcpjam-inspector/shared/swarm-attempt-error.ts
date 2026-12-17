@@ -34,6 +34,11 @@ import {
   isOrgKeyPolicyRefusalCode,
 } from "./ai-execution-refusal.js";
 import { describeAiRefusal } from "./ai-refusal-copy.js";
+import {
+  describeMcpQueueWait,
+  isMcpQueueWaitExhausted,
+  MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+} from "./mcp-queue-wait.js";
 
 /** Matches the `SwarmAgentError` message envelope the runner throws. */
 const AGENT_ERROR_ENVELOPE =
@@ -522,6 +527,16 @@ export function humanizeSwarmAttemptError(
       hasUserFacingMessage: true,
       message:
         "MCPJam could not reserve spending capacity because concurrent requests kept changing it. This is an internal execution failure. Retry this attempt.",
+    };
+  }
+  if (
+    errorCode === MCP_QUEUE_WAIT_EXHAUSTED_CODE ||
+    isMcpQueueWaitExhausted(input)
+  ) {
+    return {
+      code: MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+      hasUserFacingMessage: true,
+      message: describeMcpQueueWait(input).message,
     };
   }
   if (isXaaConnectFailureReason(errorCode)) {
