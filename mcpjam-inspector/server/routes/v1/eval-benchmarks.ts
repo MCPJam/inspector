@@ -50,7 +50,7 @@ async function access(c: Context) {
     !HOSTED_MODE ||
     !subject ||
     !["workos_agent", "workos_api_key", "authkit_jwt"].includes(
-      c.get("authMethod"),
+      c.get("authMethod") ?? "",
     )
   )
     throw unsupportedJourneyLaunch();
