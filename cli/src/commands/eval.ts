@@ -4080,19 +4080,29 @@ export function registerEvalCommands(program: Command): void {
         } else {
           // Human output leads with the verdict and run link, then accounts
           // and the compact data-handling notice (once per disclosure digest).
-          writeEvalDecisionSummary(
-            globalOptions.format,
-            completion.decisionSummary,
-            process.stdout,
-            {
-              traceUrl: (item) =>
-                buildEvalIterationTraceUrl(
-                  webOrigin,
-                  { projectId: result.project.id, suiteId: result.suite.id },
-                  item
-                ),
+          if (completion.decisionSummary) {
+            writeEvalDecisionSummary(
+              globalOptions.format,
+              completion.decisionSummary,
+              process.stdout,
+              {
+                traceUrl: (item) =>
+                  buildEvalIterationTraceUrl(
+                    webOrigin,
+                    { projectId: result.project.id, suiteId: result.suite.id },
+                    item
+                  ),
+              }
+            );
+          } else {
+            for (const run of completion.runs) {
+              const outcome = run.result ?? run.status;
+              const counts = run.summary
+                ? ` (${run.summary.passed}/${run.summary.total} passed)`
+                : "";
+              process.stdout.write(`Run ${run.id}: ${outcome}${counts}\n`);
             }
-          );
+          }
           writeRunGroupSummary(globalOptions.format, webOrigin, result);
           writeRunAccounts(
             globalOptions.format,
