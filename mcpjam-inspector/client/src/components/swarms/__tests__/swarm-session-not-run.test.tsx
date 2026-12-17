@@ -428,6 +428,53 @@ describe("describeLaunchFailures", () => {
       ]),
     ).toBe("orders-server: returned HTTP 502.");
   });
+
+  it("does not misclassify auth failures or 429 bodies containing 'timed out' as timeouts, and preserves HTTP 404", () => {
+    const authTimedOut = describeLaunchFailures([
+      run("a", 1, [
+        {
+          errorCode: "mcp_auth_failed",
+          errorMessage:
+            'Authentication failed for MCP server "srv-orders": Streamable HTTP error: Error POSTing to endpoint: {"error":"invalid_token","error_description":"Session timed out, sign in again"}',
+          serverId: "srv-orders",
+          serverName: "orders-server",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(authTimedOut).not.toContain("timed out");
+    expect(authTimedOut).toMatch(/^orders-server:/);
+
+    const rateLimitTimedOut = describeLaunchFailures([
+      run("b", 1, [
+        {
+          errorCode: "mcp_unreachable",
+          errorMessage:
+            'Couldn\'t reach MCP server "srv-orders": HTTP 429 Too Many Requests: upstream request timed out',
+          serverId: "srv-orders",
+          serverName: "orders-server",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(rateLimitTimedOut).not.toContain("timed out");
+    expect(rateLimitTimedOut).toMatch(/^orders-server:/);
+
+    expect(
+      describeLaunchFailures([
+        run("c", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'MCP server "srv-orders" returned HTTP 404 at https://orders.example.com/mcp',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 404.");
+  });
 });
 
 describe("NeverRanTag", () => {
