@@ -135,16 +135,19 @@ type SuiteRunEnvironmentSnapshot = {
 
 export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperimentLaunch & { climbId: string };
 type VerifyCompletion = (manager: import("../../routes/v1/climb-target.js").TargetManager) => Promise<void>;
+type ArmPreflight = Parameters<typeof import("./experiment-journey.js").runBoundedExperimentCell>[0]["preflight"];
+
 export type RoundLaunch = {
   verifyFresh?: (confirm: VerifyCompletion) => Promise<void>;
   request: ExperimentLaunch;
   serverId: string;
   journeyReference?: import("./journey-reference-server.js").JourneyReferencePin;
-  register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean; verifyCompletion?: VerifyCompletion }>;
+  register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean; preflight?: ArmPreflight; verifyCompletion?: VerifyCompletion }>;
 };
 
 export type SuiteRunRecorder = {
   benchmarkJourney?: BenchmarkLaunch;
+  armExecution?: { ownsExecution: boolean; preflight?: ArmPreflight };
   runId: string;
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
@@ -1147,11 +1150,12 @@ export const startSuiteRunWithRecorder = async ({
   if (experiment) {
     // The first writer response can be lost before anything executes.
     // Registration elects a single executor even if a retry gets there first.
-    const { number, ownsExecution, verifyCompletion } = await experiment.register(runId);
+    const { number, ownsExecution, verifyCompletion, preflight } = await experiment.register(runId);
     if (typeof ownsExecution !== "boolean" || !Number.isInteger(number)) {
       throw new Error("Check the climb before retrying. The server did not confirm who will run the round.");
     }
     deduped = !ownsExecution;
+    if (experiment.request.pair) recorder.armExecution = { ownsExecution, preflight };
     recorder.experiment = { ...experiment.request, serverId: origin.serverId, number,
       parentMockVersion: origin.parentMockVersion };
     if (ownsExecution && experiment.request.pair && experiment.request.mockVersion === 0) {

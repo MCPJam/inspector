@@ -2,6 +2,9 @@ import { makeFunctionReference } from "convex/server";
 import { signBenchmark, type BenchmarkLaunch } from "./benchmark-launch.js";
 import { hostedJourneyDriver, runBoundedJourney } from "./bounded-journey.js";
 
+import { runBoundedExperimentCell } from "./experiment-journey.js";
+import type { SuiteRunRecorder } from "./recorder.js";
+
 type Options = Parameters<typeof runBoundedJourney>[0];
 type Dispatch = Pick<Options, "launch" | "snapshot" | "caps">;
 const dispatch = makeFunctionReference<
@@ -17,7 +20,8 @@ const dispatch = makeFunctionReference<
 >("testSuites:benchmarkDispatch");
 
 export type BenchmarkIteration = {
-  benchmark: BenchmarkLaunch;
+  benchmark?: BenchmarkLaunch;
+  recorder: SuiteRunRecorder;
   runId: string;
   iterationId: string;
   prompts: string[];
@@ -25,8 +29,23 @@ export type BenchmarkIteration = {
 
 export async function driveBenchmark(
   ctx: Parameters<typeof hostedJourneyDriver>[0],
-  { benchmark, runId, iterationId, prompts }: BenchmarkIteration,
+  { benchmark, recorder, runId, iterationId, prompts }: BenchmarkIteration,
 ) {
+  if (!benchmark) {
+    const arm = recorder.armExecution;
+    if (!arm?.ownsExecution || !arm.preflight)
+      throw new Error("Review the Experiment round before retrying.");
+    const result = await runBoundedExperimentCell({
+      ownsExecution: arm.ownsExecution,
+      preflight: arm.preflight,
+      recorder,
+      iterationId,
+      ctx,
+      signal: ctx.abortSignal ?? new AbortController().signal,
+    });
+    if (result.reason === "replay") throw new Error("Resume the existing Experiment run.");
+    return { kind: "completed" } as const;
+  }
   const read = (phase: "fixed" | "simulation", turn: number) =>
     benchmark.admissionClient.query(dispatch, {
       proof: signBenchmark(benchmark),
@@ -35,7 +54,7 @@ export async function driveBenchmark(
       phase,
       turn,
     });
-  const plan = await read("fixed", 0);
+  const plan = await read(prompts.length ? "fixed" : "simulation", 0);
   const result = await runBoundedJourney({
     ...plan,
     ...hostedJourneyDriver(ctx, plan.snapshot),

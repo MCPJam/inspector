@@ -8027,12 +8027,12 @@ const runHostedIterationWithBrowser = async (
   const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
   // and each turn records the vendor's window, joined into the iteration's video.
   const webTurnVideos = isWebClientRuntimeId(resolvedExecution.harness) ? createWebTurnVideos() : undefined;
-  const benchmark = isModelFreeCase(test) ? undefined : recorder?.benchmarkJourney;
+  const benchmark = !isModelFreeCase(test) && (recorder?.benchmarkJourney || recorder?.experiment?.pair);
   if (benchmark && (!iterationId || !steps.length || steps.some((step) => step.kind !== "prompt")))
     throw new Error("Choose a hosted Journey with a scripted prompt prefix.");
   const hostedHandlers = buildHostedStepHandlers({
     ...(benchmark && recorder && iterationId && { benchmarkIteration: {
-      benchmark, runId: String(recorder.runId), iterationId: String(iterationId),
+      recorder, benchmark: recorder.benchmarkJourney, runId: String(recorder.runId), iterationId: String(iterationId),
       prompts: steps.flatMap((step) => step.kind === "prompt" ? [step.prompt] : []),
     } }),
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
