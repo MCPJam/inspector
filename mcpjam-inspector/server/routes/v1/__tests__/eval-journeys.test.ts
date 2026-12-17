@@ -297,6 +297,22 @@ it("rejects unreviewed, unconfirmed and widened requests before preflight", asyn
   expect(mutation).not.toHaveBeenCalled();
 });
 
+it("distinguishes changed grading from a stale case pin", async () => {
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
+  query.mockResolvedValueOnce(null).mockResolvedValueOnce({
+    journeyCapability: {
+      ...reviewedCapability,
+      goalCompletion: { role: "required", threshold: 0.7 },
+    },
+  });
+  await expect(client().runEvalJourney({ projectId, body: confirmed }))
+    .rejects.toMatchObject({
+      status: 409,
+      details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
+    });
+  expect(mutation).not.toHaveBeenCalled();
+});
+
 it("replays under the API caller without opening another connection", async () => {
   vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
   const runId = "u".repeat(32);
