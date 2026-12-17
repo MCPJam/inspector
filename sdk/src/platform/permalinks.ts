@@ -262,6 +262,12 @@ export const PLATFORM_PERMALINK_ROUTES = {
     segments: ["evaluate", "suite", ":parent", "test", ":id"],
     parent: "eval_suite",
   },
+  preview_approval: {
+    label: "Review spending request",
+    segments: ["evaluate", "preview"],
+    query: { tab: "benchmarks" },
+    idParam: "approval",
+  },
   preview_climb: {
     label: "View experiment",
     segments: ["evaluate", "preview"],
@@ -560,7 +566,7 @@ export function buildAppPermalink(
     const suiteId = ancestorIds[0];
     if (!suiteId || (findingId !== undefined && !findingId.trim())) {
       throw new PlatformPermalinkError(
-        "A review link needs a Benchmark and a finding."
+        "A review link needs a Benchmark and any supplied finding ID must be nonempty."
       );
     }
     url.searchParams.set("view", "review");
