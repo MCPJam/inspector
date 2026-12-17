@@ -76,6 +76,7 @@ import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import { type JourneyCriterion } from "@/shared/journey-rubric";
 import { toast } from "@/lib/toast";
+import { convexErrMessage } from "@/lib/convex-error";
 
 /** A generated persona + journeys, still only in memory. */
 export type ProposedPersona = {
@@ -1187,9 +1188,10 @@ export function NewSwarmConfirmStep({
         // and the open panel are deliberately left alone: the edit is still on
         // screen to retry, which is the whole reason it is held locally.
         toast.error(
-          error instanceof Error
-            ? error.message
-            : "Couldn't save this persona. Your changes are still here."
+          convexErrMessage(
+            error,
+            "Couldn't save this persona. Your changes are still here.",
+          ),
         );
       } finally {
         setSavingReusedId(null);

@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConvexError } from "convex/values";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Predicate } from "@/shared/eval-matching";
 import type { ModelDefinition } from "@/shared/types";
@@ -3536,6 +3537,39 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     );
   });
 
+  it("formats reused-persona save errors for ConvexError and plain server errors", async () => {
+    const detail = await openReusedPersona();
+
+    fireEvent.change(within(detail).getByLabelText("Persona role"), {
+      target: { value: "Finance ops" },
+    });
+
+    updatePersonaMock.mockRejectedValueOnce(
+      new ConvexError("This project has reached its persona limit"),
+    );
+    fireEvent.click(within(detail).getByTestId("new-swarm-persona-save"));
+    await vi.waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "This project has reached its persona limit",
+      );
+    });
+
+    vi.mocked(toast.error).mockClear();
+    updatePersonaMock.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:updatePersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    fireEvent.click(within(detail).getByTestId("new-swarm-persona-save"));
+    await vi.waitFor(() => {
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+    const message = String(vi.mocked(toast.error).mock.calls[0]?.[0] ?? "");
+    expect(message).not.toContain("[CONVEX");
+    expect(message).not.toContain("Called by client");
+    expect(message).not.toMatch(/\b[45]\d{2}\b/);
+  });
+
   it("blocks an existing persona's goal past its limit and saves it at the limit", async () => {
     const detail = await openReusedPersona();
     const goal = within(detail).getByLabelText("Goal");
@@ -3557,7 +3591,6 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
       }),
     );
   });
-
   it("reports a failed goal write and keeps the draft on screen", async () => {
     updateJourneyMock.mockRejectedValue(new Error("goal rejected"));
     const detail = await openReusedPersona();

@@ -109,6 +109,10 @@ const run: EvalSuiteRun = {
   },
 };
 
+function openOutcome() {
+  fireEvent.click(screen.getByRole("button", { name: /Outcome achieved/ }));
+}
+
 function openReport(
   fullIterationPage = false,
   onEditJudge?: () => void,
@@ -130,9 +134,7 @@ function openReport(
       sourceProjectId={sourceProjectId}
     />,
   );
-  if (fullIterationPage) {
-    fireEvent.click(screen.getByRole("button", { name: /Outcome achieved/ }));
-  }
+  openOutcome();
   return within(
     screen
       .getAllByTestId("trial-scorecard-row")
@@ -372,6 +374,7 @@ it("updates the open report when the judge finishes after execution", () => {
     <IterationReport iteration={shown} target={target} />
   );
   const view = render(report(judged({ status: "running", reason: null })));
+  openOutcome();
   expect(screen.getByText("Judging…")).toBeVisible();
   selected.run = run;
   view.rerender(report(iteration));
@@ -392,13 +395,7 @@ it("keeps an opted-out case out of pending grading", () => {
     goalCompletionStatus: "pending",
     goalCompletion: undefined,
   };
-  const target = buildRunResultsMatrix({
-    run,
-    runs: [],
-    iterations: [skipped],
-    hostNamesById: new Map(),
-  }).targets[0]!;
-  render(<IterationReport iteration={skipped} target={target} />);
+  openReport(false, undefined, skipped);
   expect(screen.getByText("Skipped for this case")).toBeVisible();
   expect(screen.queryByText("Judging…")).toBeNull();
 });
@@ -423,18 +420,7 @@ it.each([
       goalCompletionStatus: "pending",
       goalCompletion: undefined,
     };
-    const target = buildRunResultsMatrix({
-      run,
-      runs: [],
-      iterations: [ended],
-      hostNamesById: new Map(),
-    }).targets[0]!;
-    render(<IterationReport iteration={ended} target={target} />);
-    const outcome = within(
-      screen
-        .getAllByTestId("trial-scorecard-row")
-        .find((row) => row.textContent?.includes("Outcome achieved"))!,
-    );
+    const outcome = openReport(false, undefined, ended);
     expect(outcome.queryByText("Waiting for the judge.") !== null).toBe(waits);
     expect(outcome.queryByText("Judging…") !== null).toBe(waits);
     if (!waits) {
@@ -453,13 +439,7 @@ it("offers no retry when grading failed on an iteration the judge never grades",
     goalCompletionStatus: "failed",
     goalCompletion: undefined,
   };
-  const target = buildRunResultsMatrix({
-    run,
-    runs: [],
-    iterations: [ended],
-    hostNamesById: new Map(),
-  }).targets[0]!;
-  render(<IterationReport iteration={ended} target={target} />);
+  openReport(false, undefined, ended);
   expect(screen.queryByText(/could not grade/)).toBeNull();
   expect(screen.getByText("Not run for this iteration")).toBeVisible();
 });

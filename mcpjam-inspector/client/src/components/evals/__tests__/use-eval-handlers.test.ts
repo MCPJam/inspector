@@ -163,6 +163,16 @@ it("reopens an admitted Journey using a signed-in read with the original key", a
   expect(mockConvexMutation).not.toHaveBeenCalled();
 });
 
+it("recovers a Preview Journey into its exact result without losing the Benchmark origin", async () => {
+  vi.clearAllMocks();
+  mockConvexQuery.mockResolvedValueOnce({ runId: "admitted-run" });
+  const onResult = vi.fn();
+  const { result } = renderHook(() => useJourneyRunLaunch("project-1", onResult));
+  await expect(result.current.recover("suite-1", "original-key")).resolves.toBe(true);
+  expect(onResult).toHaveBeenCalledWith("suite-1", "admitted-run");
+  expect(mockAppNavigate).not.toHaveBeenCalled();
+});
+
 const mockIsHostedMode = {
   mockReturnValue(next: boolean) {
     hostedModeRef.value = next;

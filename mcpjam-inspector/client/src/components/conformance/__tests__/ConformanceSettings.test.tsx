@@ -315,7 +315,7 @@ describe("Settings inputs", () => {
     });
     // The check is off, so its tool is not called yet: Back stays usable and
     // another change still saves.
-    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
+    expect(screen.getByTestId("conformance-settings-back")).toBeEnabled();
     await user.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
     await waitFor(() =>
       expect(onSave).toHaveBeenLastCalledWith(
@@ -324,7 +324,7 @@ describe("Settings inputs", () => {
       ),
     );
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Back" })).toBeEnabled(),
+      expect(screen.getByTestId("conformance-settings-back")).toBeEnabled(),
     );
     await user.click(
       screen.getByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
@@ -335,7 +335,7 @@ describe("Settings inputs", () => {
     await user.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
     await act(async () => {});
     expect(onSave).toHaveBeenCalledTimes(saves);
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    expect(screen.getByTestId("conformance-settings-back")).toBeDisabled();
   });
 
   it("keeps the picked advice's bad log tool draft blocking after an off logs row closes", async () => {
@@ -364,7 +364,7 @@ describe("Settings inputs", () => {
     fireEvent.change(within(field).getByRole("textbox", { name: "Arguments" }), {
       target: { value: "[1]" },
     });
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    expect(screen.getByTestId("conformance-settings-back")).toBeDisabled();
 
     const logsRow = screen.getByRole("button", {
       name: /^Logs Require A Log Level/,
@@ -374,7 +374,7 @@ describe("Settings inputs", () => {
     await user.click(logsRow);
     expect(logFields()).toHaveLength(1);
     await act(async () => {});
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    expect(screen.getByTestId("conformance-settings-back")).toBeDisabled();
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -513,12 +513,12 @@ describe("Settings run timeout", () => {
     fireEvent.change(field, { target: { value: "0" } });
     fireEvent.blur(field);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled(),
+      expect(screen.getByTestId("conformance-settings-back")).toBeDisabled(),
     );
     fireEvent.change(field, { target: { value: "" } });
     fireEvent.blur(field);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Back" })).toBeEnabled(),
+      expect(screen.getByTestId("conformance-settings-back")).toBeEnabled(),
     );
   });
 
@@ -545,7 +545,7 @@ describe("Settings run timeout", () => {
     const field = screen.getByLabelText("Total run timeout (seconds)");
     await user.clear(field);
     await user.type(field, "90");
-    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByTestId("conformance-settings-back"));
     expect(onSaveTimeout).toHaveBeenCalledWith(90);
     expect(onBack).toHaveBeenCalledTimes(1);
     finish();

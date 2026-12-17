@@ -294,12 +294,24 @@ export function ChecksSection({
   readOnly = false,
   hideAddButton = false,
   hideEmptyState = false,
+  hideRows = false,
+  renderAdd,
+  renderRowActions,
   allowedKinds,
   globalGatesMenu = false,
   noun = "check",
   onDraftValidityChange,
   showAllErrors = false,
-}: ChecksSectionProps & { hideAddButton?: boolean; hideEmptyState?: boolean }) {
+}: ChecksSectionProps & {
+  hideAddButton?: boolean;
+  hideEmptyState?: boolean;
+  hideRows?: boolean;
+  renderAdd?: (add: (kind: Predicate["type"]) => void) => ReactNode;
+  renderRowActions?: (
+    predicate: Predicate,
+    update: (next: Predicate) => void,
+  ) => ReactNode;
+}) {
   const [invalidDraftIds, setInvalidDraftIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -382,7 +394,7 @@ export function ChecksSection({
             </p>
           )
         ) : (
-          <ul className="space-y-2">
+          <ul className={hideRows ? "hidden" : "space-y-2"}>
             {value.map((predicate, i) => (
               <li key={rowKeys.current[i]}>
                 <CheckRow
@@ -415,22 +427,27 @@ export function ChecksSection({
                   showAllErrors={showAllErrors}
                   noun={noun}
                 />
+                {renderRowActions?.(predicate, (next) => updateAt(i, next))}
               </li>
             ))}
           </ul>
         )}
 
-        {!readOnly && !hideAddButton ? (
-          <AddCheckMenu
-            onAdd={addOfKind}
-            placeholder={addPlaceholder}
-            allowedKinds={
-              globalGatesMenu ? GLOBAL_POLICY_MENU_KINDS : allowedKinds
-            }
-            globalGatesMenu={globalGatesMenu}
-            noun={noun}
-          />
-        ) : null}
+        {!readOnly && !hideAddButton
+          ? renderAdd
+            ? renderAdd(addOfKind)
+            : (
+                <AddCheckMenu
+                  onAdd={addOfKind}
+                  placeholder={addPlaceholder}
+                  allowedKinds={
+                    globalGatesMenu ? GLOBAL_POLICY_MENU_KINDS : allowedKinds
+                  }
+                  globalGatesMenu={globalGatesMenu}
+                  noun={noun}
+                />
+              )
+          : null}
       </div>
     </InvalidDraftRegistry.Provider>
   );
@@ -1191,13 +1208,7 @@ function CheckFields({
           </div>
           <WidgetToolFilterField
             value={predicate.toolName}
-            onChange={(toolName) =>
-              onChange(
-                toolName === undefined
-                  ? { type: "widgetRendered" }
-                  : { type: "widgetRendered", toolName },
-              )
-            }
+            onChange={(toolName) => onChange(withToolName(predicate, toolName))}
             availableTools={widgetTools}
             readOnly={readOnly}
           />
@@ -1217,13 +1228,7 @@ function CheckFields({
         return (
           <WidgetToolFilterField
             value={predicate.toolName}
-            onChange={(toolName) =>
-              onChange(
-                toolName === undefined
-                  ? { type: "widgetNoConsoleErrors" }
-                  : { type: "widgetNoConsoleErrors", toolName },
-              )
-            }
+            onChange={(toolName) => onChange(withToolName(predicate, toolName))}
             availableTools={widgetTools}
             readOnly={readOnly}
           />
@@ -1237,13 +1242,7 @@ function CheckFields({
           </div>
           <WidgetToolFilterField
             value={predicate.toolName}
-            onChange={(toolName) =>
-              onChange(
-                toolName === undefined
-                  ? { type: "widgetNoConsoleErrors" }
-                  : { type: "widgetNoConsoleErrors", toolName },
-              )
-            }
+            onChange={(toolName) => onChange(withToolName(predicate, toolName))}
             availableTools={widgetTools}
             readOnly={readOnly}
           />
