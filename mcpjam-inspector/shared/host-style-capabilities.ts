@@ -52,8 +52,9 @@ export type McpAppsCspResourceDomains = NonNullable<
 >;
 export type McpAppsToolResultPolicy = NonNullable<McpAppsCapabilities["toolResult"]>;
 
-/** Probe-derived records stay sparse; every other preset dimension is required. */
+/** Leave listing unset until the bridge knows the actual read declaration. */
 type OptionalCapabilityRecords =
+  | "serverResourcesList"
   | "cspConnectDomains"
   | "cspResourceDomains"
   | "toolResult";
@@ -199,6 +200,7 @@ export function mergeMcpAppsCapabilities(
     openLinks: override.openLinks ?? base.openLinks,
     serverTools: override.serverTools ?? base.serverTools,
     serverResources: override.serverResources ?? base.serverResources,
+    serverResourcesList: override.serverResourcesList ?? base.serverResourcesList,
     logging: override.logging ?? base.logging,
     updateModelContext: override.updateModelContext ?? base.updateModelContext,
     message: override.message ?? base.message,

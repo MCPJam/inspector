@@ -31,6 +31,7 @@ import { hostConfigField } from "@/lib/host-config-field-schema";
 import {
   ALL_DISPLAY_MODES,
   MCP_APPS_DIMENSIONS,
+  mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
   type DisplayMode,
   type McpAppsDimensionKey,
@@ -598,6 +599,7 @@ export function applyJsonToDraft(
       "openLinks",
       "serverTools",
       "serverResources",
+      "serverResourcesList",
       "logging",
       "updateModelContext",
       "message",
@@ -1578,7 +1580,9 @@ function McpAppsCapabilityMatrix({
       hostStyle: prev.hostStyle,
     });
     return (
-      MCP_APPS_DIMENSIONS.every(({ key }) => !effective[key]) &&
+      MCP_APPS_DIMENSIONS.every(
+        ({ key }) => !mcpAppsDimensionEnabled(effective, key)
+      ) &&
       effective.widgetDisplayModeRequests === "decline" &&
       effective.availableDisplayModes.length === 1 &&
       effective.availableDisplayModes[0] === "inline"
@@ -1598,6 +1602,17 @@ function McpAppsCapabilityMatrix({
         hostStyle: prev.hostStyle,
       });
       const nextOverrides: McpAppsCapabilities = { ...prevOverrides };
+      // A legacy profile links listing to reads until the first edit of either.
+      // Preserve the other switch even when the edited value matches the preset.
+      if (
+        key === "serverResources" &&
+        prevOverrides.serverResourcesList === undefined
+      ) {
+        nextOverrides.serverResourcesList = mcpAppsDimensionEnabled(
+          effectiveCapabilities,
+          "serverResourcesList"
+        );
+      }
       if (nextEffective === prevPreset[key]) {
         // Toggle matches preset → drop the override (revert to preset
         // semantics; sparse on save).
@@ -1855,13 +1870,14 @@ function McpAppsCapabilityMatrix({
           </div>
 
           <div className="flex flex-col">
-            {MCP_APPS_DIMENSIONS.map(({ key, description }) => (
+            {MCP_APPS_DIMENSIONS.map(({ key, label, description }) => (
               <McpAppsDimensionRow
                 key={key}
                 dimensionKey={key}
+                label={label ?? key}
                 description={description}
                 effective={
-                  advertised ? Boolean(effectiveCapabilities[key]) : false
+                  advertised && mcpAppsDimensionEnabled(effectiveCapabilities, key)
                 }
                 onToggle={(next) =>
                   advertised
@@ -1881,14 +1897,16 @@ function McpAppsCapabilityMatrix({
   );
 }
 
-/** Single boolean dimension row — technical key + toggle. */
+/** Single boolean dimension row. */
 function McpAppsDimensionRow({
   dimensionKey,
+  label,
   description,
   effective,
   onToggle,
 }: {
   dimensionKey: McpAppsDimensionKey;
+  label: string;
   description: string;
   effective: boolean;
   onToggle: (next: boolean) => void;
@@ -1899,11 +1917,11 @@ function McpAppsDimensionRow({
       className="flex items-center justify-between gap-3 border-b border-border/50 px-3.5 py-2 last:border-b-0"
       title={description}
     >
-      <span className="min-w-0 font-mono text-[12px]">{dimensionKey}</span>
+      <span className="min-w-0 font-mono text-[12px]">{label}</span>
       <Switch
         checked={effective}
         onCheckedChange={onToggle}
-        aria-label={dimensionKey}
+        aria-label={label}
       />
     </div>
   );

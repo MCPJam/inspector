@@ -432,6 +432,25 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
     }
   });
 
+  it("preserves widget listing separately from declared reads", () => {
+    const catalog = {
+      hostsById: {
+        claude: {
+          ...minimalHost("claude"),
+          mcpProfile: {
+            profileVersion: 1,
+            apps: { mcpAppsOverrides: { serverResources: false, serverResourcesList: true } },
+          },
+        },
+      },
+    };
+    const parsed = hostCompatCatalogSchema.parse(catalog);
+    expect(parsed.hostsById.claude.mcpProfile?.apps?.mcpAppsOverrides).toEqual({
+      serverResources: false,
+      serverResourcesList: true,
+    });
+  });
+
   it("preserves partial CSP findings from live catalogs", () => {
     // Every catalog host now publishes a complete connect triple, so build the
     // partial case rather than leaning on one staying unprobed.

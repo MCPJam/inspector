@@ -40,6 +40,7 @@ import {
 import {
   ALL_DISPLAY_MODES,
   MCP_APPS_DIMENSIONS,
+  mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
 } from "@/lib/apps-capability-dimensions";
 import {
@@ -581,16 +582,18 @@ const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
           : effMcpApps(cfg).widgetDisplayModeRequests,
   },
   ...MCP_APPS_DIMENSIONS.map(
-    ({ key, description }): HostConfigFieldDef => ({
+    ({ key, label, description, comparisonDescription }): HostConfigFieldDef => ({
       id: `appsCap.${key}`,
       section: "apps",
       subsection: "MCP Apps capabilities",
-      label: key,
+      label: label ?? key,
       path: `mcpProfile.apps.mcpAppsOverrides.${key} (effective)`,
-      description,
+      description: comparisonDescription ?? description,
       kind: { kind: "boolean" },
       read: (cfg) =>
-        untestedCatalogAppValue(cfg, [key]) ? undefined : effMcpApps(cfg)[key],
+        untestedCatalogAppValue(cfg, [key])
+          ? undefined
+          : mcpAppsDimensionEnabled(effMcpApps(cfg), key),
     })
   ),
   // Read the RESOLVED matrix, not the raw override, exactly like every

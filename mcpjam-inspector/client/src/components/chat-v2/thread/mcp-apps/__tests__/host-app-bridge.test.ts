@@ -108,6 +108,30 @@ describe("registerHostBridgeHandlers — capability gating (advertise = enforce)
     expect(bridge.ondownloadfile).toBeUndefined();
   });
 
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])("handles reads=%s and listing=%s independently", async (reads, listing) => {
+    const bridge = makeStubBridge();
+    const onListResources = vi.fn().mockResolvedValue({ resources: [] });
+    const onReadResource = vi.fn().mockResolvedValue({ contents: [] });
+    register(bridge, {
+      effectiveHostCapabilities: reads ? { serverResources: {} } : {},
+      getMatrix: () => ({ serverResourcesList: listing }),
+      callbacks: { onReadResource, onListResources },
+    });
+    const read = bridge.onreadresource?.({ uri: "test://item" }, {});
+    if (reads) await expect(read).resolves.toEqual({ contents: [] });
+    else await expect(read).rejects.toMatchObject({ code: -32601 });
+    expect(Boolean(bridge.onlistresourcetemplates)).toBe(reads);
+    expect(Boolean(bridge.onlistresources)).toBe(listing);
+    await bridge.onlistresources?.({ cursor: "next" });
+    if (listing) expect(onListResources).toHaveBeenCalledWith({ cursor: "next" });
+    else expect(onListResources).not.toHaveBeenCalled();
+  });
+
   it("keeps the unconditional handlers installed even with all caps off", () => {
     const bridge = makeStubBridge();
     register(bridge, { effectiveHostCapabilities: NO_CAPS });
