@@ -1,3 +1,4 @@
+import { journeyStepFields } from "../services/evals/journey-dispatch.js";
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
 import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
@@ -4314,6 +4315,7 @@ async function processOneStep(ctx: StepContext): Promise<{
               }
             : {}),
           ...(extraBodyFields ?? {}),
+          ...journeyStepFields(extraBodyFields, stepIndex),
           // A hosted eval's own `toolChoice` rides in `extraBodyFields`.
           ...(extraBodyFields?.toolChoice
             ? {
