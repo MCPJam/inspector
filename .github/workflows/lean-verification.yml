@@ -1,0 +1,66 @@
+name: Lean verification
+
+# Checks the Lean models of conformance rules in sdk/verification (MACR-65):
+# every proof, the axiom audit, and that the fixture table the SDK replays in
+# sdk/tests/verification is current. The SDK tests that replay the table run
+# in Tests with everything else and need no Lean. Reporting only, not a
+# required check, until the plan's CI step (I13) decides otherwise.
+
+on:
+  pull_request:
+    paths:
+      - "sdk/verification/**"
+      - "sdk/tests/verification/**"
+      - ".github/workflows/lean-verification.yml"
+  push:
+    branches: [main]
+    paths:
+      - "sdk/verification/**"
+      - "sdk/tests/verification/**"
+      - ".github/workflows/lean-verification.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    name: Lean proofs and fixture table
+    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    # About 3x a cold run (toolchain download plus a few seconds of build).
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: sdk/verification
+    steps:
+      - uses: actions/checkout@v7
+
+      # The toolchain is the one `lean-toolchain` pins; elan fetches it.
+      - name: Cache the Lean toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.elan
+          key: elan-v4.5.0-${{ runner.os }}-${{ hashFiles('sdk/verification/lean-toolchain') }}
+
+      - name: Install elan v4.5.0
+        working-directory: ${{ runner.temp }}
+        env:
+          ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+        run: |
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl -sSfL -o elan.tar.gz \
+              https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            echo "$ELAN_SHA256  elan.tar.gz" | sha256sum -c -
+            tar -xzf elan.tar.gz
+            ./elan-init -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Check every proof and the axiom audit
+        run: lake build
+
+      - name: Check the fixture table is current
+        run: lake exe export-fixtures --check fixtures/s237.json
