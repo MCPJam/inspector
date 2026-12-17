@@ -196,7 +196,7 @@ export function formatDisclosureNotice(
       ? "  Retention: kept indefinitely"
       : disclosure.retention.policyDays != null
       ? `  Retention: swept after ${disclosure.retention.policyDays} day(s)`
-      : "  Retention: retention not stated"
+      : "  Retention: not stated"
   );
   lines.push(
     disclosure.region.stated

@@ -3878,7 +3878,7 @@ test("eval run --wait --format human shows the data-handling notice once per dis
   }
 });
 
-test("formatDisclosureNotice prints 'retention not stated' when retention days are missing", () => {
+test("formatDisclosureNotice prints 'Retention: not stated' when retention days are missing", () => {
   const rendered = formatDisclosureNotice({
     contractVersion: 1,
     computedAt: 1_700_000_000_000,
@@ -3931,7 +3931,7 @@ test("formatDisclosureNotice prints 'retention not stated' when retention days a
       },
     ],
   });
-  assert.match(rendered, /Retention: retention not stated/);
+  assert.match(rendered, /Retention: not stated/);
   assert.match(rendered, /Subprocessors: OpenRouter/);
   assert.equal(rendered.includes("? day(s)"), false);
 });
