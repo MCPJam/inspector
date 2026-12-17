@@ -4,8 +4,8 @@ import {
   HarnessToolNameCollisionError,
   identifyHarnessTool,
   registerHostToolNames,
-  runtimeToolNameSegment,
 } from "../harness-tool-names";
+import { runtimeToolNameSegment } from "../mcp-config";
 
 const BITS = [
   "cad.tray",
@@ -14,6 +14,47 @@ const BITS = [
   "settings.update",
   "ping",
 ];
+
+describe("user tool names", () => {
+  it.each(["anthropic", "unknown"])("preserves Claude Code tools at and beyond the qualified limit with %s", (provider) => {
+    const fit = "x".repeat(97);
+    const tools = [fit, fit + "a", fit + "b"];
+    const names = registerHostToolNames(
+      tools.map((toolName) => ({ serverId: "shop", toolName, baseName: "mcp__shop__" + toolName })),
+      { harness: "claude-code", provider },
+    );
+    expect(names.wireName("shop", fit)).toBe("mcp__shop__" + fit);
+    expect(names.renames.map((r) => r.originalName)).toEqual(tools.slice(1));
+    expect(names.renames[0].reasons).toEqual([
+      "claude-code-qualified-length", "collision", "rule-claude-code",
+    ]);
+    for (const toolName of tools) {
+      const wire = names.wireName("shop", toolName);
+      expect(("mcp__harness-tools__" + wire).length).toBe(128);
+      expect(names.registry.get(wire)).toEqual({ serverId: "shop", toolName });
+    }
+  });
+
+  it.each(["codex", "copilot-cli"] as const)("keeps %s routing prefixes out of warnings", (harness) => {
+    const toolName = "a".repeat(128);
+    const baseName = "mcp__shop__" + toolName;
+    const names = registerHostToolNames([{ serverId: "shop", toolName, baseName }], {
+      harness, provider: "openai",
+    });
+    expect(names.wireName("shop", toolName)).toBe(baseName);
+    expect(names.renames).toEqual([]);
+  });
+
+  it("applies the harness character rule separately from the model limit", () => {
+    const entries = [{ serverId: "shop", toolName: "a.b", baseName: "mcp__shop__a.b" }];
+    expect(registerHostToolNames(entries, { provider: "google" }).renames).toEqual([]);
+    expect(registerHostToolNames(entries, { provider: "unknown" }).renames).toEqual([]);
+    const projected = registerHostToolNames(entries, { harness: "claude-code" });
+    expect(projected.renames).toEqual([
+      { originalName: "a.b", modelName: "a_b", reasons: ["dots", "rule-claude-code"] },
+    ]);
+  });
+});
 
 describe("runtimeToolNameSegment", () => {
   it("replaces each character Claude Code rejects with an underscore", () => {
@@ -82,7 +123,7 @@ describe("registerHostToolNames", () => {
         baseName: "mcp__bits__cad.tray",
       },
       { serverId: "bits", toolName: "ping", baseName: "mcp__bits__ping" },
-    ]);
+    ], { provider: "anthropic" });
     expect(names.wireName("bits", "cad.tray")).toBe("mcp__bits__cad_tray");
     expect(names.wireName("bits", "ping")).toBe("mcp__bits__ping");
     expect([...names.registry]).toEqual([
@@ -95,7 +136,7 @@ describe("registerHostToolNames", () => {
     const names = registerHostToolNames([
       { serverId: "shop", toolName: "a.b", baseName: "mcp__shop__a.b" },
       { serverId: "shop", toolName: "a_b", baseName: "mcp__shop__a_b" },
-    ]);
+    ], { provider: "anthropic" });
     const dotted = names.wireName("shop", "a.b");
     const underscored = names.wireName("shop", "a_b");
     expect(dotted).not.toBe(underscored);
@@ -110,12 +151,12 @@ describe("registerHostToolNames", () => {
   });
 
   it("truncates long names and still maps them back", () => {
-    const toolName = `report.${"x".repeat(80)}`;
+    const toolName = `report.${"x".repeat(122)}`;
     const names = registerHostToolNames([
       { serverId: "bits", toolName, baseName: `mcp__bits__${toolName}` },
-    ]);
+    ], { provider: "openai" });
     const wire = names.wireName("bits", toolName);
-    expect(wire).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    expect(wire).toBe("mcp__bits__" + "report_" + "x".repeat(121));
     expect(names.registry.get(wire)).toEqual({ serverId: "bits", toolName });
   });
 

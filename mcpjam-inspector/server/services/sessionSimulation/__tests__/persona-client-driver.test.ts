@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { jsonSchema, type ToolSet } from "ai";
+import { personaDeniedCallResult } from "@/shared/tool-approval";
+import { evalTraceSpanZ, type EvalTraceSpan } from "@/shared/eval-trace";
+import { wrapBackendToolsForTrace } from "../../evals/eval-trace-capture.js";
 import {
   createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
@@ -18,6 +21,32 @@ const question = {
 } as const;
 
 describe("goal-run client actions", () => {
+  it.each([
+    { response: '{"action":"deny"}', expected: { clientRefused: true }, absent: "clientDenial" },
+    { response: "{}", expected: { clientDenial: "refused" }, absent: "clientRefused" },
+  ])("records trusted refusal attribution when the persona answers $response", async ({
+    response, expected, absent,
+  }) => {
+    const execute = vi.fn();
+    const signal = new AbortController().signal;
+    const driver = createPersonaClientDriver({ choose: async () => response, turnSignal: () => signal });
+    const tools = withPersonaToolApprovals({
+      work: { inputSchema: jsonSchema({ type: "object" }), _serverId: "fixture",
+        needsApproval: true, execute },
+    } satisfies ToolSet, ["fixture"], driver);
+    const spans: EvalTraceSpan[] = [];
+    const traced = wrapBackendToolsForTrace(tools, {
+      runStartedAt: Date.now(), promptIndex: 0, stepIndex: 0, spans,
+    });
+    await traced.work.execute?.({}, { toolCallId: "blocked", messages: [] });
+
+    expect(execute).not.toHaveBeenCalled();
+    const span = spans.find((span) => span.category === "tool");
+    expect(span).toMatchObject({ status: "error", toolCallId: "blocked", ...expected });
+    expect(span).not.toHaveProperty(absent);
+    expect(evalTraceSpanZ.parse(span)).toMatchObject(expected);
+  });
+
   it("validates form answers and records ordered receipts without the values", async () => {
     const signal = new AbortController().signal;
     const choose = vi
@@ -71,6 +100,7 @@ describe("goal-run client actions", () => {
       access_token: "a-sensitive-value",
     })).toBe(false);
     expect(choose).toHaveBeenCalledTimes(1);
+    expect(driver.deniedByPersona("call-2")).toBe(false);
   });
 
   it("declines URL mode and expires a slow answer without accepting late data", async () => {
@@ -159,9 +189,10 @@ describe("goal-run client actions", () => {
       driver,
     );
     const options = { toolCallId: "tool-1", messages: [], abortSignal: signal };
-    expect(await tools.work.execute?.({}, options)).toMatchObject({
-      isError: true,
-    });
+    expect(await tools.work.execute?.({}, options)).toEqual(
+      personaDeniedCallResult(),
+    );
+    expect(driver.deniedByPersona("tool-1")).toBe(true);
     expect(execute).not.toHaveBeenCalled();
     await tools.work.execute?.({}, { ...options, toolCallId: "tool-2" });
     await tools.work.execute?.({}, { ...options, toolCallId: "tool-2" });

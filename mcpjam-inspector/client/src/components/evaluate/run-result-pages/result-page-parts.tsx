@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
-import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
-import { cn } from "@mcpjam/design-system/cn";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { IterationResultBadge as SharedIterationResultBadge } from "@/components/evals/iteration-result-header";
 import { outcomeLabel } from "./outcome";
 
 export function ResultPageTitle({
@@ -25,7 +24,9 @@ export function ResultPageTitle({
           </h1>
           {badge}
         </div>
-        {meta ? <p className="text-sm text-muted-foreground">{meta}</p> : null}
+        {meta ? (
+          <p className="text-sm text-muted-foreground">{meta}</p>
+        ) : null}
       </div>
       {actions ? (
         <div className="flex shrink-0 items-center gap-2">{actions}</div>
@@ -36,21 +37,7 @@ export function ResultPageTitle({
 
 export function IterationResultBadge({ result }: { result: string }) {
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "rounded-full text-[10px] font-semibold uppercase tracking-wide",
-        result === "passed"
-          ? "border-success/30 bg-success/10 text-success"
-          : result === "failed" || result === "timed_out"
-            ? "border-destructive/30 bg-destructive/10 text-destructive"
-            : result === "pending"
-              ? "border-pending/30 bg-pending/10 text-pending"
-              : "border-border bg-muted text-muted-foreground",
-      )}
-    >
-      {outcomeLabel(result)}
-    </Badge>
+    <SharedIterationResultBadge result={result} label={outcomeLabel(result)} />
   );
 }
 

@@ -1,3 +1,4 @@
+import { admissionReasons } from "./admission-reasons";
 import { version } from "../package.json";
 import { POSTHOG_PROJECT_KEY } from "./posthog-project";
 import { APP_LOAD_STALL_CODES } from "./app-load-stall";
@@ -10,6 +11,16 @@ import {
   LOCAL_WEBHOOK_FAILURE_CATEGORIES,
   LOCAL_WEBHOOK_RECEIVER_KINDS,
 } from "./local-webhook-telemetry";
+import {
+  BILLING_BACKEND_CODES,
+  BILLING_ERROR_ACTIONS,
+  BILLING_ERROR_ACTIVITIES,
+  BILLING_ERROR_CODES,
+  BILLING_ERROR_DISPLAYS,
+  BILLING_ERROR_PLANS,
+  BILLING_ERROR_ROLES,
+  BILLING_LIMIT_KINDS,
+} from "./billing-error-event";
 
 export const TELEMETRY_POLICY_HEADER = "x-mcpjam-telemetry-policy";
 
@@ -29,6 +40,14 @@ const AUTO_OAUTH_PROMPT = {
 export const STRICT_COUNT_MAX = 1_000_000;
 
 const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
+  app_admission_recovery: {
+    outcome: ["attempt", "approved", "denied", "timeout", "retry", "unavailable"],
+  },
+  app_admission_failed: {
+    phase: ["open", "renew", "recover"],
+    status: "count",
+    reason: admissionReasons,
+  },
   extension_launch_completed: {
     location: ["host_workspace"],
     launch_kind: ["thread", "global", "file", "quick-action", "settings"],
@@ -36,6 +55,7 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     outcome: ["success", "failure"],
     failure_stage: ["none", "execution", "rendering", "timeout", "unknown"],
     deployment: ["hosted", "self_hosted"],
+    environment: EXTENSION_OPERATION_PROPERTIES.environment,
     source: ["client"],
   },
   extension_operation_completed: {
@@ -124,6 +144,24 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   server_auto_oauth_prompt_resolved: {
     ...AUTO_OAUTH_PROMPT,
     decision: ["continue", "not_now", "dismiss", "superseded"],
+  },
+  // Desktop and shared-link sessions are strict; without these entries their
+  // billing refusals would be dropped. The organization group never leaves.
+  billing_error_shown: {
+    error_code: BILLING_ERROR_CODES,
+    backend_code: BILLING_BACKEND_CODES,
+    limit_kind: BILLING_LIMIT_KINDS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
+    display: BILLING_ERROR_DISPLAYS,
+    plan: BILLING_ERROR_PLANS,
+    role: BILLING_ERROR_ROLES,
+  },
+  billing_error_action: {
+    error_code: BILLING_ERROR_CODES,
+    action: BILLING_ERROR_ACTIONS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
   },
   $pageview: {},
   $pageleave: {},

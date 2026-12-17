@@ -25,6 +25,7 @@ import {
   EVAL_PASSED_BADGE_STRONG_CLASS,
 } from "./constants";
 import { CodeEvaluatorLogs } from "./code-grading/code-evaluator-logs";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import {
   isCodeScorerId,
   type CodeEvaluatorLog,
@@ -88,7 +89,7 @@ export function parseScoreIntegrity(
   return raw === "score_integrity_invalid" ? raw : null;
 }
 
-type JoinedScore = {
+export type JoinedScore = {
   score: ScoreResult;
   definition: ResolvedScoreDefinition | null;
 };
@@ -105,7 +106,7 @@ type JoinedScore = {
  * uses @noble/hashes rather than async Web Crypto), and a snapshot holds a
  * handful of definitions, so this is cheap.
  */
-function joinScores(
+export function joinIterationScores(
   scores: ScoreResult[],
   config: EvaluationConfigSnapshot | null,
 ): JoinedScore[] {
@@ -189,7 +190,7 @@ function joinOne(
   score: ScoreResult,
   config: EvaluationConfigSnapshot | null,
 ): JoinedScore {
-  return joinScores([score], config)[0];
+  return joinIterationScores([score], config)[0];
 }
 
 /** Whether this score decides the verdict — see {@link countsTowardGate}. */
@@ -323,7 +324,7 @@ export function ScoresList({
   if (scores.length === 0 && integrity !== "score_integrity_invalid") {
     return null;
   }
-  const joined = joinScores(scores, evaluationConfig);
+  const joined = joinIterationScores(scores, evaluationConfig);
   const code = joined.filter(isCodeRow);
   const gating = joined.filter((row) => isGating(row) && !isCodeRow(row));
   const advisory = joined.filter(
@@ -341,6 +342,12 @@ export function ScoresList({
     .filter((row) => !(hidingJudges && isJudgeRow(row)))
     .filter(countsTowardGate);
   const countedFailures = counted.filter(failsGate).length;
+  // A Required code evaluator that errored left no verdict, so it names the
+  // iteration only when nothing else was measured to fail. A scored row below
+  // its threshold (or an unjoinable one) is a real failure and comes first.
+  const measuredFailure = counted.some(
+    (row) => failsGate(row) && !isUnresolvedCodeRow(row),
+  );
   // An integrity downgrade means the backend could not verify this iteration's
   // gating evidence and flipped its verdict. The surviving rows may all read
   // green — they are the ones that DID validate — so summarizing them as a
@@ -353,15 +360,15 @@ export function ScoresList({
   const summary: { tone: keyof typeof SUMMARY_TONE; label: string } =
     integrityInvalid
       ? { tone: "failed", label: "evaluator evidence did not verify" }
-      : counted.some(isUnresolvedCodeRow)
+      : counted.some(isUnresolvedCodeRow) && !measuredFailure
       ? { tone: "unresolved", label: "unresolved, left out of the pass rate" }
       : counted.length === 0
-      ? { tone: "none", label: "no required evaluators" }
+      ? { tone: "none", label: "No Must pass results to count" }
       : {
           tone: countedFailures === 0 ? "passed" : "failed",
           label: `${counted.length - countedFailures} / ${
             counted.length
-          } required evaluators passed`,
+          } passed · ${ROLE_LEGEND.required.label}`,
         };
   const tone = SUMMARY_TONE[summary.tone];
   const SummaryIcon = tone.icon;
@@ -397,20 +404,19 @@ export function ScoresList({
 
       {evaluationConfig === null ? (
         <div className="rounded border border-border/40 bg-background/40 p-2 text-[11px] text-muted-foreground">
-          No evaluation config was recorded for this iteration, so these scores
-          cannot be resolved to their definitions — whether each one gates is
-          unknown.
+          No evaluator definitions were saved. This iteration does not show which
+          scores count toward the verdict.
         </div>
       ) : null}
 
       <ScoreGroup
-        title="Required"
+        title={ROLE_LEGEND.required.label}
         rows={gating}
         keyPrefix="gating"
         hideJudgeRows={hidingJudges}
       />
       <ScoreGroup
-        title="Advisory"
+        title={ROLE_LEGEND.advisory.label}
         rows={advisory}
         keyPrefix="advisory"
         hideJudgeRows={hidingJudges}
@@ -421,14 +427,14 @@ export function ScoresList({
             Code evaluators
           </div>
           <ScoreGroup
-            title="Required"
+            title={ROLE_LEGEND.required.label}
             rows={code.filter(isGating)}
             keyPrefix="code-required"
             hideJudgeRows={false}
             logs={codeEvaluatorLogs}
           />
           <ScoreGroup
-            title="Advisory"
+            title={ROLE_LEGEND.advisory.label}
             rows={code.filter((row) => !isGating(row))}
             keyPrefix="code-advisory"
             hideJudgeRows={false}
@@ -441,6 +447,7 @@ export function ScoresList({
         rows={unjoinable}
         keyPrefix="unjoinable"
         hideJudgeRows={hidingJudges}
+        logs={codeEvaluatorLogs}
       />
     </div>
   );

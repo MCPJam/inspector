@@ -125,11 +125,16 @@ export async function runAppsConformance(
   options?: ConformanceRunBudget & {
     checkIds?: MCPAppsCheckId[];
     protocolVersion?: McpProtocolVersion;
+    /** The UI tool `ui-tool-result-content-present` calls. */
+    uiToolResultProbe?: ConformanceProbe;
   },
 ): Promise<{ success: boolean; result: MCPAppsConformanceResult }> {
   const checkFields = {
     ...conformanceBudgetFields(options),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
+    ...(options?.uiToolResultProbe
+      ? { uiToolResultProbe: options.uiToolResultProbe }
+      : {}),
     ...(options?.protocolVersion
       ? { protocolVersion: options.protocolVersion }
       : {}),
@@ -234,6 +239,8 @@ export async function startOAuthConformance(
 export async function submitOAuthConformanceCode(input: {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   iss?: string;
 }, options?: { signal?: AbortSignal }): Promise<{ success: boolean }> {

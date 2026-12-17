@@ -270,6 +270,43 @@ describe("managed connection ownership", () => {
     },
   );
 
+  it("installs owned input and MRTR collector for hosted Claude Code even without native forwarding", async () => {
+    vi.stubEnv("HARNESS_NATIVE_FORWARDING", "false");
+    m.authorize.mockClear();
+    const resources = new TurnResources((error) => {
+      throw error;
+    });
+    const app = new Hono();
+    app.post("/", async (c) => {
+      const prepared = await prepareManagedConnections({
+        c,
+        rawBody: { hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION },
+        bearerToken: "bearer",
+        rpcCollector: createHostedRpcLogCollector({}),
+        resources,
+        setup: {
+          ...setup,
+          turnRail: "hosted",
+          hostId: "host",
+          isHostAuthoritative: false,
+          resolvedExecution: { ...setup.resolvedExecution, harness: "claude-code" },
+        },
+        onOAuthServerUrls: () => {},
+      });
+      return c.json({ ownedInput: prepared.harnessOwnedInput });
+    });
+    const response = await app.request("/", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ownedInput: true });
+    const authorizeOptions = m.authorize.mock.calls.at(-1)?.[7] as
+      | { mrtrInputCollectorForServer?: (serverId: string, orgId?: string) => unknown }
+      | undefined;
+    expect(
+      authorizeOptions?.mrtrInputCollectorForServer?.("srv-1", "ordinary-org"),
+    ).toBeTypeOf("function");
+    await resources.dispose();
+  });
+
   it.each([true, false])(
     "resolves the bearer again for a 401 refresh, an exchanged token's too: %s",
     async (exchanged) => {

@@ -80,10 +80,12 @@ async function mcpjamOpenClaudeTurn(spec, turn, start) {
   const raw = state.query;
   const baseCost = state.cost;
   const reused = state.initialized === true;
+  const priorSessionId = state.sessionId;
+  let stage = "starting Claude Code";
   const within = async (promise,ms) => {
     let timer;
     try { return await Promise.race([promise,new Promise((_,reject) => {
-      timer=setTimeout(()=>reject(new Error("Claude did not confirm the message configuration.")),ms);
+      timer=setTimeout(()=>reject(new Error(\`Claude did not confirm the message configuration while \${stage}. Check your server connections and send your message again.\`)),ms);
     })]); } finally { clearTimeout(timer); }
   };
   abortSignal?.addEventListener("abort",stop,{once:true});
@@ -92,6 +94,7 @@ async function mcpjamOpenClaudeTurn(spec, turn, start) {
     // Resolve all configuration before the SDK receives even the first byte of the prompt.
     const configure = async () => {
       if (reused) {
+        stage = "applying message settings";
         if (JSON.stringify(state.settings) !== JSON.stringify(settings)) {
           const update = {...settings};
           for (const key of Object.keys(state.settings ?? {})) if (!(key in update)) update[key] = null;
@@ -103,6 +106,7 @@ async function mcpjamOpenClaudeTurn(spec, turn, start) {
           await raw.setMaxThinkingTokens(thinking?.type === "enabled" ? thinking.budgetTokens : thinking?.type === "disabled" ? 0 : null);
         // SDK servers retain their callback object when the name is unchanged.
         // Disconnect the previous message's callbacks before attaching new ones.
+        stage = "updating MCP servers";
         if (Object.values(mcpServers ?? {}).some(server => server.type === "sdk")) {
           const remote = Object.fromEntries(Object.entries(mcpServers).filter(([,server]) => server.type !== "sdk"));
           const detached = await raw.setMcpServers(remote);
@@ -113,12 +117,13 @@ async function mcpjamOpenClaudeTurn(spec, turn, start) {
       }
       const expected = Object.keys(mcpServers ?? {});
       const removed = (state.servers ?? []).filter(name => !expected.includes(name));
+      stage = "waiting for MCP servers to connect";
       while (expected.length || removed.length) {
         if (state.owner !== owner) throw new Error("The Claude message ended.");
         const inventory = await raw.mcpServerStatus();
         const statuses = expected.map(name => inventory.find(s => s.name === name)?.status);
         if (statuses.every(status=>status === "connected") && !inventory.some(s=>removed.includes(s.name))) break;
-        if (statuses.some(s=>s !== undefined && s !== "pending" && s !== "connected")) throw new Error("Claude could not connect an MCP server.");
+        if (statuses.some(s=>s !== undefined && s !== "pending" && s !== "connected")) throw new Error("Claude could not connect an MCP server. Check your server connections and send your message again.");
         await new Promise(resolve=>setTimeout(resolve,50));
       }
       Object.assign(state,{model,permissionMode,thinking,settings,servers:expected,initialized:true});
@@ -137,6 +142,12 @@ async function mcpjamOpenClaudeTurn(spec, turn, start) {
   } catch (err) {
     abortSignal?.removeEventListener("abort",stop);
     retire();
+    if (reused && stage !== "waiting for MCP servers to connect" && !abortSignal?.aborted && !turn.abortSignal.aborted) {
+      return mcpjamOpenClaudeTurn({
+        ...spec,
+        options: { ...options, ...(priorSessionId && !resume ? { resume: priorSessionId } : {}) }
+      }, turn, start);
+    }
     throw err;
   }
   const iterator = raw[Symbol.asyncIterator]();
@@ -174,6 +185,7 @@ async function mcpjamOpenClaudeTurn(spec, turn, start) {
           owner.completed.add(msg.command_uuid);
         }
       };
+      stage = "finishing the previous message";
       await within(complete(),500);
       state.owner=undefined;
     } catch { retire(); } finally { abortSignal?.removeEventListener("abort",stop); }

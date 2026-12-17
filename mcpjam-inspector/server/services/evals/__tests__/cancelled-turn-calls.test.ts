@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { trackTurnCalls } from "../cancelled-turn-calls";
+import {
+  trackIterationCalls,
+  trackTurnCalls,
+} from "../cancelled-turn-calls";
+import { CLIENT_DENIAL_MARKER } from "@/shared/tool-approval";
 
 const call = (toolCallId: string, toolName: string, serverId?: string) => ({
   toolCallId,
@@ -22,7 +26,7 @@ describe("trackTurnCalls", () => {
     turn.call(call("c2", "update_item", "items"));
     turn.call(call("c3", "create_item", "items"));
     turn.call(call("c4", "Bash"));
-    turn.result({ toolCallId: "c2" });
+    turn.result({ toolCallId: "c2", isError: false });
 
     expect(turn.stopped()).toEqual({
       calls: [
@@ -44,5 +48,81 @@ describe("trackTurnCalls", () => {
     expect(turn.stopped().uncertainWrites).toEqual([
       { toolName: "list_items", serverId: "other", toolCallId: "c1" },
     ]);
+  });
+
+  it("keeps a write uncertain when its call failed without a server answer", () => {
+    const turn = trackTurnCalls(manager);
+    turn.call(call("c1", "create_item", "items"));
+    turn.call(call("c2", "update_item", "items"));
+    // The client gave up on c1 while the server could still commit it.
+    turn.result({ toolCallId: "c1", isError: true });
+    turn.result({ toolCallId: "c2", isError: true, notDispatched: true });
+    expect(turn.stopped().uncertainWrites).toEqual([
+      { toolName: "create_item", serverId: "items", toolCallId: "c1" },
+    ]);
+  });
+
+  it("keeps a write uncertain when it succeeded after the run was last seen live", () => {
+    let clock = 100;
+    const turn = trackTurnCalls(manager, () => clock);
+    turn.call(call("c1", "create_item", "items"));
+    turn.call(call("c2", "update_item", "items"));
+    turn.result({ toolCallId: "c1", isError: false });
+    clock = 300;
+    // Cancel may have landed between the last live read (200) and this one.
+    turn.result({ toolCallId: "c2", isError: false });
+
+    expect(turn.stopped(200).uncertainWrites).toEqual([
+      { toolName: "update_item", serverId: "items", toolCallId: "c2" },
+    ]);
+    expect(turn.stopped().uncertainWrites).toEqual([]);
+  });
+
+  it("settles a denied write whenever its result arrives, since it never ran", () => {
+    let clock = 100;
+    const turn = trackTurnCalls(manager, () => clock);
+    turn.call(call("c1", "create_item", "items"));
+    turn.call(call("c2", "update_item", "items"));
+    clock = 300;
+    turn.result({
+      toolCallId: "c1",
+      isError: false,
+      rawResult: { content: [], [CLIENT_DENIAL_MARKER]: "denied" },
+    });
+    turn.result({ toolCallId: "c2", isError: true, notDispatched: true });
+
+    expect(turn.stopped(200).uncertainWrites).toEqual([]);
+    // Cancel before the worker ever saw the run live.
+    expect(turn.stopped(Number.NEGATIVE_INFINITY).uncertainWrites).toEqual([]);
+  });
+});
+
+describe("trackIterationCalls", () => {
+  const manager = { getAllToolAnnotations: () => ({}) };
+
+  it("names the uncertain writes of every turn, including finished ones", () => {
+    let clock = 0;
+    const iteration = trackIterationCalls(manager);
+    const first = iteration.turn();
+    first.call(call("c1", "create_item", "items"));
+    clock = 50;
+    first.result({ toolCallId: "c1", isError: false });
+    const second = iteration.turn();
+    second.call(call("c2", "update_item", "items"));
+
+    expect(iteration.dispatchedWrite()).toBe(true);
+    expect(iteration.uncertainWrites()).toEqual([
+      { toolName: "update_item", serverId: "items", toolCallId: "c2" },
+    ]);
+    expect(iteration.uncertainWrites(clock - 10)).toEqual([
+      { toolName: "create_item", serverId: "items", toolCallId: "c1" },
+      { toolName: "update_item", serverId: "items", toolCallId: "c2" },
+    ]);
+  });
+
+  it("has no write to confirm when no turn called an MCP tool", () => {
+    const iteration = trackIterationCalls(manager);
+    iteration.turn().call(call("c1", "Bash"));
+    expect(iteration.dispatchedWrite()).toBe(false);
   });
 });

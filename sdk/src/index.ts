@@ -7,9 +7,11 @@
 // The Node resolver for every MCPJam request this entry can make, the IT
 // settings file and its lock included.
 import "./deployment/node-entry.js";
+import "./internal/tool-name-reporter-node.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
+export { markAuthRefreshDeclined } from "./mcp-client-manager/auth-provider-recovery.js";
 
 // Server configuration types
 export type {
@@ -447,6 +449,7 @@ export type {
   ServerSnapshotDependencies,
 } from "./server-snapshot.js";
 export {
+  diffRoundSkills,
   diffServerSnapshots,
   collectAndDiffServerSnapshot,
   buildServerDiffReport,
@@ -1549,6 +1552,7 @@ export {
   READINESS_ERAS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   canRunConformance,
   isHttpServerConfig,
 } from "./mcp-conformance/index.js";
@@ -1592,6 +1596,7 @@ export type {
   MCPAppsCheckResult,
   MCPAppsCheckStatus,
   MCPAppsConformanceConfig,
+  MCPAppsConformanceFixtures,
   MCPAppsConformanceResult,
   MCPAppsConformanceSuiteConfig,
   MCPAppsConformanceSuiteDefaults,
@@ -1600,6 +1605,7 @@ export type {
   MCPAppsReadinessId,
   MCPAppsReadinessWarning,
   MCPAppsResourceReadOutcome,
+  MCPAppsToolCallFixture,
 } from "./apps-conformance/index.js";
 export {
   MCP_APPS_CHECK_CATEGORIES,

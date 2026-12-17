@@ -23,6 +23,17 @@ const badgeVariants = cva(
         inverse:
           "border-transparent bg-popover text-popover-foreground",
       },
+      // A status or severity, as a tint with the reading foreground: small
+      // text on a solid status fill falls below AA (see DESIGN.md, Colors).
+      // Danger keeps `text-destructive`, the one tint whose text is its hue.
+      tone: {
+        neutral: "border-border bg-muted text-foreground",
+        pending: "border-pending/40 bg-pending/10 text-foreground",
+        info: "border-info/40 bg-info/10 text-foreground",
+        success: "border-success/40 bg-success/10 text-foreground",
+        warning: "border-warning/50 bg-warning/15 text-foreground",
+        danger: "border-destructive/40 bg-destructive/10 text-destructive",
+      },
     },
     defaultVariants: {
       variant: "default",
@@ -33,6 +44,7 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant,
+  tone,
   asChild = false,
   ...props
 }: React.ComponentProps<"span"> &
@@ -42,7 +54,16 @@ function Badge({
   return (
     <Comp
       data-slot="badge"
-      className={cn(badgeVariants({ variant }), className)}
+      data-tone={tone ?? undefined}
+      className={cn(
+        // A tone brings its own fill, so it sits on the outline variant
+        // unless the caller asks for another.
+        badgeVariants({
+          variant: variant ?? (tone ? "outline" : undefined),
+          tone,
+        }),
+        className,
+      )}
       {...props}
     />
   );

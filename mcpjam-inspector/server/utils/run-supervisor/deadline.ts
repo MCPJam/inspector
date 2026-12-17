@@ -66,7 +66,9 @@ export interface DeadlineHandle {
   readonly budgetMs: number;
   /** This handle's clock once IT fired; `undefined` while it has not. */
   firedClock(): DeadlineClock | undefined;
-  /** Wall time since the handle was created, in ms. */
+  /** Pause only this timer, never its parent. Returns an idempotent resume. */
+  pause(): () => void;
+  /** Active time since the handle was created, in ms. */
   elapsedMs(): number;
   /** What is left of this budget, floored at 0. */
   remainingMs(): number;
@@ -166,7 +168,9 @@ export function withDeadline(
   options: WithDeadlineOptions = {},
 ): DeadlineHandle {
   const now = options.now ?? Date.now;
-  const startedAt = now();
+  let startedAt = now();
+  let pausedAt: number | undefined;
+  const elapsedMs = () => (pausedAt ?? now()) - startedAt;
   const controller = new AbortController();
   let fired: DeadlineClock | undefined;
   let disposed = false;
@@ -178,14 +182,15 @@ export function withDeadline(
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (budgetMs <= 0) {
-    fire();
-  } else if (budgetMs <= MAX_TIMER_MS) {
-    timer = setTimeout(fire, budgetMs);
+  const arm = (ms: number) => {
+    if (ms <= 0) return fire();
+    if (ms > MAX_TIMER_MS) return;
+    timer = setTimeout(fire, ms);
     // A Node `Timeout`; absent under other runtimes and in some fake-timer
     // implementations, hence the optional call.
     (timer as { unref?: () => void }).unref?.();
-  }
+  };
+  arm(budgetMs);
   // Above `MAX_TIMER_MS` (or `Infinity`) NO timer is armed and this deadline
   // simply never fires. That is the honest reading of "no bound" — and it is
   // the safe one: `setTimeout` silently truncates anything past the 32-bit
@@ -201,8 +206,22 @@ export function withDeadline(
     clock,
     budgetMs,
     firedClock: () => fired,
-    elapsedMs: () => Math.max(0, now() - startedAt),
-    remainingMs: () => Math.max(0, budgetMs - (now() - startedAt)),
+    elapsedMs: () => Math.max(0, elapsedMs()),
+    remainingMs: () => Math.max(0, budgetMs - elapsedMs()),
+    pause: () => {
+      if (pausedAt !== undefined || disposed || composed.signal.aborted)
+        return () => {};
+      if (timer !== undefined) clearTimeout(timer);
+      pausedAt = now();
+      let resumed = false;
+      return () => {
+        if (resumed || pausedAt === undefined) return;
+        resumed = true;
+        startedAt += now() - pausedAt;
+        pausedAt = undefined;
+        if (!disposed && !composed.signal.aborted) arm(budgetMs - elapsedMs());
+      };
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;

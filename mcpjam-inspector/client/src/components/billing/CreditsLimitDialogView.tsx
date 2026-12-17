@@ -28,6 +28,7 @@ export interface CreditsLimitDialogViewProps {
   onBuyCredits: () => void;
   onExplorePlans: () => void;
   onUseOwnKey: () => void;
+  onRequestUpgrade?: () => void;
   onDismiss: () => void;
   modal?: boolean;
 }
@@ -48,6 +49,7 @@ export function CreditsLimitDialogView({
   onBuyCredits,
   onExplorePlans,
   onUseOwnKey,
+  onRequestUpgrade,
   onDismiss,
   modal = true,
 }: CreditsLimitDialogViewProps) {
@@ -82,6 +84,7 @@ export function CreditsLimitDialogView({
               requestAction={isFreePlan ? "upgrade" : "buyCredits"}
               organizationId={organizationId}
               engagementContext={engagementContext}
+              onRequested={onRequestUpgrade}
             />
             {showRequestUpgrade && (
               <Button variant="link" onClick={onUseOwnKey}>

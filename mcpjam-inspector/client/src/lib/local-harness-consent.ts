@@ -27,7 +27,7 @@
  * returns a tilde-shortened display root and nothing else.
  */
 import { authFetch } from "@/lib/session-token";
-import type { LocalHarnessConsentExpectations } from "@/shared/local-harness-consent-terms";
+import { LOCAL_FOLDER_CONSENT_REVOKED, type LocalHarnessConsentExpectations } from "@/shared/local-harness-consent-terms";
 import {
   DEFAULT_LOCAL_HARNESS_ID,
   LOCAL_HARNESS_IDS,
@@ -343,6 +343,7 @@ export interface LocalHarnessRuntimeStatus {
 }
 
 export interface LocalHarnessAvailabilityView {
+  consentRevoked?: boolean;
   autoApproveAcknowledged?: boolean;
   preferredVenue?: "local" | "hosted";
   setupAvailable?: boolean;
@@ -687,19 +688,18 @@ export async function revokeLocalHarnessConsent(
   harnessId: LocalHarnessClientId = DEFAULT_LOCAL_HARNESS_ID,
 ): Promise<void> {
   const stored = loadStoredLocalHarnessConsent(projectId, harnessId);
-  // The server's "forget" revokes the project's authorization for every local
-  // harness on this machine, so every cached launch credential for the
-  // project goes with it.
-  for (const id of Object.keys(LOCAL_HARNESS_CLIENT_NAMES) as LocalHarnessClientId[]) {
-    persist(projectId, null, id);
-  }
   try {
     await localHarnessRequest(
       "consent/revoke",
       { ...(stored ? { grantId: stored.grantId } : {}), projectId, forget: true },
     );
   } catch {
-    // Already forgotten locally; the TTL and the server's own sweep finish it.
+    // The grant's TTL and the server's sweep are the backstop.
+  } finally {
+    // Invalidate subscribers after the server has processed the revocation.
+    for (const id of Object.keys(LOCAL_HARNESS_CLIENT_NAMES) as LocalHarnessClientId[]) {
+      persist(projectId, null, id);
+    }
   }
 }
 
@@ -732,6 +732,8 @@ export async function stopAllLocalHarnessSessions(): Promise<boolean> {
   }
 }
 
+export class LocalFolderConsentRevokedError extends Error {}
+
 /** Durable authorization lives on the server; this cache is only a launch credential. */
 export async function ensureLocalHarnessReady(projectId: string, setup = false, signal?: AbortSignal, onProgress?: (message: string) => void, harnessId: LocalHarnessClientId = DEFAULT_LOCAL_HARNESS_ID, workspaceGrantId?: string, expect?: LocalHarnessConsentExpectations): Promise<StoredLocalHarnessConsent> {
   const name = LOCAL_HARNESS_CLIENT_NAMES[harnessId];
@@ -742,6 +744,9 @@ export async function ensureLocalHarnessReady(projectId: string, setup = false, 
     signal,
   });
   const result = await response.json();
+  if (!response.ok && result.code === LOCAL_FOLDER_CONSENT_REVOKED) {
+    throw new LocalFolderConsentRevokedError(result.error);
+  }
   if (!response.ok) throw new Error(result.error ?? `${name} setup failed. Please retry.`);
   if (response.status === 202) {
     onProgress?.(`Installing ${name}…`);

@@ -44,6 +44,20 @@ export interface RawSseEvent {
   terminated: boolean;
 }
 
+export function sseMessagePayloads(
+  event: RawSseEvent,
+  protocolVersion: string | undefined
+): readonly unknown[] {
+  if (!event.terminated || (event.event && event.event !== "message")) {
+    return [];
+  }
+  return protocolVersion === "2025-03-26" &&
+    Array.isArray(event.json) &&
+    event.json.length > 0
+    ? event.json
+    : [event.json];
+}
+
 export interface RawRequest {
   method: string;
   url: string;
@@ -58,6 +72,8 @@ export interface RawResponse {
   status: number;
   statusText: string;
   headers: Record<string, string>;
+  /** Updated as a live SSE body is consumed. Never retain the bytes. */
+  utf8?: { invalid: boolean };
   /** Full response body as text ("" for a body-less response). */
   bodyText: string;
   /** Parsed body when the payload is a single JSON document, else undefined. */
@@ -278,11 +294,40 @@ export function decodeResponseBody(
   return parsed === undefined ? {} : { json: parsed };
 }
 
+// The normal decoder replaces bad bytes with U+FFFD, which is also valid
+// text. Check the original chunks separately, including a partial final code
+// point only on a clean EOF. Never change the bytes delivered to the client.
+export function validateStream(
+  utf8: { invalid: boolean }
+): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  function read(chunk?: Uint8Array) {
+    if (utf8.invalid) return;
+    try {
+      decoder.decode(chunk, { stream: chunk !== undefined });
+    } catch {
+      utf8.invalid = true;
+    }
+  }
+  return new TransformStream({
+    transform(chunk, controller) {
+      read(chunk);
+      controller.enqueue(chunk);
+    },
+    flush() {
+      read();
+    },
+  });
+}
+
 async function captureSseBody(
   body: NonNullable<Response["body"]>,
-  signal?: AbortSignal
-): Promise<Pick<RawResponse, "bodyText" | "bodyError" | "sse">> {
+  signal?: AbortSignal,
+  stopOnFrame?: (frame: RawSseEvent) => boolean
+): Promise<Pick<RawResponse, "bodyText" | "bodyError" | "sse" | "utf8">> {
+  const utf8 = { invalid: false };
   const reader = body
+    .pipeThrough(validateStream(utf8))
     .pipeThrough(new TextDecoderStream(), { signal })
     .getReader();
   const sse: RawSseEvent[] = [];
@@ -297,6 +342,10 @@ async function captureSseBody(
       const { frames, rest } = drainFrames(buffer + value);
       sse.push(...frames);
       buffer = rest;
+      if (stopOnFrame && frames.some(stopOnFrame)) {
+        await reader.cancel();
+        break;
+      }
     }
   } catch (error) {
     bodyError = error instanceof Error ? error.message : String(error);
@@ -305,7 +354,7 @@ async function captureSseBody(
   }
   // Keep the incomplete tail as evidence, but it was never delivered as an event.
   sse.push(...parseSseEvents(buffer));
-  return { bodyText, sse, ...(bodyError === undefined ? {} : { bodyError }) };
+  return { bodyText, sse, utf8, ...(bodyError === undefined ? {} : { bodyError }) };
 }
 
 interface CaptureOptions {
@@ -316,9 +365,9 @@ interface CaptureOptions {
   skipStreamBodies?: boolean;
   /**
    * Read the SSE body itself rather than a clone. Only for raw probes that do
-   * not read the returned response body.
+   * not read the returned response body. A predicate stops at a complete frame.
    */
-  consumeSseBody?: boolean;
+  consumeSseBody?: boolean | ((frame: RawSseEvent) => boolean);
   /**
    * With `skipStreamBodies`: report each complete SSE frame as the consumer
    * reads it, so a stream the server holds open is still observed.
@@ -342,6 +391,16 @@ function sseFrameTap(
       for (const frame of frames) onFrame(frame);
     },
   });
+}
+
+/** Keep normal replacement decoding for other checks when validation fails. */
+export function decodeUtf8(bytes: ArrayBuffer, utf8: { invalid: boolean }): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    utf8.invalid = true;
+    return new TextDecoder().decode(bytes);
+  }
 }
 
 async function captureResponse(
@@ -371,22 +430,27 @@ async function captureResponse(
   // A clone keeps the original body intact for the real consumer.
   if (isEventStream(contentType) && response.body) {
     const body = options.consumeSseBody ? response.body : response.clone().body;
+    const stopOnFrame =
+      typeof options.consumeSseBody === "function"
+        ? options.consumeSseBody
+        : undefined;
     if (body) {
       return {
         status: response.status,
         statusText: response.statusText,
         headers: headersToObject(response.headers),
-        ...(await captureSseBody(body, signal)),
+        ...(await captureSseBody(body, signal, stopOnFrame)),
       };
     }
   }
 
   const clone = response.clone();
+  const utf8 = { invalid: false };
   // Keep the status line even when the body cannot be read to completion.
   let bodyText = "";
   let bodyError: string | undefined;
   try {
-    bodyText = await clone.text();
+    bodyText = decodeUtf8(await clone.arrayBuffer(), utf8);
   } catch (error) {
     bodyError = error instanceof Error ? error.message : String(error);
   }
@@ -395,6 +459,7 @@ async function captureResponse(
     statusText: response.statusText,
     headers: headersToObject(response.headers),
     bodyText,
+    utf8,
   };
   if (bodyError !== undefined) raw.bodyError = bodyError;
   const decoded = decodeResponseBody(contentType, bodyText);
@@ -430,7 +495,9 @@ export function createCapturingFetch(
     }
     const sse: RawSseEvent[] = [];
     captured.sse = sse;
-    const tapped = response.body.pipeThrough(
+    const utf8 = { invalid: false };
+    captured.utf8 = utf8;
+    const tapped = response.body.pipeThrough(validateStream(utf8)).pipeThrough(
       sseFrameTap((frame) => {
         sse.push(frame);
         onFrame(exchange, frame);

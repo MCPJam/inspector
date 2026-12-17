@@ -1,7 +1,7 @@
 /**
  * A local Inspector's web client environment: a capability connector per
  * server in this process's registry, one browser per profile at a time, a
- * tunnel URL the vendor's app can reach, and startup only with the flag on.
+ * tunnel URL the vendor's app can reach, and startup outside the desktop app.
  * Evidence: fixture (no browser is launched).
  */
 import { join } from "node:path";
@@ -374,6 +374,7 @@ describe("a local web client environment", () => {
         MCPJAM_INSPECTOR_PUBLIC_URL: "https://tunnel.example",
         MCPJAM_WEB_CLIENTS_PROFILE_DIR: inside,
       },
+      gate: async () => "user_1",
     });
     await expect(
       factory({ runtimeId: "chatgpt-web", projectId: "p", runId: "r" }),
@@ -386,16 +387,69 @@ describe("a local web client environment", () => {
 describe("the local Inspector's startup", () => {
   const turn = { runtimeId: "chatgpt-web" as const, projectId: "p", runId: "r" };
 
-  it("sets the environment only with the flag on", async () => {
-    mountWebClientRuntime(new Hono(), { hosted: false, flagOn: () => false });
+  it("sets the environment with no flag file, except in the desktop app", async () => {
+    // No flag answers from the shell this runs in, so the gate refuses.
+    vi.stubEnv("MCPJAM_FEATURE_FLAGS_FILE", "");
+    vi.stubEnv("MCPJAM_FEATURE_FLAGS", "");
+    mountWebClientRuntime(new Hono(), { hosted: false, electron: true });
     expect(await webClientEnvironmentFor(turn)).toBeUndefined();
-    vi.stubEnv("MCPJAM_INSPECTOR_PUBLIC_URL", "https://tunnel.example");
-    mountWebClientRuntime(new Hono(), { hosted: false, flagOn: () => true });
-    expect((await webClientEnvironmentFor(turn))?.publicBaseUrl).toBe("https://tunnel.example");
+    mountWebClientRuntime(new Hono(), { hosted: false, electron: false });
+    // Installed, so a turn reaches the per-member gate rather than "isn't set up".
+    await expect(webClientEnvironmentFor(turn)).rejects.toThrow("Sign in to use ChatGPT web.");
   });
 
-  it("stops a turn the vendor's app could not reach", async () => {
-    const factory = createLocalWebClientEnvironmentFactory({ env: { MCPJAM_INSPECTOR_PUBLIC_URL: "http://localhost:6274" } });
-    await expect(factory(turn)).rejects.toThrow(/no public HTTPS address/);
+  it("dials the relay with the turn's bearer when no address is configured", async () => {
+    const ensureOrigin = vi.fn(async () => "https://abc.tunnels.mcpjam.com");
+    const factory = createLocalWebClientEnvironmentFactory({
+      env: { MCPJAM_WEB_CLIENTS_PROFILE_DIR: "/home/someone/p" },
+      gate: async () => "user_1",
+      relay: { ensureOrigin, origin: () => undefined, state: () => "connecting" },
+    });
+    const environment = await factory({ ...turn, bearer: "Bearer t" });
+    expect(ensureOrigin).toHaveBeenCalledWith("Bearer t");
+    expect(environment.publicBaseUrl).toBe("https://abc.tunnels.mcpjam.com");
+  });
+
+  it("stops a turn the relay can't connect, without asking for a manual tunnel", async () => {
+    const factory = createLocalWebClientEnvironmentFactory({
+      env: {},
+      gate: async () => "user_1",
+      relay: {
+        ensureOrigin: async () => {
+          throw new Error("Tunnel backend request timed out after 15000ms");
+        },
+        origin: () => undefined,
+        state: () => "unreachable",
+      },
+    });
+    const failure = factory(turn);
+    await expect(failure).rejects.toThrow(/couldn't connect this Inspector to its relay/);
+    await expect(failure).rejects.not.toThrow(/tunnel to this Inspector|MCPJAM_INSPECTOR_PUBLIC_URL/);
+  });
+
+  it("asks the gate with the turn's bearer before anything else, and stops when it refuses", async () => {
+    const gate = vi.fn(async () => {
+      throw new Error("refused");
+    });
+    const factory = createLocalWebClientEnvironmentFactory({ env: {}, gate });
+    await expect(factory({ ...turn, bearer: "Bearer t" })).rejects.toThrow("refused");
+    expect(gate).toHaveBeenCalledWith("Bearer t", "chatgpt");
+  });
+
+  it("registers the turn's connectors under the member the gate let through", async () => {
+    const registry = createLocalConnectorRegistry();
+    const register = vi.spyOn(registry, "register");
+    const factory = createLocalWebClientEnvironmentFactory({
+      env: { MCPJAM_INSPECTOR_PUBLIC_URL: "https://tunnel.example", MCPJAM_WEB_CLIENTS_PROFILE_DIR: "/home/someone/p" },
+      registry,
+      gate: async (bearer) => (bearer === "Bearer a" ? "user_a" : "user_b"),
+    });
+    const args = { projectId: "p", webAccountId: "local:chatgpt", serverId: "orders", auth: "oauth" as const };
+    const forA = await (await factory({ ...turn, bearer: "Bearer a", mcpClientManager: SERVERS })).ensureConnector(args);
+    expect(register).toHaveBeenLastCalledWith(expect.objectContaining({ serverId: "orders" }), "user_a");
+    // Another member's turn gets a connector that answers to their own flag.
+    const forB = await (await factory({ ...turn, bearer: "Bearer b", mcpClientManager: SERVERS })).ensureConnector(args);
+    expect(register).toHaveBeenLastCalledWith(expect.objectContaining({ serverId: "orders" }), "user_b");
+    expect(forB.connectorId).not.toBe(forA.connectorId);
   });
 });

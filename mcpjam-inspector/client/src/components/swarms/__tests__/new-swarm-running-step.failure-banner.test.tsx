@@ -377,6 +377,37 @@ describe("NewSwarmRunningStep — XAA failure banner", () => {
     await screen.findByTestId("new-swarm-running-title");
     expect(screen.queryByTestId("new-swarm-running-failure")).toBeNull();
   });
+
+  it("does not blame every failure on rate limits when sponsored capacity also stopped a session", async () => {
+    mutableRun.summary = { total: 2, succeeded: 0, failed: 1, rateLimited: 1 };
+    mutableRun.hostSummaries = [
+      {
+        hostId: "host-1",
+        targetId: "environment:env-1",
+        ...mutableRun.summary,
+      },
+    ];
+    mutableRun.snapshot.sessionsPerTarget = 2;
+    mutableRun.attempts = [
+      {
+        ...attempt,
+        status: "rate_limited",
+        errorMessage: "Too Many Requests",
+      },
+      { ...attempt, sessionIdx: 1, errorCode: "platform_capacity" },
+    ];
+    streamState.cellStatus = {
+      "environment:env-1:0": "rate_limited",
+      "environment:env-1:1": "failed",
+    };
+
+    renderStep();
+
+    expect(await screen.findByTestId("new-swarm-running-failure")).toHaveTextContent(
+      "No sessions completed successfully.",
+    );
+    expect(screen.getByTestId("new-swarm-running-sponsored-stop")).toBeInTheDocument();
+  });
 });
 
 vi.mock("@/hooks/use-host-snapshot", () => ({

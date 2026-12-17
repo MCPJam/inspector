@@ -61,6 +61,7 @@ import {
   selectGradedToolCalls,
   type TurnEvidenceResult,
 } from "./harness-evidence-turn.js";
+import { listedInputSchemaFrom } from "./harness-evidence-spans.js";
 import {
   evidenceToolCallId,
   type CanonicalMcpCall,
@@ -97,8 +98,7 @@ import {
   wrapToolSetForEvalTrace,
 } from "./eval-trace-capture";
 import type { ToolPolicyGate } from "./tool-policy-gate";
-import { trackTurnCalls } from "./cancelled-turn-calls";
-import type { UncertainWrite } from "@/shared/eval-uncertain-writes";
+import { trackTurnCalls, type IterationCalls } from "./cancelled-turn-calls";
 import type { UsageTotals } from "./types";
 import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
@@ -386,6 +386,7 @@ export interface DriveHostedEvalTurnParams {
    * iteration's own clock still bounds the sum of them.
    */
   turnTimeoutMs: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /** When the enclosing iteration's deadline fires (epoch ms). */
   iterationDeadlineAt?: number;
   maxSteps: number;
@@ -444,8 +445,8 @@ export interface DriveHostedEvalTurnParams {
     evidenceHadHole?: { value: boolean };
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
-    /** Writes a cancelled turn left without a result. */
-    uncertainWrites?: UncertainWrite[];
+    /** Every turn's dispatched calls, read for uncertain writes on a stop. */
+    iterationCalls?: IterationCalls;
     committedNativeCheckpointAttemptId?: string;
     cursorReplay?: {
       attemptId?: string;
@@ -562,6 +563,9 @@ export function failedLayerForEngineError(
  * - an empty step: the emitter decided ownership itself
  *   (`isMcpjamOwnedEmptyStep`) and reports the provider-owned ones as
  *   `ambiguous` on purpose.
+ * - a model with no private provider (`policy_no_zdr_endpoint`): the user's
+ *   to fix. A harness turn carries that code only in `infra` and reports no
+ *   origin, so it is matched by code.
  * Anything else — `ambiguous`, no verdict, no engine error — has no other
  * Sentry record. The harness reports `reportedCaptured` only: it classifies
  * from the message alone, so a decline there is not a verdict.
@@ -570,12 +574,15 @@ export function failedTurnNeedsCapture(
   event:
     | Pick<
         MCPJamEngineErrorEvent,
-        "code" | "reportedCaptured" | "reportedOrigin"
+        "code" | "infra" | "reportedCaptured" | "reportedOrigin"
       >
     | undefined,
 ): boolean {
   if (event?.reportedCaptured) return false;
   if (event?.code === "provider_empty_response") return false;
+  if ((event?.code ?? event?.infra?.code) === "policy_no_zdr_endpoint") {
+    return false;
+  }
   return (
     event?.reportedOrigin === undefined || event.reportedOrigin === "ambiguous"
   );
@@ -708,12 +715,16 @@ export async function driveHostedEvalTurn(
     promptIndex
   ] ??= []);
   const promptToolsBaseline = promptToolsCalled.length;
-  const turnCalls = trackTurnCalls(params.mcpClientManager);
-  // A cancelled turn keeps the calls it dispatched; open writes are uncertain.
+  const turnCalls =
+    acc.iterationCalls?.turn() ?? trackTurnCalls(params.mcpClientManager);
+  // A cancelled turn keeps the calls it dispatched. The iteration names its
+  // uncertain writes when it records the stop.
   const cancelledTurn = (): HostedEvalTurnOutcome => {
-    const stopped = turnCalls.stopped();
-    promptToolsCalled.splice(promptToolsBaseline, Infinity, ...stopped.calls);
-    acc.uncertainWrites?.push(...stopped.uncertainWrites);
+    promptToolsCalled.splice(
+      promptToolsBaseline,
+      Infinity,
+      ...turnCalls.stopped().calls,
+    );
     return { kind: "cancelled" };
   };
 
@@ -1034,6 +1045,7 @@ export async function driveHostedEvalTurn(
             ...(params.harnessMcpProxy
               ? { harnessMcpProxy: params.harnessMcpProxy }
               : {}),
+            toolCallTimeoutForServer: params.toolCallTimeoutForServer,
             // Policied harness run: the sealed snapshot rides the `.mcp.json`
             // proxy token, and refusals come back through this sink.
             ...(params.evalIterationId
@@ -1230,6 +1242,7 @@ export async function driveHostedEvalTurn(
     ...(harnessEvidence?.turnId ? { turnId: harnessEvidence.turnId } : {}),
     captureEnabled: harnessEvidence?.captureEnabled === true,
     spans: turnSpans,
+    listedInputSchema: listedInputSchemaFrom(params.mcpClientManager),
     newMessages,
     // Policy-refused calls never reached a server; without this the
     // reconciler would count each one as a narrated MCP call with no wire
@@ -1318,6 +1331,8 @@ export async function driveHostedEvalTurn(
   // PR 5b-followup-2: prefer the engine's captured structured error when
   // present (429 daily-cap text, hosted-model setup errors, …) over the
   // generic fallbacks.
+  // A harness turn carries the backend's code only in `infra`.
+  const engineCode = lastEngineError?.code ?? lastEngineError?.infra?.code;
   const failTurn = (
     fallbackError: string,
     logLine: string,
@@ -1356,7 +1371,7 @@ export async function driveHostedEvalTurn(
       kind: "failed" as const,
       ...failure,
       errorSource: failedLayer,
-      ...(lastEngineError?.code ? { errorCode: lastEngineError.code } : {}),
+      ...(engineCode ? { errorCode: engineCode } : {}),
       ...(typeof lastEngineError?.httpStatus === "number"
         ? { errorHttpStatus: lastEngineError.httpStatus }
         : {}),
@@ -1376,7 +1391,7 @@ export async function driveHostedEvalTurn(
     return failTurn(
       turnFailure,
       `[evals] runAssistantTurn${logSuffix} failed: ${turnFailure} (engineError=${
-        lastEngineError ? lastEngineError.code ?? "uncoded" : "none"
+        lastEngineError ? (engineCode ?? "uncoded") : "none"
       })`,
     );
   }

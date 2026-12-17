@@ -35,6 +35,7 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 }));
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
+import { trackIterationCalls } from "../cancelled-turn-calls";
 import type { ToolCallStep } from "@/shared/steps";
 import type {
   PromptTraceSummary,
@@ -1676,6 +1677,58 @@ describe("a failed turn's log line captures only what the engine's reporter did 
     warn.mockRestore();
   });
 
+  it("logs a refused model with no private provider as a warning", async () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    failWith("policy_no_zdr_endpoint");
+
+    await driveHostedEvalTurn(baseParams());
+
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("engineError=policy_no_zdr_endpoint"),
+    );
+    error.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("logs a harness turn refused for no private provider as a warning", async () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    // The broker lease refusal: `runHarnessTurn` reports the backend's code
+    // only inside `infra`.
+    runAssistantTurnMock.mockImplementationOnce((async (opts: any) => {
+      opts.onEngineError?.({
+        message: "This model has no provider with zero data retention. Choose a different model.",
+        rawText: "This model has no provider with zero data retention. Choose a different model.",
+        promptIndex: 0,
+        phase: "setup",
+        infra: {
+          source: "platform_setup",
+          code: "policy_no_zdr_endpoint",
+          httpStatus: 422,
+        },
+      });
+      return {
+        messages: [{ role: "user", content: "hello" }],
+        turnTrace: { spans: [] },
+      } as never;
+    }) as never);
+
+    const outcome = await driveHostedEvalTurn(baseParams());
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      errorCode: "policy_no_zdr_endpoint",
+    });
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("engineError=policy_no_zdr_endpoint"),
+    );
+    error.mockRestore();
+    warn.mockRestore();
+  });
+
   it("logs a refusal the engine already reported as a warning (INSPECTOR-HONO-70)", async () => {
     const error = vi.spyOn(logger, "error").mockImplementation(() => {});
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
@@ -1826,7 +1879,8 @@ it("keeps a cancelled turn's dispatched calls and names its open write", async (
     ...params.mcpClientManager,
     getAllToolAnnotations: () => ({}),
   } as never;
-  params.acc.uncertainWrites = [];
+  const iterationCalls = trackIterationCalls(params.mcpClientManager);
+  params.acc.iterationCalls = iterationCalls;
 
   expect(await driveHostedEvalTurn(params)).toEqual({ kind: "cancelled" });
   expect(params.acc.toolsCalledByPrompt).toEqual([
@@ -1835,7 +1889,7 @@ it("keeps a cancelled turn's dispatched calls and names its open write", async (
       { toolName: "create_item", arguments: { name: "a" }, toolCallId: "c2" },
     ],
   ]);
-  expect(params.acc.uncertainWrites).toEqual([
+  expect(iterationCalls.uncertainWrites()).toEqual([
     { toolName: "create_item", serverId: "items", toolCallId: "c2" },
   ]);
 });

@@ -18,6 +18,26 @@ vi.mock("../run-server-groups", () => ({ RunServerGroups: () => null }));
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({ track }));
 
+const flags = vi.hoisted(() => ({ on: new Set<string>() }));
+vi.mock("@/lib/feature-flags", async (orig) => ({
+  ...(await orig<typeof import("@/lib/feature-flags")>()),
+  useFeatureFlagEnabled: (key: string) => (flags.on.has(key) ? true : undefined),
+}));
+// It reads Convex; its own test covers the dialog.
+vi.mock("../../climbs/ClimbFromRunButton", () => ({
+  ClimbFromRunAction: (props: { runId: string; serverNames?: string[] }) => (
+    <button type="button">
+      Climb from {props.runId} on {props.serverNames?.join(", ")}
+    </button>
+  ),
+}));
+vi.mock("../../climbs/JourneyClimbFromRunAction", () => ({
+  JourneyClimbFromRunAction: ({ runId, referenceServerId }: {
+    runId: string;
+    referenceServerId?: string;
+  }) => <span>{runId} Journey eligibility for {referenceServerId ?? "unavailable reference"}</span>,
+}));
+
 function makeRun(
   overrides: Partial<EvalSuiteRun> & { _id: string },
 ): EvalSuiteRun {
@@ -41,6 +61,62 @@ function makeRun(
 const hostNamesById = new Map<string, string | null>([["host-1", "Claude"]]);
 
 describe("EvaluateRunPage", () => {
+  it("cancels only the pinned run and routes its Climb action through Journey eligibility", async () => {
+    const onCancelRun = vi.fn();
+    const run = makeRun({
+      _id: "journey-run",
+      status: "running",
+      configSnapshot: {
+        tests: [{
+          title: "Pinned Journey",
+          query: "",
+          runs: 1,
+          expectedToolCalls: [],
+          evalScenarioRevisionId: "r1",
+        }],
+        environment: { servers: ["standalone-mock"] },
+      },
+    });
+    const props = {
+      hostNamesById,
+      otherRuns: [],
+      defaultCompareRunId: null,
+      onCompareWithRun: vi.fn(),
+      onCancelRun,
+    };
+    const { rerender } = render(
+      <EvaluateRunPage run={run} {...props}>Result</EvaluateRunPage>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel run" }));
+    expect(onCancelRun).toHaveBeenCalledExactlyOnceWith(["journey-run"]);
+
+    flags.on.add("climbs-enabled");
+    try {
+      rerender(
+        <EvaluateRunPage run={{ ...run, status: "completed" }} {...props}>
+          Result
+        </EvaluateRunPage>,
+      );
+      expect(screen.getByText("journey-run Journey eligibility for unavailable reference")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
+      rerender(
+        <EvaluateRunPage run={{
+          ...run,
+          status: "completed",
+          configSnapshot: {
+            ...run.configSnapshot,
+            journeyReference: { serverId: "saved-reference", version: "echo-add-v1" },
+          },
+        }} {...props}>
+          Result
+        </EvaluateRunPage>,
+      );
+      expect(screen.getByText("journey-run Journey eligibility for saved-reference")).toBeVisible();
+    } finally {
+      flags.on.delete("climbs-enabled");
+    }
+  });
+
   it("records a run view on mount and again for another run", () => {
     track.mockClear();
     const props = {
@@ -624,6 +700,39 @@ describe("EvaluateRunPage cancel", () => {
 
     expect(screen.getByRole("button", { name: "Run again" })).toBeTruthy();
     expect(screen.queryByTestId("evaluate-run-page-cancel")).toBeNull();
+  });
+
+  it("offers a climb from a completed run with climbs on", () => {
+    const page = (run: EvalSuiteRun) =>
+      render(
+        <EvaluateRunPage
+          run={run}
+          hostNamesById={hostNamesById}
+          otherRuns={[]}
+          defaultCompareRunId={null}
+          onCompareWithRun={vi.fn()}
+        >
+          <div>run body</div>
+        </EvaluateRunPage>,
+      );
+    const completed = makeRun({
+      _id: "run-a",
+      configSnapshot: { tests: [], environment: { servers: ["orders"] } },
+    });
+    flags.on = new Set(["climbs-enabled"]);
+    try {
+      const { unmount } = page(completed);
+      expect(screen.getByRole("button", { name: "Climb from run-a on orders" })).toBeTruthy();
+      unmount();
+      // A run still going can't be climbed from yet.
+      const going = page(running("run-b"));
+      expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
+      going.unmount();
+    } finally {
+      flags.on = new Set();
+    }
+    page(completed);
+    expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
   });
 
   it("offers no cancel once the run has finished", () => {

@@ -529,7 +529,8 @@ export type SwarmWaveDetectorId =
   | "error_recovered_pass"
   | "token_outlier"
   | "latency_outlier"
-  | "no_tools_used";
+  | "no_tools_used"
+  | "approval_unanswered";
 
 export interface SwarmWaveSignalCandidate {
   detector: SwarmWaveDetectorId;
@@ -727,6 +728,8 @@ export interface SwarmSessionMetricsPoint {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
 }
 
@@ -748,6 +751,8 @@ export interface SwarmSessionMetrics {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
   tokenSampleCount: number;
   trend: SwarmSessionMetricsPoint[];

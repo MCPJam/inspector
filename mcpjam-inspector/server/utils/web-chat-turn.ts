@@ -1,4 +1,5 @@
 import { isWebClientRuntimeId } from "../../shared/web-clients.js";
+import type { ClaudeEvidence } from "./harness/claude-evidence.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
@@ -165,6 +166,7 @@ import {
   buildHostedScopeStepUpCancellation,
   buildHostedScopeStepUpResume,
   createHostedScopeStepUpContinuation,
+  hostedSignInResumeTool,
 } from "./hosted-scope-step-up-continuation.js";
 import { endsWithNewUserMessage } from "./direct-chat-scope-step-up.js";
 import {
@@ -588,6 +590,7 @@ export interface WebChatTurnPrepareInputs {
 
 /** Runtime knobs (auth, abort, rpc collector, Hono context for cleanup). */
 export interface WebChatTurnRuntime {
+  claudeEvidence?: ClaudeEvidence;
   isGuest?: boolean;
   hostedMode?: boolean;
   turnAuthorization?: TurnAuthorization;
@@ -915,6 +918,10 @@ export async function streamChatTurn(
     prepared = await prepareChatV2({
       mcpClientManager: manager,
       modelToolExecutor: prepare.modelToolExecutor,
+      resumeTool: hostedSignInResumeTool(
+        runtime.scopeStepUp?.resumeRequest,
+        modelMessages,
+      ),
       selectedServers: prepare.selectedServerIds,
       ...(serverNames ? { serverNames } : {}),
       isolatedServers: prepare.isolatedServers?.serverIds,
@@ -1104,6 +1111,7 @@ export async function streamChatTurn(
           manager,
           messages: modelMessages,
           tools: preparedTools,
+          replayTools: prepared.replayTools,
           modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
           abortSignal: runtime.abortSignal,
         })
@@ -1524,6 +1532,7 @@ export async function streamChatTurn(
         authorizationFailure = { status };
       }
       const persistOptions: Parameters<typeof persistChatSessionToConvex>[0] = {
+        claudeEvidence: runtime.claudeEvidence,
         chatSessionId: hostedChatSessionId,
         authorizationFailure,
         ...(interrupted && HOSTED_MODE && getAuthorization ? { refreshInterruptedAuthorization: getAuthorization } : {}),
@@ -2100,6 +2109,7 @@ export async function streamChatTurn(
   let stopCrossInstanceRpcLogPoll: (() => void) | undefined;
 
   return handleMCPJamFreeChatModel({
+    claudeEvidence: runtime.claudeEvidence,
     ...traceContextOption,
     messages: modelMessages,
     failureReporter,
