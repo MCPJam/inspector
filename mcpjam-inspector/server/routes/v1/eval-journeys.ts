@@ -21,7 +21,11 @@ import { v1Resource } from "./envelope.js";
 
 import { startHostedEval } from "../web/evals.js";
 import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
-import { asJourneyRefusal, estimateJourneyLaunch, unsupportedJourneyLaunch } from "../../services/evals/scripted-journey-launch.js";
+import {
+  asJourneyRefusal,
+  estimateJourneyLaunch,
+  unsupportedJourneyLaunch,
+} from "../../services/evals/scripted-journey-launch.js";
 
 const evalJourneys = new Hono();
 const journeysPath = "/projects/:projectId/eval-journeys";
@@ -89,7 +93,16 @@ function selection(input: EstimateEvalJourneyBody) {
     iterationOverride: 1 as const,
     scenarioSelection: {
       runner: "scripted-v1" as const,
-      pins: [{ testCaseId: caseId, evalScenarioRevisionId: id(revisionId, "revisionId", "Journey revision") }] as [{testCaseId:string;evalScenarioRevisionId:string}],
+      pins: [
+        {
+          testCaseId: caseId,
+          evalScenarioRevisionId: id(
+            revisionId,
+            "revisionId",
+            "Journey revision",
+          ),
+        },
+      ] as [{ testCaseId: string; evalScenarioRevisionId: string }],
       ...(runRole && { runRole }),
     },
   };
@@ -97,10 +110,16 @@ function selection(input: EstimateEvalJourneyBody) {
 
 evalJourneys.post(`${journeysPath}/estimate`, async (c) => {
   const journeyProjectId = id(c.req.param("projectId"), "projectId", "Project");
-  const input = parseWithSchema(estimateEvalJourneySchema, await readJsonObjectBody(c));
+  const input = parseWithSchema(
+    estimateEvalJourneySchema,
+    await readJsonObjectBody(c),
+  );
   const convex = createConvexClient(await getConvexBearerForRequest(c));
   try {
-    const quote = await convex.query(estimateJourneyLaunch, { ...selection(input), journeyProjectId });
+    const quote = await convex.query(estimateJourneyLaunch, {
+      ...selection(input),
+      journeyProjectId,
+    });
     if (!quote.journeyCapability) throw unsupportedJourneyLaunch();
     return v1Resource(c, quote);
   } catch (error) {
@@ -108,16 +127,30 @@ evalJourneys.post(`${journeysPath}/estimate`, async (c) => {
   }
 });
 
-evalJourneys.post(`${journeysPath}/run`, refuseWhileDraining("eval_run"), async (c) => {
-  const projectId = id(c.req.param("projectId"), "projectId", "Project");
-  const input = parseWithSchema(runEvalJourneySchema, await readJsonObjectBody(c));
-  const { runId, suiteId, status } = await startHostedEval(c, {
-    projectId, ...selection(input), tests: [], suiteRerun: true,
-    reviewedCapability: input.reviewedCapability,
-    idempotencyKey: input.idempotencyKey,
-  }, "api");
-  return v1Resource(c, { runId, suiteId, status }, 202);
-});
+evalJourneys.post(
+  `${journeysPath}/run`,
+  refuseWhileDraining("eval_run"),
+  async (c) => {
+    const projectId = id(c.req.param("projectId"), "projectId", "Project");
+    const input = parseWithSchema(
+      runEvalJourneySchema,
+      await readJsonObjectBody(c),
+    );
+    const { runId, suiteId, status } = await startHostedEval(
+      c,
+      {
+        projectId,
+        ...selection(input),
+        tests: [],
+        suiteRerun: true,
+        reviewedCapability: input.reviewedCapability,
+        idempotencyKey: input.idempotencyKey,
+      },
+      "api",
+    );
+    return v1Resource(c, { runId, suiteId, status }, 202);
+  },
+);
 
 evalJourneys.get(journeysPath, (c) =>
   proxyConvexV1Read(c, "/v1/eval-journeys", (target) => {
@@ -177,10 +210,7 @@ evalJourneys.get(pinPath, async (c) => {
 evalJourneys.put(pinPath, async (c) => {
   const { testCaseId, scope } = pinScope(c);
   const input = parseWithSchema(
-    estimateEvalJourneySchema,
-  runEvalJourneySchema,
-  type EstimateEvalJourneyBody,
-  adoptEvalJourneySchema,
+    adoptEvalJourneySchema,
     await readJsonObjectBody(c),
   );
   id(input.revisionId, "revisionId", "Journey revision");
