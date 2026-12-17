@@ -85,10 +85,14 @@ function formatPartialSaveMessage(
       : `Saved ${created} of ${total} goals.`;
   const shaped = firstError ? convexErrMessage(firstError, "").trim() : "";
   const reason = shaped && !/[.!?]$/.test(shaped) ? `${shaped}.` : shaped;
-  const reasonSuffix = reason ? `: ${reason}` : ".";
-  return failed === 1
-    ? `${savedPrefix} Couldn't save the other goal${reasonSuffix} Try saving it again.`
-    : `${savedPrefix} Couldn't save the other ${failed}${reasonSuffix} Try saving them again.`;
+  if (failed === 1) {
+    return reason
+      ? `${savedPrefix} Couldn't save the other goal: ${reason} Try saving it again.`
+      : `${savedPrefix} Couldn't save the other goal. Try saving it again.`;
+  }
+  return reason
+    ? `${savedPrefix} Couldn't save the other ${failed}: ${reason} Try saving them again.`
+    : `${savedPrefix} Couldn't save the other ${failed}. Try saving them again.`;
 }
 
 export interface GenerateSwarmDialogProps {
