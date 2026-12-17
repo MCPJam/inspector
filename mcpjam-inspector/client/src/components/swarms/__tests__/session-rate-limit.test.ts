@@ -597,7 +597,7 @@ describe("describeSwarmAttemptFailure MCP queue wait", () => {
       "OpenAI",
       3,
     );
-    expect(result.title).toBe("A request timed out in MCPJam's queue");
+    expect(result.title).toBe("This conversation stopped early");
     expect(result.oneLine).toContain("A request timed out");
   });
 });

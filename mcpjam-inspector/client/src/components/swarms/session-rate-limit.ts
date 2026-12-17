@@ -232,7 +232,7 @@ export function describeSwarmAttemptFailure(
       title:
         messageCount === 0
           ? "This conversation couldn’t start"
-          : "A request timed out in MCPJam's queue",
+          : "This conversation stopped early",
       oneLine: info.message,
       likelyCauses: [],
       nextSteps: [],
