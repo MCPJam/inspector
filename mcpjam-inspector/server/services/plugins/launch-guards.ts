@@ -99,34 +99,43 @@ export async function checkPluginLaunch(
       ? null
       : { reason: "command_not_executable", command: options.declaredCommand };
   }
-  // The server's environment adds to this process's. With no PATH in either,
-  // the spawn searches the system default, which only it knows.
-  // Windows ignores case in variable names, so a server's `Path` is its PATH.
-  // cross-spawn reads the last key that matches, as `path-key` does.
-  const pathKey = windows
-    ? Object.keys(launch.env)
-        .reverse()
-        .find((key) => key.toUpperCase() === "PATH")
-    : "PATH";
-  const declaredPath = pathKey === undefined ? undefined : launch.env[pathKey];
+  // The server's environment adds to this process's. Windows ignores case in
+  // variable names, but the transport's merge does not, so a server's `Path`
+  // can sit beside this process's `PATH`. cross-spawn searches the last one,
+  // and cmd.exe, which it falls back to, searches `PATH`: either can launch.
+  const env: NodeJS.ProcessEnv = windows
+    ? {
+        PATH: process.env.PATH,
+        PATHEXT: process.env.PATHEXT,
+        ...process.env,
+        ...launch.env,
+      }
+    : { PATH: launch.env.PATH ?? process.env.PATH };
   // `which` treats an empty PATH as unset and searches this process's PATH.
-  const searchPath =
-    (windows && declaredPath === "" ? undefined : declaredPath) ??
-    process.env.PATH;
-  if (searchPath === undefined) return null;
-  let dirs = searchPath.split(path.delimiter);
+  const searchPaths = Object.keys(env)
+    .filter((key) => key.toUpperCase() === "PATH")
+    .map((key) => (windows ? env[key] || process.env.PATH : env[key]))
+    .filter((value) => value !== undefined);
+  // With no PATH in either, the spawn searches the system default, which only
+  // it knows.
+  if (searchPaths.length === 0) return null;
+  let dirs = searchPaths.flatMap((value) => value.split(path.delimiter));
   let names = [command];
   if (windows) {
     // The stdio transport spawns through cross-spawn 7, whose `which` 2 looks
     // in the working directory first, drops the quotes around a quoted PATH
     // entry, and finds `uvx` as `uvx.exe` or `uvx.cmd` by trying each suffix
-    // of this process's PATHEXT. When no suffix matches it retries the bare
+    // of the server's PATHEXT. When no suffix matches it retries the bare
     // name, which is how it runs an extensionless shebang script.
     dirs = [
       real,
       ...dirs.map((dir) => (/^".*"$/.test(dir) ? dir.slice(1, -1) : dir)),
     ];
-    const suffixes = (process.env.PATHEXT || ".EXE;.CMD;.BAT;.COM").split(";");
+    const suffixes = (
+      env.PATHEXT ||
+      process.env.PATHEXT ||
+      ".EXE;.CMD;.BAT;.COM"
+    ).split(";");
     names = [...suffixes.map((suffix) => command + suffix), command];
   }
   for (const dir of dirs) {

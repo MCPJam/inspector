@@ -183,6 +183,59 @@ describe("checkPluginLaunch", () => {
     },
   );
 
+  // The transport lays the server's environment over this process's, so both
+  // `PATH` and `Path` can reach the spawn, which then searches each of them.
+  it.skipIf(process.platform !== "win32")(
+    "finds a runtime on this process's PATH when the server sets Path",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "two-path-runtime.cmd"),
+        "@echo off\r\n",
+      );
+      vi.stubEnv("PATH", shims);
+      try {
+        expect(
+          await checkPluginLaunch(
+            {
+              command: "two-path-runtime",
+              env: { Path: root },
+              workingDirectory: root,
+            },
+            { root, dataDir },
+            { remote: false, declaredCommand: "two-path-runtime" },
+          ),
+        ).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "tries the suffixes in the server's own PATHEXT",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "pathext-runtime.xyz"),
+        "#!/usr/bin/env node\n",
+      );
+      expect(
+        await checkPluginLaunch(
+          {
+            command: "pathext-runtime",
+            env: { PATH: shims, PATHEXT: ".XYZ" },
+            workingDirectory: root,
+          },
+          { root, dataDir },
+          { remote: false, declaredCommand: "pathext-runtime" },
+        ),
+      ).toBeNull();
+    },
+  );
+
   // An app execution alias cannot be made by a test, so this uses one the
   // machine already has, such as winget.exe or python.exe.
   const windowsApps = path.join(
