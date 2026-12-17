@@ -14,6 +14,8 @@ import codexLogo from "/codex-logo.svg";
 import copilotLogo from "/copilot_logo.png";
 import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
 import githubCopilotLogoLight from "/github_copilot_logo_light.png";
+import githubDesktopLogoDark from "/github_desktop_logo_dark.png";
+import githubDesktopLogoLight from "/github_desktop_logo_light.png";
 import vscodeLogo from "/vscode_logo.svg";
 import bedrockLogo from "/bedrock_logo.svg";
 import n8nLogo from "/n8n_logo.svg";
@@ -76,17 +78,18 @@ function getClientLogo(
   if (/chatgpt[ -]?(work[ -]?)?desktop/.test(haystack)) return chatgptDesktopLogo;
   if (haystack.includes("chatgpt")) return openaiLogo;
   if (haystack.includes("codex")) return codexLogo;
-  // GitHub Copilot CLI and Desktop before the bare "copilot", which is
-  // Microsoft 365 Copilot. Desktop sends clientInfo `github/autopilot` and
-  // hostInfo `github-app`, neither of which contains "copilot". The flat mark
-  // flips with the theme, like Goose's.
+  // CLI keeps the Copilot headphones. Desktop uses the GitHub mark.
+  // Desktop's visible name is "GitHub Copilot Desktop". It also sends
+  // clientInfo `github/autopilot` and hostInfo `github-app`.
+  if (haystack.includes("copilot cli") || haystack.includes("copilot-cli"))
+    return themeMode === "dark" ? githubCopilotLogoDark : githubCopilotLogoLight;
   if (
-    haystack.includes("copilot cli") ||
-    haystack.includes("copilot-cli") ||
+    haystack.includes("copilot desktop") ||
+    haystack.includes("copilot-desktop") ||
     haystack.includes("github/autopilot") ||
     haystack.includes("github-app")
   )
-    return themeMode === "dark" ? githubCopilotLogoDark : githubCopilotLogoLight;
+    return themeMode === "dark" ? githubDesktopLogoDark : githubDesktopLogoLight;
   if (haystack.includes("copilot")) return copilotLogo;
   // VS Code's clientInfo.name is "Visual Studio Code"; the host name is
   // "VS Code". Match both spellings (the editor, not Cursor which forks it).

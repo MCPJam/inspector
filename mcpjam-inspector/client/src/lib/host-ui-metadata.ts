@@ -15,6 +15,8 @@ import openCodeLogoDark from "/opencode-logo-dark.svg";
 import copilotLogo from "/copilot_logo.png";
 import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
 import githubCopilotLogoLight from "/github_copilot_logo_light.png";
+import githubDesktopLogoDark from "/github_desktop_logo_dark.png";
+import githubDesktopLogoLight from "/github_desktop_logo_light.png";
 import vscodeLogo from "/vscode_logo.svg";
 import bedrockLogo from "/bedrock_logo.svg";
 import n8nLogo from "/n8n_logo.svg";
@@ -57,8 +59,9 @@ const LOGO_BY_HOST_ID: Record<string, string> = {
   codex: codexLogo,
   "codex-cli": codexLogo,
   opencode: openCodeLogoLight,
-  // GitHub Copilot's mark; `copilot` below is Microsoft 365 Copilot.
-  "github-copilot": githubCopilotLogoLight,
+  // Desktop uses the GitHub mark. The CLI keeps the Copilot headphones.
+  // `copilot` below is Microsoft 365 Copilot.
+  "github-copilot": githubDesktopLogoLight,
   "copilot-cli": githubCopilotLogoLight,
   copilot: copilotLogo,
   vscode: vscodeLogo,
@@ -90,8 +93,8 @@ const LOGO_BY_HOST_ID_AND_THEME: Record<
     dark: clineLogoDark,
   },
   "github-copilot": {
-    light: githubCopilotLogoLight,
-    dark: githubCopilotLogoDark,
+    light: githubDesktopLogoLight,
+    dark: githubDesktopLogoDark,
   },
   "copilot-cli": {
     light: githubCopilotLogoLight,

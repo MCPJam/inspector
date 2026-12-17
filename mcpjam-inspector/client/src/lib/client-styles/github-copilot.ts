@@ -5,6 +5,8 @@ import {
 } from "@mcpjam/sdk/host-config/templates";
 import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
 import githubCopilotLogoLight from "/github_copilot_logo_light.png";
+import githubDesktopLogoDark from "/github_desktop_logo_dark.png";
+import githubDesktopLogoLight from "/github_desktop_logo_light.png";
 import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import {
   CHATGPT_FONT_CSS,
@@ -17,12 +19,19 @@ import type { HostStyleDefinition } from "./types";
 export function githubCopilotStyles(
   base: HostStyleDefinition["chatUi"],
 ): HostStyleDefinition[] {
-  const chatUi = {
-    ...base,
+  const cliMark = {
     logoSrc: githubCopilotLogoLight,
     logoSrcByTheme: {
       light: githubCopilotLogoLight,
       dark: githubCopilotLogoDark,
+    },
+  };
+  // Desktop uses the GitHub mark. The CLI keeps the Copilot headphones.
+  const desktopMark = {
+    logoSrc: githubDesktopLogoLight,
+    logoSrcByTheme: {
+      light: githubDesktopLogoLight,
+      dark: githubDesktopLogoDark,
     },
   };
   return [
@@ -41,7 +50,8 @@ export function githubCopilotStyles(
         },
       },
       chatUi: {
-        ...chatUi,
+        ...base,
+        ...desktopMark,
         label: "GitHub Copilot Desktop",
         shortLabel: "GitHub Copilot Desktop",
         pickerDescription: "Inline and fullscreen MCP Apps on macOS",
@@ -57,7 +67,8 @@ export function githubCopilotStyles(
         resolveStyleVariables: getChatGPTStyleVariables,
       },
       chatUi: {
-        ...chatUi,
+        ...base,
+        ...cliMark,
         label: "GitHub Copilot CLI",
         shortLabel: "GitHub Copilot CLI",
         pickerDescription: "GitHub Copilot CLI in a hosted sandbox",
