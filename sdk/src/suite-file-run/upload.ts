@@ -22,6 +22,7 @@ export type LocalEvalRunUploadOutcome =
       reason:
         | "missingSuiteId"
         | "suiteNotFound"
+        | "caseNotFound"
         | "missingCredentials"
         | "noResults"
         | "uploadFailed";
@@ -74,6 +75,16 @@ function isDeclaredSuiteNotFound(error: unknown): boolean {
     return error.message.includes("DECLARED_SUITE_NOT_FOUND");
   }
   return error instanceof Error && error.message.includes("DECLARED_SUITE_NOT_FOUND");
+}
+
+function isDeclaredSuiteCaseNotFound(error: unknown): boolean {
+  if (error instanceof EvalReportingError) {
+    return error.message.includes("DECLARED_SUITE_CASE_NOT_FOUND");
+  }
+  return (
+    error instanceof Error &&
+    error.message.includes("DECLARED_SUITE_CASE_NOT_FOUND")
+  );
 }
 
 /**
@@ -151,6 +162,14 @@ export async function uploadLocalEvalRun(
         status: "keptLocal",
         reason: "suiteNotFound",
         message: `Run kept local: suite "${declaredSuiteId}" was not found in project "${projectId}". Register it first with \`${fixCommand}\`.`,
+        fixCommand,
+      };
+    }
+    if (isDeclaredSuiteCaseNotFound(error)) {
+      return {
+        status: "keptLocal",
+        reason: "caseNotFound",
+        message: `Run kept local: one or more cases in the local file are not registered in suite "${declaredSuiteId}" in project "${projectId}". Re-register it first with \`${fixCommand}\`.`,
         fixCommand,
       };
     }

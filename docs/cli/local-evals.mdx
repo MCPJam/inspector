@@ -208,7 +208,7 @@ Results stay local by default. Pass `--upload` to upload the run (including conv
 
 - **TTY confirmation prompt:** On an interactive TTY without `--upload` or `--no-upload`, `mcpjam test` asks whether to upload to the resolved project and notes that conversation and tool results will be sent. Pressing **Enter** answers **no** (keeps the run local); only `y` or `yes` uploads.
 - **When the prompt is skipped:** Non-TTY shells, CI environments, `--quiet`, `--reporter`, `--format json`, `--no-upload`, and suites without `suite.id`.
-- **Strict `suite.id` binding:** Uploads attach strictly to the suite file's `suite.id` in the target project. Local upload never matches by suite name and never creates a suite. If `suite.id` is missing or not registered in that project, `--upload` keeps the run local and tells you to register it first:
+- **Strict `suite.id` binding:** Uploads attach strictly to the suite file's `suite.id` in the target project. Local upload never matches by suite name, never creates a suite, and never adds cases that are missing from the registered suite. If `suite.id` is missing or not registered in that project, or if the local file contains a case the registered suite lacks, `--upload` keeps the run local, exits `4`, and tells you to register or re-register it first:
 
 ```bash
 mcpjam cloud eval run --file <path> --project <projectId>
@@ -224,11 +224,11 @@ mcpjam cloud eval trace --run <runId> --iteration <iterationId>
 
 | Code | Meaning |
 |---|---|
-| `0` | The run completed and its decision passed |
+| `0` | The run completed and its decision passed (including when declining the interactive upload prompt) |
 | `1` | The run completed and its decision failed: the only source of `1` |
 | `2` | Invalid file or flags, an unsupported local capability, an import/approval refusal, or an invalid tool-policy deny name |
 | `3` | Missing or rejected model or platform credentials, including during execution |
-| `4` | Setup, connection, tool catalog, binding, interpolation or billing failure, or a report that could not be written |
+| `4` | Setup, connection, tool catalog, binding, interpolation or billing failure, a report that could not be written, or an explicit `--upload` that did not upload |
 | `5` | Inconclusive, interrupted, an integrity failure, or no complete verdict |
 
 `Ctrl-C` stops the run cooperatively: completed evidence is kept, the report is written, and the command exits `5`; an interrupted run is never presented as a completed release gate. A second `Ctrl-C` exits immediately.

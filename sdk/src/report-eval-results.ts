@@ -787,8 +787,11 @@ function normalizeRejection(
         ? value.message
         : "Reporting request was rejected";
   const code = typeof value.code === "string" ? value.code.trim() : "";
+  const preserveCode =
+    code === "DECLARED_SUITE_NOT_FOUND" ||
+    code === "DECLARED_SUITE_CASE_NOT_FOUND";
   const messageWithCode =
-    code === "DECLARED_SUITE_NOT_FOUND" && !rawMessage.includes(code)
+    preserveCode && !rawMessage.includes(code)
       ? `${code}: ${rawMessage}`
       : rawMessage;
   return normalizeReportingErrorMessage(messageWithCode);

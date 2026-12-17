@@ -384,10 +384,109 @@ test("unresolved suite.id keeps the run local with the registration command", as
       })
     );
 
-    assert.equal(process.exitCode, 0, out.stderr);
+    assert.equal(process.exitCode, 4, out.stderr);
     assert.match(out.stdout, /Upload: kept local/);
     assert.match(out.stdout, /missing-suite/);
     assert.match(out.stdout, /mcpjam cloud eval run --file /);
+  } finally {
+    await identity.close();
+  }
+});
+
+test("unregistered case keeps the run local with the re-register command and exits 4", async () => {
+  const identity = await evalIdentityFixture();
+  try {
+    const { cwd, suitePath } = writeTestWorkspace("notes-smoke");
+
+    const out = await captureProcessOutput(() =>
+      main(["node", "mcpjam", "--format", "human", "test", suitePath, "--upload"], {
+        telemetry: telemetryDisabled,
+        localTest: {
+          cwd,
+          env: {
+            ANTHROPIC_API_KEY: PROVIDER_KEY,
+            ...identity.env,
+          },
+          isTTY: false,
+          uploadReporter: async () => {
+            throw new EvalReportingError(
+              'DECLARED_SUITE_CASE_NOT_FOUND: Case "c_new" is not registered in suite "notes-smoke". Re-register the suite file first.',
+              {
+                statusCode: 409,
+                endpoint:
+                  "/api/v1/projects/project_fixture/eval-ingest/report",
+              }
+            );
+          },
+          runtime: {
+            createLanguageModel: () => scriptedReadModel() as never,
+          },
+        },
+      })
+    );
+
+    assert.equal(process.exitCode, 4, out.stderr);
+    assert.match(out.stdout, /Upload: kept local/);
+    assert.match(out.stdout, /Re-register it first with/);
+    assert.match(out.stdout, /mcpjam cloud eval run --file /);
+  } finally {
+    await identity.close();
+  }
+});
+
+test("explicit --upload exits 4 on upload failure, while answering no at the TTY prompt stays 0", async () => {
+  const identity = await evalIdentityFixture();
+  try {
+    const { cwd, suitePath } = writeTestWorkspace("notes-smoke");
+
+    const failedUpload = await captureProcessOutput(() =>
+      main(["node", "mcpjam", "--format", "human", "test", suitePath, "--upload"], {
+        telemetry: telemetryDisabled,
+        localTest: {
+          cwd,
+          env: {
+            ANTHROPIC_API_KEY: PROVIDER_KEY,
+            ...identity.env,
+          },
+          isTTY: false,
+          uploadReporter: async () => {
+            throw new Error("503 service unavailable");
+          },
+          runtime: {
+            createLanguageModel: () => scriptedReadModel() as never,
+          },
+        },
+      })
+    );
+
+    assert.equal(process.exitCode, 4, failedUpload.stderr);
+    assert.match(failedUpload.stdout, /Upload: kept local/);
+
+    let uploadCalls = 0;
+    const declinedPrompt = await captureProcessOutput(() =>
+      main(["node", "mcpjam", "--format", "human", "test", suitePath], {
+        telemetry: telemetryDisabled,
+        localTest: {
+          cwd,
+          env: {
+            ANTHROPIC_API_KEY: PROVIDER_KEY,
+            ...identity.env,
+          },
+          isTTY: true,
+          promptUpload: async () => "no",
+          uploadReporter: async () => {
+            uploadCalls++;
+            throw new Error("Declining prompt must not upload");
+          },
+          runtime: {
+            createLanguageModel: () => scriptedReadModel() as never,
+          },
+        },
+      })
+    );
+
+    assert.equal(process.exitCode, 0, declinedPrompt.stderr);
+    assert.equal(uploadCalls, 0);
   } finally {
     await identity.close();
   }

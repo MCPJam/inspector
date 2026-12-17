@@ -692,8 +692,11 @@ export function registerTestCommand(
           }
         }
       }
+      const explicitUploadFailed =
+        options.upload === true && result.upload?.status !== "uploaded";
       const exitCode = localTestExitCodeForResult(result, {
         artifactWriteFailed,
+        explicitUploadFailed,
       });
       setProcessExitCode(exitCode);
       recordLocalTestOutcome(exitCode);

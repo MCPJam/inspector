@@ -175,6 +175,33 @@ describe("uploadLocalEvalRun", () => {
     }
   });
 
+  it("classifies 409 with DECLARED_SUITE_CASE_NOT_FOUND as caseNotFound with re-register command", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          code: "DECLARED_SUITE_CASE_NOT_FOUND",
+          message: 'Case "c_new" is not registered in suite "checkout-smoke".',
+        }),
+        { status: 409, headers: { "content-type": "application/json" } }
+      )
+    ) as typeof fetch;
+
+    try {
+      const outcome = await uploadLocalEvalRun(baseContext());
+      expect(outcome.status).toBe("keptLocal");
+      if (outcome.status === "keptLocal") {
+        expect(outcome.reason).toBe("caseNotFound");
+        expect(outcome.fixCommand).toBe(
+          buildRegisterSuiteCommand("suites/checkout.yaml", "proj_123")
+        );
+        expect(outcome.message).toContain("Re-register it first with");
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("reuses the same externalRunId across retried uploadLocalEvalRun calls", async () => {
     const seenExternalRunIds: Array<string | undefined> = [];
     const reporter = vi.fn(async (input) => {
