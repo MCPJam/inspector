@@ -21,6 +21,7 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { MAX_MARKDOWN_BYTES } from "@/shared/markdown-case-import";
 import type { EvalSuiteEnvironmentTarget } from "../evals/types";
+import { isDeletedServerError } from "../evals/deleted-server-helpers";
 import { EnvironmentTargetPicker } from "../evals/environment-target-picker";
 import { ImportDialogSignIn } from "./import-dialog-sign-in";
 
@@ -48,6 +49,10 @@ interface ImportDatasetDialogProps {
   ) => Promise<{ status: string; error?: string }>;
   /** Set when the dialog reopens after the user left to sign in. */
   returnedFrom?: ImportDialogResume | null;
+  /** Set when the suite's server group references a deleted server. */
+  deletedServerReason?: string;
+  /** Open suite settings so the user can pick another server group. */
+  onOpenSettings?: () => void;
 }
 
 function signInServerIdOf(error: unknown): string | null {
@@ -70,6 +75,8 @@ export function ImportDatasetDialog({
   serverStatus,
   onReconnectServer,
   returnedFrom,
+  deletedServerReason,
+  onOpenSettings,
 }: ImportDatasetDialogProps) {
   const [file, setFile] = useState<File | null>(null);
   const [environmentId, setEnvironmentId] = useState(
@@ -340,13 +347,27 @@ export function ImportDatasetDialog({
             disabled={phase !== "idle"}
           />
         ) : null}
-        {errorText && (
-          <p
+        {(deletedServerReason || errorText) && (
+          <div
             role="alert"
-            className="rounded bg-destructive/10 p-3 text-sm text-destructive"
+            className="space-y-2 rounded bg-destructive/10 p-3 text-sm text-destructive"
           >
-            {errorText}
-          </p>
+            <p>{errorText ?? deletedServerReason}</p>
+            {onOpenSettings &&
+              (deletedServerReason || isDeletedServerError(errorText ?? undefined)) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    close();
+                    onOpenSettings();
+                  }}
+                >
+                  Open suite settings
+                </Button>
+              )}
+          </div>
         )}
         {signInServerName && (
           <ImportDialogSignIn
@@ -373,6 +394,7 @@ export function ImportDatasetDialog({
           <Button
             onClick={extract}
             disabled={
+              Boolean(deletedServerReason) ||
               !file ||
               phase !== "idle" ||
               (needsEnvironment && !pickedEnvironmentId)
