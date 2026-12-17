@@ -294,6 +294,8 @@ export interface CreateBrowserSessionContextParams {
   injectOpenAiCompat?: boolean;
   /** Effective capabilities pinned by the selected client profile. */
   hostCapabilities?: Record<string, unknown>;
+  /** A host-side policy, separate from the widget's ui/initialize response. */
+  contextDelivery?: boolean;
   /** Log prefix so each surface stays greppable. Defaults to `"evals"`. */
   logScope?: "evals" | "sessionSimulation";
   /** Iteration-level render budget (ms). Applied to the harness when first
@@ -1271,6 +1273,7 @@ export async function createBrowserSessionContext(
     prepareAdvertisedTools,
     scriptedCheckFailures,
     getModelContext() {
+      if (params.contextDelivery === false) return undefined;
       return secrets.scrub(pluginModelContextMessage(
         widgetHarnessRef.current?.getModelContexts() ?? [],
       ));

@@ -398,7 +398,7 @@ if (block.type !== "text") throw new Error("Expected a text block");
 console.log(block.text); // "The sum of 2 and 3 is 5."
 
 // isCallToolResult (type-guard for conditional handling
-const raw = await manager.executeTool("myServer", "add", { a: 5, b: 3 });
+const raw = await manager.executeTool("myServer", "get-sum", { a: 5, b: 3 });
 if (isCallToolResult(raw)) {
   console.log(raw.content);
 } else {
@@ -768,13 +768,17 @@ const selected = selectElicitationFormSchema(params, { extensionForms: true });
 ## Complete Example
 
 ```typescript
-import { MCPClientManager, HostRunner } from "@mcpjam/sdk";
+import {
+  MCPClientManager,
+  HostRunner,
+  assertCallToolResult,
+} from "@mcpjam/sdk";
 
 async function main() {
   const manager = new MCPClientManager({
     math: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     },
     asana: {
       url: "https://mcp.asana.com/sse",
@@ -790,8 +794,12 @@ async function main() {
     await manager.connectToServer("asana");
 
     // Direct tool execution
-    const sum = await manager.executeTool("math", "add", { a: 10, b: 5 });
-    console.log("Sum:", sum);
+    const sum = assertCallToolResult(
+      await manager.executeTool("math", "get-sum", { a: 10, b: 5 }),
+    );
+    const [block] = sum.content;
+    if (block.type !== "text") throw new Error("Expected a text block");
+    console.log("Sum:", block.text); // "The sum of 10 and 5 is 15."
 
     // List capabilities
     const mathTools = await manager.listTools("math");
