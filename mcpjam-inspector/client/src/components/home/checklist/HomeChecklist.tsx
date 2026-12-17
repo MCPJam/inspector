@@ -6,6 +6,7 @@ import { Progress } from "@mcpjam/design-system/progress";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { ErrorCard } from "@/components/ui/error-card";
 import { track } from "@/lib/analytics";
+import { reportCaught } from "@/lib/error-reporting";
 import {
   buildConformanceRunPath,
   buildConformanceSetupPath,
@@ -25,7 +26,6 @@ import type {
   EnsureServersReadyResult,
 } from "@/hooks/use-server-state";
 import type { ServerWithName } from "@/state/app-types";
-import { isMockRow } from "@/state/mock-sign-in";
 import { AgentStep } from "./AgentStep";
 import { ChecklistStepRow } from "./ChecklistStepRow";
 import { ConnectStep } from "./ConnectStep";
@@ -216,9 +216,17 @@ export function HomeChecklist({
     reauthAbortRef.current?.abort();
     reauthAbortRef.current = null;
   }, []);
-  const activeServer = serverName
-    ? (runtimeServers[serverName] ?? projectServers[serverName] ?? null)
-    : null;
+  const sectionRef = useCallback(
+    (node: HTMLElement | null) => {
+      const cleanupChrome = chromeRef(node);
+      if (!node) return;
+      return () => {
+        cleanupChrome?.();
+        clearReauthPending();
+      };
+    },
+    [chromeRef, clearReauthPending],
+  );
   // Read right before the CTA runs, not the possibly stale render-time status.
   const withServer = useCallback(
     async (step: StepId, go: (name: string) => void) => {
@@ -258,21 +266,11 @@ export function HomeChecklist({
     setReconnecting(step);
     let result: EnsureServerConnectionResult | undefined;
     try {
-      const shouldForceOAuthFlow = Boolean(
-        isReauth &&
-          activeServer &&
-          activeServer.authMethod !== "auto" &&
-          !isMockRow(activeServer) &&
-          (activeServer.authMethod === "oauth" || activeServer.useOAuth),
-      );
       result = await ctx.reconnectServerWithResult(serverName, {
         allowInteractiveOAuthFlow: true,
-        // Skip the redundant synced-credential round-trip for explicit OAuth
-        // servers, while keeping Auto servers on gateAutoEscalation and saved
-        // mocks on mockSignInTarget.
-        forceOAuthFlow: shouldForceOAuthFlow,
       });
     } catch (error) {
+      reportCaught(error, { source: "home_checklist_reconnect" });
       setReconnecting(null);
       setGuardFailure({
         step,
@@ -318,13 +316,10 @@ export function HomeChecklist({
           once: true,
           signal: controller.signal,
         });
-        if (typeof AbortSignal.timeout === "function") {
-          AbortSignal.timeout(REAUTH_RESET_MS).addEventListener(
-            "abort",
-            unlock,
-            { once: true, signal: controller.signal },
-          );
-        }
+        AbortSignal.timeout(REAUTH_RESET_MS).addEventListener("abort", unlock, {
+          once: true,
+          signal: controller.signal,
+        });
       }
       return;
     }
@@ -551,7 +546,7 @@ export function HomeChecklist({
 
   return (
     <section
-      ref={chromeRef}
+      ref={sectionRef}
       aria-labelledby="home-checklist-title"
       className="space-y-4"
     >

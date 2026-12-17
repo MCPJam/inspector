@@ -1,33 +1,53 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { useAppRouteContext } from "@/lib/app-route-context";
+import type { ServerWithName } from "@/state/app-types";
 import { HomeChecklist } from "../HomeChecklist";
 import { useChecklistChromeStore } from "../checklist-chrome-store";
 
-const { mockNavigate, mockEnsureServersReady, mockReconnectServerWithResult, mockContext } =
-  vi.hoisted(() => {
-    const mockNavigate = vi.fn();
-    const mockEnsureServersReady = vi.fn();
-    const mockReconnectServerWithResult = vi.fn();
-    const mockContext: Record<string, any> = {
-      projectServers: {},
-      appState: { servers: {} },
-      convexProjectId: "p",
-      currentUser: { _id: "me" },
-      activeProject: { name: "Default" },
-      ensureServersReady: mockEnsureServersReady,
-      reconnectServerWithResult: mockReconnectServerWithResult,
-      setSelectedServer: vi.fn(),
-      setSelectedMCPConfigs: vi.fn(),
-    };
-    return {
-      mockNavigate,
-      mockEnsureServersReady,
-      mockReconnectServerWithResult,
-      mockContext,
-    };
-  });
+type MockRouteContext = Partial<ReturnType<typeof useAppRouteContext>> & {
+  projectServers: Record<string, ServerWithName>;
+  appState: {
+    servers: Record<string, ServerWithName>;
+    selectedServer?: string;
+  };
+};
+
+const {
+  mockNavigate,
+  mockEnsureServersReady,
+  mockReconnectServerWithResult,
+  mockReportCaught,
+  mockContext,
+} = vi.hoisted(() => {
+  const mockNavigate = vi.fn();
+  const mockEnsureServersReady = vi.fn();
+  const mockReconnectServerWithResult = vi.fn();
+  const mockReportCaught = vi.fn();
+  const mockContext: MockRouteContext = {
+    projectServers: {},
+    appState: { servers: {} },
+    convexProjectId: "p",
+    currentUser: { _id: "me" },
+    activeProject: { name: "Default" },
+    ensureServersReady: mockEnsureServersReady,
+    reconnectServerWithResult: mockReconnectServerWithResult,
+    setSelectedServer: vi.fn(),
+    setSelectedMCPConfigs: vi.fn(),
+  };
+  return {
+    mockNavigate,
+    mockEnsureServersReady,
+    mockReconnectServerWithResult,
+    mockReportCaught,
+    mockContext,
+  };
+});
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+vi.mock("@/lib/error-reporting", () => ({
+  reportCaught: mockReportCaught,
+}));
 vi.mock("@/lib/app-navigation", () => ({
   useAppNavigate: () => mockNavigate,
   routePaths: { playground: "/playground", conformance: "/conformance" },
@@ -36,18 +56,25 @@ vi.mock("@/lib/app-navigation", () => ({
   buildEvaluatePath: () => "/evaluate",
   buildEvaluateSuiteRunPath: (id: string) => `/evaluate/${id}`,
 }));
-vi.mock("@/hooks/use-soft-query", () => ({ useSoftQuery: () => ({ data: [] }) }));
+vi.mock("@/hooks/use-soft-query", () => ({
+  useSoftQuery: () => ({ data: [] }),
+}));
 vi.mock("@/lib/app-route-context", () => ({
   useAppRouteContext: () => mockContext,
 }));
 
 const panelTitle = () => screen.getByRole("heading", { level: 3 });
 
-function setSingleServer(name: string, overrides: Record<string, unknown> = {}) {
-  const server = {
+function setSingleServer(
+  name: string,
+  overrides: Partial<ServerWithName> = {},
+) {
+  const server: ServerWithName = {
     name,
-    config: { type: "http", url: "https://example.com/mcp" },
+    config: { url: new URL("https://example.com/mcp") },
+    lastConnectionTime: new Date(0),
     connectionStatus: "disconnected",
+    retryCount: 0,
     enabled: true,
     useOAuth: true,
     authMethod: "oauth",
@@ -65,7 +92,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   delete window.isElectron;
 });
 
@@ -73,7 +99,9 @@ it("shows the first unfinished step, then the step the user picks", () => {
   render(<HomeChecklist onFinished={vi.fn()} />);
   expect(screen.getByText("Finish setting up your project")).toBeVisible();
   expect(panelTitle()).toHaveTextContent("Connect your server");
-  const agent = screen.getByRole("button", { name: /Add MCPJam to your coding agent/ });
+  const agent = screen.getByRole("button", {
+    name: /Add MCPJam to your coding agent/,
+  });
   fireEvent.click(agent);
   expect(panelTitle()).toHaveTextContent("Add MCPJam to your coding agent");
   expect(agent).toHaveAttribute("aria-current", "step");
@@ -97,14 +125,17 @@ describe("Sign in recovery on Home checklist", () => {
       failedServerNames: [],
       reauthServerNames: [serverName],
     });
-    render(<HomeChecklist onFinished={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /Run your first eval/i }));
+    const view = render(<HomeChecklist onFinished={vi.fn()} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Run your first eval/i }),
+    );
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Open evals" }));
     });
+    return view;
   }
 
-  it("disables Sign in while OAuth starts, forces OAuth for explicit OAuth servers, and unlocks on pageshow or timeout", async () => {
+  it("disables Sign in while OAuth starts, unlocks on pageshow or timeout, and cleans up on unmount", async () => {
     const timeoutControllers: AbortController[] = [];
     const timeoutSpy = vi
       .spyOn(AbortSignal, "timeout")
@@ -115,7 +146,10 @@ describe("Sign in recovery on Home checklist", () => {
       });
     try {
       setSingleServer("oauth-srv", { authMethod: "oauth" });
-      let resolveReconnect!: (value: { status: string; error?: string }) => void;
+      let resolveReconnect!: (value: {
+        status: string;
+        error?: string;
+      }) => void;
       mockReconnectServerWithResult.mockImplementation(
         () =>
           new Promise((resolve) => {
@@ -123,7 +157,7 @@ describe("Sign in recovery on Home checklist", () => {
           }),
       );
 
-      await openEvalsAndHitReauth("oauth-srv");
+      const { unmount } = await openEvalsAndHitReauth("oauth-srv");
       expect(mockEnsureServersReady).toHaveBeenCalledTimes(1);
 
       const signInButton = screen.getByTestId("error-card-action");
@@ -136,7 +170,6 @@ describe("Sign in recovery on Home checklist", () => {
       expect(screen.getByRole("button", { name: "Open evals" })).toBeDisabled();
       expect(mockReconnectServerWithResult).toHaveBeenCalledWith("oauth-srv", {
         allowInteractiveOAuthFlow: true,
-        forceOAuthFlow: true,
       });
 
       // Clicking again while in-flight does nothing.
@@ -175,6 +208,20 @@ describe("Sign in recovery on Home checklist", () => {
         timeoutControllers[timeoutControllers.length - 1].abort();
       });
       expect(signInButton).not.toBeDisabled();
+
+      // Unmounting while held after reauth cleans up listeners cleanly.
+      mockReconnectServerWithResult.mockResolvedValueOnce({
+        status: "reauth",
+        error: "Reauthenticate oauth-srv to continue.",
+      });
+      await act(async () => {
+        fireEvent.click(signInButton);
+      });
+      unmount();
+      act(() => {
+        window.dispatchEvent(new Event("pageshow"));
+        timeoutControllers[timeoutControllers.length - 1].abort();
+      });
     } finally {
       timeoutSpy.mockRestore();
     }
@@ -200,47 +247,7 @@ describe("Sign in recovery on Home checklist", () => {
     expect(mockEnsureServersReady).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps Auto servers on gateAutoEscalation without forceOAuthFlow", async () => {
-    setSingleServer("auto-srv", { authMethod: "auto" });
-    mockReconnectServerWithResult.mockResolvedValue({
-      status: "reauth",
-      error: "Reauthenticate auto-srv to continue.",
-    });
-
-    await openEvalsAndHitReauth("auto-srv");
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("error-card-action"));
-    });
-
-    expect(mockReconnectServerWithResult).toHaveBeenCalledWith("auto-srv", {
-      allowInteractiveOAuthFlow: true,
-      forceOAuthFlow: false,
-    });
-  });
-
-  it("keeps saved mock servers on mockSignInTarget without forceOAuthFlow", async () => {
-    setSingleServer("mock-srv", {
-      config: { type: "http", url: "https://mock.mcpjam.invalid/mock-123" },
-      useOAuth: false,
-      authMethod: undefined,
-    });
-    mockReconnectServerWithResult.mockResolvedValue({
-      status: "reauth",
-      error: "Reauthenticate mock-srv to continue.",
-    });
-
-    await openEvalsAndHitReauth("mock-srv");
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("error-card-action"));
-    });
-
-    expect(mockReconnectServerWithResult).toHaveBeenCalledWith("mock-srv", {
-      allowInteractiveOAuthFlow: true,
-      forceOAuthFlow: false,
-    });
-  });
-
-  it("surfaces the OAuth error without a click and keeps Sign in when sign-in fails", async () => {
+  it("switches ErrorCard from row to card density and surfaces the reason when sign-in fails", async () => {
     setSingleServer("oauth-srv", { authMethod: "oauth" });
     mockReconnectServerWithResult.mockResolvedValue({
       status: "failed",
@@ -248,10 +255,7 @@ describe("Sign in recovery on Home checklist", () => {
     });
 
     await openEvalsAndHitReauth("oauth-srv");
-    // Before clicking Sign in, the row stays compact without expanding details.
-    expect(
-      screen.queryByText(/sign-in expired/i),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveAttribute("data-compact");
     const signInButton = screen.getByTestId("error-card-action");
 
     await act(async () => {
@@ -259,12 +263,31 @@ describe("Sign in recovery on Home checklist", () => {
     });
 
     expect(mockEnsureServersReady).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).not.toHaveAttribute("data-compact");
     const retryButton = screen.getByTestId("error-card-action");
     expect(retryButton).not.toBeDisabled();
     expect(retryButton).toHaveTextContent("Sign in");
     expect(
       screen.getByText("Dynamic client registration failed"),
     ).toBeVisible();
+  });
+
+  it("reports thrown reconnect errors and surfaces them on the card", async () => {
+    setSingleServer("oauth-srv", { authMethod: "oauth" });
+    const thrown = new TypeError("Unexpected reconnect failure");
+    mockReconnectServerWithResult.mockRejectedValueOnce(thrown);
+
+    await openEvalsAndHitReauth("oauth-srv");
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("error-card-action"));
+    });
+
+    expect(mockReportCaught).toHaveBeenCalledWith(thrown, {
+      source: "home_checklist_reconnect",
+    });
+    expect(screen.getByRole("alert")).not.toHaveAttribute("data-compact");
+    expect(screen.getByText("Unexpected reconnect failure")).toBeVisible();
+    expect(screen.getByTestId("error-card-action")).not.toBeDisabled();
   });
 
   it("navigates directly when reconnectServerWithResult returns connected", async () => {
