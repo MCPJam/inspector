@@ -172,6 +172,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { CompareElicitationLane, CompareElicitationQueue } from "./compare-elicitation-queue";
 import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
@@ -576,6 +577,7 @@ function PlaygroundCompareThemeScope({
 
 interface PlaygroundMainProps {
   activeProjectId?: string | null;
+  playgroundFormConsumer?: boolean;
   serverName: string;
   ensureServersReady?: (
     serverNames: string[],
@@ -661,6 +663,8 @@ interface PlaygroundMainProps {
    * may still show when supported.
    */
   hideCenterHeaderChrome?: boolean;
+  /** Horizontal padding for a composer embedded in a panel with its own header. */
+  composerGutter?: string;
   /**
    * When set, auto-send this prompt once on mount (after session bootstrap +
    * server readiness), fired a single time while the thread is still empty.
@@ -753,6 +757,7 @@ type CompareMode = "none" | "model" | "host";
 
 export function PlaygroundMain({
   activeProjectId = null,
+  playgroundFormConsumer = false,
   serverName,
   ensureServersReady,
   onSaveHostContext,
@@ -791,6 +796,7 @@ export function PlaygroundMain({
   onEvalChatHandoffConsumed,
   hideWelcomeHero = false,
   hideCenterHeaderChrome = false,
+  composerGutter,
   autoRunInput,
   onAutoRunStarted,
   onAutoRunSent,
@@ -1115,6 +1121,7 @@ export function PlaygroundMain({
     isAuthenticated: isConvexAuthenticated,
   });
   const projectOrganizationId = activeProject?.organizationId ?? null;
+  const isScenarioSession = Boolean(tester?.hostedContext.scenarioId);
   const hostedOrgModelConfig = useHostedOrgModelConfig({
     projectId: tester?.hostedContext.projectId ?? convexProjectId,
     organizationId: tester?.hostedContext.scenarioId
@@ -1639,6 +1646,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    playgroundFormConsumer,
     claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
@@ -4340,6 +4348,7 @@ export function PlaygroundMain({
   const recoveryReads = useRecoveryColumnReads(comparisonRecovery);
   // What a compare column needs to restore its chat and to save its place.
   const multiModelColumnProps = (columnKey: string) => ({
+    playgroundFormConsumer,
     comparisonRecovery: recoveryReads.recoveryFor(columnKey),
     onRecoveryColumnRead: recoveryReads.markRead,
     multiModelPosition: multiModelSessions.positionFor(columnKey),
@@ -7324,7 +7333,10 @@ export function PlaygroundMain({
               style={{ backgroundColor: hostBackgroundColor }}
             >
               <div
-                className="flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden px-4"
+                className={cn(
+                  "flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden",
+                  composerGutter ?? "px-4",
+                )}
                 data-testid="playground-empty-state-body"
               >
                 <div
@@ -7357,6 +7369,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7432,6 +7445,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7632,7 +7646,9 @@ export function PlaygroundMain({
               <div
                 className={cn(
                   "mx-auto w-full max-w-4xl shrink-0",
-                  threadLayoutEmpty ? "px-4 pb-4" : "p-3",
+                  composerGutter
+                    ? cn(composerGutter, "pb-4 pt-3")
+                    : threadLayoutEmpty ? "px-4 pb-4" : "p-3",
                 )}
               >
                 {errorMessage && (
@@ -7640,6 +7656,7 @@ export function PlaygroundMain({
                     <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                       onManageOrgProviders={manageOrgProviders}
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
@@ -8003,6 +8020,7 @@ export function PlaygroundMain({
                         <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                           onManageOrgProviders={manageOrgProviders}
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
@@ -8465,6 +8483,7 @@ export function PlaygroundMain({
                                 <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                                   onManageOrgProviders={manageOrgProviders}
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}
@@ -8581,16 +8600,27 @@ export function PlaygroundMain({
         Playground had no elicitation UI at all — a server that asked for input
         here would block until the request timed out with no way to answer.
       */}
-      <ElicitationRequestDialog
-        key={pendingElicitations[0]?.rendezvousId ?? "none"}
-        request={pendingElicitations[0] ?? null}
-        onRespond={async (answer) => {
-          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+      {isCompareMode && playgroundFormConsumer ? (
+        <CompareElicitationLane
+          chatSessionId={chatSessionId}
+          label="Main chat"
+          requests={pendingElicitations}
+          respond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
             kind: "answer", request, action: answer.action, content: answer.content,
-          }));
-        }}
-        loading={elicitationResponding}
-      />
+          }))}
+        />
+      ) : (
+        <ElicitationRequestDialog
+          key={pendingElicitations[0]?.rendezvousId ?? "none"}
+          request={pendingElicitations[0] ?? null}
+          onRespond={async (answer) => {
+            await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+              kind: "answer", request, action: answer.action, content: answer.content,
+            }));
+          }}
+          loading={elicitationResponding}
+        />
+      )}
       <PlaygroundLocalElicitation
         key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
         requests={playgroundLocalElicitation.requests}
@@ -8614,7 +8644,7 @@ export function PlaygroundMain({
   // card) read who is reading it, and the fix, from here.
   return (
     <OrgAiRefusalHandoffProvider value={refusalHandoff}>
-      {surface}
+      <CompareElicitationQueue>{surface}</CompareElicitationQueue>
     </OrgAiRefusalHandoffProvider>
   );
 }
