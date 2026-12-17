@@ -39,7 +39,12 @@ type ReviewedCase = Awaited<ReturnType<typeof readPinSelection>>;
 export function JourneyPinDialog(
   props: ComponentProps<typeof ProjectJourneyPinDialog>,
 ) {
-  return <ProjectJourneyPinDialog key={props.projectId} {...props} />;
+  return (
+    <ProjectJourneyPinDialog
+      key={JSON.stringify([props.projectId, props.revision._id])}
+      {...props}
+    />
+  );
 }
 
 function ProjectJourneyPinDialog({
@@ -92,9 +97,11 @@ function ProjectJourneyPinDialog({
     "testSuites:listTestCases",
     open && selectedBenchmark ? { suiteId: selectedBenchmark._id } : "skip",
   );
+  const linkedCaseId = suiteId === initialSuiteId ? initialCaseId : "";
+  const explicitRun = running && !!suiteId && !!linkedCaseId;
   const pin = useSoftQuery<JourneyPin | null>(
     "testSuites:getJourneyPin",
-    open && selectedBenchmark
+    open && selectedBenchmark && !explicitRun
       ? { projectId, suiteId, revisionId: revision._id }
       : "skip",
   );
@@ -106,24 +113,24 @@ function ProjectJourneyPinDialog({
       !isSdkManagedCase(row),
   );
   const legacyCase = legacyCases?.find((row) => row._id === legacyId);
-  const caseId = match?.testCaseId ?? "";
+  const caseId = explicitRun ? linkedCaseId : (match?.testCaseId ?? "");
+  const expectedRevision = explicitRun ? revision._id : match?.previous;
   const selectedCase = cases.data?.find(
     (row) =>
       row.testSuiteId === suiteId &&
       row._id === caseId &&
       !isSdkManagedCase(row) &&
-      row.evalScenarioRevisionId === match?.previous,
+      row.evalScenarioRevisionId === expectedRevision,
   );
   const readError = overview.error || cases.error || pin.error;
   const ready =
     !!selectedBenchmark &&
     !readError &&
     !!cases.data &&
-    (match === null || !!selectedCase);
-  const current = match?.previous === revision._id;
-  const selectionReady = ready && current && !disabled;
-  const staleLink =
-    suiteId === initialSuiteId && !!initialCaseId && initialCaseId !== caseId;
+    (explicitRun || match === null || !!selectedCase);
+  const current = selectedCase?.evalScenarioRevisionId === revision._id;
+  const staleLink = !!linkedCaseId && selectedCase?._id !== linkedCaseId;
+  const selectionReady = ready && current && !disabled && !staleLink;
   const adopting = legacy && match === null;
   const canWrite =
     ready &&
@@ -216,7 +223,7 @@ function ProjectJourneyPinDialog({
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        {reviewingRun && selectedBenchmark && selectionReady && !staleLink ? (
+        {reviewingRun && selectedBenchmark && selectionReady ? (
           <>
             <DialogHeader>
               <DialogTitle>Review Journey run</DialogTitle>
@@ -323,8 +330,8 @@ function ProjectJourneyPinDialog({
                   <p role="status" className="text-muted-foreground">
                     {staleLink
                       ? "This link no longer matches the Benchmark. Reopen the Journey from the Benchmark."
-                      : match
-                        ? `This Benchmark uses revision ${match.revision}.`
+                      : current || match
+                        ? `This Benchmark uses revision ${match?.revision ?? revision.revision}.`
                         : running
                           ? "Add this Journey to the Benchmark first."
                           : "Adding this Journey won’t start a run."}
@@ -394,7 +401,7 @@ function ProjectJourneyPinDialog({
                   {pinned ? "Done" : "Close"}
                 </Button>
               </DialogClose>
-              {selectionReady && !staleLink && (
+              {selectionReady && (
                 <Button onClick={() => setReviewingRun(true)}>
                   Review run
                 </Button>
