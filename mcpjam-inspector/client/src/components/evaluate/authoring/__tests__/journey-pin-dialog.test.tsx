@@ -26,7 +26,7 @@ const benchmark = {
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: state.query }),
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(ref) === "testSuites:createTestCase"
+    getFunctionName(ref) === "testSuites:addJourney"
       ? state.create
       : state.update,
 }));
@@ -69,247 +69,103 @@ beforeEach(() => {
         ? undefined
         : name === "testSuites:getTestSuitesOverview"
           ? [{ suite: benchmark }]
-          : state.cases,
+          : name === "testSuites:getJourneyPin"
+            ? null
+            : state.cases,
   }));
-  state.create.mockImplementation(async () => {
-    const row = {
-      _id: `case-${state.cases.length + 1}`,
-      testSuiteId: benchmark._id,
-      title: "Hotel search",
-      revisionNumber: 1,
-    };
-    state.cases = [...state.cases, row];
-    return row._id;
-  });
-  state.query.mockImplementation(async (_ref, { testCaseId }) =>
-    state.cases.find((row) => row._id === testCaseId),
-  );
-  state.update.mockImplementation(async ({ testCaseId, adoptJourney }) => {
-    state.cases = state.cases.map((row) =>
-      row._id === testCaseId
-        ? { ...row, evalScenarioRevisionId: adoptJourney.revisionId }
-        : row,
-    );
-    return state.cases.find((row) => row._id === testCaseId);
-  });
+  state.create.mockResolvedValue("case-1");
 });
 
-async function chooseNewCase() {
+const props = {
+  projectId: "project",
+  revision,
+  disabled: false,
+  initialSuiteId: benchmark._id,
+};
+async function open() {
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Pin to Benchmark" }));
-  await user.click(screen.getByRole("combobox", { name: "Case" }));
-  await user.click(
-    await screen.findByRole("option", { name: "Create a new case" }),
-  );
-  await user.click(screen.getByRole("button", { name: "Review new case" }));
-  expect(
-    await screen.findByRole("button", { name: "Create and pin" }),
-  ).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Choose Benchmark" }));
   return user;
 }
-
-it("allocates a different key for a second new-case intent in the same Benchmark", async () => {
-  render(
-    <JourneyPinDialog
-      projectId="project"
-      revision={revision}
-      disabled={false}
-      initialSuiteId={benchmark._id}
-    />,
-  );
-  let user = await chooseNewCase();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(
-    await screen.findByText("Revision 2 is pinned to this case."),
-  ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Done", exact: true }));
-  user = await chooseNewCase();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  await waitFor(() => expect(state.create).toHaveBeenCalledTimes(2));
-  expect(state.create.mock.calls[1][0].idempotencyKey).not.toBe(
-    state.create.mock.calls[0][0].idempotencyKey,
-  );
-  expect(state.cases).toHaveLength(2);
-  await waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
-});
-
-it("keeps the creation key across an uncertain retry within one intent", async () => {
+it("retries an uncertain add with the same Benchmark and revision, without a separate create or edit", async () => {
   state.create.mockRejectedValueOnce(new Error("Connection lost"));
-  render(
-    <JourneyPinDialog
-      projectId="project"
-      revision={revision}
-      disabled={false}
-      initialSuiteId={benchmark._id}
-    />,
-  );
-  const user = await chooseNewCase();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
+  render(<JourneyPinDialog {...props} />);
+  const user = await open();
+  expect(screen.getAllByRole("combobox")).toHaveLength(1);
+  const add = screen.getByRole("button", { name: "Add Journey" });
+  await user.click(add);
   expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(
-    await screen.findByText("Revision 2 is pinned to this case."),
-  ).toBeVisible();
+  await user.dblClick(add);
   expect(state.create).toHaveBeenCalledTimes(2);
-  expect(state.create.mock.calls[1][0]).toEqual(state.create.mock.calls[0][0]);
-  expect(state.update).toHaveBeenCalledTimes(1);
-});
-
-it("leaves an empty Benchmark unchanged when new-case review is cancelled", async () => {
-  render(
-    <JourneyPinDialog
-      projectId="project"
-      revision={revision}
-      disabled={false}
-      initialSuiteId={benchmark._id}
-    />,
-  );
-  const user = await chooseNewCase();
-  expect(state.create).not.toHaveBeenCalled();
+  expect(state.create.mock.calls[1]).toEqual(state.create.mock.calls[0]);
   expect(state.update).not.toHaveBeenCalled();
-  await user.click(
-    screen.getAllByRole("button", { name: "Close", exact: true })[0],
-  );
-  expect(state.cases).toHaveLength(0);
+});
+it("cancels without writing", async () => {
+  render(<JourneyPinDialog {...props} />);
+  const user = await open();
+  await user.keyboard("{Escape}");
   expect(state.create).not.toHaveBeenCalled();
 });
-
-it("creates valid Journey content only at confirmation, and recovers the same case after a partial pin failure", async () => {
-  state.update.mockRejectedValueOnce(new Error("Pin temporarily refused"));
-  const onCaseSelected = vi.fn();
-  render(
-    <JourneyPinDialog
-      projectId="project"
-      revision={revision}
-      disabled={false}
-      initialSuiteId={benchmark._id}
-      onCaseSelected={onCaseSelected}
-    />,
+it.each([1, 2, 3])(
+  "resolves revision %i without a case picker",
+  async (number) => {
+    const previous = number === 2 ? revision._id : "other";
+    const testCaseId = "case-1";
+    const row = {
+      _id: testCaseId,
+      title: "Trip",
+      testSuiteId: benchmark._id,
+      evalScenarioRevisionId: previous,
+    };
+    state.read.mockImplementation((name, args) => ({
+      data:
+        args === "skip"
+          ? undefined
+          : name === "testSuites:getTestSuitesOverview"
+            ? [{ suite: benchmark }]
+            : name === "testSuites:getJourneyPin"
+              ? { testCaseId, previous, revision: number, revisionNumber: 6 }
+              : [row],
+    }));
+    render(<JourneyPinDialog {...props} />);
+    const user = await open();
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Add Journey" })).toBeNull();
+    if (number === 1) {
+      await user.click(screen.getByRole("button", { name: "Update revision" }));
+      expect(state.create).toHaveBeenCalledWith({
+        projectId: "project",
+        suiteId: benchmark._id,
+        revisionId: revision._id,
+        target: { testCaseId, previous, expectedCaseRevisionNumber: 6 },
+      });
+    } else {
+      expect(
+        screen.queryByRole("button", { name: "Update revision" }),
+      ).toBeNull();
+      if (number === 2) {
+        await user.click(screen.getByRole("button", { name: "Review run" }));
+        expect(screen.getByText("Real run review entry")).toBeVisible();
+      }
+      expect(state.create).not.toHaveBeenCalled();
+    }
+  },
+);
+it("blocks writes on ambiguous pins", async () => {
+  state.read.mockImplementation((name) =>
+    name === "testSuites:getJourneyPin"
+      ? { error: new Error("Duplicate entries") }
+      : {
+          data:
+            name === "testSuites:getTestSuitesOverview"
+              ? [{ suite: benchmark }]
+              : [],
+        },
   );
-  const user = await chooseNewCase();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Review this same case to recover",
-  );
-  expect(state.create).toHaveBeenCalledWith({
-    suiteId: benchmark._id,
-    title: "Hotel search",
-    query: "Find a hotel",
-    expectedOutput: revision.goal.goal,
-    steps: revision.content.caseDefinition.steps,
-    models: [],
-    idempotencyKey: expect.any(String),
-  });
-  expect(onCaseSelected).toHaveBeenLastCalledWith(benchmark._id, "case-1");
-  await user.click(screen.getByRole("button", { name: "Review case" }));
-  await user.click(await screen.findByRole("button", { name: "Pin revision" }));
-  expect(
-    await screen.findByText("Revision 2 is pinned to this case."),
-  ).toBeVisible();
-  expect(state.create).toHaveBeenCalledTimes(1);
-  expect(state.update).toHaveBeenLastCalledWith({
-    testCaseId: "case-1",
-    adoptJourney: {
-      revisionId: revision._id,
-      previous: null,
-      expectedCaseRevisionNumber: 1,
-    },
-  });
-});
-
-it("refuses to overwrite a fresh case changed between creation and adoption", async () => {
-  state.query.mockImplementation(async () => ({
-    ...state.cases[0],
-    revisionNumber: 2,
-  }));
-  render(
-    <JourneyPinDialog
-      projectId="project"
-      revision={revision}
-      disabled={false}
-      initialSuiteId={benchmark._id}
-    />,
-  );
-  const user = await chooseNewCase();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "The new case changed",
-  );
-  expect(state.update).not.toHaveBeenCalled();
-  expect(state.create).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "Review case" })).toBeEnabled();
-});
-
-it("retains an unresolved key after closing and reopening the dialog", async () => {
-  state.create.mockRejectedValueOnce(new Error("Connection lost"));
-  render(
-    <JourneyPinDialog
-      projectId="project"
-      revision={revision}
-      disabled={false}
-      initialSuiteId={benchmark._id}
-    />,
-  );
-  let user = await chooseNewCase();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
-  await user.click(
-    screen.getAllByRole("button", { name: "Close", exact: true })[0],
-  );
-  user = await chooseNewCase();
-  expect(
-    screen.getByText(/recover that same case, not create another/),
-  ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(
-    await screen.findByText("Revision 2 is pinned to this case."),
-  ).toBeVisible();
-  expect(state.create.mock.calls[1][0]).toEqual(state.create.mock.calls[0][0]);
-});
-
-it("does not reuse an unresolved creation key for a different Benchmark", async () => {
-  const second = {
-    ...benchmark,
-    _id: "second-benchmark",
-    name: "Second Benchmark",
-  };
-  state.read.mockImplementation((name, args) => ({
-    data:
-      args === "skip"
-        ? undefined
-        : name === "testSuites:getTestSuitesOverview"
-          ? [{ suite: benchmark }, { suite: second }]
-          : state.cases,
-  }));
-  state.create
-    .mockRejectedValueOnce(new Error("Connection lost"))
-    .mockRejectedValueOnce(new Error("Connection lost again"));
-  render(
-    <JourneyPinDialog
-      projectId="project"
-      revision={revision}
-      disabled={false}
-      initialSuiteId={benchmark._id}
-    />,
-  );
-  const user = await chooseNewCase();
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
-  await user.click(screen.getByRole("combobox", { name: "Benchmark" }));
-  await user.click(await screen.findByRole("option", { name: second.name }));
-  await user.click(screen.getByRole("combobox", { name: "Case" }));
-  await user.click(
-    await screen.findByRole("option", { name: "Create a new case" }),
-  );
-  await user.click(screen.getByRole("button", { name: "Review new case" }));
-  await user.click(screen.getByRole("button", { name: "Create and pin" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Connection lost again",
-  );
-  expect(state.create.mock.calls[1][0].suiteId).toBe(second._id);
-  expect(state.create.mock.calls[1][0].idempotencyKey).not.toBe(
-    state.create.mock.calls[0][0].idempotencyKey,
-  );
+  render(<JourneyPinDialog {...props} />);
+  await open();
+  expect(screen.getByRole("alert")).toHaveTextContent("Duplicate entries");
+  expect(screen.queryByRole("button", { name: "Add Journey" })).toBeNull();
 });
 
 it("does not read cases for a stale Benchmark belonging to another accessible project", async () => {
@@ -337,13 +193,13 @@ it("does not read cases for a stale Benchmark belonging to another accessible pr
   );
   await userEvent
     .setup()
-    .click(screen.getByRole("button", { name: "Pin to Benchmark" }));
+    .click(screen.getByRole("button", { name: "Choose Benchmark" }));
   expect(
     state.read.mock.calls
-      .filter(([name]) => name === "testSuites:listTestCases")
+      .filter(([name]) => name !== "testSuites:getTestSuitesOverview")
       .every(([, args]) => args === "skip"),
   ).toBe(true);
-  expect(screen.getByRole("combobox", { name: "Case" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Add Journey" })).toBeNull();
   expect(screen.queryByText("Foreign case")).not.toBeInTheDocument();
 });
 
@@ -362,14 +218,16 @@ it("clears a previously selected case when the active project changes", async ()
       revision={revision}
       disabled={false}
       initialSuiteId={benchmark._id}
-      initialCaseId="case-1"
     />,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Pin to Benchmark" }));
-  expect(screen.getByRole("combobox", { name: "Case" })).toHaveTextContent(
-    "Project one case",
+  await user.click(screen.getByRole("button", { name: "Choose Benchmark" }));
+  await user.click(
+    screen.getByRole("button", { name: "Use a standalone test instead" }),
   );
+  expect(
+    screen.getByRole("combobox", { name: "Standalone test" }),
+  ).toBeEnabled();
   state.read.mockClear();
   view.rerender(
     <JourneyPinDialog
@@ -377,14 +235,13 @@ it("clears a previously selected case when the active project changes", async ()
       revision={revision}
       disabled={false}
       initialSuiteId={benchmark._id}
-      initialCaseId="case-1"
     />,
   );
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Pin to Benchmark" }));
+  await user.click(screen.getByRole("button", { name: "Choose Benchmark" }));
   expect(
     state.read.mock.calls
-      .filter(([name]) => name === "testSuites:listTestCases")
+      .filter(([name]) => name !== "testSuites:getTestSuitesOverview")
       .every(([, args]) => args === "skip"),
   ).toBe(true);
   expect(screen.queryByText("Project one case")).not.toBeInTheDocument();
