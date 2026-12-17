@@ -682,7 +682,7 @@ function FieldCell({
 
   switch (kind.kind) {
     case "boolean": {
-      if (compact) {
+      if (compact && field.id !== "sandbox.doubleIframed") {
         return value === true ? (
           <SupportChip level="supported" label="Supported" />
         ) : (

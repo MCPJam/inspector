@@ -180,6 +180,7 @@ const hostCatalogMetadataSchema = z.object({
     .enum(["observed", "probe", "vendor-doc", "assumed"])
     .catch("assumed"),
   rendersMcpApps: z.boolean(),
+  doubleIframed: z.boolean().optional(),
   supportedProtocolVersions: z.array(z.string()).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),

@@ -1,4 +1,5 @@
-// Desktop 1.8.0 on macOS. Only the dark palette was captured.
+// Desktop 1.8.0 on macOS. The host sends both halves of each `light-dark()`
+// pair; the shadow values are not pairs and were only captured in dark.
 export function getGithubCopilotStyleVariables(): Record<string, string> {
   return {
     "--color-background-primary": "light-dark(#fff, #101112)",

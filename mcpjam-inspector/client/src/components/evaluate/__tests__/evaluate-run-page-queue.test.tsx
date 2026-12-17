@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import type { ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import { EvaluateRunPage } from "../evaluate-run-page";
+import { buildRunResultsMatrix } from "../run-results-matrix-model";
+import { RunVerdictHero } from "../run-verdict-hero";
+import { buildHeroPairings } from "../run-verdict-hero-deltas";
+import { buildRunVerdictHero } from "../run-verdict-hero-model";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
@@ -102,6 +106,35 @@ function renderPage(
   );
 }
 
+function renderPairingCards(
+  run: EvalSuiteRun,
+  runs: EvalSuiteRun[],
+  iterations: EvalIteration[],
+) {
+  const { targets } = buildRunResultsMatrix({
+    run,
+    runs,
+    iterations,
+    hostNamesById,
+  });
+  return render(
+    <RunVerdictHero
+      view={{
+        ...buildRunVerdictHero({
+          run,
+          iterations,
+          decision: { status: "disabled", summary: null, diagnostics: [] },
+        }),
+        pairings: buildHeroPairings({
+          targets,
+          previousLaunch: null,
+          previousIterations: null,
+        }),
+      }}
+    />,
+  );
+}
+
 const claude = makeRun({
   _id: "run-a",
   configSnapshot: {
@@ -135,12 +168,19 @@ describe("EvaluateRunPage queue", () => {
     expect(within(pill).getByRole("status")).toHaveTextContent(
       "1 running, 5 queued",
     );
-    expect(
-      within(pill).getByLabelText("Claude Desktop · sonnet, 1 running, 2 queued"),
-    ).toBeInTheDocument();
-    expect(
-      within(pill).getByLabelText("ChatGPT · gpt-5, 0 running, 3 queued"),
-    ).toBeInTheDocument();
+  });
+
+  it("shows the case counts in the corresponding client and model cards", () => {
+    renderPairingCards(claude, [claude, chatgpt], started);
+    const [claudeGroup, chatgptGroup] = within(
+      screen.getByTestId("run-verdict-pairings"),
+    ).getAllByRole("listitem");
+    expect(claudeGroup).toHaveTextContent("Claude Desktop");
+    expect(within(claudeGroup).getByTitle("sonnet")).toBeVisible();
+    expect(within(claudeGroup).getByText("1 running, 2 queued")).toBeVisible();
+    expect(chatgptGroup).toHaveTextContent("ChatGPT");
+    expect(within(chatgptGroup).getByTitle("gpt-5")).toBeVisible();
+    expect(within(chatgptGroup).getByText("0 running, 3 queued")).toBeVisible();
   });
 
   it("drops the queued half once nothing waits", () => {
