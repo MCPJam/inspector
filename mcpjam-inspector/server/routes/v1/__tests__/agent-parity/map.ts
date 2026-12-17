@@ -74,6 +74,10 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "testSuites:getJourneyPin":
+    "Signed-in Preview selection for the Benchmark dialog. Agents read explicit pins.",
+  "testSuites:addJourney":
+    "Signed-in Preview authoring transaction. Agents retain the scoped adoption contract.",
   "testSuites:listEvalScenarios":
     "Private member-only Evals Preview authoring index; B1 scenario revisions are deliberately unavailable to delegated API actors.",
   "testSuites:getEvalScenarioRevision":

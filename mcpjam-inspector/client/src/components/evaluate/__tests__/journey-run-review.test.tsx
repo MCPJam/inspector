@@ -100,7 +100,7 @@ const toolSteps: TestStep[] = [{
   toolName: "search",
   arguments: { location: "Paris" },
 }];
-const widgetDefaultHint = "Without case or Benchmark checks, this Journey must display a widget to pass.";
+const widgetDefaultHint = "Without Journey or Benchmark checks, this Journey must display a widget to pass.";
 
 it("explains the widget default only while reviewing a pinned tool-only Journey", async () => {
   const view = render(<JourneyRunReview {...props} steps={toolSteps} />);
@@ -323,7 +323,7 @@ it("requires a fresh estimate and explicit Run with the same key after a lookup 
 
 it.each([
   ["JOURNEY_ACCESS_DENIED", "access"],
-  ["JOURNEY_STALE_PIN", "case changed"],
+  ["JOURNEY_STALE_PIN", "Benchmark changed"],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
   ["JOURNEY_ISOLATION_BUSY", /^This environment is busy\. Wait for the other run to finish or choose another environment\.$/],
   ["JOURNEY_ISOLATION_UNAVAILABLE", /^Couldn’t set up isolation for this environment\. Choose another environment or try again later\.$/],
