@@ -12,9 +12,16 @@
  * A mock is built for one caller and one request, with the SDK runtime and
  * that caller's own connection to the real server (`forwarding.ts`), so
  * nothing of one caller's credentials reaches another.
+ *
+ * A mock with sign-in has two more doors over HTTP (`sign-in-door.ts`): a mock
+ * token, and no bearer at all. An anonymous caller is served with inert
+ * record and task stores, no outcome reports, and live calls only for the
+ * tools the backend allows, without credentials (`anonymous-forward.ts`).
  */
+import { randomUUID } from "node:crypto";
 import {
   buildMock,
+  MockRecordRefusedError,
   NO_REAL_SERVER,
   type MockCallEvent,
   type MockRealServer,
@@ -27,9 +34,20 @@ import { logger } from "../../utils/logger.js";
 import type { MockCallMark } from "../../../shared/mock-answer-span.js";
 import { MOCK_CALLS_HEADER, formatMockCalls } from "./answer-marks.js";
 import { actorDigest, resolveMock, type ResolvedMock } from "./backend.js";
+import { anonymousLiveReal } from "./anonymous-forward.js";
 import { openAuthorizedReal, type OpenReal } from "./connection.js";
 import { acquireSharedBus, createEventBus, sharedBusKey, withFeed } from "./event-bus.js";
 import { reportMockOutcome } from "./call-outcomes.js";
+import type { resolveMockToken } from "./auth-backend.js";
+import {
+  admitAnonymous,
+  admitMockToken,
+  signInRefusal,
+  SIGN_IN_REFUSALS,
+  type AdmittedCaller,
+  type MockTokenDoor,
+} from "./sign-in-door.js";
+import type { anonymousSignIn } from "./sign-in-descriptor.js";
 import { checkForwardWithBackend, type ForwardVerdict } from "./forward-policy.js";
 import { takeMockForward } from "./forward-fan-out.js";
 import { forwardingRealServer, type ForwardingReal } from "./forwarding.js";
@@ -42,6 +60,17 @@ import { backendTaskStore } from "./task-store.js";
 export const MOCK_VERSION_HEADER = "x-mcpjam-mock-version";
 export const DEFAULT_MOCK_PROFILE: MockDialProfile = { timeoutMs: 30_000 };
 
+const JOURNEY_DISCOVERY_METHODS = new Set([
+  "server/discover",
+  "initialize",
+  "notifications/initialized",
+  "ping",
+  "tools/list",
+  "resources/list",
+  "resources/templates/list",
+  "prompts/list",
+]);
+
 /** Who is calling and how they proved it, whichever door they came through. */
 export type MockDoor =
   | {
@@ -52,15 +81,24 @@ export type MockDoor =
       /** A bearer the backend's functions accept for this caller, when the request's own is not one (an API key). */
       convexBearer?: () => Promise<string>;
     }
-  | ({ kind: "in-process" } & MockDoorContext);
+  | ({ kind: "in-process" } & MockDoorContext)
+  | ({ kind: "mock-token"; profile: MockDialProfile } & MockTokenDoor)
+  | { kind: "anonymous"; profile: MockDialProfile };
+
+/** What the stores are built from: the mock, the door, and the bearer the backend takes for this caller. */
+type StoreInput = { mockId: string; door: MockDoor; bearer: () => Promise<string> };
 
 export interface MockRouteDeps {
   resolve?: typeof resolveMock;
   open?: OpenReal;
+  /** The token door (default: the backend's, with the service credential). */
+  resolveToken?: typeof resolveMockToken;
+  /** The anonymous door's answer (default: the backend's, kept 30 s). */
+  anonymous?: typeof anonymousSignIn;
   /** Where tasks live (default: the backend's, through the caller's own bearer). */
-  taskStore?: (input: { mockId: string; door: MockDoor }) => MockTaskStore;
+  taskStore?: (input: StoreInput) => MockTaskStore;
   /** Where records live (default: the backend's, through the caller's own bearer). */
-  recordStore?: (input: { mockId: string; version: number; door: MockDoor }) => MockRecordStore;
+  recordStore?: (input: StoreInput & { version: number }) => MockRecordStore;
   /** The forwarding policy and access check (default: the backend's). */
   check?: (input: {
     resolved: ResolvedMock;
@@ -121,15 +159,90 @@ function finish(response: Response, added: Record<string, string>, release: () =
   );
 }
 
-/** The bearer the backend's functions take for this caller. */
-const convexBearerOf = (door: MockDoor) => async () =>
-  door.kind === "http" && door.convexBearer ? door.convexBearer() : door.bearerToken;
+const taskStoreFor = ({ mockId, bearer }: StoreInput) => backendTaskStore(bearer, mockId);
 
-const taskStoreFor = ({ mockId, door }: { mockId: string; door: MockDoor }) =>
-  backendTaskStore(convexBearerOf(door), mockId);
+const recordStoreFor = ({ mockId, version, bearer }: StoreInput & { version: number }) =>
+  backendRecordStore(bearer, mockId, version);
 
-const recordStoreFor = ({ mockId, version, door }: { mockId: string; version: number; door: MockDoor }) =>
-  backendRecordStore(convexBearerOf(door), mockId, version);
+/** Stores that hold nothing, for an anonymous caller: records and tasks belong to a signed-in identity. */
+const NOT_ANONYMOUS = "Records and tasks belong to a signed-in identity. Sign in to this mock, then try again.";
+const INERT_RECORDS: MockRecordStore = {
+  execute: async () => {
+    throw new MockRecordRefusedError(NOT_ANONYMOUS);
+  },
+};
+const INERT_TASKS: MockTaskStore = {
+  create: async () => {
+    throw new Error(NOT_ANONYMOUS);
+  },
+  get: async () => undefined,
+  list: async () => [],
+  update: async () => undefined,
+};
+
+const refuseOpen: OpenReal = async () => {
+  throw new Error("An anonymous caller has no connection to the real server.");
+};
+
+/** Who is calling, as the backend answered for the door they came through, or a refusal already made. */
+async function admit(
+  request: Request,
+  mockId: string,
+  door: MockDoor,
+  deps: MockRouteDeps,
+): Promise<AdmittedCaller | Response> {
+  if (door.kind === "mock-token") return admitMockToken(mockId, door, deps.resolveToken);
+  if (door.kind === "anonymous") return admitAnonymous(request, mockId, deps.anonymous);
+  const caller = identityOf(door.caller);
+  if (door.kind === "in-process" && door.signIn) {
+    if (door.journeyRun !== undefined || door.journeyReferenceBase) throw new MockRefusal("forbidden");
+    // MCPJam's own dialer holds the person's stored sign-in: the token door
+    // names them, and the dialer's own bearer serves them.
+    const admitted = await admitMockToken(
+      mockId,
+      { resolveCredential: door.grant, downstreamBearer: async () => door.bearerToken },
+      deps.resolveToken,
+      door.pinnedVersion,
+    );
+    const person = admitted.caller.workosUserId;
+    // A dialer with no user id is no one the token can name: refuse it.
+    if (
+      admitted.resolved.projectId !== door.projectId ||
+      !caller.workosUserId ||
+      caller.workosUserId !== person
+    ) {
+      throw new MockRefusal("forbidden");
+    }
+    return { ...admitted, caller, bearerToken: door.bearerToken };
+  }
+  // The URL or the hosted runner's private binding selects a run. The backend
+  // checks ownership and epoch on every request.
+  const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
+  const run = door.kind === "http" ? runOfUrl(request.url) : journeyRun;
+  if (run === "incomplete") throw new MockRefusal("run_url_invalid");
+  const grant = door.kind === "in-process" && !journeyRun ? door.grant : undefined;
+  const { bearerToken } = door;
+  const resolved = await (deps.resolve ?? resolveMock)({ mockId, caller, bearerToken, grant, ...(run && { run }) });
+  // A grant minted for one project opens nothing in another, whatever the
+  // dialer's own context says.
+  if (door.kind === "in-process") {
+    if (door.projectId !== resolved.projectId) throw new MockRefusal("forbidden");
+    if (door.pinnedVersion !== undefined && (resolved.mockId !== mockId || resolved.version !== door.pinnedVersion)) {
+      throw new MockRefusal("forbidden");
+    }
+    if (door.journeyReferenceBase &&
+      (door.pinnedVersion === undefined ||
+       resolved.baseServerId !== door.journeyReferenceBase.serverId ||
+       resolved.baseJourneyReferenceVersion !== door.journeyReferenceBase.version)) {
+      throw new MockRefusal("forbidden");
+    }
+    if (journeyRun !== undefined && (resolved.baseServerId ||
+        (journeyRun && (resolved.run?.runId !== journeyRun.runId || resolved.run.epoch !== journeyRun.epoch)))) {
+      throw new MockRefusal("forbidden");
+    }
+  }
+  return { resolved, caller, bearerToken };
+}
 
 export async function serveMock(
   request: Request,
@@ -137,32 +250,45 @@ export async function serveMock(
   door: MockDoor,
   deps: MockRouteDeps = {},
 ): Promise<Response> {
-  const { bearerToken } = door;
-  const caller = identityOf(door.caller);
-  const grant = door.kind === "in-process" ? door.grant : undefined;
-  let resolved: ResolvedMock;
+  const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
+  const journey = journeyRun !== undefined;
+  const reference = door.kind === "in-process" && !!door.journeyReferenceBase;
+  const journeyFacts = journey || reference ? await readRequestFacts(request) : undefined;
+  if (
+    journeyFacts &&
+    !JOURNEY_DISCOVERY_METHODS.has(journeyFacts.method ?? "") &&
+    !((journeyRun || reference) && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)
+  ) {
+    return mockRefusalResponse("forbidden");
+  }
+  let admitted: AdmittedCaller;
   try {
-    // A test run's URL (external clients only) names the run to serve; the
-    // backend checks it, and its owner and epoch, on this and every request.
-    const run = door.kind === "http" ? runOfUrl(request.url) : undefined;
-    if (run === "incomplete") throw new MockRefusal("run_url_invalid");
-    resolved = await (deps.resolve ?? resolveMock)({ mockId, caller, bearerToken, grant, ...(run && { run }) });
-    // A grant minted for one project opens nothing in another, whatever the
-    // dialer's own context says.
-    if (door.kind === "in-process" && door.projectId !== resolved.projectId) {
-      throw new MockRefusal("forbidden");
-    }
+    const answer = await admit(request, mockId, door, deps);
+    if (answer instanceof Response) return answer;
+    admitted = answer;
   } catch (error) {
     if (error instanceof MockRefusal) {
+      if (door.kind !== "in-process" && SIGN_IN_REFUSALS.has(error.kind)) return signInRefusal(mockId, error.kind);
       const message = door.kind === "in-process" ? IN_APP_REFUSAL_MESSAGES[error.kind] : undefined;
-      return mockRefusalResponse(error.kind, { authMethod: caller.authMethod, ...(message ? { message } : {}) });
+      const authMethod = "caller" in door ? door.caller.authMethod : undefined;
+      return mockRefusalResponse(error.kind, { authMethod, ...(message ? { message } : {}) });
     }
     logger.error("[mock-route] resolving a mock failed", error, { mockId });
     return mockRefusalResponse("unavailable");
   }
+  const { resolved, caller, bearerToken } = admitted;
+  const facts = journeyFacts ?? await readRequestFacts(request);
+  const anonymous = door.kind === "anonymous";
+  // A mock token never goes past the token door.
+  const grant = door.kind === "in-process" && !door.signIn ? door.grant : undefined;
+  // The backend's functions take the request's own bearer, except an API key's (minted for the person behind it).
+  const bearer = async () => (door.kind === "http" && door.convexBearer ? door.convexBearer() : bearerToken);
 
-  const check = (signal?: AbortSignal) =>
-    deps.check
+  const check = async (signal?: AbortSignal): Promise<ForwardVerdict> =>
+    // Never as a person for an anonymous caller: its live calls go out on their own connection, below.
+    anonymous
+      ? { allowed: false, reason: "blocked_by_policy" }
+      : deps.check
       ? deps.check({ resolved, door, signal })
       : checkForwardWithBackend({
           mockId,
@@ -172,13 +298,13 @@ export async function serveMock(
           grant,
           signal,
         });
-  const facts = await readRequestFacts(request);
   // An ordinary connection works on the version's shared records; a run's URL on the run's own copy.
   const context: MockStateContext = resolved.run
     ? { scope: "run", runId: resolved.run.runId, epoch: resolved.run.epoch }
     : { scope: "version" };
   let forwarding: ForwardingReal | undefined;
   let real: MockRealServer = NO_REAL_SERVER;
+  let anonymousLive: ReturnType<typeof anonymousLiveReal> | undefined;
   if (resolved.baseServerId) {
     forwarding = forwardingRealServer({
       resolved: { ...resolved, baseServerId: resolved.baseServerId },
@@ -186,7 +312,7 @@ export async function serveMock(
       bearerToken,
       profile: door.profile,
       signal: request.signal,
-      open: deps.open ?? openAuthorizedReal,
+      open: anonymous ? refuseOpen : (deps.open ?? openAuthorizedReal),
       check,
       ...(facts.taskCall && { taskCall: facts.taskCall }),
       // Only MCPJam's own dialers fan out this way; the HTTP door has its own limits.
@@ -195,6 +321,11 @@ export async function serveMock(
       }),
     });
     real = forwarding.real;
+    if (anonymous && admitted.liveCalls) {
+      const { liveCalls } = admitted;
+      anonymousLive = anonymousLiveReal({ mockId, base: real, liveCalls, profile: door.profile, signal: request.signal });
+      real = anonymousLive.real;
+    }
   }
   // One bus per caller and mock version, so a stream on one request hears a
   // change a saved case raised on another; a stream also hears, privately, what
@@ -204,7 +335,10 @@ export async function serveMock(
       error: error instanceof Error ? error.name : typeof error,
     });
   const sharedBus = acquireSharedBus(
-    sharedBusKey({ caller, bearerToken, mockId, version: resolved.version, run: resolved.run }),
+    // Anonymous callers are strangers to each other: each request gets a bus of its own.
+    anonymous || reference
+      ? `anonymous|${randomUUID()}`
+      : sharedBusKey({ caller, bearerToken, mockId, version: resolved.version, run: resolved.run }),
     onBusError,
   );
   const feedBus = facts.listen && forwarding ? createEventBus(onBusError) : undefined;
@@ -215,6 +349,7 @@ export async function serveMock(
     await stopFeed?.();
     sharedBus.release();
     await forwarding?.close();
+    await anonymousLive?.close();
   };
   const marks: MockCallMark[] = [];
   const observer = (event: MockCallEvent) => {
@@ -237,8 +372,9 @@ export async function serveMock(
       ...(event.refusal ? { refusal: event.refusal } : {}),
     };
     marks.push(mark);
-    // Both doors report; the HTTP door's answer may have streamed before this ran.
-    reportMockOutcome(actorDigest(caller, bearerToken), { caller, bearerToken }, mark);
+    // Every door with a person reports, with the backend's bearer for them
+    // (never a mock token); the HTTP door's answer may have streamed before this ran.
+    if (!anonymous) reportMockOutcome(actorDigest(caller, bearerToken), { caller, bearerToken }, mark);
     // In process the mark goes straight to the running call, so an answer that
     // streams is marked too; its headers were sent before the call settled.
     if (door.kind === "in-process") door.onCall?.(mark);
@@ -248,11 +384,12 @@ export async function serveMock(
       observer,
       bus: feedBus ? withFeed(sharedBus.bus, feedBus) : sharedBus.bus,
       records: {
-        store: (deps.recordStore ?? recordStoreFor)({ mockId, version: resolved.version, door }),
+        store: anonymous || reference ? INERT_RECORDS : (deps.recordStore ?? recordStoreFor)({ mockId, version: resolved.version, door, bearer }),
         context,
       },
+      ...(admitted.auth && { auth: admitted.auth }),
       tasks: {
-        store: (deps.taskStore ?? taskStoreFor)({ mockId, door }),
+        store: anonymous || journey || reference ? INERT_TASKS : (deps.taskStore ?? taskStoreFor)({ mockId, door, bearer }),
         owner: caller.workosUserId ?? actorDigest(caller, bearerToken),
         onError: (error) =>
           logger.warn("[mock-route] a mock task could not be stored", {
@@ -273,7 +410,7 @@ export async function serveMock(
       response,
       {
         [MOCK_VERSION_HEADER]: String(resolved.version),
-        ...(door.kind === "http" && marks.length > 0 && { [MOCK_CALLS_HEADER]: formatMockCalls(marks) }),
+        ...(door.kind !== "in-process" && marks.length > 0 && { [MOCK_CALLS_HEADER]: formatMockCalls(marks) }),
       },
       release,
     );

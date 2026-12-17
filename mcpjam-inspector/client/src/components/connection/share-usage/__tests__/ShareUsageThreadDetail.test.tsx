@@ -8,7 +8,19 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { AppRouteReactContext } from "@/lib/app-route-context";
+import { ToolPart } from "@/components/chat-v2/thread/parts/tool-part";
+import { TooltipProvider } from "@mcpjam/design-system/tooltip";
+import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
+import { SAVED_CONVERSATION_LOAD_ERROR } from "@/components/evals/turn-trace-spans";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
+}));
 
 const {
   mockMessageView,
@@ -82,7 +94,9 @@ const {
 // panel's own behavior is covered in SessionChecksSection.test.tsx. The args
 // are captured so the id WIRING can be asserted here — that is the one thing
 // the panel's own suite cannot check, since it is handed the id directly.
+vi.mock("@/hooks/use-actor-can-query", () => ({ useActorCanQuery: () => true }));
 vi.mock("convex/react", () => ({
+  useQueries: () => ({}),
   useAction: (action: unknown) => {
     const actionPath =
       action && typeof action === "object"
@@ -184,6 +198,7 @@ vi.mock("@/hooks/use-hosted-model-catalog", () => ({
 
 vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({ capture: vi.fn() }),
+  useFeatureFlagEnabled: () => false,
 }));
 
 // The `sessionAnchored` decision is made HERE, not in the utility, so the
@@ -406,19 +421,45 @@ describe("ShareUsageThreadDetail", () => {
         <ShareUsageThreadDetail threadId="thread-1" />,
       );
       expect(
-        await screen.findByText("Failed to fetch messages: 503"),
+        await screen.findByText(SAVED_CONVERSATION_LOAD_ERROR),
       ).toBeInTheDocument();
+      expect(screen.queryByText(/503/)).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to load thread messages:",
+        expect.objectContaining({ message: "Failed to fetch messages: 503" }),
+      );
 
       mockThreadState.messagesBlobUrl = signedLink(1_800_003_600);
       rerender(<ShareUsageThreadDetail threadId="thread-1" />);
       await waitFor(() => expect(mockTraceViewer).toHaveBeenCalled());
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(
-        screen.queryByText("Failed to fetch messages: 503"),
+        screen.queryByText(SAVED_CONVERSATION_LOAD_ERROR),
       ).not.toBeInTheDocument();
     } finally {
       mockThreadState.messagesBlobUrl =
         "https://storage.example.com/thread.json";
+      consoleError.mockRestore();
+    }
+  });
+
+  it("shows readable copy without raw fetch errors when fetching messages throws", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    try {
+      render(<ShareUsageThreadDetail threadId="thread-1" />);
+      expect(
+        await screen.findByText(SAVED_CONVERSATION_LOAD_ERROR),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Failed to fetch/i)).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to load thread messages:",
+        expect.any(TypeError),
+      );
+    } finally {
       consoleError.mockRestore();
     }
   });
@@ -581,6 +622,83 @@ describe("ShareUsageThreadDetail", () => {
       expect(mockTraceViewer.mock.lastCall?.[0].trace).toMatchObject({
         spans: [internalSpan],
         messages: [call, result],
+      }),
+    );
+  });
+
+  it.each([
+    { trusted: true, label: "Refused by client" },
+    { trusted: false, label: "Error" },
+  ])("renders $label in saved Swarm Chat", async ({ trusted, label }) => {
+    const { adaptTraceToUiMessages } = await vi.importActual<
+      typeof import("@/components/evals/trace-viewer-adapter")
+    >("@/components/evals/trace-viewer-adapter");
+    mockAdaptTraceToUiMessages.mockImplementation(adaptTraceToUiMessages);
+    mockThreadState.sourceType = "swarm";
+    mockTurnTracesState.traces = [
+      { promptIndex: 0, startedAt: 1000, endedAt: 1100, spanCount: 1 },
+    ];
+    mockHydrateTurnTraceSpans.mockResolvedValue([{
+      id: "echo-span", name: "echo", category: "tool", status: "error",
+      startMs: 0, endMs: 1, toolCallId: "echo-call",
+      ...(trusted ? { clientRefused: true } : {}),
+    }]);
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { role: "assistant", content: [
+          { type: "tool-call", toolName: "echo", toolCallId: "echo-call", input: {} },
+        ] },
+        { role: "tool", content: [
+          {
+            type: "tool-result", toolName: "echo", toolCallId: "echo-call",
+            ...(trusted
+              ? { output: { type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL } }
+              : { result: refusedCallResult() }),
+          },
+        ] },
+      ],
+    } as Response);
+
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+    await waitFor(() => {
+      expect(mockAdaptTraceToUiMessages.mock.lastCall?.[0].trace.spans).toHaveLength(1);
+      expect(mockTraceViewer.mock.lastCall?.[0].adaptedTrace).toBeTruthy();
+    });
+    const adapted = mockTraceViewer.mock.lastCall?.[0].adaptedTrace as ReturnType<
+      typeof adaptTraceToUiMessages
+    >;
+    const parts = adapted.messages.flatMap((message) => message.parts);
+    const echo = parts.find((part) => "toolCallId" in part && part.toolCallId === "echo-call");
+    if (!echo) throw new Error("Expected the saved echo call");
+    const siblingError = parts.find((part) => part.type === "text" && part.text.startsWith("Tool error:"));
+    render(
+      <PreferencesStoreProvider themeMode="light" themePreset="default">
+        <TooltipProvider>
+          <ToolPart part={echo} />
+        </TooltipProvider>
+      </PreferencesStoreProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /echo/i }));
+    expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
+      .toHaveTextContent(label);
+    expect(screen.queryByText(trusted ? "Error" : "Refused by client")).not.toBeInTheDocument();
+    expect(Boolean(siblingError)).toBe(!trusted);
+  });
+
+  it("passes saved turn usage even when the recorded model span has no usage", async () => {
+    const usage = { inputTokens: 50, outputTokens: 12, totalTokens: 62 };
+    mockTurnTracesState.traces = [
+      { turnId: "turn-1", promptIndex: 0, startedAt: 1000, endedAt: 1010, usage, spanCount: 1 },
+    ];
+    mockHydrateTurnTraceSpans.mockResolvedValue([
+      { id: "model", name: "Claude", category: "llm", startMs: 0, endMs: 10 },
+    ]);
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Trace" }));
+    await waitFor(() =>
+      expect(mockTraceViewer.mock.lastCall?.[0].trace).toMatchObject({
+        turns: [{ turnId: "turn-1", promptIndex: 0, usage }],
       }),
     );
   });
@@ -956,6 +1074,36 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
   });
 
   const PROMOTE = { projectId: "proj-1", canPromote: true };
+  const drawerShareTarget = {
+    projectId: "projectsource1234",
+    resourceType: "swarm session" as const,
+    resourceName: "Swarm session",
+    path: "/swarms/run-1?tab=sessions&session=thread-1",
+  };
+  const drawerShareUrl = `${window.location.origin}/p/${drawerShareTarget.projectId}${drawerShareTarget.path}`;
+
+  function renderSwarmDrawer(
+    header: HTMLElement,
+    shareTarget: typeof drawerShareTarget | null = drawerShareTarget,
+  ) {
+    return render(
+      <AppRouteReactContext.Provider
+        value={{
+          activeProject: { sharedProjectId: drawerShareTarget.projectId, name: "Commerce" },
+          isAuthenticated: true,
+          workOsUser: { id: "user" },
+        }}
+      >
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          shareTarget={shareTarget}
+          promote={PROMOTE}
+          hideHeader
+          actionMenuContainer={header}
+        />
+      </AppRouteReactContext.Provider>,
+    );
+  }
 
   it("renders for a member on a User Testing session", async () => {
     render(<ShareUsageThreadDetail threadId="thread-1" promote={PROMOTE} />);
@@ -971,21 +1119,16 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     const header = document.createElement("header");
     document.body.appendChild(header);
     try {
-      render(
-        <ShareUsageThreadDetail
-          threadId="thread-1"
-          sessionLink="https://app.test/swarms?session=thread-1"
-          promote={PROMOTE}
-          hideHeader
-          actionMenuContainer={header}
-        />,
-      );
+      renderSwarmDrawer(header);
 
       const actions = await within(header).findByRole("button", { name: "Session actions" });
       expect(screen.queryByTestId("share-usage-promote-to-test-case")).not.toBeInTheDocument();
       await user.click(actions);
-      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
-      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+      await user.click(await screen.findByRole("menuitem", { name: "Share" }));
+      await user.click(await screen.findByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(drawerShareUrl);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(actions).toHaveFocus());
       await user.click(actions);
       await user.click(await screen.findByRole("menuitem", { name: "Save as test case" }));
       await waitFor(() => expect(screen.getByTestId("promote-dialog")).toHaveAttribute("data-open", "true"));
@@ -1003,25 +1146,75 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     const header = document.createElement("header");
     document.body.appendChild(header);
     try {
-      render(
-        <ShareUsageThreadDetail
-          threadId="thread-1"
-          sessionLink="https://app.test/swarms?session=thread-1"
-          promote={PROMOTE}
-          hideHeader
-          actionMenuContainer={header}
-        />,
-      );
+      renderSwarmDrawer(header);
 
-      const actions = await within(header).findByRole("button", { name: "Session actions" });
-      await user.click(actions);
-      expect(screen.queryByRole("menuitem", { name: "Save as test case" })).not.toBeInTheDocument();
-      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
-      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+      await user.click(await within(header).findByRole("button", { name: "Share Swarm session" }));
+      expect(within(header).queryByRole("button", { name: "Session actions" })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(drawerShareUrl);
     } finally {
       mockThreadState.messagesBlobUrl = previousBlobUrl;
       header.remove();
     }
+  });
+
+  it.each([
+    [null, true],
+    [{ ...drawerShareTarget, projectId: "otherproject1234" }, false],
+  ] as const)(
+    "copies the session reference from the drawer for target %j",
+    async (shareTarget, hasTranscript) => {
+      mockThreadState.sourceType = "swarm";
+      mockThreadState.runAttemptStatus = "succeeded";
+      if (!hasTranscript) {
+        mockAdaptTraceToUiMessages.mockReturnValue({
+          messages: [],
+          toolRenderOverrides: {},
+        });
+      }
+      const user = userEvent.setup();
+      const header = document.createElement("header");
+      document.body.appendChild(header);
+      try {
+        const drawer = renderSwarmDrawer(header, shareTarget);
+        if (hasTranscript) {
+          await user.click(
+            await within(header).findByRole("button", { name: "Session actions" }),
+          );
+          await user.click(
+            await screen.findByRole("menuitem", { name: "Copy session reference" }),
+          );
+        } else {
+          await user.click(
+            await within(header).findByRole("button", { name: "Copy session reference" }),
+          );
+        }
+        expect(mockCopyToClipboard).toHaveBeenCalledWith("wire-uuid");
+        await waitFor(() => {
+          expect(within(header).getByText("Session reference copied")).toBeVisible();
+        });
+        drawer.unmount();
+        expect(
+          toast.getToasts().some((entry) => "toasterId" in entry),
+        ).toBe(false);
+      } finally {
+        header.remove();
+      }
+    },
+  );
+
+  it("copies the session reference from the session header outside a shareable project", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "succeeded";
+    render(
+      <ShareUsageThreadDetail threadId="thread-1" shareTarget={drawerShareTarget} />,
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy session reference" }),
+    );
+    expect(mockCopyToClipboard).toHaveBeenCalledWith("wire-uuid");
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
   });
 
   it("keeps Share available in the supplied header when transcript loading fails", async () => {
@@ -1036,22 +1229,19 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     const header = document.createElement("header");
     document.body.appendChild(header);
     try {
-      render(
-        <ShareUsageThreadDetail
-          threadId="thread-1"
-          sessionLink="https://app.test/swarms?session=thread-1"
-          promote={PROMOTE}
-          hideHeader
-          actionMenuContainer={header}
-        />,
-      );
+      renderSwarmDrawer(header);
 
-      expect(await screen.findByText(/Failed to fetch messages: 500/i)).toBeInTheDocument();
-      const actions = await within(header).findByRole("button", { name: "Session actions" });
-      await user.click(actions);
-      expect(screen.queryByRole("menuitem", { name: "Save as test case" })).not.toBeInTheDocument();
-      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
-      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+      expect(
+        await screen.findByText(SAVED_CONVERSATION_LOAD_ERROR),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/500/)).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to load thread messages:",
+        expect.objectContaining({ message: "Failed to fetch messages: 500" }),
+      );
+      await user.click(await within(header).findByRole("button", { name: "Share Swarm session" }));
+      await user.click(await screen.findByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(drawerShareUrl);
     } finally {
       consoleError.mockRestore();
       header.remove();
@@ -1630,6 +1820,41 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
     expect(mockRequestJudge).not.toHaveBeenCalled();
     expect(screen.queryByText(/Not ready to judge/)).not.toBeInTheDocument();
   });
+
+  it.each([0, 2])(
+    "shares the selected session when no transcript loads (%i recorded messages)",
+    async (messageCount) => {
+      mockThreadState.messageCount = messageCount;
+      const projectId = "projectsource1234";
+      const path = "/swarms/run-1?tab=sessions&session=thread-1";
+      const user = userEvent.setup();
+      render(
+        <AppRouteReactContext.Provider
+          value={{
+            activeProject: { sharedProjectId: projectId, name: "Commerce" },
+            isAuthenticated: true,
+            workOsUser: { id: "user" },
+          }}
+        >
+          <ShareUsageThreadDetail
+            threadId="thread-1"
+            shareTarget={{
+              projectId,
+              resourceName: "Swarm session",
+              resourceType: "swarm session",
+              path,
+            }}
+          />
+        </AppRouteReactContext.Provider>,
+      );
+
+      await user.click(await screen.findByRole("button", { name: "Share" }));
+      await user.click(screen.getByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(
+        `${window.location.origin}/p/${projectId}${path}`,
+      );
+    },
+  );
 
   it("falls back to the attempt status when no reason was recorded", async () => {
     // An older backend sends no error fields at all.

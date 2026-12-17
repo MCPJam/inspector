@@ -4,6 +4,7 @@ import {
   selectedFilter,
 } from "../evals/filter-options";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import type {
   EvalRunDecisionDiagnostic,
   EvalRunDecisionChain,
@@ -81,6 +82,8 @@ export function CombinedRunContent({
   onEditCase,
   onEditEvaluator,
   onEditScripts,
+  onEditJudge,
+  renderJudgeRecovery,
   onOpenIteration,
 }: Parameters<typeof SingleRunContent>[0] & { runs: EvalSuiteRunListItem[] }) {
   const [findingsRunId, setFindingsRunId] = useState(routeRun._id);
@@ -110,8 +113,7 @@ export function CombinedRunContent({
   }, []);
   const hydratedRuns = runs.flatMap((run) => {
     const full =
-      history.details.get(run._id)?.run ??
-      (run._id === routeRun._id ? routeRun : undefined);
+      run._id === routeRun._id ? routeRun : history.details.get(run._id)?.run;
     return full ? [full] : [];
   });
   // The grid reads the rows the page subscribes to whenever it has them. The
@@ -176,7 +178,7 @@ export function CombinedRunContent({
     suiteRuns,
     allIterations,
     previousRunId,
-    matchSelectedPairings: isFiltered,
+    selectedPairings: isFiltered ? targets : undefined,
   });
   const previousLaunch = previousLaunchRuns(
     selectedRuns,
@@ -333,6 +335,16 @@ export function CombinedRunContent({
             headerVerdict={fullVerdict}
             explanation={null}
           />
+          {renderJudgeRecovery &&
+            selectedRuns.map((run) =>
+              renderJudgeRecovery(
+                run,
+                liveRows.get(run._id) ??
+                  history.details.get(run._id)?.iterations ??
+                  [],
+                selectedRuns.length > 1 ? findingRunLabel(run._id) : undefined,
+              ),
+            )}
           {/* Each member ran its own scripts; filtered-out members stay hidden. */}
           {selectedRuns.map((run) => (
             <RunScriptNotices
@@ -344,7 +356,7 @@ export function CombinedRunContent({
               onEditScripts={onEditScripts}
             />
           ))}
-          {findingsRun ? (
+          {SHOW_RUN_REPORT_FINDINGS && findingsRun ? (
             <div data-testid="combined-run-findings">
               <SelectedRunFindings
                 scopeControl={
@@ -380,10 +392,11 @@ export function CombinedRunContent({
               />
             </div>
           ) : null}
-          <div className="border-t border-border/40">
+          <div className="min-w-0">
             <RunResultsMatrix
               onEditCase={onEditCase}
               onEditEvaluator={onEditEvaluator}
+              onEditJudge={onEditJudge}
               {...caseResultLinks}
               run={selectedRuns[0]}
               suiteName={suiteName}

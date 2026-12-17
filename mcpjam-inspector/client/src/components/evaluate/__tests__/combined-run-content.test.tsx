@@ -22,9 +22,21 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   chainStatus: "ready",
   decision: vi.fn(),
+  showFindings: false,
   generation: vi.fn(),
   requestInsight: vi.fn(),
 }));
+vi.mock(
+  import("@/components/shared/actionable-insights/run-report-findings-visibility"),
+  async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+      get SHOW_RUN_REPORT_FINDINGS() {
+        return mocks.showFindings || actual.SHOW_RUN_REPORT_FINDINGS;
+      },
+    };
+  },
+);
 vi.mock("../run-error-breakdown", () => ({
   useRunErrorBreakdownToast: (...args: unknown[]) => mocks.toast(...args),
 }));
@@ -192,12 +204,36 @@ beforeEach(() => {
   mocks.history.errorCount = 0;
   mocks.toast.mockClear();
   mocks.chainStatus = "ready";
+  mocks.showFindings = false;
   mocks.decision.mockReset();
   mocks.generation.mockClear();
   mocks.requestInsight.mockClear();
 });
 
 describe("combined run report", () => {
+  it("renders judge recovery against the affected sibling and its iterations", () => {
+    const refused = {
+      ...runs[0],
+      goalCompletionStatus: "failed" as const,
+      goalCompletionErrorCode: "org_keys_required",
+    };
+    mocks.history.details.set(refused._id, {
+      run: refused,
+      iterations: [iterations[0]],
+    });
+    render(
+      <CombinedRunContent
+        {...props}
+        renderJudgeRecovery={(run, rows, label) =>
+          run.goalCompletionErrorCode === "org_keys_required" ? (
+            <p key={run._id}>{`Recover ${label}: ${rows[0]?._id}`}</p>
+          ) : null
+        }
+      />,
+    );
+    expect(screen.getByText("Recover Cursor · sonnet: a")).toBeVisible();
+  });
+
   it("shows each case's live state, not the rows the history read fetched", () => {
     // The history read is a one-time fetch: it still holds run 3's case as
     // queued, while the page's live rows say it has started.
@@ -267,18 +303,18 @@ describe("combined run report", () => {
     ).toBeVisible();
   });
 
-  it("shows findings by default without requesting AI", () => {
+  it("hides findings without mounting the analysis controller", () => {
     render(<CombinedRunContent {...props} />);
-    expect(screen.getByTestId("combined-run-findings")).toBeVisible();
-    expect(screen.getByTestId("findings-section")).toHaveAttribute(
-      "data-iteration-ids",
-      "c",
-    );
-    expect(mocks.generation).toHaveBeenCalledWith("3", { autoRequest: false });
+    expect(screen.queryByTestId("combined-run-findings")).toBeNull();
+    expect(screen.queryByTestId("run-verdict-insights")).toBeNull();
+    expect(screen.getByTestId("run-verdict-pairings")).toBeVisible();
+    expect(screen.getByRole("table")).toBeVisible();
+    expect(mocks.generation).not.toHaveBeenCalled();
     expect(mocks.requestInsight).not.toHaveBeenCalled();
   });
 
   it("automatically restores the recorded problem and fix, scoped to the selected run", async () => {
+    mocks.showFindings = true;
     mocks.decision.mockImplementation(({ runId }: { runId: string }) => ({
       status: "ready",
       summary:
@@ -361,6 +397,7 @@ describe("combined run report", () => {
   });
 
   it("scopes findings, evidence navigation and explicit AI requests to the selected run", async () => {
+    mocks.showFindings = true;
     const user = userEvent.setup();
     const onOpenIteration = vi.fn();
     render(<CombinedRunContent {...props} onOpenIteration={onOpenIteration} />);
@@ -416,6 +453,7 @@ describe("combined run report", () => {
   });
 
   it("selects a visible run when pairing filters exclude the current findings run", async () => {
+    mocks.showFindings = true;
     const user = userEvent.setup();
     render(<CombinedRunContent {...props} />);
     await user.click(
@@ -499,10 +537,9 @@ describe("combined run report", () => {
     expect(rateOf(pairingRows[1])).toBe("0%");
     expect(pairingRows[2]).toHaveTextContent("ChatGPT");
     expect(rateOf(pairingRows[2])).toBe("0%");
-    for (const row of pairingRows) {
-      expect(within(row).getByText("Passed")).toBeVisible();
-      expect(within(row).getByText("Failed")).toBeVisible();
-    }
+    expect(pairingRows[0]).toHaveTextContent("1/1 passed");
+    expect(pairingRows[1]).toHaveTextContent("0/1 passed");
+    expect(pairingRows[2]).toHaveTextContent("0/1 passed");
     expect(within(hero).queryByText("1 of 3")).toBeNull();
     expect(within(hero).queryByText(/ of /)).toBeNull();
     // Each row carries its own measurements; there is no rolled-up strip that
@@ -638,24 +675,22 @@ describe("combined run report", () => {
     // A pairing that held its rate stays silent rather than printing an equals.
     expect(rateDeltaOf(pairingRows[0])).toBeNull();
     expect(within(pairingRows[0]).queryByText("=")).toBeNull();
-    // Each regressed pairing reports its own rate drop and the count behind it.
+    // Each regressed pairing reports its own rate drop in percentage points.
     for (const row of [pairingRows[1], pairingRows[2]]) {
       const rate = rateDeltaOf(row);
-      expect(rate).toHaveTextContent("−100%");
-      expect(rate).toHaveClass("text-destructive");
+      expect(rate).toHaveTextContent("−100 pp");
       expect(
         within(row)
           .getAllByTestId("run-verdict-stat-delta")
           .map((delta) => delta.textContent),
-      ).toContain("−1");
+      ).not.toContain("−1");
     }
-    // Latency and tokens are compared per pairing, so the row whose pass count
-    // did not move still reports how much slower it got.
+    // The pairing whose pass rate held still reports how much slower it got.
     expect(
       within(pairingRows[0])
         .getAllByTestId("run-verdict-stat-delta")
         .map((delta) => delta.textContent),
-    ).toEqual(["+1.5s", "+1.5s", "+900"]);
+    ).toEqual(["+1.5s", "+1.5s"]);
     // Never one rolled-up figure standing in for three different pairings.
     expect(within(hero).queryByLabelText("−2 vs previous run")).toBeNull();
   });

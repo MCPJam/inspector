@@ -87,6 +87,7 @@ import {
 import type { AgentActivityAssessment } from "./agent-activity.js";
 import type { PlatformGateEvidence } from "./platform-gate-rows.js";
 import { statusAfterRecording, type RecordingOutcome } from "./recording-outcome.js";
+import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -112,6 +113,19 @@ type ToolCallRecord = {
    */
   toolCallId?: string;
 };
+
+/**
+ * A call as `updateTestIteration.actualToolCalls` accepts it. A graded call
+ * can carry grading-only fields, such as a web client call's
+ * `inexactArguments`, that the validator rejects.
+ */
+function toToolCallRecord(call: ToolCallRecord): ToolCallRecord {
+  return {
+    toolName: call.toolName,
+    arguments: call.arguments,
+    ...(call.toolCallId ? { toolCallId: call.toolCallId } : {}),
+  };
+}
 type PolicyBlockRecord = { reason?: unknown };
 
 /**
@@ -329,6 +343,7 @@ function narrowMatcherTurn(
     const value = turn[key];
     return Array.isArray(value) ? value : undefined;
   };
+  const comparisons = turn.argumentComparisons;
   return {
     ...(typeof turn.promptIndex === "number"
       ? { promptIndex: turn.promptIndex }
@@ -340,6 +355,19 @@ function narrowMatcherTurn(
     ...(list("unexpected") ? { unexpected: list("unexpected") } : {}),
     ...(list("argumentMismatches")
       ? { argumentMismatches: list("argumentMismatches") }
+      : {}),
+    ...(typeof comparisons === "object" &&
+    comparisons !== null &&
+    "expected" in comparisons &&
+    typeof comparisons.expected === "number" &&
+    "compared" in comparisons &&
+    typeof comparisons.compared === "number"
+      ? {
+          argumentComparisons: {
+            expected: comparisons.expected,
+            compared: comparisons.compared,
+          },
+        }
       : {}),
   };
 }
@@ -650,12 +678,14 @@ export function buildIterationFinishParams(args: {
   evaluation: { toolsCalled: ToolCallRecord[] } & Record<string, unknown>;
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** The model selected for this iteration, used for session attribution. */
   modelId?: string;
   /** Whose spend that model was; absent reads as MCPJam's. */
   modelSource?: EvalTraceModelSource;
   systemPrompt?: string;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /** Each harness turn's MCP route, by promptIndex. */
   harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
@@ -814,9 +844,11 @@ export function buildIterationFinishParams(args: {
     evaluation,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     systemPrompt,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -998,10 +1030,12 @@ export function buildIterationFinishParams(args: {
     toolsCalled: evaluation.toolsCalled,
     usage,
     messages,
+    ...(traceMessagePromptIndices ? { traceMessagePromptIndices } : {}),
     ...(modelId ? { modelId } : {}),
     ...(args.modelSource ? { modelSource: args.modelSource } : {}),
     ...(systemPrompt ? { systemPrompt } : {}),
     ...(persistedSpans.length ? { spans: persistedSpans } : {}),
+    ...(capturedSpanPromptIndices ? { capturedSpanPromptIndices } : {}),
     ...(requestPayloads?.length ? { requestPayloads } : {}),
     ...(harnessMcpByPromptIndex?.size ? { harnessMcpByPromptIndex } : {}),
     ...(skillsAtTurn ? { skillsAtTurn } : {}),
@@ -1026,6 +1060,7 @@ export function buildIterationFinishParams(args: {
         status,
         error,
         stepError: args.stepError,
+        timeout: iterationMetadataBase.timeout,
       }),
       ...buildIterationMetadata(evaluation as never),
       // Written for EVERY trial, from the same helper the `noEndingQuestion`
@@ -1078,7 +1113,10 @@ export function buildIterationFinishParams(args: {
 }
 
 export type FinalizeEvalIterationParams = {
+  incompleteSkillListing?: boolean;
   convexClient: ConvexHttpClient;
+  /** Native Suite attempt epoch; absent for quick, web and non-native runs. */
+  attemptId?: string;
   /**
    * The Convex bearer `convexClient` writes with. Screenshots and the replay
    * video are uploaded as this identity (MJ-006); without it they are left out
@@ -1090,11 +1128,13 @@ export type FinalizeEvalIterationParams = {
   toolsCalled: ToolCallRecord[];
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** Effective model used by the iteration; persisted on the eval session. */
   modelId?: string;
   /** Whose spend that model was, on the eval session; absent is MCPJam's. */
   modelSource?: EvalTraceModelSource;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /**
    * Each harness turn's MCP route, by promptIndex. Only the per-turn fanout
@@ -1181,7 +1221,8 @@ export type FinalizeEvalIterationParams = {
  * The terminal `updateTestIteration` write. A backend that predates
  * `infraError`, `effort` or the `left_recording` status rejects it by name
  * (deploy skew): the row is then written once more without what it named —
- * `left_recording` as the `completed` it was before — rather than left
+ * `left_recording` as the `completed` it was before, a vendor video without
+ * its `videoMeta` — rather than left
  * `running` for the stale sweep.
  */
 async function writeIterationResult(
@@ -1200,6 +1241,10 @@ async function writeIterationResult(
     if (args.status === "left_recording" && message.includes("left_recording")) {
       older.status = "completed";
       dropped.push("left_recording");
+    }
+    if (refusedVendorVideoMeta(args.videoMeta, caught)) {
+      delete older.videoMeta;
+      dropped.push("videoMeta");
     }
     if (dropped.length === 0) throw caught;
     logger.warn("[evals] backend rejected newer iteration fields; writing without them", {
@@ -1245,9 +1290,11 @@ export async function finalizeEvalIteration(
     toolsCalled,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     modelSource,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -1298,7 +1345,9 @@ export async function finalizeEvalIteration(
   const iterationStatus = status;
   // The TASK verdict, independent of the lifecycle above: `completed` +
   // `failed` is a run that worked and a case that did not.
-  const result = passed ? "passed" : "failed";
+  const result = params.incompleteSkillListing
+    ? "pending"
+    : passed ? "passed" : "failed";
 
   // PR-2 eval→chatSessions fanout: write the transcript as per-turn rows
   // BEFORE calling updateTestIteration. The fanout no longer fires the
@@ -1381,6 +1430,7 @@ export async function finalizeEvalIteration(
 
   const fanout = await persistEvalTraceFanout({
     convexClient,
+    ...(params.attemptId ? { attemptId: params.attemptId } : {}),
     ...(typeof metadata?.engineVersion === "string" ? {
       discoveryAtTurn: {
         engineVersion: metadata.engineVersion,
@@ -1392,9 +1442,11 @@ export async function finalizeEvalIteration(
     iterationId,
     iterationStartedAt: startedAt,
     messages,
+    traceMessagePromptIndices,
     ...(modelId ? { modelId } : {}),
     ...(modelSource ? { modelSource } : {}),
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     ...(skillsAtTurn ? { skillsAtTurn } : {}),
@@ -1436,9 +1488,10 @@ export async function finalizeEvalIteration(
   try {
     await writeIterationResult(convexClient, {
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       status: iterationStatus === "completed" ? "completed" : iterationStatus,
       result,
-      actualToolCalls: sanitizeForConvexTransport(toolsCalled),
+      actualToolCalls: sanitizeForConvexTransport(toolsCalled.map(toToolCallRecord)),
       tokensUsed: usage.totalTokens ?? 0,
       // The structured token field, beside (not instead of) `tokensUsed` and
       // the metadata breakdown — old readers keep working unchanged. Without
@@ -1504,7 +1557,9 @@ export async function finalizeEvalIteration(
                   videoBlobId,
                   // ...and what it says about itself, on the same call. On its
                   // own it would render a duration under an empty player.
-                  ...(videoMeta ? { videoMeta } : {}),
+                  ...(videoMeta && !withholdsVendorVideoMeta(videoMeta)
+                    ? { videoMeta }
+                    : {}),
                 }
               : {}),
           }
@@ -1562,6 +1617,7 @@ export async function finalizeEvalIteration(
     await lockEvalSessionAfterUpdate({
       convexClient,
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       reason: terminalReason,
     });
   }

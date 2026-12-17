@@ -134,6 +134,7 @@ export default defineConfig({
     "@mcpjam/sdk/mocks",
     "@mcpjam/sdk/internal/plugin-host",
     "@mcpjam/sdk/internal/telemetry",
+    "@mcpjam/sdk/internal/context-compaction",
     "@mcpjam/sdk/internal/network-proxy",
   ],
   esbuildOptions(options) {
@@ -161,6 +162,10 @@ export default defineConfig({
       "@mcpjam/sdk/internal/telemetry": join(
         rootDir,
         "../sdk/dist/internal/telemetry.js",
+      ),
+      "@mcpjam/sdk/internal/context-compaction": join(
+        rootDir,
+        "../sdk/dist/context-compaction/index.js",
       ),
       "@mcpjam/sdk/internal/network-proxy": join(
         rootDir,

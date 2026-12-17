@@ -74,7 +74,7 @@ const PRODUCTION_WORKFLOWS = new Map([
     {
       name: "Deploy Discord app",
       events: ["push", "workflow_dispatch"],
-      jobs: [{ name: "Deploy to Railway" }],
+      jobs: [{ name: "Deploy to Railway", requiredStep: "Deploy" }],
     },
   ],
   [
@@ -93,17 +93,32 @@ const PRODUCTION_WORKFLOWS_BY_NAME = new Map(
     { path, ...workflow },
   ]),
 );
+const PRODUCTION_WORKFLOW_EVENTS = new Set(
+  [...PRODUCTION_WORKFLOWS.values()].flatMap(({ events }) => events),
+);
 
-function candidateWorkflow(event, repository) {
+function candidateRun(event, repository) {
   const run = event?.workflow_run;
-  const workflow = PRODUCTION_WORKFLOWS_BY_NAME.get(run?.name);
   if (
     !run ||
     repository !== PRODUCTION_REPOSITORY ||
     event?.repository?.full_name !== repository ||
     run.head_repository?.full_name !== repository ||
     run.head_branch !== "main" ||
-    !workflow?.events.includes(run.event)
+    !PRODUCTION_WORKFLOW_EVENTS.has(run.event)
+  ) {
+    return null;
+  }
+  return run;
+}
+
+function candidateWorkflow(run, metadata) {
+  const workflow = PRODUCTION_WORKFLOWS_BY_NAME.get(metadata?.name);
+  if (
+    metadata?.id !== run.workflow_id ||
+    !workflow ||
+    metadata.path !== workflow.path ||
+    !workflow.events.includes(run.event)
   ) {
     return null;
   }
@@ -154,13 +169,21 @@ async function getGitHubJson(path, { apiUrl, token, fetchImpl }) {
   if (!baseUrl || typeof token !== "string" || token.length === 0) {
     throw new Error("GitHub Actions API configuration is required");
   }
-  const response = await fetchImpl(new URL(path, baseUrl), {
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
-      "x-github-api-version": "2022-11-28",
-    },
-  });
+  const read = () =>
+    fetchImpl(new URL(path, baseUrl), {
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${token}`,
+        "x-github-api-version": "2022-11-28",
+      },
+    });
+  let response = await read();
+  if ([502, 503, 504].includes(response.status)) {
+    // Retry only this read. A retry of the Slack POST could duplicate a page.
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    response = await read();
+  }
   if (!response.ok) {
     throw new Error(
       `GitHub Actions API request failed with HTTP ${response.status}`,
@@ -173,38 +196,41 @@ export function buildDeploymentNotification(
   event,
   { repository, serverUrl, workflowPath, jobs },
 ) {
-  const candidate = candidateWorkflow(event, repository);
+  const run = candidateRun(event, repository);
+  const workflow = PRODUCTION_WORKFLOWS.get(workflowPath);
   if (
-    !candidate ||
-    candidate.workflow.path !== workflowPath ||
+    !run ||
+    !workflow ||
+    !workflow.events.includes(run.event) ||
     !Array.isArray(jobs) ||
-    !Number.isSafeInteger(candidate.run.id) ||
-    candidate.run.id < 1
+    !Number.isSafeInteger(run.id) ||
+    run.id < 1
   ) {
     return null;
   }
 
   const problems = [];
-  for (const expectedJob of candidate.workflow.jobs) {
+  for (const expectedJob of workflow.jobs) {
     const job = jobs.find((item) => item.name === expectedJob.name);
     const expected = isExpectedJob(expectedJob, jobs);
-    if (!job) {
-      if (expected) {
-        problems.push({ name: expectedJob.name, outcome: "was not reported" });
-      }
+    // Discord can finish green when its provisioning guard skips the rollout.
+    const stepName = job?.conclusion === "success" && expectedJob.requiredStep;
+    const outcome = stepName
+      ? job.steps?.find((step) => step.name === stepName)
+      : job;
+    const name = stepName
+      ? `${expectedJob.name} / ${stepName}`
+      : expectedJob.name;
+    if (!outcome) {
+      if (expected) problems.push({ name, outcome: "was not reported" });
       continue;
     }
-    if (job.conclusion === "success") continue;
-    if (job.conclusion === "skipped") {
-      if (expected) {
-        problems.push({ name: expectedJob.name, outcome: "was skipped" });
-      }
+    if (outcome.conclusion === "success") continue;
+    if (outcome.conclusion === "skipped") {
+      if (expected) problems.push({ name, outcome: "was skipped" });
       continue;
     }
-    problems.push({
-      name: expectedJob.name,
-      outcome: "did not complete successfully",
-    });
+    problems.push({ name, outcome: "did not complete successfully" });
   }
 
   if (problems.length === 0) return null;
@@ -212,7 +238,7 @@ export function buildDeploymentNotification(
   const baseUrl = httpsBaseUrl(serverUrl);
   if (!baseUrl) return null;
   const runUrl = new URL(
-    `/${PRODUCTION_REPOSITORY}/actions/runs/${candidate.run.id}`,
+    `/${PRODUCTION_REPOSITORY}/actions/runs/${run.id}`,
     baseUrl,
   );
   const details = problems
@@ -222,7 +248,7 @@ export function buildDeploymentNotification(
     kind: problems.some(({ outcome }) => outcome !== "was skipped")
       ? "failed"
       : "skipped",
-    text: `:rotating_light: *${candidate.workflow.name}* production deployment: ${details}.\n<${runUrl.href}|View workflow run>`,
+    text: `:rotating_light: *${workflow.name}* production deployment: ${details}.\n<${runUrl.href}|View workflow run>`,
   };
 }
 
@@ -236,9 +262,8 @@ export async function fetchDeploymentNotification(
     fetchImpl = fetch,
   },
 ) {
-  const candidate = candidateWorkflow(event, repository);
-  if (!candidate) return null;
-  const run = candidate.run;
+  const run = candidateRun(event, repository);
+  if (!run) return null;
   if (
     !Number.isSafeInteger(run.id) ||
     run.id < 1 ||
@@ -251,17 +276,12 @@ export async function fetchDeploymentNotification(
   }
 
   const prefix = `repos/${PRODUCTION_REPOSITORY}/actions`;
-  const workflow = await getGitHubJson(
+  const metadata = await getGitHubJson(
     `${prefix}/workflows/${run.workflow_id}`,
     { apiUrl, token, fetchImpl },
   );
-  if (
-    workflow.id !== run.workflow_id ||
-    workflow.name !== candidate.workflow.name ||
-    workflow.path !== candidate.workflow.path
-  ) {
-    return null;
-  }
+  const candidate = candidateWorkflow(run, metadata);
+  if (!candidate) return null;
 
   const jobsByName = new Map();
   for (let attempt = run.run_attempt; attempt >= 1; attempt -= 1) {
@@ -269,8 +289,9 @@ export async function fetchDeploymentNotification(
     let page = 1;
     let totalCount = 0;
     do {
+      // Use 30-job pages to avoid gateway failures seen with larger attempt histories.
       const jobPage = await getGitHubJson(
-        `${prefix}/runs/${run.id}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
+        `${prefix}/runs/${run.id}/attempts/${attempt}/jobs?per_page=30&page=${page}`,
         { apiUrl, token, fetchImpl },
       );
       if (
@@ -282,15 +303,15 @@ export async function fetchDeploymentNotification(
         );
       }
       totalCount = jobPage.total_count;
+      if (jobPage.jobs.length === 0 && jobs.length < totalCount) {
+        throw new Error(
+          "GitHub Actions returned an incomplete deployment job list",
+        );
+      }
       jobs.push(...jobPage.jobs);
       page += 1;
     } while (jobs.length < totalCount);
 
-    if (jobs.length < totalCount) {
-      throw new Error(
-        "GitHub Actions returned an incomplete deployment job list",
-      );
-    }
     for (const job of jobs) {
       if (!jobsByName.has(job.name)) {
         jobsByName.set(job.name, job);
@@ -301,7 +322,7 @@ export async function fetchDeploymentNotification(
   return buildDeploymentNotification(event, {
     repository,
     serverUrl,
-    workflowPath: workflow.path,
+    workflowPath: candidate.workflow.path,
     jobs: [...jobsByName.values()],
   });
 }

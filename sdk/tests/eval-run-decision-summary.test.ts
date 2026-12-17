@@ -123,7 +123,7 @@ describe("eval run decision summary — golden corpus", () => {
           item.chain.analyzerVersionAhead
         ) {
           expect(item.chain.analyzerVersionAhead.known).toBe(11);
-          item.chain.analyzerVersionAhead.known = 12;
+          item.chain.analyzerVersionAhead.known = STAGE_ANALYZER_VERSION;
         }
       }
       expect(assembleEvalRunDecisionSummary(row.input)).toEqual(expected);
@@ -1055,6 +1055,23 @@ describe("the human renderer", () => {
     )!.text;
     expect(text).toContain("First failed stage: User value");
     expect(text).toContain("Evidence at Tool call:");
+  });
+
+  it("uses options.traceUrl when provided and falls back to evidence.tracePath", () => {
+    const summary = byName("measured-failure-at-every-stage").expected;
+    const linked = formatEvalRunDecisionSummary(summary, {
+      traceUrl: (item) =>
+        `https://app.mcpjam.com/evaluate/suite/suite-1/runs/${item.evidence.runId}?iteration=${item.evidence.iterationId}`,
+    });
+    expect(linked).toContain(
+      "Trace: https://app.mcpjam.com/evaluate/suite/suite-1/runs/"
+    );
+    const fallback = formatEvalRunDecisionSummary(summary, {
+      traceUrl: () => undefined,
+    });
+    expect(fallback).toContain(
+      `Trace: ${summary.diagnostics.items[0]!.evidence.tracePath}`
+    );
   });
 });
 

@@ -1,3 +1,4 @@
+import { CaseAccounts } from "./run-account-facts";
 import type {
   EvalRunDecisionChain,
   EvalRunDecisionDiagnostic,
@@ -22,15 +23,16 @@ import {
   average,
   compactMetric,
   formatCostOrDash,
-  formatRelativeTime,
-  formatRunId,
   iterationLatencyP50,
   iterationLatencyP95,
   runClientLogo,
 } from "../evals/helpers";
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
-import { computeIterationResult } from "../evals/pass-criteria";
+import {
+  IterationResultBadge,
+  IterationResultMetadata,
+} from "../evals/iteration-result-header";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -48,9 +50,11 @@ import {
 } from "./run-results-matrix-model";
 import { cellStatus, type CellStatus } from "./run-queue-model";
 import { CellResults } from "./run-results-cell";
+import { RunModelBadge } from "./run-model-badge";
+import { RunReviewQueue, type RunCaseLinkProps } from "./run-review-queue";
 import { CaseIterations } from "./run-result-pages/case-iterations";
 import { IterationReport } from "./run-result-pages/iteration-report";
-import { outcomeLabel } from "./run-result-pages/outcome";
+import { iterationOutcome, outcomeLabel } from "./run-result-pages/outcome";
 import {
   trackCaseResultViewed,
   trackIterationViewed,
@@ -167,6 +171,7 @@ export function RunResultsMatrix({
   onFilterChange,
   onEditCase,
   onEditEvaluator,
+  onEditJudge,
   caseResultHref,
   onOpenCaseResult,
   viewMemoryRunId,
@@ -186,9 +191,10 @@ export function RunResultsMatrix({
   onFilterChange?: (filters: { search: string; status: string }) => void;
   onEditCase?: (testCaseId: string) => void;
   onEditEvaluator?: (testCaseId: string) => void;
+  onEditJudge?: () => void;
   /** When set, each cell is a link to its test case page instead of a drawer. */
-  caseResultHref?: (caseKey: string, target: MatrixTarget | null) => string;
-  onOpenCaseResult?: (caseKey: string, target: MatrixTarget | null) => void;
+  caseResultHref?: (caseKey: string, target: MatrixTarget | null, iterationId?: string) => string;
+  onOpenCaseResult?: (caseKey: string, target: MatrixTarget | null, iterationId?: string) => void;
   /** Seeds and keeps the filters and view under this run for the back button. */
   viewMemoryRunId?: string;
 }) {
@@ -256,13 +262,14 @@ export function RunResultsMatrix({
   useEffect(() => {
     rememberRunView(viewMemoryRunId, { search, status: activeStatus, view });
   }, [viewMemoryRunId, search, activeStatus, view]);
+  const matchesCellStatus = (items: readonly EvalIteration[]) =>
+    activeStatus === ALL_EVAL_FILTER_VALUES || cellStatus(items) === activeStatus;
   const rows = data.rows.filter(
     (row) =>
       row.title.toLowerCase().includes(query) &&
       (activeStatus === ALL_EVAL_FILTER_VALUES ||
         data.targets.some(
-          (target) =>
-            cellStatus(target.cells.get(row.key) ?? []) === activeStatus,
+          (target) => matchesCellStatus(target.cells.get(row.key) ?? []),
         )),
   );
   const hasActiveFilters =
@@ -285,10 +292,10 @@ export function RunResultsMatrix({
   const selectedIteration =
     selectedItems.find((item) => item._id === selectedIterationId) ?? null;
   const cellClass = cn(
-    "flex h-full w-full flex-col px-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    "flex h-full w-full flex-col text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     view === "results"
-      ? "min-h-16 justify-center py-4"
-      : "min-h-16 justify-center py-3",
+      ? "min-h-16 justify-center px-2 py-4"
+      : "min-h-16 justify-center p-3",
   );
   const cellBody = (items: EvalIteration[]) =>
     view === "results" ? (
@@ -299,16 +306,38 @@ export function RunResultsMatrix({
   // A link names its column whenever the grid could show more than one.
   const linkTarget = (target: MatrixTarget) =>
     data.columnCount > 1 || modelIds || extraFiltersActive ? target : null;
+  const caseLinkProps: RunCaseLinkProps | undefined = caseResultHref
+    ? (caseKey, target, ...iteration) => ({
+        href: caseResultHref(caseKey, linkTarget(target), ...iteration),
+        onClick: (event) =>
+          onOpenCaseResult &&
+          followLink(event, () => onOpenCaseResult(caseKey, linkTarget(target), ...iteration)),
+      })
+    : undefined;
   // Views name the run whose page is open, even on a sibling run's column, so
   // each joins the one run visit that page recorded.
   const viewedRun = { suiteId: run.suiteId, runId: run._id };
+  const inspectCase = (caseKey: string, target: MatrixTarget, iterationId?: string) => {
+    setSelectedIterationId(iterationId ?? null);
+    setSelection({ caseKey, targetKey: target.key });
+    if (iterationId) trackIterationViewed(viewedRun, target.run._id, "drawer", "grid");
+    else trackCaseResultViewed(viewedRun, target.run._id, "drawer");
+  };
 
   return (
     <section
-      className="space-y-4 px-5 py-5"
+      className="flex min-w-0 flex-col gap-3 px-5 py-5"
       aria-label="Test case results"
       data-testid="run-results-matrix"
     >
+      <RunReviewQueue
+        rows={rows}
+        targets={data.targets}
+        matchesCellStatus={matchesCellStatus}
+        caseLinkProps={caseLinkProps}
+        onInspectCase={inspectCase}
+        theme={theme}
+      />
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex items-center gap-4">
           <h3 className="text-lg font-semibold tracking-tight">
@@ -380,17 +409,17 @@ export function RunResultsMatrix({
           )}
         </div>
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="@container/results min-w-0 overflow-x-auto rounded-lg border border-border">
         <table
           className="w-full table-fixed border-collapse text-left text-xs"
-          style={{ minWidth: 300 + data.targets.length * 280 }}
+          style={{ minWidth: 240 + data.targets.length * 220 }}
         >
           <caption className="sr-only">
             Test cases by client and model. Counts describe iterations, not case
             verdicts.
           </caption>
           <colgroup>
-            <col className="w-[220px] sm:w-[300px]" />
+            <col className="w-[200px] sm:w-[240px]" />
             {data.targets.map((target) => (
               <col key={target.key} />
             ))}
@@ -399,7 +428,7 @@ export function RunResultsMatrix({
             <tr className="border-b border-border bg-muted/30">
               <th
                 scope="col"
-                className="sticky left-0 z-10 bg-card p-4 align-bottom font-medium"
+                className="left-0 z-10 bg-card p-4 align-bottom font-medium @min-[30rem]/results:sticky"
               >
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   Test case
@@ -422,9 +451,7 @@ export function RunResultsMatrix({
                     />
                     {target.client}
                   </div>
-                  <div className="mt-1 break-words font-mono text-[11px] text-muted-foreground">
-                    {target.model}
-                  </div>
+                  <RunModelBadge className="mt-1" model={target.model} />
                   <div className="mt-3 flex items-baseline gap-1">
                     <span className="text-lg font-semibold tabular-nums">
                       {target.counts.passed}/{target.iterations.length}
@@ -464,7 +491,7 @@ export function RunResultsMatrix({
                 <th
                   scope="row"
                   className={cn(
-                    "sticky left-0 z-10 bg-card p-0 align-top font-medium",
+                    "left-0 z-10 bg-card p-0 align-top font-medium @min-[30rem]/results:sticky",
                     onEditCase && row.testCaseId && "hover:bg-muted/50",
                   )}
                 >
@@ -490,15 +517,9 @@ export function RunResultsMatrix({
                       key={target.key}
                       className="border-l border-border/60 p-0 align-top"
                     >
-                      {items.length && caseResultHref ? (
+                      {items.length && caseLinkProps ? (
                         <a
-                          href={caseResultHref(row.key, linkTarget(target))}
-                          onClick={(event) =>
-                            onOpenCaseResult &&
-                            followLink(event, () =>
-                              onOpenCaseResult(row.key, linkTarget(target)),
-                            )
-                          }
+                          {...caseLinkProps(row.key, target)}
                           aria-label={`Open ${row.title} on ${target.client} · ${target.model}`}
                           className={cellClass}
                         >
@@ -507,18 +528,7 @@ export function RunResultsMatrix({
                       ) : items.length ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedIterationId(null);
-                            setSelection({
-                              caseKey: row.key,
-                              targetKey: target.key,
-                            });
-                            trackCaseResultViewed(
-                              viewedRun,
-                              target.run._id,
-                              "drawer",
-                            );
-                          }}
+                          onClick={() => inspectCase(row.key, target)}
                           aria-label={`Inspect ${row.title} on ${target.client} · ${target.model}`}
                           className={cellClass}
                         >
@@ -577,6 +587,7 @@ export function RunResultsMatrix({
               )}
               chain={chains?.get(selectedIteration._id)}
               onBack={() => setSelectedIterationId(null)}
+              onEditJudge={onEditJudge}
               onEditEvaluator={
                 onEditEvaluator && selectedRow.testCaseId
                   ? () => {
@@ -670,6 +681,7 @@ function IterationDrawer({
   chain,
   onBack,
   onEditEvaluator,
+  onEditJudge,
 }: {
   iteration: EvalIteration;
   iterationNumber: number;
@@ -680,43 +692,36 @@ function IterationDrawer({
   chain?: EvalRunDecisionChain;
   onBack: () => void;
   onEditEvaluator?: () => void;
+  onEditJudge?: () => void;
 }) {
-  const result = computeIterationResult(iteration);
-
+  const result = iterationOutcome(iteration);
   return (
     <>
       <EvalInspectHeader
         crumb={
           <>
-            {caseTitle} <span aria-hidden="true">›</span> Run #
-            {target.run.runNumber}
+            {caseTitle} <span aria-hidden="true">›</span>{" "}
+            {suiteName ?? target.run.name ?? "Run"} #{target.run.runNumber}
           </>
         }
         onBack={onBack}
         backAriaLabel="Back to test case iterations"
-        title={`#${iterationNumber} ${suiteName ?? target.run.name ?? "Run"}`}
+        title={`Iteration #${iterationNumber}`}
         badge={
-          <span
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-              result === "passed"
-                ? "border-success/30 bg-success/10 text-success"
-                : result === "failed" || result === "timed_out"
-                  ? "border-destructive/30 bg-destructive/10 text-destructive"
-                  : "border-border bg-muted text-muted-foreground",
-            )}
-          >
-            {outcomeLabel(result)}
-          </span>
+          <IterationResultBadge result={result} label={outcomeLabel(result)} />
         }
-        description={
-          <>
-            {target.client} · {target.model} ·{" "}
-            {formatRelativeTime(
-              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt,
-            )}{" "}
-            · {formatRunId(iteration._id)}
-          </>
+        metadata={
+          <IterationResultMetadata
+            clientName={target.client}
+            clientLogo={runClientLogo(target.run)}
+            model={target.model}
+            timestamp={
+              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
+            }
+            iterationId={iteration._id}
+            details={<CaseAccounts run={target.run} testCaseId={iteration.testCaseId} />}
+            density="compact"
+          />
         }
       />
       {/* `fill` keeps IterationDetails / TraceViewer in a definite flex
@@ -729,6 +734,7 @@ function IterationDrawer({
           diagnostic={diagnostic}
           chain={chain}
           onEditEvaluator={onEditEvaluator}
+          onEditJudge={onEditJudge}
         />
       </EvalInspectBody>
     </>

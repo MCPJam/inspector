@@ -9,9 +9,14 @@ on:
 permissions:
   contents: read
 
+# A running deploy always finishes. A newer push waits as the one pending run
+# and replaces any older pending one, so deploys run back to back on the newest
+# commit. Cancelling in progress meant that while merges landed faster than a
+# deploy takes, no deploy finished: staging went stale and Release's `staging`
+# gate, which needs a green run on its commit or a later one, timed out.
 concurrency:
   group: inspector-staging
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:

@@ -290,7 +290,14 @@ function turn(messages: ModelMessage[]) {
     harness: "cursor",
     hostId: "host-1",
     chatSessionId: "chat-1",
-    onConversationComplete: vi.fn(async () => ({ outcome: "saved" })),
+    onConversationComplete: vi.fn(async (
+      _messages: unknown,
+      _trace: unknown,
+      commit?: Record<string, unknown>,
+    ) => {
+      if (commit) agentState.saved = commit;
+      return { outcome: "saved" as const };
+    }),
   };
 }
 

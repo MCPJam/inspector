@@ -13,6 +13,8 @@ import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
 import type { PluginInstanceIdentity } from "../../services/plugin-host/instances.js";
 import type { PluginWorkspaceAdmission } from "../../services/plugin-host/admission.js";
 import { modelApps } from "../../services/plugin-host/model-apps.js";
+import { verifyModelAppReplay } from "../../services/plugin-host/model-app-replay.js";
+import { modelAppReplaySchema, pluginModelAppSchema } from "../../../shared/plugin-model-app.js";
 import { createPluginRequestRuntime } from "../../services/plugin-host/request-runtime.js";
 import { invokePluginRequest } from "../../services/plugin-host/request-invocation.js";
 import { PluginInvocationError } from "../../services/plugin-host/invocation.js";
@@ -30,6 +32,11 @@ const scope = z.strictObject({
 });
 const handle = scope.extend({
   instanceToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+const replayRequest = scope.extend({
+  hostId: pluginModelAppSchema.shape.hostId,
+  serverId: pluginModelAppSchema.shape.serverId,
+  replay: modelAppReplaySchema,
 });
 const call = handle.extend({
   authorization: pluginOperationAuthorization.optional(),
@@ -64,6 +71,40 @@ export function pluginModelAppRoutes(ports: {
   ) => Promise<PluginInstanceIdentity>;
 }) {
   const router = new Hono();
+  router.post("/replay", (c) =>
+    ports.route(c, async () => {
+      const body = replayRequest.parse(await c.req.json());
+      const { actor, bearer, admission } = await ports.admitted(c, body);
+      const { hostId, serverId, replay } = body;
+      const binding = { hostId, serverId };
+      verifyModelAppReplay(actor, binding, replay);
+      const signal = c.req.raw.signal;
+      const runtime = createPluginRequestRuntime(
+        c, admission, bearer, binding, undefined, { ownedForms: false },
+      );
+      try {
+        const current = await runtime.resolve(replay.toolName, signal);
+        if (!current.extensions.enabled || current.revision !== replay.revision)
+          throw denied();
+        const resourceUri = pluginResourceUri(current.tool._meta);
+        await admission.revalidate({ signal });
+        signal.throwIfAborted();
+        // No tools/call here. The ordinary open will check this new instance
+        // against the catalog again before returning any App content.
+        return c.json(await modelApps.createReplay(actor, {
+          ...binding,
+          hostRevision: current.hostRevision,
+          bindingId: current.bindingId,
+          serverIdentity: current.serverIdentity,
+          toolName: replay.toolName,
+          revision: current.revision,
+          resourceUri,
+        }, signal));
+      } finally {
+        await runtime.release();
+      }
+    }),
+  );
   router.post("/open", (c) =>
     ports.route(c, async () => {
       const body = handle.parse(await c.req.json());
@@ -123,6 +164,7 @@ export function pluginModelAppRoutes(ports: {
           toolMetadata: source.tool._meta,
           appToolsEnabled: fresh.appToolsEnabled,
           resourcesEnabled: fresh.resourcesEnabled,
+          resourceListingEnabled: fresh.resourceListingEnabled,
           localFilesAvailable: !!fresh.localFileTargetContract &&
             fresh.extensions?.capabilities.localFiles !== false && fresh.extensions?.capabilities.fileViewers !== false,
           contextEnabled: fresh.contextEnabled,
@@ -268,7 +310,10 @@ export function pluginModelAppRoutes(ports: {
       const fence = modelApps.fence(body.instanceToken, actor, signal);
       try {
         const source = await runtime.resolve(record.toolName, signal);
-        if (source.revision !== record.revision || !source.resourcesEnabled) throw denied();
+        const permission = body.operation.method === "resources/list"
+          ? "resourceListingEnabled"
+          : "resourcesEnabled";
+        if (source.revision !== record.revision || !source[permission]) throw denied();
         await fence(() => admission.revalidate({ signal }));
         signal.throwIfAborted();
         const serverId = record.owner.owner.serverId;
@@ -279,7 +324,7 @@ export function pluginModelAppRoutes(ports: {
             ? await source.manager.listResources(serverId, operation.cursor !== undefined ? { cursor: operation.cursor } : undefined, { signal, cacheMode: "bypass" })
             : await source.manager.listResourceTemplates(serverId, operation.cursor !== undefined ? { cursor: operation.cursor } : undefined, { signal, cacheMode: "bypass" });
         const fresh = await runtime.resolve(record.toolName, signal);
-        if (fresh.revision !== record.revision || !fresh.resourcesEnabled) throw denied();
+        if (fresh.revision !== record.revision || !fresh[permission]) throw denied();
         await fence(() => admission.revalidate({ signal }));
         signal.throwIfAborted();
         return c.json(result);

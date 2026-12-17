@@ -3,6 +3,7 @@ vi.mock("../../../config.js", async (importOriginal) => ({
   HOSTED_MODE: true,
 }));
 import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
 import { mkdtempSync, rmSync } from "fs";
 import os from "os";
 import path from "path";
@@ -19,6 +20,8 @@ import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.
 
 const {
   environmentQueryMock,
+  journeyMutationMock,
+  anyUnattendedLocalHarnessMock,
   runEvalsWithManagerMock,
   prepareEvalRunMock,
   runEvalTestCaseWithManagerMock,
@@ -35,8 +38,11 @@ const {
   // Set by a test to stand in for the token a hosted run refreshes to.
   backgroundBearer: {
     refresh: undefined as (() => Promise<string>) | undefined,
+    lastArgs: undefined as unknown[] | undefined,
   },
   environmentQueryMock: vi.fn(),
+  journeyMutationMock: vi.fn(),
+  anyUnattendedLocalHarnessMock: vi.fn(async () => false),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
   runEvalTestCaseWithManagerMock: vi.fn(),
@@ -45,6 +51,11 @@ const {
   generateNegativeEvalTestsWithManagerMock: vi.fn(),
   managerConfigsMock: vi.fn(),
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("../../../utils/harness/local/run-resources.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../utils/harness/local/run-resources.js")>(),
+  anyUnattendedLocalHarness: anyUnattendedLocalHarnessMock,
 }));
 
 vi.mock("@mcpjam/sdk", async () => {
@@ -74,9 +85,13 @@ vi.mock("../../../utils/v1-convex-token.js", async () => {
     ) => delegatedBearer.value ?? actual.getConvexBearerForRequest(...args),
     getBackgroundRunBearerForRequest: async (
       ...args: Parameters<typeof actual.getBackgroundRunBearerForRequest>
-    ) =>
-      backgroundBearer.refresh ??
-      actual.getBackgroundRunBearerForRequest(...args),
+    ) => {
+      backgroundBearer.lastArgs = args;
+      return (
+        backgroundBearer.refresh ??
+        actual.getBackgroundRunBearerForRequest(...args)
+      );
+    },
   };
 });
 
@@ -125,7 +140,10 @@ vi.mock("../../../services/evals/route-helpers.js", async () => {
   return {
     ...actual,
     // The environment preflight queries Convex through this client.
-    createConvexClient: vi.fn(() => ({ query: environmentQueryMock }) as never),
+    createConvexClient: vi.fn(() => ({
+      query: environmentQueryMock,
+      mutation: journeyMutationMock,
+    }) as never),
   };
 });
 
@@ -228,6 +246,53 @@ const runSuiteBody = {
     },
   ],
 };
+
+const scriptedJourneyBody = {
+  projectId: "project-1",
+  suiteId: "suite-1",
+  environmentId: "environment-1",
+  tests: [],
+  suiteRerun: true,
+  caseIds: ["case"],
+  iterationOverride: 1,
+  idempotencyKey: "same-review",
+  scenarioSelection: {
+    runner: "scripted-v1",
+    pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }],
+  },
+};
+const reviewedMock = {
+  available: true,
+  goalCompletion: { role: "required", threshold: 0.8 },
+  mockId: "mock-1",
+  mockVersion: 2,
+};
+const reviewedReference = {
+  available: true,
+  goalCompletion: reviewedMock.goalCompletion,
+  reference: { serverId: "reference-1", version: "echo-add-v1" },
+};
+
+function postScriptedJourney(reviewedCapability: unknown) {
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
+  const token = "fixture-member-bearer";
+  const app = new Hono<{
+    Variables: { authMethod: "authkit_jwt"; workosUserId: string; bearerToken: string };
+  }>();
+  app.use("*", async (c, next) => {
+    c.set("authMethod", "authkit_jwt");
+    c.set("workosUserId", "fixture-member");
+    c.set("bearerToken", token);
+    await next();
+  });
+  app.route("/api/web/evals", evalsRoutes);
+  return postJson(
+    app,
+    "/api/web/evals/run",
+    { ...scriptedJourneyBody, reviewedCapability },
+    token,
+  );
+}
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -365,6 +430,7 @@ describe("web routes — evals", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    anyUnattendedLocalHarnessMock.mockReset().mockResolvedValue(false);
     testGuestKeyDir = mkdtempSync(path.join(os.tmpdir(), "evals-guest-test-"));
     process.env.GUEST_JWT_KEY_DIR = testGuestKeyDir;
     initGuestTokenSecret();
@@ -374,8 +440,10 @@ describe("web routes — evals", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     delegatedBearer.value = undefined;
     backgroundBearer.refresh = undefined;
+    backgroundBearer.lastArgs = undefined;
     if (testGuestKeyDir) {
       rmSync(testGuestKeyDir, { recursive: true, force: true });
       testGuestKeyDir = null;
@@ -568,6 +636,93 @@ describe("web routes — evals", () => {
     ).toBeDefined();
   });
 
+  it("rejects a manual skill run with Journey pins before starting it", async () => {
+    const { app, token } = createEvalsTestApp();
+    const response = await postJson(app, "/api/web/evals/run", {
+      ...runSuiteBody,
+      caseIds: ["case"],
+      manualSkills: {serverId: "server-1", excludedUris: []},
+      idempotencyKey: "existing",
+      scenarioSelection: {runner:"scripted-v1",pins:[{testCaseId:"case",evalScenarioRevisionId:"revision"}]},
+    }, token);
+    expect(response.status).toBe(400);
+    expect(prepareEvalRunMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["mock version", reviewedMock, { ...reviewedMock, mockVersion: 3 }],
+    [
+      "grading role",
+      reviewedMock,
+      {
+        ...reviewedMock,
+        goalCompletion: { ...reviewedMock.goalCompletion, role: "advisory" },
+      },
+    ],
+    [
+      "grading threshold",
+      reviewedMock,
+      {
+        ...reviewedMock,
+        goalCompletion: { ...reviewedMock.goalCompletion, threshold: 0.85 },
+      },
+    ],
+    [
+      "reference version",
+      reviewedReference,
+      {
+        ...reviewedReference,
+        reference: { ...reviewedReference.reference, version: "echo-add-v2" },
+      },
+    ],
+  ])(
+    "refuses a changed %s before opening or starting a run",
+    async (_field, reviewed, fresh) => {
+      environmentQueryMock
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ journeyCapability: fresh });
+
+      const response = await postScriptedJourney(reviewed);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "JOURNEY_STALE_PIN",
+        details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
+      });
+      expect(
+        environmentQueryMock.mock.calls.map(([ref]) => getFunctionName(ref)),
+      ).toEqual([
+        "testSuites:findSuiteRunByIdempotencyKey",
+        "testSuites:estimateSuiteRunCredits",
+      ]);
+      expect(journeyMutationMock).not.toHaveBeenCalled();
+      expect(managerConfigsMock).not.toHaveBeenCalled();
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["running", "completed", "timed_out"])(
+    "returns an existing %s Journey without opening a connection or executing again",
+    async (status) => {
+      environmentQueryMock.mockResolvedValueOnce({ runId: "existing-run" });
+      journeyMutationMock.mockResolvedValueOnce({
+        suiteId: "suite-1", runId: "existing-run", status, deduped: true,
+      });
+      const response = await postScriptedJourney(reviewedMock);
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({ runId: "existing-run", status });
+      expect(environmentQueryMock).toHaveBeenCalledTimes(1);
+      expect(journeyMutationMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        replayRunId: "existing-run",
+        runnerCapabilities: expect.arrayContaining(["case-concurrency-limit"]),
+      }));
+      expect(journeyMutationMock.mock.calls[0]?.[1]).not.toHaveProperty(
+        "reviewedCapability",
+      );
+      expect(managerConfigsMock).not.toHaveBeenCalled();
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("gives a hosted run a token that keeps refreshing after the request ends", async () => {
     // The browser's access token lives minutes; a run that kept it lost its
     // heartbeat partway through ("Worker heartbeat lost").
@@ -589,18 +744,20 @@ describe("web routes — evals", () => {
     await postJson(app, "/api/web/evals/run", runSuiteBody, token);
 
     const bearer = prepareEvalRunMock.mock.calls.at(-1)?.[1]
-      ?.convexAuthToken as { current(): string };
+      ?.convexAuthToken as { current(): string; stop(): void };
     expect(typeof bearer).toBe("object");
+    expect(backgroundBearer.lastArgs?.[2]).toMatchObject({
+      requireFreshSessionOnUse: true,
+      retryWhenSessionListUnavailable: true,
+    });
     await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
     expect(backgroundBearer.refresh).toHaveBeenCalled();
 
-    // The run's end stops the refreshing.
+    // The run's end stops the refresh. A short wait on the call count passes
+    // even when the route never calls stop.
+    const stop = vi.spyOn(bearer, "stop");
     executed();
-    await vi.waitFor(() => expect(disconnectAllServersMock).toHaveBeenCalled());
-    const calls = vi.mocked(backgroundBearer.refresh!).mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(vi.mocked(backgroundBearer.refresh!).mock.calls.length).toBe(calls);
-    vi.unstubAllEnvs();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
   });
 
   it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {
@@ -1004,7 +1161,8 @@ describe("web routes — evals", () => {
       servers: [{ serverId: "env-srv", name: "billing" }],
     };
 
-    it("streams on the environment's servers as its client, whatever the body sent", async () => {
+    it.each([false, true])("streams on the environment's own servers (hosted retry: %s)", async (retry) => {
+      anyUnattendedLocalHarnessMock.mockResolvedValue(retry);
       environmentQueryMock.mockResolvedValueOnce(resolvedEnvironment);
       streamEvalTestCaseWithManagerMock.mockResolvedValueOnce(
         new ReadableStream<Uint8Array>({
@@ -1023,6 +1181,9 @@ describe("web routes — evals", () => {
           testCaseId: "test-case-1",
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
+          ...(retry && {
+            retryTarget: { hostId: "host-env", modelId: "openai/gpt-5", venue: "hosted" },
+          }),
         },
         token,
       );
@@ -1033,8 +1194,10 @@ describe("web routes — evals", () => {
           projectId: "project-1",
           environmentId: "env-1",
           serverSource: "environment_only",
+          ...(retry && { runtimeVenue: "hosted" }),
         },
       );
+      if (retry) expect(anyUnattendedLocalHarnessMock).not.toHaveBeenCalled();
       // Connected as the environment's client…
       expect(loadSuiteHostConfigMock).toHaveBeenCalledWith(
         expect.anything(),
@@ -1047,7 +1210,9 @@ describe("web routes — evals", () => {
         expect.objectContaining({
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
-          resolvedEnvironment,
+          resolvedEnvironment: retry
+            ? { ...resolvedEnvironment, runtimeVenue: "hosted" }
+            : resolvedEnvironment,
           serverIds: ["env-srv"],
           serverNames: ["billing"],
         }),

@@ -24,7 +24,6 @@ const {
     effectiveProjects: {},
     setConvexActiveProjectId: vi.fn(),
     clearConvexActiveProjectSelection: vi.fn(),
-    useLocalFallback: false,
     remoteProjects: [],
     isLoadingRemoteProjects: false,
     effectiveActiveProjectId: "none",
@@ -152,6 +151,89 @@ describe("useAppState hosted OAuth browser back", () => {
       ...serverStateValue,
       projectServers: appState.servers,
     }));
+  });
+
+  describe("hosted organization selection", () => {
+    const personal = { _id: "personal", myRole: "owner" };
+    const shared = {
+      _id: "shared",
+      myRole: "member",
+      isSessionOrganization: true as const,
+    };
+    const duplicate = { ...shared, _id: "duplicate" };
+    const other = { _id: "other", myRole: "member" };
+
+    it("does not replay the login preference if a saved org disappears later", () => {
+      localStorage.setItem("active-organization-id:user-2", "other");
+      const { result, rerender } = renderHook(
+        (includeOther: boolean) =>
+          useAppState({
+            currentUserId: "user-2",
+            hasOrganizations: true,
+            isLoadingOrganizations: false,
+            validOrganizations: includeOther
+              ? [personal, shared, other]
+              : [personal, shared],
+          }),
+        { initialProps: true },
+      );
+      expect(result.current.activeOrganizationId).toBe("other");
+      rerender(false);
+      expect(result.current.activeOrganizationId).toBe("personal");
+    });
+
+    it.each([
+      {
+        name: "managed or older backend",
+        orgs: [other, personal],
+        expected: "personal",
+      },
+      { name: "fresh SSO login", orgs: [personal, shared], expected: "shared" },
+      {
+        name: "stale choice on SSO login",
+        orgs: [personal, shared],
+        saved: "gone",
+        expected: "shared",
+      },
+      {
+        name: "valid route beats saved choice",
+        orgs: [personal, shared, other],
+        route: "other",
+        saved: "personal",
+        expected: "other",
+      },
+      {
+        name: "valid saved choice",
+        orgs: [personal, shared, other],
+        saved: "other",
+        expected: "other",
+      },
+      {
+        name: "removed membership",
+        orgs: [personal],
+        saved: "shared",
+        expected: "personal",
+      },
+      {
+        name: "duplicate mappings",
+        orgs: [personal, shared, duplicate],
+        expected: "personal",
+      },
+    ])("$name", async ({ orgs, route, saved, expected }) => {
+      if (saved) localStorage.setItem("active-organization-id:user-2", saved);
+      const { result } = renderHook(() =>
+        useAppState({
+          currentUserId: "user-2",
+          routeOrganizationId: route,
+          hasOrganizations: true,
+          isLoadingOrganizations: false,
+          validOrganizations: orgs,
+        }),
+      );
+      await waitFor(() =>
+        expect(result.current.activeOrganizationId).toBe(expected),
+      );
+    });
   });
 
   // Slice 4: this seeds state via the legacy loadAppState path. Skipped

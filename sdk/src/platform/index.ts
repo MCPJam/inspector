@@ -7,6 +7,11 @@
  * `check:platform-runtime-safety` guard). Consumed by the MCP worker
  * (Cloudflare), the CLI, and SDK users.
  */
+export type {
+  ChatTurnInputResponse,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
+
 export {
   PLATFORM_V1_ERROR_CODES,
   PlatformApiError,
@@ -199,11 +204,31 @@ export type {
 export type { PlatformSessionExportObjectPart } from "./session-export-types.js";
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
+export * from "./mock-sign-in-operations.js";
+export * from "./review-operations.js";
+export type * from "./review-types.js";
+export * from "./climb-operations.js";
+export type * from "./climb-types.js";
+export * from "./report-operations.js";
+export type * from "./report-types.js";
+export type * from "./report-event-types.js";
 export type * from "./mock-types.js";
 export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";
-export * from "./swarm-run-launch-operations.js";
+export * from "./tool-errors-operations.js";
+export type * from "./tool-errors-types.js";
+export { mergeToolErrorPages } from "./tool-errors-types.js";
+export type { ToolErrorsRunInput } from "./tool-errors-client.js";
+export type * from "./swarm-run-launch-operations.js";
+export {
+  launchSwarmRunKeyedInput,
+  planSwarmRunOperation,
+  resumeSwarmRunOperation,
+  stopSwarmRunOperation,
+} from "./swarm-run-launch-operations.js";
 export type * from "./swarm-run-launch-types.js";
+export * from "./swarm-run-judge-operations.js";
+export type * from "./swarm-run-judge-types.js";
 
 export {
   computeRunTargets,
@@ -276,6 +301,9 @@ export type {
   PlatformEvalReplayVideoMeta,
   PlatformEvalInfraError,
   PlatformEvalIteration,
+  PlatformEvalIterationOrigin,
+  PlatformEvalIterationOriginResult,
+  PlatformJudgeResults,
   PlatformMuseReadinessStartBody,
   PlatformOpenAIReadinessStartBody,
   PlatformReadinessKind,
@@ -402,6 +430,11 @@ export type {
   PlatformGoal,
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
+  PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+  PlatformGoalSource,
   PlatformJourneyRun,
   PlatformGoalRun,
   PlatformJourneyRunAttempt,
@@ -626,6 +659,7 @@ export {
   getClientOperation,
   getHostOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,
@@ -690,6 +724,7 @@ export {
   listGoalRunSessionsOperation,
   launchJourneyRunOperation,
   launchGoalRunOperation,
+  launchSwarmRunOperation,
   cancelJourneyRunOperation,
   cancelGoalRunOperation,
   publishScenarioOperation,
@@ -802,6 +837,7 @@ export {
   readServerSkillFileOperation,
   runEvalCaseOperation,
   runEvalSuiteOperation,
+  submitClimbRoundOperation,
   setEvalSuiteEnvironmentsOperation,
   setEvalSuiteScheduleOperation,
   showServersOperation,
@@ -1231,3 +1267,6 @@ export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
 
 export * from "./recorded-app-operations.js";
 export * from "./propose-eval-case-operation.js";
+export * from "./propose-eval-cases-operation.js";
+export * from "./eval-journeys.js";
+export * from "./eval-journey-operations.js";

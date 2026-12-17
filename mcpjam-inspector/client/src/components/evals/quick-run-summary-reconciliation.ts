@@ -13,7 +13,7 @@ export type QuickRunNavigationCueStatus =
   | "neutral";
 
 type QuickRunNavigationRecord =
-  | Pick<CompareRunRecord, "quickRunExecutionSummary" | "status">
+  | Pick<CompareRunRecord, "quickRunExecutionSummary" | "status" | "result">
   | undefined;
 
 export function resolveQuickRunNavigationCue(
@@ -33,7 +33,7 @@ export function resolveQuickRunNavigationCue(
 
     const result = record.quickRunExecutionSummary
       ? summarizeQuickRunExecution(record.quickRunExecutionSummary).result
-      : null;
+      : record.result;
     switch (result) {
       case "passed":
         return "passed";
@@ -106,6 +106,37 @@ export function resolveQuickRunNavigationRecords(params: {
       ? record
       : undefined;
   });
+}
+
+function isNewerSavedQuickRun(
+  latest: EvalIteration,
+  original: EvalIteration,
+  execution: QuickRunExecutionSummaryEntry,
+  persistedIterations: readonly EvalIteration[],
+): boolean {
+  const compareRunId = original.metadata?.compareRunId;
+  if (
+    !compareRunId ||
+    latest.metadata?.compareRunId !== compareRunId ||
+    latest._id === original._id ||
+    latest.createdAt <= original.createdAt
+  ) {
+    return false;
+  }
+
+  const repeats = execution.summary?.iterations;
+  if ((execution.summary?.total ?? 1) <= 1) return true;
+  // Keep a multi-repeat verdict until every summarized attempt can be
+  // distinguished from a newer launch in the same Compare group.
+  return (
+    repeats != null &&
+    repeats.length === execution.summary?.total &&
+    repeats.every(({ iterationId }) =>
+      persistedIterations.some(
+        (row) => row._id === iterationId && row.createdAt < latest.createdAt,
+      ),
+    )
+  );
 }
 
 export function reconcileQuickRunSummaryHistoryRecords(params: {
@@ -265,6 +296,21 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
 
     const modelLabel = resolveModelOptionLabel(modelValue, modelLabelByValue);
     const previous = nextRecords[modelValue] ?? existingRecords[modelValue];
+    const latest = latestIterationByModel.get(modelValue);
+    if (
+      iteration &&
+      latest &&
+      routeAnchorIterationId &&
+      previous?.attemptId == null &&
+      isNewerSavedQuickRun(latest, iteration, execution, persistedIterations)
+    ) {
+      nextRecords[modelValue] = {
+        ...buildRecord({ modelValue, modelLabel, iteration: latest }),
+        quickRunCompareAnchorIterationId: routeAnchorIterationId,
+      };
+      changed = true;
+      continue;
+    }
     if (belongsToCurrentLiveCompare(previous)) {
       continue;
     }

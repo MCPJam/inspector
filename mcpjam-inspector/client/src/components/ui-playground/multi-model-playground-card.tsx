@@ -1,4 +1,13 @@
 import { useCompareChatEnvironment } from "@/hooks/use-compare-chat-environment";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
+import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
+import {
+  CompareLaneLocalConsentNotice,
+  useCompareLaneLocalConsent,
+  useRefreshLaneConsentAfterRefusal,
+  type CompareLaneLocalConsentScope,
+} from "./compare-lane-local-consent";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { paneModelDriftReason } from "@/lib/compare-pane-model";
 import type { RenderComparePaneHeader } from "./compare-pane-settings";
@@ -10,6 +19,8 @@ import { paneDeviceWidth } from "./compare-pane-display";
 import { CompareLaneWorkspace } from "@/components/host-workspace/CompareLaneWorkspace";
 import { OwnedModelAppPortsProvider } from "@/components/host-workspace/OwnedModelApp";
 import { useCompareLaneModelApps } from "@/components/host-workspace/use-compare-lane-model-apps";
+import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
+import { useCompareElicitationLane } from "./compare-elicitation-queue";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import {
   useThreadAppWorkspace,
@@ -35,6 +46,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -95,6 +107,7 @@ import {
   useActiveMcpProfile,
 } from "@/contexts/active-mcp-profile-context";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import {
   gateMcpToolResultImageRenderingByModelVisibility,
   type HostConfigDtoV2,
@@ -109,6 +122,7 @@ import type { DeviceType, DisplayMode } from "@/stores/ui-playground-store";
 import type { BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
 import type { TraceViewMode } from "@/components/evals/trace-view-mode-tabs";
 import { useWidgetModelContextQueue } from "@/hooks/use-widget-model-context-queue";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { fitWidgetModelContext } from "@/lib/widget-model-context";
 import { useComparisonBrowser } from "@/hooks/use-comparison-browser";
 import type {
@@ -210,6 +224,7 @@ interface MultiModelPlaygroundCardProps {
   /** Visible title rendered in the card header. */
   compareLabel: string;
   compareKind: "model" | "host";
+  playgroundFormConsumer?: boolean;
   /**
    * Secondary line under the title. In model mode this is undefined; in
    * host mode it's the resolved model name (so users see which model the
@@ -247,22 +262,16 @@ interface MultiModelPlaygroundCardProps {
     engine: "local" | "cloud";
     consentToken: string | null;
   };
-  /**
-   * Local Claude Code execution for this LANE.
-   *
-   * Threaded like `personalComputerEngine` and for the same reason, with one
-   * extra rule: `requested` is answered per lane by the shared scope
-   * predicate, so a compare view whose columns run different hosts does not
-   * hand a Codex lane a Claude Code lane's local requirement. The controller
-   * itself lives once, in PlaygroundMain.
-   */
+  /** Execution choice inherited only by lanes matching the previewed harness. */
   localHarnessExecution?: {
     requested: boolean;
+    consentRevoked?: boolean;
     resolveSendTarget: () => {
       target: LocalHarnessTargetIds;
       token: string;
     } | null;
   };
+  secondaryLocalConsent?: CompareLaneLocalConsentScope;
   displayMode: DisplayMode;
   onDisplayModeChange: (mode: DisplayMode) => void;
   hostStyle: ScenarioHostStyle;
@@ -298,6 +307,7 @@ interface MultiModelPlaygroundCardProps {
   compareEnterMessages?: UIMessage[];
   addColumnSeed?: { version: number; messages: UIMessage[] } | null;
   onTranscriptSync?: (compareId: string, messages: UIMessage[]) => void;
+  onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /** Called with this card's own session once a turn stops streaming. */
   onTurnSettled?: (
     compareId: string,
@@ -365,6 +375,7 @@ export function MultiModelPlaygroundCard({
   compareId,
   compareLabel,
   compareKind,
+  playgroundFormConsumer = false,
   compareSubLabel,
   model,
   selection,
@@ -384,6 +395,7 @@ export function MultiModelPlaygroundCard({
   personalComputerEngine,
   personalBrowserEngine,
   localHarnessExecution,
+  secondaryLocalConsent,
   displayMode,
   onDisplayModeChange,
   hostStyle,
@@ -407,6 +419,7 @@ export function MultiModelPlaygroundCard({
   compareEnterMessages = [],
   addColumnSeed = null,
   onTranscriptSync,
+  onLocalElicitationEvent,
   onTurnSettled,
   hostSnapshot,
   hostCapsResolver,
@@ -421,6 +434,7 @@ export function MultiModelPlaygroundCard({
   resolveSenderAvatar,
   outgoingSenderMetadata,
 }: MultiModelPlaygroundCardProps) {
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   // Resolve effective per-card values from `hostSnapshot` with fall-back
   // to the tab-root provider context. Callers in model mode (or any
   // single-host caller) leave `hostSnapshot` undefined: the card inherits
@@ -474,8 +488,6 @@ export function MultiModelPlaygroundCard({
     claimBroadcastDeliveryRef.current = claimBroadcastDelivery;
     executionRequestIdRef.current = deterministicExecutionRequest?.id;
   }, [broadcastRequest, claimBroadcastDelivery, deterministicExecutionRequest?.id]);
-  const onSummaryChangeRef = useRef(onSummaryChange);
-  const onHasMessagesChangeRef = useRef(onHasMessagesChange);
   const lastAddColumnVersionRef = useRef(0);
   const lastCompareEnterVersionRef = useRef(0);
   const resolvedModelVisibleMcpToolResults = useMemo(
@@ -533,6 +545,13 @@ export function MultiModelPlaygroundCard({
   );
   const hostHarnessId =
     compareKind === "host" ? effectiveHarnessId(hostCapsResolver) : null;
+  const localProjectId = hostedContext?.projectId ?? null;
+  const laneConsent = useCompareLaneLocalConsent(secondaryLocalConsent, localProjectId, compareId);
+  const localConsentRevoked = laneConsent.revoked || localHarnessExecution?.consentRevoked === true;
+  const laneLocalExecution = secondaryLocalConsent ? {
+    requested: false,
+    resolveSendTarget: laneConsent.controller.resolveSendTarget,
+  } : localHarnessExecution;
   const { hiddenEnvironment, columnHostedContext } = useCompareChatEnvironment({
     hostedContext,
     harnessId: pluginHarnessId ?? effectiveHarnessId(hostCapsResolver),
@@ -617,10 +636,15 @@ export function MultiModelPlaygroundCard({
     loadChatSession,
     selectedModel,
     consumeTurnAborted,
+    pendingElicitations,
+    respondToElicitation,
   } = useChatSession({
+    playgroundFormConsumer,
+    onLocalElicitationEvent,
     pickedModelSelection: selection,
     inheritedEnvironmentModel,
     savedClientConfig: compareKind === "host" ? hostCapsResolver ?? undefined : undefined,
+    deliverWidgetContext: shouldDeliverModelContext(effectiveMcpProfile),
     selectionIntent:
       compareKind === "host" && !modelPicked ? "inherit" : "picked",
     // Bind extension ownership to this lane.
@@ -637,7 +661,7 @@ export function MultiModelPlaygroundCard({
     hostedOrgModelConfig,
     ...(personalComputerEngine ? { personalComputerEngine } : {}),
     ...(personalBrowserEngine ? { personalBrowserEngine } : {}),
-    ...(localHarnessExecution ? { localHarnessExecution } : {}),
+    ...(laneLocalExecution ? { localHarnessExecution: { ...laneLocalExecution, consentRevoked: localConsentRevoked } } : {}),
     executionConfig: {
       ...executionConfig,
       modelId: String(model.id),
@@ -663,6 +687,12 @@ export function MultiModelPlaygroundCard({
     },
   });
 
+  useCompareElicitationLane(chatSessionId, {
+    label: compareLabel,
+    requests: pendingElicitations,
+    respond: respondToElicitation,
+  }, playgroundFormConsumer);
+
   const paneHeader = renderPaneHeader?.({
     environmentId: hiddenEnvironmentActive
       ? hiddenEnvironment.environmentId
@@ -678,7 +708,7 @@ export function MultiModelPlaygroundCard({
       ? paneModelDriftReason({ label: compareLabel, shown: model, resolved: selectedModel })
       : undefined;
   const readyToSend =
-    !readinessNotice && isSessionBootstrapComplete && !modelDrift &&
+    !readinessNotice && !laneConsent.revoked && isSessionBootstrapComplete && !modelDrift &&
     (!hiddenEnvironmentActive ||
       (!hiddenEnvironment.blockingError &&
         (!hiddenEnvironment.wanted || !!hiddenEnvironment.environmentId)));
@@ -686,7 +716,7 @@ export function MultiModelPlaygroundCard({
     onSendReadinessChange?.(
       `${compareKind}:${compareId}`,
       readyToSend,
-      modelDrift ??
+      (laneConsent.revoked ? REVOKED_LOCAL_FOLDER_APPROVAL_REASON : modelDrift) ??
         (hiddenEnvironmentActive ? hiddenEnvironment.blockingError : undefined),
     );
     return () => onSendReadinessChange?.(`${compareKind}:${compareId}`, false);
@@ -695,6 +725,7 @@ export function MultiModelPlaygroundCard({
     compareKind,
     compareId,
     readyToSend,
+    laneConsent.revoked,
     modelDrift,
     hiddenEnvironment.blockingError,
     hiddenEnvironmentActive,
@@ -741,8 +772,8 @@ export function MultiModelPlaygroundCard({
         .map(({ serverId, name }) => ({ serverId, name })),
     ];
   }, [extensionBinding?.servers, hiddenEnvironmentActive, pluginServers]);
-  const readinessRef = useRef(readinessNotice);
-  readinessRef.current = readinessNotice;
+  const readinessRef = useRef(false);
+  readinessRef.current = !!readinessNotice || laneConsent.revoked;
   const canInvoke = useCallback(() => !readinessRef.current, []);
   const laneApps = useThreadAppWorkspace(laneScope, laneServers, {
     capabilities: extensionBinding?.capabilities,
@@ -893,16 +924,24 @@ export function MultiModelPlaygroundCard({
   const isThreadEmpty = !messages.some(
     (message) => message.role === "user" || message.role === "assistant",
   );
+
   const { sendBlocked: fullscreenChatSendBlocked } =
     getChatComposerInteractivity({
       isStreamingActive: isStreaming,
-      composerDisabled: !!readinessNotice,
+      composerDisabled: !!readinessNotice || laneConsent.revoked,
     });
 
   useEffect(() => {
     if (compareKind === "host" && !messages.length && compareEnterMessages.length) return;
     onTranscriptSync?.(compareId, messages);
-  }, [messages, compareId, compareKind, compareEnterMessages, onTranscriptSync]);
+  }, [
+    chatSessionId,
+    messages,
+    compareId,
+    compareKind,
+    compareEnterMessages,
+    onTranscriptSync,
+  ]);
 
   useEffect(() => {
     if (isStreaming || messages.length === 0) return;
@@ -913,7 +952,9 @@ export function MultiModelPlaygroundCard({
   const onTurnSettledRef = useRef(onTurnSettled);
   onTurnSettledRef.current = onTurnSettled;
   useEffect(
-    () => () => onTurnSettledRef.current?.(compareId, chatSessionId, []),
+    () => () => {
+      onTurnSettledRef.current?.(compareId, chatSessionId, []);
+    },
     [compareId, chatSessionId],
   );
 
@@ -1037,6 +1078,8 @@ export function MultiModelPlaygroundCard({
     ],
   );
   const errorMessage = formatErrorMessage(error);
+  const laneConsentRefused = secondaryLocalConsent !== undefined && errorMessage?.code === LOCAL_FOLDER_CONSENT_REVOKED;
+  useRefreshLaneConsentAfterRefusal(error, laneConsentRefused, laneConsent.controller.refresh);
   // The client holding the pin that failed here: in host mode the column's own
   // client, in model mode the turn's. Never `compareId`, which names the pane
   // (or, in model mode, a model).
@@ -1074,20 +1117,15 @@ export function MultiModelPlaygroundCard({
     [compareKind, displayDeviceOverride, effectiveThreadTheme],
   );
 
-  useEffect(() => {
-    onSummaryChangeRef.current = onSummaryChange;
-  }, [onSummaryChange]);
+  const publishSummary = useEffectEvent(() => onSummaryChange(summary));
+  const publishHasMessages = useEffectEvent(() => onHasMessagesChange?.(compareId, !isThreadEmpty));
 
   useEffect(() => {
-    onHasMessagesChangeRef.current = onHasMessagesChange;
-  }, [onHasMessagesChange]);
-
-  useEffect(() => {
-    onSummaryChangeRef.current(summary);
+    publishSummary();
   }, [summary]);
 
   useEffect(() => {
-    onHasMessagesChangeRef.current?.(compareId, !isThreadEmpty);
+    publishHasMessages();
   }, [isThreadEmpty, compareId]);
 
   useEffect(() => {
@@ -1278,12 +1316,13 @@ export function MultiModelPlaygroundCard({
   useCompareStopRequest(stopRequestId, stop);
 
   const handleSendFollowUp = useCallback(
-    (text: string) => {
+    (text: string, app?: AppMessageAtTurn) => {
       if (!canInvoke()) return;
       setBroadcastId(undefined);
       sendMessage({
         text,
         metadata: outgoingSenderMetadata,
+        ...(app ? { appMessageAtTurn: app } : {}),
         widgetModelContext: drainModelContextQueue(),
       });
     },
@@ -1307,6 +1346,7 @@ export function MultiModelPlaygroundCard({
     <div
       data-testid="multi-model-playground-card-root"
       data-host-style={hostStyle}
+      data-theme-preset={themePreset}
       data-thread-theme={effectiveThreadTheme}
       className={cn(
         "app-theme-scope flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-background text-foreground",
@@ -1351,7 +1391,10 @@ export function MultiModelPlaygroundCard({
       ) : null}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {errorMessage ? (
+        {laneConsent.revoked && localProjectId ? (
+          <CompareLaneLocalConsentNotice key={laneConsent.scopeKey} {...laneConsent} projectId={localProjectId} />
+        ) : null}
+        {errorMessage && !(laneConsentRefused && laneConsent.controller.availability) ? (
           <div className="px-3 pt-3">
             <ErrorBox
               message={errorMessage.message}
@@ -1360,6 +1403,7 @@ export function MultiModelPlaygroundCard({
               statusCode={errorMessage.statusCode}
               isRetryable={errorMessage.isRetryable}
               isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
+              isScenarioSession={Boolean(hostedContext?.scenarioId)}
               onChangeProtocolVersion={changeProtocolVersionHandler}
             />
           </div>
@@ -1378,6 +1422,7 @@ export function MultiModelPlaygroundCard({
         <CompareLaneWorkspace
           active={active}
           apps={laneScope ? laneApps : null}
+          hostProfile={extensionBinding?.profile}
           showDiagnostics={showTraceDiagnosticsShell}
           diagnostics={
           <div className="flex min-h-0 flex-1 flex-col">
@@ -1410,7 +1455,7 @@ export function MultiModelPlaygroundCard({
                   fullscreenChatSendBlocked={fullscreenChatSendBlocked}
                   onFullscreenChatStop={stop}
                   onFullscreenChange={setIsWidgetFullscreen}
-                  onToolApprovalResponse={addToolApprovalResponse}
+                  onToolApprovalResponse={laneConsent.revoked ? undefined : addToolApprovalResponse}
                   rawRequestPayloadHistory={{
                     entries: requestPayloadHistory,
                     hasUiMessages: !isThreadEmpty,
@@ -1494,7 +1539,7 @@ export function MultiModelPlaygroundCard({
                       displayMode={displayMode}
                       onDisplayModeChange={onDisplayModeChange}
                       onFullscreenChange={setIsWidgetFullscreen}
-                      onToolApprovalResponse={addToolApprovalResponse}
+                      onToolApprovalResponse={laneConsent.revoked ? undefined : addToolApprovalResponse}
                       toolRenderOverrides={mergedToolRenderOverrides}
                       showInlineEdit={!hideInlineEdit}
                       fullscreenChatSendBlocked={fullscreenChatSendBlocked}

@@ -26,6 +26,19 @@ vi.mock("../../evals/use-selected-run", () => ({
   useSelectedRun: () => ({ run: null, isLoading: false, isUnavailable: false }),
 }));
 
+const findingsVisibility = vi.hoisted(() => ({ show: false }));
+vi.mock(
+  import("@/components/shared/actionable-insights/run-report-findings-visibility"),
+  async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+      get SHOW_RUN_REPORT_FINDINGS() {
+        return findingsVisibility.show || actual.SHOW_RUN_REPORT_FINDINGS;
+      },
+    };
+  },
+);
+
 vi.mock("../unified-findings-section", () => ({
   // The block now occupies the hero's explanation slot, so the mock renders
   // its fallback: a run with no findings built still says what broke.
@@ -228,6 +241,7 @@ afterEach(() => {
     error: null,
   };
   flagEnabled.current = false;
+  findingsVisibility.show = false;
   descriptionExperimentFlag.current = false;
   serverQuality.current = { result: null };
   descriptionExperiment.calls = [];
@@ -249,15 +263,70 @@ afterEach(() => {
 });
 
 describe("EvaluateRunContent", () => {
-  it("mounts findings by default for the displayed run", () => {
+  it("keeps outcomes and live activity separate for case models in one run", () => {
+    const failed = {
+      ...ITERATIONS[0],
+      suiteRunId: RUN._id,
+      resultSource: "reported" as const,
+      targetKey: "claude-haiku",
+    };
+    const passed = {
+      ...ITERATIONS[1],
+      suiteRunId: RUN._id,
+      resultSource: "reported" as const,
+      targetKey: "claude-sonnet",
+    };
+    renderContent({
+      run: { ...RUN, status: "running", result: "pending" },
+      iterations: [
+        failed,
+        passed,
+        {
+          ...passed,
+          _id: "queued",
+          testCaseId: "case_3",
+          status: "pending",
+          result: "pending",
+        },
+        {
+          ...failed,
+          _id: "running",
+          testCaseId: "case_4",
+          status: "running",
+          result: "pending",
+        },
+      ],
+    });
+
+    const [haiku, sonnet] = screen.getAllByTestId("run-verdict-pairing");
+    expect(within(haiku).getByTitle("claude-haiku")).toBeVisible();
+    expect(
+      within(haiku).getByTestId("run-verdict-pairing-rate"),
+    ).toHaveTextContent("0%");
+    expect(within(haiku).getByText("1 running")).toBeVisible();
+    expect(within(sonnet).getByTitle("claude-sonnet")).toBeVisible();
+    expect(
+      within(sonnet).getByTestId("run-verdict-pairing-rate"),
+    ).toHaveTextContent("100%");
+    expect(within(sonnet).getByText("0 running, 1 queued")).toBeVisible();
+  });
+
+  it("hides findings and the fallback explanation on the run report", () => {
+    detailState.current = {
+      ...detailState.current,
+      summary: summary(),
+      diagnostics: [DIAGNOSTIC],
+    };
     renderContent();
-    expect(screen.getByTestId("unified-findings-section")).toHaveAttribute(
-      "data-run-id",
-      "run_1",
-    );
+    expect(screen.queryByTestId("unified-findings-section")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What broke" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "How to fix" })).toBeNull();
+    expect(screen.getByTestId("run-verdict-pairings")).toBeVisible();
+    expect(screen.getByRole("table")).toBeVisible();
   });
 
   it("leads with the verdict and the failing case in one sentence", () => {
+    findingsVisibility.show = true;
     detailState.current = {
       ...detailState.current,
       status: "ready",
@@ -275,8 +344,7 @@ describe("EvaluateRunContent", () => {
       1,
     );
     const row = within(pairings).getByTestId("run-verdict-pairing");
-    expect(within(row).getByText("Passed")).toBeVisible();
-    expect(within(row).getByText("Failed")).toBeVisible();
+    expect(row).toHaveTextContent("1/2 passed");
     expect(
       within(row).getByTestId("run-verdict-pairing-rate"),
     ).toHaveTextContent("50%");
@@ -352,16 +420,15 @@ describe("EvaluateRunContent", () => {
         return;
       }
 
-      // Two failures last time, one pass and one failure now: the row's headline
-      // rate moves, and Passed carries the count it moved by.
+      // Two failures last time, one pass and one failure now.
       expect(screen.getByTestId("run-verdict-pairing-rate")).toHaveTextContent(
-        "+50%",
+        "+50 pp",
       );
       expect(
         screen
           .getAllByTestId("run-verdict-stat-delta")
           .map((delta) => delta.textContent),
-      ).toContain("+1");
+      ).not.toContain("+1");
     },
   );
 
@@ -375,8 +442,8 @@ describe("EvaluateRunContent", () => {
     renderContent();
 
     expect(
-      screen.getByRole("status", { name: "Loading run summary" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("status", { name: "Loading run summary" }),
+    ).toBeNull();
     expect(screen.queryByText("What happened")).toBeNull();
     // PASS_WORDS alone is too weak here: it does not contain "Failed" or
     // "Inconclusive", so a regression that rendered either while the read was
@@ -405,6 +472,7 @@ describe("EvaluateRunContent", () => {
   });
 
   it("says nothing about a verdict when the read failed", () => {
+    findingsVisibility.show = true;
     detailState.current = {
       ...detailState.current,
       status: "error",

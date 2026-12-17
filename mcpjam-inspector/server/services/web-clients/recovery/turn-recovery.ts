@@ -11,10 +11,11 @@
  */
 import { webClientVendorForRuntime } from "../../../../shared/web-clients.js";
 import type { SendJournal } from "../../../utils/harness/real-ui/drive-turn.js";
-import type {
-  NeedsSignInReason,
-  RealUiFailure,
-  RealUiStep,
+import {
+  SENT_STEPS,
+  type NeedsSignInReason,
+  type RealUiFailure,
+  type RealUiStep,
 } from "../../../utils/harness/real-ui/page-module.js";
 import { logger } from "../../../utils/logger.js";
 import {
@@ -136,12 +137,6 @@ const MAX_PAUSE_MS = 15 * 60_000;
 const POLL_MS = 5_000;
 /** Tries of one turn in all: the first, and at most 2 retries. */
 const MAX_ATTEMPTS = 3;
-/** Steps after which the prompt may already be in the vendor's chat. */
-const SENT_STEPS: ReadonlySet<string> = new Set([
-  "send",
-  "reply",
-  "read_conversation",
-]);
 
 /** The page's failure as recovery sees it; undefined when the run stops as before. */
 export function runFailureOf(failure: RealUiFailure): RunFailure | undefined {

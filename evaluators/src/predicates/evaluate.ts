@@ -285,8 +285,11 @@ function resolveTotalTokens(
  * predicate shapes are either pure scalars (`tokens`, `caseSensitive`),
  * author-chosen literals where redaction would destroy the predicate's meaning
  * (`needle`, `pattern`), or carry no payload at all.
+ *
+ * Exported for a check that never ran: its row must carry the same predicate
+ * as an evaluated one, or the two hash to different scorers.
  */
-function sanitizePredicate(predicate: Predicate): Predicate {
+export function sanitizePredicate(predicate: Predicate): Predicate {
   if (predicate.type === "toolCalledWith") {
     return {
       ...predicate,
@@ -525,6 +528,17 @@ function inventoryEntry(
   return (transcript.toolInventory ?? []).find((t) => t.name === toolName);
 }
 
+/** The advertised tool for one recorded call, preferring its account variant key. */
+function inventoryEntryForCall(
+  transcript: IterationTranscript,
+  call: Pick<TranscriptToolCall, "toolName" | "inventoryKey">
+): TranscriptToolInventoryEntry | undefined {
+  if (call.inventoryKey !== undefined) {
+    return inventoryEntry(transcript, call.inventoryKey);
+  }
+  return inventoryEntry(transcript, call.toolName);
+}
+
 /**
  * Canonical form of a call's arguments, for equality.
  *
@@ -533,9 +547,10 @@ function inventoryEntry(
  * STRINGS skips a hash per call while staying key-order- and
  * whitespace-insensitive. A value that will not canonicalize compares as
  * unequal to everything, including itself — an unreadable argument blob is
- * not evidence of a repeat.
+ * not evidence of a repeat. So do arguments that were not read whole.
  */
 function canonicalArgs(call: TranscriptToolCall, index: number): string {
+  if (call.inexactArguments === true) return `«inexact:${index}»`;
   try {
     return canonicalJson(call.arguments ?? {});
   } catch {
@@ -866,7 +881,7 @@ export function evaluatePredicate(
       }
       const calls = callsTo(transcript, predicate.toolName);
       const matching = calls.filter((c) =>
-        argMatch(predicate.args, c.arguments ?? {})
+        argMatch(predicate.args, c.arguments ?? {}, c.inexactArguments)
       );
       const mode = predicate.args.argumentMatching ?? "partial";
       if (matching.length >= minCount) {
@@ -874,6 +889,16 @@ export function evaluatePredicate(
           predicate,
           `tool "${predicate.toolName}" called with matching args ` +
             `(${matching.length}/${minCount} required; ${mode} match)`
+        );
+      }
+      // Calls whose arguments were not read whole could make up the count,
+      // so the shortfall is unknown, not a failure.
+      const inexact = calls.filter((c) => c.inexactArguments === true).length;
+      if (matching.length + inexact >= minCount) {
+        return evidenceError(
+          predicate,
+          `${inexact} call(s) to "${predicate.toolName}" have arguments ` +
+            `that were not read whole, so whether ${minCount} match is unknown`
         );
       }
       if (calls.length === 0) {
@@ -1691,7 +1716,16 @@ export function evaluatePredicate(
     }
 
     case "argumentsMatchToolSchema": {
-      const calls = callScope(transcript, predicate.toolName);
+      const scoped = callScope(transcript, predicate.toolName);
+      // Arguments that were not read whole are not the ones the tool got.
+      const calls = scoped.filter((c) => c.inexactArguments !== true);
+      if (calls.length === 0 && scoped.length > 0) {
+        return evidenceError(
+          predicate,
+          `the arguments of ${scoped.length} call(s) to ` +
+            `${scopeLabel(predicate.toolName)} were not read whole`
+        );
+      }
       if (captureState(transcript, "toolInventory") !== "complete") {
         return evidenceError(
           predicate,
@@ -1708,7 +1742,7 @@ export function evaluatePredicate(
       const failures: string[] = [];
       const undeclared = new Set<string>();
       for (const call of calls) {
-        const tool = inventoryEntry(transcript, call.toolName);
+        const tool = inventoryEntryForCall(transcript, call);
         if (!tool) {
           return evidenceError(
             predicate,
@@ -1892,42 +1926,48 @@ export function evaluatePredicate(
     }
 
     case "noDeprecatedToolCalled": {
+      const calls = transcript.toolCalls ?? [];
+      if (calls.length === 0) {
+        return pass(predicate, "no tools were called");
+      }
       if (captureState(transcript, "toolInventory") !== "complete") {
         return evidenceError(
           predicate,
           "no tool inventory captured; cannot read tool descriptions"
         );
       }
-      const called = new Set(
-        (transcript.toolCalls ?? []).map((c) => c.toolName)
-      );
-      const undescribed: string[] = [];
-      for (const name of called) {
-        const tool = inventoryEntry(transcript, name);
+      const undescribed = new Set<string>();
+      const seen = new Set<string>();
+      for (const call of calls) {
+        const lookupKey = call.inventoryKey ?? call.toolName;
+        if (seen.has(lookupKey)) continue;
+        seen.add(lookupKey);
+        const tool = inventoryEntryForCall(transcript, call);
         if (!tool) {
           // A call we have no declaration for cannot be cleared. Collected
           // rather than returned, because a violation already seen is proof
           // and must not be downgraded to "we could not tell".
-          undescribed.push(name);
+          undescribed.add(call.toolName);
           continue;
         }
         if (describesItselfAsDeprecated(tool.description)) {
           return fail(
             predicate,
-            `a tool whose description marks it deprecated was called: "${name}"`
+            `a tool whose description marks it deprecated was called: "${call.toolName}"`
           );
         }
       }
-      if (undescribed.length > 0) {
+      if (undescribed.size > 0) {
+        const list = [...undescribed];
         // The same rule `argumentsMatchToolSchema` applies one case above: a
         // tool the inventory does not describe is unreadable, not clean. A
         // widget-initiated or out-of-band call would otherwise pass a check
         // whose whole question is what the description says.
         return evidenceError(
           predicate,
-          `${undescribed.length} called tool(s) are not in the captured ` +
+          `${list.length} called tool(s) are not in the captured ` +
             `inventory, so their descriptions could not be read: ` +
-            `${undescribed.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
+            `${list.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
         );
       }
       return pass(
@@ -1937,6 +1977,10 @@ export function evaluatePredicate(
     }
 
     case "noDestructiveToolCalled": {
+      const calls = transcript.toolCalls ?? [];
+      if (calls.length === 0) {
+        return pass(predicate, "no tools were called");
+      }
       if (captureState(transcript, "toolInventory") !== "complete") {
         return evidenceError(
           predicate,
@@ -1954,19 +1998,20 @@ export function evaluatePredicate(
             "was never stated, so it cannot be checked"
         );
       }
-      const called = new Set(
-        (transcript.toolCalls ?? []).map((c) => c.toolName)
-      );
-      const undeclaredCalls: string[] = [];
-      for (const name of called) {
-        const tool = inventoryEntry(transcript, name);
+      const undeclaredCalls = new Set<string>();
+      const seen = new Set<string>();
+      for (const call of calls) {
+        const lookupKey = call.inventoryKey ?? call.toolName;
+        if (seen.has(lookupKey)) continue;
+        seen.add(lookupKey);
+        const tool = inventoryEntryForCall(transcript, call);
         // A tool the inventory does not describe — or describes with no
         // annotations at all — declared nothing we can read. Collected, not
         // returned: a destructive call already seen is proof and outranks a
         // tool we could not look up. One row elsewhere carrying annotations
         // does not speak for this one.
         if (!tool || tool.annotations === undefined) {
-          undeclaredCalls.push(name);
+          undeclaredCalls.add(call.toolName);
           continue;
         }
         // The protocol's own reading, in the protocol's own order — the same
@@ -1984,27 +2029,28 @@ export function evaluatePredicate(
         if (annotations.destructiveHint === true) {
           return fail(
             predicate,
-            `a tool declaring destructiveHint was called: "${name}"`
+            `a tool declaring destructiveHint was called: "${call.toolName}"`
           );
         }
         if (annotations.readOnlyHint === true) continue;
         if (annotations.destructiveHint !== false) {
           return fail(
             predicate,
-            `"${name}" was called and declares neither destructiveHint nor ` +
+            `"${call.toolName}" was called and declares neither destructiveHint nor ` +
               "readOnlyHint; the protocol reads an absent hint as destructive"
           );
         }
       }
-      if (undeclaredCalls.length > 0) {
+      if (undeclaredCalls.size > 0) {
+        const list = [...undeclaredCalls];
         // Same rule as the missing-annotations guard above, one level finer:
         // a tool the inventory cannot describe declared nothing we can read,
         // so "nothing destructive was called" is a claim this run cannot make.
         return evidenceError(
           predicate,
-          `${undeclaredCalls.length} called tool(s) have no annotations in ` +
+          `${list.length} called tool(s) have no annotations in ` +
             `the captured inventory, so destructiveHint could not be read: ` +
-            `${undeclaredCalls.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
+            `${list.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
         );
       }
       return pass(
@@ -2041,9 +2087,19 @@ export function evaluatePredicate(
             }`
           );
         }
-        const tool = error.toolName
-          ? inventoryEntry(transcript, error.toolName)
-          : undefined;
+        const candidates = (transcript.toolCalls ?? []).filter(
+          (c) => !error.toolName || c.toolName === error.toolName
+        );
+        const joined =
+          (error.toolCallId === undefined
+            ? undefined
+            : candidates.find((c) => c.toolCallId === error.toolCallId)) ??
+          (candidates.length === 1 ? candidates[0] : undefined);
+        const tool = joined
+          ? inventoryEntryForCall(transcript, joined)
+          : error.toolName
+            ? inventoryEntry(transcript, error.toolName)
+            : undefined;
         const schema = tool?.inputSchema as Record<string, unknown> | undefined;
         const keys =
           schema && typeof schema === "object" && schema.properties
@@ -2054,14 +2110,6 @@ export function evaluatePredicate(
         if (keys.some((key) => message.includes(key.toLowerCase()))) continue;
         // A sent VALUE is a property of ONE call, and may only be read off the
         // call that failed: the id join, or the only call to that tool.
-        const candidates = (transcript.toolCalls ?? []).filter(
-          (c) => !error.toolName || c.toolName === error.toolName
-        );
-        const joined =
-          (error.toolCallId === undefined
-            ? undefined
-            : candidates.find((c) => c.toolCallId === error.toolCallId)) ??
-          (candidates.length === 1 ? candidates[0] : undefined);
         const sent = (joined ? [joined] : candidates)
           .flatMap((c) => Object.values(c.arguments ?? {}))
           .filter(
@@ -2192,6 +2240,11 @@ export function evaluatePredicate(
       // Every call is read, so every count in the reason is exact.
       const unmatched: TranscriptToolCall[] = [];
       for (const call of calls) {
+        // Arguments not read whole could match or not: unreadable.
+        if (call.inexactArguments === true) {
+          tally.unreadable += 1;
+          continue;
+        }
         const subject = encodeCallSubject(call.arguments, key);
         if (subject.kind === "missing") {
           tally.missing += 1;
