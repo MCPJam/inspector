@@ -193,6 +193,18 @@ chatHistory.get("/group", async (c) =>
   }),
 );
 
+chatHistory.get("/claude-inventory", async (c) =>
+  handleRoute(c, async () => {
+    const bearerToken = assertBearerToken(c);
+    const { sessionId, turnId } = c.req.query();
+    c.header("cache-control", "private, no-store");
+    return await proxyGet(bearerToken, "/direct-chat/claude-inventory", {
+      sessionId,
+      turnId,
+    });
+  }),
+);
+
 // GET /chat-history/detail?sessionId=...&chatSessionId=...&projectId=...
 chatHistory.get("/detail", async (c) =>
   handleRoute(c, async () => {

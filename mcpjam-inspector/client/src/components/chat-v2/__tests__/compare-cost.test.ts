@@ -77,7 +77,7 @@ describe("costWinnerLabel", () => {
     ];
     expect(cards.map((item) => costWinnerLabel(item, cards))).toEqual([
       undefined,
-      "Lowest cost",
+      "Cheapest turn",
       undefined,
     ]);
   });
@@ -87,7 +87,7 @@ describe("costWinnerLabel", () => {
       card("a", rollup(call(0.003, listPrice))),
       card("b", rollup(call(0.002, yourRates), call(0.0005, listPrice))),
     ];
-    expect(costWinnerLabel(cards[1], cards)).toBe("Lowest estimated cost");
+    expect(costWinnerLabel(cards[1], cards)).toBe("Cheapest turn (estimated)");
     expect(costWinnerLabel(cards[0], cards)).toBeUndefined();
   });
 
@@ -97,14 +97,14 @@ describe("costWinnerLabel", () => {
       card("b", rollup(call(0.0021))),
     ];
     expect(cards.map((item) => costWinnerLabel(item, cards))).toEqual([
-      "Lowest cost",
-      "Lowest cost",
+      "Cheapest turn",
+      "Cheapest turn",
     ]);
   });
 
   it("keeps an explicitly reported $0 as the lowest cost", () => {
     const cards = [card("a", rollup(call(0))), card("b", rollup(call(0.001)))];
-    expect(costWinnerLabel(cards[0], cards)).toBe("Lowest cost");
+    expect(costWinnerLabel(cards[0], cards)).toBe("Cheapest turn");
   });
 
   const cheap = rollup(call(0.001));
@@ -173,7 +173,7 @@ describe("costWinnerLabel", () => {
   it("names the cheaper card when both answered the same broadcast", () => {
     const cards = [card("a", cheap, "ready", 7), card("b", dear, "ready", 7)];
     expect(cards.map((item) => costWinnerLabel(item, cards))).toEqual([
-      "Lowest cost",
+      "Cheapest turn",
       undefined,
     ]);
   });
@@ -192,7 +192,7 @@ describe("costWinnerLabel", () => {
     expect(costWinnerLabel(afterFollowUp[0], afterFollowUp)).toBeUndefined();
 
     const cards = [card("a", cheap, "ready", 2), card("b", dear, "ready", 2)];
-    expect(costWinnerLabel(cards[0], cards)).toBe("Lowest cost");
+    expect(costWinnerLabel(cards[0], cards)).toBe("Cheapest turn");
   });
 });
 

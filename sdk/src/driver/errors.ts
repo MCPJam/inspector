@@ -1,3 +1,5 @@
+import { toWire } from "./wire.js";
+
 /**
  * Stable error codes the driver puts on JSON-RPC errors. Clients (the Python
  * SDK) key their exception classes on these numbers, so they never change
@@ -57,12 +59,30 @@ export function toRpcError(error: unknown): {
   }
   const err = error instanceof Error ? error : new Error(String(error));
   const code = (err as { code?: unknown }).code;
+  const fields = ownFields(err);
   return {
     code: DriverErrorCode.EngineError,
     message: err.message,
     data: {
       name: err.name,
       ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
+      ...(Object.keys(fields).length > 0 ? { fields } : {}),
     },
   };
+}
+
+/**
+ * An engine error's own fields (`EvalReportingError.statusCode`,
+ * `SuiteFileRunError.phase` and `details`, and the like), as JSON, so the
+ * client can expose them.
+ */
+function ownFields(err: Error): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(err)) {
+    if (key === "code" || key === "cause" || typeof value === "function") {
+      continue;
+    }
+    fields[key] = toWire(value);
+  }
+  return fields;
 }

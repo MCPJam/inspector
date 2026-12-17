@@ -88,6 +88,7 @@ export const MCP_APPS_CLAUDE: McpAppsCapabilities = frozen({
  */
 export const MCP_APPS_CHATGPT: McpAppsCapabilities = frozen({
   ...MCP_APPS_FULL,
+  toolInfo: false,
   cspConnectDomains: { fetch: true, xhr: true, websocket: true },
   cspResourceDomains: {
     script: true,
@@ -145,20 +146,20 @@ export const MCP_APPS_CURSOR: McpAppsCapabilities = frozen({
   safeAreaInsets: false,
 });
 
-/** Goose Desktop 1.38.0 capture — only openLinks (+ toolInfo) advertised. */
+/** Goose Desktop supports widget tool calls and live theme changes. */
 export const MCP_APPS_GOOSE: McpAppsCapabilities = frozen({
   availableDisplayModes: ["inline", "fullscreen", "pip"],
   toolInputPartial: false,
   toolCancelled: false,
-  hostContextChanged: false,
+  hostContextChanged: true,
   resourceTeardown: false,
   toolInfo: true,
   openLinks: true,
-  serverTools: false,
+  serverTools: true,
   serverResources: false,
   logging: false,
   updateModelContext: false,
-  message: false,
+  message: true,
   sandboxPermissions: false,
   cspFrameDomains: false,
   cspBaseUriDomains: false,
@@ -198,8 +199,8 @@ export const MCP_APPS_COPILOT: McpAppsCapabilities = frozen({
   resourcePrefersBorder: false,
   downloadFile: false,
   requestTeardown: false,
-  // Unmeasured; preserves the emulator's existing behavior.
-  safeAreaInsets: true,
+  // The Microsoft 365 Copilot web probe: the key is absent from hostContext.
+  safeAreaInsets: false,
   widgetDisplayModeRequests: "accept",
 });
 
@@ -262,11 +263,11 @@ export const MCP_APPS_GEMINI: McpAppsCapabilities = frozen({
 });
 
 /** VS Code 1.130.0 — captured from a live VS Code MCP Apps host probe on
- * 2026-07-23. Advertises inline-only display, typed updateModelContext,
- * downloadFile, and host-context changes. Unexercised behavior deliberately
- * retains the existing emulator defaults. */
+ * 2026-07-23. Advertises typed updateModelContext, downloadFile, and
+ * host-context changes; 1.148.0 adds fullscreen. Unexercised
+ * behavior deliberately retains the existing emulator defaults. */
 export const MCP_APPS_VSCODE: McpAppsCapabilities = frozen({
-  availableDisplayModes: ["inline"],
+  availableDisplayModes: ["inline", "fullscreen"],
   toolInputPartial: true,
   toolCancelled: true,
   hostContextChanged: true,

@@ -55,6 +55,7 @@ function frames(stream: ReadableStream<Uint8Array>) {
 function fakeManager(
   opening: "ack" | "legacy" | "fail" | "hang" = "ack",
   honored: Record<string, unknown> = { toolsListChanged: true },
+  reportId = true,
 ) {
   const handlers = new Map<string, Set<(n: any) => void>>();
   let settle!: (cause: "local" | "graceful" | "remote") => void;
@@ -66,7 +67,8 @@ function fakeManager(
     }),
   };
   const listen = vi.fn(
-    async (_filter: unknown, options?: { signal?: AbortSignal }) => {
+    async (_filter: unknown, options?: { signal?: AbortSignal; onWireId?: (id: string) => void }) => {
+      if (reportId) options?.onWireId?.("listen:0");
       if (opening === "legacy")
         throw new Error(
           "subscriptions/listen requires a 2026-07-28-era connection (negotiated: 2025-11-25).",
@@ -129,6 +131,7 @@ function relay(
     params: listenParams,
     serverId: "srv",
     manager: fake.manager,
+    managerScope: "dedicated" as const,
     caller,
     cancelKey: `${caller}|7`,
     maxMs: 60_000,
@@ -194,6 +197,28 @@ describe("relayListenStream", () => {
       method: "notifications/tools/list_changed",
       params: { _meta: { [SUBSCRIPTION_ID]: 7 } },
     });
+    await read.cancel();
+  });
+
+  it("refuses a shared connection without its wire id and closes the opened handle", async () => {
+    const fake = fakeManager("ack", { toolsListChanged: true }, false);
+    const { read } = relay(fake, { managerScope: "shared" });
+    expect(await read.next()).toMatchObject({ id: 7, error: { code: -32603 } });
+    expect(await read.next()).toBeUndefined();
+    expect(fake.handle.close).toHaveBeenCalledOnce();
+  });
+
+  it("honors only acknowledged resource URIs on a dedicated connection without a wire id", async () => {
+    const fake = fakeManager("ack", { resourceSubscriptions: ["fixture://a", "fixture://extra"] }, false);
+    const { read } = relay(fake, {
+      managerScope: "dedicated",
+      params: { notifications: { resourceSubscriptions: ["fixture://a", "fixture://b"] } },
+    });
+    expect(await read.next()).toMatchObject({ params: { notifications: { resourceSubscriptions: ["fixture://a"] } } });
+    for (const uri of ["fixture://b", "fixture://extra", "fixture://a"]) {
+      fake.emit("notifications/resources/updated", { uri, _meta: { [SUBSCRIPTION_ID]: "their-id" } });
+    }
+    expect(await read.next()).toMatchObject({ params: { uri: "fixture://a", _meta: { [SUBSCRIPTION_ID]: 7 } } });
     await read.cancel();
   });
 
@@ -295,7 +320,7 @@ describe("onChange", () => {
     });
     fake.emit("notifications/tools/list_changed", {});
     fake.emit("notifications/tools/list_changed", {
-      _meta: { [SUBSCRIPTION_ID]: "upstream-1" },
+      _meta: { [SUBSCRIPTION_ID]: "listen:0" },
     });
     expect(await read.next()).toMatchObject({
       method: "notifications/tools/list_changed",
@@ -433,6 +458,7 @@ describe("relayListenStream against a real 2026-07-28 server", () => {
           params: { notifications: { toolsListChanged: true } },
           serverId: "fixture",
           manager,
+          managerScope: "dedicated",
           caller: "fixture",
           cancelKey: "fixture|harness-listen-1",
           maxMs: 60_000,
@@ -478,6 +504,7 @@ describe("relayListenStream against a real 2026-07-28 server", () => {
           params: { notifications: { toolsListChanged: true } },
           serverId: "fixture",
           manager,
+          managerScope: "dedicated",
           caller: "fixture",
           cancelKey: "fixture|9",
           maxMs: 60_000,
@@ -513,6 +540,7 @@ describe("relayListenStream against a real 2026-07-28 server", () => {
           params: { notifications: { toolsListChanged: true } },
           serverId: "fixture",
           manager,
+          managerScope: "dedicated",
           caller: "fixture-held",
           cancelKey: "fixture-held|10",
           maxMs: 60_000,

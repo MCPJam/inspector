@@ -1,6 +1,26 @@
+import type {
+  ChatApprovalDecision,
+  ChatMessageInput,
+  ChatTurnInputResponse,
+  PlatformChatApprovalState,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
-import { ExportDestinationClient } from "./export-destination-client.js";
+import { getAuthBeforeDeadline } from "./request-auth.js";
+import { ReportClient } from "./report-client.js";
+import type {
+  EstimateEvalJourneyBody,
+  PlatformEvalJourneyEstimate,
+  RunEvalJourneyBody,
+  PlatformEvalJourneyRun,
+  AdoptEvalJourneyBody,
+  PlatformEvalJourneyHead,
+  PlatformEvalJourneyPin,
+  PlatformEvalJourneyRevision,
+  PlatformSavedEvalJourney,
+  SaveEvalJourneyBody,
+} from "./eval-journeys.js";
 import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
@@ -28,18 +48,26 @@ import type {
   PlatformSessionBrowserResults,
 } from "./types.js";
 import type {
-  PlatformSessionBrowserInput,
   PlatformSessionBrowserOperation,
   PlatformSessionBrowserOpened,
   PlatformBrowserToolPolicy,
 } from "./types.js";
 import type {
-  ModelReasoningEffort,
   ModelSelection,
 } from "../host-config/model-selection.js";
+import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
+import {
+  DEFAULT_RATE_LIMIT_RETRIES,
+  rateLimitRetryDelayMs,
+  waitUnlessAborted,
+} from "./rate-limit-retry.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
+import type {
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+} from "./goal-lineage.js";
 import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
@@ -62,10 +90,10 @@ import type {
   PlatformChatSessionDetail,
   PlatformChatSessionTrace,
   PlatformChatTurn,
-  PlatformToolMode,
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
+  PlatformEvalIterationOriginResult,
   PlatformEvalRun,
   PlatformEvalRunDecisionSummary,
   PlatformEvalRouteFacts,
@@ -238,6 +266,11 @@ export interface PlatformApiClientOptions {
   fetch?: typeof fetch;
   /** Per-request timeout. */
   timeoutMs?: number;
+  /**
+   * Times a request the API refused with 429 and a short Retry-After is sent
+   * again after that wait (`rate-limit-retry.ts`). Defaults to 2; 0 never does.
+   */
+  rateLimitRetries?: number;
   /**
    * A token naming the calling PROGRAM, prefixed onto this client's own
    * `mcpjam-sdk/<version>` rather than replacing it — see
@@ -592,6 +625,12 @@ function withFileSyncMarker(body: Record<string, unknown>): {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * The least a generation request that searches the product's docs waits:
+ * the search adds time before the first model call, and a client that gives
+ * up does not stop the calls it started. Longer client timeouts still win.
+ */
+const DOCS_SEARCH_GENERATION_TIMEOUT_MS = 200_000;
 
 type QueryParams = Record<string, string | number | undefined>;
 
@@ -601,6 +640,12 @@ type QueryParams = Record<string, string | number | undefined>;
  */
 function pageQuery(params: { cursor?: string; limit?: number }): QueryParams {
   return { cursor: params.cursor, limit: params.limit };
+}
+
+function docsSearchWait(searchDocs: boolean | undefined) {
+  return searchDocs === true
+    ? { minTimeoutMs: DOCS_SEARCH_GENERATION_TIMEOUT_MS }
+    : {};
 }
 
 type RequestOptions = {
@@ -722,11 +767,16 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient extends ExportDestinationClient {
+function evalJourneyPinPath(params: { projectId: string; suiteId: string; caseId: string }) {
+  return `/projects/${encodeURIComponent(params.projectId)}/eval-suites/${encodeURIComponent(params.suiteId)}/cases/${encodeURIComponent(params.caseId)}/journey`;
+}
+
+export class PlatformApiClient extends ReportClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly rateLimitRetries: number;
   private readonly userAgent?: string;
   private readonly extraHeaders?: Record<string, string>;
   /**
@@ -764,6 +814,12 @@ export class PlatformApiClient extends ExportDestinationClient {
     // client instance, which throws "Illegal invocation" in Workers/browsers.
     this.fetchFn = options.fetch ?? fetch.bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const retries = options.rateLimitRetries ?? DEFAULT_RATE_LIMIT_RETRIES;
+    // Not a finite number, the retry loop would never run out.
+    if (!Number.isFinite(retries)) {
+      throw new RangeError("rateLimitRetries must be a finite number; 0 turns retries off.");
+    }
+    this.rateLimitRetries = Math.max(0, Math.floor(retries));
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
@@ -1341,29 +1397,39 @@ export class PlatformApiClient extends ExportDestinationClient {
   ): Promise<PlatformSessionBrowserOpened> {
     return this.request("POST", "/chat-sessions/browser", { body }, options);
   }
-  sendChatMessage(
-    params: {
-      idempotencyKey: string;
-      message: string;
-      browser?: PlatformSessionBrowserInput;
-      projectId?: string;
-      sessionId?: string;
-      modelId?: string;
-      hostId?: string;
-      environmentId?: string;
-      serverIds?: string[];
-      systemPrompt?: string;
-      temperature?: number;
-      /** First turn only; pinned to the session. Excludes `temperature`. */
-      reasoningEffort?: ModelReasoningEffort;
-      maxSteps?: number;
-      toolMode?: PlatformToolMode;
-      allowedServerIds?: string[];
-      allowedTools?: string[];
-      maxToolCalls?: number;
-    },
+  getChatTurnApprovals(turnId: string, options?: RequestOptions): Promise<PlatformChatApprovalState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, {}, options);
+  }
+
+  respondToChatTurnApproval(
+    turnId: string,
+    decision: ChatApprovalDecision,
     options?: RequestOptions
-  ): Promise<PlatformChatTurn> {
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, { body: decision }, options);
+  }
+
+  getChatTurnInputs(turnId: string, options?: RequestOptions): Promise<PlatformChatTurnInputState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, {}, options);
+  }
+
+  respondToChatTurnInput(
+    turnId: string,
+    input: ChatTurnInputResponse,
+    options?: RequestOptions,
+  ): Promise<PlatformChatTurn | PlatformChatTurnInputState | PlatformChatApprovalState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, { body: input }, options);
+  }
+
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState>;
+  sendChatMessage(params: ChatMessageInput, options?: RequestOptions): Promise<PlatformChatTurn>;
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode?: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
     // Built field by field rather than forwarded wholesale. The route's body
     // schema is STRICT, so any extra key a caller happens to carry on its own
     // params object would turn a valid request into a 400 — and forwarding an
@@ -1374,6 +1440,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       "/chat-sessions/messages",
       {
         body: {
+          ...(params.interactionMode ? { interactionMode: params.interactionMode } : {}),
           idempotencyKey: params.idempotencyKey,
           message: params.message,
           ...(params.browser !== undefined ? { browser: params.browser } : {}),
@@ -2308,6 +2375,26 @@ export class PlatformApiClient extends ExportDestinationClient {
     );
   }
 
+  async launchClimbRound(
+    params: { projectId: string; climbId: string; experiment: PlatformExperimentLaunch; launch: Record<string, unknown> },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunCreated & { number: number }> {
+    const { projectId, climbId, ...body } = params;
+    const send = () => this.request<PlatformEvalRunCreated & { number: number }>(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
+      { body, declareLaunch: true },
+      options
+    );
+    try {
+      return await send();
+    } catch (error) {
+      if (options?.signal?.aborted || !(error instanceof PlatformApiError) ||
+          (error.status !== 0 && error.status < 500)) throw error;
+      return send();
+    }
+  }
+
   /**
    * `POST /projects/{p}/eval-runs` — validates and creates the run, then
    * detaches execution and responds 202. Poll `getEvalRun` until terminal.
@@ -3058,6 +3145,77 @@ export class PlatformApiClient extends ExportDestinationClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  listEvalJourneys(
+    params: { projectId: string; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<PlatformEvalJourneyHead>> {
+    return this.request("GET", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`, {
+      query: { cursor: params.cursor, limit: params.limit },
+    }, options);
+  }
+
+  getEvalJourneyRevision(
+    params: { projectId: string; revisionId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRevision> {
+    return this.request("GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/revisions/${encodeURIComponent(params.revisionId)}`,
+      {}, options);
+  }
+
+  saveEvalJourney(
+    params: { projectId: string; body: SaveEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformSavedEvalJourney> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
+      { body: params.body }, options);
+  }
+
+  getEvalJourneyPin(
+    params: { projectId: string; suiteId: string; caseId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request("GET", evalJourneyPinPath(params), {}, options);
+  }
+
+  estimateEvalJourney(
+    params: { projectId: string; body: EstimateEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyEstimate> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body }, options);
+  }
+
+  runEvalJourney(
+    params: { projectId: string; body: RunEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
+      { body: params.body, declareLaunch: true }, options);
+  }
+
+  adoptEvalJourney(
+    params: { projectId: string; suiteId: string; caseId: string; body: AdoptEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request("PUT", evalJourneyPinPath(params), { body: params.body }, options);
+  }
+
+  /** Verified source of the imported case used by one saved iteration. */
+  getEvalIterationOrigin(
+    params: { projectId: string; runId: string; iterationId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalIterationOriginResult> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-runs/${encodeURIComponent(
+        params.runId
+      )}/iterations/${encodeURIComponent(params.iterationId)}/origin`,
+      {},
       options
     );
   }
@@ -4367,7 +4525,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       hostIds?: string[];
       /** Omitted: the managed defaults. */
       judge?: PlatformGoalJudgeWrite;
-    },
+    } & PlatformGoalLineage,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, ...body } = params;
@@ -4401,7 +4559,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       setupWrites?: boolean;
       /** Fields named are changed; `null` clears the judge to the defaults. */
       judge?: PlatformGoalJudgeWrite | null;
-    },
+    } & PlatformGoalLineageUpdate,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, goalId, ...body } = params;
@@ -4448,6 +4606,8 @@ export class PlatformApiClient extends ExportDestinationClient {
       environmentId?: string;
       goalCount?: number;
       description?: string;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -4455,7 +4615,7 @@ export class PlatformApiClient extends ExportDestinationClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/goals/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -5400,6 +5560,8 @@ export class PlatformApiClient extends ExportDestinationClient {
       personaCount?: number;
       description?: string;
       existingPersonas?: Array<{ name: string; role: string }>;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -5407,7 +5569,7 @@ export class PlatformApiClient extends ExportDestinationClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/personas/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -6662,9 +6824,13 @@ export class PlatformApiClient extends ExportDestinationClient {
       declareLaunch?: boolean;
       /** Told a successful answer's status, for a route where it is the answer. */
       onStatus?: (status: number) => void;
+      /** Wait at least this long for THIS request, whatever the client default. */
+      minTimeoutMs?: number;
     },
     options?: RequestOptions
   ): Promise<T> {
+    const timeoutMs = Math.max(this.timeoutMs, init.minTimeoutMs ?? 0);
+    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
     const url = resolvePlatformRequestUrl(`${this.baseUrl}${path}`);
     for (const [name, value] of Object.entries(init.query ?? {})) {
       if (value !== undefined) {
@@ -6676,7 +6842,7 @@ export class PlatformApiClient extends ExportDestinationClient {
     // owns, and each must survive whatever the caller supplied.
     const headers: Record<string, string> = {
       ...(this.extraHeaders ?? {}),
-      authorization: `Bearer ${await this.getAuth()}`,
+      authorization: `Bearer ${await getAuthBeforeDeadline(this.getAuth, path, timeout, options?.signal)}`,
     };
     if (init.body !== undefined) {
       headers["content-type"] = "application/json";
@@ -6718,6 +6884,39 @@ export class PlatformApiClient extends ExportDestinationClient {
       headers["idempotency-key"] = options.idempotencyKey;
     }
 
+    // Serialized once, so a retry sends the same bytes under the same key,
+    // and one deadline covers every try and every wait between them.
+    const sent = {
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      onStatus: init.onStatus,
+    };
+    for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
+      try {
+        return await this.send<T>(method, url, path, headers, sent, timeout, options);
+      } catch (error) {
+        const waitMs =
+          error instanceof PlatformApiError
+            ? rateLimitRetryDelayMs(error, retriesLeft)
+            : undefined;
+        if (waitMs === undefined || Date.now() + waitMs >= timeout.at) throw error;
+        await waitUnlessAborted(waitMs, options?.signal);
+        // A timer can fire late, and no try starts once the deadline has passed.
+        if (Date.now() >= timeout.at) throw error;
+      }
+    }
+  }
+
+  /** One try at a request `request` built: send it, read it, map a refusal. */
+  private async send<T>(
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    url: URL,
+    path: string,
+    headers: Record<string, string>,
+    init: { body?: string; onStatus?: (status: number) => void },
+    timeout: { ms: number; at: number },
+    options?: RequestOptions
+  ): Promise<T> {
+    const timeoutMs = timeout.ms;
     const controller = new AbortController();
     const externalSignal = options?.signal;
     const onExternalAbort = () => controller.abort(externalSignal?.reason);
@@ -6733,9 +6932,9 @@ export class PlatformApiClient extends ExportDestinationClient {
     const timeoutHandle = setTimeout(
       () =>
         controller.abort(
-          new Error(`Request timed out after ${this.timeoutMs}ms`)
+          new Error(`Request timed out after ${timeoutMs}ms`)
         ),
-      this.timeoutMs
+      Math.max(0, timeout.at - Date.now())
     );
 
     // BOTH THE FETCH AND THE BODY READ ARE INSIDE THIS `try`, and that is the
@@ -6749,11 +6948,21 @@ export class PlatformApiClient extends ExportDestinationClient {
     let response: Response;
     let raw: string;
     try {
+      externalSignal?.throwIfAborted();
+      // Synchronous work, including serialization, can exhaust the budget
+      // before the timer can run. A timed-out write must never be dispatched.
+      if (Date.now() >= timeout.at) {
+        throw new PlatformApiError(
+          `Request to ${path} timed out after ${timeoutMs}ms`,
+          "TIMEOUT",
+          { status: 0, endpoint: path }
+        );
+      }
       try {
         response = await this.fetchFn(url, {
           method,
           headers,
-          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+          body: init.body,
           signal: controller.signal,
         });
       } catch (error) {
@@ -6764,7 +6973,7 @@ export class PlatformApiClient extends ExportDestinationClient {
         const aborted = controller.signal.aborted;
         throw new PlatformApiError(
           aborted
-            ? `Request to ${path} timed out after ${this.timeoutMs}ms`
+            ? `Request to ${path} timed out after ${timeoutMs}ms`
             : `Failed to reach the MCPJam API at ${url.origin}: ${errorMessage(
                 error
               )}`,
@@ -6783,7 +6992,7 @@ export class PlatformApiClient extends ExportDestinationClient {
         if (externalSignal?.aborted) throw error;
         if (controller.signal.aborted) {
           throw new PlatformApiError(
-            `Request to ${path} timed out after ${this.timeoutMs}ms`,
+            `Request to ${path} timed out after ${timeoutMs}ms`,
             "TIMEOUT",
             { status: 0, endpoint: path, cause: error }
           );

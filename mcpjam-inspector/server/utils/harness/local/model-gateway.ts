@@ -57,6 +57,8 @@ import type { Socket } from "node:net";
 import { logger } from "../../logger.js";
 import { LOOPBACK_HOST_V4 } from "./bridge-endpoint.js";
 import { leaseJti, signProxiedRequest } from "./instance-key.js";
+import { countRequestTools, observeResponseUsage } from "./model-request-receipt.js";
+import type { HarnessModelRequestReceipt } from "@/shared/harness-model-request";
 
 /** Upstream request body ceiling. A model request is prompt-sized, not
  *  file-sized; anything past this is not a request we forward. */
@@ -132,6 +134,9 @@ export interface LocalModelGateway {
   rebind: (lease: string) => void;
   /** Revoke and close the listener. */
   close: () => Promise<void>;
+  firstGeneration?: () => HarnessModelRequestReceipt | undefined;
+  observeClaude?: (observe: (body: Buffer) => void) => void;
+  resetFirstGeneration?: () => void;
   stats: () => {
     requests: number;
     rejected: number;
@@ -173,6 +178,7 @@ export async function startLocalModelGateway(
   let jti: string = parsedJti;
   let lease: string = options.lease;
   let held = false;
+  let firstGeneration: HarnessModelRequestReceipt | undefined;
   const upstream = new URL(options.upstreamBaseUrl);
   // The lease is a bearer token on every forwarded request. Plaintext is only
   // ever acceptable when the bytes do not leave the machine, which is what the
@@ -207,6 +213,7 @@ export async function startLocalModelGateway(
   };
 
   let revoked = false;
+  let observeClaude: ((body: Buffer) => void) | undefined;
   const stats = {
     requests: 0,
     rejected: 0,
@@ -247,6 +254,7 @@ export async function startLocalModelGateway(
     res: ServerResponse,
   ): Promise<void> {
     stats.requests += 1;
+    const observer = observeClaude;
 
     // A DNS-rebound page resolves an attacker-controlled name to 127.0.0.1 and
     // then talks to whatever is listening. Requiring the Host header to BE
@@ -333,10 +341,15 @@ export async function startLocalModelGateway(
       jti,
       nonce: randomBytes(16).toString("base64url"),
     });
+    const endpoint = stripQuery(path);
+    const anthropic = endpoint === "/v1/messages";
+    const receipt = !firstGeneration && (anthropic || endpoint === "/responses" || endpoint === "/chat/completions")
+      ? (firstGeneration = countRequestTools(body))
+      : undefined;
 
     let upstreamResponse: Response;
     try {
-      upstreamResponse = await doFetch(target.toString(), {
+      const pending = doFetch(target.toString(), {
         method,
         headers: {
           // Rebuilt, not forwarded: the child's headers are not ours to relay,
@@ -361,6 +374,10 @@ export async function startLocalModelGateway(
         redirect: "error",
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
+      if (observer && observer === observeClaude && anthropic && method === "POST") {
+        observer(body);
+      }
+      upstreamResponse = await pending;
     } catch (error) {
       stats.upstreamErrors += 1;
       // The message, never the body or the headers.
@@ -394,6 +411,9 @@ export async function startLocalModelGateway(
     // Streamed, so a generation reaches the CLI token by token rather than
     // being buffered here — and so nothing accumulates a transcript in memory.
     const reader = upstreamResponse.body.getReader();
+    const usage = receipt && upstreamResponse.ok
+      ? observeResponseUsage(receipt, anthropic, upstreamResponse.headers.get("content-type")?.includes("text/event-stream") === true)
+      : undefined;
     // `close` on a ServerResponse fires when the socket goes, whether or not we
     // finished writing — `writableFinished` is what tells the two apart.
     let clientGone = false;
@@ -406,10 +426,12 @@ export async function startLocalModelGateway(
       while (!clientGone) {
         const { done, value } = await reader.read();
         if (done) {
+          usage?.finish();
           completed = true;
           break;
         }
         if (value === undefined || clientGone) continue;
+        usage?.chunk(value);
         // A `false` from `write` means the socket's buffer is full. Waiting for
         // it to drain is what stops a fast generation from being pulled out of
         // the upstream at memory speed and held HERE while a slow CLI works
@@ -445,9 +467,11 @@ export async function startLocalModelGateway(
     port,
     sessionCapability,
     revoke: () => {
+      observeClaude = undefined;
       revoked = true;
     },
     hold: () => {
+      observeClaude = undefined;
       held = true;
     },
     rebind: (nextLease: string) => {
@@ -458,15 +482,31 @@ export async function startLocalModelGateway(
             "bind a proof of possession to",
         );
       }
+      observeClaude = undefined;
       lease = nextLease;
       jti = nextJti;
       held = false;
     },
     close: async () => {
+      observeClaude = undefined;
       revoked = true;
       await closeServer(server);
     },
     stats: () => ({ ...stats }),
+    firstGeneration: () => firstGeneration && { ...firstGeneration },
+    observeClaude: (observe) => {
+      // A resumed runtime may register the same callback on a new lease.
+      observeClaude = (body) => {
+        try {
+          observe(body);
+        } catch {
+          logger.warn("[local-harness] inventory observer unavailable");
+        }
+      };
+    },
+    resetFirstGeneration: () => {
+      firstGeneration = undefined;
+    },
   };
 }
 

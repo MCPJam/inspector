@@ -203,7 +203,8 @@ async function callCouldNameEntry(
  */
 export async function heldEntryConflict(
   entry: HeldEntrySkill,
-  messages: ReadonlyArray<ModelMessage> | undefined
+  messages: ReadonlyArray<ModelMessage> | undefined,
+  onConflict?: (reason: "changed" | "error") => void
 ): Promise<string | undefined> {
   const history = messages ?? [];
   const calls = loadSkillCalls(history);
@@ -225,6 +226,7 @@ export async function heldEntryConflict(
     unconfirmed = true;
   }
   if (unconfirmed) {
+    onConflict?.("error");
     return (
       `Error (load_unconfirmed): "${entry.ref}" was loaded earlier in this ` +
       `conversation, but that load could not be confirmed as one this server ` +
@@ -235,6 +237,7 @@ export async function heldEntryConflict(
   if (!held) return undefined;
   const current = await manifestDigestSetHash(entry.resources);
   if (current === held.digestSet) return undefined;
+  onConflict?.("changed");
   return (
     `Error (manifest_changed): "${entry.ref}" was loaded under digest-set ` +
     `${held.digestSet}, and the server now advertises digest-set ${current}. ` +

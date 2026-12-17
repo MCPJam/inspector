@@ -1,0 +1,15 @@
+{
+  "schema": "mcpjam.local-harness-pack-equivalence/1",
+  "harnessId": "claude-code",
+  "fingerprint": "sha256:8a440ce273ac2519684dcd2208e63a66f2677860dd5c8b81294222841a7ad0de",
+  "packVersion": "1.0.11",
+  "digests": {
+    "darwin-arm64": "sha256:f43fc96be64ef6c4ffd5bedf43ce7031dbd20af3933585918fde7d28c7942d18",
+    "darwin-x64": "sha256:fb67973d2b0909e24faf9e074d34c1d4418fe63106d0b134c4768e7a65609559",
+    "linux-arm64": "sha256:a8d2e0615e31ef5731c9eb368a59f15a379d527d816d30622203ee34b7613442",
+    "linux-x64": "sha256:674d4f49833b8704b30bb5714b6aeff2a2cf73de303418172e108d279b022d7d",
+    "win32-x64": "sha256:2d0a54fcf3ef5025a9d2357b14a512bde68d009bfbc478a7c9f9541ffe654f6c"
+  },
+  "commit": "2a3f0fd890b6ef0c46f66dc3383ffabc6e02669c",
+  "run": "https://github.com/MCPJam/inspector/actions/runs/48065067073"
+}

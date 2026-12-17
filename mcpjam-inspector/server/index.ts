@@ -50,6 +50,7 @@ import { negotiationTelemetryLogger } from "./utils/negotiation-telemetry";
 // Security imports
 import { generateSessionToken, validateToken } from "./services/session-token";
 import { inspectorCommandBus } from "./services/inspector-command-bus";
+import { initElicitationCallback } from "./routes/mcp/elicitation.js";
 import { isAllowedHost, mayServeGuestBootstrap } from "./utils/localhost-check";
 import { getActiveTunnelDomains } from "./services/tunnel-registry";
 import {
@@ -61,6 +62,7 @@ import {
   sessionAuthMiddleware,
   scrubTokenFromUrl,
 } from "./middleware/session-auth";
+import { mountCaniuseMcp } from "./routes/caniuse-mcp.js";
 import { originValidationMiddleware } from "./middleware/origin-validation";
 import { localHostAllowlistMiddleware } from "./middleware/local-host-allowlist";
 import {
@@ -192,6 +194,7 @@ import {
   createLocalConnectorRoutes,
   mountInspectorWebConnectors,
 } from "./services/web-clients/inspector-endpoint.js";
+import { createLocalSignInRoutes } from "./services/web-clients/local-sign-in.js";
 import { mountWebClientRuntime } from "./services/web-clients/runtime-mount.js";
 import { assertHostedFirstPartyMcpUrls } from "./utils/hosted-mcp-base-fetch.js";
 import { loadPrivateEgressAllowlist } from "./utils/hosted-egress-guard.js";
@@ -242,6 +245,7 @@ import {
 } from "./config";
 import {
   DEFAULT_DOCUMENT_TITLE_TAG,
+  CANIUSE_THEME_SCRIPT,
   getCaniuseMetaTagsHtml,
   getCaniuseTitleTag,
 } from "./utils/caniuse-meta-tags";
@@ -254,6 +258,7 @@ import "./types/hono"; // Type extensions
 import { initXAAIdpKeyPair, setXaaIdpLogger } from "@mcpjam/sdk";
 import { buildHealthMeta } from "./utils/health-payload.js";
 import { createWebReconnectRoutes } from "./services/web-clients/recovery/reconnect-route.js";
+import { mountMockAuthEndpoints } from "./routes/web/mock-auth.js";
 
 // Utility function to extract MCP server config from environment variables
 function getMCPConfigFromEnv() {
@@ -404,6 +409,7 @@ const app = new Hono().onError((err, c) => {
     source: "app.onError",
     hop: "mcpjam_internal",
     context: { path: scrubCredentialUrl(c.req.path), method: c.req.method },
+    requestSignal: c.req.raw.signal,
   });
 
   // Hono runs `onError` INSIDE `next()`, so `requestLogContextMiddleware` never
@@ -485,6 +491,10 @@ const mcpClientManager = new MCPClientManager(
     negotiationOutcomeLogger: negotiationTelemetryLogger("local-inspector"),
   },
 );
+// Mirror of the call in server/app.ts::createHonoApp. A 2025-era `initialize`
+// declares `elicitation` only when a handler is registered at connect time, so
+// this cannot wait for the first `/api/mcp/elicitation/*` request.
+initElicitationCallback(mcpClientManager);
 // Local App documents answer their own `localhost` subdomains before any
 // other middleware or route sees the request.
 mountLocalSandboxViewHost(app);
@@ -492,6 +502,9 @@ mountLocalSandboxViewHost(app);
 // stops after `initialize` when the app's own headers ride along, so this
 // answers before the global middleware too.
 mountInspectorWebConnectors(app);
+// A mock's sign-in endpoints and discovery documents, ahead of request logging
+// and the origin check: their bodies carry codes and tokens. Mirror in server/app.ts.
+mountMockAuthEndpoints(app);
 
 // Middleware to inject client manager into context
 app.use("*", async (c, next) => {
@@ -512,6 +525,9 @@ app.use("*", indexingHeadersMiddleware);
 
 // 1c. Host allowlist (blocks DNS rebinding), local mode only.
 if (!HOSTED_MODE) app.use("*", localHostAllowlistMiddleware);
+
+// This host-scoped, read-only endpoint accepts cross-origin MCP clients.
+if (HOSTED_MODE) mountCaniuseMcp(app);
 
 // 2. Origin validation (blocks CSRF/DNS rebinding)
 app.use("*", originValidationMiddleware);
@@ -588,6 +604,7 @@ if (!HOSTED_MODE) {
   app.route("/api/apps", appsRoutes);
   app.route("/api/mcp", mcpRoutes);
   app.route("/api/web-clients/local-connectors", createLocalConnectorRoutes());
+  app.route("/api/web-clients/local", createLocalSignInRoutes());
 } else {
   // Only the hosted-open paths (health + public model catalog) are mounted;
   // the rest of /api/mcp and /api/apps stays 410'd by applyHostedPartition.
@@ -828,8 +845,9 @@ app.post("/api/shutdown", (c) => {
   return c.json({ ok: true });
 });
 
-// API endpoint to get MCP CLI config (for development mode)
+// CLI settings may contain credentials. Keep them out of the public HTML.
 app.get("/api/mcp-cli-config", (c) => {
+  c.header("Cache-Control", "no-store");
   const mcpConfig = getMCPConfigFromEnv();
   return c.json({ config: mcpConfig });
 });
@@ -880,11 +898,9 @@ if (process.env.NODE_ENV === "production") {
       if (CANIUSE_LANDING_HOSTS.has(landingHost)) {
         htmlContent = htmlContent.replace(
           DEFAULT_DOCUMENT_TITLE_TAG,
-          getCaniuseTitleTag(),
-        );
-        htmlContent = htmlContent.replace(
-          "</head>",
-          `${getCaniuseMetaTagsHtml()}</head>`,
+          getCaniuseTitleTag() +
+            getCaniuseMetaTagsHtml() +
+            withScriptNonce(CANIUSE_THEME_SCRIPT, documentScriptNonce(c)),
         );
       }
 
@@ -918,18 +934,6 @@ if (process.env.NODE_ENV === "production") {
           "</head>",
           `${withScriptNonce(runtimeConfigScript, scriptNonce)}</head>`,
         );
-      }
-
-      // Inject MCP server config if provided via CLI
-      const mcpConfig = getMCPConfigFromEnv();
-      if (mcpConfig) {
-        const configScript = withScriptNonce(
-          `<script>window.MCP_CLI_CONFIG = ${JSON.stringify(
-            mcpConfig,
-          )};</script>`,
-          scriptNonce,
-        );
-        htmlContent = htmlContent.replace("</head>", `${configScript}</head>`);
       }
 
       // Guest bootstrap blob: mint a guest bearer server-side and inject it so

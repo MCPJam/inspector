@@ -216,6 +216,13 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
     api: "settings.executionBudgets.turnRetries",
   },
   {
+    key: "maxConcurrentCases",
+    // Not a clock: one limit shared by every client and model of a Run all,
+    // counted in cases. Blank means no limit, so there is no default to show.
+    label: "Max concurrent cases",
+    api: "settings.executionBudgets.maxConcurrentCases",
+  },
+  {
     key: "repetitions",
     // A DEFAULT that a case replaces, not a floor that raises it. Same
     // vocabulary as the floor above, one word apart, on purpose.
@@ -389,6 +396,7 @@ export const SAMPLE_BY_PATH: Readonly<Record<string, unknown>> = {
   "settings.executionBudgets.iterationTimeoutMs": 900_000,
   "settings.executionBudgets.runTimeoutMs": 2_400_000,
   "settings.executionBudgets.turnRetries": 1,
+  "settings.executionBudgets.maxConcurrentCases": 4,
   "settings.repetitions": 3,
   "settings.passThreshold": 0.8,
   "settings.validity": { minCompletionRate: 0.9 },

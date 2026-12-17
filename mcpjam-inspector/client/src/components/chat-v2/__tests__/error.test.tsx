@@ -9,7 +9,13 @@ import {
 } from "@/lib/mcpjam-limit";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 
+const billingAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/billing-error-telemetry", () => ({
+  trackBillingErrorAction: billingAction,
+}));
+
 beforeEach(() => {
+  billingAction.mockReset();
   useMCPJamLimitDialogStore.setState({
     authStatus: "loading",
     hasPendingLimit: false,
@@ -19,6 +25,36 @@ beforeEach(() => {
     intent: null,
     organizationId: null,
     pendingInput: null,
+  });
+});
+
+describe("ErrorBox hosted ChatGPT refusal", () => {
+  it("shows how to use ChatGPT web locally without offering a hosted retry", () => {
+    const message =
+      "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
+    const formatted = formatErrorMessage(
+      new Error(
+        JSON.stringify({
+          code: "FEATURE_NOT_SUPPORTED",
+          message,
+          details: { reason: "HARNESS_UNAVAILABLE", kind: "surface-unsupported" },
+        }),
+      ),
+    );
+    if (!formatted) throw new Error("Expected a formatted chat error");
+
+    render(
+      <ErrorBox
+        {...formatted}
+        errorDetails={formatted.details}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -182,6 +218,107 @@ describe("ErrorBox provider_not_allowlisted", () => {
     expect(
       screen.getByTestId("chat-error-provider-not-allowlisted")
     ).toHaveTextContent("Retrying or changing your API key won't help.");
+  });
+});
+
+describe("ErrorBox context_length_exceeded", () => {
+  const message =
+    "This chat is too long for the model's context window. Reset the chat, have the tool return less, or choose a model with a larger context window.";
+  const details = JSON.stringify({
+    error: {
+      message: "Provider returned error",
+      metadata: {
+        raw: '{"error":{"message":"prompt is too long: 596303 tokens > 200000 maximum"}}',
+      },
+    },
+  });
+
+  it("says the chat is too long, by how much, and what to do", () => {
+    render(
+      <ErrorBox
+        message={message}
+        errorDetails={details}
+        code="context_length_exceeded"
+        statusCode={400}
+        isRetryable={false}
+        onRetry={vi.fn()}
+        onResetChat={vi.fn()}
+      />,
+    );
+
+    const banner = screen.getByTestId("chat-error-context-length-exceeded");
+    expect(banner).toHaveTextContent("Chat too long for this model");
+    expect(banner).toHaveTextContent(
+      "This chat has 596,303 tokens, and the model accepts up to 200,000.",
+    );
+    expect(banner).toHaveTextContent("Reset the chat and ask again.");
+    expect(banner).toHaveTextContent(
+      "Have the tool return less, or a link instead of file contents.",
+    );
+    expect(banner).toHaveTextContent(
+      "Choose a model with a larger context window.",
+    );
+    expect(banner).not.toHaveTextContent(/an error occurred/i);
+    expect(
+      screen.queryByRole("button", { name: /retry/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("resets the chat", () => {
+    const onResetChat = vi.fn();
+    render(
+      <ErrorBox
+        message={message}
+        code="context_length_exceeded"
+        onResetChat={onResetChat}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset chat" }));
+
+    expect(onResetChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the chat's model picker to choose another model", () => {
+    const release = useModelPickerIntentStore
+      .getState()
+      .registerProvidersTabResponder();
+    const before = useModelPickerIntentStore.getState().openModelPickerNonce;
+    render(<ErrorBox message={message} code="context_length_exceeded" />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose another model" }),
+    );
+
+    expect(useModelPickerIntentStore.getState().openModelPickerNonce).toBe(
+      before + 1,
+    );
+    release();
+  });
+
+  it("offers no model button when no model picker can open", () => {
+    useModelPickerIntentStore.setState({ providersTabResponderCount: 0 });
+    render(<ErrorBox message={message} code="context_length_exceeded" />);
+
+    expect(
+      screen.queryByRole("button", { name: "Choose another model" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the provider's body under More details", () => {
+    render(
+      <ErrorBox
+        message={message}
+        errorDetails={details}
+        code="context_length_exceeded"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /more details/i }));
+
+    expect(
+      screen.getByTestId("chat-error-context-length-exceeded"),
+    ).toHaveTextContent("Provider returned error");
   });
 });
 
@@ -432,3 +569,102 @@ describe("ErrorBox declined card", () => {
   });
 });
 
+describe("ErrorBox billing banner actions", () => {
+  const actions = () => billingAction.mock.calls.map(([input]) => input.action);
+
+  it("reports what the person picks on the free allowance banner", () => {
+    const onTopUp = vi.fn();
+    render(
+      <ErrorBox message="Unavailable" code="platform_free_budget_exhausted" canTopUp
+        onTopUp={onTopUp} creditActionLabel="Compare plans" creditAction="upgrade" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use your own API key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+
+    expect(billingAction).toHaveBeenCalledWith({
+      errorCode: "platform_free_budget_exhausted",
+      action: "use_own_key",
+      activity: "chat",
+    });
+    expect(actions()).toEqual(["use_own_key", "upgrade"]);
+    expect(onTopUp).toHaveBeenCalledOnce();
+  });
+
+  it("calls the credit button buying credits unless told otherwise", () => {
+    render(<ErrorBox message="Unavailable" code="platform_free_budget_exhausted" canTopUp onTopUp={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Buy credits to keep chatting" }));
+    expect(actions()).toEqual(["buy_credits"]);
+  });
+
+  it("reports the free-tier banner's plan and provider buttons", () => {
+    render(
+      <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
+        onTopUp={vi.fn()} onManageOrgProviders={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+
+    expect(billingAction).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "free_tier_model_restricted" }),
+    );
+    expect(actions()).toEqual(["upgrade", "use_own_key"]);
+  });
+
+  it("reports a member's free-tier plan button as a request to the owners", () => {
+    render(
+      <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
+        onTopUp={vi.fn()} creditAction="request_owner" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    expect(actions()).toEqual(["request_owner"]);
+  });
+
+  it("sends no billing_error_action for banner clicks in a User Testing scenario session", () => {
+    const onTopUp = vi.fn();
+    const onManageOrgProviders = vi.fn();
+    const { rerender } = render(
+      <ErrorBox
+        message="Unavailable"
+        code="platform_free_budget_exhausted"
+        canTopUp
+        onTopUp={onTopUp}
+        creditActionLabel="Compare plans"
+        creditAction="upgrade"
+        isScenarioSession
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use your own API key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+
+    rerender(
+      <ErrorBox
+        message="Restricted"
+        code="free_tier_model_restricted"
+        canTopUp
+        onTopUp={onTopUp}
+        onManageOrgProviders={onManageOrgProviders}
+        isScenarioSession
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+
+    expect(billingAction).not.toHaveBeenCalled();
+    expect(onTopUp).toHaveBeenCalledTimes(2);
+    expect(onManageOrgProviders).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ErrorBox web client sign-in", () => {
+  it("offers Sign in and send after the site signed this computer out", () => {
+    const onSignInAndSend = vi.fn();
+    render(
+      <ErrorBox
+        message="Claude web needs sign-in. claude.ai showed its sign-in page. Sign in again, then send again."
+        onSignInAndSend={onSignInAndSend}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in and send" }));
+    expect(onSignInAndSend).toHaveBeenCalledOnce();
+  });
+});

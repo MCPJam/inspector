@@ -4,6 +4,7 @@ import {
   telemetryRouteTemplate,
 } from "../strict-posthog";
 import { applyEventPolicy } from "../../server/routes/relay-privacy";
+import { relayPromptId } from "../../server/routes/relay-event-metadata";
 import {
   CONSERVATIVE_TELEMETRY_POLICY,
   FULL_TELEMETRY_POLICY,
@@ -31,6 +32,59 @@ const product = {
 };
 
 describe("strict PostHog reconstruction", () => {
+  it.each(["not_now", "superseded"])("joins Auto OAuth %s events across policies without forwarding caller data", (decisionValue) => {
+    const promptId = "00112233445566778899aabbccddeeff";
+    const properties = {
+      location: "auto_oauth_authorization_dialog",
+      prompt_id: promptId,
+      server_name: secret,
+      server_url: secret,
+    };
+    const shown = {
+      ...product,
+      event: "server_auto_oauth_prompt_shown",
+      properties,
+    };
+    const resolved = {
+      ...product,
+      event: "server_auto_oauth_prompt_resolved",
+      properties: { ...properties, decision: decisionValue },
+    };
+    const impression = applyEventPolicy(
+      shown,
+      CONSERVATIVE_TELEMETRY_POLICY,
+      null,
+    );
+    const decision = applyEventPolicy(resolved, FULL_TELEMETRY_POLICY, null);
+    const forwardedId = relayPromptId(promptId);
+
+    expect(forwardedId).toMatch(/^[0-9a-f]{32}$/);
+    expect(forwardedId).not.toBe(promptId);
+    expect(impression).toMatchObject({
+      event: shown.event,
+      properties: { location: properties.location, prompt_id: forwardedId },
+    });
+    expect(decision).toMatchObject({
+      event: resolved.event,
+      properties: { prompt_id: forwardedId, decision: decisionValue },
+    });
+    expect(JSON.stringify([impression, decision])).not.toContain("SENTINEL");
+    expect(
+      applyEventPolicy(
+        { ...shown, properties: { ...properties, prompt_id: secret } },
+        CONSERVATIVE_TELEMETRY_POLICY,
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      applyEventPolicy(
+        { ...resolved, properties: { ...properties, decision: secret } },
+        FULL_TELEMETRY_POLICY,
+        null,
+      ),
+    ).toBeNull();
+  });
+
   it.each([CONSERVATIVE_TELEMETRY_POLICY, FULL_TELEMETRY_POLICY])(
     "forwards only the allowed webhook receiver fields under $content policy",
     (policy) => {
@@ -90,6 +144,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
         operationId: secret,
         serverId: secret,
@@ -113,6 +168,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
       },
     });
@@ -364,4 +420,50 @@ describe("strict app launches", () => {
     expect(result?.properties).not.toHaveProperty("policy_wait_ms");
     expect(JSON.stringify(result)).not.toContain("SENTINEL");
   });
+});
+
+describe("strict billing errors", () => {
+  it("keeps a refusal's closed fields and drops the organization and the tab", () => {
+    const shown = rebuildStrictPostHogEvent({
+      event: "billing_error_shown",
+      properties: {
+        error_code: "credits_exhausted",
+        backend_code: "user_rate_limit",
+        limit_kind: "credits",
+        surface: "web",
+        activity: "host-compare",
+        display: "dialog",
+        plan: "free",
+        role: "member",
+        $groups: { organization: secret },
+      },
+    });
+    expect(shown?.properties).toMatchObject({
+      error_code: "credits_exhausted",
+      backend_code: "user_rate_limit",
+      limit_kind: "credits",
+      surface: "web",
+      display: "dialog",
+      plan: "free",
+      role: "member",
+    });
+    expect(shown?.properties).not.toHaveProperty("activity");
+    expect(JSON.stringify(shown)).not.toContain("SENTINEL");
+
+    const action = rebuildStrictPostHogEvent({
+      event: "billing_error_action",
+      properties: { error_code: "credits_exhausted", action: "dismissed", activity: "chat" },
+    });
+    expect(action?.properties).toMatchObject({ action: "dismissed", activity: "chat" });
+  });
+});
+
+it("keeps only bounded App admission failure fields", () => {
+  const properties = { reason: "receipt_expired", phase: "open", status: 400 };
+  const event = "app_admission_failed";
+  const row = rebuildStrictPostHogEvent({ event, properties: { ...properties, message: secret } });
+  expect(row?.properties).toMatchObject(properties);
+  expect(JSON.stringify(row)).not.toContain(secret);
+  expect(rebuildStrictPostHogEvent({ event, properties: { ...properties, reason: secret } })?.properties)
+    .not.toHaveProperty("reason");
 });

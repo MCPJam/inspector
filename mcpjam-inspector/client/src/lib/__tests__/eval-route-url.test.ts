@@ -3,6 +3,7 @@ import {
   buildEvalsRunsPath,
   buildEvalsPath,
   buildEvaluatePath,
+  legacyEvalCasePathToEvaluatePath,
 } from "../app-navigation";
 import { parseEvalRouteFromUrl } from "../eval-route-url";
 
@@ -389,6 +390,29 @@ describe("eval-route-url", () => {
       buildEvaluatePath({ type: "commit-detail", commitSha: "abc1234567890" }),
     ).toBe("/evaluate");
   });
+
+  it.each(["/evaluate", "/evals", "/evals/runs"])(
+    "preserves prepared case context from a saved %s editor URL",
+    (prefix) => {
+      const path = legacyEvalCasePathToEvaluatePath(
+        `${prefix}/suite/preview%20suite/test/preview%20case/edit`,
+        "?fromEvalServer=server%2B1",
+      );
+      const [pathname, search] = path.split("?");
+      expect(
+        parseEvalRouteFromUrl(
+          "/evaluate",
+          `/p/j5766hzmwwsapwvkr94c1zegkh7q5kee${pathname}`,
+          search,
+        ),
+      ).toEqual({
+        type: "test-edit",
+        suiteId: "preview suite",
+        testId: "preview case",
+        fromEvalServer: "server+1",
+      });
+    },
+  );
 
   it("roundtrips the dedicated run comparison page", () => {
     // The route this asserts is the one EBB-14 was: both halves of the

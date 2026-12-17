@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCPClientManager } from "../src/mcp-client-manager/index.js";
 import { withEphemeralClient } from "../src/operations.js";
 import { serveMultiPageFixtureOnPort, type ServedMultiPageFixture } from "./support/multi-page-fixture.js";
@@ -26,8 +26,8 @@ describe("modern-era (2026-07-28) wire evidence", () => {
     manager = undefined;
   });
 
-  async function connectModern() {
-    served = await serveMultiPageFixtureOnPort();
+  async function connectModern(options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]) {
+    served = await serveMultiPageFixtureOnPort(options);
     manager = new MCPClientManager();
     await manager.connectToServer("fixture", {
       url: served.url,
@@ -71,6 +71,24 @@ describe("modern-era (2026-07-28) wire evidence", () => {
   // These prove the MUST holds on the surfaces that never do — a hosted or CLI
   // ephemeral connection that only ever calls the tool, and a surface that
   // walks pagination itself (an explicit-`{ cursor }` list writes no cache).
+
+  it("uses the tool deadline after the cold tools/list lookup", async () => {
+    const onToolCall = vi.fn();
+    const { manager } = await connectModern({
+      toolsListDelayMs: 200,
+      listSlowTool: true,
+      onToolCall,
+    });
+    const result = manager.executeTool(
+      "fixture",
+      "slow-tool",
+      { delayMs: 1_000 },
+      { toolCallTimeoutMs: 100 }
+    );
+    await expect(result).rejects.toMatchObject({ code: "REQUEST_TIMEOUT" });
+    expect(byMethod("tools/list").length).toBeGreaterThan(0);
+    expect(onToolCall).toHaveBeenCalledWith("slow-tool");
+  });
 
   it("mirrors Mcp-Param-* on a cold client — no prior listTools", async () => {
     const { manager } = await connectModern();
@@ -786,6 +804,180 @@ describe("cancellation suppression", () => {
     await served?.close();
     served = undefined;
     manager = undefined;
+  });
+
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
+    "honors both settings on the %s wire when the bridge opts into the saved profile",
+    async (version) => {
+      const modern = version === "2026-07-28";
+      for (const enabled of [false, true]) {
+        const dispatchedIds: unknown[] = [];
+        const upstreamAbort = vi.fn();
+        const streamOpened = Promise.withResolvers<void>();
+        const fixture = await serveMultiPageFixtureOnPort({
+          listSlowTool: true,
+          modernToolStream: modern,
+          onSlowToolAbort: upstreamAbort,
+        });
+        const client = new MCPClientManager();
+        try {
+          await client.connectToServer("fixture", {
+            url: fixture.url,
+            mcpProtocolVersion: version,
+            toolCallCancellation: { legacy: modern ? !enabled : enabled, modern: modern ? enabled : !enabled },
+            baseFetch: async (input, init) => {
+              const response = await fetch(input, init);
+              const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+              if (headers.get("mcp-method") === "tools/call" &&
+                  response.headers.get("content-type")?.includes("text/event-stream")) {
+                streamOpened.resolve();
+              }
+              return response;
+            },
+            rpcLogger: ({ direction, message }) => {
+              if (direction === "send" && getWireField(message, "method") === "tools/call") {
+                dispatchedIds.push(getWireField(message, "id"));
+              }
+            },
+          });
+          expect(client.getNegotiatedProtocolVersion("fixture")).toBe(version);
+          const controller = new AbortController();
+          const result = client.executeTool("fixture", "slow-tool", {
+            delayMs: enabled ? 60_000 : 500,
+          }, {
+            respectCancellationPolicy: true,
+            request: { signal: controller.signal },
+          });
+          const outcome = enabled
+            ? expect(result).rejects.toThrow()
+            : expect(result).resolves.toMatchObject({ content: [{ text: "slow-tool finished" }] });
+          await fixture.waitForToolCall("slow-tool");
+          if (modern) await streamOpened.promise;
+          controller.abort();
+          await outcome;
+
+          const byMethod = (method: string) => fixture.exchanges.filter(
+            ({ request }) => getWireField(request.json, "method") === method,
+          );
+          if (enabled && !modern) {
+            await vi.waitFor(() => expect(byMethod("notifications/cancelled")).toHaveLength(1));
+            const params = getWireField(byMethod("notifications/cancelled")[0]!.request.json, "params");
+            expect(params).toMatchObject({ requestId: dispatchedIds[0] });
+          } else {
+            if (modern && enabled) {
+              await vi.waitFor(() => expect(upstreamAbort).toHaveBeenCalledOnce());
+            } else {
+              expect(upstreamAbort).not.toHaveBeenCalled();
+            }
+            expect(byMethod("notifications/cancelled")).toHaveLength(0);
+          }
+          expect(dispatchedIds).toHaveLength(1);
+        } finally {
+          await client.disconnectAllServers();
+          await fixture.close();
+        }
+      }
+    },
+  );
+
+  it("blocks a Stop during schema discovery before dispatch even when cancellation is disabled", async () => {
+    served = await serveMultiPageFixtureOnPort({ listSlowTool: true, holdToolsList: true });
+    manager = new MCPClientManager();
+    const controller = new AbortController();
+    const methods: unknown[] = [];
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+      rpcLogger: ({ direction, message }) => {
+        if (direction !== "send") return;
+        const method = getWireField(message, "method");
+        methods.push(method);
+        if (method === "tools/list") controller.abort();
+      },
+    });
+    await expect(manager.executeTool("fixture", "slow-tool", {}, {
+      respectCancellationPolicy: true,
+      request: { signal: controller.signal },
+    })).rejects.toThrow();
+    expect(methods).toContain("tools/list");
+    expect(methods).not.toContain("tools/call");
+  });
+
+  it.each([false, true])(
+    "uses the caller's schema discovery timeout with MRTR=%s and wire cancellation disabled",
+    async (mrtr) => {
+      served = await serveMultiPageFixtureOnPort({ holdToolsList: true });
+      manager = new MCPClientManager();
+      if (mrtr) {
+        manager.setMrtrInputCollector("fixture", vi.fn());
+      }
+      const stop = new AbortController();
+      const listTimedOut = vi.fn(() => stop.abort());
+      await manager.connectToServer("fixture", {
+        url: served.url,
+        mcpProtocolVersion: "2026-07-28",
+        toolCallCancellation: { modern: false },
+        baseFetch: async (input, init) => {
+          const request = new Request(input, init);
+          if (request.headers.get("mcp-method") === "tools/list") {
+            request.signal.addEventListener("abort", listTimedOut, { once: true });
+          }
+          return fetch(request);
+        },
+      });
+      const result = manager.executeTool("fixture", "tool-0", {}, {
+        respectCancellationPolicy: true,
+        request: { signal: stop.signal, timeout: 100 },
+      });
+      const settled = result.catch((error: unknown) => error);
+      try {
+        await vi.waitFor(() => expect(listTimedOut).toHaveBeenCalledOnce());
+        expect(await settled).toBeInstanceOf(Error);
+      } finally {
+        stop.abort();
+        await settled;
+      }
+    },
+  );
+
+  it("recovers a 401 while connecting before resolving wire cancellation policy", async () => {
+    served = await serveMultiPageFixtureOnPort();
+    manager = new MCPClientManager();
+    const refresh = vi.fn(async () => ({ accessToken: "refreshed" }));
+    let requireFreshToken = false;
+    const unauthorized = vi.fn();
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+      disableSseFallback: true,
+      accessToken: "initial",
+      onUnauthorized: refresh,
+      baseFetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (
+          requireFreshToken &&
+          request.headers.get("authorization") !== "Bearer refreshed"
+        ) {
+          unauthorized();
+          return new Response(null, { status: 401 });
+        }
+        return fetch(request);
+      },
+    });
+    await manager.disconnectServer("fixture");
+    requireFreshToken = true;
+
+    await expect(manager.executeTool("fixture", "tool-0", { message: "hi" }, {
+      respectCancellationPolicy: true,
+      request: { signal: new AbortController().signal },
+    })).resolves.toMatchObject({ content: [{ type: "text" }] });
+    expect(unauthorized).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(served.exchanges.filter(({ request }) =>
+      getWireField(request.json, "method") === "tools/call",
+    )).toHaveLength(1);
   });
 
   async function abortSlowToolThroughAiSdk(

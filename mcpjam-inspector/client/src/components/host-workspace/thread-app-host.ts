@@ -204,6 +204,7 @@ export function createThreadAppHost(
           !!host.resolvers.resolveEffectiveHostCapabilities(args).serverTools &&
           host.resolvers.resolveEffectiveMcpAppsCapabilities(args).serverTools,
         serverResources: false,
+        serverResourcesList: false,
         message: false,
         updateModelContext: false,
         openLinks: false,

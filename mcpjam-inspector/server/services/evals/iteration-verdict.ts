@@ -33,8 +33,12 @@ import {
 } from "@/shared/eval-matching";
 import { finalizePassedForEval } from "@mcpjam/sdk";
 import {
+  annotateToolCallsWithInventoryKeys,
+  declarationsToToolInventory,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
+  withPinnedDeclarationInventory,
+  type PinnedCallServerLink,
   type SelectionToolLike,
 } from "./transcript-evidence";
 import type { AgentActivityAssessment } from "./agent-activity";
@@ -166,13 +170,39 @@ export function buildEvalIterationVerdict(
   // capture states describe THIS iteration rather than whether anybody
   // happened to author a check over it.
   const evidence = extractTranscriptEvidence(input.trace, input.accountRouting, input.connectionKeys);
+  const caseToolInventory = input.selectionTools
+    ? withPinnedDeclarationInventory(
+        toTranscriptToolInventory(
+          input.selectionTools,
+          input.selectionToolAnnotations,
+          {
+            toolDeclarations: input.toolDeclarations,
+            connectionKeys: input.connectionKeys,
+          },
+        ),
+        input.toolDeclarations,
+        input.pinnedCalls,
+      )
+    : input.declarationsCaptured === "complete" && input.toolDeclarations
+      ? declarationsToToolInventory(input.toolDeclarations)
+      : undefined;
+  const casePinnedCalls = projectPinnedCallsToCaseIndices(
+    input.pinnedCalls,
+    evaluation.promptSummaries,
+  );
   const casePredicateResults = input.effectivePredicates?.length
     ? evaluateWithPinnedResults(
         withClientDecisions(buildIterationTranscript({
           trace: input.trace as TranscriptArgs["trace"],
           // `evaluation.toolsCalled` already includes widget calls (merged into
           // the matcher input by the caller).
-          toolCalls: evaluation.toolsCalled,
+          toolCalls: annotateToolCallsWithInventoryKeys(
+            evaluation.toolsCalled,
+            input.trace,
+            input.accountRouting,
+            casePinnedCalls,
+            caseToolInventory,
+          ),
           usage: input.usage,
           renderObservations: input.renderObservations,
           // Pinned turns have no trace; thread their tool errors explicitly.
@@ -185,13 +215,8 @@ export function buildEvalIterationVerdict(
           timingsCaptured: evidence.timingsCaptured,
           toolDeclarations: input.toolDeclarations,
           declarationsCaptured: input.declarationsCaptured,
-          ...(input.selectionTools
-            ? {
-                toolInventory: toTranscriptToolInventory(
-                  input.selectionTools,
-                  input.selectionToolAnnotations,
-                ),
-              }
+          ...(caseToolInventory !== undefined
+            ? { toolInventory: caseToolInventory }
             : {}),
         }), input.clientDecisions),
         input.effectivePredicates,
@@ -254,6 +279,38 @@ export function buildEvalIterationVerdict(
       scriptedCheckFailures: input.scriptedCheckFailures,
     },
   };
+}
+
+function projectPinnedCallsToCaseIndices(
+  pinnedCalls: readonly PinnedCallRecord[] | undefined,
+  promptSummaries: readonly {
+    promptIndex: number;
+    actualToolCalls: readonly unknown[];
+  }[],
+): PinnedCallServerLink[] | undefined {
+  if (!pinnedCalls?.length) return undefined;
+  const turnOffsets = new Map<number, number>();
+  let offset = 0;
+  for (const summary of promptSummaries) {
+    turnOffsets.set(summary.promptIndex, offset);
+    offset += summary.actualToolCalls.length;
+  }
+  const projected: PinnedCallServerLink[] = [];
+  for (const pinned of pinnedCalls) {
+    if (pinned.turnOrdinal === undefined || pinned.callIndices.length === 0) {
+      continue;
+    }
+    const start = turnOffsets.get(pinned.turnOrdinal);
+    if (start === undefined) continue;
+    projected.push({
+      toolName: pinned.toolName,
+      declaredServerKey: pinned.declaredServerKey,
+      // `mergeToolCallsByPromptIndex` places a turn's base (pinned) calls
+      // before any widget calls merged into the same turn.
+      callIndices: pinned.callIndices.map((_, i) => start + i),
+    });
+  }
+  return projected.length > 0 ? projected : undefined;
 }
 
 function withClientDecisions(

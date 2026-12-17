@@ -131,6 +131,7 @@ const mockPlaygroundStoreState = {
   displayMode: "inline" as const,
   capabilities: { hover: true, touch: false },
   safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+  safeAreaPreset: "none" as string,
   deviceType: "desktop" as const,
 };
 
@@ -412,6 +413,7 @@ describe("MCPAppsRenderer tool input streaming", () => {
       displayMode: "inline",
       capabilities: { hover: true, touch: false },
       safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      safeAreaPreset: "none",
       deviceType: "desktop",
     });
     mockBridge.sendToolInput.mockClear();
@@ -1179,6 +1181,167 @@ describe("MCPAppsRenderer tool input streaming", () => {
     expect(hostContext).not.toHaveProperty("toolInfo");
   });
 
+  it("omits safeAreaInsets and deviceCapabilities for a host that sends neither (Slackbot)", async () => {
+    render(
+      <ScenarioHostStyleProvider value="slack">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+    expect(hostContext).not.toHaveProperty("deviceCapabilities");
+  });
+
+  it("strips draft safeAreaInsets when the host does not send them", async () => {
+    mockHostContextStoreState.draftHostContext = {
+      safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      deviceCapabilities: { hover: true, touch: false },
+    };
+    render(
+      <ScenarioHostStyleProvider value="slack">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+    // A declared value is the host config's own, so it still goes out.
+    expect(hostContext?.deviceCapabilities).toEqual({
+      hover: true,
+      touch: false,
+    });
+  });
+
+  it("sends a playground device preset's insets even when the host omits them", async () => {
+    Object.assign(mockPreferencesState, { hostStyle: "slack" });
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: true,
+      safeAreaPreset: "iphone-notch",
+      safeAreaInsets: { top: 44, bottom: 34, left: 0, right: 0 },
+    });
+    render(<HostedRenderer {...baseProps} />);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.safeAreaInsets).toEqual({
+      top: 44,
+      bottom: 34,
+      left: 0,
+      right: 0,
+    });
+  });
+
+  it("sends no zero insets for a host that sends insets but sets no value", async () => {
+    render(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+    expect(hostContext).not.toHaveProperty("deviceCapabilities");
+  });
+
+  it("sends touch alone when only touch is set, without adding hover", async () => {
+    mockHostContextStoreState.draftHostContext = {
+      deviceCapabilities: { touch: true },
+    };
+    render(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
+  });
+
+  it("sends only the playground toggle the user changed", async () => {
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: true,
+      capabilities: { hover: true, touch: true },
+    });
+    render(<HostedRenderer {...baseProps} />);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
+  });
+
+  it("clears insets in the view when the host stops declaring them", async () => {
+    mockHostContextStoreState.draftHostContext = { safeAreaInsets: {} };
+    const tree = (
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>
+    );
+    const { rerender } = render(tree);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    expect(
+      appBridgeArgsRef.current?.options?.hostContext?.safeAreaInsets,
+    ).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    act(() => triggerReady());
+
+    mockHostContextStoreState.draftHostContext = {};
+    rerender(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.setHostContext.mock.lastCall?.[0]).toHaveProperty(
+        "safeAreaInsets",
+        undefined,
+      );
+    });
+  });
+
+  it("ignores a stale playground preset once the playground is closed", async () => {
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: false,
+      safeAreaPreset: "iphone-notch",
+      safeAreaInsets: { top: 44, bottom: 34, left: 0, right: 0 },
+    });
+    render(
+      <ScenarioHostStyleProvider value="slack">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+  });
+
   it("does not feed debug-store writes back into fresh equivalent host context", async () => {
     const actual = await vi.importActual<
       typeof import("@/stores/widget-debug-store")
@@ -1478,6 +1641,11 @@ describe("MCPAppsRenderer tool input streaming", () => {
                     }}
                     displayMode={mode}
                     onDisplayModeChange={setMode}
+                    fullscreenWidgetId={owner}
+                    onRequestFullscreen={setOwner}
+                    onExitFullscreen={(id) =>
+                      setOwner((current) => (current === id ? null : current))
+                    }
                     appSupportedDisplayModes={modes}
                     minimalMode
                   />
@@ -1632,6 +1800,45 @@ describe("MCPAppsRenderer tool input streaming", () => {
           await Promise.resolve();
         });
       };
+
+      it.each([
+        { modes: ["fullscreen"], inline: false },
+        { modes: ["inline", "fullscreen"], inline: true },
+      ])(
+        "reopens a closed model App from the row's Fullscreen button with $modes",
+        async ({ modes, inline }) => {
+          mockPreferencesState.hostStyle = "chatgpt";
+          mockPlaygroundStoreState.isPlaygroundActive = true;
+          declare({
+            preferredDisplayMode: "fullscreen",
+            availableDisplayModes: modes,
+          });
+          const { container, entered } = mountChat("model", OPENAI_RULES, true);
+          await initialize(modes);
+          const frame = screen.getByTestId("sandboxed-iframe");
+          const requests = vi.mocked(authFetch).mock.calls.length;
+
+          for (let cycle = 0; cycle < 2; cycle++) {
+            expect(entered.current?.label).toBe(baseProps.serverName);
+            act(() => entered.current!.exit());
+            expect(entered.current).toBeNull();
+            expect(placedApp(container)).toBeNull();
+            if (inline) expect(frame).toBeVisible();
+            else expect(frame).not.toBeVisible();
+
+            fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
+            expect(placedApp(container)).toContainElement(frame);
+            expect(frame).toBeVisible();
+            expect(entered.current?.label).toBe(baseProps.serverName);
+            expect(
+              screen.queryByRole("button", { name: "Open App" }),
+            ).toBeNull();
+          }
+          expect(sandboxedIframeMountsRef.current).toBe(1);
+          expect(mockBridge.connect).toHaveBeenCalledTimes(1);
+          expect(authFetch).toHaveBeenCalledTimes(requests);
+        },
+      );
 
       it("starts a model App fullscreen when its resource declares both modes", async () => {
         declare({ availableDisplayModes: ["inline", "fullscreen"] });
@@ -5756,6 +5963,7 @@ describe("MCPAppsRenderer requestTeardown policy", () => {
       displayMode: "inline",
       capabilities: { hover: true, touch: false },
       safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      safeAreaPreset: "none",
       deviceType: "desktop",
     });
     mockBridge.oninitialized = null;

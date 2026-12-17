@@ -1107,6 +1107,145 @@ it("lands on the drafts an import just staged", () => {
   expect(screen.getByTestId("suite-import-review")).toBeVisible();
 });
 
+it("offers Suite settings instead of Retry on the import review screen when a saved import failed due to a deleted server", () => {
+  const onEditSuite = vi.fn();
+  const onClearImportJob = vi.fn();
+  useEvalGeneration.setState({
+    suites: {
+      [evalSuiteKey({ projectId: "project-1", suiteId: "suite-1" })]: {
+        status: "failed",
+        authoringJobId: "job_deleted_1",
+        authoringSource: "import",
+        reviewRequestId: "review-3",
+        error:
+          'Server "billing" in this environment\'s server group was deleted. Pick the servers again before running.',
+        drafts: [
+          {
+            id: "draft-1",
+            revision: "r1",
+            authoring: {
+              draftId: "d1",
+              source: { fileName: "cases.md" },
+              issues: [],
+              additions: [],
+            },
+            input: {
+              suiteId: "suite-1",
+              title: "Imported billing case",
+              query: "Fetch the latest invoice.",
+              expectedOutput: "The latest invoice renders.",
+              steps: [],
+            },
+          },
+        ],
+      } as never,
+    },
+  });
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite()}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={vi.fn()}
+      onEditSuite={onEditSuite}
+      onClearImportJob={onClearImportJob}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  expect(screen.getByTestId("suite-import-review")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    'Server "billing" in this environment\'s server group was deleted.',
+  );
+  expect(
+    screen.queryByRole("button", { name: "Try the import again" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
+  expect(onClearImportJob).toHaveBeenCalledOnce();
+  expect(onEditSuite).toHaveBeenCalledOnce();
+});
+
+it("keeps Run off when a server in the suite group was deleted", () => {
+  const onRerun = vi.fn();
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite({
+        environmentIds: ["env_1"],
+        environmentTargets: [
+          {
+            environmentId: "env_1",
+            hostName: "Claude",
+            serverNames: ["search"],
+            deletedServerNames: ["billing"],
+            pluginVersionCount: 0,
+          },
+        ],
+      })}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={onRerun}
+      onEditSuite={vi.fn()}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  const run = screen.getByRole("button", { name: "Run" });
+  expect(run).toBeDisabled();
+  fireEvent.click(run);
+  expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
+  expect(onRerun).not.toHaveBeenCalled();
+});
+
+it("keeps Run enabled when one environment is broken and another is healthy", () => {
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite({
+        environmentIds: ["env_healthy", "env_broken"],
+        environmentTargets: [
+          {
+            environmentId: "env_healthy",
+            hostName: "Claude",
+            serverNames: ["search"],
+            pluginVersionCount: 0,
+          },
+          {
+            environmentId: "env_broken",
+            hostName: "MCPJam",
+            serverNames: [],
+            deletedServerNames: ["billing"],
+            pluginVersionCount: 0,
+          },
+        ],
+      })}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={vi.fn()}
+      onEditSuite={vi.fn()}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  const run = screen.getByRole("button", { name: "Run" });
+  expect(run).not.toBeDisabled();
+  fireEvent.click(run);
+  expect(screen.getByRole("button", { name: "Start run" })).toBeTruthy();
+});
+
 /**
  * A suite whose configuration lives in a repository.
  *
@@ -1430,7 +1569,10 @@ describe("SuiteDetailOverview run delete", () => {
     const onRunClick = vi.fn();
     renderSuite({ onDeleteRun, onRunClick });
 
-    await user.click(screen.getByRole("button", { name: "Delete run #1" }));
+    await user.click(
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete run" }));
     expect(onDeleteRun).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toHaveTextContent("Delete run #1");
 
@@ -1446,9 +1588,11 @@ describe("SuiteDetailOverview run delete", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: "Delete run #1" }),
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete run #2" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Actions for .*Run #2/ }),
+    ).toBeNull();
   });
 
   it("shows no delete column without a delete handler", () => {
@@ -1583,9 +1727,14 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
       .getAllByRole("button")
       .map((button) => button.textContent?.trim());
 
-  it("shows Export as SDK, Suite settings and Run, in that order, and the pills", () => {
+  it("shows Export as SDK, Suite settings, Run in CI/CD and Run, in that order, and the pills", () => {
     renderSuitePage();
-    expect(headerButtons()).toEqual(["Export as SDK", "Suite settings", "Run"]);
+    expect(headerButtons()).toEqual([
+      "Export as SDK",
+      "Suite settings",
+      "Run in CI/CD",
+      "Run",
+    ]);
     expect(screen.getByRole("button", { name: "Run" })).toHaveAttribute(
       "title",
       "Pick clients, models and iterations, then run",
@@ -1619,11 +1768,11 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
   });
 
   it.each([
-    [{ readOnlyConfig: true }, ["Export as SDK", "Run"]],
-    [{ onSetupSdk: undefined }, ["Suite settings", "Run"]],
+    [{ readOnlyConfig: true }, ["Export as SDK", "Run in CI/CD", "Run"]],
+    [{ onSetupSdk: undefined }, ["Suite settings", "Run in CI/CD", "Run"]],
     [
       { configLocked: true, onDuplicateSuite: vi.fn() },
-      ["Duplicate to edit", "Export as SDK", "Run"],
+      ["Duplicate to edit", "Export as SDK", "Run in CI/CD", "Run"],
     ],
   ])("drops what the reader cannot use (%#)", (overrides, buttons) => {
     renderSuitePage(overrides);

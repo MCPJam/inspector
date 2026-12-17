@@ -1,4 +1,3 @@
-import { useSettingsLaunchObservation } from "@/lib/use-extension-launch-health";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { SettingsDialogPresentationProvider, useSettingsDialogPresentation } from "../host-workspace/settings-dialog-presentation";
 import { ServerSettingsPanel } from "../host-workspace/ServerSettingsPanel";
@@ -45,6 +44,7 @@ export type { ServerDetailTab } from "./hooks/use-server-detail-controller";
 interface ServerDetailModalProps extends ServerDetailControllerOptions {
   /** A project server; see {@link PluginServerDetailModalProps} for a plugin's. */
   plugin?: undefined;
+  trigger?: HTMLElement | null;
   /** Project default XAA test identity — shown as override placeholders. */
   projectXaaDefaultIdentity?: { subject: string; email: string } | null;
 }
@@ -101,12 +101,6 @@ function PluginServerDetailModal({
   const settings = useServerSettingsAvailability(
     isOpen ? extensionSettingsScope : null,
     plugin.serverId
-  );
-  const settingsLaunch = useSettingsLaunchObservation(
-    JSON.stringify([extensionSettingsScope, plugin.serverId]),
-    extensionLaunchProfile ?? "chatgpt",
-    isOpen && !!extensionSettingsScope,
-    settings.failed,
   );
   return (
     <Dialog
@@ -199,7 +193,6 @@ function PluginServerDetailModal({
                     serverId={plugin.serverId}
                     serverName={plugin.serverName}
                     launchProfile={extensionLaunchProfile}
-                    launchObservation={settingsLaunch}
                   />
                 )}
               </div>
@@ -213,6 +206,7 @@ function PluginServerDetailModal({
 
 function ProjectServerDetailModal({
   onClose,
+  trigger,
   projectXaaDefaultIdentity = null,
   ...options
 }: ServerDetailModalProps) {
@@ -243,18 +237,15 @@ function ProjectServerDetailModal({
         // Browser translators rewrite text nodes in-place. React then cannot
         // safely remove this portaled dialog after its close animation.
         translate="no"
-        // The `sm:` prefix is load-bearing. DialogContent's base carries
-        // `sm:max-w-lg`, and tailwind-merge only collapses classes that
-        // share a variant — so an unprefixed `max-w-2xl` never conflicts
-        // with it, and the narrower `sm:` rule wins on every viewport
-        // >= 640px. Measured: the header was 462px (= 512 - padding -
-        // border) instead of the 622px this line asks for. Prefixing also
-        // spares the base `max-w-[calc(100%-2rem)]`, which tailwind-merge
-        // used to drop as a same-variant conflict — that's the guard that
-        // keeps the dialog off both screen edges below 640px.
         className="notranslate sm:max-w-2xl max-h-[85vh] flex flex-col outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0"
         onOpenAutoFocus={(event) => {
-          event.preventDefault();
+          if (!trigger) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (trigger?.isConnected) {
+            event.preventDefault();
+            trigger.focus();
+          }
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {

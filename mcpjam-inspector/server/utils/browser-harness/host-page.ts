@@ -90,6 +90,17 @@ interface ActiveWidget {
 }
 
 const activeWidgets = new Map<string, ActiveWidget>();
+const pendingFollowUpForwarding = new Set<Promise<void>>();
+const followUpForwardingErrors: unknown[] = [];
+
+async function waitForPendingFollowUps(): Promise<void> {
+  while (pendingFollowUpForwarding.size > 0) {
+    await Promise.all([...pendingFollowUpForwarding]);
+  }
+  if (followUpForwardingErrors.length > 0) {
+    throw followUpForwardingErrors.shift();
+  }
+}
 
 declare global {
   interface Window {
@@ -135,6 +146,7 @@ declare global {
       selectWidget: (widgetId: string) => boolean;
       setAppTabs: (tabs: readonly RailAppTab[], activeId: string | null) => void;
       isBlank: (widgetId: string) => boolean;
+      waitForPendingFollowUps: () => Promise<void>;
       updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
     };
   }
@@ -288,8 +300,20 @@ async function renderWidget(
       // run it as a new turn, instead of silently dropping it.
       onSendFollowUp: (text) => {
         const forward = window.__mcpjamHostFollowUp;
-        if (!forward) return;
-        void forward({ widgetId: opts.widgetId, text }).catch(() => {});
+        if (!forward) {
+          followUpForwardingErrors.push(new Error("Host follow-up binding unavailable"));
+          return;
+        }
+        const receipt = Promise.resolve().then(() =>
+          forward({ widgetId: opts.widgetId, text }),
+        ).then(
+          () => undefined,
+          (error: unknown) => {
+            followUpForwardingErrors.push(error);
+          },
+        );
+        pendingFollowUpForwarding.add(receipt);
+        void receipt.then(() => pendingFollowUpForwarding.delete(receipt));
       },
     },
   });
@@ -401,6 +425,7 @@ window.__mcpjamHarness = {
   selectWidget,
   setAppTabs: (tabs, activeId) => ensureWorkspace().setAppTabs(tabs, activeId),
   isBlank,
+  waitForPendingFollowUps,
   updatePresentation: (value, controlsOnly) => {
     currentWorkspaceId = value.sharedWorkspace?.id;
     if (controlsOnly || value.sharedWorkspace)

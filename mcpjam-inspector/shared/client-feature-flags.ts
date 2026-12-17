@@ -1,15 +1,17 @@
 /**
- * Every PostHog flag key the web client reads. `GET /api/web/flags` evaluates
- * exactly these keys on the server and hands the values to posthog-js as its
- * bootstrap; a key missing here never reaches the client, so its UI stays off.
+ * Every flag key the web client reads. `GET /api/web/flags` bootstraps the
+ * actor-level keys. Evals preview is resolved separately for the active project.
  *
  * Client code reads flags through client/src/lib/feature-flags.ts, whose key
  * type is this list, so reading an unlisted key fails typecheck. (MJ-015)
  */
+export const EVALS_PREVIEW_FLAG = "evals-preview";
+
 export const CLIENT_FEATURE_FLAG_KEYS = [
   "browser-workspace-enabled",
   "claude-code-host-enabled",
   "client-agent-loop",
+  "climbs-enabled",
   "codex-host-enabled",
   "conformance-tasks-update-check",
   "copilot-cli-harness",
@@ -23,11 +25,12 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "eval-run-stage-analytics",
   "eval-setup-cleanup-scripts",
   "eval-suite-results-page",
-  "eval-suite-settings-tabs",
   "eval-test-case-steps-editor",
   "evaluate-observe-first",
   "evaluate-run-result-pages",
+  "evaluation-reports",
   "evaluator-library",
+  EVALS_PREVIEW_FLAG,
   "evals-start-recording",
   "guest-credit-wall-copy",
   "harness-box-preparation-enabled",
@@ -60,6 +63,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "sandbox-images-enabled",
   "scheduled-evals-enabled",
   "server-canvas",
+  "session-review-enabled",
   "shared-slack-channel-enabled",
   "sidebar-pro-upgrade-card",
   "skills-enabled",
@@ -70,6 +74,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "trace-destinations",
   "unified-sessions-enabled",
   "unified-share-evals",
+  "upgrade-page-enabled",
   "web-clients-enabled",
 ] as const;
 

@@ -6,9 +6,10 @@ import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
-import { createSessionSecrets } from "./browser-session-secrets";
+import { createSessionSecrets, type SessionSecrets } from "./browser-session-secrets";
 import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
+import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
 import { readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
@@ -127,7 +128,7 @@ export function boundFollowUpsForArtifact(
  *  existing `browserInteractionStep.action` enum (no closed-union change). An
  *  `assert` step has no verb — it captures/inspects state, so → `"screenshot"`,
  *  disambiguated by the `assertion` field on the recorded step. */
-function scriptedKindToAction(step: ScriptedStep): EvalTraceBrowserAction {
+export function scriptedKindToAction(step: ScriptedStep): EvalTraceBrowserAction {
   switch (step.kind) {
     case "click":
       return step.clickType === "double"
@@ -181,7 +182,7 @@ function appCallNote(step: ScriptedStep, res: ScriptedStepResult): string | unde
   return `${action} made no app tool call${wait}`;
 }
 
-function describeScriptedStep(step: ScriptedStep): string | undefined {
+export function describeScriptedStep(step: ScriptedStep): string | undefined {
   if (step.kind === "click" || step.kind === "type")
     return describeLocator(step.target);
   if (step.kind === "key") return `key=${step.key}`;
@@ -266,6 +267,8 @@ export interface WidgetStepOutcome {
   widgetToolCalls?: WidgetToolCall[];
   /** For the step's trace, never its verdict: a click the app made no tool call for, or a call still running when the step stopped waiting. */
   traceNote?: string;
+  /** The step can't run where the App is drawn (a CSS locator on a vendor's page): the case's or the browser's failure, not the App's. */
+  code?: "unsupported_on_vendor_page";
 }
 
 export interface CreateBrowserSessionContextParams {
@@ -285,11 +288,14 @@ export interface CreateBrowserSessionContextParams {
    *  model-capabilities.ts), the computer tools are advertised. */
   enableComputerUse?: boolean;
   enableViewTools?: boolean;
+  yieldNativeTurnOnAppMessage?: boolean;
   callWidgetTool?: McpAppBrowserHarnessOptions["callTool"];
   mcpClientManager: MCPClientManager;
   injectOpenAiCompat?: boolean;
   /** Effective capabilities pinned by the selected client profile. */
   hostCapabilities?: Record<string, unknown>;
+  /** A host-side policy, separate from the widget's ui/initialize response. */
+  contextDelivery?: boolean;
   /** Log prefix so each surface stays greppable. Defaults to `"evals"`. */
   logScope?: "evals" | "sessionSimulation";
   /** Iteration-level render budget (ms). Applied to the harness when first
@@ -346,7 +352,7 @@ export interface BrowserSessionContext {
    * (and its widget interactions) complete — the run-side analogue of chat's
    * `onSendFollowUp -> sendMessage`.
    */
-  drainFollowUps(): string[];
+  drainFollowUps(signal?: AbortSignal): Promise<string[]>;
   getModelContext(): import("ai").ModelMessage | undefined;
   /** Runner loop bookkeeping: stamp artifacts with the active prompt turn. */
   setActivePromptIndex(promptIndex: number): void;
@@ -423,6 +429,8 @@ export interface BrowserSessionContext {
   protectSecrets(secrets: readonly SecretRegistryEntry[], sent?: boolean): void;
   /** `text` with every protected value so far in `{{secret:NAME}}` form, as the records keep it. */
   scrubSecrets(text: string): string;
+  /** The same guard, for what a web client's steps and pictures record on the vendor's page. */
+  readonly secrets: Pick<SessionSecrets, "noteTyped" | "typed" | "keep" | "scrub">;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
   runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**
@@ -655,13 +663,18 @@ export async function createBrowserSessionContext(
         // The harness fills the record in when the call ends, so it is
         // scrubbed each time it is read rather than copied as it starts.
         onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, get call() { return secrets.scrub(call); } }),
+        onFollowUp: async (text, signal) => {
+          if (signal?.aborted) return;
+          const safeText = secrets.scrub(text);
+          capturedFollowUps.push(safeText);
+        },
         getWorkspacePresentation: presentation,
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
-        callTool: (sid, name, args) => {
-          const call = () => widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args);
+        callTool: (sid, name, args, isCurrentView) => {
+          const call = () => widgetToolCall ? widgetToolCall(sid, name, args, isCurrentView) : mcpClientManager.executeTool(sid, name, args);
           return appCallContext ? appCallContext(call) : call();
         },
         resolveToolVisibility: (sid, name) =>
@@ -820,6 +833,7 @@ export async function createBrowserSessionContext(
         // Hosted paths serialize tool defs to flat JSON for the Convex
         // `/stream` request; the provider-native factory can't ride that wire.
         wireFormat: true,
+        trackAppFollowUps: params.yieldNativeTurnOnAppMessage,
         // One browserInteractionStep per executeAction. The screenshot stays
         // base64 here; the persisters upload it (finalizeEvalIteration for
         // evals, the per-turn artifact write for synthetic sessions).
@@ -882,7 +896,12 @@ export async function createBrowserSessionContext(
   // Gate Computer Use tools on the harness's live mount — the SAME source
   // `getActiveToolCallId` reads — so the model only sees `computer` /
   // `finish_widget` when an action can actually target a widget.
-  const viewTools = params.enableViewTools ? secrets.scrubResults(buildWidgetToolVerbs(ensureWidgetHarness)) : {};
+  const viewTools = params.enableViewTools
+    ? secrets.scrubResults(buildWidgetToolVerbs(
+        ensureWidgetHarness,
+        params.yieldNativeTurnOnAppMessage,
+      ))
+    : {};
   const prepareAdvertisedTools: PrepareAdvertisedTools | undefined = params.enableViewTools
     ? async ({ defaultToolNames }) => {
         const harness = widgetHarnessRef.current;
@@ -918,7 +937,6 @@ export async function createBrowserSessionContext(
       });
       if (res.widgetToolCalls.length) accumulated.push(...res.widgetToolCalls);
       const followUps = secrets.scrub(res.followUps);
-      if (followUps?.length) capturedFollowUps.push(...followUps);
       const stepIndex = (stepIndexByToolCallId.get(toolCallId) ?? -1) + 1;
       stepIndexByToolCallId.set(toolCallId, stepIndex);
       let note: RunnerBrowserInteractionStep["note"];
@@ -1010,7 +1028,6 @@ export async function createBrowserSessionContext(
       ]);
     }
     const followUps = secrets.scrub(res.followUps);
-    if (followUps.length) capturedFollowUps.push(...followUps);
     const widgetToolCalls = secrets.scrub(res.widgetToolCalls);
     const reason = secrets.scrub(res.reason);
     const traceNote = secrets.scrub(appCallNote(step, res));
@@ -1127,11 +1144,10 @@ export async function createBrowserSessionContext(
         keepMounted:
           !!workspaceId || params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
       });
-      // Stamp promptIndex at push-time — the harness type stays pure; the
-      // runner loop is the single source of truth for promptIndex. Split off
-      // render-time follow-ups so the trace observation stays a pure render
-      // record; they drive model turns via `capturedFollowUps` below.
-      const { followUps: renderFollowUps, ...renderObs } = obs;
+      // Keep render-time follow-ups out of the observation; the host binding
+      // has already admitted them to the session queue.
+      const renderObs = { ...obs };
+      delete renderObs.followUps;
       widgetRenderObservations.push(secrets.keep({
         ...renderObs,
         promptIndex: activePromptIndex,
@@ -1139,12 +1155,6 @@ export async function createBrowserSessionContext(
           ? { authoredStepId: activeAuthoredStepId }
           : {}),
       }));
-      // Auto-send-on-render: a `ui/message` the widget emitted during its
-      // initial render is an intended model-continuation turn. The step
-      // executor drains these after the prompt/toolCall step.
-      if (renderFollowUps?.length) {
-        capturedFollowUps.push(...secrets.scrub(renderFollowUps));
-      }
       // Track the live widget for unified `interact`/`assert` targeting. Only a
       // successfully-rendered, kept-mounted widget is drivable; otherwise leave
       // `mountedWidget` so a later interact/assert fails closed.
@@ -1263,11 +1273,17 @@ export async function createBrowserSessionContext(
     prepareAdvertisedTools,
     scriptedCheckFailures,
     getModelContext() {
+      if (params.contextDelivery === false) return undefined;
       return secrets.scrub(pluginModelContextMessage(
         widgetHarnessRef.current?.getModelContexts() ?? [],
       ));
     },
-    drainFollowUps(): string[] {
+    async drainFollowUps(signal?: AbortSignal): Promise<string[]> {
+      const receiptsCompleted = await widgetHarnessRef.current?.waitForFollowUpReceipts(signal);
+      if (receiptsCompleted === false) {
+        capturedFollowUps.splice(0);
+        return [];
+      }
       // Truncate each message before it drives a model turn. The driven COUNT
       // is bounded downstream by MAX_WIDGET_FOLLOWUP_TURNS; this caps a single
       // oversized `ui/message` from bloating the next LLM request.
@@ -1340,6 +1356,7 @@ export async function createBrowserSessionContext(
       if (sent) secrets.noteTyped();
     },
     scrubSecrets: (text) => secrets.scrub(text),
+    secrets,
     runAppToolCallsIn(context) {
       appCallContext = context;
     },
@@ -1407,7 +1424,18 @@ export async function createBrowserSessionContext(
       if (workspaceId) return;
       const carriedWidgetId =
         widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      if (carriedWidgetId && params.enableViewTools && (await widgetHarnessRef.current!.viewTools.list())?.tools.length) return;
+      if (carriedWidgetId && params.enableViewTools) {
+        try {
+          if ((await widgetHarnessRef.current!.viewTools.list())?.tools.length)
+            return;
+        } catch (error) {
+          if (!(error instanceof ViewReplacedError)) throw error;
+          logger.debug(
+            `[${scope}] deferred carried widget cleanup after view replacement`,
+          );
+          return;
+        }
+      }
       if (carriedWidgetId) {
         await widgetHarnessRef.current!.dismissWidget(carriedWidgetId);
       }

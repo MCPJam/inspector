@@ -231,7 +231,7 @@ describe("hosted chat: mid-session sign-in wiring", () => {
       expiresAt: 1_900_000_000_000,
     });
     expect(isAuthRequiredDataPart(card)).toBe(true);
-    expect(JSON.parse(store.create.mock.calls[0][1].resumeState)).toMatchObject(
+    expect(JSON.parse(store.create.mock.calls[0][1].resumeState).state).toMatchObject(
       {
         reason: "authorization_required",
         credentialBinding: { kind: "none" },
@@ -327,11 +327,14 @@ describe("hosted chat: mid-session sign-in wiring", () => {
 
     async function dispatch(withNewMessage: boolean, continuationId: string) {
       const conversion = await import("../mcp-tool-result-model-output.js");
-      vi.mocked(conversion.convertToMcpjamModelMessages).mockResolvedValueOnce(
-        (withNewMessage
+      const modelHistory = (
+        withNewMessage
           ? [...history, { role: "user", content: "never mind" }]
-          : history) as never,
-      );
+          : history
+      ) as never;
+      vi.mocked(conversion.convertToMcpjamModelMessages)
+        .mockResolvedValueOnce(modelHistory)
+        .mockResolvedValueOnce(modelHistory);
       await streamWebChatTurn(
         args({
           chatSessionId: "chat-1",
@@ -482,6 +485,7 @@ describe("direct-provider chat: calls a sign-in suspended", () => {
     });
     await options.onPersist?.({
       responseMessages: [],
+      toolResults: [],
       turnTrace: { turnId: "turn-1", spans: [] },
     } as never);
     expect(handlers.persist).toHaveBeenCalledTimes(1);

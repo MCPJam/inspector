@@ -4,8 +4,12 @@ import {
   callServerToolOperation,
   sendFeedbackOperation,
   closeTunnelOperation,
+  createClientOperation,
   createEvalSuiteOperation,
+  createGoalOperation,
   createHostOperation,
+  createJourneyOperation,
+  createSwarmOperation,
   cancelEvalRunOperation,
   listEvalCheckReposOperation,
   connectEvalCheckRepoOperation,
@@ -21,6 +25,7 @@ import {
   getEvalRunOperation,
   getEvalRunStepsOperation,
   getPluginVersionOperation,
+  getProjectServerOperation,
   getRegistryDirectoryServerOperation,
   getServerPromptOperation,
   installRegistryDirectoryServerOperation,
@@ -33,6 +38,9 @@ import {
   listEvalSuiteRunsOperation,
   listEvalSuitesOperation,
   updateEvalSuiteOperation,
+  updateGoalOperation,
+  updateJourneyOperation,
+  updateSwarmOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
   listProjectsOperation,
@@ -383,6 +391,18 @@ function makeClient(overrides: FixtureOverrides = {}): {
     }
     if (/^\/api\/v1\/projects\/[^/]+\/servers$/.test(path)) {
       return Response.json({ items: servers });
+    }
+    const serverRead = path.match(/^\/api\/v1\/projects\/[^/]+\/servers\/([^/]+)$/);
+    if (serverRead && (init?.method ?? "GET") === "GET") {
+      const server = (servers as Array<{ id: string }>).find(
+        (candidate) => candidate.id === decodeURIComponent(serverRead[1]!)
+      );
+      return server
+        ? Response.json(server)
+        : Response.json(
+            { code: "NOT_FOUND", message: "Server not found" },
+            { status: 404 }
+          );
     }
     if (
       /^\/api\/v1\/projects\/[^/]+\/eval-suites$/.test(path) &&
@@ -1437,6 +1457,60 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0]).toMatchObject({ inputAnswers, toolApprovals });
   });
 
+  it("sends a case's failOnToolError to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "Recovers",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "recovers from a tool error",
+          steps: [{ id: "s1", kind: "prompt", prompt: "try it" }],
+          failOnToolError: false,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0].failOnToolError).toBe(false);
+  });
+
+  it.each([
+    { chatSessionId: "cs_goal_run_1", promptIndex: 0 },
+    { chatSessionId: "cs_goal_run_1" },
+  ])("sends a case's source to the suite (%j)", async (source) => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "From a run",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "from a session",
+          steps: [{ id: "s1", kind: "prompt", prompt: "hi" }],
+          source,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0].source).toEqual(source);
+  });
+
   it("refuses a case that sets both `checks` and `predicates`", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
     const gate = { mode: "replace", list: [] };
@@ -2481,8 +2555,33 @@ describe("operation catalog consistency", () => {
     open_mock_run: { mock: "m" },
     reset_mock_run: { mock: "m", runId: "r", expectedEpoch: 1 },
     close_mock_run: { mock: "m", runId: "r" },
+    list_mock_sign_ins: { mock: "m" },
+    expire_mock_sign_in: { mock: "m" },
+    end_mock_sign_in: { mock: "m", signIn: "s" },
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
+    get_review_queue: { run: "r" },
+    list_session_notes: { session: "s" },
+    add_session_note: { session: "s", anchor: { kind: "session" }, body: "b" },
+    update_session_note: { note: "n", body: "b" },
+    remove_session_note: { note: "n" },
+    propose_findings: { run: "r", findings: [{ title: "t" }] },
+    list_review_findings: { run: "r" },
+    start_climb: { run: "r", server: "s" },
+    get_climb: { climb: "c" },
+    get_climb_changes: { climb: "c" },
+    list_climbs: {},
+    submit_climb_round: { requestKey: "key", climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
+    stop_climb: { climb: "c" },
+    create_report: {
+      server: "s",
+      productName: "Acme Notes",
+      website: "https://acme-notes.example",
+    },
+    get_report: { report: "r" },
+    list_reports: {},
+    continue_report: { report: "r", step: "coverage", action: "cancel" },
+    export_report: { report: "r" },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -2579,6 +2678,44 @@ describe("operation catalog consistency", () => {
     list_conformance_runs: {},
     get_conformance_report: { run: "r" },
     get_conformance_check: { run: "r", check: "c" },
+    list_eval_journeys: { project: "p" },
+    get_eval_journey_revision: { project: "p", revisionId: "rev" },
+    save_eval_journey: {
+      project: "p",
+      journeyId: "g",
+      expectedHeadRevision: 0,
+      idempotencyKey: "save-journey",
+      caseDefinition: {
+        title: "c",
+        steps: [{ id: "s1", kind: "prompt", prompt: "q" }],
+      },
+    },
+    get_eval_journey_pin: { project: "p", suiteId: "s", caseId: "c" },
+    estimate_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+    },
+    run_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+      confirmSpend: true,
+      idempotencyKey: "one",
+      reviewedCapability: {
+        selection: {
+          projectId: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+        },
+        available: true,
+        mockId: "m",
+        mockVersion: 1,
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
+    adopt_eval_journey: {
+      project: "p",
+      suiteId: "s",
+      caseId: "c",
+      revisionId: "rev",
+      previous: null,
+      expectedCaseRevisionNumber: 1,
+    },
     list_eval_suites: {},
     list_eval_suite_runs: { suite: "s" },
     list_eval_suite_revisions: { suite: "s" },
@@ -2633,6 +2770,7 @@ describe("operation catalog consistency", () => {
     compare_eval_run: { project: "p", runId: "r" },
     list_eval_run_iterations: { project: "p", runId: "r" },
     get_eval_iteration_trace: { project: "p", runId: "r", iterationId: "i" },
+    get_eval_iteration_origin: { project: "p", runId: "r", iterationId: "i" },
     cancel_eval_run: { project: "p", runId: "r" },
     waive_eval_gate: {
       project: "p",
@@ -2682,10 +2820,12 @@ describe("operation catalog consistency", () => {
     cancel_goal_run: { run: "r" },
     get_swarm_run: { swarmRun: "sr" },
     list_swarm_run_sessions: { swarmRun: "sr" },
+    get_tool_errors: { swarmRun: "sr" },
     plan_swarm_run: { swarmRun: "sr" },
     launch_swarm_run: { swarmRun: "sr" },
     stop_swarm_run: { swarmRun: "sr" },
     resume_swarm_run: { swarmRun: "sr" },
+    request_swarm_run_judge: { swarmRun: "sr" },
     publish_study: { environment: "e" },
     unpublish_study: { environment: "e" },
     get_capabilities: {},
@@ -2848,6 +2988,7 @@ describe("operation catalog consistency", () => {
     },
     drive_chat_session_browser: { op: "close", sessionId: "cs_1" },
     observe_chat_session_browser: { op: "trace", sessionId: "cs_1" },
+    get_chat_turn_approvals: { turnId: "turn_1" },
     get_chat_session: { sessionId: "cs_1" },
     get_chat_session_trace: { sessionId: "cs_1" },
     request_session_export: { swarmRunId: "w" },
@@ -2869,6 +3010,7 @@ describe("operation catalog consistency", () => {
     test_export_destination: { organization: "o", destination: "d" },
     summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
     propose_eval_case: { session: "cs_1" },
+    propose_eval_cases: { goalRunId: "run" },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},
@@ -2941,7 +3083,7 @@ describe("operation catalog consistency", () => {
     ).toBe(false);
   });
 
-  it("marks every operation read-only except the run/call/tunnel writes", () => {
+  it("marks catalog reads and writes accurately", () => {
     const writes = new Set([
       // Creates a durable run that dials a third party's server, and — with
       // the opt-in — spends the organization's credits.
@@ -2975,6 +3117,10 @@ describe("operation catalog consistency", () => {
       // plugin package declares, written into it. Neither calls a tool.
       "set_directory_submission_evals",
       "import_directory_submission_test_cases",
+      // Saving advances the Journey head, and adoption sets the case's pin.
+      "save_eval_journey",
+      "adopt_eval_journey",
+      "run_eval_journey",
       "run_eval_suite",
       "run_eval_case",
       "cancel_eval_run",
@@ -3032,11 +3178,12 @@ describe("operation catalog consistency", () => {
       "launch_goal_run",
       // Cancelling settles a run's attempts — a state change, not a read.
       "cancel_goal_run",
-      // A whole swarm run: launching and resuming spend, stopping settles
-      // its goal runs. Planning one is a read.
+      // A whole swarm run: launching, resuming and grading again spend,
+      // stopping settles its goal runs. Planning one is a read.
       "launch_swarm_run",
       "resume_swarm_run",
       "stop_swarm_run",
+      "request_swarm_run_judge",
       // Scenarios: publishing exposes an environment to people outside the
       // project, unpublishing tears that down. Both are writes.
       "publish_study",
@@ -3094,7 +3241,22 @@ describe("operation catalog consistency", () => {
       "open_mock_run",
       "reset_mock_run",
       "close_mock_run",
+      "expire_mock_sign_in",
+      "end_mock_sign_in",
       "set_mock_forwarding_policy",
+      // Session review notes and findings, and a climb's start, stop and rounds.
+      "add_session_note",
+      "update_session_note",
+      "remove_session_note",
+      "propose_findings",
+      "start_climb",
+      "submit_climb_round",
+      "stop_climb",
+      // A report's start runs a search, and continuing one launches runs.
+      // Exporting stores the PDF on the version the first time.
+      "create_report",
+      "continue_report",
+      "export_report",
       "archive_goal",
       "create_swarm",
       "update_swarm",
@@ -3160,7 +3322,9 @@ describe("operation catalog consistency", () => {
       "send_feedback",
     ]);
     for (const operation of ALL_OPERATIONS) {
-      expect(operation.readOnly).toBe(!writes.has(operation.name));
+      expect(operation.readOnly, operation.name).toBe(
+        !writes.has(operation.name)
+      );
     }
     expect(
       [...writes].filter(
@@ -3309,7 +3473,73 @@ describe("server live operations", () => {
   });
 });
 
+describe("getProjectServerOperation", () => {
+  it("reads a server by name, as the other server tools accept", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "echo" },
+      { client }
+    );
+
+    expect(server.id).toBe("server-http");
+    expect(callsTo(fetchMock, "/servers/server-http")).toHaveLength(1);
+  });
+
+  it("still reads a server by id", async () => {
+    const { client } = makeClient({ servers: HTTP_SERVERS });
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "server-disabled" },
+      { client }
+    );
+
+    expect(server.name).toBe("Retired");
+  });
+
+  // Reading a row is not a live operation, so stdio servers stay readable.
+  it("reads a stdio server", async () => {
+    const { client } = makeClient();
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "Docs" },
+      { client }
+    );
+
+    expect(server.transportType).toBe("stdio");
+  });
+
+  it("names the saved servers when the selector matches none", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await expect(
+      getProjectServerOperation.execute(
+        { project: "new", serverId: "mcpjam-docs" },
+        { client }
+      )
+    ).rejects.toThrow(
+      'Server "mcpjam-docs" was not found in project "New". Available: Echo (id: server-http), Retired (id: server-disabled), Docs (id: server-1).'
+    );
+    expect(callsTo(fetchMock, "/servers/")).toHaveLength(0);
+  });
+});
+
 describe("createHostOperation input", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "refuses %s in both current and legacy creation requests",
+    (id) => {
+      for (const op of [createClientOperation, createHostOperation]) {
+        for (const source of [
+          { template: id },
+          { config: { hostStyle: id, modelId: "gpt-4o-mini" } },
+        ]) {
+          const input = { name: "New client", ...source };
+          expect(() => op.inputSchema.parse(input)).toThrow(/ChatGPT Work/);
+        }
+      }
+    }
+  );
+
   const CONFIG = { hostStyle: "claude", systemPrompt: "" } as const;
 
   it("requires a pinned model on the config branch", () => {
@@ -3681,5 +3911,138 @@ describe("sendFeedbackOperation", () => {
         summary: "nice",
       }).success
     ).toBe(false);
+  });
+});
+
+describe("goal, journey, and swarm text limits", () => {
+  it("enforces 1000-char goal and 120-char name limits with field-naming errors", () => {
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "g".repeat(1000),
+        name: "n".repeat(120),
+        persona: "p1",
+        iterations: 1,
+        maxTurns: 6,
+      }).success
+    ).toBe(true);
+
+    const badGoalCreate = createGoalOperation.inputSchema.safeParse({
+      goal: "g".repeat(1001),
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badGoalCreate.success).toBe(false);
+    if (!badGoalCreate.success) {
+      expect(badGoalCreate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badGoalNameCreate = createGoalOperation.inputSchema.safeParse({
+      goal: "valid",
+      name: "n".repeat(121),
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badGoalNameCreate.success).toBe(false);
+    if (!badGoalNameCreate.success) {
+      expect(badGoalNameCreate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      updateGoalOperation.inputSchema.safeParse({
+        goalId: "g1",
+        goal: "g".repeat(1000),
+        name: "n".repeat(120),
+      }).success
+    ).toBe(true);
+
+    const badGoalUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      goal: "g".repeat(1001),
+    });
+    expect(badGoalUpdate.success).toBe(false);
+    if (!badGoalUpdate.success) {
+      expect(badGoalUpdate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badGoalNameUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      name: "n".repeat(121),
+    });
+    expect(badGoalNameUpdate.success).toBe(false);
+    if (!badGoalNameUpdate.success) {
+      expect(badGoalNameUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    const badJourneyGoalCreate = createJourneyOperation.inputSchema.safeParse({
+      goal: "g".repeat(1001),
+      persona: "p1",
+      sessionsPerTarget: 1,
+      maxTurns: 6,
+    });
+    expect(badJourneyGoalCreate.success).toBe(false);
+    if (!badJourneyGoalCreate.success) {
+      expect(badJourneyGoalCreate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badJourneyNameUpdate = updateJourneyOperation.inputSchema.safeParse({
+      journey: "j1",
+      name: "n".repeat(121),
+    });
+    expect(badJourneyNameUpdate.success).toBe(false);
+    if (!badJourneyNameUpdate.success) {
+      expect(badJourneyNameUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      createSwarmOperation.inputSchema.safeParse({
+        name: "s".repeat(120),
+        iterations: 1,
+        maxTurns: 6,
+      }).success
+    ).toBe(true);
+
+    const badSwarmCreate = createSwarmOperation.inputSchema.safeParse({
+      name: "s".repeat(121),
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badSwarmCreate.success).toBe(false);
+    if (!badSwarmCreate.success) {
+      expect(badSwarmCreate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      updateSwarmOperation.inputSchema.safeParse({
+        swarm: "s1",
+        name: "s".repeat(120),
+      }).success
+    ).toBe(true);
+
+    const badSwarmUpdate = updateSwarmOperation.inputSchema.safeParse({
+      swarm: "s1",
+      name: "s".repeat(121),
+    });
+    expect(badSwarmUpdate.success).toBe(false);
+    if (!badSwarmUpdate.success) {
+      expect(badSwarmUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
   });
 });

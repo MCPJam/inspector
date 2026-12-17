@@ -1,0 +1,371 @@
+vi.mock("../../../config.js", async (original) => ({
+  ...(await original<typeof import("../../../config.js")>()),
+  HOSTED_MODE: true,
+}));
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { ConvexError } from "convex/values";
+import { getFunctionName } from "convex/server";
+import { PlatformApiClient } from "@mcpjam/sdk/platform";
+import * as tokens from "../../../utils/v1-convex-token.js";
+import v1Routes from "../index.js";
+
+const { mutation, query, setAuth } = vi.hoisted(() => ({
+  mutation: vi.fn(),
+  query: vi.fn(),
+  setAuth: vi.fn(),
+}));
+vi.mock("../../../services/authkit-jwt.js", async (original) => ({
+  ...(await original<typeof import("../../../services/authkit-jwt.js")>()),
+  classifyAuthKitBearer: async (token: string) => ({
+    kind: "verified",
+    sub: "fixture-owner",
+    ...(token === "fixture-agent" && { agent: { registrationId: "agent" } }),
+  }),
+}));
+vi.mock("../../../services/agent-registration-caller.js", async (original) => ({
+  ...(await original<typeof import("../../../services/agent-registration-caller.js")>()),
+  resolveAgentRegistrationCaller: async () => ({
+    ok: true,
+    registrationId: "agent",
+    workosUserId: "fixture-approver",
+    mcpjamUserId: "member",
+    mcpjamOrganizationId: "org",
+  }),
+}));
+vi.mock("../../../services/signed-in-account.js", () => ({
+  ensureSignedInAccount: async () => ({ kind: "existing" }),
+}));
+vi.mock("../../../services/guest-token.js", () => ({
+  validateGuestTokenDetailedAsync: vi.fn(async () => ({ valid: false })),
+}));
+vi.mock("convex/browser", () => ({
+  ConvexHttpClient: vi.fn(function () {
+    return { mutation, query, setAuth };
+  }),
+}));
+
+const projectId = "p".repeat(32);
+const suiteId = "s".repeat(32);
+const caseId = "c".repeat(32);
+const revisionId = "r".repeat(32);
+const journeyId = "j".repeat(32);
+const scope = { projectId, suiteId };
+const saved = { revisionId, scenarioId: "a".repeat(32), revision: 1 };
+const bearer = "fixture-jwt";
+const body = {
+  journeyId,
+  expectedHeadRevision: 0,
+  idempotencyKey: "first-save",
+  caseDefinition: {
+    title: "Echo",
+    steps: [{ id: "echo", kind: "prompt" as const, prompt: "Echo test" }],
+  },
+};
+
+function client(token = bearer) {
+  const app = new Hono().route("/api/v1", v1Routes);
+  return new PlatformApiClient({
+    baseUrl: "https://inspector.example/api/v1",
+    getAuth: () => token,
+    fetch: async (input, init) => app.fetch(new Request(input, init)),
+  });
+}
+
+beforeEach(() => {
+  vi.stubEnv("CONVEX_URL", "https://fixture.convex.cloud");
+  vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.resetAllMocks();
+});
+
+it("uses the calling bearer for scoped save, pin read, and adoption", async () => {
+  mutation.mockResolvedValueOnce(saved).mockResolvedValueOnce({
+    evalScenarioRevisionId: revisionId,
+    revisionNumber: 5,
+  });
+  query.mockResolvedValue({ revisionNumber: 4 });
+  const api = client();
+  await expect(api.saveEvalJourney({ projectId, body })).resolves.toEqual(
+    saved,
+  );
+  await expect(api.getEvalJourneyPin({ ...scope, caseId })).resolves.toEqual({
+    caseId,
+    revisionId: null,
+    caseRevisionNumber: 4,
+  });
+  const adoption = {
+    revisionId,
+    previous: null,
+    expectedCaseRevisionNumber: 4,
+  };
+  await expect(
+    api.adoptEvalJourney({ ...scope, caseId, body: adoption }),
+  ).resolves.toEqual({
+    caseId,
+    revisionId,
+    caseRevisionNumber: 5,
+  });
+  expect(setAuth.mock.calls).toEqual([[bearer], [bearer], [bearer]]);
+  expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
+    "testSuites:savePublicEvalJourney",
+  );
+  expect(mutation.mock.calls[0][1]).toEqual({ projectId, ...body });
+  expect(query.mock.calls[0][1]).toEqual({
+    testCaseId: caseId,
+    journeyScope: scope,
+    includeRevisionNumber: true,
+  });
+  expect(getFunctionName(mutation.mock.calls[1][0])).toBe(
+    "testSuites:updateTestCase",
+  );
+  expect(mutation.mock.calls[1][1]).toEqual({
+    testCaseId: caseId,
+    adoptJourney: { ...adoption, scope },
+  });
+});
+
+it("preserves revision IDs, page cursors and target organization refusals", async () => {
+  const page = {
+    items: [{ ...saved, journeyId, title: "Echo" }],
+    nextCursor: "next",
+  };
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(page))
+    .mockResolvedValueOnce(
+      Response.json(
+        {
+          code: "FORBIDDEN",
+          message: "Preview is disabled.",
+          details: { feature: "evals-preview" },
+        },
+        { status: 403 },
+      ),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  const api = client();
+  await expect(
+    api.listEvalJourneys({ projectId, cursor: "before", limit: 2 }),
+  ).resolves.toEqual(page);
+  await expect(
+    api.getEvalJourneyRevision({ projectId, revisionId }),
+  ).rejects.toMatchObject({
+    status: 403,
+    code: "FORBIDDEN",
+    details: { feature: "evals-preview" },
+  });
+  const [listUrl, listOptions] = fetcher.mock.calls[0];
+  expect(Object.fromEntries(new URL(listUrl).searchParams)).toEqual({
+    projectId,
+    limit: "2",
+    cursor: "before",
+  });
+  expect(listOptions.headers.Authorization).toBe(`Bearer ${bearer}`);
+  expect(new URL(fetcher.mock.calls[1][0]).searchParams.get("revisionId")).toBe(
+    revisionId,
+  );
+});
+
+it("preserves stale-write conflicts and rejects private input before mutation", async () => {
+  mutation.mockRejectedValueOnce(
+    new ConvexError({ code: "CONFLICT", message: "Journey changed." }),
+  );
+  const api = client();
+  await expect(api.saveEvalJourney({ projectId, body })).rejects.toMatchObject({
+    status: 409,
+    code: "CONFLICT",
+  });
+  const privateBody = { ...body, userPlan: "private plan" };
+  await expect(
+    api.saveEvalJourney({ projectId, body: privateBody }),
+  ).rejects.toMatchObject({ status: 400 });
+  expect(mutation).toHaveBeenCalledTimes(1);
+});
+
+it("refuses Journey selection on the ordinary run route before calling the backend", async () => {
+  const app = new Hono().route("/api/v1", v1Routes);
+  const response = await app.request(
+    `/api/v1/projects/${projectId}/eval-runs`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ scenarioSelection: { runner: "scripted-v1" } }),
+    },
+  );
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({
+    code: "FEATURE_NOT_SUPPORTED",
+    details: { reason: "JOURNEY_UNSUPPORTED_LAUNCH" },
+  });
+  expect(query).not.toHaveBeenCalled();
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+it("keeps a scoped edit refusal distinct from a missing Benchmark case", async () => {
+  const api = client();
+  const adoption = {
+    ...scope,
+    caseId,
+    body: { revisionId, previous: null, expectedCaseRevisionNumber: 4 },
+  };
+  const message = "Editing another member's work requires Team or Enterprise.";
+  mutation.mockRejectedValueOnce(
+    new ConvexError({
+      code: "COLLABORATIVE_EDITING_REQUIRED",
+      kind: "forbidden",
+      message,
+    }),
+  );
+  await expect(api.adoptEvalJourney(adoption)).rejects.toMatchObject({
+    status: 403,
+    code: "FORBIDDEN",
+    message,
+  });
+  mutation.mockRejectedValueOnce(
+    new ConvexError({
+      code: "NOT_FOUND",
+      message: "Benchmark case not found.",
+    }),
+  );
+  await expect(api.adoptEvalJourney(adoption)).rejects.toMatchObject({
+    status: 404,
+    code: "NOT_FOUND",
+  });
+});
+
+const selected = { suiteId, caseId, revisionId, environmentId: "e".repeat(32) };
+const reviewedCapability = {
+  available: true as const,
+  mockId: "m".repeat(32),
+  mockVersion: 1,
+  goalCompletion: { role: "required" as const, threshold: 0.8 },
+};
+const confirmed = {
+  ...selected,
+  idempotencyKey: "launch-once",
+  reviewedCapability: { ...reviewedCapability, selection: { projectId, ...selected } },
+  confirmSpend: true as const,
+};
+
+it("quotes exactly the selected pin once and preserves stale selection errors", async () => {
+  const quote = { credits: 1, journeyCapability: reviewedCapability };
+  query
+    .mockResolvedValueOnce(quote)
+    .mockRejectedValueOnce(
+      new ConvexError({
+        code: "JOURNEY_STALE_PIN",
+        message: "Refresh the pin.",
+      }),
+    );
+  const api = client();
+  await expect(
+    api.estimateEvalJourney({ projectId, body: selected }),
+  ).resolves.toEqual({ ...quote, journeyCapability: confirmed.reviewedCapability });
+  expect(query.mock.calls[0][1]).toEqual({
+    suiteId,
+    journeyProjectId: projectId,
+    environmentId: selected.environmentId,
+    iterationOverride: 1,
+    caseIds: [caseId],
+    scenarioSelection: {
+      runner: "scripted-v1",
+      pins: [{ testCaseId: caseId, evalScenarioRevisionId: revisionId }],
+    },
+  });
+  await expect(
+    api.estimateEvalJourney({ projectId, body: selected }),
+  ).rejects.toMatchObject({ status: 409, code: "CONFLICT" });
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+it("rejects unreviewed, unconfirmed and widened requests before preflight", async () => {
+  for (const override of [
+    { confirmSpend: false },
+    { reviewedCapability: null },
+    { iterationOverride: 2 },
+    { source: "ui" },
+    { caseIds: [] },
+    { tests: [] },
+  ]) {
+    const app = new Hono().route("/api/v1", v1Routes);
+    const res = await app.request(
+      `/api/v1/projects/${projectId}/eval-journeys/run`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${bearer}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ ...confirmed, ...override }),
+      },
+    );
+    expect(res.status).toBe(400);
+  }
+  expect(query).not.toHaveBeenCalled();
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+it("refuses a review from another pin before retry or spend", async () => {
+  await expect(client().runEvalJourney({
+    projectId,
+    body: { ...confirmed, revisionId: "v".repeat(32) },
+  })).rejects.toMatchObject({ status: 409, details: { reason: "JOURNEY_STALE_PIN" } });
+  expect(query).not.toHaveBeenCalled();
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+it("distinguishes changed grading from a stale case pin", async () => {
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
+  query.mockResolvedValueOnce(null).mockResolvedValueOnce({
+    journeyCapability: {
+      ...reviewedCapability,
+      goalCompletion: { role: "required", threshold: 0.7 },
+    },
+  });
+  await expect(client().runEvalJourney({ projectId, body: confirmed }))
+    .rejects.toMatchObject({
+      status: 409,
+      details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
+    });
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+it.each([bearer, "fixture-agent"])("replays as %s without opening another connection", async (token) => {
+  if (token === "fixture-agent") {
+    vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  }
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
+  const runId = "u".repeat(32);
+  query.mockResolvedValueOnce({ runId });
+  mutation.mockResolvedValueOnce({
+    runId,
+    suiteId,
+    status: "completed",
+    deduped: true,
+  });
+  const api = client(token);
+  await expect(
+    api.runEvalJourney({ projectId, body: confirmed }),
+  ).resolves.toEqual({ runId, suiteId, status: "completed" });
+  expect(mutation.mock.calls[0][1]).toMatchObject({
+    source: "api",
+    replayRunId: runId,
+    journeyHostedProof: {
+      apiReview: {
+        projectId,
+        serverId: reviewedCapability.mockId,
+        role: "required",
+        threshold: 0.8,
+        version: "1",
+      },
+    },
+  });
+});

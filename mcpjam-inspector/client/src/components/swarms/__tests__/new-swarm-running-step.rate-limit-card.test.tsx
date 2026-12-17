@@ -23,6 +23,8 @@ import {
 } from "@/shared/swarm-sponsorship";
 const appNavigate = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/app-navigation", () => ({ useAppNavigate: () => appNavigate }));
+const copyToClipboard = vi.hoisted(() => vi.fn(async (_text: string) => true));
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard }));
 
 const streamState = {
   sessions: {} as Record<string, unknown>,
@@ -324,6 +326,87 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     expect(card).toHaveTextContent(
       "Anthropic rate-limited this key. Retry again later or switch models.",
     );
+  });
+
+  it("keeps the queue diagnostic in details when a connection check times out", async () => {
+    attempt.status = "failed";
+    attempt.errorCode = "mcp_queue_wait_exhausted";
+    attempt.errorMessage =
+      "Version negotiation probe failed: The request was not sent because the MCP server wait exceeded the request budget.";
+    sessionRows = [{ ...sessionRow, status: "failed", messageCount: 0 }];
+    runFixture.summary = { total: 1, succeeded: 0, failed: 1, rateLimited: 0 };
+    streamState.cellStatus = { "environment:env-1:0": "failed" };
+    streamState.sessions = {};
+    renderStep();
+    await openTheSession();
+
+    const card = await screen.findByTestId("swarm-live-pane-failure");
+    expect(card).toHaveTextContent("This conversation couldn’t start");
+    expect(card).toHaveTextContent("The connection check timed out");
+    expect(card).toHaveTextContent("Run fewer goals at once");
+    expect(card).not.toHaveTextContent("request budget");
+    fireEvent.click(within(card).getByRole("button", { name: "Show details" }));
+    expect(card).toHaveTextContent("request budget");
+  });
+
+  it("shows the MCP App reload summary and keeps the stack in Details", async () => {
+    const stack =
+      "page.evaluate: Error: View replaced; list view tools again at request (<anonymous>:49139:31) at Object.list (<anonymous>:49146:36)";
+    attempt.status = "failed";
+    attempt.errorCode = "session_failed";
+    attempt.errorMessage = `${stack} Authorization: Bearer test-diagnostic-token`;
+    runFixture.summary = { total: 1, succeeded: 0, failed: 1, rateLimited: 0 };
+    streamState.cellStatus = { "environment:env-1:0": "failed" };
+    streamState.sessions = {};
+    renderStep();
+    await openTheSession();
+
+    const summary =
+      "The MCP App reloaded while the session was using it. Try running the session again.";
+    const banner = screen.getByTestId("new-swarm-running-failure");
+    expect(banner).toHaveTextContent(summary);
+    expect(banner).not.toHaveTextContent("page.evaluate");
+
+    const card = await screen.findByTestId("swarm-live-pane-failure");
+    expect(within(card).getByText("MCP App reloaded mid-session")).toHaveClass(
+      "font-bold",
+    );
+    expect(card).toHaveTextContent(summary);
+    expect(card).not.toHaveTextContent(stack);
+
+    fireEvent.click(within(card).getByRole("button", { name: "Copy" }));
+    await within(card).findByRole("button", { name: "Copied" });
+    const copied = copyToClipboard.mock.lastCall?.[0];
+    expect(copied).toContain(stack);
+    expect(copied).toContain("session_failed");
+    expect(copied).not.toContain("test-diagnostic-token");
+
+    fireEvent.click(within(card).getByRole("button", { name: "Show details" }));
+    expect(card).toHaveTextContent(
+      "The session tried to use tools from the MCP App before it reloaded.",
+    );
+    expect(card).toHaveTextContent(stack);
+    expect(card).toHaveTextContent("session_failed");
+    expect(card).not.toHaveTextContent("test-diagnostic-token");
+    expect(card).not.toHaveTextContent("Unhandled error path");
+  });
+
+  it("shows the generic session failure heading and retry guidance", async () => {
+    attempt.status = "failed";
+    attempt.errorCode = "session_failed";
+    attempt.errorMessage = "Runner stopped.";
+    runFixture.summary = { total: 1, succeeded: 0, failed: 1, rateLimited: 0 };
+    streamState.cellStatus = { "environment:env-1:0": "failed" };
+    streamState.sessions = {};
+    renderStep();
+    await openTheSession();
+
+    const card = await screen.findByTestId("swarm-live-pane-failure");
+    expect(
+      within(card).getByText("Couldn't complete the session"),
+    ).toHaveAttribute("data-slot", "alert-title");
+    expect(card).toHaveTextContent("Try running the session again.");
+    expect(card).not.toHaveTextContent("Runner stopped.");
   });
 
   it("stays generic when the model id does not name a provider", async () => {
@@ -951,7 +1034,7 @@ it("shows cause counts and billing links for mixed server failures and exhausted
   // The banner states the non-limit cause with its count; the limit itself is
   // the callout's to state, so the banner does not repeat it.
   const failure = screen.getByTestId("new-swarm-running-failure");
-  expect(failure).toHaveTextContent("1 session: Server tool failed.");
+  expect(failure).toHaveTextContent("1 session: Try running the session again.");
   expect(failure).not.toHaveTextContent("Daily MCPJam model limit");
   useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
   fireEvent.click(screen.getByRole("button", { name: "View credit options" }));

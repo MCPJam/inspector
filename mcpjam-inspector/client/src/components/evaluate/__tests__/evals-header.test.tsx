@@ -124,7 +124,7 @@ describe("EvalsHeader", () => {
     expect(screen.getByRole("heading", { name: "Evaluate" })).toBeTruthy();
     expect(
       screen.getByText(
-        "Build a durable test suite from the prompts you already run by hand and automatically measure performance over time.",
+        "Build durable test cases into evaluation suites to measure MCP server performance over time.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^suites$/i })).toBeNull();
@@ -160,7 +160,7 @@ describe("EvalsHeader", () => {
     expect(runs).not.toHaveAttribute("aria-current");
     expect(
       screen.getByText(
-        "Build a durable test suite from the prompts you already run by hand and automatically measure performance over time.",
+        "Build durable test cases into evaluation suites to measure MCP server performance over time.",
       ),
     ).toBeTruthy();
 

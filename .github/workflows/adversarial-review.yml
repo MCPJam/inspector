@@ -93,6 +93,8 @@ jobs:
           path: .reviewer
           sparse-checkout: |
             scripts/slop
+            mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - uses: actions/setup-node@v7

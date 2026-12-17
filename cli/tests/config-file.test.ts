@@ -351,3 +351,34 @@ test("loadAppsSuiteConfig rejects invalid apps check ids", () => {
     );
   });
 });
+
+test("loadAppsSuiteConfig takes tool-call fixtures only", () => {
+  const withRun = (run: unknown, fn: (path: string) => void) =>
+    withTempFile(
+      JSON.stringify({ target: { url: "https://mcp.example.com/mcp" }, runs: [run] }),
+      fn,
+    );
+  const fixtures = {
+    toolCalls: [{ toolName: "show-chart", arguments: { range: "week" } }],
+  };
+
+  withRun({ fixtures }, (path) => {
+    assert.deepEqual(loadAppsSuiteConfig(path).runs[0]?.fixtures, fixtures);
+  });
+  withRun({ fixtures: { toolCall: [] } }, (path) => {
+    assert.throws(
+      () => loadAppsSuiteConfig(path),
+      /runs\[0\]\.fixtures has unknown key "toolCall"; expected toolCalls/,
+    );
+  });
+  // An Apps run calls tools only, so a prompt fixture is a mistake.
+  withRun({ fixtures: { promptGets: [{ promptName: "welcome" }] } }, (path) => {
+    assert.throws(() => loadAppsSuiteConfig(path), /unknown key "promptGets"/);
+  });
+  withRun({ fixtures: { toolCalls: [{}] } }, (path) => {
+    assert.throws(
+      () => loadAppsSuiteConfig(path),
+      /runs\[0\]\.fixtures\.toolCalls\[0\]\.toolName must be a non-empty string/,
+    );
+  });
+});
