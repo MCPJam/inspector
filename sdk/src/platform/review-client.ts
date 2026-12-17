@@ -18,6 +18,10 @@ export type FindingResolution = {
   evaluator: { id: string; version: number } | null;
   state: "open" | "verified" | "reopened";
   supportingRunId: string | null;
+  advisory?: {
+    runId: string;
+    iterations: { iterationId: string; passed: boolean }[];
+  };
 };
 
 type Acceptance = {
@@ -85,7 +89,7 @@ export abstract class ReviewClient extends MockServerClient {
     return this.request("DELETE", path, {}, options);
   }
 
-  getFindingResolution(params: Acceptance, options?: Options): Promise<FindingResolution> {
+  getFindingResolution(params: Acceptance & { outcomeRunId?: string }, options?: Options): Promise<FindingResolution> {
     const { projectId, decidedAt, ...scope } = params;
     return this.request(
       "GET",

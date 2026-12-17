@@ -42,7 +42,11 @@ export const proposeFindingEvaluatorOperation: PlatformOperation<
 };
 
 
-const acceptance = input.omit({ toolName: true });
+const acceptance = input.omit({ toolName: true }).extend({
+  outcomeRunId: id.optional().describe(
+    "One completed regular run in this Benchmark. Read the linked repeated-call check's recorded advisory results, not proof of a fix."
+  ),
+});
 
 export const getFindingResolutionOperation: PlatformOperation<
   z.infer<typeof acceptance>,
@@ -50,13 +54,13 @@ export const getFindingResolutionOperation: PlatformOperation<
 > = {
   name: "get_finding_resolution",
   title: "Check an accepted finding's resolution",
-  description: "Read the linked evaluator version, current state and latest supporting run for one accepted Benchmark finding. Use the original run and decidedAt from list_review_findings.",
+  description: "Read the linked evaluator version, current state and latest supporting run for one accepted Benchmark finding. Use the original run and decidedAt from list_review_findings. Optionally pass outcomeRunId for per-iteration advisory outcomes; this does not verify a fix.",
   readOnly: true,
   inputSchema: acceptance,
-  permalink: derivePermalinks(({ supportingRunId }, { suiteId, runId }, { resolvedScope }) => [
+  permalink: derivePermalinks(({ advisory, supportingRunId }, { suiteId, runId }, { resolvedScope }) => [
     {
       type: "eval_run",
-      id: supportingRunId ?? runId,
+      id: advisory?.runId ?? supportingRunId ?? runId,
       parent: { type: "eval_suite", id: suiteId },
       projectId: resolvedScope?.projectId,
     },
