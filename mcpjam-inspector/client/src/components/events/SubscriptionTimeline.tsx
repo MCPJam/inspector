@@ -28,15 +28,6 @@ function Payload({ data }: { data: NonNullable<EventsFeedEntryView["data"]> }) {
       setCopyFailed(true);
     }
   }
-  return () => clearTimeout(timeout);
-  }, [copied]);
-  async function copy() {
-    try {
-      setCopied(await copyToClipboard(JSON.stringify(data, null, 2)));
-    } catch {
-      setCopied(false);
-    }
-  }
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border bg-muted/40 px-3 py-1">
