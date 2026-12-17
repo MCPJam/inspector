@@ -70,7 +70,7 @@ export type BenchmarkApproval = BenchmarkApprovalRef & {
   remainingMicros?: number;
   requiredMicros?: number;
   coveredCosts:string[];allowedVariants:string[];requiresNarrowing:boolean;
-  status:ApprovalStatus["status"] | "pending" | "declined" | "stale"; allowanceId?:string;
+  status:ApprovalStatus["status"] | "running" | "pending" | "declined" | "stale"; allowanceId?:string;
 };
 
 export abstract class ReviewClient extends MockServerClient {
