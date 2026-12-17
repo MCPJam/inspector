@@ -64,7 +64,7 @@ export const MCP_APPS_DIMENSIONS: McpAppsDimensionMeta[] = [
   },
   {
     key: "serverResourcesList",
-    label: "Widget resource listing",
+    label: "resources/list(from widget)",
     description: "Allow widgets to list server resources using resources/list.",
     comparisonDescription:
       "Can a widget list the resources available on its MCP server?",

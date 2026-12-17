@@ -80,6 +80,7 @@ function toKebab(input: string): string {
 }
 
 function slugForField(field: HostConfigFieldDef): string {
+  if (field.id === "appsCap.serverResourcesList") return "mcp-apps-widget-resource-listing";
   if (field.id.startsWith("capabilities.")) {
     return toKebab(field.id.replace(/^capabilities\./, ""));
   }

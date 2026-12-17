@@ -25,7 +25,7 @@ import {
 describe("caniuse capability catalog", () => {
   it("reports only measured widget listing support, independently of reads", () => {
     const field = hostConfigField("appsCap.serverResourcesList");
-    expect(field.label).toBe("Widget resource listing");
+    expect(field.label).toBe("resources/list(from widget)");
     expect(field.description).toBe("Can a widget list the resources available on its MCP server?");
     expect(getCaniuseCapabilityBySlug("mcp-apps-widget-resource-listing")?.field).toBe(field);
     expect(PUBLIC_CAN_I_USE_FIELDS[PUBLIC_CAN_I_USE_FIELDS.indexOf(field) - 1].id)

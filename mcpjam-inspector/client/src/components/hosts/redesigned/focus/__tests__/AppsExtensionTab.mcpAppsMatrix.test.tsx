@@ -66,10 +66,10 @@ describe("AppsExtensionTab — McpAppsCapabilityMatrix", () => {
     const user = userEvent.setup();
     const { draftRef, unmount } = renderMatrix();
     await expandMcpAppsDimensions(user);
-    const listing = () => screen.getByRole("switch", { name: "Widget resource listing" });
+    const listing = () => screen.getByRole("switch", { name: "resources/list(from widget)" });
     const reads = () => screen.getByRole("switch", { name: "serverResources" });
     const row = screen.getByTestId("mcp-apps-dimension-serverResourcesList");
-    expect(row).toHaveTextContent("Widget resource listing");
+    expect(row).toHaveTextContent("resources/list(from widget)");
     expect(row).toHaveAttribute("title", "Allow widgets to list server resources using resources/list.");
     expect(row.previousElementSibling).toContainElement(reads());
     expect(listing()).toBeChecked();
