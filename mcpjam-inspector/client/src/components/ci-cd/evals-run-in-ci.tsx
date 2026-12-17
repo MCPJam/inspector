@@ -57,10 +57,9 @@ export function EvalsRunInCi({
           <AlertTitle>CI/CD needs an HTTPS address</AlertTitle>
           <AlertDescription>
             <p>
-              The MCPJam GitHub Action only connects over HTTPS. This install is
-              currently served at{" "}
-              <code className="font-mono text-xs">{deployment.origin}</code>, so
-              a generated workflow cannot reach it safely.
+              GitHub Actions connects only over HTTPS, and this install is
+              served at{" "}
+              <code className="font-mono text-xs">{deployment.origin}</code>.
             </p>
             <p>
               Serve MCPJam over HTTPS, or set{" "}
