@@ -1,5 +1,5 @@
 import { makeFunctionReference } from "convex/server";
-import { signBenchmark, type BenchmarkLaunch } from "./benchmark-launch.js";
+import { signBenchmark } from "./benchmark-launch.js";
 import { hostedJourneyDriver, runBoundedJourney } from "./bounded-journey.js";
 
 import { runBoundedExperimentCell } from "./experiment-journey.js";
@@ -20,7 +20,7 @@ const dispatch = makeFunctionReference<
 >("testSuites:benchmarkDispatch");
 
 export type BenchmarkIteration = {
-  benchmark?: BenchmarkLaunch;
+  benchmark?: SuiteRunRecorder["benchmarkJourney"];
   recorder: SuiteRunRecorder;
   runId: string;
   iterationId: string;
@@ -47,7 +47,7 @@ export async function driveBenchmark(
     return { kind: "completed" } as const;
   }
   const read = (phase: "fixed" | "simulation", turn: number) =>
-    benchmark.admissionClient.query(dispatch, {
+    benchmark.dispatchClient.query(dispatch, {
       proof: signBenchmark(benchmark),
       runId,
       iterationId,

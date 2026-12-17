@@ -50,7 +50,8 @@ describe("startSuiteRunWithRecorder", () => {
       summary: "Unchanged reference mock",
       removals: [],
     };
-    const mutation = vi.spyOn(client, "mutation").mockResolvedValue({
+    const member = new ConvexHttpClient("https://member.test");
+    const mutation = vi.spyOn(member, "mutation").mockResolvedValue({
       runId: "round",
       testCases: [],
       experimentOrigin: { ...request, serverId: "real" },
@@ -62,6 +63,7 @@ describe("startSuiteRunWithRecorder", () => {
         suiteId: "suite",
         accountsAtRun: managerAccountsAtRun(manager),
         experiment: {
+          admissionClient: member,
           request,
           serverId: "real",
           register: async () => ({ number: 0, ownsExecution: true }),
@@ -121,6 +123,17 @@ describe("startSuiteRunWithRecorder", () => {
       }));
       expect(recorder.reviewedBenchmarkCell).toBe(true);
       expect(recorder.benchmarkJourney).toBeUndefined();
+      const worker = new ConvexHttpClient("https://worker.test");
+      vi.spyOn(worker, "action").mockResolvedValue(undefined);
+      const journey = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        convexClient: worker,
+        benchmark: { ...benchmark, cellIndex: 0 },
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "journey", evalScenarioRevisionId: "revision" }] },
+      });
+      expect(start).toHaveBeenCalledTimes(3);
+      expect(journey.recorder.benchmarkJourney?.dispatchClient).toBe(worker);
       const failure = new Error("final preview verification failed");
       const verifyCompletion = vi.fn().mockRejectedValue(failure);
       const preview = await startSuiteRunWithRecorder({
