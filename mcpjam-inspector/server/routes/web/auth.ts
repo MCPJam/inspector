@@ -1969,7 +1969,7 @@ export async function createAuthorizedManager(
     ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
       ? { advertiseSkillsExtension: true }
       : {}),
-    bearerToken: bearerNow(bearerToken),
+    get bearerToken() { return bearerNow(bearerToken); },
     projectId,
     xaaIssuer: options?.xaaIssuer,
     reauthorize: async () =>
