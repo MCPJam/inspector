@@ -44,6 +44,7 @@ import type { EvalServerAttachment } from "@/components/evals/types";
 import { deriveServerGroupName } from "./server-group-name";
 import {
   findSoloGroup,
+  groupDeletedServerReason,
   listGroupsForTab,
   resolvePickerSelection,
   resolveServerConnection,
@@ -449,6 +450,7 @@ export function ServerPicker({
         id: group._id,
         name: group.name,
         serverNames: group.resolvedServerNames ?? [],
+        disabledReason: groupDeletedServerReason(group),
         deleteDisabledReason: group.inUse
           ? "In use by a test suite."
           : undefined,
@@ -738,7 +740,7 @@ export function ServerPicker({
     async (groupId: string) => {
       if (writing.current || creating) return;
       const group = attachments.find((row) => row._id === groupId);
-      if (!group) return;
+      if (!group || groupDeletedServerReason(group)) return;
       writing.current = true;
       const isCurrent = sinceNow();
       try {

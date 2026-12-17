@@ -30,7 +30,10 @@ import {
   useProjectServers,
 } from "@/hooks/useViews";
 import { deriveServerGroupName } from "@/components/hosts/server-group-name";
-import { findSoloGroup } from "@/components/hosts/server-picker-model";
+import {
+  findSoloGroup,
+  groupDeletedServerReason,
+} from "@/components/hosts/server-picker-model";
 import { useHostList } from "@/hooks/useClients";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
 import {
@@ -265,7 +268,10 @@ export function CreateSuitePage({
       return;
     }
     if (seededServerRef.current) return;
-    if (serverAttachments.length > 0) {
+    const firstHealthy = serverAttachments.find(
+      (attachment) => !groupDeletedServerReason(attachment),
+    );
+    if (firstHealthy) {
       seededServerRef.current = true;
       setFieldErrors((prev) =>
         prev.servers ? { ...prev, servers: undefined } : prev,
@@ -277,7 +283,7 @@ export function CreateSuitePage({
               ...current,
               stack: {
                 ...current.stack,
-                serverAttachmentId: serverAttachments[0]._id,
+                serverAttachmentId: firstHealthy._id,
               },
               customized: true,
             },
@@ -339,8 +345,16 @@ export function CreateSuitePage({
 
   const attachmentsRequired = hostsEnabled && projectId !== null;
   const composeHasTarget = composerHasTarget(target);
+  const selectedAttachment = target.stack.serverAttachmentId
+    ? serverAttachments.find((a) => a._id === target.stack.serverAttachmentId)
+    : undefined;
+  const selectedAttachmentDeletedReason = selectedAttachment
+    ? groupDeletedServerReason(selectedAttachment)
+    : undefined;
   const hasServer =
-    target.stack.serverAttachmentId !== null || pendingServer !== null;
+    (target.stack.serverAttachmentId !== null &&
+      !selectedAttachmentDeletedReason) ||
+    pendingServer !== null;
   const composerReady = !composeMode || composerEnvironments !== undefined;
   const loadingTooltip =
     !composerReady && !isSaving ? "Loading this project's clients…" : null;
@@ -417,7 +431,9 @@ export function CreateSuitePage({
     if (name.trim().length === 0) {
       nextErrors.name = "Add a suite name.";
     }
-    if (attachmentsRequired && !hasServer) {
+    if (attachmentsRequired && selectedAttachmentDeletedReason) {
+      nextErrors.servers = `${selectedAttachmentDeletedReason} Pick another server or group.`;
+    } else if (attachmentsRequired && !hasServer) {
       nextErrors.servers = "Pick a server or group.";
     }
     if (

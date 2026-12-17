@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen } from "@testing-library/react";
+import { render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -11,7 +12,7 @@ import { AppRouteReactContext } from "@/lib/app-route-context";
 import { copyToClipboard } from "@/lib/clipboard";
 import { RunResultsMatrix } from "../../run-results-matrix";
 import { RunResultPage } from "../run-result-page";
-import { useCaseResultLinks } from "../result-page-links";
+import { PreviewResultSearch, useCaseResultLinks } from "../result-page-links";
 import { readRunView, rememberRunView } from "../run-view-memory";
 
 const mocks = vi.hoisted(() => ({
@@ -150,6 +151,8 @@ const names = new Map([
 function renderPage(
   resultPage: RunResultPageRoute,
   overrides: Partial<Parameters<typeof RunResultPage>[0]> = {},
+  search = "",
+  initialUrl?: string,
 ) {
   const onEditCase = vi.fn();
   const onCrumbsChange = vi.fn();
@@ -169,6 +172,15 @@ function renderPage(
       onCrumbsChange={onCrumbsChange}
       {...overrides}
     />,
+    {
+      wrapper: ({ children }) => (
+        <PreviewResultSearch.Provider value={search}>
+          {initialUrl ? (
+            <MemoryRouter initialEntries={[initialUrl]}>{children}</MemoryRouter>
+          ) : children}
+        </PreviewResultSearch.Provider>
+      ),
+    },
   );
   return { ...view, onEditCase, onCrumbsChange };
 }
@@ -185,6 +197,76 @@ beforeEach(() => {
 });
 
 describe("RunResultPage", () => {
+  it.each(["previewTab=experiments&climb=c1", "previewTab=benchmarks&benchmark=suite"])(
+    "preserves only %s during a cached rewrite before access resolves",
+    (hint) => {
+      const path = "/evaluate/suite/suite/runs/one";
+      renderPage(
+        { caseKey: "refund", iterationId: "it1" },
+        { fromOldLink: true },
+        "",
+        `${path}?case=refund&iteration=it1&${hint}&extra=discard`,
+      );
+      expect(mocks.navigateApp).toHaveBeenCalledWith(
+        `${path}/cases/refund/iterations/it1?${hint}`,
+        { replace: true },
+      );
+    },
+  );
+
+  it.each(["", "previewTab=benchmarks&benchmark=suite"])(
+    "preserves Benchmark metadata on sibling fallback with verified search '%s'",
+    (verified) => {
+      mocks.flag.value = false;
+      const hint = "previewTab=benchmarks&benchmark=suite";
+      renderPage(
+        { caseKey: "refund", iterationId: "it2" },
+        {},
+        verified,
+        `/evaluate/suite/suite/runs/one/cases/refund/iterations/it2?${hint}`,
+      );
+      expect(mocks.navigateApp).toHaveBeenCalledWith(
+        `/evaluate/suite/suite/runs/two?iteration=it2&case=refund&${hint}`,
+        { replace: true },
+      );
+    },
+  );
+
+  it("does not grant Back navigation from an unverified hint", () => {
+    const { onCrumbsChange } = renderPage(
+      { caseKey: "refund" },
+      {},
+      "",
+      "/evaluate/suite/suite/runs/one/cases/refund?previewTab=experiments&climb=c1",
+    );
+    onCrumbsChange.mock.lastCall?.[0].onOpenRun();
+    expect(mocks.navigateApp.mock.lastCall?.[0]).toBe("/evaluate/suite/suite/runs/one");
+  });
+
+  it.each(["previewTab=experiments&climb=c1", "previewTab=benchmarks&benchmark=suite"])(
+    "keeps %s on grid, case, iteration, rewrite and Back",
+    (search) => {
+      const run = "/evaluate/suite/suite/runs/one";
+      const links = renderHook(() => useCaseResultLinks(routeRun), {
+        wrapper: ({ children }) => <PreviewResultSearch.Provider value={search}>{children}</PreviewResultSearch.Provider>,
+      }).result.current;
+      expect(links.caseResultHref?.("refund", null)).toBe(`${run}/cases/refund?${search}`);
+      const page = renderPage({ caseKey: "refund" }, {}, search);
+      expect(screen.getByRole("link", { name: "Open iteration 1 details" }))
+        .toHaveAttribute("href", `${run}/cases/refund/iterations/it1?${search}`);
+      page.unmount();
+      const detail = renderPage({ caseKey: "refund", iterationId: "it1" }, {}, search);
+      const crumbs = detail.onCrumbsChange.mock.calls.at(-1)?.[0];
+      crumbs.crumbs[0].onClick();
+      expect(mocks.navigateApp.mock.lastCall?.[0]).toContain(`&${search}`);
+      crumbs.onOpenRun();
+      expect(mocks.navigateApp.mock.lastCall?.[0]).toBe(`${run}?${search}`);
+      detail.unmount();
+      renderPage({ caseKey: "", iterationId: "it1" }, { fromOldLink: true }, search);
+      expect(mocks.navigateApp.mock.lastCall?.[0]).toBe(`${run}/cases/refund/iterations/it1?${search}`);
+    },
+  );
+
   it("shows a skeleton while the flag loads", () => {
     mocks.flag.value = undefined;
     renderPage({ caseKey: "refund" });
@@ -352,7 +434,10 @@ describe("RunResultPage", () => {
       iterationId: "it2",
     });
     expect(screen.getByRole("heading", { name: "Iteration #1" })).toBeVisible();
-    expect(screen.getByText(/Cursor · gpt/)).toBeVisible();
+    const resultPage = screen.getByTestId("iteration-results-page");
+    expect(within(resultPage).getByText("Cursor", { exact: true })).toBeVisible();
+    expect(within(resultPage).getByText("Model", { exact: true })).toBeVisible();
+    expect(within(resultPage).getByText("gpt", { exact: true })).toBeVisible();
     expect(screen.getByTestId("iteration-report")).toHaveTextContent(
       "it2 chain:yes trace:auto",
     );
