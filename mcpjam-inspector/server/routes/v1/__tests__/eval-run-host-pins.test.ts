@@ -433,7 +433,11 @@ vi.mock("../../../config.js", async (original) => ({
 
 describe("attached Benchmark environments", () => {
   const tools = [{ name: "echo", annotations: { readOnlyHint: true } }];
+  let modelId: string | undefined;
+  let prompts: number;
   beforeEach(() => {
+    modelId = "gpt-5-nano";
+    prompts = 1;
     convexQueryMock.mockImplementation(async (fn) => {
       switch (typeof fn === "string" ? fn : getFunctionName(fn)) {
         case "testSuites:getTestSuite":
@@ -442,6 +446,19 @@ describe("attached Benchmark environments", () => {
             projectId: PROJECT_ID,
             environmentIds: ["attached"],
           };
+        case "testSuites:listTestCases":
+          return [
+            {
+              _id: "saved",
+              title: "Adopted",
+              models: [],
+              steps: Array.from({ length: prompts }, (_, i) => ({
+                id: String(i),
+                kind: "prompt",
+                prompt: "Echo",
+              })),
+            },
+          ];
         case "climbs:get":
           return {
             climb: {
@@ -456,7 +473,7 @@ describe("attached Benchmark environments", () => {
         case "climbRounds:reviewedTarget":
           return {
             name: "Echo",
-            hostConfig: PINNED_HOST,
+            hostConfig: { ...PINNED_HOST, modelId },
             caseIds: ["saved"],
             repetitions: 2,
           };
@@ -477,9 +494,13 @@ describe("attached Benchmark environments", () => {
     ["mock", "change"],
     ["preview", "baseline"],
     ["preview", "change"],
+    ["mock", "baseline", "missing model"],
+    ["preview", "baseline", "over cap"],
   ])(
-    "connects only the reviewed %s %s with the frozen host",
-    async (kind, arm) => {
+    "prepares the reviewed %s %s with the frozen host %#",
+    async (kind, arm, refusal) => {
+      if (refusal === "missing model") modelId = undefined;
+      if (refusal === "over cap") prompts = 151;
       const { previewCatalogHash } = await import("../climb-target.js");
       const pin = (version: number) =>
         kind === "mock"
@@ -490,12 +511,39 @@ describe("attached Benchmark environments", () => {
               buildId: "v" + version,
               catalogHash: previewCatalogHash(tools),
             };
+      const shared = await vi.importActual<
+        typeof import("../../shared/evals.js")
+      >("../../shared/evals.js");
+      prepareEvalRunMock.mockImplementationOnce(shared.prepareEvalRun);
+      convexMutationMock.mockReset().mockImplementation(async (fn, args) => {
+        switch (typeof fn === "string" ? fn : getFunctionName(fn)) {
+          case "testSuites:startExperimentRun":
+            return {
+              runId: "round",
+              experimentOrigin: { ...args.experiment, serverId: "source" },
+              testCases: [
+                {
+                  _id: "saved",
+                  models: [{ model: "gpt-5-nano", provider: "openai" }],
+                  runs: 2,
+                  title: "Adopted",
+                  steps: [{ id: "q", kind: "prompt", prompt: "Echo" }],
+                },
+              ],
+            };
+          case "climbRounds:submit":
+            return { number: 1, ownsExecution: false };
+          default:
+            return null;
+        }
+      });
       const change = arm === "change";
       const version = change ? 2 : 1;
       const active = pin(version);
       createAuthorizedManagerMock.mockResolvedValueOnce({
         manager: {
           disconnectAllServers: vi.fn(),
+          listServers: () => ["Echo", active.serverId],
           listTools: async () => ({ tools }),
           restrictToolCalls: vi.fn(),
           getInitializationInfo: () => ({
@@ -527,11 +575,20 @@ describe("attached Benchmark environments", () => {
         },
         "climbs/climb-1/launch",
       );
+      if (refusal) {
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain(
+          refusal === "over cap" ? "302 LLM calls" : "have no model",
+        );
+        expect(convexMutationMock).not.toHaveBeenCalled();
+        return;
+      }
+      await prepareEvalRunMock.mock.results[0].value;
       expect(response.ok, await response.text()).toBe(true);
       expect(loadSuiteHostConfigMock).not.toHaveBeenCalled();
       expect(managerOptions()[3]).toEqual([active.serverId]);
       expect(managerOptions()[4]).toBe(12000);
-      expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+      expect(convexMutationMock.mock.calls[0][1].launch).toMatchObject({
         caseIds: ["saved"],
         iterationOverride: 2,
       });
