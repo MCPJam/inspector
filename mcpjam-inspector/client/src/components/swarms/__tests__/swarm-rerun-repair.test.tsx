@@ -671,7 +671,7 @@ it("shows admin and non-admin empty states when no organization models are allow
     ),
   ).toBeTruthy();
   expect(
-    screen.queryByRole("button", { name: "Open AI providers" }),
+    screen.queryByRole("button", { name: "Open organization AI providers" }),
   ).toBeNull();
   expect(
     screen.getByRole("button", { name: "Save replacements" }),
