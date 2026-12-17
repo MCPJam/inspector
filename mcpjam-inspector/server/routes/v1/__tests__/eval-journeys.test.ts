@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
+import * as tokens from "../../../utils/v1-convex-token.js";
 import v1Routes from "../index.js";
 
 const { mutation, query, setAuth } = vi.hoisted(() => ({
@@ -16,7 +17,21 @@ const { mutation, query, setAuth } = vi.hoisted(() => ({
 }));
 vi.mock("../../../services/authkit-jwt.js", async (original) => ({
   ...(await original<typeof import("../../../services/authkit-jwt.js")>()),
-  classifyAuthKitBearer: async () => ({ kind: "verified", sub: "fixture-owner" }),
+  classifyAuthKitBearer: async (token: string) => ({
+    kind: "verified",
+    sub: "fixture-owner",
+    ...(token === "fixture-agent" && { agent: { registrationId: "agent" } }),
+  }),
+}));
+vi.mock("../../../services/agent-registration-caller.js", async (original) => ({
+  ...(await original<typeof import("../../../services/agent-registration-caller.js")>()),
+  resolveAgentRegistrationCaller: async () => ({
+    ok: true,
+    registrationId: "agent",
+    workosUserId: "fixture-approver",
+    mcpjamUserId: "member",
+    mcpjamOrganizationId: "org",
+  }),
 }));
 vi.mock("../../../services/signed-in-account.js", () => ({
   ensureSignedInAccount: async () => ({ kind: "existing" }),
@@ -48,11 +63,11 @@ const body = {
   },
 };
 
-function client() {
+function client(token = bearer) {
   const app = new Hono().route("/api/v1", v1Routes);
   return new PlatformApiClient({
     baseUrl: "https://inspector.example/api/v1",
-    getAuth: () => bearer,
+    getAuth: () => token,
     fetch: async (input, init) => app.fetch(new Request(input, init)),
   });
 }
@@ -64,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
 });
 
@@ -322,7 +338,10 @@ it("distinguishes changed grading from a stale case pin", async () => {
   expect(mutation).not.toHaveBeenCalled();
 });
 
-it("replays under the API caller without opening another connection", async () => {
+it.each([bearer, "fixture-agent"])("replays as %s without opening another connection", async (token) => {
+  if (token === "fixture-agent") {
+    vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  }
   vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
   const runId = "u".repeat(32);
   query.mockResolvedValueOnce({ runId });
@@ -332,7 +351,7 @@ it("replays under the API caller without opening another connection", async () =
     status: "completed",
     deduped: true,
   });
-  const api = client();
+  const api = client(token);
   await expect(
     api.runEvalJourney({ projectId, body: confirmed }),
   ).resolves.toEqual({ runId, suiteId, status: "completed" });
