@@ -237,6 +237,22 @@ describe("finalizeEvalIteration", () => {
     expect(calls[0]!.ref).toBe("testSuites:getTestIteration");
   });
 
+  test.each([true, false])("setup failure with incomplete listing: %s", async (incompleteSkillListing) => {
+    const { client, calls } = makeClient();
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      status: "setup_failed",
+      incompleteSkillListing,
+      passed: incompleteSkillListing,
+      toolsCalled: [],
+      usage: usageZero,
+      messages: [],
+    });
+    expect(calls.find(call => call.ref === "testSuites:updateTestIteration")?.args)
+      .toMatchObject({status: "setup_failed", result: incompleteSkillListing ? "pending" : "failed"});
+  });
+
   test.each(["setup_failed", "skipped"] as const)(
     "skips update when the iteration is already %s (keeps it terminal)",
     async (iterationStatus) => {

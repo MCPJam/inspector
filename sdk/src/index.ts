@@ -7,6 +7,7 @@
 // The Node resolver for every MCPJam request this entry can make, the IT
 // settings file and its lock included.
 import "./deployment/node-entry.js";
+import "./internal/tool-name-reporter-node.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
@@ -448,6 +449,7 @@ export type {
   ServerSnapshotDependencies,
 } from "./server-snapshot.js";
 export {
+  diffRoundSkills,
   diffServerSnapshots,
   collectAndDiffServerSnapshot,
   buildServerDiffReport,

@@ -23,7 +23,9 @@ export function ClimbStart({
   projectId,
   serverId,
   serverName,
+  preview,
 }: {
+  preview?: boolean;
   climbId: string;
   projectId: string;
   serverId: string;
@@ -37,7 +39,9 @@ export function ClimbStart({
   const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.`;
   const makeMock = `mcpjam cloud mocks create --project ${project} --name ${mock} --server ${shellWord(serverId)} --definition '{}'`;
   const checkForwarding = `mcpjam cloud mocks policy get --project ${project} --mock ${mock}`;
-  const runBaseline = `mcpjam cloud climbs round --project ${project} --climb ${shellWord(climbId)} --mock ${mock} --summary 'No change, to measure noise' --baseline`;
+  // Each climb has one baseline. Keep its key stable if the user copies the command again.
+  const requestKey = shellWord(`baseline-${climbId}`);
+  const runBaseline = `mcpjam cloud climbs round --project ${project} --climb ${shellWord(climbId)} --mock ${mock} --summary 'No change, to measure noise' --baseline --request-key ${requestKey}`;
 
   return (
     <Card className="gap-3 px-5 py-4 shadow-none" role="region" aria-labelledby={headingId}>
@@ -56,7 +60,7 @@ export function ClimbStart({
           climb-an-mcp-server skill
         </a>
         . It makes a new mock of {serverName ?? "the server"} for this climb,
-        runs the suite once on the unchanged mock as the baseline round, then
+        runs the {preview ? "Benchmark" : "suite"} once on the unchanged mock as the baseline round, then
         tries one change a round.
       </p>
       <CopyableCodeBlock
@@ -69,7 +73,7 @@ export function ClimbStart({
         makes this climb's mock. The second checks that its forwarding is
         allow: under block the mock can't call the real server, so the baseline
         would measure the block, and only a workspace admin can change it. The
-        third runs the suite once on the mock, which uses credits like any eval
+        third runs the {preview ? "Benchmark" : "suite"} once on the mock, which uses credits like any eval
         run.
       </p>
       <CopyableCodeBlock

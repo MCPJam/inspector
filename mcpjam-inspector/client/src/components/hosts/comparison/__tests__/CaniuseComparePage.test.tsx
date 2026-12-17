@@ -290,6 +290,21 @@ describe("CaniuseComparePage", () => {
     ).toBeInTheDocument();
   });
 
+  it("distinguishes nested, direct and unknown frames in the matrix", () => {
+    const url = "/compare?hosts=preset:goose,preset:codex,preset:mistral&q=Double%20iframed";
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <CaniuseComparePage />
+      </MemoryRouter>,
+    );
+    const row = within(screen.getByRole("row", { name: /^Double iframed/ }));
+    const [, goose, codex, mistral] = row.getAllByRole("cell");
+    expect(goose).toHaveTextContent(/^Yes$/);
+    expect(codex).toHaveTextContent(/^No$/);
+    expect(mistral).toHaveTextContent("No result—");
+    expect(row.getByText("16 Yes · 3 No")).toHaveAttribute("href", "/capabilities/double-iframed");
+  });
+
   it("includes the displayed protocol date in the comparison snapshot", () => {
     render(
       <MemoryRouter initialEntries={["/compare?q=2026-07-28"]}>

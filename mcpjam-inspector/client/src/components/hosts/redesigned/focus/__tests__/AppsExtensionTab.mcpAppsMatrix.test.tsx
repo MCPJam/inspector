@@ -14,7 +14,7 @@ import {
   bundledHostCompatCatalog,
   getCatalogTemplate,
 } from "@mcpjam/sdk/host-compat";
-import { AppsExtensionTab } from "../AppsExtensionTab";
+import { AppsExtensionTab, appsToJson, applyJsonToDraft } from "../AppsExtensionTab";
 
 /**
  * Component-level coverage for the SEP-1865 `app.*` matrix UI added in
@@ -62,6 +62,42 @@ async function expandMcpAppsDimensions(
 }
 
 describe("AppsExtensionTab — McpAppsCapabilityMatrix", () => {
+  it("round trips message declarations independently of tool results", async () => {
+    const user = userEvent.setup();
+    const { draftRef } = renderMatrix({ hostStyle: "chatgpt" });
+    const audio = screen.getByRole("switch", { name: "ui/message (Audio)" });
+    expect(audio).not.toBeChecked();
+    await user.click(audio);
+    const draft = draftRef.current;
+    expect(draft.mcpProfile?.apps?.mcpAppsOverrides).toEqual({
+      messageContent: { audio: true },
+    });
+    const json = appsToJson(draft);
+    expect(json.hostCapabilities?.message).toEqual({
+      text: {}, image: {}, resource: {}, resourceLink: {}, audio: {},
+    });
+    expect(applyJsonToDraft(json, draft)?.mcpProfile).toEqual(draft.mcpProfile);
+    await expandMcpAppsDimensions(user);
+    const master = within(screen.getByTestId("mcp-apps-dimension-message")).getByRole("switch");
+    await user.click(master);
+    expect(audio).toBeDisabled();
+    expect(appsToJson(draftRef.current).hostCapabilities?.message).toBeUndefined();
+    await user.click(master);
+    expect(audio).toBeChecked();
+  });
+
+  it("can remove all message types without changing the preset or tool results", async () => {
+    const user = userEvent.setup();
+    const { draftRef } = renderMatrix({ hostStyle: "chatgpt" });
+    for (const label of ["Text", "Image", "Embedded resource", "Resource link"]) {
+      await user.click(screen.getByRole("switch", { name: `ui/message (${label})` }));
+    }
+    expect(appsToJson(draftRef.current).hostCapabilities?.message).toEqual({});
+    expect(draftRef.current.mcpProfile?.apps?.mcpAppsOverrides?.toolResult).toBeUndefined();
+    await user.click(screen.getByRole("switch", { name: "ui/message (Text)" }));
+    expect(appsToJson(draftRef.current).hostCapabilities?.message).toEqual({ text: {} });
+  });
+
   it("renders the MCP App support section header", () => {
     renderMatrix();
     expect(screen.getByText("MCP App support")).toBeInTheDocument();
