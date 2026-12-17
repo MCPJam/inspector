@@ -1,3 +1,4 @@
+import { registerExperimentTests } from "./experiment-journey-cases.js";
 import { hostedJourneyDriver, runBoundedJourney } from "../bounded-journey.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
@@ -969,3 +970,5 @@ describe("hosted eval turn engine options", () => {
     expect(input.acc.pendingNativeStatusMessages).toEqual([]);
   });
 });
+
+registerExperimentTests(params, runAssistantTurnMock);
