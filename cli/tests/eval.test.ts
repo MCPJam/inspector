@@ -3923,7 +3923,6 @@ test("formatDisclosureNotice prints 'retention not stated' when retention days a
         vendor: "OpenRouter",
         role: "Model routing",
         dataCategories: ["prompts"],
-        engagedWhen: "platform-managed-rail",
         capturedAt: "2026-08-23",
         sourceUrl: "https://openrouter.ai/privacy",
         statements: [],
