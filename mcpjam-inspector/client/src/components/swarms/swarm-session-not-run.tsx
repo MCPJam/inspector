@@ -189,23 +189,16 @@ function conciseServerLaunchReason(
   if (LAUNCH_FAILURE_AUTH_RE.test(msg)) {
     return fallbackOneLine.replace(/\.$/, "");
   }
+  const http5xxMatch = LAUNCH_FAILURE_HTTP_5XX_RE.exec(msg);
+  if (http5xxMatch?.[1]) {
+    return `returned HTTP ${http5xxMatch[1]}`;
+  }
   const http4xxMatch = LAUNCH_FAILURE_HTTP_4XX_RE.exec(msg);
   if (http4xxMatch?.[1]) {
-    if (
-      http4xxMatch[1] === "401" ||
-      http4xxMatch[1] === "403" ||
-      http4xxMatch[1] === "429"
-    ) {
-      return fallbackOneLine.replace(/\.$/, "");
-    }
     return `returned HTTP ${http4xxMatch[1]}`;
   }
   if (/\bECONNREFUSED\b|connection refused/i.test(msg)) {
     return "connection refused";
-  }
-  const httpMatch = LAUNCH_FAILURE_HTTP_5XX_RE.exec(msg);
-  if (httpMatch?.[1]) {
-    return `returned HTTP ${httpMatch[1]}`;
   }
   if (/\bETIMEDOUT\b|timed?\s*out/i.test(msg)) {
     return "timed out";

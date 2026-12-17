@@ -445,20 +445,20 @@ describe("describeLaunchFailures", () => {
     expect(authTimedOut).not.toContain("timed out");
     expect(authTimedOut).toMatch(/^orders-server:/);
 
-    const rateLimitTimedOut = describeLaunchFailures([
-      run("b", 1, [
-        {
-          errorCode: "mcp_unreachable",
-          errorMessage:
-            'Couldn\'t reach MCP server "srv-orders": HTTP 429 Too Many Requests: upstream request timed out',
-          serverId: "srv-orders",
-          serverName: "orders-server",
-          count: 1,
-        },
+    expect(
+      describeLaunchFailures([
+        run("b", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": HTTP 429 Too Many Requests: upstream request timed out',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
       ]),
-    ]);
-    expect(rateLimitTimedOut).not.toContain("timed out");
-    expect(rateLimitTimedOut).toMatch(/^orders-server:/);
+    ).toBe("orders-server: returned HTTP 429.");
 
     expect(
       describeLaunchFailures([
@@ -474,6 +474,21 @@ describe("describeLaunchFailures", () => {
         ]),
       ]),
     ).toBe("orders-server: returned HTTP 404.");
+
+    expect(
+      describeLaunchFailures([
+        run("d", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": Streamable HTTP error: Error POSTing to endpoint (HTTP 500); SSE fallback failed: Non-200 status code (405)',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 500.");
   });
 });
 
