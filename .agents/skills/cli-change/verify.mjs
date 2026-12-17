@@ -104,8 +104,10 @@ function scrubArgs(args) {
       scrubbed.push(flag);
       if (i + 1 < args.length) scrubbed.push(redact(args[++i]));
     }
-    // `--env` takes every assignment up to the next option.
-    while (isEnv && i + 1 < args.length && !args[i + 1].startsWith("-")) {
+    // These two take every value up to the next option. After any other secret
+    // flag the next argument is a positional one, which stays readable.
+    const isVariadic = isEnv || flag === "--api-header";
+    while (isVariadic && i + 1 < args.length && !args[i + 1].startsWith("-")) {
       scrubbed.push(redact(args[++i]));
     }
   }

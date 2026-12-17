@@ -177,7 +177,7 @@ interrupted, list leftover fixture processes and stop each one
 by its process ID:
 
 ```powershell
-Get-WmiObject Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'mock-http-server|target-server' } | Select-Object ProcessId, CommandLine
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'mock-http-server|target-server' } | Select-Object ProcessId, CommandLine
 ```
 
 ```bash
