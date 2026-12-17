@@ -16,6 +16,8 @@ import {
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
   CHOOSE_ORG_JUDGE_MODEL,
+  ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+  ORG_PROVIDER_SETUP_REQUIRED,
   orgConfigProblemsOf,
   hostsForPreflight,
   type OrgConfigProblem,
@@ -721,6 +723,16 @@ export function connectOutcome(
   return result.reauthServerNames.length
     ? `${name} needs authorizing before it can connect.`
     : `Couldn't connect to ${name}. Check that the server is running.`;
+}
+
+export function needsOrgProvider(preflight?: RunPreflight): boolean {
+  return Boolean(
+    preflight?.orgConfigProblems?.some(
+      (problem) =>
+        problem === ORG_PROVIDER_SETUP_REQUIRED ||
+        problem === ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+    ),
+  );
 }
 
 export function hasBlockingPreflight(preflight?: RunPreflight): boolean {

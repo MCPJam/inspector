@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { convexErrMessage } from "@/lib/convex-error";
 import {
   EvalServerConnectionError,
@@ -16,7 +17,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { RunIterationControl } from "./run-iteration-control";
-import { RunModeControl, type RunMode } from "./run-mode-control";
+import { canReplayToolCalls } from "./tool-call-replay";
 import { rememberIterations, suiteRunIterations } from "./suite-run-iterations";
 import {
   Sheet,
@@ -24,6 +25,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@mcpjam/design-system/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@mcpjam/design-system/tooltip";
 import {
   compactModelIdTail,
   disambiguateLabels,
@@ -33,6 +39,7 @@ import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
 import {
   hasBlockingPreflight,
+  needsOrgProvider,
   scopePreflightToEnvironments,
   scopePreflightToHosts,
   type RunPreflightState,
@@ -44,10 +51,6 @@ import {
   RunReviewServerConfiguration,
   type ServerConfigurationTarget,
 } from "./run-review-server-configuration";
-import {
-  ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
-  ORG_PROVIDER_SETUP_REQUIRED,
-} from "./suite-run-preflight-org-keys";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
@@ -253,12 +256,19 @@ export function SuiteRunReviewContent({
       }),
     ),
   );
-  const [starting, setStarting] = useState(false);
+  const [startingAction, setStartingAction] = useState<"run" | "replay" | null>(
+    null,
+  );
+  const starting = startingAction !== null;
+  const replayEnabled = useEvalRecordedCasesEnabled();
+  const replayableCount = replayEnabled
+    ? cases.filter(canReplayToolCalls).length
+    : 0;
+  const nonReplayableCount = cases.length - replayableCount;
+  const oneNonReplayableCase = nonReplayableCount === 1;
+  const replayWarningId = useId();
   const [serverConfiguration, setServerConfiguration] =
     useState<ServerConfigurationTarget | null>(null);
-  const [mode, setMode] = useState<RunMode>("live");
-  // Only a frozen run names its mode; a live one sends what it always has.
-  const modeOption = mode === "frozen" ? { mode } : {};
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [connectionError, setConnectionError] =
@@ -286,7 +296,7 @@ export function SuiteRunReviewContent({
     setMockSignIn(null);
     setLaunchProblems([]);
     setCloudOnly(false);
-  }, [iterations, selected, runAccounts, mode, matrix?.signature]);
+  }, [iterations, selected, runAccounts, matrix?.signature]);
   const lock = useRef(false);
   const count = Number(iterations);
   const validCount = Number.isInteger(count) && count >= 1 && count <= 10;
@@ -309,16 +319,11 @@ export function SuiteRunReviewContent({
           suite,
           selectedIds,
         );
-  const orgProviderSetupRequired = scopedPreflight?.orgConfigProblems?.some(
-    (problem) =>
-      problem === ORG_PROVIDER_SETUP_REQUIRED ||
-      problem === ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
-  );
   const sharedServers = scopedPreflight?.sharedServers;
   const [liveServer, setLiveServer] = useState<string>();
   const serverNames = scopedPreflight?.serverNames;
   const serverName = serverNames?.length === 1 ? serverNames[0] : undefined;
-  const serverId = serverName && mode === "live" && !isCaseRun &&
+  const serverId = serverName && !isCaseRun &&
     !configLocked && selectionCount === 1 && isHostedMode() &&
     supportsLiveSkillCases(cases)
     ? scopedPreflight?.serverConnection?.(serverName)?.serverId
@@ -341,17 +346,24 @@ export function SuiteRunReviewContent({
       ? cases.length
       : cases.reduce((sum, item) => sum + Math.max(1, item.models.length), 0);
   const total = validCount ? variantsPerTarget * count * selectionCount : null;
-  const start = async () => {
+  const startDisabled =
+    starting ||
+    connecting ||
+    !validCount ||
+    !selectionCount ||
+    !cases.length ||
+    launchBlocked ||
+    (Boolean(uncertainWrites?.length) && !writesChecked);
+  const start = async (action: "run" | "replay") => {
     if (
       lock.current ||
-      connecting ||
-      !validCount ||
-      !selectionCount ||
-      launchBlocked ||
-      !cases.length
+      startDisabled ||
+      (action === "replay" && !replayableCount)
     )
       return;
     lock.current = true;
+    const modeOption: Pick<CaseRunLaunchOptions, "mode"> =
+      action === "replay" ? { mode: "frozen" } : {};
     setError(null);
     setConnectionError(null);
     setMockSignIn(null);
@@ -394,7 +406,7 @@ export function SuiteRunReviewContent({
       }
       return;
     }
-    setStarting(true);
+    setStartingAction(action);
     setLaunchProblems([]);
     setCloudOnly(false);
     try {
@@ -409,7 +421,7 @@ export function SuiteRunReviewContent({
         {
           iterationOverride: count,
           throwOnFailure: true,
-          ...(live && serverId ? {
+          ...(action === "run" && live && serverId ? {
             manualSkills: { serverId, excludedUris: [] },
             idempotencyKey: crypto.randomUUID(),
           } : {}),
@@ -439,9 +451,23 @@ export function SuiteRunReviewContent({
       );
     } finally {
       lock.current = false;
-      setStarting(false);
+      setStartingAction(null);
     }
   };
+
+  const replayButton = (
+    <Button
+      className="w-full"
+      variant="outline"
+      disabled={startDisabled}
+      onClick={() => void start("replay")}
+      {...(nonReplayableCount ? { "aria-describedby": replayWarningId } : {})}
+    >
+      {startingAction === "replay" && <Loader2 className="size-4 animate-spin" />}
+      {startingAction === "replay" ? "Starting replay…" : "Replay tool calls"}
+    </Button>
+  );
+
   const visibleServerNames = new Set(scopedPreflight?.serverNames);
   const connectionFailureIsInline = Boolean(
     connectionError?.serverRefs.length &&
@@ -459,7 +485,7 @@ export function SuiteRunReviewContent({
       }}
     >
       <SheetContent
-        className="w-full gap-0 sm:max-w-xl"
+        className="w-full gap-0 overflow-y-auto sm:max-w-xl"
         aria-describedby={undefined}
         onEscapeKeyDown={(event) => {
           if (starting) event.preventDefault();
@@ -516,8 +542,8 @@ export function SuiteRunReviewContent({
             />
           ) : null}
         </SheetHeader>
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
-          {scopedPreflight && orgProviderSetupRequired && (
+        <div className="flex-1 space-y-5 p-6">
+          {scopedPreflight && needsOrgProvider(scopedPreflight) && (
             <OrgProviderSetupNotice
               preflight={scopedPreflight}
               disabled={starting}
@@ -647,12 +673,6 @@ export function SuiteRunReviewContent({
             onChange={setIterations}
             disabled={starting}
           />
-          <RunModeControl
-            cases={cases}
-            value={mode}
-            onChange={setMode}
-            disabled={starting}
-          />
           {liveSkillsEnabled && serverId && (
             <label className="flex items-center gap-3 text-sm">
               <Checkbox
@@ -726,36 +746,46 @@ export function SuiteRunReviewContent({
             </p>
           )}
           {!starting && !disabledReason && !scopedPreflight?.orgModelsLoading &&
-            matrix?.needsModelChoice &&
-            !orgProviderSetupRequired && (
+            matrix?.needsModelChoice && !needsOrgProvider(scopedPreflight) && (
               <p role="status" className="text-sm text-foreground">
                 Choose an organization model for the flagged clients.
               </p>
             )}
           <Button
             className="w-full"
-            disabled={
-              starting ||
-              connecting ||
-              !validCount ||
-              !selectionCount ||
-              !cases.length ||
-              launchBlocked ||
-              (Boolean(uncertainWrites?.length) && !writesChecked)
-            }
-            onClick={() => void start()}
+            disabled={startDisabled}
+            onClick={() => void start("run")}
           >
-            {starting ? (
+            {startingAction === "run" ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
               <Play className="size-4" />
             )}
-            {starting
+            {startingAction === "run"
               ? "Starting run…"
               : isCaseRun
                 ? "Run test case"
                 : "Start run"}
           </Button>
+          {replayableCount > 0 &&
+            (nonReplayableCount > 0 ? (
+              <div className="space-y-2">
+                {replayButton}
+                <p id={replayWarningId} className="text-xs text-foreground/80">
+                  {nonReplayableCount} of {cases.length} cases{" "}
+                  {oneNonReplayableCase ? "requires" : "require"} a prompt, so a
+                  tool call only run will fail{" "}
+                  {oneNonReplayableCase ? "this case" : "these cases"}.
+                </p>
+              </div>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>{replayButton}</TooltipTrigger>
+                <TooltipContent variant="muted" sideOffset={6}>
+                  Run the same calls without the model.
+                </TooltipContent>
+              </Tooltip>
+            ))}
         </div>
       </SheetContent>
       {serverConfiguration && (

@@ -27,6 +27,7 @@ vi.mock("convex/browser", () => ({
 }));
 
 import v1Routes from "../index.js";
+import { gatedFeatureRefusal } from "../gated-feature-errors.js";
 
 const PROJECT = "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 const OTHER = "p2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
@@ -497,6 +498,18 @@ describe("climb changes", () => {
 });
 
 describe("isolated launch", () => {
+  it.each([
+    ["CLIMB_JOURNEY_PINNED_TOOL_UNSUPPORTED", "Choose a Journey without a pinned tool-call step."],
+    ["CLIMB_JOURNEY_ENVIRONMENT_UNSUPPORTED", "Choose a client without built-in tools."],
+  ])("keeps the %s refusal actionable", async (code, message) => {
+    const error = new ConvexError({ code, message });
+    expect(gatedFeatureRefusal(error)).toMatchObject({ status: 400, message, details: { code } });
+    mutations["climbs:start"] = () => { throw error; };
+    const response = await request("POST", `${BASE}/climbs`, { runId: "run1", serverId: "srv1" });
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(await response.json())).toContain(message);
+  });
+
   const experiment = {
     version: 1, requestKey: "retry-1", baselineRunId: "real", parentRunId: "base",
     mockServerId: "mock", mockVersion: 4, kind: "change", aimKey: "pass_rate", summary: "Remove lookup",

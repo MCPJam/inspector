@@ -15,7 +15,7 @@ import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 export async function resolveHostedSuiteEnvironment(
   c: Context,
   body: Record<string, unknown>,
-  options: { suiteServerSkills: boolean; mockServerId?: string },
+  options: { suiteServerSkills: boolean; journeyServerId?: string },
 ): Promise<ResolvedEnvironmentForLaunch | undefined> {
   const { projectId, environmentId } = body;
   if (
@@ -32,7 +32,7 @@ export async function resolveHostedSuiteEnvironment(
   let environment: ResolvedEnvironmentForLaunch;
   try {
     const local =
-      !options.mockServerId &&
+      !options.journeyServerId &&
       (await anyUnattendedLocalHarness(
         c.req.header("authorization"),
         projectId,
@@ -53,8 +53,8 @@ export async function resolveHostedSuiteEnvironment(
 
   const serverIds = environmentServerIds(environment);
   if (
-    options.mockServerId &&
-    (serverIds.length !== 1 || serverIds[0] !== options.mockServerId)
+    options.journeyServerId &&
+    (serverIds.length !== 1 || serverIds[0] !== options.journeyServerId)
   ) {
     throw missingJourneyIsolation();
   }
