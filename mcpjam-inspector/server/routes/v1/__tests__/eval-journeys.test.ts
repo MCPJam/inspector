@@ -369,3 +369,56 @@ it.each([bearer, "fixture-agent"])("replays as %s without opening another connec
     },
   });
 });
+
+it("uses scoped Benchmark operations without forwarding unreviewed launch fields", async () => {
+  vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  const api = client("fixture-agent");
+  mutation.mockResolvedValueOnce(caseId);
+  await expect(
+    api.pinEvalBenchmarkJourney({ projectId, body: { suiteId, revisionId } }),
+  ).resolves.toEqual({ caseId });
+  expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
+    "testSuites:addJourney",
+  );
+  expect(mutation.mock.calls[0][1]).toEqual({
+    ...scope,
+    revisionId,
+    publicApi: true,
+  });
+  const plan = {
+    planHash: "a".repeat(64),
+    inputHash: "b".repeat(64),
+    pins: [{ testCaseId: caseId, evalScenarioRevisionId: revisionId }],
+  };
+  const request = { suiteId, repetitions: 2 };
+  query.mockResolvedValueOnce(plan);
+  expect(await api.planEvalBenchmark({ projectId, body: request })).toEqual(
+    plan,
+  );
+  expect(getFunctionName(query.mock.calls[0][0])).toBe(
+    "testSuites:planBenchmark",
+  );
+  const review = {
+    ...plan,
+    requestKey: "MCPJam-retry",
+    allowanceId: "approved",
+  };
+  const progress = {
+    ...plan,
+    complete: false,
+    runs: [{ cellIndex: 0, runId: "running", status: "running" }],
+    excluded: [],
+  };
+  query.mockResolvedValueOnce(progress);
+  expect(
+    await api.runEvalBenchmark({
+      projectId,
+      body: { ...request, ...review, confirmSpend: true },
+    }),
+  ).toEqual(progress);
+  expect(query.mock.calls[1][1]).toMatchObject({
+    ...review,
+    request: { projectId, ...request },
+  });
+  expect(mutation).toHaveBeenCalledTimes(1);
+});
