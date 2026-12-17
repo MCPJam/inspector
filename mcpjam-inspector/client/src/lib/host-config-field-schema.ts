@@ -43,6 +43,7 @@ import {
   ALL_DISPLAY_MODES,
   MESSAGE_CONTENT_TYPES,
   MCP_APPS_DIMENSIONS,
+  mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
 } from "@/lib/apps-capability-dimensions";
 import {
@@ -603,24 +604,22 @@ const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
           ? undefined
           : effMcpApps(cfg).widgetDisplayModeRequests,
   },
-  ...MCP_APPS_DIMENSIONS.flatMap(({ key, label, description }) => {
+  ...MCP_APPS_DIMENSIONS.flatMap((dimension) => {
+    const { key, label, description, comparisonDescription } = dimension;
     const field: HostConfigFieldDef = {
       id: `appsCap.${key}`,
       section: "apps",
       subsection: "MCP Apps capabilities",
       label: label ?? key,
       path: `mcpProfile.apps.mcpAppsOverrides.${key} (effective)`,
-      description,
+      description: comparisonDescription ?? description,
       kind: { kind: "boolean" },
-      read: (cfg) => {
-        if (key === "contextDelivery") {
-          // Only Prober's contextDelivery.delivered is evidence of delivery.
-          if (isCatalogRow(cfg)) return cfg.mcpProfile?.apps?.mcpAppsOverrides?.contextDelivery;
-          const caps = effMcpApps(cfg);
-          return caps.updateModelContext && caps.contextDelivery !== false;
-        }
-        return untestedCatalogAppValue(cfg, [key]) ? undefined : effMcpApps(cfg)[key];
-      },
+      read: (cfg) =>
+        key === "contextDelivery" && isCatalogRow(cfg)
+          ? cfg.mcpProfile?.apps?.mcpAppsOverrides?.contextDelivery
+          : untestedCatalogAppValue(cfg, [key])
+          ? undefined
+          : mcpAppsDimensionEnabled(effMcpApps(cfg), key),
     };
     return key === "message" ? [field, ...MESSAGE_FIELDS] : [field];
   }),

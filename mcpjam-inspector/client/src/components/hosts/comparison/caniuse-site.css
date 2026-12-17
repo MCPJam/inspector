@@ -36,6 +36,7 @@
 
 /* Portaled hints don't inherit the site's color roles. */
 .light.caniuse-site,
+.light.caniuse-artwork,
 .light.caniuse-dialog,
 .light.caniuse-intro,
 body:has(.caniuse-site.light) [data-slot="tooltip-content"] {

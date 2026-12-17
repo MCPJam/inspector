@@ -104,6 +104,31 @@ describe("AppsExtensionTab — McpAppsCapabilityMatrix", () => {
     expect(draftRef.current.mcpProfile?.apps?.mcpAppsOverrides).toBeUndefined();
   });
 
+  it("keeps widget listing independent from reads after saving and reopening", async () => {
+    const user = userEvent.setup();
+    const { draftRef, unmount } = renderMatrix();
+    await expandMcpAppsDimensions(user);
+    const listing = () => screen.getByRole("switch", { name: "resources/list(from widget)" });
+    const reads = () => screen.getByRole("switch", { name: "serverResources" });
+    const row = screen.getByTestId("mcp-apps-dimension-serverResourcesList");
+    expect(row).toHaveTextContent("resources/list(from widget)");
+    expect(row).toHaveAttribute("title", "Allow widgets to list server resources using resources/list.");
+    expect(row.previousElementSibling).toContainElement(reads());
+    expect(listing()).toBeChecked();
+    await user.click(reads());
+    expect(listing()).toBeChecked();
+    expect(reads()).not.toBeChecked();
+    unmount();
+    renderMatrix(draftRef.current);
+    await expandMcpAppsDimensions(user);
+    expect(listing()).toBeChecked();
+    expect(reads()).not.toBeChecked();
+    await user.click(listing());
+    await user.click(reads());
+    expect(listing()).not.toBeChecked();
+    expect(reads()).toBeChecked();
+  });
+
   it("round trips message declarations independently of tool results", async () => {
     const user = userEvent.setup();
     const { draftRef } = renderMatrix({ hostStyle: "chatgpt" });

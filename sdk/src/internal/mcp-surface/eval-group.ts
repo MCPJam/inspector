@@ -64,6 +64,8 @@ export const EVAL_TOOL_NAMES = [
   "get_eval_journey_revision",
   "save_eval_journey",
   "get_eval_journey_pin",
+  "estimate_eval_journey",
+  "run_eval_journey",
   "adopt_eval_journey",
   "get_eval_iteration_origin",
   "get_eval_run_steps",

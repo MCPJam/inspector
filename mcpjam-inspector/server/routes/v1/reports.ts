@@ -128,7 +128,7 @@ const reviewVersion = makeFunctionReference<
     reportId: string;
     step: "report_review" | "published";
     action: "approve" | "redraft";
-    version?: number;
+    version: number;
     review?: NonNullable<ContinueReportArgs["review"]>;
   },
   ReportView
@@ -471,13 +471,21 @@ reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
         "Answer the report review with verdicts, exclusions and severities. Leave out goals and inventory.",
       );
     }
+    // Without it the newest draft would be published, even one nobody opened.
+    if (version === undefined) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        "Send the version you reviewed to publish or re-draft the report.",
+      );
+    }
     let updated: ReportView;
     try {
       updated = await convex.action(reviewVersion, {
         reportId,
         step,
         action,
-        ...(version === undefined ? {} : { version }),
+        version,
         ...(review === undefined ? {} : { review }),
       });
     } catch (error) {

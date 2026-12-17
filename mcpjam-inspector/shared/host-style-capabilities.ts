@@ -55,6 +55,7 @@ export type McpAppsToolResultPolicy = NonNullable<McpAppsCapabilities["toolResul
 /** Probe-derived records stay sparse; every other preset dimension is required. */
 type OptionalCapabilities =
   | "contextDelivery"
+  | "serverResourcesList"
   | "cspConnectDomains"
   | "cspResourceDomains"
   | "messageContent"
@@ -210,6 +211,7 @@ export function mergeMcpAppsCapabilities(
     openLinks: override.openLinks ?? base.openLinks,
     serverTools: override.serverTools ?? base.serverTools,
     serverResources: override.serverResources ?? base.serverResources,
+    serverResourcesList: override.serverResourcesList ?? base.serverResourcesList,
     logging: override.logging ?? base.logging,
     updateModelContext: override.updateModelContext ?? base.updateModelContext,
     contextDelivery: override.contextDelivery ?? base.contextDelivery,

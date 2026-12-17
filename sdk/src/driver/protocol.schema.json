@@ -7389,6 +7389,9 @@
               "serverResources": {
                 "type": "boolean"
               },
+              "serverResourcesList": {
+                "type": "boolean"
+              },
               "logging": {
                 "type": "boolean"
               },
@@ -7951,6 +7954,9 @@
                 "type": "boolean"
               },
               "serverResources": {
+                "type": "boolean"
+              },
+              "serverResourcesList": {
                 "type": "boolean"
               },
               "logging": {

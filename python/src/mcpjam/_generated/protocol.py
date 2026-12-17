@@ -1959,6 +1959,7 @@ class McpAppsCapabilities(_Model):
     open_links: bool | None = Field(default=None, alias="openLinks")
     server_tools: bool | None = Field(default=None, alias="serverTools")
     server_resources: bool | None = Field(default=None, alias="serverResources")
+    server_resources_list: bool | None = Field(default=None, alias="serverResourcesList")
     logging: bool | None = Field(default=None)
     update_model_context: bool | None = Field(default=None, alias="updateModelContext")
     context_delivery: bool | None = Field(default=None, alias="contextDelivery")

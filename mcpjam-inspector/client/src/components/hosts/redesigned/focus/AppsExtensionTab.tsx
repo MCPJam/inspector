@@ -32,6 +32,7 @@ import {
   ALL_DISPLAY_MODES,
   MESSAGE_CONTENT_TYPES,
   MCP_APPS_DIMENSIONS,
+  mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
   type DisplayMode,
   type McpAppsDimensionKey,
@@ -600,6 +601,7 @@ export function applyJsonToDraft(
       "openLinks",
       "serverTools",
       "serverResources",
+      "serverResourcesList",
       "logging",
       "updateModelContext",
       "contextDelivery",
@@ -1583,7 +1585,9 @@ function McpAppsCapabilityMatrix({
       hostStyle: prev.hostStyle,
     });
     return (
-      MCP_APPS_DIMENSIONS.every(({ key }) => key === "contextDelivery" || !effective[key]) &&
+      MCP_APPS_DIMENSIONS.every(
+        ({ key }) => !mcpAppsDimensionEnabled(effective, key)
+      ) &&
       effective.widgetDisplayModeRequests === "decline" &&
       effective.availableDisplayModes.length === 1 &&
       effective.availableDisplayModes[0] === "inline"
@@ -1603,6 +1607,17 @@ function McpAppsCapabilityMatrix({
         hostStyle: prev.hostStyle,
       });
       const nextOverrides: McpAppsCapabilities = { ...prevOverrides };
+      // A legacy profile links listing to reads until the first edit of either.
+      // Preserve the other switch even when the edited value matches the preset.
+      if (
+        key === "serverResources" &&
+        prevOverrides.serverResourcesList === undefined
+      ) {
+        nextOverrides.serverResourcesList = mcpAppsDimensionEnabled(
+          effectiveCapabilities,
+          "serverResourcesList"
+        );
+      }
       const presetValue = key === "contextDelivery" ? prevPreset.contextDelivery ?? true : prevPreset[key];
       if (nextEffective === presetValue) {
         // Toggle matches preset → drop the override (revert to preset
@@ -1870,9 +1885,7 @@ function McpAppsCapabilityMatrix({
                 description={description}
                 disabled={key === "contextDelivery" && (!advertised || !effectiveCapabilities.updateModelContext)}
                 effective={
-                  advertised && (key === "contextDelivery"
-                    ? effectiveCapabilities.updateModelContext && effectiveCapabilities.contextDelivery !== false
-                    : Boolean(effectiveCapabilities[key]))
+                  advertised && mcpAppsDimensionEnabled(effectiveCapabilities, key)
                 }
                 onToggle={(next) =>
                   advertised
@@ -1892,7 +1905,7 @@ function McpAppsCapabilityMatrix({
   );
 }
 
-/** Single boolean dimension row — technical key + toggle. */
+/** Single boolean dimension row. */
 function McpAppsDimensionRow({
   dimensionKey,
   label,

@@ -83,6 +83,7 @@ function slugForField(field: HostConfigFieldDef): string {
   // Keep links stable when the two directions get new display labels.
   if (field.id === "appsCap.updateModelContext") return "mcp-apps-update-model-context";
   if (field.id === "appsCap.contextDelivery") return "mcp-apps-context-delivery";
+  if (field.id === "appsCap.serverResourcesList") return "mcp-apps-widget-resource-listing";
   if (field.id.startsWith("capabilities.")) {
     return toKebab(field.id.replace(/^capabilities\./, ""));
   }

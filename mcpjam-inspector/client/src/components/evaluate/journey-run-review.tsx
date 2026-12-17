@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ConvexError } from "convex/values";
 import { Button } from "@mcpjam/design-system/button";
 import { DialogFooter } from "@mcpjam/design-system/dialog";
@@ -7,6 +7,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@mcpjam/design-system/select";
 import { useJourneyRunLaunch } from "@/components/evals/use-eval-handlers";
+import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
+import { environmentLabelsById } from "@/lib/environment-label";
 import type { EvalSuite } from "@/components/evals/types";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { formatRunCostEstimate, useJourneyRunCostEstimate } from "@/hooks/use-run-cost-estimate";
@@ -75,7 +77,13 @@ export function JourneyRunReview({
     legacyCase: caseChecks?.successPredicates,
     suppressedSuiteStandardCheckIds: caseChecks?.suppressedSuiteStandardCheckIds,
   })?.length);
-  const environments = useProjectEnvironments(canReview ? projectId : null, { includeAdhoc: true });
+  const reviewProjectId = canReview ? projectId : null;
+  const environments = useProjectEnvironments(reviewProjectId, { includeAdhoc: true });
+  const labelContext = useEnvironmentLabelContext(reviewProjectId, environments);
+  const labels = useMemo(
+    () => environmentLabelsById(environments ?? [], labelContext),
+    [environments, labelContext],
+  );
   const targets = environments?.filter((row) => suite.environmentIds?.includes(row.environmentId));
   const scope = journeyRunAttemptScope(projectId, suite._id, caseId, revisionId);
   const [attempt, setAttempt] = useState(() => readJourneyRunAttempt(scope));
@@ -176,7 +184,7 @@ export function JourneyRunReview({
             <SelectContent>
               {targets?.map((row) => (
                 <SelectItem key={row.environmentId} value={row.environmentId}>
-                  {row.name}
+                  {labels.get(row.environmentId)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -190,7 +198,7 @@ export function JourneyRunReview({
           {target && (
             <div>
               <dt className="text-muted-foreground">Target</dt>
-              <dd className="break-words">{target.name} · revision {target.revision}</dd>
+              <dd className="break-words">{labels.get(target.environmentId)} · revision {target.revision}</dd>
               {capability && (
                 <dd>{"reference" in capability
                   ? `Reference ${capability.reference.version}`

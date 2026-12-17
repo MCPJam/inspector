@@ -47,6 +47,35 @@ describe("caniuse capability catalog", () => {
     expect(getCaniuseSupportLevel(delivery, profile(true))).toBe("supported");
   });
 
+  it("reports only measured widget listing support, independently of reads", () => {
+    const field = hostConfigField("appsCap.serverResourcesList");
+    expect(field.label).toBe("resources/list(from widget)");
+    expect(field.description).toBe("Can a widget list the resources available on its MCP server?");
+    expect(getCaniuseCapabilityBySlug("mcp-apps-widget-resource-listing")?.field).toBe(field);
+    expect(PUBLIC_CAN_I_USE_FIELDS[PUBLIC_CAN_I_USE_FIELDS.indexOf(field) - 1].id)
+      .toBe("appsCap.serverResources");
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    expect(publicCaniuseFieldsWithData(subjects)).toContain(field);
+    const { config } = subjects["preset:claude"];
+    for (const [listing, expected] of [
+      [true, "Supported"],
+      [false, "Not supported"],
+      [undefined, "Not yet tested"],
+    ] as const) {
+      const level = getCaniuseSupportLevel(field, {
+        ...config,
+        mcpProfile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: {
+            serverResources: !listing,
+            ...(listing === undefined ? {} : { serverResourcesList: listing }),
+          } },
+        },
+      });
+      expect(getCaniuseSupportLabel(level)).toBe(expected);
+    }
+  });
+
   it("shows measured message declarations independently of emulation defaults", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     for (const [key, label] of [
