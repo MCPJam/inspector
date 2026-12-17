@@ -995,7 +995,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     subsection: "Agent tooling",
     label: "Block widgets from calling model-only tools",
     path: "mcpProfile.apps.blockModelOnlyCalls",
-    description: "When off, widgets can run model-only tools with the usual permissions and approvals.",
+    description: "When off, widgets can run model-only tools.",
     kind: { kind: "boolean" },
     read: (cfg) =>
       cfg.mcpProfile?.apps?.blockModelOnlyCalls ??
