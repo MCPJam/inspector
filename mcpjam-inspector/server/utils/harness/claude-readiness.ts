@@ -79,7 +79,7 @@ const waitForTools = `  if (turn.input) {
           const row = rows.find(row => row.name === name);
           const page = turn.pages.get(name);
           const listed = Array.isArray(row?.tools) && (mcpServers[name].type === "sdk" ||
-            (page?.complete === true && page.count === row.tools.length));
+            (page?.complete === true && (page.count === 0 || row.tools.length > 0)));
           return { name, status: page?.failed ? "failed" : row?.status ?? "pending", listed };
         });
         const snapshot = JSON.stringify(servers);

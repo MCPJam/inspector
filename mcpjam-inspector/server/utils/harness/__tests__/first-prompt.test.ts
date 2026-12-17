@@ -157,6 +157,57 @@ it.each([0, 13, 128])(
   },
 );
 
+const usable = { name: "echo", inputSchema: { type: "object" } };
+
+it.each([
+  [
+    "a top-level anyOf",
+    {
+      name: "choice",
+      inputSchema: {
+        type: "object",
+        anyOf: [{ required: ["a"] }, { required: ["b"] }],
+      },
+    },
+  ],
+  ["a duplicate name", usable],
+] as const)(
+  "releases the first prompt when Claude filters %s",
+  async (_, filtered) => {
+    const f = await fixture();
+    f.status.mockResolvedValue([
+      { name: "proxy", status: "connected", tools: [{ name: usable.name }] },
+    ]);
+    const pending = f.run();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.persona).not.toHaveBeenCalled();
+    f.reply({ result: { tools: [usable, filtered] } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.calls).toHaveLength(1);
+    await pending;
+  },
+);
+
+it("keeps the prompt blocked when Claude drops every listed tool", async () => {
+  const f = await fixture();
+  f.status.mockResolvedValue([
+    { name: "proxy", status: "connected", tools: [] },
+  ]);
+  const pending = f.run();
+  await vi.advanceTimersByTimeAsync(100);
+  f.reply({
+    result: { tools: [{ name: "invalid", inputSchema: { type: "string" } }] },
+  });
+  await vi.advanceTimersByTimeAsync(29_900);
+  expect(f.gate.failure?.code).toBe("server_not_connected");
+  expect(f.persona).not.toHaveBeenCalled();
+  expect(f.calls).toEqual([]);
+  const stopped = expect(pending).rejects.toThrow();
+  f.abort.abort();
+  await vi.advanceTimersByTimeAsync(100);
+  await stopped;
+});
+
 it("rejects a failed list even when Claude reports a connected empty inventory", async () => {
   const f = await fixture();
   f.status.mockResolvedValue([
