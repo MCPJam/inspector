@@ -45,6 +45,7 @@ import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
+import { resolveRoundTarget, verifyRoundTarget } from "./climb-target.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
 import { gatedFeatureRefusal } from "./gated-feature-errors.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
@@ -4545,6 +4546,8 @@ async function launchEvalRun(params: {
         ...(runAccounts ? { runAccounts } : {}),
       })
     : null;
+  const round = params.experiment;
+  const mockPin = round && resolveRoundTarget(round.request).mockPin;
   const open = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
     params.callerContext,
     convexAuthToken,
@@ -4558,7 +4561,7 @@ async function launchEvalRun(params: {
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
-      ...(params.experiment ? { mockPin: params.experiment.request } : {}),
+      ...(mockPin && { mockPin }),
       ...(reference && { journeyReferenceBase: reference }),
       ...(params.experiment?.request.liveSkillsEnabled ? { advertiseSkillsExtension: true } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
@@ -4581,6 +4584,14 @@ async function launchEvalRun(params: {
     },
     // A mock with sign-in refuses here, before the backend's own run refusal.
   ).catch(rethrowMockSignInRunRefusal).then(async connection => {
+    if (round) {
+      try {
+        await verifyRoundTarget(round.request, connection.manager);
+      } catch (error) {
+        await connection.manager.disconnectAllServers();
+        throw error;
+      }
+    }
     if (params.experiment?.request.liveSkillsEnabled) {
       await checkSkillConnection(connection.manager, params.experiment.request.mockServerId);
     }
@@ -4640,7 +4651,17 @@ async function launchEvalRun(params: {
       // the shared path resolve again — the run must be pinned to the
       // revision whose servers the manager just connected.
       ...(environmentLaunch ? { resolvedEnvironment: environmentLaunch } : {}),
-    }, params.experiment);
+    }, round && {
+      ...round,
+      verifyFresh: async (confirm) => {
+        const fresh = await open(connectionIdSets);
+        try {
+          await confirm(fresh.manager);
+        } finally {
+          await fresh.manager.disconnectAllServers();
+        }
+      },
+    });
   } catch (error) {
     await close();
     throw error;

@@ -1,3 +1,4 @@
+import { signBenchmark, type BenchmarkLaunch } from "./benchmark-launch.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   readClimbServerInstructionLabel,
@@ -133,11 +134,13 @@ type SuiteRunEnvironmentSnapshot = {
 };
 
 export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperimentLaunch & { climbId: string };
+type VerifyCompletion = (manager: import("../../routes/v1/climb-target.js").TargetManager) => Promise<void>;
 export type RoundLaunch = {
+  verifyFresh?: (confirm: VerifyCompletion) => Promise<void>;
   request: ExperimentLaunch;
   serverId: string;
   journeyReference?: import("./journey-reference-server.js").JourneyReferencePin;
-  register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean }>;
+  register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean; verifyCompletion?: VerifyCompletion }>;
 };
 
 export type SuiteRunRecorder = {
@@ -728,6 +731,7 @@ export const startSuiteRunWithRecorder = async ({
   iterationOverride,
   caseIds,
   scenarioSelection,
+  benchmark,
   journey,
   matchOptionsOverride,
   namedHostId,
@@ -808,6 +812,7 @@ export const startSuiteRunWithRecorder = async ({
    */
   caseIds?: string[];
   scenarioSelection?: ScriptedJourneySelection;
+  benchmark?: BenchmarkLaunch;
   journey?: HostedJourneyLaunch;
   /**
    * One-off match-option override for this run only. Convex
@@ -960,6 +965,7 @@ export const startSuiteRunWithRecorder = async ({
       toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),
+      ...(benchmark && { benchmarkProof: signBenchmark(benchmark) }),
       ...(scenarioSelection && journey && {
         scenarioSelection,
         journeyHostedProof: signJourneyLaunch(journey, {
@@ -1013,7 +1019,7 @@ export const startSuiteRunWithRecorder = async ({
     };
     // Journey and manual skill admission require the member's interactive
     // credential, even if the worker's delegated bearer has already renewed.
-    const startClient = journey?.admissionClient ??
+    const startClient = benchmark?.admissionClient ?? journey?.admissionClient ??
       (manualSkills && manualStartClient ? manualStartClient : convexClient);
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
@@ -1139,13 +1145,29 @@ export const startSuiteRunWithRecorder = async ({
   if (experiment) {
     // The first writer response can be lost before anything executes.
     // Registration elects a single executor even if a retry gets there first.
-    const { number, ownsExecution } = await experiment.register(runId);
+    const { number, ownsExecution, verifyCompletion } = await experiment.register(runId);
     if (typeof ownsExecution !== "boolean" || !Number.isInteger(number)) {
       throw new Error("Check the climb before retrying. The server did not confirm who will run the round.");
     }
     deduped = !ownsExecution;
     recorder.experiment = { ...experiment.request, serverId: origin.serverId, number,
       parentMockVersion: origin.parentMockVersion };
+    if (ownsExecution && experiment.request.pair && experiment.request.mockVersion === 0) {
+      const { verifyFresh } = experiment;
+      const finalize = recorder.finalize.bind(recorder);
+      recorder.finalize = async (args) => {
+        if (args.status === "completed") {
+          try {
+            if (!verifyFresh || !verifyCompletion) throw new Error("Missing build verification.");
+            await verifyFresh(verifyCompletion);
+          } catch (error) {
+            await finalize({ ...args, status: "failed", notes: "Could not confirm the registered build. Review the target before retrying." });
+            throw error;
+          }
+        }
+        return finalize(args);
+      };
+    }
     if (ownsExecution) {
       recorder.climbServerInstructionLabel = await readClimbServerInstructionLabel(
         convexClient,
@@ -1167,6 +1189,10 @@ export const startSuiteRunWithRecorder = async ({
         const reference = journeyReferenceSchema.safeParse(response.journeyReference);
         if (!reference.success || !isDeepStrictEqual(reference.data, journey.reference))
           throw missingJourneyIsolation();
+      } else if (benchmark?.mock && !journey) {
+        const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
+        if (!scope.success || scope.data.version !== benchmark.mock.mockVersion) throw missingJourneyIsolation();
+        benchmark.binding.run = scope.data;
       } else if (journey) {
         const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
         if (!scope.success || scope.data.version !== journey.mockVersion) throw missingJourneyIsolation();

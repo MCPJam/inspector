@@ -699,6 +699,7 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
  * {@link EvalRunProvenance} beside the mutation call that has to honour it.
  */
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
+  benchmark?: import("../../services/evals/benchmark-launch.js").BenchmarkLaunch;
   journey?: HostedJourneyLaunch;
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
@@ -3016,6 +3017,7 @@ export async function prepareEvalRun(
     caseIds,
     scenarioSelection,
     journey,
+    benchmark: request.benchmark,
     matchOptionsOverride,
     namedHostId,
     runGroupId,
