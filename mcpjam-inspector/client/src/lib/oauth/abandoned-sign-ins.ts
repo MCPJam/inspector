@@ -33,8 +33,14 @@ function readEntries(now: number): AbandonedSignIn[] {
 }
 
 function writeEntries(entries: AbandonedSignIn[]): void {
-  if (entries.length === 0) localStorage.removeItem(STORAGE_KEY);
-  else localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  try {
+    if (entries.length === 0) localStorage.removeItem(STORAGE_KEY);
+    else localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Full storage costs only the late-callback notice. The cancel or timeout
+    // that called this still has to finish.
+    return;
+  }
 }
 
 /** Call before the attempt's storage is cleared: the state is read from it. */

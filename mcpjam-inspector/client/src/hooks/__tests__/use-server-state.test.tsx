@@ -1993,6 +1993,28 @@ describe("useServerState OAuth callback failures", () => {
       expect(localStorage.getItem("mcp-oauth-flow-state-demo-server")).toBeNull();
     });
 
+    it("still ends the sign-in when storage is too full to record it", () => {
+      startSignIn("cancelled-state");
+      const dispatch = vi.fn();
+      const { result } = renderUseServerState(dispatch);
+      const setItem = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("full", "QuotaExceededError");
+        });
+      try {
+        act(() => result.current.handleRuntimeDisconnect("demo-server"));
+      } finally {
+        setItem.mockRestore();
+      }
+
+      expect(localStorage.getItem("mcp-oauth-pending")).toBeNull();
+      expect(dispatch).toHaveBeenCalledWith({
+        type: "DISCONNECT",
+        name: "demo-server",
+      });
+    });
+
     it("answers its late callback with a plain message and changes nothing", async () => {
       resetOAuthCallbackInboxForTests();
       startSignIn("cancelled-state");
@@ -2162,6 +2184,25 @@ describe("useServerState OAuth callback failures", () => {
       expect(handleOAuthCallbackMock).not.toHaveBeenCalled();
       expectNewerSignInUntouched(dispatch);
       expect(window.location.pathname).toBe("/playground");
+    });
+
+    it("does not fail a newer sign-in started while a denial is being read", async () => {
+      resetOAuthCallbackInboxForTests();
+      startNewerSignIn();
+      const dispatch = vi.fn();
+      const { result, rerender } = renderUseServerState(dispatch);
+
+      deliver("error=access_denied&state=newer-state", rerender);
+      act(() => result.current.handleRuntimeDisconnect("demo-server"));
+      localStorage.setItem("mcp-oauth-pending", "demo-server");
+      localStorage.setItem("mcp-oauth-issued-state-demo-server", "newest");
+
+      await waitFor(() => expect(window.location.pathname).not.toContain("oauth"));
+      expect(dispatch).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "CONNECT_FAILURE" })
+      );
+      expect(toastError).not.toHaveBeenCalled();
+      expect(localStorage.getItem("mcp-oauth-pending")).toBe("demo-server");
     });
 
     it("ignores the older attempt's denial", async () => {
@@ -2455,6 +2496,23 @@ describe("useServerState OAuth callback failures", () => {
         expect.objectContaining({ error: SIGN_IN_TIMED_OUT_MESSAGE })
       );
       expect(localStorage.getItem("mcp-oauth-pending")).toBe("demo-server");
+    });
+
+    it("keeps the error of a sign-in that already failed", async () => {
+      const appState = createAppState();
+      const dispatch = vi.fn();
+      const { result, rerender } = renderUseServerState(dispatch, appState);
+      await act(() => result.current.handleReconnect("demo-server"));
+      const failed = createAppState().servers;
+      failed["demo-server"].connectionStatus = "failed";
+      appState.servers = failed;
+      rerender();
+
+      act(() => elapseSignInTimeout());
+
+      expect(dispatch).not.toHaveBeenCalledWith(
+        expect.objectContaining({ error: SIGN_IN_TIMED_OUT_MESSAGE })
+      );
     });
 
     it("does not time out a sign-in the user canceled", async () => {

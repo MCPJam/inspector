@@ -1103,7 +1103,11 @@ export function useServerState({
         serverName,
         startSignInTimeout(() => {
           signInClocksRef.current.delete(serverName);
-          if (!isStaleOp(serverName, token))
+          // A sign-in that already failed keeps its own error.
+          const failed =
+            appStateServersRef.current[serverName]?.connectionStatus ===
+            "failed";
+          if (!failed && !isStaleOp(serverName, token))
             endTimedOutSignInRef.current(serverName);
         }),
       );
@@ -4062,7 +4066,12 @@ export function useServerState({
       };
       void authorizationFlowDigest(state)
         .then((digest) => {
+          // Canceled or replaced while the digest was computed.
+          const issuedStateNow = pendingServer
+            ? localStorage.getItem(`mcp-oauth-issued-state-${pendingServer}`)
+            : null;
           if (
+            issuedStateNow !== issuedState ||
             isStaleChatAuthCallback(
               hostedOAuthCallbackContext?.chatAuthContinuationId,
               digest,
