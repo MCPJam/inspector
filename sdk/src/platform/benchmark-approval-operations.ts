@@ -25,6 +25,7 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const request = z.strictObject({
+  verificationOf: id.optional(),
   approvedMock: z.strictObject({
     climbId: id,
     control: approvalMockPin,

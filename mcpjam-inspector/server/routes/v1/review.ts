@@ -123,6 +123,7 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const approvalRequest = z.strictObject({
+  verificationOf: text.optional(),
   approvedMock: z.strictObject({
     climbId: text,
     control: approvalMockPin,
@@ -144,10 +145,10 @@ const approvalRequest = z.strictObject({
 
 review.post("/projects/:projectId/benchmark-approvals", async (c) => {
   const projectId = projectIdOf(c);
-  const { planHash, inputHash, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
+  const { planHash, inputHash, verificationOf, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
   try {
     return v1Resource(c, await requestBenchmarkApproval(c, {
-      request: { ...selection, projectId }, planHash, inputHash,
+      request: { ...selection, projectId }, planHash, inputHash, ...(verificationOf && { verificationOf }),
     }));
   } catch (error) {
     throw gatedWriteError(error, "Benchmark approval");

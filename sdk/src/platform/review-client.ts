@@ -63,7 +63,7 @@ export type BenchmarkApproval = BenchmarkApprovalRef & {
 
 export abstract class ReviewClient extends MockServerClient {
   requestBenchmarkApproval(
-    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
+    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];verificationOf?:string;approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
     options?:Options
   ):Promise<BenchmarkApprovalRef>{
     return this.request("POST", `${project(projectId)}/benchmark-approvals`, { body }, options);

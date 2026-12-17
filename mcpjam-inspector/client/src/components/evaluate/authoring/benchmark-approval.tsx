@@ -19,6 +19,11 @@ import { buildProjectPath } from "@/lib/project-route";
 
 type Reference = { projectId: string; requestId: string };
 type RequestDetails = Reference & {
+  verification?: {
+    verificationOf: string;
+    remainingMicros: number;
+    limitMicros: number;
+  };
   canWithdraw?: boolean;
   stale?: boolean;
   targets?: {
@@ -75,7 +80,7 @@ const reasons: Record<string, string> = {
   UNSUPPORTED_BENCHMARK: "This Benchmark cannot run here",
   UNSUPPORTED_PROVIDER_PATH: "No supported provider for this check",
   JOURNEY_UNSUPPORTED_LAUNCH: "This Journey cannot run in this environment",
-  JOURNEY_STALE_PIN: "The saved Journey has changed",
+  JOURNEY_STALE_PIN: "The saved Journey has changed. Request a new plan.",
   EVAL_COST_UNBOUNDED: "No verified cost limit",
   UNSUPPORTED_TARGET: "Target not supported",
   ENVIRONMENT_UNAVAILABLE: "Environment unavailable",
@@ -177,6 +182,27 @@ function Decision({ plan }: { plan: RequestDetails }) {
           )}
         </p>
       </header>
+      {plan.verification && (
+        <section className="space-y-1 text-sm">
+          <h2 className="font-medium">Verification only</h2>
+          <p>
+            {usd(plan.verification.remainingMicros)} remains of the original{" "}
+            {usd(plan.verification.limitMicros)} budget. Approval does not add
+            funds or extend the expiry. Withdrawing stops future runs under the
+            whole budget.
+          </p>
+          <Link
+            className="underline"
+            to={buildProjectPath(
+              plan.projectId,
+              "/evaluate/preview?tab=benchmarks&approval=" +
+                encodeURIComponent(plan.verification.verificationOf),
+            )}
+          >
+            Review original approval
+          </Link>
+        </section>
+      )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-y py-4 text-sm">
         <dt className="text-muted-foreground">
           {plan.canWithdraw ||
@@ -325,9 +351,11 @@ function Decision({ plan }: { plan: RequestDetails }) {
               disabled={saving || (plan.requiresNarrowing && !narrow)}
               onClick={() => submit(true)}
             >
-              {plan.targets || plan.inventory?.length
-                ? "Approve Benchmark and Experiment"
-                : "Approve Benchmark"}
+              {plan.verification
+                ? "Approve verification"
+                : plan.targets || plan.inventory?.length
+                  ? "Approve Benchmark and Experiment"
+                  : "Approve Benchmark"}
             </Button>
           </div>
         </>
