@@ -802,6 +802,7 @@ describe("web routes — evals", () => {
       await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
       vi.mocked(fetch).mockClear();
       vi.mocked(createConvexClient).mockClear();
+      expect(benchmark.binding.bearer()).toBe("refreshed-jwt");
       await benchmark.verifyCompletion!();
       expect(createConvexClient).toHaveBeenCalledWith("refreshed-jwt");
       const calls = vi.mocked(fetch).mock.calls;

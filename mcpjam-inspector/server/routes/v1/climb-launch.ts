@@ -1,3 +1,4 @@
+import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
 import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -174,6 +175,7 @@ export async function registerRound(
   c: Context,
   experiment: ExperimentLaunch,
   runId: string,
+  runBearer: RunBearer,
 ) {
   const { climbId, mockServerId, mockVersion, kind, aimKey, summary } =
     experiment;
@@ -198,7 +200,7 @@ export async function registerRound(
     ) => {
       signal.throwIfAborted();
       if (identity.runId !== runId) throw new Error("Experiment run changed.");
-      const cell = await preflightRoundCell(c, {
+      const cell = await preflightRoundCell(bearerNow(runBearer), {
         climbId, executorId, runId, iterationId: identity.iterationId,
       });
       signal.throwIfAborted();
@@ -211,7 +213,7 @@ export async function registerRound(
       verifyCompletion: async (fresh: TargetManager) => {
         const buildId = await verifyRoundTarget(experiment, fresh);
         if (buildId)
-          await confirmRoundBuild(c, { climbId, runId, executorId, buildId });
+          await confirmRoundBuild(bearerNow(runBearer), { climbId, runId, executorId, buildId });
       },
     };
   };

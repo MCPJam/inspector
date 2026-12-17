@@ -138,6 +138,7 @@ type VerifyCompletion = (manager: import("../../routes/v1/climb-target.js").Targ
 type ArmPreflight = Parameters<typeof import("./experiment-journey.js").runBoundedExperimentCell>[0]["preflight"];
 
 export type RoundLaunch = {
+  admissionClient?: ConvexHttpClient;
   reviewed?: { hostConfig: Record<string, unknown>; caseIds: string[]; repetitions: number };
   verifyFresh?: (confirm: VerifyCompletion) => Promise<void>;
   request: ExperimentLaunch;
@@ -148,7 +149,7 @@ export type RoundLaunch = {
 
 export type SuiteRunRecorder = {
   reviewedBenchmarkCell?: true;
-  benchmarkJourney?: BenchmarkLaunch;
+  benchmarkJourney?: BenchmarkLaunch & { dispatchClient: ConvexHttpClient };
   armExecution?: { ownsExecution: boolean; preflight?: ArmPreflight };
   runId: string;
   suiteId: string;
@@ -1028,12 +1029,12 @@ export const startSuiteRunWithRecorder = async ({
     };
     // Journey and manual skill admission require the member's interactive
     // credential, even if the worker's delegated bearer has already renewed.
-    const startClient = benchmark?.admissionClient ?? journey?.admissionClient ??
+    const startClient = experiment?.admissionClient ?? benchmark?.admissionClient ?? journey?.admissionClient ??
       (manualSkills && manualStartClient ? manualStartClient : convexClient);
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
-          ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
+          ? startClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
           : startClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
@@ -1152,7 +1153,7 @@ export const startSuiteRunWithRecorder = async ({
     suiteId,
     runId,
   });
-  if (benchmark && scenarioSelection) recorder.benchmarkJourney = benchmark;
+  if (benchmark && scenarioSelection) recorder.benchmarkJourney = { ...benchmark, dispatchClient: convexClient };
   if (experiment) {
     // The first writer response can be lost before anything executes.
     // Registration elects a single executor even if a retry gets there first.

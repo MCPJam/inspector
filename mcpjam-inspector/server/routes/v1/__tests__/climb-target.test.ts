@@ -176,8 +176,8 @@ it("only the winning caller can recheck its own iteration with the original exec
   const submit = vi.mocked(submitRound);
   submit.mockResolvedValueOnce({ number: 2, ownsExecution: false })
     .mockResolvedValueOnce({ number: 2, ownsExecution: true });
-  expect(await registerRound(c, request, "r")).not.toHaveProperty("preflight");
-  const receipt = await registerRound(c, request, "r");
+  expect(await registerRound(c, request, "r", "member")).not.toHaveProperty("preflight");
+  const receipt = await registerRound(c, request, "r", "member");
   if (!("preflight" in receipt)) throw new Error("Missing preflight");
   const signal = new AbortController().signal;
   const identity = { runId: "r", iterationId: "i" };
@@ -186,7 +186,7 @@ it("only the winning caller can recheck its own iteration with the original exec
   expect(preflightRoundCell).not.toHaveBeenCalled();
   vi.mocked(preflightRoundCell).mockRejectedValue(new Error("Stopped"));
   await expect(receipt.preflight(identity, signal)).rejects.toThrow("Stopped");
-  expect(preflightRoundCell).toHaveBeenCalledWith(c, {
+  expect(preflightRoundCell).toHaveBeenCalledWith("member", {
     ...identity, climbId: request.climbId, executorId: submit.mock.calls[1][1].executorId,
   });
 });

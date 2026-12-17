@@ -46,6 +46,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
 import { resolveRoundTarget, verifyRoundTarget } from "./climb-target.js";
+import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
 import { gatedFeatureRefusal } from "./gated-feature-errors.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
@@ -4442,7 +4444,7 @@ async function launchEvalRun(params: {
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
-  convexAuthToken: string;
+  convexAuthToken: RunBearer;
   /**
    * The vocabulary this request negotiated. Inline tests reach storage from
    * here, so they answer to the same refusal the case routes apply — without
@@ -4870,12 +4872,11 @@ evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
     reviewed,
     serverId,
     ...(journeyReference && { journeyReference }),
-    register: (runId) => registerRound(c, experiment, runId),
   });
 });
 
 async function launchSingle(
-  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: RoundLaunch,
+  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: Omit<RoundLaunch, "register">,
 ) {
   if (Object.hasOwn(rawBody, "scenarioSelection")) {
     return v1Error(
@@ -4912,12 +4913,7 @@ async function launchSingle(
   // letting the detached run die later with an opaque stream error.
   assertInlineTestModelsValid(body.tests, body.modelApiKeys);
 
-  // Resolved once, synchronously: the background task captures this token
-  // in its closure (its TTL covers a capped run; see v1-convex-token.ts).
-  // It is ALSO the bearer handed to the manager: the manager's
-  // bearer-forwarding paths (hosted OAuth force-refresh, secret reveal)
-  // hit Convex's JWT-only surfaces, where an `sk_` API key is useless —
-  // same swap `runEphemeralConnection` does for the synchronous routes.
+  // Only a reviewed pair carries a renewing identity past the request.
   const convexAuthToken = await getConvexBearerForRequest(c);
 
   const reviewed = experiment?.reviewed;
@@ -5029,21 +5025,31 @@ async function launchSingle(
   // Manual connection lifecycle (mirrors the web stream-test-case route):
   // the manager must outlive this request — it is the background task's MCP
   // transport — so `withManager`'s request-scoped teardown can't be used.
+  let renewal: Awaited<ReturnType<typeof hostedRunBearer>>;
   let released = false;
   const releaseSlotOnce = () => {
     if (!released) {
       released = true;
+      renewal?.stop();
       releaseRunSlot(slotKey);
     }
   };
 
   try {
+    if (experiment?.request.pair) {
+      renewal = await hostedRunBearer(c, projectId, convexAuthToken);
+    }
+    const runBearer = renewal ?? convexAuthToken;
     const launched = await launchEvalRun({
-      experiment,
+      experiment: experiment && {
+        ...experiment,
+        ...(renewal && { admissionClient: createConvexClients(convexAuthToken).convexClient }),
+        register: (runId) => registerRound(c, experiment.request, runId, runBearer),
+      },
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
-      convexAuthToken,
+      convexAuthToken: runBearer,
       vocabulary: vocabularyOf(c),
       hostConfig: runHostConfig,
       hostAttachments,

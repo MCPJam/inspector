@@ -265,7 +265,8 @@ export async function startHostedEval(
       const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
       const runBearer = await hostedRunBearer(c, body.projectId, requestBearer);
       const convexAuthToken: RunBearer = runBearer ?? requestBearer;
-      if (journey) journey.binding.bearer = () => bearerNow(convexAuthToken);
+      const binding = benchmark?.binding ?? journey?.binding;
+      if (binding) binding.bearer = () => bearerNow(convexAuthToken);
       const close = async () => {
         runBearer?.stop();
         await (groups ? groups.close() : manager.disconnectAllServers());
