@@ -536,6 +536,23 @@ describe("suiteRunBlockedReason", () => {
       }),
     ).toBeNull();
   });
+
+  it("blocks a run whose server group has a deleted server", () => {
+    expect(
+      suiteRunBlockedReason({
+        caseCount: 1,
+        hasServersConfigured: true,
+        isEnvironmentSuite: true,
+        isRerunning: false,
+        isReplaying: false,
+        runningTestCase: false,
+        deletedServerReason:
+          'Server "billing" in this suite\'s server group was deleted. Pick another server or group in suite settings.',
+      }),
+    ).toBe(
+      'Server "billing" in this suite\'s server group was deleted. Pick another server or group in suite settings.',
+    );
+  });
 });
 
 describe("SUITE_RUN_HISTORY_PAGE_SIZE", () => {

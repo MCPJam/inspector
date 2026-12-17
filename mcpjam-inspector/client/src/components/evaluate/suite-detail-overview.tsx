@@ -41,6 +41,7 @@ import {
 } from "@/lib/mcpjam-agent/eval-workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  formatDeletedServerActionReason,
   formatDeletedServerSummary,
   suiteDeletedServerNames,
 } from "../evals/deleted-server-helpers";
@@ -519,6 +520,7 @@ export function SuiteDetailOverview({
       ? state.suites[evalSuiteKey({ projectId, suiteId: suite._id })]
       : undefined,
   );
+  const deletedNamesForRun = suiteDeletedServerNames(suite);
   const runBlockedReason = suiteRunBlockedReason({
     caseCount: cases.length,
     draftCount: generation?.drafts.length ?? 0,
@@ -531,6 +533,10 @@ export function SuiteDetailOverview({
     isReplaying: replayingRunId != null,
     runningTestCase: runningTestCaseId != null,
     evalRunsDisabledReason,
+    deletedServerReason:
+      deletedNamesForRun.length > 0
+        ? formatDeletedServerActionReason(deletedNamesForRun)
+        : null,
   });
   const runDisabled = Boolean(runBlockedReason);
   const hasCases = cases.length > 0;

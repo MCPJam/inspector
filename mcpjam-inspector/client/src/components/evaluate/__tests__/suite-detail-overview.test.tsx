@@ -1170,6 +1170,42 @@ it("offers Suite settings instead of Retry on the import review screen when a sa
   expect(onEditSuite).toHaveBeenCalledOnce();
 });
 
+it("keeps Run off when a server in the suite group was deleted", () => {
+  const onRerun = vi.fn();
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite({
+        environmentIds: ["env_1"],
+        environmentTargets: [
+          {
+            environmentId: "env_1",
+            hostName: "Claude",
+            serverNames: ["search"],
+            deletedServerNames: ["billing"],
+            pluginVersionCount: 0,
+          },
+        ],
+      })}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={onRerun}
+      onEditSuite={vi.fn()}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  const run = screen.getByRole("button", { name: "Run" });
+  expect(run).toBeDisabled();
+  fireEvent.click(run);
+  expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
+  expect(onRerun).not.toHaveBeenCalled();
+});
+
 /**
  * A suite whose configuration lives in a repository.
  *
