@@ -3039,9 +3039,10 @@ export function useServerState({
     }
 
     const observed = new Set<string>();
+    const overrideObserved = new Set<string>();
     for (const [name, server] of Object.entries(appState.servers)) {
-      if (server.connectionStatus !== "connected") continue;
-      observed.add(name);
+      const connected = server.connectionStatus === "connected";
+      if (!connected && server.connectionStatus !== "connecting") continue;
 
       const resolved = tryResolveProjectServer(name);
       const serverId = resolved?.serverId;
@@ -3061,7 +3062,20 @@ export function useServerState({
         !hostArrived &&
         lastRevalidatedOverrideRef.current.has(name) &&
         lastRevalidatedOverrideRef.current.get(name) !== serverOverride;
+      overrideObserved.add(name);
+      // An override edited mid-connect stays unconsumed, so the re-test after
+      // the connect lands still knows about it.
+      if (!connected && overrideEdited) continue;
+      // The edit also drops a recorded refusal. Consume it on the next pass,
+      // once the cleared entry is what the reconnect resolves against.
+      if (overrideEdited && server.unsupportedHostProtocolPin) {
+        observed.add(name);
+        dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name, pin: undefined });
+        continue;
+      }
       lastRevalidatedOverrideRef.current.set(name, serverOverride);
+      if (!connected) continue;
+      observed.add(name);
       // Same precedence as the connect resolver (shared helper) so the
       // "did the effective version change?" decision matches what we would
       // actually connect with — including the config pin and the 2026 era
@@ -3155,7 +3169,7 @@ export function useServerState({
       }
     }
     for (const name of Array.from(lastRevalidatedOverrideRef.current.keys())) {
-      if (!observed.has(name)) {
+      if (!overrideObserved.has(name)) {
         lastRevalidatedOverrideRef.current.delete(name);
       }
     }

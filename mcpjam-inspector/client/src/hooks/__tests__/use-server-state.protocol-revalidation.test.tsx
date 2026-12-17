@@ -611,6 +611,59 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
     expect(reconnectServerMock).toHaveBeenCalledTimes(1);
   });
 
+  it("reports an already recorded refusal again when removing an override exposes that pin", async () => {
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: PIN_REFUSAL,
+    });
+    const appState = buildConnectedAppState();
+    appState.servers["demo-server"] = {
+      ...appState.servers["demo-server"],
+      unsupportedHostProtocolPin: "2025-06-18",
+    };
+    const profile = { mcpProtocolVersion: "2025-06-18" };
+    const hostId = "host-codex-cli";
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(
+      dispatch,
+      {
+        profile,
+        hostConfig: buildHostConfig({
+          srv_demo: { mcpProtocolVersionOverride: "2026-07-28" },
+        }),
+        hostId,
+      },
+      appState,
+    );
+    await flushAsyncWork(5);
+
+    const overrideRemoved = { profile, hostConfig: buildHostConfig(), hostId };
+    rerender(overrideRemoved);
+    await flushAsyncWork(5);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "PROTOCOL_PIN_UNSUPPORTED",
+      name: "demo-server",
+      pin: undefined,
+    });
+
+    // Drop the refusal marker the way the reducer would.
+    rerender({ ...overrideRemoved, appState: buildConnectedAppState() });
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_FAILURE",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(1);
+    expect(
+      reconnectServerMock.mock.calls[0][2].connectionDefaults
+        .mcpProtocolVersion,
+    ).toBe("2025-06-18");
+  });
+
   it("does not record a refusal from a client switch that a pin edit superseded", async () => {
     let resolveSwitch!: (value: { success: false; error: string }) => void;
     reconnectServerMock
@@ -822,6 +875,62 @@ describe("connecting as a lead client whose pin the server does not offer", () =
     ).toBe("2025-06-18");
     expect(dispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+  });
+
+  it("reports the refusal when an override is removed while the auto-connect is in flight", async () => {
+    let finishConnect: (value: unknown) => void = () => {};
+    reconnectServerMock
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishConnect = resolve;
+        }),
+      )
+      .mockResolvedValue({ success: false, error: PIN_REFUSAL });
+    const connectingState = buildDisconnectedAppState();
+    connectingState.servers["demo-server"] = {
+      ...connectingState.servers["demo-server"],
+      connectionStatus: "connecting",
+    };
+    const overridden = {
+      ...codexCli,
+      hostConfig: buildHostConfig({
+        srv_demo: { mcpProtocolVersionOverride: "2026-07-28" },
+      }),
+    };
+    const dispatch = vi.fn();
+    const { result, rerender } = renderRevalidationHook(
+      dispatch,
+      overridden,
+      buildDisconnectedAppState(),
+    );
+
+    let connecting: Promise<unknown> = Promise.resolve();
+    act(() => {
+      connecting = result.current.ensureServersReady(["demo-server"], {
+        automatic: true,
+      });
+    });
+    await waitFor(() => expect(reconnectServerMock).toHaveBeenCalledOnce());
+    rerender({ ...overridden, appState: connectingState });
+    rerender(codexCli);
+    await act(async () => {
+      finishConnect({ success: true, initInfo: null });
+      await connecting;
+    });
+    rerender({ ...codexCli, appState: buildConnectedAppState() });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_FAILURE",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "PROTOCOL_PIN_UNSUPPORTED" }),
     );
   });
 
