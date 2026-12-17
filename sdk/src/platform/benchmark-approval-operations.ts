@@ -25,6 +25,7 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const request = z.strictObject({
+  limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   verificationOf: id.optional(),
   approvedMock: z.strictObject({
     climbId: id,
@@ -44,7 +45,11 @@ const request = z.strictObject({
   repetitions: z.number().int().min(1).max(64),
   planHash: digest,
   inputHash: digest,
-});
+}).refine(
+  (plan) => plan.limitMicros === undefined ||
+    !(plan.approvedMock || plan.approvedPreview || plan.verificationOf),
+  { message: "Set the spending limit only on the original Benchmark request.", path: ["limitMicros"] },
+);
 const reference = z.strictObject({ project, requestId: id });
 function approvalLink({ projectId, requestId }: BenchmarkApprovalRef): PlatformResourceRef[] {
   const type = "preview_approval";
@@ -59,7 +64,7 @@ export const requestBenchmarkApprovalOperation: PlatformOperation<
   name: "request_benchmark_approval",
   title: "Request Benchmark approval",
   description:
-    "Send the exact selection and hashes from the reviewed Benchmark plan. Save the request ID and check its status. This does not approve, launch or spend.",
+    "Send the exact selection and hashes from the reviewed Benchmark plan. Only on the initial request, set limitMicros to the requested cumulative ceiling in millionths of a US dollar. Experiment and verification requests reuse the remaining balance. Save the request ID and check its status. This does not approve, launch or spend.",
   inputSchema: request,
   readOnly: false,
   risk: "none",
