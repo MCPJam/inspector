@@ -9,6 +9,14 @@ import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
 import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
+import type {
+  AdoptEvalJourneyBody,
+  PlatformEvalJourneyHead,
+  PlatformEvalJourneyPin,
+  PlatformEvalJourneyRevision,
+  PlatformSavedEvalJourney,
+  SaveEvalJourneyBody,
+} from "./eval-journeys.js";
 import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
@@ -753,6 +761,10 @@ export const DEFAULT_PLATFORM_USER_AGENT = `mcpjam-sdk/${readSdkVersion()}`;
 function isBrowserPage(): boolean {
   const scope = globalThis as { window?: unknown; document?: unknown };
   return scope.window !== undefined && scope.document !== undefined;
+}
+
+function evalJourneyPinPath(params: { projectId: string; suiteId: string; caseId: string }) {
+  return `/projects/${encodeURIComponent(params.projectId)}/eval-suites/${encodeURIComponent(params.suiteId)}/cases/${encodeURIComponent(params.caseId)}/journey`;
 }
 
 export class PlatformApiClient extends ReportClient {
@@ -3131,6 +3143,46 @@ export class PlatformApiClient extends ReportClient {
       { query: { cursor: params.cursor, limit: params.limit } },
       options
     );
+  }
+
+  listEvalJourneys(
+    params: { projectId: string; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<PlatformEvalJourneyHead>> {
+    return this.request("GET", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`, {
+      query: { cursor: params.cursor, limit: params.limit },
+    }, options);
+  }
+
+  getEvalJourneyRevision(
+    params: { projectId: string; revisionId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRevision> {
+    return this.request("GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/revisions/${encodeURIComponent(params.revisionId)}`,
+      {}, options);
+  }
+
+  saveEvalJourney(
+    params: { projectId: string; body: SaveEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformSavedEvalJourney> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
+      { body: params.body }, options);
+  }
+
+  getEvalJourneyPin(
+    params: { projectId: string; suiteId: string; caseId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request("GET", evalJourneyPinPath(params), {}, options);
+  }
+
+  adoptEvalJourney(
+    params: { projectId: string; suiteId: string; caseId: string; body: AdoptEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request("PUT", evalJourneyPinPath(params), { body: params.body }, options);
   }
 
   /** Verified source of the imported case used by one saved iteration. */

@@ -186,6 +186,13 @@ import {
   updateSessionNoteOperation,
 } from "./review-operations.js";
 import {
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  adoptEvalJourneyOperation,
+} from "./eval-journey-operations.js";
+import {
   createSubmitClimbRoundOperation,
   getClimbChangesOperation,
   getClimbOperation,
@@ -19927,6 +19934,11 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  adoptEvalJourneyOperation,
   getEvalIterationOriginOperation,
   cancelEvalRunOperation,
   waiveEvalGateOperation,

@@ -81,6 +81,18 @@ describe("generic app sign-in return path", () => {
     expect(readAppSignInReturnPath()).toBe(`/p/${A}/servers?a=1#b`);
   });
 
+  it("captures and restores an organization billing page URL", () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/organizations/org_1/billing?tab=invoices#history",
+    );
+    captureAppSignInReturnPath();
+    expect(consumeAppSignInReturnPath()).toBe(
+      "/organizations/org_1/billing?tab=invoices#history",
+    );
+  });
+
   it("queues scoped AuthKit returns but leaves unscoped returns immediate", () => {
     const path = `/p/${A}/evals?view=runs#case-3`;
     expect(queueProjectSignInReturnPath(path)).toBe(true);

@@ -178,7 +178,7 @@ export function CombinedRunContent({
     suiteRuns,
     allIterations,
     previousRunId,
-    matchSelectedPairings: isFiltered,
+    selectedPairings: isFiltered ? targets : undefined,
   });
   const previousLaunch = previousLaunchRuns(
     selectedRuns,
@@ -392,7 +392,7 @@ export function CombinedRunContent({
               />
             </div>
           ) : null}
-          <div className="border-t border-border/40">
+          <div className="min-w-0">
             <RunResultsMatrix
               onEditCase={onEditCase}
               onEditEvaluator={onEditEvaluator}
