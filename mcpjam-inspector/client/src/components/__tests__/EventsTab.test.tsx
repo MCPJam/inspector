@@ -671,7 +671,7 @@ describe("EventsTab (local)", () => {
     expect(within(card).getByText("srv-sub-other")).toBeInTheDocument();
     expect(within(card).getByText(/The receiver returned an error/)).toBeInTheDocument();
     expect(within(card).getByTestId("observed-state")).toHaveTextContent(
-      "Active",
+      "Subscribed",
     );
     await openWorkspaceView("Occurrences");
 
@@ -858,6 +858,23 @@ describe("EventsTab (local)", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("resumes a terminated webhook even when its desired state is active", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    mockListLocal.mockResolvedValue([subscriptionView({ observedState: "terminated" })]);
+    mockSetLocalState.mockResolvedValue(
+      subscriptionView({ generation: 3, observedState: "pending", serverSubscriptionId: undefined }),
+    );
+    renderTab();
+    await screen.findByTestId("events-activity");
+    await openWorkspaceView("Subscriptions");
+    const card = await screen.findByTestId("subscription-esub_1");
+    fireEvent.click(within(card).getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(within(card).getByTestId("observed-state")).toHaveTextContent("Connecting"));
+    expect(mockSetLocalState).toHaveBeenCalledWith("esub_1", "active");
+    emitFrame({ type: "subscription", subscription: subscriptionView({ generation: 3 }) });
+    expect(within(card).getByTestId("observed-state")).toHaveTextContent("Subscribed");
+  });
+
   it("pauses a subscription through the local route", async () => {
     mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
     mockListLocal.mockResolvedValue([subscriptionView()]);
@@ -866,7 +883,7 @@ describe("EventsTab (local)", () => {
       subscriptionView({
         generation: 3,
         desiredState: "paused",
-        observedState: "paused",
+        observedState: "active",
       }),
     );
     renderTab();
@@ -878,6 +895,20 @@ describe("EventsTab (local)", () => {
     await waitFor(() =>
       expect(mockSetLocalState).toHaveBeenCalledWith("esub_1", "paused"),
     );
+    const badge = within(card).getByTestId("observed-state");
+    await waitFor(() => expect(badge).toHaveTextContent("Pausing"));
+    for (const [observedState, label] of [
+      ["pending", "Pausing"],
+      ["error", "Error"],
+      ["terminated", "Terminated"],
+      ["paused", "Paused"],
+    ] as const) {
+      emitFrame({
+        type: "subscription",
+        subscription: subscriptionView({ generation: 3, desiredState: "paused", observedState }),
+      });
+      expect(badge).toHaveTextContent(label);
+    }
     expect(
       await within(card).findByRole("button", { name: /Resume/ }),
     ).toBeInTheDocument();

@@ -487,7 +487,6 @@ function EventsTabContent({
       });
       setActiveTab("subscriptions");
       setWorkspaceSelected(true);
-      if (hosted || value.mode !== "webhook") toast.success(`Subscribed to ${event.name}`);
     } catch (error) {
       toast.error(errorMessage(error, "Could not subscribe. Try again."));
     } finally {
@@ -714,7 +713,7 @@ function EventsTabContent({
           ) : (
             <BellPlus className="size-4" />
           )}
-          {subscribing ? "Subscribing…" : "Subscribe"}
+          {subscribing ? "Connecting…" : "Subscribe"}
         </Button>
       }
       subscribeContent={
