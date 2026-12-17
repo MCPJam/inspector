@@ -1,4 +1,5 @@
 import { useCaniuseMode } from "@/lib/use-caniuse-theme";
+import type { ThemeMode } from "@/types/preferences/theme";
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@mcpjam/design-system/cn";
 import { Download, Link2, Share2 } from "lucide-react";
@@ -77,13 +78,14 @@ export function CaniuseShareDialog({
 }
 
 export function CaniuseImageShareDialog({
-  title, url, post, filename, draw, iconOnly = false,
+  title, url, post, filename, draw, artworkMode = "dark", iconOnly = false,
 }: {
   title: string;
   url: string;
   post: string;
   filename: string;
-  draw: (canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
+  artworkMode?: ThemeMode;
+  draw: (canvas: HTMLCanvasElement, signal: AbortSignal, mode: ThemeMode) => Promise<void>;
   iconOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -101,7 +103,7 @@ export function CaniuseImageShareDialog({
     if (!open || !canvas) return;
     const controller = new AbortController();
     setImageState("loading");
-    void draw(canvas, controller.signal).then(
+    void draw(canvas, controller.signal, artworkMode).then(
       () => {
         if (!controller.signal.aborted) setImageState("ready");
       },
@@ -110,7 +112,7 @@ export function CaniuseImageShareDialog({
       },
     );
     return () => controller.abort();
-  }, [open, canvas, draw]);
+  }, [open, canvas, draw, artworkMode]);
 
   async function copyLink() {
     try {
@@ -170,7 +172,7 @@ export function CaniuseImageShareDialog({
             ref={setCanvas}
             width={CARD_WIDTH}
             height={CARD_HEIGHT}
-            className="dark caniuse-artwork block h-auto w-full"
+            className={cn(artworkMode, "caniuse-artwork block h-auto w-full")}
             role="img"
             aria-label={post}
           />
