@@ -98,13 +98,13 @@ describe("startSuiteRunWithRecorder", () => {
     };
     try {
       expect(
-        (await startSuiteRunWithRecorder(args)).recorder.reviewedPinnedTrace,
+        (await startSuiteRunWithRecorder(args)).recorder.reviewedBenchmarkCell,
       ).toBeUndefined();
       const { recorder } = await startSuiteRunWithRecorder({
         ...args,
         benchmark,
       });
-      expect(recorder.reviewedPinnedTrace).toBe(true);
+      expect(recorder.reviewedBenchmarkCell).toBe(true);
       expect(recorder.benchmarkJourney).toBeUndefined();
       start.mockResolvedValueOnce({
         runId: "run",
@@ -113,7 +113,7 @@ describe("startSuiteRunWithRecorder", () => {
       });
       expect(
         (await startSuiteRunWithRecorder({ ...args, benchmark })).recorder
-          .reviewedPinnedTrace,
+          .reviewedBenchmarkCell,
       ).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();

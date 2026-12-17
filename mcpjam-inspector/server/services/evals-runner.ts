@@ -80,6 +80,7 @@ import {
   type UsageTotals,
 } from "./evals/types";
 import { journeyPrompts, journeyVerdictTurns } from "./evals/journey-recording";
+import { hasRequiredToolChecks } from "./evals/pinned-call-grading";
 import { buildEvalIterationVerdict } from "./evals/iteration-verdict";
 import {
   assessAgentActivity,
@@ -5592,8 +5593,9 @@ const runLocalIteration = async ({
   // is carried out-of-band via `withSystemPrefix` (SSE) + persistence. Pinned
   // fields stay empty/false here (streaming quick-run rejects pinned/model-free
   // up front in `streamTestCase` until PR5).
+  const reviewedModelFree = recorder?.reviewedBenchmarkCell && !caseNeedsModel && !test.frozenRun;
   const acc: LocalEvalTurnAcc = {
-    ...(recorder?.reviewedPinnedTrace && !caseNeedsModel && !test.frozenRun
+    ...(reviewedModelFree
       ? { pinnedTrace: new Map<ModelMessage, ModelMessage[]>() }
       : {}),
     conversationMessages: [],
@@ -5710,9 +5712,13 @@ const runLocalIteration = async ({
   // the failure path declares the same checks. A frozen run's prompts become
   // pinned calls, and a prompt case has no such default, so only a frozen case
   // that had prompt steps goes without it.
+  const reviewedToolChecks =
+    reviewedModelFree &&
+    !test.probeConfig &&
+    hasRequiredToolChecks(resolvedSteps);
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun?.hasPromptSteps && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
+    : !reviewedToolChecks && !test.frozenRun?.hasPromptSteps && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)
@@ -6183,6 +6189,7 @@ const runLocalIteration = async ({
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+    stepState.reviewedToolChecks = reviewedToolChecks;
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
     const stepOutcome = await executeStepsWithClientControls({
