@@ -420,7 +420,56 @@ test("HTML reporter output has no internal names or raw JSON dumps", async () =>
     assert.doesNotMatch(out.stdout, /eval-case/);
     assert.doesNotMatch(out.stdout, /platform:toolExecution/);
     assert.doesNotMatch(out.stdout, /"billingPaymentId"/);
+    assert.match(out.stdout, /<dl class="tool-args"><dt>id<\/dt><dd>1<\/dd><\/dl>/);
   } finally {
     await identity.close();
+  }
+});
+
+test("missing suite.id with --upload gives validation guidance including registration command", async () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "mcpjam-missing-id-"));
+  const suitePath = path.join(cwd, "no-id.yaml");
+  writeFileSync(
+    suitePath,
+    `schemaVersion: "2"
+mode: agentWorkflow
+reportingMode: standard
+suite:
+  name: Missing ID Suite
+target:
+  servers:
+    - name: notes
+defaults:
+  model: anthropic/claude-haiku-4.5
+cases:
+  - id: c1
+    title: Reads note
+    steps:
+      - id: s1
+        kind: prompt
+        prompt: Read note 1.
+`
+  );
+
+  try {
+    const out = await captureProcessOutput(() =>
+      main(["node", "mcpjam", "test", suitePath, "--upload", "--project", "proj_1"], {
+        telemetry: telemetryDisabled,
+        localTest: {
+          cwd,
+          env: { ANTHROPIC_API_KEY: PROVIDER_KEY },
+          isTTY: false,
+        },
+      })
+    );
+
+    assert.equal(process.exitCode, 2);
+    assert.match(out.stderr, /Add suite\.id to the suite file/);
+    assert.match(
+      out.stderr,
+      /mcpjam cloud eval run --file .*no-id\.yaml --project proj_1/
+    );
+  } finally {
+    process.exitCode = 0;
   }
 });

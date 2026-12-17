@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   SuiteFileRunError,
   applyUploadOutcomeToReport,
+  buildRegisterSuiteCommand,
   createSuiteFileRunner,
   formatLocalEvalRunSummary,
   loadEvalSuiteFile,
@@ -555,6 +556,20 @@ export function registerTestCommand(
           if (error instanceof SuiteFileRunError) {
             if (bindingError && error.code === "SERVER_BINDING_MISSING")
               throw bindingError;
+            if (
+              error.code === "SUITE_FILE_INVALID" &&
+              /\bsuite\.id\b/.test(error.message)
+            ) {
+              const registerCmd = buildRegisterSuiteCommand(
+                file,
+                options.project
+              );
+              throw cliError(
+                error.code,
+                `${error.message}\nAdd suite.id to the suite file, then register it with \`${registerCmd}\` before uploading.`,
+                localTestExitCodeForError(error)
+              );
+            }
             throw refusalToCliError(error);
           }
           // Unknown before any evidence came back: setup.

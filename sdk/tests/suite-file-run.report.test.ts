@@ -132,7 +132,7 @@ describe("the local report", () => {
     const xml = renderStructuredRunJUnitXml(result.report);
     expect(html).toContain('<details class="case-evidence">');
     expect(html).toContain("<code>read_note</code>");
-    expect(html).toContain("&quot;id&quot;: &quot;7&quot;");
+    expect(html).toContain("<dt>id</dt><dd>7</dd>");
     expect(xml).toContain("<system-out>case c_read: passed · 2 iterations");
     expect(xml).toContain("tool call read_note {&quot;id&quot;:&quot;7&quot;}");
     for (const iteration of result.cases[0]!.iterations) {

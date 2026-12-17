@@ -24,6 +24,7 @@ import {
   type LocalEvalRunReport,
 } from "./suite-file-run/report.js";
 import {
+  formatLocalFailureText,
   LOCAL_RUN_EVIDENCE_STYLE,
   localRunCaseEvidenceText,
   renderLocalRunEvidenceHtml,
@@ -1026,11 +1027,15 @@ function renderHtmlCase(
       ? ""
       : ` <span class="note">(${escapeHtml(entry.category)})</span>`;
 
+  const errorText = entry.error
+    ? isLocal
+      ? formatLocalFailureText(entry.error)
+      : entry.error
+    : undefined;
+
   return `<article class="case ${caseClass}">
   <h3>${escapeHtml(entry.title)}${categorySuffix}</h3>
-  ${
-    entry.error ? `<p class="${errorClass}">${escapeHtml(entry.error)}</p>` : ""
-  }
+  ${errorText ? `<p class="${errorClass}">${escapeHtml(errorText)}</p>` : ""}
   ${details}
 </article>`;
 }
