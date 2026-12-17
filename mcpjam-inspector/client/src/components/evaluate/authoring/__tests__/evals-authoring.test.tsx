@@ -320,3 +320,20 @@ it.each(["expired", "stale"])("keeps withdrawal available for %s grants", (statu
   fireEvent.click(screen.getByRole("button", { name: "Withdraw approval" }));
   expect(mocks.decide).toHaveBeenCalledWith({ projectId: PROJECT_ID, requestId: "saved" });
 });
+
+it.each([undefined, 0, 1999999, 2000000])("checks both runs against %s remaining micros", (remainingMicros) => {
+  mocks.read.mockReturnValue({
+    ...approval, limitMicros: 5000000, remainingMicros, requiredMicros: 2000000,
+    requiresNarrowing: false, cells: [], allowedVariants: ["control", "change"],
+    targets: { control: { kind: "mock", serverId: "mock", mockVersion: 1 }, candidate: { mockVersion: 2 } },
+  });
+  openApproval();
+  expect(screen.getByText("Original maximum")).toBeVisible();
+  expect(screen.getByText("$5.00 USD across all included work")).toBeVisible();
+  expect(screen.getByText("Both runs combined")).toBeVisible();
+  const button = screen.getByRole("button", { name: "Approve control and change" });
+  if (remainingMicros === 2000000) expect(button).toBeEnabled();
+  else expect(button).toBeDisabled();
+  if (remainingMicros === 0) expect(screen.getByText("$0.00")).toBeVisible();
+  expect(mocks.decide).not.toHaveBeenCalled();
+});

@@ -123,6 +123,7 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const approvalRequest = z.strictObject({
+  limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   verificationOf: text.optional(),
   approvedMock: z.strictObject({
     climbId: text,
@@ -141,14 +142,19 @@ const approvalRequest = z.strictObject({
   repetitions: z.number().int().min(1).max(64),
   planHash: digest,
   inputHash: digest,
-});
+}).refine(
+  (plan) => plan.limitMicros === undefined ||
+    !(plan.approvedMock || plan.approvedPreview || plan.verificationOf),
+  { message: "Set the spending limit only on the original Benchmark request.", path: ["limitMicros"] },
+);
 
 review.post("/projects/:projectId/benchmark-approvals", async (c) => {
   const projectId = projectIdOf(c);
-  const { planHash, inputHash, verificationOf, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
+  const { planHash, inputHash, verificationOf, limitMicros, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
   try {
     return v1Resource(c, await requestBenchmarkApproval(c, {
       request: { ...selection, projectId }, planHash, inputHash, ...(verificationOf && { verificationOf }),
+      ...(limitMicros !== undefined && { limitMicros }),
     }));
   } catch (error) {
     throw gatedWriteError(error, "Benchmark approval");
@@ -158,10 +164,10 @@ review.post("/projects/:projectId/benchmark-approvals", async (c) => {
 review.get("/projects/:projectId/benchmark-approvals/:requestId", async (c) => {
   const projectId = projectIdOf(c);
   try {
-    const { requestId, suiteId, planHash, inputHash, expiresAt, limitMicros,
+    const { requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
       coveredCosts, allowedVariants, requiresNarrowing, status, allowanceId } =
       await reviewBenchmarkApproval(c, { projectId, requestId: c.req.param("requestId") });
-    return v1Resource(c, { projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros,
+    return v1Resource(c, { projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
       coveredCosts, allowedVariants, requiresNarrowing, status, ...(status === "active" && { allowanceId }) });
   } catch (error) {
     throw gatedReadError(error, "Benchmark approval", "v1.review");
