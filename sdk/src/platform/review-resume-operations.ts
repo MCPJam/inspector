@@ -190,7 +190,7 @@ export const searchReviewEvidenceOperation: PlatformOperation<
     "Compare recorded calls and cases for a session from get_review_queue, including passes without generated findings. Previous runs are context only. A partial search cannot establish absence.",
   readOnly: true,
   inputSchema: search,
-  permalink: derivePermalinks((result) => [reviewRef(result)]),
+  permalink: derivePermalinks((result) => [{ ...reviewRef(result), review: {} }]),
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
     const { suiteId, runId, sessionId } = input;
