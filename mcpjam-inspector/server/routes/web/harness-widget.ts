@@ -199,20 +199,47 @@ harnessWidgets.post("/widget", async (c) => {
         const config = authorized.authorizedServerConfigs?.[serverKey];
         if (!config || !("url" in config))
           throw new Error("App connection unavailable");
-        if (input)
+        const checkWidgetTool = async (name: string) => {
+          await revalidateScope();
+          const current = await authorized.manager.listTools(serverKey, undefined, {
+            signal: abort.signal,
+            cacheMode: "bypass",
+          });
+          const tool = current.tools.find((entry) => entry.name === name);
+          const host = await revalidateScope();
+          if (
+            !tool ||
+            !appToolsEnabled(host) ||
+            isWidgetToolBlocked(tool._meta, blocksModelOnlyCalls(host))
+          ) throw new Error("App tool unavailable");
+          abort.signal.throwIfAborted();
+        };
+        if (input) {
+          const gate = createForwardingMrtrGate({
+            control,
+            approval,
+            turnId: scope.turnId,
+            expiresAt: Math.min(scope.expiresAt, Date.now() + 300_000),
+            signal: abort.signal,
+          });
           authorized.manager.setMrtrInputCollector(
             serverKey,
             input.host.collectMrtrForServer(owner.serverId),
             {
-              aroundLeg: createForwardingMrtrGate({
-                control,
-                approval,
-                turnId: scope.turnId,
-                expiresAt: Math.min(scope.expiresAt, Date.now() + 300_000),
-                signal: abort.signal,
+              // The host can change while each continuation awaits approval.
+              aroundLeg: (leg) => gate({
+                ...leg,
+                send: async () => {
+                  if (leg.round > 0 && leg.request.method === "tools/call") {
+                    await checkWidgetTool(z.string().parse(leg.request.params.name));
+                    leg.signal?.throwIfAborted();
+                  }
+                  return leg.send();
+                },
               }),
             },
           );
+        }
         await authorized.manager.connectToServer(serverKey, config, {
           signal: abort.signal,
         });
@@ -251,17 +278,7 @@ harnessWidgets.post("/widget", async (c) => {
                 arguments: z.record(z.string(), z.unknown()),
               })
               .parse(snapshot.params);
-            await revalidateScope();
-            const currentTools = await authorized.manager.listTools(serverKey, undefined, {signal: abort.signal, cacheMode: "bypass"});
-            const currentTool = currentTools.tools.find(entry => entry.name === params.name);
-            // The saved client can change while approval is pending.
-            const currentHost = await revalidateScope();
-            if (
-              !currentTool ||
-              !appToolsEnabled(currentHost) ||
-              isWidgetToolBlocked(currentTool._meta, blocksModelOnlyCalls(currentHost))
-            ) throw new Error("App tool unavailable");
-            abort.signal.throwIfAborted();
+            await checkWidgetTool(params.name);
             const result = await authorized.manager.executeTool(
               serverKey,
               params.name,
