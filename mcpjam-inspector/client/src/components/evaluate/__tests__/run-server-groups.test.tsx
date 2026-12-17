@@ -106,7 +106,7 @@ describe("RunServerGroups", () => {
   it("shows servers without a group name when the run recorded none", () => {
     renderWith([makeRun("r1", "h-claude", ["DMS DEV"])]);
     expect(screen.getByText("DMS DEV")).toBeInTheDocument();
-    expect(screen.getByLabelText("Servers")).toBeInTheDocument();
+    expect(screen.getByLabelText("Servers: DMS DEV")).toBeInTheDocument();
   });
 
   it("reads a group missing from the list as deleted", () => {

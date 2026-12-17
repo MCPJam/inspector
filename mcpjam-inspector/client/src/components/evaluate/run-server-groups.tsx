@@ -9,6 +9,7 @@
  */
 import { useMemo } from "react";
 import { useConvexAuth } from "convex/react";
+import { RunFact } from "./run-fact";
 import { Server } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { CHIP, fitChips } from "@mcpjam/design-system/server-chips";
@@ -70,6 +71,20 @@ export function RunServerGroups({
   });
   if (entries.every((entry) => !entry.group && entry.servers.length === 0)) {
     return null;
+  }
+
+  const [entry] = entries;
+  if (entries.length === 1 && !entry.group && entry.servers.length === 1) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} aria-label={`Servers: ${entry.servers[0]}`} className="min-w-0">
+            <RunFact icon={Server}>{entry.servers[0]}</RunFact>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>Servers</TooltipContent>
+      </Tooltip>
+    );
   }
 
   const label = entries.some(

@@ -17,6 +17,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@mcpjam/design-system/popover";
+import { RunFact } from "./run-fact";
 import { Server } from "lucide-react";
 
 type RunAccountsRecord = Pick<
@@ -158,10 +159,7 @@ export function RunAccountFacts({ launch }: { launch: LaunchAccounts }) {
               </Popover>
             )}
             <span className="text-muted-foreground">on</span>
-            <Server className="size-3.5 text-muted-foreground" aria-hidden />
-            <span className="font-medium [overflow-wrap:anywhere]">
-              {serverName(serverId)}
-            </span>
+            <RunFact icon={Server}>{serverName(serverId)}</RunFact>
           </div>
         );
       })}
