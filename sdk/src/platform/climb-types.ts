@@ -49,6 +49,8 @@ export interface PlatformClimbRunContext {
 }
 
 export interface PlatformClimb {
+  /** Only on an authorized detail read while the original acceptance holds. */
+  motivation?: { findingId: string };
   id: string;
   projectId: string;
   suiteId: string;
