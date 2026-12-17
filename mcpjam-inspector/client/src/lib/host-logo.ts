@@ -11,6 +11,12 @@ import { getHostLogoSrc, UNKNOWN_HOST_LOGO } from "@/lib/host-ui-metadata";
 
 export { UNKNOWN_HOST_LOGO };
 
+export function resolveWebHostAlias(hostId: string | null | undefined) {
+  if (hostId === "web-claude") return "claude";
+  if (hostId === "web-chatgpt") return "chatgpt";
+  return hostId ?? null;
+}
+
 /**
  * Hosts don't persist which catalog template they came from, so a client's logo
  * has to be inferred from its display name.
@@ -127,8 +133,9 @@ export function resolveHostLogo(
   host: { name: string; hostStyle?: string | null },
   themeMode?: HostThemeMode | null,
 ): string {
-  if (isKnownHostStyleId(host.hostStyle)) {
-    return getScenarioHostLogo(host.hostStyle, undefined, themeMode);
+  const hostStyle = resolveWebHostAlias(host.hostStyle);
+  if (isKnownHostStyleId(hostStyle)) {
+    return getScenarioHostLogo(hostStyle, undefined, themeMode);
   }
   return resolveHostLogoByName(host.name, themeMode);
 }

@@ -101,6 +101,12 @@ describe("resolveHostLogoByName", () => {
 });
 
 describe("resolveHostLogo", () => {
+  it.each(["claude", "chatgpt"])("uses the %s logo for a renamed web client", (host) => {
+    expect(resolveHostLogo({ name: "Browser QA", hostStyle: `web-${host}` })).toBe(
+      getHostLogoSrc(host),
+    );
+  });
+
   it("uses the saved style over a name it cannot place", () => {
     expect(resolveHostLogo({ name: "Codex QA", hostStyle: "codex" })).toBe(
       getHostLogoSrc("codex"),
