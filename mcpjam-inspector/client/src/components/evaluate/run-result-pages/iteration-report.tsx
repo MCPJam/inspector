@@ -23,6 +23,7 @@ import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
 import { readRunExecutionEngine } from "../description-experiment-model";
 import { iterationOutcome, outcomeLabel } from "./outcome";
 import { modeForTab, tabForMode } from "./iteration-tab";
+import { SourceSessionAction } from "./source-session-action";
 
 /**
  * One iteration's full report: tabs, scorecard and trace. The caller gives it
@@ -32,6 +33,7 @@ export function IterationReport({
   iteration,
   target,
   fullIterationPage = false,
+  sourceProjectId,
   diagnostic,
   chain,
   chainDisplay = "settled",
@@ -46,6 +48,7 @@ export function IterationReport({
   iteration: EvalIteration;
   target: RunResultsMatrixData["targets"][number];
   fullIterationPage?: boolean;
+  sourceProjectId?: string | null;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
   /** The chain read's state, so a failed read shows its retry, not a blank. */
@@ -123,8 +126,14 @@ export function IterationReport({
           scorecard={{
             render: (context) => (
               <>
+                {fullIterationPage && (
+                  <SourceSessionAction
+                    iterationId={iteration._id}
+                    projectId={sourceProjectId}
+                    reviewActive={context.reviewActive}
+                  />
+                )}
                 <IterationReportScorecard
-                  presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
                   iteration={iteration}
                   judgeCase={judgeCase}
@@ -136,6 +145,11 @@ export function IterationReport({
                       "Judge unavailable"
                     ) : (
                       <CaseJudgeAnswer
+                        iterationId={iteration._id}
+                        goalRole={
+                          iteration.testCaseSnapshot?.acceptancePolicy
+                            ?.goalCompletion.role
+                        }
                         run={fullRun}
                         goalJudge={goalJudge}
                         hidden={context.reviewActive && context.judgeHidden}

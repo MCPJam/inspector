@@ -2,6 +2,7 @@
  * The shapes of a climb: a series of rounds that each try one change on a mock
  * of a server and rerun the same eval suite against it.
  */
+import type { RoundSkillDifference } from "../mocks/skill-evidence.js";
 import type { RoundFieldChange, ServerChange } from "../mocks/server-changes.js";
 
 export type PlatformClimbTargetKind = "pass_rate" | "goal" | "finding" | "tokens" | "tool_calls";
@@ -107,6 +108,56 @@ export interface PlatformClimbCaseMove {
   change: "better" | "worse" | "same" | "not_compared";
 }
 
+type TrialCounts = {
+  passed: number;
+  total: number;
+  tokens: number | null;
+  passedTokens: number | null;
+};
+
+type RoundTotals = {
+  passed: number;
+  total: number;
+  tokensPerTask: number | null;
+  tokensPerPass: number | null;
+};
+
+export interface PlatformClimbComparison {
+  status: "descriptive" | "insufficient_evidence";
+  reasons: string[];
+  missingCases: string[];
+  cases: {
+    key: string;
+    before: TrialCounts;
+    after: TrialCounts;
+    /** Difference in pass rates, after minus before. */
+    quality: number;
+    /** Mean tokens saved per task, before minus after. */
+    saving: number | null;
+  }[];
+  repeat: string[];
+  independentFamilies: number | null;
+  /** Null totals mean the comparison does not cover the entire set. */
+  before: RoundTotals | null;
+  after: RoundTotals | null;
+  next:
+    | "rerun_both"
+    | "repair_evidence"
+    | "add_matched_cases"
+    | "verify_coverage_and_families"
+    | "repeat_unstable"
+    | "review_changes";
+}
+
+/** Measurements are evidence. A member's Keep or Revert is recorded separately. */
+export interface PlatformClimbRoundMeasurement {
+  version: 2;
+  target: "pass_rate" | "tokens";
+  parent: PlatformClimbComparison;
+  /** The unchanged mock, even if a later round was kept. */
+  original: PlatformClimbComparison;
+}
+
 export interface PlatformClimbRound {
   climbId: string;
   /** 0 is the baseline round on an unchanged mock; changes start at 1. */
@@ -118,6 +169,13 @@ export interface PlatformClimbRound {
   aimKey?: string;
   runId: string;
   againstRunId: string;
+  parentRunId?: string;
+  requestKey?: string;
+  retryOwned?: true;
+  liveSkillsEnabled?: true;
+  removals?: PlatformExperimentLaunch["removals"];
+  originalCases?: PlatformClimbCaseMove[];
+  measurement?: PlatformClimbRoundMeasurement;
   status: "running" | "settled" | "failed";
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
@@ -185,7 +243,22 @@ export interface PlatformClimbMock {
 }
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
+export interface PlatformExperimentLaunch {
+  liveSkillsEnabled?: true;
+  version: 1;
+  requestKey: string;
+  baselineRunId: string;
+  parentRunId: string;
+  mockServerId: string;
+  mockVersion: number;
+  kind: "baseline" | "change";
+  aimKey?: string;
+  summary: string;
+  removals: { kind: "tool" | "skill"; name: string }[];
+}
+
 export interface PlatformClimbRead {
+  experimentLaunchVersion?: number;
   climb: PlatformClimb;
   baseline: Record<string, unknown>;
   rounds: PlatformClimbRound[];
@@ -269,6 +342,8 @@ export interface PlatformClimbRoundChanges {
   fromVersion: number | null;
   toVersion: number;
   changes: RoundFieldChange[];
+  /** Available only for rounds that recorded live server skills. */
+  skillEvidence?: RoundSkillDifference | null;
 }
 
 export type PlatformClimbChanges = PlatformClimbHandOver | PlatformClimbRoundChanges;

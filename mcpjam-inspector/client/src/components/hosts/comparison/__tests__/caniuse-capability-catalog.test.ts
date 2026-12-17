@@ -1,3 +1,5 @@
+import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
+import { buildPresetCompareEntries } from "../host-compare-presets";
 import { describe, expect, it } from "vitest";
 import {
   CANIUSE_CAPABILITIES,
@@ -21,6 +23,39 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("reports all three storage APIs on GitHub Copilot Desktop", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:github-copilot"];
+    for (const api of ["localStorage", "sessionStorage", "indexedDB"]) {
+      const field = hostConfigField(`sandbox.browserStorage.${api}`);
+      expect(getCaniuseSupportLevel(field, config)).toBe("supported");
+    }
+  });
+
+  it("shows verified Goose widget behavior in the public fallback", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:goose"];
+    for (const id of [
+      "appsCap.serverTools",
+      "appsCap.hostContextChanged",
+      "appsCap.message",
+      "sandbox.sameOriginAppIframe",
+      "toolResult.structuredContent",
+      "toolResult.content.text",
+      "toolResult.content.image",
+      "toolResult.content.audio",
+      "toolResult.content.resource",
+      "toolResult.content.resourceLink",
+    ]) {
+      const field = hostConfigField(id);
+      expect(PUBLIC_CAN_I_USE_FIELDS).toContain(field);
+      const level = getCaniuseSupportLevel(field, config);
+      expect(getCaniuseSupportLabel(level, id), id).toBe(
+        id === "sandbox.sameOriginAppIframe" ? "Yes" : "Supported"
+      );
+    }
+  });
+
   it("includes stable public capability slugs", () => {
     expect(getCaniuseCapabilityBySlug("sampling")?.field.id).toBe(
       "capabilities.sampling"
@@ -42,6 +77,28 @@ describe("caniuse capability catalog", () => {
       getCaniuseCapabilityForField(hostConfigField("capabilities.elicitation"))
         ?.slug
     ).toBe("elicitation");
+  });
+
+  it("reads user verification independently of form and URL elicitation", () => {
+    const field = hostConfigField("capabilities.userVerification");
+    expect(getCaniuseCapabilityBySlug("user-verification")?.field).toBe(field);
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    expect(publicCaniuseFieldsWithData(subjects)).toContain(field);
+    for (const id of ["codex", "chatgpt", "chatgpt-desktop"]) {
+      const { config } = subjects[`preset:${id}`];
+      expect(getCaniuseSupportLevel(field, config), id).toBe("supported");
+    }
+
+    const config = subjects["preset:codex"].config;
+    for (const userVerification of [undefined, false, null, []]) {
+      const clientCapabilities = {
+        elicitation: { form: {}, url: {} },
+        extensions: { "openai/elicitation": { form: {}, userVerification } },
+      };
+      expect(getCaniuseSupportLevel(field, { ...config, clientCapabilities })).toBe(
+        "neutral"
+      );
+    }
   });
 
   it("includes every CSP subtype as its own capability row", () => {

@@ -26,6 +26,11 @@ const workflow = read(".github/workflows/docker-release.yml");
 const upload = workflow.split("      - name: Upload server source maps\n")[1]
   ?.split("\n      - name:")[0];
 
+test("Docker releases log in before Buildx pulls BuildKit", () => {
+  const build = workflow.split("\n  build:\n")[1]?.split(/\n  \S/)[0];
+  assert.match(build ?? "", /uses: docker\/login-action@[\s\S]+uses: docker\/setup-buildx-action@/);
+});
+
 test("Docker releases upload from the shared server stage without build secrets", () => {
   const releaseJob = read(".github/workflows/release.yml")
     .split("\n  docker-release:\n")[1]?.split(/\n  \S/)[0];

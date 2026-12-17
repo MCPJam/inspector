@@ -23,6 +23,7 @@ import {
 } from "@/components/swarms/describe-attachment";
 import { SwarmTargetComposer } from "@/components/swarms/swarm-target-composer";
 import {
+  backendErrorMessage,
   resolveSwarmJourneyPayload,
   SwarmTargetMaterializeError,
   type CreateProjectEnvironmentFn,
@@ -268,8 +269,7 @@ function errorMessageOf(err: unknown, fallback: string): string {
   // shared copy for its code.
   const refused = aiLaunchRefusalSentence(err);
   if (refused) return refused;
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
+  return backendErrorMessage(err) ?? fallback;
 }
 
 interface NewSwarmCreateFlowProps {

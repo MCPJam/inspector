@@ -924,6 +924,7 @@ describe("Set up run with a preflight", () => {
     expect(connect).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
     expect(await screen.findByRole("alert")).toHaveTextContent("Unable to start the run.");
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(screen.getByRole("alert"));
     expect(screen.queryByText(detail)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(connect).toHaveBeenCalledWith("crm");
