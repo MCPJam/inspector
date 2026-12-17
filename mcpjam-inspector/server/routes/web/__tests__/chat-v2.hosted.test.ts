@@ -59,7 +59,7 @@ const {
       this.name = "UiToolValidationError";
     }
   },
-  validateWidgetModelContextEntriesMock: vi.fn(() => []),
+  validateWidgetModelContextEntriesMock: vi.fn((): unknown[] => []),
   buildWidgetModelContextSystemPromptMock: vi.fn(() => ""),
   WidgetModelContextValidationErrorMock: class WidgetModelContextValidationError extends Error {
     constructor(message: string) {
@@ -674,6 +674,35 @@ describe("web routes — chat-v2 hosted mode", () => {
       expect.objectContaining({ hostId: "host-1" })
     );
     expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, true, false])("uses saved context delivery %s for queued widget updates", async (contextDelivery) => {
+    const { app, token } = createWebTestApp();
+    const widgetModelContext = [{
+      toolCallId: "board",
+      context: { content: [{ type: "text", text: "board marker" }] },
+    }];
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: {
+        selectedServerIds: ["server-1"],
+        mcpProfile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery } },
+        },
+      },
+    });
+    validateWidgetModelContextEntriesMock.mockReturnValueOnce(widgetModelContext);
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", hostId: "host-1", chatSessionId: "host-context",
+      selectedServerIds: ["server-1"], widgetModelContext,
+      messages: [{ role: "user", parts: [{ type: "text", text: "continue" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(buildWidgetModelContextSystemPromptMock).toHaveBeenCalledWith(
+      contextDelivery === false ? [] : widgetModelContext,
+    );
   });
 
   it("enforces a direct conversation's saved discovery requirement after a client edit", async () => {
@@ -2162,7 +2191,7 @@ describe("web routes — chat-v2 hosted mode", () => {
         });
       });
       const message =
-        "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
+        "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
       handleMCPJamFreeChatModelMock.mockRejectedValueOnce(
         new WebClientTurnRefusedError("surface-unsupported", message),
       );
@@ -2321,6 +2350,40 @@ describe("web routes — chat-v2 hosted mode", () => {
       expect(acquirePlaygroundHarnessBox).not.toHaveBeenCalled();
       expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
     });
+
+    it.each([
+      [503, "at_capacity", 503],
+      [400, undefined, 502],
+      [503, undefined, 502],
+      [409, "provider_internal", 502],
+    ])(
+      "sanitizes a Playground sandbox refusal (%s, %s)",
+      async (status, code, expectedStatus) => {
+        vi.mocked(acquirePlaygroundHarnessBox).mockResolvedValueOnce({
+          ok: false,
+          refusal: {
+            status,
+            ...(code ? { code } : {}),
+            error: "Uncaught ProviderProvisionError: see https://e2b.dev/docs/billing at provision (../../convex/lib/computerProviders/e2b.ts:510:8)",
+          },
+        });
+        const response = await post({}, claudeCode);
+        const body = await response.json();
+        expect(JSON.stringify(body)).not.toMatch(
+          /ProviderProvisionError|e2b\.dev|convex\/lib|provider_internal|"at_capacity"/,
+        );
+        expect(response.status).toBe(expectedStatus);
+        expect(body.message).toBe(
+          expectedStatus === 503
+            ? "Sandboxes are busy right now. Please try again in a moment."
+            : "Couldn't start a sandbox. Please try again.",
+        );
+        expect(body.details.code).toBe(
+          expectedStatus === 503 ? "sandbox_at_capacity" : undefined,
+        );
+        expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
+      },
+    );
 
     it("an operator state (broker delivery off) stays 503; a turn setting is 422 FEATURE_NOT_SUPPORTED", async () => {
       checkHarnessRuntimeAvailableMock.mockReturnValueOnce({

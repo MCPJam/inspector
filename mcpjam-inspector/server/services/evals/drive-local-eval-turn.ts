@@ -224,6 +224,7 @@ export type DriveLocalEvalTurnParams = {
    * iteration's own clock still bounds the sum of them.
    */
   turnTimeoutMs: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /**
    * The run's frozen `turnRetries`, handed to the AI SDK as its own
    * transient-failure retry budget for this turn's model call.
@@ -300,6 +301,7 @@ export async function driveLocalEvalTurn(
       promptIndex,
       toolPolicyGate,
       expectedQuestions: params.expectedQuestions,
+      toolCallTimeoutForServer: params.toolCallTimeoutForServer,
     });
     const accounting = buildPinnedTurnAccounting(pinned, pinnedResult);
     acc.conversationMessages.push(
@@ -407,6 +409,7 @@ export async function driveLocalEvalTurn(
       kind: "direct",
       llmModel: admittedModel ?? llmModel,
       modelId: test.model,
+      toolNameProvider: test.provider,
       ...(providerOptions ? { providerOptions } : {}),
       // A personal key is priced here. A local org call is not: the org's
       // rates live in the backend, which prices it on usage writeback.

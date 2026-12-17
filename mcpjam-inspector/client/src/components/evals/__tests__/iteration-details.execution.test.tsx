@@ -6,6 +6,7 @@ import type { EvalIteration } from "../types";
 vi.mock("convex/react", () => ({
   useAction: () => vi.fn(),
   useQuery: () => undefined,
+  useQueries: () => ({}),
   // No Convex identity: nothing to wait on, so `useActorCanQuery` lets the
   // suite-config read through exactly as it did before it was gated.
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),

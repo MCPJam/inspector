@@ -16,6 +16,7 @@ import {
   MCP_READINESS_IDS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type MCPConformanceConfig,
   type MCPLogLevel,
   MCPConformanceSuite,
@@ -577,14 +578,22 @@ export function buildProtocolRunConfig(
     throw usageError("--advice-id needs an advice id.");
   }
   const readinessIds = options.adviceId;
-  const invalidReadinessIds = collectInvalidEntries(
-    readinessIds,
-    MCP_READINESS_IDS,
-  );
+  const invalidReadinessIds = collectInvalidEntries(readinessIds, [
+    ...MCP_READINESS_IDS,
+    ...Object.keys(RETIRED_MCP_READINESS_IDS),
+  ]);
   if (invalidReadinessIds.length > 0) {
     throw usageError(
       `Unknown advice id${invalidReadinessIds.length === 1 ? "" : "s"}: ${invalidReadinessIds.join(", ")}. Valid advice ids: ${MCP_READINESS_IDS.join(", ")}`,
     );
+  }
+  // A retired id still runs (the SDK swaps in its check); say what changed.
+  for (const id of readinessIds ?? []) {
+    if (Object.hasOwn(RETIRED_MCP_READINESS_IDS, id)) {
+      process.stderr.write(
+        `Note: advice ${id} is now the ${RETIRED_MCP_READINESS_IDS[id as keyof typeof RETIRED_MCP_READINESS_IDS]} check. Running that instead.\n`,
+      );
+    }
   }
 
   const fixtures = resolveFixtures(options);

@@ -14,7 +14,14 @@ import { Hono, type Context, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { generateCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
-import { authorizationServerMetadata, protectedResourceMetadata } from "@mcpjam/sdk/mocks";
+import {
+  activeMockAuthUrls,
+  authorizationServerMetadata,
+  mockAuthFaultDelayMs,
+  mockResourceMetadataAt,
+  type MockAuthSettings,
+  type MockAuthUrls,
+} from "@mcpjam/sdk/mocks";
 import { HOSTED_MODE, MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import { bearerAuthMiddleware } from "../../middleware/bearer-auth.js";
 import { chargeMockDoorSource } from "../../middleware/mock-door-source-limit.js";
@@ -27,7 +34,7 @@ import { buildConvexAuthHeaders, callerContextFromHono } from "./auth.js";
 
 const ISSUER = "/api/web/mock-auth/:mockId";
 const MOCK_AUTH_PATHS =
-  /^\/(?:\.well-known\/oauth-protected-resource\/api\/web\/mock-mcp\/[^/]+|\.well-known\/oauth-authorization-server\/api\/web\/mock-auth\/[^/]+|api\/web\/mock-auth\/[^/]+\/(?:register|authorize|consent|token|revoke))$/;
+  /^\/(?:\.well-known\/oauth-protected-resource\/api\/web\/mock-mcp\/[^/]+|\.well-known\/oauth-authorization-server\/api\/web\/mock-auth\/[^/]+(?:\/moved)?|api\/web\/mock-auth\/[^/]+\/(?:register|authorize|consent|token|revoke))$/;
 /** The binding lives as long as the pending request it binds. */
 const BINDING_LIFE_SECONDS = 600;
 const NO_STORE = { "cache-control": "no-store" };
@@ -122,9 +129,10 @@ const limitBody = bodyLimit({
   onError: () => oauthError(413, "invalid_request", "The request body is too large."),
 });
 
-/** A discovery document, built by the SDK from the backend's descriptor. */
-async function metadataFor(c: Context, build: typeof protectedResourceMetadata) {
-  const mockId = mockIdOf(c);
+/** The mock's sign-in settings and addresses, or the response that ends the request. */
+async function signInSettings(
+  mockId: string,
+): Promise<{ settings: MockAuthSettings; urls: MockAuthUrls } | Response> {
   let descriptor: Awaited<ReturnType<typeof signInDescriptor>>;
   try {
     descriptor = await signInDescriptor(mockId);
@@ -133,15 +141,32 @@ async function metadataFor(c: Context, build: typeof protectedResourceMetadata) 
   }
   const urls = mockSignInUrls(mockId);
   if (!descriptor?.signIn) return oauthError(404, "not_found", "No mock at this address asks for sign-in.");
-  return urls ? Response.json(build(descriptorSettings(descriptor), urls)) : unavailable();
+  return urls ? { settings: descriptorSettings(descriptor), urls } : unavailable();
 }
 
-mockAuth.get("/.well-known/oauth-protected-resource/api/web/mock-mcp/:mockId", (c) =>
-  metadataFor(c, protectedResourceMetadata),
-);
-mockAuth.get("/.well-known/oauth-authorization-server/api/web/mock-auth/:mockId", (c) =>
-  metadataFor(c, (settings, urls) => authorizationServerMetadata(settings, urls, { revocation: true })),
-);
+const noDocument = () => oauthError(404, "not_found", "This mock serves no metadata at this address.");
+
+/**
+ * The discovery documents, built by the SDK from the backend's descriptor. The
+ * metadata faults decide which address serves each: `no-resource-metadata`,
+ * `metadata-only-in-header` and `authorization-server-moved`.
+ */
+mockAuth.get("/.well-known/oauth-protected-resource/api/web/mock-mcp/:mockId", async (c) => {
+  const found = await signInSettings(mockIdOf(c));
+  if (found instanceof Response) return found;
+  const document = mockResourceMetadataAt(found.settings, found.urls, c.req.url);
+  return document ? Response.json(document) : noDocument();
+});
+for (const path of ["", "/moved"]) {
+  mockAuth.get(`/.well-known/oauth-authorization-server/api/web/mock-auth/:mockId${path}`, async (c) => {
+    const found = await signInSettings(mockIdOf(c));
+    if (found instanceof Response) return found;
+    const { settings, urls } = found;
+    const active = new URL(activeMockAuthUrls(settings, urls).authorizationServerMetadata).pathname;
+    if (c.req.path !== active) return noDocument();
+    return Response.json(authorizationServerMetadata(settings, urls, { revocation: true }));
+  });
+}
 
 mockAuth.post(`${ISSUER}/register`, limitBody, async (c) =>
   pass("register", { mockId: mockIdOf(c), metadata: await readJson(c) }),
@@ -216,13 +241,23 @@ mockAuth.post(`${ISSUER}/:endpoint{token|revoke}`, limitBody, async (c) => {
   }
   const form = new URLSearchParams(await c.req.text());
   const authorization = c.req.header("authorization");
-  return pass(c.req.param("endpoint") === "token" ? "token" : "revoke", {
+  const endpoint = c.req.param("endpoint") === "token" ? "token" : "revoke";
+  await slowTokenDelay(mockIdOf(c), endpoint);
+  return pass(endpoint, {
     mockId: mockIdOf(c),
     params: fields(Object.fromEntries([...new Set(form.keys())].map((name) => [name, form.getAll(name)]))),
     // A secret-bearing client may authenticate with HTTP Basic; the backend checks it.
     ...(authorization && { authorization }),
   });
 });
+
+/** `slow-token` holds the token endpoint's answer; it never changes what the answer says. */
+async function slowTokenDelay(mockId: string, endpoint: "token" | "revoke"): Promise<void> {
+  if (endpoint !== "token") return;
+  const found = await signInSettings(mockId);
+  const ms = found instanceof Response ? 0 : mockAuthFaultDelayMs(found.settings, endpoint);
+  if (ms > 0) await new Promise((done) => setTimeout(done, ms));
+}
 
 /** Serves the paths above ahead of every middleware registered after this call. */
 export function mountMockAuthEndpoints(app: Hono): void {

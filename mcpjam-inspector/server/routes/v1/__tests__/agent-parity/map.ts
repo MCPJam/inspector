@@ -64,13 +64,34 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * App calls whose capability agents reach through a DIFFERENT function: the
  * backend function → the operation that covers it.
  */
-export const COVERED: Readonly<Record<string, string>> = {};
+export const COVERED: Readonly<Record<string, string>> = {
+  "testSuites:estimateSuiteRunCredits": "estimate_eval_journey",
+  "testSuites:getTestIterationGoalJudge": "list_eval_run_iterations",
+};
 
 /**
  * App calls agents should not have: a function, or `module:*` for a whole
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "testSuites:listEvalScenarios":
+    "Private member-only Evals Preview authoring index; B1 scenario revisions are deliberately unavailable to delegated API actors.",
+  "testSuites:getEvalScenarioRevision":
+    "Private member-only Evals Preview authoring read; includes private plans which are deliberately unavailable to delegated API actors.",
+  "testSuites:saveEvalScenarioRevision":
+    "Private member-only Evals Preview authoring save; does not launch or adopt revisions into suites.",
+  "testSuites:getTestIterationImportOrigin":
+    "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
+  "serverSkills:manualSkillReport":
+    "Signed-in manual Preview results only. Agent launches do not opt into live skill discovery.",
+  "featureAvailability:getProjectEvalsPreview":
+    "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
+  "serverSkills:listEvalServerSkillVersions":
+    "Shows exact versions in the signed-in Evaluate Skills picker; shared server skill confirmation requires a user session.",
+  "climbs:journeySourceEligibility":
+    "Gates the signed-in Journey Preview action. Starting a Climb checks the saved source independently.",
+  "testSuites:findSuiteRunByIdempotencyKey":
+    "Recovers a signed-in member’s Journey from its original launch key. Agent launches check replay internally.",
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
@@ -112,8 +133,18 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
   "customJudgePreview:previewCustomJudge":
     "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "goalCompletion:judgeEvidenceSummary":
+    "The grade disclosure is app-only until verified evidence is available through the public API",
+  "goalCompletionAction:judgeEvidenceText":
+    "On-demand trace replay for the grade viewer, pending a public verified evidence read",
   "swarmJudge:requestSwarmSessionAutomaticJudge":
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
+  "swarmJudge:requestSwarmSessionJudge":
+    "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
+  "billing:createOrganizationCheckoutSession":
+    "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
+  "billing/planChange:previewOrganizationPlanChange":
+    "The prorated charge shown before a plan change; a v1 route follows with agent billing",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };
@@ -124,4 +155,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 315;
+export const BACKLOG_MAX = 313;

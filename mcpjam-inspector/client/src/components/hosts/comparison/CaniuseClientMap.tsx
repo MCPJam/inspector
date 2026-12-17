@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
+import { useState } from "react";
+import { Flag } from "lucide-react";
 import { cn } from "@mcpjam/design-system/cn";
 import {
   Tooltip,
@@ -13,6 +15,7 @@ import {
   type CapabilityCoverage,
 } from "./caniuse-coverage";
 import { clientLogo } from "./CaniuseSite";
+import { useTouchTooltip } from "./use-touch-tooltip";
 
 export const RESULT_GROUPS = [
   {
@@ -31,7 +34,7 @@ export const RESULT_GROUPS = [
     tint: "bg-destructive/15",
   },
   {
-    status: "unknown",
+    status: "untested",
     title: "No result",
     tint: "bg-muted",
   },
@@ -40,12 +43,15 @@ export const RESULT_GROUPS = [
 export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows) {
   return RESULT_GROUPS.map((group) => ({
     ...group,
-    title:
-      group.status === "supported"
-        ? supportedResultLabel(coverage)
-        : coverage.reporting && group.status === "unsupported"
-          ? "Not reported"
-          : group.title,
+    title: coverage.messageField
+      ? getCaniuseSupportLabel(group.status, coverage.messageField)
+      : group.status === "untested"
+      ? coverage.isContextDelivery ? "Not yet tested" : group.title
+      : capabilityResultLabel(
+          group.status,
+          coverage.isFrameNesting ? "sandbox.doubleIframed" : undefined,
+          coverage,
+        ),
     clients: orderPublicClients(
       rows
         .filter(({ status }) => status === group.status)
@@ -69,7 +75,11 @@ export function clientBadges(
 
 export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
   const [openClient, setOpenClient] = useState<string | null>(null);
-  const wasOpenAtTouchStart = useRef(false);
+  const mode = useCaniuseMode();
+  const touchTrigger = useTouchTooltip();
+  const evidenceByHost = new Map(
+    coverage.rows.map(({ subject, evidence }) => [subject.hostId, evidence]),
+  );
   return (
     <div className="grid gap-3">
       {groupResults(coverage)
@@ -92,9 +102,20 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
             <ul className="flex flex-wrap gap-1.5">
               {clients.map((client) => {
                 const badges = clientBadges(client, coverage);
-                const date = client.verifiedAt
-                  ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
-                  : "No verification date";
+                const evidence = evidenceByHost.get(client.hostId);
+                // An extension row dates its own probe run, not the catalog.
+                const date = evidence
+                  ? [
+                      evidence.clientVersion
+                        ? `Version ${evidence.clientVersion}`
+                        : null,
+                      evidence.dateLabel,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : client.verifiedAt
+                    ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
+                    : "No verification date";
                 return (
                   <li key={client.hostId}>
                     <Tooltip
@@ -113,30 +134,28 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                         <div
                           role="img"
                           tabIndex={0}
-                          onPointerDownCapture={(event) => {
-                            if (event.pointerType === "touch") {
-                              // Radix can close on pointer down and reopen on focus.
-                              wasOpenAtTouchStart.current =
-                                openClient === client.hostId;
-                            }
-                          }}
-                          onClick={(event) => {
-                            const pointer = event.nativeEvent;
-                            if (
-                              "pointerType" in pointer &&
-                              pointer.pointerType === "touch"
-                            ) {
-                              event.preventDefault();
-                              setOpenClient(
-                                wasOpenAtTouchStart.current ? null : client.hostId,
-                              );
-                            }
-                          }}
-                          aria-label={`${client.hostName}. ${date}`}
-                          className="flex h-14 min-w-14 flex-col items-center justify-center gap-1 rounded-md border border-border bg-card px-1 text-card-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                          {...touchTrigger(
+                            openClient === client.hostId,
+                            (open) => setOpenClient(open ? client.hostId : null),
+                          )}
+                          aria-label={[
+                            client.hostName,
+                            evidence?.behindFlag ? "Behind a flag" : null,
+                            date,
+                          ]
+                            .filter(Boolean)
+                            .join(". ")}
+                          className="relative flex h-14 min-w-14 flex-col items-center justify-center gap-1 rounded-md border border-border bg-card px-1 text-card-foreground focus-visible:outline-2 focus-visible:outline-ring"
                         >
+                          {evidence?.behindFlag && (
+                            <Flag
+                              aria-hidden
+                              data-behind-flag=""
+                              className="absolute right-1 top-1 size-2.5 text-info"
+                            />
+                          )}
                           <img
-                            src={clientLogo(client)}
+                            src={clientLogo(client, mode)}
                             alt=""
                             className="size-6 rounded object-contain"
                             loading="lazy"
@@ -155,11 +174,16 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                           )}
                         </div>
                       </TooltipTrigger>
-                      <TooltipContent variant="muted" className="dark caniuse-client-tooltip" sideOffset={6}>
+                      <TooltipContent variant="muted" className={`${mode} caniuse-client-tooltip`} sideOffset={6}>
                         <span className="block font-semibold">
                           {client.hostName}
                         </span>
                         <span className="block">{date}</span>
+                        {evidence?.notes.map((note) => (
+                          <span key={note} className="block">
+                            {note}
+                          </span>
+                        ))}
                       </TooltipContent>
                     </Tooltip>
                   </li>

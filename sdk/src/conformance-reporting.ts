@@ -13,7 +13,6 @@ import {
   type ConformanceScore,
 } from "./conformance-score.js";
 import { deepJsonSafe } from "./json-safe.js";
-import { OAUTH_TOKEN_VALIDATION_CHECK_ID } from "./oauth-conformance/types.js";
 import { readinessAdvisoryFields } from "./conformance-report-advisories.js";
 import { redactForTelemetry } from "./telemetry-redaction.js";
 import type { ConformanceProfileStamp } from "./conformance-profile.js";
@@ -339,13 +338,14 @@ function reportCaseFromOAuthStep(
   unscoredIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   const output = summarizeHttpAttempts(step);
+  const pending = unscoredIds?.has(step.step);
   return {
     id: step.step,
     title: step.title || step.step,
     category: "oauth",
     status: step.status,
     ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-    ...(unscoredIds?.has(step.step) ? { pending: true } : {}),
+    ...(pending ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,
     ...(step.error?.message ? { error: step.error.message } : {}),
@@ -728,8 +728,7 @@ function createOAuthReport(
 ): ConformanceReport {
   const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
   const unscoredIds = new Set(unscoredCheckIds);
-  const filtered = unscoredIds.size > 0;
-  unscoredIds.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);
+  const filtered = unscoredCheckIds.length > 0;
   const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
     const scores = result.results.map((entry) =>

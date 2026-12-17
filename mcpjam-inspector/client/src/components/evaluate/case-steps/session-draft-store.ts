@@ -18,6 +18,7 @@ import type { Recording } from "./use-case-recording";
 export type SessionCaseDraft = {
   /** The stored session (`chatSessions` id) it was proposed from. */
   sessionId: string;
+  promptIndex?: number;
   projectId: string;
   suiteId: string;
   /** Servers the session ran against. */
@@ -39,6 +40,12 @@ const listeners = new Set<() => void>();
 export function setSessionCaseDraft(next: SessionCaseDraft | null) {
   current = next;
   for (const listener of listeners) listener();
+}
+
+export function clearSessionCaseDraft(expected: SessionCaseDraft): boolean {
+  if (current !== expected) return false;
+  setSessionCaseDraft(null);
+  return true;
 }
 
 const subscribe = (listener: () => void) => {

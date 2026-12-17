@@ -17,6 +17,8 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("convex/react", () => ({
   useQuery: (name: string) =>
     name === "testSuites:getTestSuite" ? state.suite : state.cases,
+  useQueries: (requests: Record<string, unknown>) =>
+    requests.result ? { result: state.suite } : {},
   useMutation: (name: string) =>
     name === "testSuites:updateTestCase" ? state.update : state.create,
 }));
@@ -203,6 +205,7 @@ describe("useCaseStepsDraft", () => {
     expect(state.create).toHaveBeenCalledWith(
       expect.objectContaining({ isNegativeTest: false }),
     );
+    expect(state.create.mock.lastCall?.[0]).not.toHaveProperty("source");
   });
 
   it("runs one save at a time and reports it while it runs", async () => {

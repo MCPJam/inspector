@@ -43,7 +43,6 @@ import { exportServerApi } from "@/lib/apis/mcp-export-api";
 import { ErrorCard } from "@/components/ui/error-card";
 import { ServerCardCancelSignIn } from "./ServerCardSignInControls";
 import { MockMarker } from "./mock/MockMarker";
-import { isMockRow } from "@/state/mock-sign-in";
 import {
   SERVER_CARD_CLASS_NAME,
   SERVER_CARD_INTERACTIVE_CLASS_NAME,
@@ -194,16 +193,17 @@ export function ServerConnectionCard({
     : undefined;
 
   /**
-   * A consent-required state is one click from resolved, so the card offers
-   * that click directly instead of telling the user to go find Reconnect in
-   * the overflow menu.
+   * A consent-required state, or a sign-in that expired or was rejected, is
+   * one click from resolved, so the card offers that click directly instead
+   * of telling the user to go find Reconnect in the overflow menu.
    *
    * `allowInteractiveOAuthFlow: true` is the exact inverse of the condition
    * that produced the state — the orchestrator returns `reauth_required`
    * only when a caller asked it NOT to open the consent window.
    */
   const needsConsent =
-    server.lastNormalizedError?.slug === "auth/consent_required";
+    server.lastNormalizedError?.slug === "auth/consent_required" ||
+    server.lastNormalizedError?.slug === "auth/oauth_refresh_failed";
 
   const { getAccessToken } = useAuth();
   const { isAuthenticated } = useConvexAuth();
@@ -257,7 +257,8 @@ export function ServerConnectionCard({
   const showTunnelActions = isConnected && isTunnelEnabled;
   const hasTunnel = Boolean(tunnelUrl);
   const hasError =
-    server.connectionStatus === "failed" && Boolean(server.lastError);
+    server.connectionStatus === "failed" &&
+    Boolean(server.lastError || server.lastNormalizedError);
   const oauthFailureStep = getOAuthTraceFailureStep(server.lastOAuthTrace);
   const isHostedHttpReconnectBlocked = isHostedInsecureHttpServer(server);
   const isSigningIn = server.connectionStatus === "oauth-flow";
@@ -409,19 +410,6 @@ export function ServerConnectionCard({
     } finally {
       setIsReconnecting(false);
     }
-  };
-
-  const getSwitchReconnectOptions = () => {
-    // A mock learns it needs sign-in only when it connects, and turning its
-    // row on is the person asking to sign in.
-    if (
-      isMockRow(server) ||
-      (server.useOAuth === true && !server.oauthTokens)
-    ) {
-      return { allowInteractiveOAuthFlow: true };
-    }
-
-    return { allowInteractiveOAuthFlow: false };
   };
 
   const handleExport = async () => {
@@ -708,7 +696,9 @@ export function ServerConnectionCard({
                       else onDisconnect(server.name);
                     } else {
                       serverCheckQueue.markManual(checkProjectId, server.name);
-                      void handleReconnect(getSwitchReconnectOptions());
+                      void handleReconnect({
+                        allowInteractiveOAuthFlow: true,
+                      });
                     }
                   }}
                   className="cursor-pointer scale-75"

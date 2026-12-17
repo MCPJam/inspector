@@ -141,15 +141,18 @@ const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>(
 function buildCheckSelection(
   config: NormalizedMCPConformanceConfig,
 ): Set<MCPCheckId> {
+  // A retired advice id runs its check whatever was picked, as the advice did.
+  const retiredAdvice = config.retiredAdviceCheckIds ?? [];
   if (config.checkIds !== undefined) {
-    return new Set(config.checkIds);
+    return new Set([...config.checkIds, ...retiredAdvice]);
   }
 
-  return new Set(
-    [...CHECK_CATEGORY_BY_ID.entries()]
+  return new Set([
+    ...[...CHECK_CATEGORY_BY_ID.entries()]
       .filter(([, category]) => config.categories.includes(category))
       .map(([checkId]) => checkId),
-  );
+    ...retiredAdvice,
+  ]);
 }
 
 function summarizeChecks(checks: MCPCheckResult[]) {

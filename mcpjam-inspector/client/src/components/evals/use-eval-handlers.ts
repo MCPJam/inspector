@@ -8,11 +8,14 @@ import {
 } from "@/components/evaluate/tour/tour-attribution";
 import { toast } from "sonner";
 import { convexErrMessage } from "@/lib/convex-error";
-import { withLaunchReason } from "@/lib/eval-launch-reason";
+import {
+  EvalServerConnectionError,
+  withLaunchReason,
+} from "@/lib/eval-launch-reason";
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { track } from "@/lib/analytics";
 import { isMCPJamProvidedModel } from "@/shared/types";
-import { buildEvaluatePath, navigateApp } from "@/lib/app-navigation";
+import { buildEvaluatePath, navigateApp, useAppNavigate } from "@/lib/app-navigation";
 import type { EvalRoute, SuiteOverviewView } from "@/lib/eval-route-types";
 import type {
   EvalCase,
@@ -53,6 +56,7 @@ import {
   getEvalApiEndpoints,
   rethrowIfBillingError,
   runEvals,
+  runPinnedJourney,
   runEvalTestCase,
   type GenerationOptions,
 } from "@/lib/apis/evals-api";
@@ -61,6 +65,7 @@ import { serverIdsForRefs, type SharedEvalAccountSelection } from "@/lib/evals/e
 import { normalizeHostedServerNames } from "@/lib/apis/web/context";
 import { generateAndPersistEvalTests } from "@/lib/evals/generate-and-persist-tests";
 import { useConvexAccessToken } from "@/hooks/use-convex-access-token";
+import type { JourneyCapability, JourneyRunSelection } from "@/lib/evals/journey-run-selection";
 import {
   getDefaultTestCaseModelValue,
   getRunnableCaseModels,
@@ -73,6 +78,30 @@ import {
   resolveQuickRunEnvironments,
 } from "./environment-quick-run";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+
+const findJourneyRun = makeFunctionReference<
+  "query",
+  { suiteId: string; idempotencyKey: string },
+  { runId: string } | null
+>("testSuites:findSuiteRunByIdempotencyKey");
+
+export function useJourneyRunLaunch(projectId: string, onResult?: (suiteId: string, runId: string) => void) {
+  const navigate = useAppNavigate();
+  const convex = useConvex();
+  const open = (suiteId: string, runId: string) =>
+    onResult ? onResult(suiteId, runId) : navigate(buildEvaluatePath({ type: "run-detail", suiteId, runId }));
+  return {
+    async start(selection: JourneyRunSelection, idempotencyKey: string, capability: JourneyCapability) {
+      const runId = await runPinnedJourney(projectId, selection, idempotencyKey, capability);
+      open(selection.suiteId, runId);
+    },
+    async recover(suiteId: string, idempotencyKey: string) {
+      const match = await convex.query(findJourneyRun, { suiteId, idempotencyKey });
+      if (match) open(suiteId, match.runId);
+      return Boolean(match);
+    },
+  };
+}
 
 /**
  * What a suite launch produced. `runIds` are the run documents that were
@@ -179,6 +208,18 @@ export function formatEnsureServersReadyError(
   }
 
   return `Unable to prepare the required servers to ${actionLabel}.`;
+}
+
+function suiteServerConnectionError(
+  readiness: EnsureServersReadyResult,
+  projectServers: RemoteServer[] | undefined,
+) {
+  return new EvalServerConnectionError(
+    formatEnsureServersReadyError(readiness, "run this suite", projectServers),
+    readiness.missingServerNames.length
+      ? []
+      : [...readiness.failedServerNames, ...readiness.reauthServerNames],
+  );
 }
 
 export function normalizeSuiteServerRefs(
@@ -750,6 +791,7 @@ export function useEvalHandlers({
         stayOnPage?: boolean;
         /** Stable key used by the prepared first-run flow across retries. */
         idempotencyKey?: string;
+        manualSkills?: { serverId: string; excludedUris: string[] };
         /**
          * Transient per-run override applied uniformly to every test in this
          * suite run. Does NOT mutate the persisted `EvalCase.runs` default.
@@ -839,7 +881,7 @@ export function useEvalHandlers({
       });
 
       if (!isEnvironmentSuite && suiteServers.length === 0) {
-        if (rerunEligibility.replayableLatestRun?._id && !caseScoped) {
+        if (rerunEligibility.replayableLatestRun?._id && !caseScoped && !options?.manualSkills) {
           if (options?.stayOnPage)
             throw new Error(
               "Live suite servers are unavailable. Connect them before running from eval chat.",
@@ -871,7 +913,7 @@ export function useEvalHandlers({
           const readiness = await ensureServersReady(suiteServers);
           if (!hasUnavailableServers(readiness)) {
             // Continue with the live rerun now that the servers are ready.
-          } else if (rerunEligibility.replayableLatestRun?._id && !caseScoped) {
+          } else if (rerunEligibility.replayableLatestRun?._id && !caseScoped && !options?.manualSkills) {
             if (options?.stayOnPage)
               throw new Error(
                 "Live suite servers are unavailable. Connect them before running from eval chat.",
@@ -892,6 +934,8 @@ export function useEvalHandlers({
             });
             return;
           } else {
+            if (options?.throwOnFailure)
+              throw suiteServerConnectionError(readiness, projectServers);
             if (options?.stayOnPage)
               throw new Error(
                 formatEnsureServersReadyError(
@@ -994,13 +1038,7 @@ export function useEvalHandlers({
             ensureServersReady,
           });
           if (blocked)
-            throw new Error(
-              formatEnsureServersReadyError(
-                blocked,
-                "run this suite",
-                projectServers,
-              ),
-            );
+            throw suiteServerConnectionError(blocked, projectServers);
         }
 
         // Local guests authenticate via this body token (the guest bearer);
@@ -1046,6 +1084,7 @@ export function useEvalHandlers({
         // filters its own snapshot by `caseIds` too; sending the whole list
         // would make the run's own payload disagree with what it executes.
         const wantedCaseIds = options?.caseIds;
+        if (wantedCaseIds?.length === 0) throw caseNotInSuite;
         const narrowedTests = wantedCaseIds?.length
           ? testsPayload.filter(
               (test) =>
@@ -1106,6 +1145,7 @@ export function useEvalHandlers({
                 passCriteria: { minimumPassRate },
                 notes: criteriaNote,
                 suiteRerun: true,
+                ...(options?.manualSkills ? { manualSkills: options.manualSkills } : {}),
                 ...(options?.idempotencyKey
                   ? {
                       idempotencyKey: `${options.idempotencyKey}:${
@@ -1324,7 +1364,8 @@ export function useEvalHandlers({
           const message = policyRefusal ?? launchMessage;
           if (options?.stayOnPage || options?.throwOnFailure) {
             toast.dismiss(runStartedToastId);
-            throw policyRefusal ? error : withLaunchReason(new Error(message), error);
+            if (policyRefusal || error instanceof EvalServerConnectionError) throw error;
+            throw withLaunchReason(new Error(message), error);
           }
           toast.error(message, { id: runStartedToastId });
         }

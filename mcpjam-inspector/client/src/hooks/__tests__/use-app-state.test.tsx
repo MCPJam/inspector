@@ -30,7 +30,6 @@ const {
     effectiveProjects: {},
     setConvexActiveProjectId: vi.fn(),
     clearConvexActiveProjectSelection: vi.fn(),
-    useLocalFallback: false,
     remoteProjects: [],
     isLoadingRemoteProjects: false,
     effectiveActiveProjectId: "none",
@@ -187,7 +186,6 @@ describe("useAppState active organization recovery", () => {
     convexAuthState.isLoading = false;
     Object.assign(projectStateValue, {
       effectiveProjects: {},
-      useLocalFallback: false,
       remoteProjects: [],
       isLoadingRemoteProjects: false,
       isLoadingProjects: false,
@@ -229,7 +227,7 @@ describe("useAppState active organization recovery", () => {
     ).toBeUndefined();
   });
 
-  it("recovers a stale stored org to the first owned organization", async () => {
+  it("recovers a stale stored org to the first owner in local mode even with a session hint", async () => {
     localStorage.setItem("active-organization-id:user-1", "org-stale");
 
     const { result } = renderHook(() =>
@@ -240,7 +238,7 @@ describe("useAppState active organization recovery", () => {
         hasOrganizations: true,
         isLoadingOrganizations: false,
         validOrganizations: [
-          { _id: "org-member", myRole: "member" },
+          { _id: "org-member", myRole: "member", isSessionOrganization: true },
           { _id: "org-owned", myRole: "owner" },
         ],
       }),
@@ -373,7 +371,6 @@ describe("useAppState active organization recovery", () => {
     });
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
-      useLocalFallback: false,
     });
 
     const hookProps = {
@@ -455,7 +452,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     rerender({
       ...hookProps,
@@ -487,7 +483,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     const hookProps = {
       currentUserId: "user-1",

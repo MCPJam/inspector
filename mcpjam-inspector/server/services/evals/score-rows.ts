@@ -51,6 +51,7 @@ import {
 import {
   describeToolArguments,
   describeToolSelection,
+  hasToolArgumentExpectations,
   negativeSelection,
   toolArgumentsOutcome,
   toolSelectionOutcome,
@@ -87,6 +88,7 @@ export type HostedMatcherTurnLike = {
   missing?: readonly unknown[];
   unexpected?: readonly unknown[];
   argumentMismatches?: readonly unknown[];
+  argumentComparisons?: { expected: number; compared: number };
 };
 
 /** The tool-call matcher's verdict, as it lands on the evaluation. */
@@ -241,10 +243,10 @@ function toolMatchDeclared(inputs: HostedScoreRowInputs): boolean {
 }
 
 /** `argumentMatching` absent resolves to the matcher's default, `"partial"`. */
-function comparesArguments(
-  matchOptions: Record<string, unknown> | undefined,
-): boolean {
-  return matchOptions?.argumentMatching !== "ignore";
+function comparesArguments(inputs: HostedScoreRowInputs): boolean {
+  return inputs.evaluation
+    ? hasToolArgumentExpectations(inputs.evaluation, inputs.matchOptions)
+    : inputs.matchOptions?.argumentMatching !== "ignore";
 }
 
 /**
@@ -284,7 +286,7 @@ export function hostedScoreDefinitionInputs(
     // argument to compare.
     ...(toolExpectationsDeclared(inputs) &&
     !inputs.isNegativeTest &&
-    comparesArguments(inputs.matchOptions)
+    comparesArguments(inputs)
       ? {
           toolArguments: {
             ...(inputs.matchOptions
@@ -456,7 +458,8 @@ export function buildHostedScoreRows(
     // ALWAYS scored, never `skipped`: a gating row with no verdict is an
     // unresolved gate, and at `enforce` that is a strictness path the first
     // pass does not have (`finalize-iteration-enforce.test.ts`). With nothing
-    // compared — no expected call was matched — the row passes and says why:
+    // compared because all calls with argument checks were missing, the row
+    // passes and says why:
     // the miss is `toolCalls:match`'s to report, and failing here too would
     // count it twice. `passed` is exactly "the matcher reported no argument
     // mismatch", which is what keeps match ∧ arguments equal to its verdict.

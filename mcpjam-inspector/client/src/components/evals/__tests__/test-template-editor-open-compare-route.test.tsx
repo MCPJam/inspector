@@ -160,6 +160,7 @@ vi.mock("../run-cost-estimate-hint", async (importOriginal) => ({
 }));
 
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -2683,6 +2684,7 @@ describe("TestTemplateEditor run view from route", () => {
   });
 
   it("shows the quick-run chain in the latest-traced pane", async () => {
+    const user = userEvent.setup();
     const quickRun: EvalIteration = {
       ...baseIteration,
       _id: "quick-1",
@@ -2730,12 +2732,12 @@ describe("TestTemplateEditor run view from route", () => {
     );
 
     fireEvent.click((await screen.findAllByTestId("case-run-row"))[0]);
-    await waitFor(() => {
-      expect(
-        screen.getAllByTestId("scorecard-group-state").length,
-      ).toBeGreaterThan(0);
-    });
-    // The chain is a strip inside the Scorecard now, not a slot above it.
+    await user.click(
+      await screen.findByRole("tab", { name: "User-value chain" }),
+    );
+    expect(await screen.findByTestId("user-value-stage-call")).toHaveTextContent(
+      "failed",
+    );
     expect(screen.queryByTestId("iteration-trial-chain")).toBeNull();
     expect(screen.getByTestId("trial-scorecard")).toBeInTheDocument();
   });
@@ -2819,14 +2821,15 @@ describe("TestTemplateEditor run view from route", () => {
     await waitFor(() => expect(streamEvalTestCaseMock).toHaveBeenCalled());
     // The finished run lands in the timeline; its evidence opens in the drawer.
     fireEvent.click((await screen.findAllByTestId("case-run-row"))[0]);
-    await waitFor(() => {
-      expect(
-        screen.getAllByTestId("scorecard-group-state").length,
-      ).toBeGreaterThan(0);
-    });
+    await user.click(
+      await screen.findByRole("tab", { name: "User-value chain" }),
+    );
+    expect(await screen.findByTestId("user-value-stage-call")).toHaveTextContent(
+      "failed",
+    );
   });
 
-  it("opens a just-finished quick run on its Scorecard, with the chain above it", async () => {
+  it("opens a just-finished quick run on Evaluator results with the chain available", async () => {
     // The run stays in RunColumn after it finishes (`showRunInPreview`), so
     // without a scorecard here the most common trial on the page would be the
     // one that has none.
@@ -2902,12 +2905,16 @@ describe("TestTemplateEditor run view from route", () => {
     await waitFor(() => expect(streamEvalTestCaseMock).toHaveBeenCalled());
     fireEvent.click((await screen.findAllByTestId("case-run-row"))[0]);
 
-    const card = await screen.findByTestId("trial-scorecard");
-    expect(card).toBeInTheDocument();
-    // The chain describes the iteration, so its state words open with the Scorecard.
     expect(
-      screen.getAllByTestId("scorecard-group-state").length,
-    ).toBeGreaterThan(0);
+      await screen.findByRole("tab", {
+        name: "Evaluator results",
+        selected: true,
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "User-value chain" }));
+    expect(await screen.findByTestId("user-value-stage-call")).toHaveTextContent(
+      "passed",
+    );
   });
 
   it("retries one result from a saved five-repeat compare in the same session", async () => {

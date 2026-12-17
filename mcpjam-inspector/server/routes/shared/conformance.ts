@@ -57,6 +57,7 @@ import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.j
 import { http1Fetch } from "@mcpjam/sdk/internal/network-proxy";
 import {
   bindCredentialHeaders,
+  bindHeadersToDestinations,
   type CredentialHeaderBinding,
 } from "../../utils/credential-header-binding.js";
 import { withHostedMcpAnswerBodies } from "../../utils/hosted-mcp-base-fetch.js";
@@ -262,9 +263,10 @@ function pinSuiteVersion<T extends MCPServerConfig>(
 export async function runAppsConformance({
   protocolVersion,
   ...serverConfig
-}: MCPAppsConformanceConfig & ConformanceDeadlineInput & {
-  protocolVersion?: McpProtocolVersion;
-}): Promise<{ result: MCPAppsConformanceResult }> {
+}: MCPAppsConformanceConfig &
+  ConformanceDeadlineInput & {
+    protocolVersion?: McpProtocolVersion;
+  }): Promise<{ result: MCPAppsConformanceResult }> {
   return runWithinConformanceDeadline(serverConfig, async (signal) => {
     const test = new MCPAppsConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
@@ -348,7 +350,7 @@ export async function runTasksConformance({
 export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   /** Fallback server URL when `oauthProfile.serverUrl` is not set. */
   defaultServerUrl: string;
-  /** Fallback headers when `oauthProfile.customHeaders` is not set. */
+  /** Fallback headers scoped to the origin of `defaultServerUrl`. */
   defaultCustomHeaders?: Record<string, string>;
   /**
    * The connection's delivered credentials among those headers, held to the
@@ -375,13 +377,33 @@ export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   onAuthorizationNeeded?: (session: OAuthConformanceSession) => Promise<void>;
 }
 
+function httpOrigin(value: string): string | undefined {
+  const url = URL.parse(value);
+  return url?.protocol === "https:" || url?.protocol === "http:"
+    ? url.origin
+    : undefined;
+}
+
 export async function startOAuthConformance(
   input: StartOAuthConformanceInput,
 ): Promise<StartOAuthConformanceResult> {
   const serverUrl = input.oauthProfile?.serverUrl || input.defaultServerUrl;
-  const customHeaders =
-    normalizeCustomHeaders(input.oauthProfile?.customHeaders) ??
-    input.defaultCustomHeaders;
+  const defaultOrigin = httpOrigin(input.defaultServerUrl);
+  const explicit = normalizeCustomHeaders(input.oauthProfile?.customHeaders);
+  const inherited =
+    !explicit && defaultOrigin && httpOrigin(serverUrl) === defaultOrigin
+      ? input.defaultCustomHeaders
+      : undefined;
+  const transport = createConformanceFetch("OAuth endpoint", input.credentialBinding);
+  // The runner drops saved Authorization and generates its own OAuth credentials.
+  // Discovery can change origins even when the starting URL matches.
+  const fetchFn = inherited
+    ? bindHeadersToDestinations(
+        transport,
+        Object.keys(inherited).filter((name) => name.toLowerCase() !== "authorization"),
+        (url) => httpOrigin(url) === defaultOrigin,
+      )
+    : transport;
 
   const deadline = createConformanceDeadline(input);
   const session = createSession({
@@ -415,7 +437,7 @@ export async function startOAuthConformance(
         }
       : undefined,
     scopes: input.oauthProfile?.scopes,
-    customHeaders,
+    customHeaders: explicit ?? inherited,
     redirectUrl: input.redirectUrl,
     // The negative checks (invalid client, mismatched redirect, invalid token,
     // http:// DCR redirect) are part of the OAuth suite, not an opt-in extra:
@@ -432,10 +454,7 @@ export async function startOAuthConformance(
     // was ever checkable up front. Every request goes through the hop-checking
     // fetch instead. Requests that ask for `redirect: "manual"` keep their 3xx:
     // this suite grades redirects, and following one would erase the evidence.
-    fetchFn: deadlineFetch(
-      createConformanceFetch("OAuth endpoint", input.credentialBinding),
-      deadline.signal,
-    ),
+    fetchFn: deadlineFetch(fetchFn, deadline.signal),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
   };
@@ -503,6 +522,8 @@ export function cancelOAuthConformance(input: { sessionId: string; owner?: strin
 export interface SubmitOAuthConformanceCodeInput {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   /** RFC 9207 `iss` from the callback, for the runner's issuer check. */
   iss?: string;
@@ -520,6 +541,8 @@ export function submitOAuthConformanceCode(
     input.state,
     input.owner,
     input.iss,
+    input.codeParameterCount,
+    input.stateParameterCount,
   );
 }
 

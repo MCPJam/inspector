@@ -18,6 +18,7 @@ import { DetailPageHeader } from "@/components/shared/detail-page-header";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { backendErrorMessage } from "./swarm-target-materialize";
 import {
   buildSwarmPath,
   parseSwarmDetailTab,
@@ -299,7 +300,7 @@ export function SwarmRunDetail({
       toast.success(
         goals === 1
           ? "New swarm run started"
-          : `New swarm run started — ${goals} goals`,
+          : `New swarm run started: ${goals} goals`,
         nextSwarmId
           ? {
               action: {
@@ -310,9 +311,7 @@ export function SwarmRunDetail({
           : undefined,
       );
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not start swarm run",
-      );
+      toast.error(backendErrorMessage(err) ?? "Could not start swarm run");
     } finally {
       setRunAgainBusy(false);
     }
@@ -530,7 +529,7 @@ export function SwarmRunDetail({
             {live.total > 0 ? (
               <span className="text-muted-foreground">
                 {" "}
-                — {live.done} of {live.total} sessions
+                {live.done} of {live.total} sessions
               </span>
             ) : null}
           </span>
@@ -607,9 +606,10 @@ export function SwarmRunDetail({
               followedFinding.criterionId}
           </span>
           <span className="text-muted-foreground">
-            — failed in {followedFinding.failCount} of{" "}
+            {followedFinding.failCount} of{" "}
             {followedFinding.sessionsGraded} graded{" "}
-            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"}
+            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"} did
+            not meet this criterion.
           </span>
         </div>
       ) : null}
