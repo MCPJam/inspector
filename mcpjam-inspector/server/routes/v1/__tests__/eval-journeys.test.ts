@@ -110,6 +110,26 @@ it("projects the reviewed API Journey only on an authorized run read", async () 
   expect((await read()).journey).toEqual({ caseId, revisionId, goalCompletion });
   expect(query).toHaveBeenCalledWith("testSuites:getTestSuiteRun", { runId });
 
+  const reviewedJourneyPin = { testCaseId: caseId, evalScenarioRevisionId: revisionId };
+  const benchmark = {
+    ...run,
+    benchmarkLaunch: { pins: [reviewedJourneyPin, { testCaseId: "ordinary" }] },
+    configSnapshot: {
+      tests: [
+        { ...run.configSnapshot.tests[0], testCaseId: undefined, _id: caseId },
+      ],
+    },
+  };
+  query.mockResolvedValueOnce({ ...benchmark, reviewedJourneyPin });
+  expect((await read()).journey).toEqual({ caseId, revisionId, goalCompletion });
+  query.mockResolvedValueOnce(benchmark);
+  expect(await read()).not.toHaveProperty("journey");
+  query.mockResolvedValueOnce({
+    ...benchmark,
+    reviewedJourneyPin: { ...reviewedJourneyPin, testCaseId: "ordinary" },
+  });
+  expect(await read()).not.toHaveProperty("journey");
+
   query.mockResolvedValueOnce(run);
   expect(await read()).not.toHaveProperty("journey");
 

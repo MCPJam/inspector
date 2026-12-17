@@ -5862,8 +5862,19 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
     }),
   );
 
-  const pinned = run?.source === "api" && run.scriptedJourneyRequestKey
-    ? run.configSnapshot?.tests?.[0] : undefined;
+  const tests = run?.configSnapshot?.tests;
+  const test = tests?.[0];
+  const pin = run?.reviewedJourneyPin;
+  const reviewedCell =
+    run?.benchmarkLaunch &&
+    tests?.length === 1 &&
+    pin &&
+    pin.testCaseId === (test.testCaseId ?? test._id) &&
+    pin.evalScenarioRevisionId === test.evalScenarioRevisionId;
+  const pinned =
+    run?.source === "api" && (run.scriptedJourneyRequestKey || reviewedCell)
+      ? test
+      : undefined;
   const goal = pinned?.acceptancePolicy?.goalCompletion;
   return v1Resource(c, {
     ...toRunDto(run!),
