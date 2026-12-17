@@ -314,7 +314,7 @@ describe("SwarmsTab — generate persona", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      'Saved the persona and 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived.',
+      'Saved the persona and 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived. Try saving them again.',
     );
     expect(toastMock.success).not.toHaveBeenCalled();
     expect(screen.getByTestId("generate-server-picker")).toBeDisabled();
@@ -378,7 +378,7 @@ describe("SwarmsTab — generate persona", () => {
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Saved the persona and 1 of 3 goals. Couldn't save the other 2: Temporary write limit.",
+      "Saved the persona and 1 of 3 goals. Couldn't save the other 2: Temporary write limit. Try saving them again.",
     );
     fireEvent.click(
       screen.getByRole("button", { name: /^Save 2 remaining goals$/i }),
@@ -386,7 +386,7 @@ describe("SwarmsTab — generate persona", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Saved the persona and 2 of 3 goals. Couldn't save the other goal: Something went wrong (ref da0bbc6cf9261481).",
+        "Saved the persona and 2 of 3 goals. Couldn't save the other goal: Something went wrong (ref da0bbc6cf9261481). Try saving it again.",
       );
     });
     expect(screen.getByRole("alert").textContent).not.toContain("[CONVEX");
@@ -417,7 +417,7 @@ describe("SwarmsTab — generate persona", () => {
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Saved the persona and 1 of 2 goals. Couldn't save the other goal.",
+      "Saved the persona and 1 of 2 goals. Couldn't save the other goal. Try saving it again.",
     );
     expect(
       screen.getByRole("button", { name: /^Save 1 remaining goal$/i }),
@@ -738,7 +738,7 @@ describe("SwarmsTab — generate journeys", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      'Saved 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived.',
+      'Saved 1 of 3 goals. Couldn\'t save the other 2: Environment "Staging" is archived. Try saving them again.',
     );
     expect(toastMock.success).not.toHaveBeenCalled();
     expect(screen.getByTestId("generate-server-picker")).toBeDisabled();
@@ -798,7 +798,7 @@ describe("SwarmsTab — generate journeys", () => {
     fireEvent.click(screen.getByRole("button", { name: /generate goals/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Saved 1 of 3 goals. Couldn't save the other 2: Temporary write limit.",
+      "Saved 1 of 3 goals. Couldn't save the other 2: Temporary write limit. Try saving them again.",
     );
     fireEvent.click(
       screen.getByRole("button", { name: /^Save 2 remaining goals$/i }),
@@ -806,7 +806,7 @@ describe("SwarmsTab — generate journeys", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Saved 2 of 3 goals. Couldn't save the other goal: Still unavailable.",
+        "Saved 2 of 3 goals. Couldn't save the other goal: Still unavailable. Try saving it again.",
       );
     });
     expect(
@@ -837,7 +837,7 @@ describe("SwarmsTab — generate journeys", () => {
     fireEvent.click(screen.getByRole("button", { name: /generate goals/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Saved 1 of 3 goals. Couldn't save the other 2.",
+      "Saved 1 of 3 goals. Couldn't save the other 2. Try saving them again.",
     );
 
     const closeButtons = screen.getAllByRole("button", { name: /^close$/i });
