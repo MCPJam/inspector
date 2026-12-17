@@ -73,6 +73,59 @@ beforeEach(() => {
 });
 
 describe("review routes", () => {
+  it("reads the allowance without accepting a supplied identity", async () => {
+    const path = `${BASE}/eval-approval-status?planHash=plan&allowanceId=a`;
+    queries["evalRunStarts:approvalStatus"] = () => ({ status: "expired" });
+    expect(await json(request("GET", path))).toEqual({ status: "expired" });
+    expect((await request("GET", path + "&userId=other")).status).toBe(400);
+    expect(calls(mocks.query, "evalRunStarts:approvalStatus")).toEqual([
+      { projectId: PROJECT, planHash: "plan", allowanceId: "a" },
+    ]);
+  });
+
+  it("binds evidence and a saved acceptance to the route project and run", async () => {
+    const path = `${BASE}/eval-runs/run1/review-`;
+    const scope = { projectId: PROJECT, suiteId: "suite", runId: "run1" };
+    queries["reviewQueue:searchEvidence"] = () => ({ current: [], previous: [] });
+    queries["reviewQueue:decisionStatus"] = () => ({ status: "stale", nextAction: "refresh_review" });
+    expect((await request("GET", path + "evidence?suiteId=suite&sessionId=s")).status).toBe(200);
+    expect(calls(mocks.query, "reviewQueue:searchEvidence")).toEqual([{ ...scope, sessionId: "s" }]);
+    const url = path + "status?suiteId=suite&findingId=f&decidedAt=";
+    expect(await json(request("GET", url + "123"))).toEqual({ status: "stale", nextAction: "refresh_review" });
+    for (const value of ["", "12.5", "0", "123&projectId=other"]) {
+      expect((await request("GET", url + value)).status).toBe(400);
+    }
+    expect(calls(mocks.query, "reviewQueue:decisionStatus")).toEqual([{ ...scope, findingId: "f", decidedAt: 123 }]);
+  });
+
+  it("requires the exact acceptance to read a resolution", async () => {
+    const fn = "reviewFindings:getFindingResolution";
+    const url = BASE + "/review-findings/resolution?suiteId=s&runId=r&findingId=f";
+    const summary = { evaluator: { id: "duplicate", version: 1 }, state: "reopened", supportingRunId: "later" };
+    queries[fn] = () => summary;
+    expect((await request("GET", url)).status).toBe(400);
+    expect(await json(await request("GET", url + "&decidedAt=100"))).toEqual(summary);
+    expect(calls(mocks.query, fn)).toEqual([
+      { suiteId: "s", findingId: "f", projectId: PROJECT, sourceRunId: "r", acceptedAt: 100 },
+    ]);
+  });
+
+  it("maps the exact Review acceptance to a read-only draft", async () => {
+    const fn = "reviewFindings:proposeFindingEvaluator";
+    const url = BASE + "/review-findings/evaluator-draft";
+    const scope = { suiteId: "suite", findingId: "finding", toolName: "lookup" };
+    const body = { ...scope, runId: "run", decidedAt: 100 };
+    const draft = { assertions: { mode: "extend", list: [] } };
+    queries[fn] = () => draft;
+    expect((await request("POST", url, { ...body, projectId: OTHER })).status).toBe(400);
+    expect((await request("POST", url, scope)).status).toBe(400);
+    expect((await request("POST", url, body)).status).toBe(200);
+    expect(calls(mocks.query, fn)).toEqual([
+      { ...scope, projectId: PROJECT, sourceRunId: "run", acceptedAt: 100 },
+    ]);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
   it("reads the review queue of a run", async () => {
     const queue = { total: 2, items: [{ sessionId: "s1" }] };
     queries["reviewQueue:getForRun"] = () => queue;
@@ -245,4 +298,23 @@ describe("review routes", () => {
       "Session review is off for this account.",
     );
   });
+});
+
+it("lets an agent request but never decide a Benchmark allowance", async () => {
+  const path = `${BASE}/benchmark-approvals`;
+  const planHash = "a".repeat(64);
+  const inputHash = "b".repeat(64);
+  const selection = { suiteId: "suite", repetitions: 1 };
+  const body = { ...selection, planHash, inputHash };
+  const ref = { projectId: PROJECT, requestId: "request" };
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => ref;
+  expect(await json(request("POST", path, body))).toEqual(ref);
+  expect((await request("POST", path, { ...body, approve: true })).status).toBe(400);
+  expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
+    { request: { ...selection, projectId: PROJECT }, planHash, inputHash },
+  ]);
+  queries["evalRunStarts:reviewBenchmarkApproval"] = () => ({
+    ...ref, status: "declined", allowanceId: "hidden", cells: ["not exposed"],
+  });
+  expect(await json(request("GET", path + "/request"))).toEqual({ ...ref, status: "declined" });
 });

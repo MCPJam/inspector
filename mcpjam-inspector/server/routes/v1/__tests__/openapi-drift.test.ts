@@ -564,12 +564,24 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
     routes: ["get /projects/{projectId}/eval-suites/{suiteId}/run-disclosure"],
   },
   {
+    features: ["evals-preview", "session-review"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/review-evidence",
+      "get /projects/{projectId}/eval-runs/{runId}/review-status",
+      "get /projects/{projectId}/review-findings/resolution",
+      "post /projects/{projectId}/review-findings/evaluator-draft",
+    ],
+  },
+  {
     features: ["evals-preview"],
     routes: [
-      "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",
+      "get /projects/{projectId}/eval-approval-status",
+      "post /projects/{projectId}/benchmark-approvals",
+      "get /projects/{projectId}/benchmark-approvals/{requestId}",
       "post /projects/{projectId}/eval-benchmarks/plan",
-      "post /projects/{projectId}/eval-benchmarks/pin",
       "post /projects/{projectId}/eval-benchmarks/run",
+      "post /projects/{projectId}/eval-benchmarks/pin",
+      "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",
       "get /projects/{projectId}/eval-journeys",
       "post /projects/{projectId}/eval-journeys/estimate",
       "post /projects/{projectId}/eval-journeys/run",

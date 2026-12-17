@@ -29,7 +29,12 @@ export type QueueItem = {
 export type NoteAnchor =
   | { kind: "session" }
   | { kind: "turn"; turnId?: string; promptIndex: number }
-  | { kind: "tool"; toolCallId?: string; toolName: string; promptIndex?: number }
+  | {
+      kind: "tool";
+      toolCallId?: string;
+      toolName: string;
+      promptIndex?: number;
+    }
   | { kind: "missing"; promptIndex?: number; expected: string };
 
 export type SessionNote = {
@@ -66,6 +71,12 @@ export type Suggestion = {
 
 export type RunKind = "eval";
 export type RunArgs = { runKind: RunKind; runId: string };
+
+export const decisionStatus = makeFunctionReference<
+  "query",
+  { projectId: string; suiteId: string; runId: string; findingId: string; decidedAt?: number },
+  { status: "stale" } | { status: "proposed" | "accepted" | "dismissed"; findingId: string }
+>("reviewQueue:decisionStatus");
 
 export const getQueue = makeFunctionReference<
   "query",
@@ -105,7 +116,9 @@ export const listRunFindings = makeFunctionReference<
 
 export const proposeFindings = makeFunctionReference<
   "mutation",
-  RunArgs & { findings: { title: string; noteIds?: string[] }[] },
+  RunArgs & {
+    findings: { title: string; noteIds?: string[]; sessionIds?: string[] }[];
+  },
   string[]
 >("reviewFindings:propose");
 
@@ -129,8 +142,8 @@ export const undoFinding = makeFunctionReference<
 /** The same action the iteration page reads a trace with. */
 export const getTrace = makeFunctionReference<
   "action",
-  { iterationId: string },
-  Record<string, unknown>
+  { iterationId: string; comparison?: Comparison },
+  Record<string, unknown> | null
 >("testSuites:getTestIterationBlob");
 
 export const FIX_OPTIONS: { id: FixIn; label: string; short: string }[] = [
@@ -142,3 +155,26 @@ export const FIX_OPTIONS: { id: FixIn; label: string; short: string }[] = [
 
 export const fixShort = (fix: FixIn = "unknown") =>
   FIX_OPTIONS.find((o) => o.id === fix)?.short ?? "not known";
+
+export type Comparison = { projectId: string; runId: string; noteId: string };
+export type DiscoveryScope = {
+  projectId: string;
+  runId: string;
+  userId: string;
+};
+export type SimilarSession = Pick<
+  QueueItem,
+  "sessionId" | "iterationId" | "caseTitle" | "environment" | "result"
+> & {
+  runId: string;
+  runNumber: number;
+  reason: string;
+  prompt: string;
+  toolCalls: string[];
+  truncated: boolean;
+};
+export const similarSessions = makeFunctionReference<
+  "query",
+  Comparison,
+  { current: SimilarSession[]; previous: SimilarSession[]; partial: boolean }
+>("reviewQueue:similarSessions");

@@ -7,11 +7,6 @@
  * the skills about evals. The extension exists so that connecting to a server
  * delivers its tools AND the relevant how-to knowledge in one step.
  *
- * Precision, because an earlier version of this comment claimed more: only
- * `run-mcpjam-evals` teaches these tools. The rest teach authoring the eval
- * files and suites the tools OPERATE on. `WORKER_SKILL_ROOTS` in the generator
- * carries the full inclusion/exclusion reasoning.
- *
  * ## Everything here is precomputed
  *
  * `SkillsBundle.generated.ts` carries complete entries — manifest, digests,
@@ -51,6 +46,7 @@
  * PIN: modelcontextprotocol/ext-skills @ c1aa87e (`specification/stable/skills.mdx`).
  */
 
+import { isOperationAvailable, type FeatureAvailability } from "@mcpjam/sdk/platform";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import {
@@ -76,18 +72,22 @@ export const SKILLS_EXTENSION_CAPABILITY = {
   [SKILLS_EXTENSION_ID]: {},
 } as const;
 
-/**
- * How long a client may cache a `skills/list` or `skills/get` result
- * (SEP-2549), and the scope that cache entry is valid for. The stable spec
- * requires both fields on both results.
- *
- * The catalog is baked into the bundle at build time, so it cannot change
- * without a deploy — an hour is an honest statement about this server rather
- * than a guessed default. The listing is public and does not vary by caller,
- * so its SEP-2549 cache scope is `public`.
- */
-export const SKILLS_LIST_TTL_MS = 60 * 60 * 1000;
-export const SKILLS_LIST_CACHE_SCOPE = "public";
+// The same URI can be available to one caller and absent for another.
+export const SKILLS_LIST_TTL_MS = 0;
+export const SKILLS_LIST_CACHE_SCOPE = "private";
+
+export function skillsForCaller(features: FeatureAvailability) {
+  return SKILLS_BUNDLE_ENTRIES.filter(({ frontmatter }) => {
+    switch (frontmatter.name) {
+      case "review-an-mcp-run":
+        return isOperationAvailable("get_review_queue", features);
+      case "climb-an-mcp-server":
+        return isOperationAvailable("get_climb", features);
+      default:
+        return true;
+    }
+  });
+}
 
 /** JSON-RPC Invalid params — what the draft mandates for an unknown skill URI. */
 const INVALID_PARAMS = -32602;
@@ -125,8 +125,8 @@ function mimeTypeFor(uri: string): string {
   return "text/plain";
 }
 
-function entryFor(uri: string): SkillsBundleEntry {
-  const entry = SKILLS_BUNDLE_ENTRIES.find((skill) => skill.uri === uri);
+function entryFor(entries: SkillsBundleEntry[], uri: string): SkillsBundleEntry {
+  const entry = entries.find((skill) => skill.uri === uri);
   if (!entry) {
     throw new InvalidSkillParamsError(`Unknown skill URI: ${uri}`);
   }
@@ -171,7 +171,8 @@ export function resourceMetadataFor(uri: string): {
  * duplicate registration rather than throwing, so a second call would not
  * announce itself.
  */
-export function registerSkillsSurface(server: McpServer): void {
+export function registerSkillsSurface(server: McpServer, features: FeatureAvailability): void {
+  const entries = skillsForCaller(features);
   server.server.setRequestHandler(
     "skills/list",
     { params: listParamsSchema, result: looseResult },
@@ -187,7 +188,7 @@ export function registerSkillsSurface(server: McpServer): void {
         );
       }
       return {
-        skills: SKILLS_BUNDLE_ENTRIES,
+        skills: entries,
         ttlMs: SKILLS_LIST_TTL_MS,
         cacheScope: SKILLS_LIST_CACHE_SCOPE,
       };
@@ -200,13 +201,14 @@ export function registerSkillsSurface(server: McpServer): void {
     // The SDK fills `ttlMs` / `cacheScope` only on the base protocol's
     // cacheable methods, so an extension method has to carry its own.
     async (params) => ({
-      skill: entryFor(params.uri),
+      skill: entryFor(entries, params.uri),
       ttlMs: SKILLS_LIST_TTL_MS,
       cacheScope: SKILLS_LIST_CACHE_SCOPE,
     })
   );
 
-  for (const [uri, text] of Object.entries(SKILLS_BUNDLE_CONTENTS)) {
+  for (const { uri } of entries.flatMap((entry) => entry.resources)) {
+    const text = SKILLS_BUNDLE_CONTENTS[uri]!;
     const mimeType = mimeTypeFor(uri);
     const { name, description } = resourceMetadataFor(uri);
     server.registerResource(

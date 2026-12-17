@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   climbs: false as boolean | undefined,
   enabled: true as boolean | undefined,
   gateError: undefined as Error | undefined,
+  decide: vi.fn(),
   navigate: vi.fn(),
   read: vi.fn(),
   scenarioStatus: "Exhausted",
@@ -31,6 +32,7 @@ vi.mock("@/lib/app-navigation", async (orig) => ({
 }));
 vi.mock("../create-benchmark-dialog", () => ({ CreateBenchmarkDialog: () => <button>New Benchmark</button> }));
 vi.mock("convex/react", () => ({
+  useMutation: () => mocks.decide,
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
     mocks.read(getFunctionName(ref)),
   useQueries: (queries: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) =>
@@ -43,6 +45,7 @@ vi.mock("convex/react", () => ({
 beforeEach(() => {
   mocks.climbs = false;
   mocks.read.mockReset();
+  mocks.decide.mockReset();
   mocks.enabled = true;
   mocks.gateError = undefined;
   mocks.navigate.mockClear();
@@ -233,4 +236,87 @@ it("keeps an unavailable Experiments destination out of the nav and offers worki
   expect(screen.getByRole("heading", { name: "Climbs are unavailable" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Back to Benchmarks" }));
   expect(mocks.navigate).toHaveBeenCalledWith("/evaluate/preview");
+});
+
+const approval = {
+  projectId: PROJECT_ID, requestId: "saved", name: "MCPJam checks",
+  inputHash: "inputs", planHash: "plan", limitMicros: 0,
+  coveredCosts: ["benchmark", "repetition"], allowedVariants: ["benchmark"],
+  status: "pending", expiresAt: Date.now() + 60000, requiresNarrowing: true,
+  cells: [
+    { title: "Lookup", environmentId: "mock", repetition: 1 },
+    { title: "Summary", environmentId: "mock", repetition: 1, reason: "EVAL_COST_UNBOUNDED" },
+  ],
+};
+function openApproval() {
+  render(<MemoryRouter initialEntries={["/evaluate/preview?tab=benchmarks&approval=saved"]}>
+    <EvalsAuthoring projectId={PROJECT_ID} />
+  </MemoryRouter>);
+}
+it("opens only the saved request and requires agreement to exclusions", () => {
+  mocks.read.mockReturnValue(approval);
+  openApproval();
+  expect(mocks.read).toHaveBeenCalledWith("evalRunStarts:reviewBenchmarkApproval");
+  expect(screen.getByText("benchmark, repetition")).toBeDefined();
+  expect(screen.getByText("benchmark")).toBeDefined();
+  expect(screen.getByText(/No verified cost limit/)).toBeDefined();
+  const approve = screen.getByRole("button", { name: "Approve Benchmark" });
+  fireEvent.click(approve);
+  expect(mocks.decide).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(approve);
+  expect(mocks.decide).toHaveBeenCalledWith({
+    projectId: PROJECT_ID, requestId: "saved", approve: true, approveNarrowing: true,
+  });
+});
+it("lets a member decline without agreeing to exclusions", () => {
+  mocks.read.mockReturnValue(approval);
+  openApproval();
+  fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+  expect(mocks.decide).toHaveBeenCalledWith({
+    projectId: PROJECT_ID, requestId: "saved", approve: false, approveNarrowing: false,
+  });
+});
+it.each([{ ...approval, status: "active" }, { ...approval, requestId: "other" }, new Error("stale")])(
+  "offers no decision for a resolved or unavailable link", (result) => {
+    mocks.read.mockReturnValue(result);
+    openApproval();
+    expect(screen.queryByText("Approve Benchmark")).toBeNull();
+    expect(mocks.decide).not.toHaveBeenCalled();
+  },
+);
+
+it("shows the exact reviewed pair and only withdraws on click", () => {
+  const inventory = ["control", "candidate"].map((name) => ({
+    name, serverId: name, buildId: name + "-001", catalogHash: name + "-hash",
+    allowedTools: ["lookup"], expiresAt: approval.expiresAt,
+  }));
+  mocks.read.mockReturnValue({ ...approval, inventory, status: "active" });
+  openApproval();
+  expect(screen.getByText("Build: control-001")).toBeVisible();
+  expect(screen.getByText("Build: candidate-001")).toBeVisible();
+  expect(screen.getAllByText("Allowed tools: lookup")).toHaveLength(2);
+  expect(mocks.decide).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Withdraw approval" }));
+  expect(mocks.decide).toHaveBeenCalledWith({ projectId: PROJECT_ID, requestId: "saved" });
+});
+
+it("shows one maximum and distinguishes pinned Journeys from legacy cases", () => {
+  mocks.read.mockReturnValue({ ...approval, limitMicros: 500000, cells: [
+    ...approval.cells, { title: "Search", journeyRevision: 2, environmentName: "Sandbox",
+      environmentRevision: 7, judgeModel: "synthetic", maximumMicros: 125000, repetition: 1 },
+  ] });
+  openApproval();
+  for (const text of ["Lookup", "Journey · revision 2", "Sandbox", "Revision 7", "Judge: synthetic", "$0.50 USD across all included work"]) {
+    expect(screen.getByText(text)).toBeVisible();
+  }
+  expect(mocks.decide).not.toHaveBeenCalled();
+});
+
+it.each(["expired", "stale"])("keeps withdrawal available for %s grants", (status) => {
+  mocks.read.mockReturnValue({ ...approval, status, canWithdraw: true, stale: true, cells: [] });
+  openApproval();
+  expect(screen.queryByText("Approve Benchmark")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Withdraw approval" }));
+  expect(mocks.decide).toHaveBeenCalledWith({ projectId: PROJECT_ID, requestId: "saved" });
 });

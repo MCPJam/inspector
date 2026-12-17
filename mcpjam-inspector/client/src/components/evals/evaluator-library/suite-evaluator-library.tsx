@@ -20,7 +20,7 @@ import { CodeEvaluatorEditor } from "./code-evaluator-editor";
 import { JudgeEditor } from "./custom-judges-section";
 import { DecisionEditor } from "./decision-questions-section";
 import type { MethodAvailability } from "./evaluator-library-browse";
-import { EvaluatorLibraryButton } from "./evaluator-library-dialog";
+import { EvaluatorLibraryButton, type LibraryAuthoring } from "./evaluator-library-dialog";
 import { draftChanged, EvaluatorEditorLayout } from "./evaluator-editor-layout";
 import type { LibraryAddition, LibrarySuiteParts } from "./library-catalog";
 import { CUSTOM_JUDGES_OFF_COPY, libraryPauseMessages } from "./library-pause";
@@ -38,6 +38,7 @@ export function SuiteEvaluatorLibrary({
   capabilities,
   codeEvaluators,
   onAdd,
+  singleDraft,
   fallback = null,
 }: {
   predicates: LibrarySuiteParts["predicates"];
@@ -45,7 +46,9 @@ export function SuiteEvaluatorLibrary({
   judgeConfig: EvalJudgeConfig | undefined;
   capabilities?: SuiteCapabilities | null;
   /** Suite settings only: the Code card is left out without it. */
-  codeEvaluators?: SuiteCodeEvaluators;
+  codeEvaluators?: Omit<SuiteCodeEvaluators, "onChange">;
+  /** Review drafts a single report-only evaluator, not a preset bundle. */
+  singleDraft?: (authoring: LibraryAuthoring) => ReactNode;
   /** Saves the addition, or says why it could not. */
   onAdd: (addition: LibraryAddition) => string | undefined;
   fallback?: ReactNode;
@@ -93,6 +96,7 @@ export function SuiteEvaluatorLibrary({
       judgeLimit={maxJudges}
       pause={pause}
       fallback={fallback}
+      singleDraft={singleDraft}
       authoring={{
         methods,
         render: (method, { close, onDirtyChange }) => {
@@ -111,6 +115,7 @@ export function SuiteEvaluatorLibrary({
             case "assertions":
               return (
                 <AssertionsEditor
+                  single={!!singleDraft}
                   kinds={authorableKinds}
                   catalog={assertionCatalog}
                   checkPolicy={capabilities.scorers?.checkPolicy === true}
@@ -153,9 +158,11 @@ export function SuiteEvaluatorLibrary({
                   inDialog
                   others={codeEvaluators.evaluators}
                   scripts={codeEvaluators.scripts}
-                  requiredRefusal={requiredRoleRefusal(
-                    codeEvaluators.gradingMode,
-                  )}
+                  requiredRefusal={
+                    singleDraft
+                      ? "Checks from findings only report results."
+                      : requiredRoleRefusal(codeEvaluators.gradingMode)
+                  }
                   test={codeEvaluators.test}
                   onCancel={cancel}
                   onSave={(evaluator) => add({ codeEvaluators: [evaluator] })}
@@ -170,6 +177,7 @@ export function SuiteEvaluatorLibrary({
 }
 
 function AssertionsEditor({
+  single,
   kinds,
   catalog,
   checkPolicy,
@@ -177,6 +185,7 @@ function AssertionsEditor({
   onSave,
   onDirtyChange,
 }: {
+  single: boolean;
   kinds: readonly Predicate["type"][];
   catalog: ReturnType<typeof useAssertionPickerKinds>;
   checkPolicy: boolean;
@@ -188,7 +197,9 @@ function AssertionsEditor({
   const [checks, setChecksState] = useState<Predicate[]>([]);
   const [picking, setPicking] = useState(true);
   const setChecks = (next: Predicate[]) => {
-    setChecksState(next);
+    setChecksState(
+      single ? next.map((check) => withPredicateRole(check, "advisory")) : next,
+    );
     onDirtyChange(draftChanged(next, []));
   };
   const [invalidDraft, setInvalidDraft] = useState(false);
@@ -229,7 +240,7 @@ function AssertionsEditor({
               }}
               onBack={checks.length ? () => setPicking(false) : undefined}
             />
-          ) : (
+          ) : single ? null : (
             <Button
               type="button"
               variant="outline"
@@ -247,7 +258,7 @@ function AssertionsEditor({
           return (
             <div className="mt-1 flex items-center gap-2 px-2 text-xs text-muted-foreground">
               <span>Effect on verdict</span>
-              {checkPolicy && roles.length > 1 ? (
+              {!single && checkPolicy && roles.length > 1 ? (
                 <RoleSegmentGroup
                   ariaLabel="Effect on verdict"
                   value={role}

@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 
 const state = vi.hoisted(() => ({
+  decision: undefined as unknown,
+  matches: undefined as unknown,
   queue: undefined as unknown,
   notes: [] as unknown[],
   found: { suggestions: [], findings: [] } as unknown,
@@ -19,6 +21,8 @@ const mutations = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useQuery: (ref: never) => {
     const name = getFunctionName(ref);
+    if (name === "reviewQueue:decisionStatus") return state.decision;
+    if (name === "reviewQueue:similarSessions") return state.matches;
     if (name === "reviewQueue:getForRun") return state.queue;
     if (name === "sessionNotes:listForRun") return state.notes;
     if (name === "users:getCurrentUser") return state.me;
@@ -84,6 +88,35 @@ beforeEach(() => {
 });
 
 describe("ReviewView", () => {
+  it.each(["proposed", "stale"])("reveals only the linked decision (%s)", async (status) => {
+    state.found = {
+      suggestions: [suggestion],
+      findings: ["first", "second"].map((_id) => ({
+        _id, title: _id, source: "agent", status: "proposed", sessionIds: ["s1"],
+      })),
+    };
+    state.decision = { status, findingId: "second" };
+    const user = userEvent.setup();
+    render(<ReviewView runId="r1" projectId="p1" preview blind
+      decision={{ suiteId: "suite", findingId: "second", decidedAt: null }} />);
+    expect(screen.queryByText("second")).toBeNull();
+    screen.getByTestId("review-view").focus();
+    await user.keyboard("s");
+    await user.click(screen.getByRole("button", { name: "Reveal suggestions" }));
+    expect(mutations.calls).toEqual([]);
+    expect(screen.queryByText("first")).toBeNull();
+    if (status === "stale") {
+      expect(screen.queryByText("second")).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent("no longer available");
+    } else {
+      expect(screen.getByText("second")).toBeVisible();
+      await user.keyboard("d");
+      expect(mutations.calls).toContainEqual([
+        "reviewFindings:decide", expect.objectContaining({ findingId: "second", decision: "dismiss" }),
+      ]);
+    }
+  });
+
   it.each(["cancel", "escape", "confirm"])(
     "keeps shortcuts working after Sort %s",
     async (exit) => {
@@ -336,5 +369,134 @@ describe("ReviewView", () => {
         },
       ]),
     );
+  });
+});
+
+describe("Preview comparison", () => {
+  async function compare(matches: unknown, preview = true) {
+    const user = userEvent.setup();
+    state.found = { suggestions: [], findings: [] };
+    state.matches = matches;
+    const note = {
+      _id: "n1",
+      authorUserId: "ana",
+      sessionId: "s1",
+      kind: "note",
+      body: "Repeated lookup",
+      anchor: { kind: "session" },
+    };
+    state.notes = [note, { ...note, _id: "n2", body: "Different problem" }];
+    render(
+      <ReviewView
+        runId="r1"
+        projectId="p1"
+        blind={preview}
+        preview={preview}
+      />,
+    );
+    expect(screen.queryByText("Find similar sessions")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Sort your notes/ }));
+    if (preview) await user.click(screen.getByText("Reveal suggestions"));
+    await user.click(screen.getByLabelText("Include note: Repeated lookup"));
+    await user.type(screen.getByLabelText("Finding name"), "Extra calls");
+    if (preview) await user.click(screen.getByText("Find similar sessions"));
+    return user;
+  }
+
+  it("only submits confirmed current sessions, even when keeping earlier passes", async () => {
+    const pass = {
+      ...item("s2", "passed", "lookup: 3 recorded calls"),
+      toolCalls: ["lookup", "lookup", "lookup"],
+      runNumber: 2,
+      runId: "r1",
+      prompt: "Find order",
+    };
+    const user = await compare({
+      current: [pass, { ...pass, sessionId: "s3", caseTitle: "Other" }],
+      previous: [{ ...pass, sessionId: "past", runId: "r0", runNumber: 1 }],
+      partial: true,
+    });
+    expect(screen.getByText(/Partial results/)).toBeVisible();
+    await user.click(screen.getAllByText("Inspect session")[0]);
+    expect(await screen.findByTestId("trace")).toBeVisible();
+    await user.click(screen.getAllByText("Dismiss")[1]);
+    await user.click(screen.getByText("Include"));
+    await user.click(screen.getByText("Keep for comparison"));
+    await user.click(screen.getByText("Add as a finding"));
+    expect(mutations.calls[0]).toEqual([
+      "reviewFindings:propose",
+      {
+        runKind: "eval",
+        runId: "r1",
+        findings: [
+          { title: "Extra calls", noteIds: ["n1"], sessionIds: ["s2"] },
+        ],
+      },
+    ]);
+  });
+
+  it("drops only the evidence of an unchecked note after switching comparisons", async () => {
+    const user = await compare({
+      current: [
+        { ...item("s2", "passed", "Same test case"), runId: "r1", toolCalls: [] },
+      ],
+      previous: [],
+      partial: false,
+    });
+    await user.click(screen.getByText("Include"));
+    await user.click(screen.getByLabelText("Include note: Different problem"));
+    await user.click(screen.getByText("Find similar sessions"));
+    expect(screen.getByText("1 session included")).toBeVisible();
+    await user.click(screen.getByLabelText("Include note: Repeated lookup"));
+    expect(screen.queryByText("1 session included")).toBeNull();
+    await user.click(screen.getByText("Add as a finding"));
+    expect(mutations.calls[0][1]).toEqual({
+      runKind: "eval",
+      runId: "r1",
+      findings: [{ title: "Extra calls", noteIds: ["n2"] }],
+    });
+  });
+
+  it.each([true, false])(
+    "keeps included evidence on close unless cleared (clear: %s)",
+    async (clear) => {
+      const user = await compare({
+        current: [
+          { ...item("s2", "passed", "Same test case"), runId: "r1", toolCalls: [] },
+        ],
+        previous: [],
+        partial: false,
+      });
+      await user.click(screen.getByText("Include"));
+      await user.click(screen.getByText("Close comparison"));
+      expect(screen.getByText("1 session included")).toBeVisible();
+      if (clear) await user.click(screen.getByText("Clear selections"));
+      await user.click(screen.getByText("Add as a finding"));
+      expect(mutations.calls[0][1]).toEqual({
+        runKind: "eval",
+        runId: "r1",
+        findings: [
+          {
+            title: "Extra calls",
+            noteIds: ["n1"],
+            ...(clear ? {} : { sessionIds: ["s2"] }),
+          },
+        ],
+      });
+    },
+  );
+
+  it("still creates a manual finding without matches or AI analysis", async () => {
+    const user = await compare({ current: [], previous: [], partial: false });
+    expect(screen.getByText(/No matches/)).toBeVisible();
+    await user.click(screen.getByText("Add as a finding"));
+    expect(mutations.calls[0][1]).toMatchObject({
+      findings: [{ title: "Extra calls", noteIds: ["n1"] }],
+    });
+  });
+
+  it("leaves ordinary sorting alone", async () => {
+    await compare(undefined, false);
+    expect(screen.queryByText("Find similar sessions")).toBeNull();
   });
 });

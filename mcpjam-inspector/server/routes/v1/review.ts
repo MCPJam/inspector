@@ -20,8 +20,15 @@ import {
   deleteNote,
   editNote,
   readAcceptedFindings,
+  requestBenchmarkApproval,
+  reviewBenchmarkApproval,
+  readApprovalStatus,
+  readEvaluatorDraft,
+  readFindingResolution,
   readNotes,
   readQueue,
+  readReviewEvidence,
+  readReviewStatus,
   readRunFindings,
   writeFindings,
   writeNote,
@@ -57,6 +64,7 @@ const noteBody = z.strictObject({
 });
 const noteEditBody = z.strictObject({ body: z.string().max(2000) });
 const proposeBody = z.strictObject({
+  suiteId: text.optional(),
   findings: z
     .array(
       z.strictObject({
@@ -101,6 +109,107 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
     );
   } catch (error) {
     throw gatedReadError(error, "Eval run", "v1.review");
+  }
+});
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalMockPin = z.strictObject({
+  kind: z.literal("mock"),
+  serverId: text,
+  mockVersion: z.number().int().positive(),
+});
+const approvalPin = z.strictObject({
+  kind: z.literal("preview"),
+  serverId: text,
+  buildId: text,
+  catalogHash: digest,
+});
+const approvalRequest = z.strictObject({
+  verificationOf: text.optional(),
+  approvedMock: z.strictObject({
+    climbId: text,
+    control: approvalMockPin,
+    candidate: approvalMockPin,
+  }).optional(),
+  approvedPreview: z.strictObject({
+    climbId: text,
+    control: approvalPin,
+    candidate: approvalPin,
+    readOnly: z.literal(true),
+  }).optional(),
+  suiteId: text,
+  caseIds: z.array(text).min(1).max(64).optional(),
+  environmentIds: z.array(text).min(1).max(64).optional(),
+  repetitions: z.number().int().min(1).max(64),
+  planHash: digest,
+  inputHash: digest,
+});
+
+review.post("/projects/:projectId/benchmark-approvals", async (c) => {
+  const projectId = projectIdOf(c);
+  const { planHash, inputHash, verificationOf, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
+  try {
+    return v1Resource(c, await requestBenchmarkApproval(c, {
+      request: { ...selection, projectId }, planHash, inputHash, ...(verificationOf && { verificationOf }),
+    }));
+  } catch (error) {
+    throw gatedWriteError(error, "Benchmark approval");
+  }
+});
+
+review.get("/projects/:projectId/benchmark-approvals/:requestId", async (c) => {
+  const projectId = projectIdOf(c);
+  try {
+    const { requestId, suiteId, planHash, inputHash, expiresAt, limitMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, allowanceId } =
+      await reviewBenchmarkApproval(c, { projectId, requestId: c.req.param("requestId") });
+    return v1Resource(c, { projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, ...(status === "active" && { allowanceId }) });
+  } catch (error) {
+    throw gatedReadError(error, "Benchmark approval", "v1.review");
+  }
+});
+
+const evidenceQuery = z.strictObject({ suiteId: text, sessionId: text });
+const approvalQuery = z.strictObject({ planHash: text, allowanceId: text });
+
+review.get("/projects/:projectId/eval-approval-status", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(approvalQuery, c.req.query());
+  try {
+    return v1Resource(c, await readApprovalStatus(c, { projectId, ...query }));
+  } catch (error) {
+    throw gatedReadError(error, "Spending approval", "v1.review");
+  }
+});
+
+const decisionQuery = z.strictObject({
+  suiteId: text,
+  findingId: text,
+  decidedAt: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int()).optional(),
+});
+
+review.get("/projects/:projectId/eval-runs/:runId/review-evidence", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(evidenceQuery, c.req.query());
+  try {
+    return v1Resource(c, await readReviewEvidence(c, {
+      projectId, runId: c.req.param("runId"), ...query,
+    }));
+  } catch (error) {
+    throw gatedReadError(error, "Review evidence", "v1.review");
+  }
+});
+
+review.get("/projects/:projectId/eval-runs/:runId/review-status", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(decisionQuery, c.req.query());
+  try {
+    return v1Resource(c, await readReviewStatus(c, {
+      projectId, runId: c.req.param("runId"), ...query,
+    }));
+  } catch (error) {
+    throw gatedReadError(error, "Review decision", "v1.review");
   }
 });
 
@@ -189,6 +298,7 @@ review.post(
       const ids = await writeFindings(c, {
         runId: c.req.param("runId") ?? "",
         findings: body.findings,
+        ...(body.suiteId ? { suiteId: body.suiteId } : {}),
         viaClient: resolveAgentSurface(c),
         projectId,
       });
@@ -222,6 +332,53 @@ review.get("/projects/:projectId/review-findings", async (c) => {
     }
     const findings = await readAcceptedFindings(c, projectId);
     return v1Resource(c, { findings: findings.map(publicDoc) });
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+const evaluatorDraft = z.strictObject({
+  runId: text,
+  suiteId: text,
+  findingId: text,
+  decidedAt: z.number().int().positive(),
+  toolName: text,
+});
+
+review.post("/projects/:projectId/review-findings/evaluator-draft", async (c) => {
+  const projectId = projectIdOf(c);
+  const { runId, decidedAt, ...scope } = parseWithSchema(
+    evaluatorDraft,
+    await readJsonObjectBody(c),
+  );
+  try {
+    const draft = await readEvaluatorDraft(c, {
+      projectId,
+      ...scope,
+      sourceRunId: runId,
+      acceptedAt: decidedAt,
+    });
+    return v1Resource(c, draft);
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+const acceptanceQuery = evaluatorDraft.omit({ toolName: true }).extend({
+  decidedAt: z.coerce.number().int().positive(),
+});
+
+review.get("/projects/:projectId/review-findings/resolution", async (c) => {
+  const projectId = projectIdOf(c);
+  const { runId, decidedAt, ...scope } = parseWithSchema(acceptanceQuery, c.req.query());
+  try {
+    const summary = await readFindingResolution(c, {
+      projectId,
+      ...scope,
+      sourceRunId: runId,
+      acceptedAt: decidedAt,
+    });
+    return v1Resource(c, summary);
   } catch (error) {
     throw gatedReadError(error, "Review finding", "v1.review");
   }
