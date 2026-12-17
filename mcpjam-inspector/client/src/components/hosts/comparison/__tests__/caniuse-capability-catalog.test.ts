@@ -23,6 +23,26 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("shows measured message declarations independently of emulation defaults", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    for (const [key, label] of [
+      ["text", "Text"], ["image", "Image"], ["audio", "Audio"],
+      ["resource", "Embedded resource"], ["resourceLink", "Resource link"],
+    ]) {
+      const field = hostConfigField(`appsCap.messageContent.${key}`);
+      expect(field.label).toBe(`ui/message (${label})`);
+      const slug = getCaniuseCapabilityForField(field)?.slug;
+      expect(getCaniuseCapabilityBySlug(slug)?.field).toBe(field);
+      const result = (id: string) => getCaniuseSupportLabel(
+        getCaniuseSupportLevel(field, subjects[`preset:${id}`].config), field.id
+      );
+      expect(result("chatgpt")).toBe(key === "audio" ? "Undeclared" : "Declared");
+      expect(result("claude")).toBe(key === "text" ? "Declared" : "Undeclared");
+      expect(result("cursor")).toBe("Undeclared");
+      expect(result("grokbot")).toBe("Unverified");
+    }
+  });
+
   it("keeps frame nesting results separate from iframe origin and missing data", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const field = hostConfigField("sandbox.doubleIframed");
