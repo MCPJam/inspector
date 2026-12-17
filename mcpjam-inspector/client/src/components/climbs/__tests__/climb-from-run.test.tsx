@@ -51,18 +51,42 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("ClimbFromRunAction", () => {
+  it("hides both Preview starts without scoped launch access but keeps ordinary Climb", () => {
+    state.eligibility.mockReturnValue({ data: false });
+    const { rerender } = render(<ClimbFromRunAction preview projectId="p1" runId="r1" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<ClimbFromRunAction preview projectId="p1" runId="r1" findingId="accepted" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<ClimbFromRunAction projectId="p1" runId="r1" />);
+    expect(screen.getByRole("button", { name: "Climb from this run" })).toBeVisible();
+  });
+
   it("keeps the ordinary server picker and opens the created experiment in Preview", async () => {
     const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
+    state.eligibility.mockReturnValue({ data: true });
     state.start.mockResolvedValue("c1");
     render(<ClimbFromRunAction preview projectId={projectId} runId="r1" serverNames={["deepwiki"]} />);
     fireEvent.click(screen.getByRole("button", { name: "Climb from this run" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("reruns this Benchmark");
-    expect(state.eligibility).not.toHaveBeenCalled();
+    expect(state.eligibility).toHaveBeenCalledWith("climbs:experimentLaunchEnabled", { projectId });
     fireEvent.click(screen.getByRole("button", { name: "Start climb" }));
     await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
       `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
     ));
-    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "srv-deepwiki" });
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: "srv-deepwiki" });
+  });
+
+  it("starts from one accepted finding without making it a score target", async () => {
+    state.eligibility.mockReturnValue({ data: true });
+    state.start.mockResolvedValue("c1");
+    render(<ClimbFromRunAction preview projectId="p1" runId="r1" findingId="accepted" />);
+    fireEvent.click(screen.getByRole("button", { name: "Start experiment" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Lower tokens per task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start climb" }));
+    await waitFor(() => expect(state.start).toHaveBeenCalledExactlyOnceWith({
+      projectId: "p1", baselineRunId: "r1", serverId: "srv-stateless",
+      findingId: "accepted", objective: "tokens",
+    }));
   });
 
   it("offers only the servers the run used", async () => {
@@ -111,7 +135,7 @@ describe("JourneyClimbFromRunAction", () => {
     await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
       `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
     ));
-    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "frozen-reference" });
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: "frozen-reference" });
   });
 
   it("uses only the eligible run and its frozen reference in the existing Climb dialog", async () => {
