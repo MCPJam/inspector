@@ -53,6 +53,13 @@ export const mcpAppsCapabilitiesSchema = z.object({
   logging: z.boolean().optional(),
   updateModelContext: z.boolean().optional(),
   message: z.boolean().optional(),
+  messageContent: z.object({
+    text: z.boolean().optional(),
+    image: z.boolean().optional(),
+    audio: z.boolean().optional(),
+    resource: z.boolean().optional(),
+    resourceLink: z.boolean().optional(),
+  }).optional(),
   sandboxPermissions: z.boolean().optional(),
   cspFrameDomains: z.boolean().optional(),
   cspBaseUriDomains: z.boolean().optional(),
@@ -180,6 +187,7 @@ const hostCatalogMetadataSchema = z.object({
     .enum(["observed", "probe", "vendor-doc", "assumed"])
     .catch("assumed"),
   rendersMcpApps: z.boolean(),
+  doubleIframed: z.boolean().optional(),
   supportedProtocolVersions: z.array(z.string()).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),

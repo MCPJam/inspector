@@ -710,4 +710,40 @@ describe("SwarmJudgeSection", () => {
     ).toBeInTheDocument();
     expect(toastMock.error).not.toHaveBeenCalled();
   });
+
+  it("hides Retry and explains how to fix goals with too many parts", () => {
+    checkRunsMock.mockReturnValueOnce([
+      {
+        _id: "check-1",
+        checkRunId: "swarm_judge:session-1:sched:too-many",
+        status: "failed",
+        checkType: "goal_completion",
+        swarmPartialFindings: {
+          outcome: "partial",
+          findings: [],
+          reasonCodes: ["too_many_criteria"],
+        },
+      },
+    ]);
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "failed",
+          generationId: "sched:too-many",
+          error:
+            "The judge did not return a valid measurement (too_many_criteria). This goal has too many parts to grade. Shorten or split it into separate goals.",
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "This goal has too many parts to grade. Shorten or split it into separate goals.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Run the judge again/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /retry/i }),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -316,6 +316,13 @@ const PLAIN_TOOLS = [
   "list_project_skills",
   "get_project_skill",
   "get_eval_iteration_trace",
+  "list_eval_journeys",
+  "get_eval_journey_revision",
+  "save_eval_journey",
+  "get_eval_journey_pin",
+  "adopt_eval_journey",
+  "estimate_eval_journey",
+  "run_eval_journey",
   "get_eval_iteration_origin",
   "compare_eval_run",
   // The gate-waiver read: an agent-oriented payload, no widget view.
@@ -551,6 +558,20 @@ describe("platform tool registration", () => {
     expect(released).not.toContain("create_mock_server");
     expect(released).not.toContain("list_directory_submissions");
     expect(released).not.toContain("get_eval_iteration_origin");
+    const journeys = [
+      "list_eval_journeys",
+      "get_eval_journey_revision",
+      "save_eval_journey",
+      "get_eval_journey_pin",
+      "adopt_eval_journey",
+      "estimate_eval_journey",
+      "run_eval_journey",
+    ];
+    for (const operation of journeys) {
+      expect(released).not.toContain(operation);
+      expect(listed({ "evals-preview": false })).not.toContain(operation);
+      expect(listed({ "evals-preview": true })).toContain(operation);
+    }
     expect(listed({ "evals-preview": true })).toContain("get_eval_iteration_origin");
     expect(listed({ "mock-servers": true })).toEqual(
       expect.arrayContaining(["create_mock_server", "close_mock_run"]),
@@ -743,6 +764,13 @@ describe("platform tool registration", () => {
       "get_eval_gate_waiver",
       "list_eval_run_iterations",
       "get_eval_iteration_trace",
+      "list_eval_journeys",
+      "get_eval_journey_revision",
+      "save_eval_journey",
+      "get_eval_journey_pin",
+      "adopt_eval_journey",
+      "estimate_eval_journey",
+      "run_eval_journey",
       "get_eval_iteration_origin",
       "get_eval_run_steps",
       "cancel_eval_run",
@@ -977,6 +1005,24 @@ describe("platform tool registration", () => {
     const annotationsOf = (name: string) =>
       registrations.find((registration) => registration.name === name)?.config
         .annotations;
+    for (const name of [
+      "list_eval_journeys",
+      "get_eval_journey_revision",
+      "get_eval_journey_pin",
+    ]) {
+      expect(annotationsOf(name), name).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    }
+    for (const name of ["save_eval_journey", "adopt_eval_journey"]) {
+      expect(annotationsOf(name), name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: false,
+      });
+    }
     for (const name of [
       "call_server_tool",
       "run_eval_suite",

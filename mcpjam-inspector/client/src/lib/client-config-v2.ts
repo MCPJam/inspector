@@ -696,6 +696,17 @@ export function hostCapabilitiesOverrideToMatrix(
     logging: legacy.logging !== undefined,
     updateModelContext: legacy.updateModelContext !== undefined,
     message: legacy.message !== undefined,
+    ...(legacy.message && typeof legacy.message === "object"
+      ? {
+          messageContent: {
+            text: "text" in legacy.message,
+            image: "image" in legacy.message,
+            audio: "audio" in legacy.message,
+            resource: "resource" in legacy.message,
+            resourceLink: "resourceLink" in legacy.message,
+          },
+        }
+      : {}),
     downloadFile: legacy.downloadFile !== undefined,
   };
 }
