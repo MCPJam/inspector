@@ -28,7 +28,6 @@ type Acceptance = {
   decidedAt: number;
 };
 
-type PreviewPin = { kind: "preview"; serverId: string; buildId: string; catalogHash: string };
 type Options = { signal?: AbortSignal };
 
 type ApprovalRef = { projectId: string; planHash: string; allowanceId: string };
@@ -69,6 +68,7 @@ export type ReviewDecision =
 const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
 
 type ApprovalMockPin = { kind: "mock"; serverId: string; mockVersion: number };
+type PreviewPin = { kind: "preview"; serverId: string; buildId: string; catalogHash: string };
 export type BenchmarkApprovalRef = { projectId:string;requestId:string };
 export type BenchmarkApproval = BenchmarkApprovalRef & {
   selection?: {
