@@ -1103,11 +1103,12 @@ export function useServerState({
         serverName,
         startSignInTimeout(() => {
           signInClocksRef.current.delete(serverName);
-          // A sign-in that already failed keeps its own error.
-          const failed =
-            appStateServersRef.current[serverName]?.connectionStatus ===
-            "failed";
-          if (!failed && !isStaleOp(serverName, token))
+          // A sign-in that already ended keeps its result: one that failed, or
+          // one that connected without needing the browser.
+          const status =
+            appStateServersRef.current[serverName]?.connectionStatus;
+          const ended = status === "failed" || status === "connected";
+          if (!ended && !isStaleOp(serverName, token))
             endTimedOutSignInRef.current(serverName);
         }),
       );

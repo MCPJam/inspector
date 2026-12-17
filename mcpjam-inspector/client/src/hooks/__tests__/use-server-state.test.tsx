@@ -2557,6 +2557,47 @@ describe("useServerState OAuth callback failures", () => {
       );
     });
 
+    it("leaves a server alone that connected without the browser", async () => {
+      testConnectionMock
+        .mockResolvedValueOnce({
+          success: false,
+          error: "No hosted OAuth credential found",
+        })
+        .mockResolvedValueOnce({ success: true, initInfo: null });
+      initiateOAuthMock.mockResolvedValueOnce({
+        success: true,
+        serverConfig: { url: "https://example.com/mcp" },
+      });
+      const appState = createAppState();
+      const dispatch = vi.fn((action: AppAction) => {
+        appState.servers = appReducer(appState, action).servers;
+      });
+      const { result, rerender } = renderUseServerState(dispatch, appState);
+      await act(() => result.current.handleReconnect("demo-server"));
+      rerender();
+      expect(appState.servers["demo-server"].connectionStatus).toBe(
+        "oauth-flow"
+      );
+      await act(() =>
+        result.current.handleConnect({
+          name: "demo-server",
+          type: "http",
+          url: "https://example.com/mcp",
+          useOAuth: true,
+        })
+      );
+      rerender();
+      expect(appState.servers["demo-server"].connectionStatus).toBe(
+        "connected"
+      );
+
+      act(() => elapseSignInTimeout());
+
+      expect(appState.servers["demo-server"].connectionStatus).toBe(
+        "connected"
+      );
+    });
+
     it("keeps the error of a callback that had no state", async () => {
       resetOAuthCallbackInboxForTests();
       const appState = createAppState();
