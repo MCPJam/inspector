@@ -17,13 +17,13 @@ import {
 import { HOSTED_MODE } from "../../config.js";
 import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import { parseWithSchema, ErrorCode, WebRouteError } from "../web/errors.js";
+import { parseWithSchema, WebRouteError } from "../web/errors.js";
 import { startHostedEval } from "../web/evals.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { createConvexClient } from "./convex-client.js";
 import { requireConvexIdShape } from "./convex-id-param.js";
 import { translateConvexWriteError } from "./convex-errors.js";
-import { v1Resource } from "./envelope.js";
+import { v1Error, v1Resource } from "./envelope.js";
 
 const plan = makeFunctionReference<
   "query",
@@ -70,15 +70,6 @@ async function access(c: Context) {
 
 function refusal(error: unknown) {
   if (error instanceof WebRouteError) return error;
-  if (
-    error instanceof ConvexError &&
-    error.data?.code === "BENCHMARK_NARROWING_REQUIRED"
-  )
-    return new WebRouteError(
-      409,
-      ErrorCode.VALIDATION_ERROR,
-      "Review exclusions and explicitly approve the narrower Benchmark.",
-    );
   return (
     asJourneyRefusal(error) ??
     translateConvexWriteError(error, {
@@ -195,6 +186,16 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
       202,
     );
   } catch (error) {
+    if (
+      error instanceof ConvexError &&
+      error.data?.code === "BENCHMARK_NARROWING_REQUIRED"
+    )
+      return v1Error(
+        c,
+        "CONFLICT",
+        "Review exclusions and explicitly approve the narrower Benchmark.",
+        { reason: error.data.code },
+      );
     throw refusal(error);
   }
 });
