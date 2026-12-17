@@ -185,7 +185,13 @@ function conciseServerLaunchReason(
   errorMessage: string | null | undefined,
   fallbackOneLine: string,
 ): string {
-  const msg = errorMessage ?? "";
+  let msg = errorMessage ?? "";
+  if (/Streamable HTTP error:/i.test(msg)) {
+    const sseIndex = msg.search(/\bSSE error:/i);
+    if (sseIndex >= 0) {
+      msg = msg.slice(0, sseIndex);
+    }
+  }
   if (LAUNCH_FAILURE_AUTH_RE.test(msg)) {
     return fallbackOneLine.replace(/\.$/, "");
   }

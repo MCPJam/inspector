@@ -489,6 +489,21 @@ describe("describeLaunchFailures", () => {
         ]),
       ]),
     ).toBe("orders-server: returned HTTP 500.");
+
+    expect(
+      describeLaunchFailures([
+        run("e", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Failed to connect to MCP server "srv-orders" using HTTP transports. Streamable HTTP error: Error POSTing to endpoint: Request timed out. SSE error: SSE error: Non-200 status code (405).',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: timed out.");
   });
 });
 
