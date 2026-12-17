@@ -21,9 +21,9 @@ const fn = {
     "sessionNotes:listForSession",
   ),
   notesForRun: makeFunctionReference<"query">("sessionNotes:listForRun"),
-  resolution: makeFunctionReference<"query">("reviewFindings:getFindingResolution"),
-  evaluatorDraft: makeFunctionReference<"query">(
-    "reviewFindings:proposeFindingEvaluator",
+  resolution: makeFunctionReference<"mutation">("reviewFindings:getFindingResolution"),
+  evaluatorDraft: makeFunctionReference<"mutation">(
+    "reviewFindings:proposeHostedFindingEvaluator",
   ),
   propose: makeFunctionReference<"mutation">("reviewFindings:propose"),
   findingsForRun: makeFunctionReference<"query">("reviewFindings:listForRun"),
@@ -45,13 +45,16 @@ type Acceptance = {
   acceptedAt: number;
 };
 
-export const readFindingResolution = async (c: Context, args: Acceptance) =>
-  (await client(c)).query(fn.resolution, args);
+export const readFindingResolution = async (
+  c: Context,
+  args: Acceptance & { outcomeRunId?: string },
+) =>
+  (await client(c)).mutation(fn.resolution, args);
 
 export const readEvaluatorDraft = async (
   c: Context,
   args: Acceptance & { toolName: string },
-) => (await client(c)).query(fn.evaluatorDraft, args);
+) => (await client(c)).mutation(fn.evaluatorDraft, args);
 
 export const readQueue = async (c: Context, runId: string, projectId: string) =>
   (await client(c)).query(fn.queue, { runId, projectId });

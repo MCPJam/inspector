@@ -375,6 +375,7 @@ review.post("/projects/:projectId/review-findings/evaluator-draft", async (c) =>
     await readJsonObjectBody(c),
   );
   try {
+    c.header("Cache-Control", "no-store");
     const draft = await readEvaluatorDraft(c, {
       projectId,
       ...scope,
@@ -389,12 +390,14 @@ review.post("/projects/:projectId/review-findings/evaluator-draft", async (c) =>
 
 const acceptanceQuery = evaluatorDraft.omit({ toolName: true }).extend({
   decidedAt: z.coerce.number().int().positive(),
+  outcomeRunId: text.optional(),
 });
 
 review.get("/projects/:projectId/review-findings/resolution", async (c) => {
   const projectId = projectIdOf(c);
   const { runId, decidedAt, ...scope } = parseWithSchema(acceptanceQuery, c.req.query());
   try {
+    c.header("Cache-Control", "no-store");
     const summary = await readFindingResolution(c, {
       projectId,
       ...scope,
