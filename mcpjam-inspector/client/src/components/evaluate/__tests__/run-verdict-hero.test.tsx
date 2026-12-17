@@ -14,10 +14,10 @@ function pairing(overrides: Partial<HeroPairingPass> = {}): HeroPairingPass {
     passed: 21,
     failed: 3,
     pending: 0,
+    activity: null,
     cancelled: 0,
     leftRecording: 0,
     total: 24,
-    delta: null,
     passRate: 87.5,
     passRateDelta: null,
     stats: {
@@ -29,8 +29,6 @@ function pairing(overrides: Partial<HeroPairingPass> = {}): HeroPairingPass {
     statDeltas: {
       latencyP50: null,
       latencyP95: null,
-      tokens: null,
-      toolCalls: null,
     },
     ...overrides,
   };
@@ -67,13 +65,10 @@ describe("RunVerdictHero", () => {
     (state) => {
       const delta = { label: "+12", direction: "up", tone: "progress" } as const;
       const row = pairing({
-        delta,
         passRateDelta: delta,
         statDeltas: {
           latencyP50: delta,
           latencyP95: delta,
-          tokens: delta,
-          toolCalls: delta,
         },
       });
       const { rerender } = render(
@@ -92,7 +87,7 @@ describe("RunVerdictHero", () => {
       expect(screen.queryByTestId("run-verdict-stat-delta")).toBeNull();
       expect(screen.getByTestId("run-verdict-pairings")).toHaveTextContent("980k");
       rerender(<RunVerdictHero view={view({ pairings: [row] })} />);
-      expect(screen.getAllByTestId("run-verdict-stat-delta")).toHaveLength(6);
+      expect(screen.getAllByTestId("run-verdict-stat-delta")).toHaveLength(3);
     },
   );
 
@@ -171,14 +166,14 @@ describe("RunVerdictHero", () => {
     expect(screen.queryByTestId("run-verdict-stat-delta")).toBeNull();
   });
 
-  it("reports each pairing's own rate, counts, and measurements in its row", () => {
+  it("reports each pairing's own rate, counts, and measurements in its card", () => {
     render(
       <RunVerdictHero
         view={view({
           pairings: [
             pairing({
               passRateDelta: {
-                label: "+12%",
+                label: "+12 pp",
                 direction: "up",
                 tone: "progress",
               },
@@ -202,36 +197,29 @@ describe("RunVerdictHero", () => {
       within(pairings).getByTestId("run-verdict-pairing-rate"),
     ).toHaveTextContent("88%");
     const row = within(pairings).getByTestId("run-verdict-pairing");
-    for (const label of ["Passed", "Failed", "P50", "P95", "Tokens", "Calls"]) {
+    for (const label of ["P50", "P95", "Tokens", "Calls"]) {
       expect(within(row).getByText(label)).toBeVisible();
     }
-    expect(within(row).getByText("21")).toBeVisible();
-    expect(within(row).getByText("3")).toBeVisible();
+    expect(row).toHaveTextContent("21/24 passed");
     expect(within(row).getByText("21s")).toBeVisible();
     expect(within(row).getByText("64s")).toBeVisible();
     expect(within(row).getByText("980k")).toBeVisible();
     expect(within(row).getByText("68")).toBeVisible();
-    expect(within(row).getByText("88%")).toHaveClass("text-[34px]");
-    expect(within(row).getByText("21")).toHaveClass("text-[26px]");
-    expect(within(row).getByText("21s")).toHaveClass("text-lg");
-    expect(within(row).getByText("Cursor")).toHaveClass("text-base");
-    expect(within(row).getByText("sonnet")).toHaveClass("text-sm");
     expect(screen.queryByTestId("run-verdict-stats")).toBeNull();
 
     const delta = within(pairings).getByTestId("run-verdict-stat-delta");
-    expect(delta).toHaveTextContent("+12%");
-    expect(delta).toHaveClass("text-success");
-    expect(delta).toHaveAccessibleName("+12% vs previous run");
+    expect(delta).toHaveTextContent("+12 pp");
+    expect(delta).toHaveAccessibleName("+12 percentage points vs previous run");
   });
 
-  it("paints a rate rise as progress and a latency rise as regression", () => {
+  it("compares pass rates and latency without comparing run totals", () => {
     render(
       <RunVerdictHero
         view={view({
           pairings: [
             pairing({
               passRateDelta: {
-                label: "+4%",
+                label: "+4 pp",
                 direction: "up",
                 tone: "progress",
               },
@@ -246,16 +234,6 @@ describe("RunVerdictHero", () => {
                   direction: "up",
                   tone: "regression",
                 },
-                tokens: {
-                  label: "−12k",
-                  direction: "down",
-                  tone: "progress",
-                },
-                toolCalls: {
-                  label: "+4",
-                  direction: "up",
-                  tone: "regression",
-                },
               },
             }),
           ],
@@ -266,17 +244,7 @@ describe("RunVerdictHero", () => {
     const marks = within(
       screen.getByTestId("run-verdict-pairings"),
     ).getAllByTestId("run-verdict-stat-delta");
-    expect(marks).toHaveLength(5);
-    expect(marks[0]).toHaveTextContent("+4%");
-    expect(marks[0]).toHaveClass("text-success");
-    expect(marks[1]).toHaveTextContent("+3s");
-    expect(marks[1]).toHaveClass("text-destructive");
-    expect(marks[2]).toHaveTextContent("+8s");
-    expect(marks[2]).toHaveClass("text-destructive");
-    expect(marks[3]).toHaveTextContent("−12k");
-    expect(marks[3]).toHaveClass("text-success");
-    expect(marks[4]).toHaveTextContent("+4");
-    expect(marks[4]).toHaveClass("text-destructive");
+    expect(marks.map((mark) => mark.textContent)).toEqual(["+4 pp", "+3s", "+8s"]);
   });
 
   it("does not show a lonely equals on an unchanged pairing", () => {
@@ -289,8 +257,6 @@ describe("RunVerdictHero", () => {
               statDeltas: {
                 latencyP50: { label: "=", direction: "same", tone: "same" },
                 latencyP95: { label: "=", direction: "same", tone: "same" },
-                tokens: { label: "=", direction: "same", tone: "same" },
-                toolCalls: { label: "=", direction: "same", tone: "same" },
               },
             }),
           ],

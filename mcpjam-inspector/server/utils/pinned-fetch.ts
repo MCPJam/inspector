@@ -541,6 +541,7 @@ export function createStreamingPinnedFetch(
   }
 
   const streamingFetch = createPinnedStreamingFetch({
+    allowPrivateNetwork: options.allowPrivateNetwork,
     allowLoopback: options.allowLoopback,
     // The operator's private allowlist, through the guard's one decision: the
     // transport asks it on every hop, at pin time, about the addresses it is

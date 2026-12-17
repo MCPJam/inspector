@@ -11,6 +11,7 @@ const configSchema = z.object({
           mcpAppsOverrides: z
             .object({
               serverResources: z.boolean().optional(),
+              serverResourcesList: z.boolean().optional(),
               serverTools: z.boolean().optional(),
             })
             .optional(),
@@ -23,20 +24,26 @@ const configSchema = z.object({
 /** Use the same resource declaration as the renderer; malformed profiles fail closed. */
 function appCapabilityEnabled(
   config: unknown,
-  capability: "serverResources" | "serverTools",
+  capability: "serverResources" | "serverResourcesList" | "serverTools",
 ): boolean {
   const parsed = configSchema.safeParse(config);
-  return (
-    parsed.success &&
-    !!resolveBuiltInHostCapabilities({
-      hostStyle: parsed.data.hostStyle,
-      profile: parsed.data.mcpProfile,
-      hostCapabilitiesOverride: parsed.data.hostCapabilitiesOverride,
-    })[capability]
-  );
+  if (!parsed.success) return false;
+  const { hostStyle, mcpProfile, hostCapabilitiesOverride } = parsed.data;
+  const capabilities = resolveBuiltInHostCapabilities({
+    hostStyle,
+    profile: mcpProfile,
+    hostCapabilitiesOverride,
+  });
+  if (capability === "serverResourcesList") {
+    return mcpProfile?.apps?.mcpAppsOverrides?.serverResourcesList ??
+      !!capabilities.serverResources;
+  }
+  return !!capabilities[capability];
 }
 
 export const appResourcesEnabled = (config: unknown) =>
   appCapabilityEnabled(config, "serverResources");
+export const appResourceListingEnabled = (config: unknown) =>
+  appCapabilityEnabled(config, "serverResourcesList");
 export const appToolsEnabled = (config: unknown) =>
   appCapabilityEnabled(config, "serverTools");

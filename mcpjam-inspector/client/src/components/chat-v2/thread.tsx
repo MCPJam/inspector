@@ -119,6 +119,8 @@ interface ThreadProps {
   onEditUserMessage?: TranscriptThreadProps["onEditUserMessage"];
   /** Blocks editing while a response is streaming. */
   editDisabled?: TranscriptThreadProps["editDisabled"];
+  /** Hides the inline edit button for one specific user message. */
+  disabledEditMessageId?: TranscriptThreadProps["disabledEditMessageId"];
   /**
    * Per-message sender attribution in shared sessions. Both must be supplied
    * for avatars to render; otherwise the transcript looks identical to today.
@@ -202,6 +204,7 @@ export function Thread({
   renderAssistantTurnFooter,
   onEditUserMessage,
   editDisabled,
+  disabledEditMessageId,
   showSenderAvatars,
   resolveSenderAvatar,
   recorder,
@@ -443,6 +446,7 @@ export function Thread({
           renderAssistantTurnFooter={renderAssistantTurnFooter}
           onEditUserMessage={onEditUserMessage}
           editDisabled={editDisabled}
+          disabledEditMessageId={disabledEditMessageId}
           showSenderAvatars={showSenderAvatars}
           resolveSenderAvatar={resolveSenderAvatar}
           recorder={recorder}

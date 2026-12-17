@@ -200,39 +200,24 @@ describe("TraceRawView", () => {
     );
   });
 
-  it("annotates the request with the harness's built-in tools when provided", () => {
-    renderWithProviders(
-      <TraceRawView
-        trace={null}
-        requestPayloadHistory={{
-          entries: [makeEntry(0, "System 1")],
-          hasUiMessages: true,
-        }}
-        harnessBuiltinTools={[
-          { key: "bash", name: "Bash", description: "run shell commands" },
-          { key: "read", name: "Read", description: "read files" },
-        ]}
-      />,
-    );
+  it.each([false, true])(
+    "shows only the captured JSON and its tools (grows with content: %s)",
+    (growWithContent) => {
+      const entry = makeEntry(0, "System 1");
+      entry.payload.tools = { mcp_echo: { description: "Echoes input" } };
+      renderWithProviders(
+        <TraceRawView
+          trace={null}
+          requestPayloadHistory={{ entries: [entry], hasUiMessages: true }}
+          growWithContent={growWithContent}
+        />,
+      );
 
-    expect(screen.getByText(/inside the sandbox/i)).toBeInTheDocument();
-    expect(screen.getByText("Bash")).toBeInTheDocument();
-    expect(screen.getByText("Read")).toBeInTheDocument();
-  });
-
-  it("shows no harness annotation for non-harness hosts (shared reuse stays clean)", () => {
-    renderWithProviders(
-      <TraceRawView
-        trace={null}
-        requestPayloadHistory={{
-          entries: [makeEntry(0, "System 1")],
-          hasUiMessages: true,
-        }}
-      />,
-    );
-
-    expect(screen.queryByText(/inside the sandbox/i)).toBeNull();
-  });
+      const json = screen.getByTestId("json-editor").textContent;
+      expect(json).toBe(JSON.stringify(entry.payload, null, 2));
+      expect(screen.getByTestId("trace-raw-view").textContent).toBe(json);
+    },
+  );
 
   it("falls back to the trace blob when request payload history is empty (e.g. rehydrated session)", () => {
     const trace = {

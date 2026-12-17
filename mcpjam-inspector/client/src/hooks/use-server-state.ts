@@ -107,7 +107,10 @@ import {
 } from "@/lib/auth-challenge-lifecycle";
 import { connectionIntentForBinding } from "@/lib/scope-step-up-credential";
 import { HOSTED_MODE } from "@/lib/config";
-import { connectOutcomeTracker } from "@/lib/connect-outcome-telemetry";
+import {
+  connectOutcomeTracker,
+  resolveConnectFailureNormalized,
+} from "@/lib/connect-outcome-telemetry";
 import {
   FIRST_RUN_OAUTH_CANCELLED_EVENT,
   getFirstRunOAuthReturnServerName,
@@ -1062,6 +1065,7 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: pendingServerName,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(undefined, errorMessage),
           oauthTrace,
         });
       }
@@ -3086,13 +3090,15 @@ export function useServerState({
           });
         } catch (error) {
           if (isStaleOp(name, token)) return;
+          const errorMessage =
+            error instanceof Error
+              ? error.message
+              : "Connection re-test failed after protocol version change";
           dispatch({
             type: "CONNECT_FAILURE",
             name,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Connection re-test failed after protocol version change",
+            error: errorMessage,
+            normalized: resolveConnectFailureNormalized(error, errorMessage),
           });
         }
       })();
@@ -3422,13 +3428,15 @@ export function useServerState({
               }
             } catch (error) {
               if (isCancelled()) return;
+              const errorMessage =
+                error instanceof Error
+                  ? error.message
+                  : "The server could not reconnect after sign-in. Reconnect it to try again.";
               dispatch({
                 type: "CONNECT_FAILURE",
                 name: settledServerName,
-                error:
-                  error instanceof Error
-                    ? error.message
-                    : "The server could not reconnect after sign-in. Reconnect it to try again.",
+                error: errorMessage,
+                normalized: resolveConnectFailureNormalized(error, errorMessage),
               });
             }
           }
@@ -3669,6 +3677,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(
+                connectionError,
+                errorMessage,
+              ),
               oauthTrace: result.oauthTrace,
             });
             logger.error("OAuth connection test error", {
@@ -4199,6 +4211,7 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: formData.name,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(syncErr, errorMessage),
         });
         showConnectionError(errorMessage);
         return;
@@ -4503,6 +4516,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: formData.name,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(error, errorMessage),
             });
             showConnectionError(errorMessage);
             return;
@@ -4563,11 +4577,16 @@ export function useServerState({
                 // connect failed. Clear the pending marker so a later manual
                 // attempt re-prompts instead of being muted all session.
                 autoOAuthEscalation.markFailed(escalationIdentity);
+                const errorMessage =
+                  connectionResult.error || "OAuth connection test failed";
                 dispatch({
                   type: "CONNECT_FAILURE",
                   name: formData.name,
-                  error:
-                    connectionResult.error || "OAuth connection test failed",
+                  error: errorMessage,
+                  normalized: resolveConnectFailureNormalized(
+                    connectionResult,
+                    errorMessage,
+                  ),
                   oauthTrace: oauthResult.oauthTrace,
                 });
                 showConnectionError(
@@ -4588,10 +4607,16 @@ export function useServerState({
           if (isStaleOp(formData.name, token)) return;
           // OAuth init failed before any redirect — nothing is pending.
           autoOAuthEscalation.markFailed(escalationIdentity);
+          const oauthErrorMessage =
+            oauthResult.error || "OAuth initialization failed";
           dispatch({
             type: "CONNECT_FAILURE",
             name: formData.name,
-            error: oauthResult.error || "OAuth initialization failed",
+            error: oauthErrorMessage,
+            normalized: resolveConnectFailureNormalized(
+              oauthResult,
+              oauthErrorMessage,
+            ),
             oauthTrace: oauthResult.oauthTrace,
           });
           showConnectionError(
@@ -4707,6 +4732,7 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: formData.name,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(error, errorMessage),
         });
         logger.error("Connection failed", {
           serverName: formData.name,
@@ -5226,6 +5252,7 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: serverName,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(error, errorMessage),
         });
         return { success: false, error: errorMessage };
       }
@@ -5838,6 +5865,10 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
+            normalized: resolveConnectFailureNormalized(
+              undefined,
+              errorMessage,
+            ),
           });
         logger.error("Reconnection failed", {
           serverName,
@@ -5917,6 +5948,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(
+                undefined,
+                errorMessage,
+              ),
             });
           reportError(errorMessage);
           return {
@@ -6030,6 +6065,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(error, errorMessage),
             });
           reportError(errorMessage);
           return { status: "failed", error: errorMessage };
@@ -6076,6 +6112,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(error, errorMessage),
             });
           reportError(errorMessage);
           return {
@@ -6103,6 +6140,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(
+                oauthResult,
+                errorMessage,
+              ),
               oauthTrace: oauthResult.oauthTrace,
             });
           reportError(`OAuth failed: ${serverName}`);
@@ -6157,6 +6198,7 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
+            normalized: resolveConnectFailureNormalized(result, errorMessage),
             oauthTrace: oauthResult.oauthTrace,
           });
         reportError(errorMessage);
@@ -6178,7 +6220,9 @@ export function useServerState({
         serverName,
       };
       let autoInteractiveConfirmed = false;
-      const gateAutoEscalation = async (): Promise<null | {
+      const gateAutoEscalation = async (
+        source?: unknown,
+      ): Promise<null | {
         status: "failed" | "reauth" | "superseded";
         error: string;
       }> => {
@@ -6189,6 +6233,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(source, errorMessage),
             });
           reportError(errorMessage);
           return { status, error: errorMessage };
@@ -6274,6 +6319,10 @@ export function useServerState({
                 type: "CONNECT_FAILURE",
                 name: serverName,
                 error: errorMessage,
+                normalized: resolveConnectFailureNormalized(
+                  result,
+                  errorMessage,
+                ),
               });
             logger.error("OAuth reconnect failed", { serverName, result });
             reportError(errorMessage || `Failed to reconnect: ${serverName}`);
@@ -6284,7 +6333,7 @@ export function useServerState({
             };
           }
 
-          const gated = await gateAutoEscalation();
+          const gated = await gateAutoEscalation(result);
           if (gated) return gated;
           if (isStaleOp(serverName, token)) {
             return {
@@ -6318,6 +6367,10 @@ export function useServerState({
                 type: "CONNECT_FAILURE",
                 name: serverName,
                 error: errorMessage,
+                normalized: resolveConnectFailureNormalized(
+                  error,
+                  errorMessage,
+                ),
               });
             logger.error("OAuth reconnect failed", {
               serverName,
@@ -6331,7 +6384,7 @@ export function useServerState({
             };
           }
 
-          const gated = await gateAutoEscalation();
+          const gated = await gateAutoEscalation(error);
           if (gated) return gated;
           if (isStaleOp(serverName, token)) {
             return {
@@ -6359,6 +6412,22 @@ export function useServerState({
         },
         onTraceUpdate: (oauthTrace: OAuthTrace) => {
           updateServerOAuthTrace(serverName, oauthTrace);
+        },
+        // beforeRedirect runs before discovery, which can be slow or fail;
+        // the card says "Authorizing in browser" only once the browser opens.
+        onAuthorizationRedirect: () => {
+          if (options?.connectionIntent || isStaleOp(serverName, token)) return;
+          dispatch({
+            type: "UPSERT_SERVER",
+            name: serverName,
+            server: {
+              ...server,
+              connectionStatus: "oauth-flow",
+              enabled: true,
+              lastError: undefined,
+              useOAuth: true,
+            },
+          });
         },
       };
       try {
@@ -6420,6 +6489,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: authResult.error,
+              normalized: resolveConnectFailureNormalized(
+                authResult,
+                authResult.error,
+              ),
               oauthTrace: authResult.oauthTrace,
             });
           reportError(`Failed to connect: ${serverName}`);
@@ -6515,9 +6588,10 @@ export function useServerState({
             name: serverName,
             error: errorMessage,
             oauthTrace: (signInError ?? authResult).oauthTrace,
-            // Keep the backend's normalized block (a failed sign-in has none),
-            // so the reducer needn't re-derive a less specific slug.
-            ...(signInError ? {} : { normalized: result.normalized }),
+            normalized: resolveConnectFailureNormalized(
+              signInError ? undefined : result,
+              errorMessage,
+            ),
           });
         logger.error("Reconnection failed", { serverName, result });
         reportError(errorMessage || `Failed to reconnect: ${serverName}`);
@@ -6542,6 +6616,7 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
+            normalized: resolveConnectFailureNormalized(error, errorMessage),
           });
         logger.error("Reconnection failed", {
           serverName,
@@ -6605,7 +6680,12 @@ export function useServerState({
           return { status: "failed", error: "Server check cancelled" };
         const message =
           error instanceof Error ? error.message : "Connection failed";
-        dispatch({ type: "CONNECT_FAILURE", name: serverName, error: message });
+        dispatch({
+          type: "CONNECT_FAILURE",
+          name: serverName,
+          error: message,
+          normalized: resolveConnectFailureNormalized(error, message),
+        });
         return { status: "failed", error: message };
       }
     },

@@ -80,6 +80,10 @@ function toKebab(input: string): string {
 }
 
 function slugForField(field: HostConfigFieldDef): string {
+  // Keep links stable when the two directions get new display labels.
+  if (field.id === "appsCap.updateModelContext") return "mcp-apps-update-model-context";
+  if (field.id === "appsCap.contextDelivery") return "mcp-apps-context-delivery";
+  if (field.id === "appsCap.serverResourcesList") return "mcp-apps-widget-resource-listing";
   if (field.id.startsWith("capabilities.")) {
     return toKebab(field.id.replace(/^capabilities\./, ""));
   }
@@ -167,12 +171,12 @@ export function caniuseFieldHasPresetData(
   );
 }
 
-/** {@link PUBLIC_CAN_I_USE_FIELDS} minus the rows nobody has measured yet. */
+/** Show both context directions together, even before the first delivery probe. */
 export function publicCaniuseFieldsWithData(
   subjects: Record<string, HostComparisonSubject>,
 ): ReadonlyArray<HostConfigFieldDef> {
-  return PUBLIC_CAN_I_USE_FIELDS.filter((field) =>
-    caniuseFieldHasPresetData(field, subjects),
+  return PUBLIC_CAN_I_USE_FIELDS.filter(
+    (field) => field.id === "appsCap.contextDelivery" || caniuseFieldHasPresetData(field, subjects),
   );
 }
 
@@ -289,7 +293,7 @@ export function getCaniuseSupportLevel(
   if (
     (field.id.startsWith("toolResult.") ||
       field.id.startsWith("sandbox.browserStorage.") ||
-      field.id === "sandbox.sameOriginAppIframe" ||
+      YES_NO_FIELD_IDS.has(field.id) ||
       field.id.startsWith("toolListChanged.") ||
       // Enum rather than boolean, so it resolves to "neutral" rather than
       // undefined when unset — and "neutral" renders as "Not supported".
@@ -332,12 +336,18 @@ export function getCaniuseSupportLevel(
 // lack, so a measured `false` reads "No" instead of "Not supported".
 const YES_NO_FIELD_IDS: ReadonlySet<string> = new Set([
   "sandbox.sameOriginAppIframe",
+  "sandbox.doubleIframed",
 ]);
 
 export function getCaniuseSupportLabel(
   level: CaniuseSupportLevel,
   fieldId?: string,
 ): string {
+  if (fieldId?.startsWith("appsCap.messageContent.")) {
+    if (level === "supported") return "Declared";
+    if (level === "untested") return "Unverified";
+    return "Undeclared";
+  }
   if (fieldId !== undefined && YES_NO_FIELD_IDS.has(fieldId)) {
     if (level === "supported") return "Yes";
     if (level === "neutral" || level === "unsupported") return "No";

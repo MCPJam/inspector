@@ -195,7 +195,14 @@ export function RunReviewServers({
               </Button>
             }
           >
-            <div role="alert">
+            <div
+              role="alert"
+              ref={
+                failedRef && failedRef === launchFailure?.serverRefs[0]
+                  ? revealLaunchFailure
+                  : undefined
+              }
+            >
               <p>{manualMessage ?? launchFailure?.message}</p>
             </div>
           </PreflightNotice>
@@ -203,4 +210,8 @@ export function RunReviewServers({
       })}
     </div>
   );
+}
+
+function revealLaunchFailure(alert: HTMLDivElement | null) {
+  alert?.scrollIntoView({ block: "center" });
 }

@@ -44,6 +44,7 @@ export function useUnsavedChangesGuard(
   pendingSave = false,
   /** Navigations that stay on this page; the caller asks for these itself. */
   isSamePage?: SamePageNavigation,
+  pendingMessage = "Wait for your settings to finish saving.",
 ) {
   // Stable across renders that do not change the answer: react-router
   // re-registers the blocker whenever this function's identity moves, and this
@@ -76,7 +77,7 @@ export function useUnsavedChangesGuard(
     // navigation the router has already paused, and a component-rendered
     // dialog would have to survive a route that is mid-transition.
     if (pendingSave) {
-      window.alert("Wait for your settings to finish saving.");
+      window.alert(pendingMessage);
       blocker.reset();
       return;
     }
@@ -86,7 +87,7 @@ export function useUnsavedChangesGuard(
     } else {
       blocker.reset();
     }
-  }, [blocker, message, onDiscard, pendingSave]);
+  }, [blocker, message, onDiscard, pendingSave, pendingMessage]);
 
   useEffect(() => {
     if (!hasUnsavedChanges) return;

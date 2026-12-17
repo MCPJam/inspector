@@ -94,6 +94,9 @@ jobs:
       - name: PR evidence rules
         run: node --test .github/scripts/pr-evidence.test.mjs
 
+      - name: Dependency intake script tests
+        run: node --test .github/scripts/dependency-intake.test.mjs
+
       # The scripts behind prepare-release.yml, main-push-guard.yml,
       # release-trigger.yml, main-tests.yml's report and
       # release.yml's plan. Release itself runs rarely, so this is where a
