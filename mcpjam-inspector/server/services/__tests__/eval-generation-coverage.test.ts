@@ -43,6 +43,38 @@ it("rejects a scope with no declared read tools", () => {
     }),
   ).toThrow(/No tools are marked read-only/);
 });
+it("surfaces captureError instead of no read-only tools when tool listing failed", () => {
+  expect(() =>
+    readOnlyGenerationSnapshot({
+      ...snapshot,
+      servers: [
+        {
+          serverId: "srv_broken",
+          tools: [],
+          captureError: "HTTP 502 Bad Gateway",
+        },
+      ],
+    }),
+  ).toThrow("Couldn't list tools from srv_broken: HTTP 502 Bad Gateway");
+});
+it("surfaces captureError even when another server has tools in a partial capture", () => {
+  expect(() =>
+    readOnlyGenerationSnapshot({
+      ...snapshot,
+      servers: [
+        {
+          serverId: "srv_ok",
+          tools: [{ name: "list", annotations: { readOnlyHint: true } }],
+        },
+        {
+          serverId: "srv_down",
+          tools: [],
+          captureError: "Connection refused",
+        },
+      ],
+    }),
+  ).toThrow("Couldn't list tools from srv_down: Connection refused");
+});
 it("filters write prerequisites in later turns before assertions are reduced", () => {
   const write = {
     ...testCase,
