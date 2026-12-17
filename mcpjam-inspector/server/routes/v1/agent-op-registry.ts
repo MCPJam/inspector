@@ -3033,6 +3033,18 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
  * `AGENT_OP_REGISTRY` with a tier, or add it below with a reason.
  */
 export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
+  list_eval_journeys:
+    "Saved Journey discovery is available in Evals Preview and its REST, SDK, MCP and CLI tools.",
+  get_eval_journey_revision:
+    "Exact revision reads are part of the Evals Preview workflow outside the in-app agent.",
+  get_eval_journey_pin:
+    "The pin read belongs to the Preview Benchmark authoring flow and its dedicated tools.",
+  save_eval_journey:
+    "Use the Evals Preview authoring flow or an explicit save through REST, SDK, MCP or CLI.",
+  estimate_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  run_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  adopt_eval_journey:
+    "Changing a Benchmark pin is an explicit authoring action in Preview or its dedicated tools.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:

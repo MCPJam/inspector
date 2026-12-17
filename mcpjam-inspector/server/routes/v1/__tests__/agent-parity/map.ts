@@ -65,6 +65,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * backend function → the operation that covers it.
  */
 export const COVERED: Readonly<Record<string, string>> = {
+  "testSuites:estimateSuiteRunCredits": "estimate_eval_journey",
   "testSuites:getTestIterationGoalJudge": "list_eval_run_iterations",
 };
 
@@ -154,4 +155,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 314;
+export const BACKLOG_MAX = 313;

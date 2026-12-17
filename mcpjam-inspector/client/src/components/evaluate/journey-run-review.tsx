@@ -1,16 +1,21 @@
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ConvexError } from "convex/values";
 import { Button } from "@mcpjam/design-system/button";
 import { DialogFooter } from "@mcpjam/design-system/dialog";
 import { Label } from "@mcpjam/design-system/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@mcpjam/design-system/select";
-import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
-import { environmentLabel as environmentRowLabel } from "@/lib/environment-label";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@mcpjam/design-system/select";
 import { useJourneyRunLaunch } from "@/components/evals/use-eval-handlers";
+import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
+import { environmentLabelsById } from "@/lib/environment-label";
 import type { EvalSuite } from "@/components/evals/types";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { formatRunCostEstimate, useJourneyRunCostEstimate } from "@/hooks/use-run-cost-estimate";
 import { isHostedMode } from "@/lib/apis/mode-client";
+import { isModelFree, type TestStep } from "@/shared/steps";
+import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
+import type { BenchmarkCase } from "./authoring/journey-pin-api";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
   journeyRunAttemptScope, journeyRunSelection, type JourneyRunAttempt,
@@ -45,8 +50,11 @@ function launchRefusal(error: unknown) {
 export function JourneyRunReview({
   projectId, suite, caseId, revisionId, revision,
   pinned,
+  steps,
+  caseChecks,
   onStartingChange,
   onBack,
+  onResult,
 }: {
   projectId: string;
   suite: EvalSuite;
@@ -54,15 +62,29 @@ export function JourneyRunReview({
   revisionId: string;
   revision: number;
   pinned: boolean;
+  steps: TestStep[];
+  caseChecks?: Pick<BenchmarkCase, "predicates" | "successPredicates" | "suppressedSuiteStandardCheckIds">;
   onStartingChange: (starting: boolean) => void;
   onBack: () => void;
+  onResult?: (suiteId: string, runId: string) => void;
 }) {
   const environmentLabel = useId();
   const hosted = isHostedMode();
   const canReview = hosted && pinned;
-  const environments = useProjectEnvironments(canReview ? projectId : null, { includeAdhoc: true });
+  const hasEffectiveChecks = Boolean(resolveCaseSuccessPredicates({
+    suiteDefaults: suite.defaultPredicates,
+    envelope: caseChecks?.predicates,
+    legacyCase: caseChecks?.successPredicates,
+    suppressedSuiteStandardCheckIds: caseChecks?.suppressedSuiteStandardCheckIds,
+  })?.length);
+  const reviewProjectId = canReview ? projectId : null;
+  const environments = useProjectEnvironments(reviewProjectId, { includeAdhoc: true });
+  const labelContext = useEnvironmentLabelContext(reviewProjectId, environments);
+  const labels = useMemo(
+    () => environmentLabelsById(environments ?? [], labelContext),
+    [environments, labelContext],
+  );
   const targets = environments?.filter((row) => suite.environmentIds?.includes(row.environmentId));
-  const labelContext = useEnvironmentLabelContext(canReview ? projectId : null, targets);
   const scope = journeyRunAttemptScope(projectId, suite._id, caseId, revisionId);
   const [attempt, setAttempt] = useState(() => readJourneyRunAttempt(scope));
   const [environmentId, setEnvironmentId] = useState(attempt?.environmentId ?? "");
@@ -78,7 +100,7 @@ export function JourneyRunReview({
   const [failure, setFailure] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const lock = useRef(false);
-  const launch = useJourneyRunLaunch(projectId);
+  const launch = useJourneyRunLaunch(projectId, onResult);
   const blockedReason = !hosted
     ? "Open this Journey on hosted MCPJam to run it."
     : !pinned
@@ -162,7 +184,7 @@ export function JourneyRunReview({
             <SelectContent>
               {targets?.map((row) => (
                 <SelectItem key={row.environmentId} value={row.environmentId}>
-                  {environmentRowLabel(row, labelContext)}
+                  {labels.get(row.environmentId)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -176,7 +198,7 @@ export function JourneyRunReview({
           {target && (
             <div>
               <dt className="text-muted-foreground">Target</dt>
-              <dd className="break-words">{environmentRowLabel(target, labelContext)} · revision {target.revision}</dd>
+              <dd className="break-words">{labels.get(target.environmentId)} · revision {target.revision}</dd>
               {capability && (
                 <dd>{"reference" in capability
                   ? `Reference ${capability.reference.version}`
@@ -202,6 +224,12 @@ export function JourneyRunReview({
             </div>
           )}
         </dl>
+        {canReview && !awaitingConfirmation && !hasEffectiveChecks &&
+          isModelFree(steps) && steps.some((step) => step.kind === "toolCall") && (
+            <p className="text-sm text-muted-foreground">
+              Without case or Benchmark checks, this Journey must display a widget to pass.
+            </p>
+          )}
         {capability && !awaitingConfirmation && (
           <p className="rounded-md border bg-muted p-3 text-sm">
             {"reference" in capability
