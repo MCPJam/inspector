@@ -316,7 +316,7 @@ export function EvaluateRunPage({
                   <PopoverTrigger asChild>
                     <Button variant="outline" size="sm"><Info aria-hidden />Run details</Button>
                   </PopoverTrigger>
-                  <PopoverContent align="end" className="text-sm" data-testid="evaluate-run-concurrency">
+                  <PopoverContent align="end" className="flex flex-col items-start gap-2 text-sm" data-testid="evaluate-run-concurrency">
                     {accounts && servers}
                     {concurrencyLimit !== null && concurrencyLimitLine(concurrencyLimit, targets.length)}
                   </PopoverContent>
