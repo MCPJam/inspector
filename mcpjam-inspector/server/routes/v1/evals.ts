@@ -4855,6 +4855,14 @@ evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
 async function launchSingle(
   c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: RoundLaunch,
 ) {
+  if (Object.hasOwn(rawBody, "scenarioSelection")) {
+    return v1Error(
+      c,
+      "FEATURE_NOT_SUPPORTED",
+      "This API cannot launch a pinned Journey. Use Evals Preview in hosted Inspector.",
+      { reason: "JOURNEY_UNSUPPORTED_LAUNCH" },
+    );
+  }
   // Read WITHOUT injecting path params, so the strict schema sees only the
   // caller's fields. `projectId` is a declared key and is merged back in —
   // path wins over a body value, same as before.
