@@ -52,8 +52,9 @@ export type McpAppsCspResourceDomains = NonNullable<
 >;
 export type McpAppsToolResultPolicy = NonNullable<McpAppsCapabilities["toolResult"]>;
 
-/** Leave listing unset until the bridge knows the actual read declaration. */
-type OptionalCapabilityRecords =
+/** Probe-derived records stay sparse; every other preset dimension is required. */
+type OptionalCapabilities =
+  | "contextDelivery"
   | "serverResourcesList"
   | "cspConnectDomains"
   | "cspResourceDomains"
@@ -61,8 +62,8 @@ type OptionalCapabilityRecords =
   | "toolResult";
 
 export type ResolvedMcpAppsCapabilities = Required<
-  Omit<McpAppsCapabilities, OptionalCapabilityRecords>
-> & Pick<McpAppsCapabilities, OptionalCapabilityRecords>;
+  Omit<McpAppsCapabilities, OptionalCapabilities>
+> & Pick<McpAppsCapabilities, OptionalCapabilities>;
 
 /**
  * Last-resort fallback used when no host style resolves (e.g., the caller
@@ -213,6 +214,7 @@ export function mergeMcpAppsCapabilities(
     serverResourcesList: override.serverResourcesList ?? base.serverResourcesList,
     logging: override.logging ?? base.logging,
     updateModelContext: override.updateModelContext ?? base.updateModelContext,
+    contextDelivery: override.contextDelivery ?? base.contextDelivery,
     message: override.message ?? base.message,
     ...(base.messageContent || override.messageContent
       ? { messageContent: { ...base.messageContent, ...override.messageContent } }

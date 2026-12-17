@@ -604,6 +604,7 @@ export function applyJsonToDraft(
       "serverResourcesList",
       "logging",
       "updateModelContext",
+      "contextDelivery",
       "message",
       "sandboxPermissions",
       "cspFrameDomains",
@@ -1573,10 +1574,12 @@ function McpAppsCapabilityMatrix({
   // most-restrictive decline policy) is the off state. If an edit lands
   // the effective surface there, advertising auto-disables — the inverse
   // of build-from-off.
-  const mcpAppsSurfaceIsEmpty = (
+  const shouldDisableMcpApps = (
     overrides: McpAppsCapabilities,
     prev: HostConfigInputV2
   ): boolean => {
+    // Removing the extension would also erase the saved delivery preference.
+    if (overrides.contextDelivery !== undefined) return false;
     const effective = resolveEffectiveMcpAppsCapabilities({
       profile: { profileVersion: 1, apps: { mcpAppsOverrides: overrides } },
       hostStyle: prev.hostStyle,
@@ -1615,14 +1618,15 @@ function McpAppsCapabilityMatrix({
           "serverResourcesList"
         );
       }
-      if (nextEffective === prevPreset[key]) {
+      const presetValue = key === "contextDelivery" ? prevPreset.contextDelivery ?? true : prevPreset[key];
+      if (nextEffective === presetValue) {
         // Toggle matches preset → drop the override (revert to preset
         // semantics; sparse on save).
         delete (nextOverrides as Record<string, unknown>)[key];
       } else {
         (nextOverrides as Record<string, unknown>)[key] = nextEffective;
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1673,7 +1677,7 @@ function McpAppsCapabilityMatrix({
       } else {
         nextOverrides.availableDisplayModes = nextModesList as DisplayMode[];
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1701,7 +1705,7 @@ function McpAppsCapabilityMatrix({
       } else {
         nextOverrides.widgetDisplayModeRequests = next;
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1724,6 +1728,7 @@ function McpAppsCapabilityMatrix({
         widgetDisplayModeRequests: "decline",
       };
       for (const { key } of MCP_APPS_DIMENSIONS) {
+        if (key === "contextDelivery") continue;
         (target as Record<string, unknown>)[key] = false;
       }
       apply(target);
@@ -1878,6 +1883,7 @@ function McpAppsCapabilityMatrix({
                 dimensionKey={key}
                 label={label ?? key}
                 description={description}
+                disabled={key === "contextDelivery" && (!advertised || !effectiveCapabilities.updateModelContext)}
                 effective={
                   advertised && mcpAppsDimensionEnabled(effectiveCapabilities, key)
                 }
@@ -1903,12 +1909,14 @@ function McpAppsCapabilityMatrix({
 function McpAppsDimensionRow({
   dimensionKey,
   label,
+  disabled,
   description,
   effective,
   onToggle,
 }: {
   dimensionKey: McpAppsDimensionKey;
   label: string;
+  disabled: boolean;
   description: string;
   effective: boolean;
   onToggle: (next: boolean) => void;
@@ -1919,11 +1927,13 @@ function McpAppsDimensionRow({
       className="flex items-center justify-between gap-3 border-b border-border/50 px-3.5 py-2 last:border-b-0"
       title={description}
     >
-      <span className="min-w-0 font-mono text-[12px]">{label}</span>
+      <span className="min-w-0 break-words font-mono text-[12px]">{label}</span>
       <Switch
+        disabled={disabled}
         checked={effective}
         onCheckedChange={onToggle}
         aria-label={label}
+        aria-description={description}
       />
     </div>
   );

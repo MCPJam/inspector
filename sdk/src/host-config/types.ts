@@ -682,6 +682,9 @@ export type McpAppsCapabilities = {
   serverResourcesList?: boolean;
   logging?: boolean;
   updateModelContext?: boolean;
+  /** Pass accepted widget context to the model. Omit for legacy delivery
+   * behavior or when the catalog has no contextDelivery.delivered result. */
+  contextDelivery?: boolean;
   message?: boolean;
   /** Content types advertised in hostCapabilities.message. */
   messageContent?: {

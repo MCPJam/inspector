@@ -42,6 +42,9 @@ export function mcpAppsDimensionEnabled(
   if (key === "serverResourcesList") {
     return capabilities.serverResourcesList ?? !!capabilities.serverResources;
   }
+  if (key === "contextDelivery") {
+    return !!capabilities.updateModelContext && capabilities.contextDelivery !== false;
+  }
   return Boolean(capabilities[key]);
 }
 
@@ -95,7 +98,13 @@ export const MCP_APPS_DIMENSIONS: McpAppsDimensionMeta[] = [
   },
   {
     key: "updateModelContext",
-    description: "Accept ui/update-model-context requests from the app",
+    label: "ui/update-model-context (widget → host)",
+    description: "Accept context updates from the widget.",
+  },
+  {
+    key: "contextDelivery",
+    label: "ui/update-model-context (host → model)",
+    description: "Pass widget context to the model on the next turn.",
   },
   {
     key: "message",

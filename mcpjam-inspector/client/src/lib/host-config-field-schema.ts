@@ -615,7 +615,9 @@ const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
       description: comparisonDescription ?? description,
       kind: { kind: "boolean" },
       read: (cfg) =>
-        untestedCatalogAppValue(cfg, [key])
+        key === "contextDelivery" && isCatalogRow(cfg)
+          ? cfg.mcpProfile?.apps?.mcpAppsOverrides?.contextDelivery
+          : untestedCatalogAppValue(cfg, [key])
           ? undefined
           : mcpAppsDimensionEnabled(effMcpApps(cfg), key),
     };

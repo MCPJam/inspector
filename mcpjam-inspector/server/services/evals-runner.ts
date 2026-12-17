@@ -26,6 +26,7 @@ import { assertNativeDiscovery } from "../utils/harness/native-discovery.js";
 import { mergeViewToolEvidence } from "./evals/view-tool-evidence.js";
 import { evalWidgetServerCall } from "./evals/view-tool-policy.js";
 import { evalToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { buildHostConnectionPins } from "./host-connection-pins";
 import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
@@ -2982,6 +2983,9 @@ const runHostedIteration = async (
       params.suiteHostConfig,
       params.test.hostConfigOverride,
     ),
+    contextDelivery: shouldDeliverModelContext(
+      params.test.hostConfigOverride?.mcpProfile ?? params.suiteHostConfig?.mcpProfile,
+    ),
     ...(pinnedRenderTimeoutMs
       ? { renderTimeoutMs: pinnedRenderTimeoutMs }
       : {}),
@@ -5659,6 +5663,9 @@ const runLocalIteration = async ({
     hostCapabilities: resolveBrowserHostCapabilities(
       suiteHostConfig,
       test.hostConfigOverride,
+    ),
+    contextDelivery: shouldDeliverModelContext(
+      test.hostConfigOverride?.mcpProfile ?? suiteHostConfig?.mcpProfile,
     ),
     ...(pinnedRenderTimeoutMs
       ? { renderTimeoutMs: pinnedRenderTimeoutMs }

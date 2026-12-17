@@ -677,6 +677,9 @@ function FieldCell({
     kind.kind !== "capability" &&
     kind.kind !== "extension-probe"
   ) {
+    if (field.id === "appsCap.contextDelivery") {
+      return <SupportChip level="untested" label="Not yet tested" />;
+    }
     if (stacked) return <SupportChip level="untested" label="No result" />;
     return (
       <span className="text-xs text-muted-foreground">
