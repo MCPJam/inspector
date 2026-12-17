@@ -89,8 +89,8 @@ export function DeleteGoalDialog({
 
 /**
  * After a goal is deleted, focus the goal that took its place (or the one
- * before it), the empty-state text once no goals are left, or the open edit
- * form when that is all that is left. Cancel returns focus to the delete
+ * before it), or the empty-state text once no goals are left. A goal being
+ * edited takes focus in its text box. Cancel returns focus to the delete
  * button that opened the dialog.
  */
 export function useFocusAfterDelete(journeys: PersonaGoal[]) {
@@ -103,14 +103,13 @@ export function useFocusAfterDelete(journeys: PersonaGoal[]) {
   const focusPending = () => {
     const target = pending.current;
     if (!target) return;
-    const buttons = Array.from(
+    const targets = Array.from(
       listRef.current?.querySelectorAll<HTMLElement>("[data-goal-edit]") ?? [],
-    ).filter((button) => button.dataset.goalEdit !== target.deletedId);
+    ).filter((element) => element.dataset.goalEdit !== target.deletedId);
     const element =
-      buttons.find((button) => button.dataset.goalEdit === target.nextId) ??
-      buttons[0] ??
-      emptyState.current ??
-      listRef.current?.querySelector<HTMLElement>("form textarea");
+      targets.find((element) => element.dataset.goalEdit === target.nextId) ??
+      targets[0] ??
+      emptyState.current;
     if (!element) return;
     element.focus();
     pending.current = undefined;

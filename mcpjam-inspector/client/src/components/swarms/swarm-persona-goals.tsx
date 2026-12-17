@@ -163,6 +163,7 @@ function EditGoal({
     >
       <Textarea
         aria-label="Goal"
+        data-goal-edit={journey._id}
         autoFocus
         value={draft}
         onChange={(event) => {
