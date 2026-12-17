@@ -13730,6 +13730,34 @@ const goalJudgeInput = z
     { message: "Provide at least one judge field." }
   );
 
+const GOAL_TEXT_MAX_CHARS = 1000;
+const GOAL_NAME_MAX_CHARS = 120;
+const SWARM_NAME_MAX_CHARS = 120;
+const goalTextField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_TEXT_MAX_CHARS,
+    `goal: must be at most ${GOAL_TEXT_MAX_CHARS} characters`
+  );
+const goalNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_NAME_MAX_CHARS,
+    `name: must be at most ${GOAL_NAME_MAX_CHARS} characters`
+  );
+const swarmNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    SWARM_NAME_MAX_CHARS,
+    `name: must be at most ${SWARM_NAME_MAX_CHARS} characters`
+  );
+
 const createGoalInput = z.object({
   project: z
     .string()
@@ -13737,16 +13765,11 @@ const createGoalInput = z.object({
     .min(1)
     .optional()
     .describe(PROJECT_SELECTOR_DESCRIPTION),
-  goal: z
-    .string()
-    .trim()
-    .min(1)
-    .max(4000)
-    .describe(
-      "What the persona is trying to accomplish. Drives the whole run."
-    ),
+  goal: goalTextField.describe(
+    "What the persona is trying to accomplish. Drives the whole run."
+  ),
   persona: z.string().trim().min(1).describe("Persona id to run as."),
-  name: z.string().trim().min(1).max(200).optional(),
+  name: goalNameField.optional(),
   swarm: z
     .string()
     .trim()
@@ -13839,8 +13862,8 @@ export const createGoalOperation: PlatformOperation<
 };
 
 const updateGoalInput = goalSelectorInput.extend({
-  name: z.string().trim().min(1).max(200).optional(),
-  goal: z.string().trim().min(1).max(4000).optional(),
+  name: goalNameField.optional(),
+  goal: goalTextField.optional(),
   environmentIds: z
     .union([z.array(z.string().min(1)).min(1), z.null()])
     .optional()
@@ -15607,16 +15630,11 @@ const createJourneyInput = z.object({
     .min(1)
     .optional()
     .describe(PROJECT_SELECTOR_DESCRIPTION),
-  goal: z
-    .string()
-    .trim()
-    .min(1)
-    .max(4000)
-    .describe(
-      "What the persona is trying to accomplish. Drives the whole run."
-    ),
+  goal: goalTextField.describe(
+    "What the persona is trying to accomplish. Drives the whole run."
+  ),
   persona: z.string().trim().min(1).describe("Persona id to run as."),
-  name: z.string().trim().min(1).max(200).optional(),
+  name: goalNameField.optional(),
   swarm: z
     .string()
     .trim()
@@ -15703,8 +15721,8 @@ export const createJourneyOperation: PlatformOperation<
 };
 
 const updateJourneyInput = journeySelectorInput.extend({
-  name: z.string().trim().min(1).max(200).optional(),
-  goal: z.string().trim().min(1).max(4000).optional(),
+  name: goalNameField.optional(),
+  goal: goalTextField.optional(),
   environmentIds: z
     .union([z.array(z.string().min(1)).min(1), z.null()])
     .optional()
@@ -15892,7 +15910,7 @@ const createSwarmInput = z.object({
     .min(1)
     .optional()
     .describe(PROJECT_SELECTOR_DESCRIPTION),
-  name: z.string().trim().min(1).max(200),
+  name: swarmNameField,
   description: z.string().max(SWARM_DESCRIPTION_MAX_CHARS).optional(),
   environmentIds: z.array(z.string().min(1)).min(1).optional(),
   // `create_swarm` keeps its name through the goal rename, so it has no
@@ -15985,7 +16003,7 @@ export const createSwarmOperation: PlatformOperation<
 };
 
 const updateSwarmInput = swarmSelectorInput.extend({
-  name: z.string().trim().min(1).max(200).optional(),
+  name: swarmNameField.optional(),
   description: z
     .union([z.string().max(SWARM_DESCRIPTION_MAX_CHARS), z.null()])
     .optional(),
