@@ -330,8 +330,11 @@ export function localSignInHints(
   });
 }
 
-function refusalToCliError(error: SuiteFileRunError): CliError {
-  return cliError(error.code, error.message, localTestExitCodeForError(error), {
+function refusalToCliError(
+  error: SuiteFileRunError,
+  message = error.message
+): CliError {
+  return cliError(error.code, message, localTestExitCodeForError(error), {
     phase: error.phase,
     category: error.category,
     ...(error.details.problems ? { problems: error.details.problems } : {}),
@@ -564,10 +567,9 @@ export function registerTestCommand(
                 file,
                 options.project
               );
-              throw cliError(
-                error.code,
-                `${error.message}\nAdd suite.id to the suite file, then register it with \`${registerCmd}\` before uploading.`,
-                localTestExitCodeForError(error)
+              throw refusalToCliError(
+                error,
+                `${error.message}\nAdd suite.id to the suite file, then register it with \`${registerCmd}\` before uploading.`
               );
             }
             throw refusalToCliError(error);
