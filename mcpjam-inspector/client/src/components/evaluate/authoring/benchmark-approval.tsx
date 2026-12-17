@@ -19,6 +19,9 @@ import { buildProjectPath } from "@/lib/project-route";
 
 type Reference = { projectId: string; requestId: string };
 type RequestDetails = Reference & {
+  canWithdraw?: boolean;
+  stale?: boolean;
+  targets?: {control:{kind:string;serverId:string;mockVersion?:number};candidate:{mockVersion?:number}};
   inventory?: {
     name: string;
     serverId: string;
@@ -36,6 +39,7 @@ type RequestDetails = Reference & {
   allowedVariants: string[];
   requiresNarrowing: boolean;
   status:
+    | "stale"
     | "pending"
     | "active"
     | "declined"
@@ -43,7 +47,13 @@ type RequestDetails = Reference & {
     | "expired"
     | "exhausted";
   cells: {
-    title: string;
+    title?: string;
+    journeyRevision?:number;
+    environmentName?:string;
+    environmentRevision?:number;
+    judgeModel?:string;
+    mock?:{version:number};
+    maximumMicros?:number|null;
     environmentId: string;
     repetition: number;
     reason?: string;
@@ -93,7 +103,7 @@ export function BenchmarkApproval(ref: Reference) {
       ) : !data ? (
         <Skeleton className="h-48 w-full" />
       ) : (
-        <Decision key={data.inputHash} plan={data} />
+        <Decision key={data.requestId} plan={data} />
       )}
     </section>
   );
@@ -106,7 +116,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const excluded = plan.cells.filter((cell) => cell.reason).length;
-  const cost = (plan.limitMicros / 1_000_000).toLocaleString("en-US", {
+  const usd = (micros:number) => (micros / 1_000_000).toLocaleString("en-US", {
     style: "currency",
     currency: "USD",
     maximumFractionDigits: 6,
@@ -139,17 +149,15 @@ function Decision({ plan }: { plan: RequestDetails }) {
         </h1>
         <p className="break-words font-medium">{plan.name}</p>
         <p className="text-sm text-muted-foreground">
-          {plan.cells.length - excluded} of {plan.cells.length} checks included.
-          Approval allows your agent to run these checks. It does not start a
-          run.
+          {plan.stale ? "These inputs no longer match the reviewed plan. Request a new plan before running." : <>{plan.cells.length - excluded} of {plan.cells.length} checks included. Approval does not start a run or renew the budget.</>}
         </p>
       </header>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-y py-4 text-sm">
-        <dt className="text-muted-foreground">Estimated cost and limit</dt>
-        <dd>{cost} USD</dd>
-        <dt className="text-muted-foreground">Covered costs</dt>
+        <dt className="text-muted-foreground">{plan.status==="pending"?"Requested maximum":"Approved maximum"}</dt>
+        <dd>{usd(plan.limitMicros)} USD across all included work</dd>
+        <dt className="text-muted-foreground">Included work</dt>
         <dd>{plan.coveredCosts.join(", ")}</dd>
-        <dt className="text-muted-foreground">Allowed variants</dt>
+        <dt className="text-muted-foreground">Run types</dt>
         <dd>{plan.allowedVariants.join(", ")}</dd>
         <dt className="text-muted-foreground">Expires</dt>
         <dd>{new Date(plan.expiresAt).toLocaleString()}</dd>
@@ -181,16 +189,21 @@ function Decision({ plan }: { plan: RequestDetails }) {
           </div>
         </section>
       )}
+      {plan.targets?.control.kind==="mock" && <section className="space-y-1 text-sm">
+        <h2 className="font-medium">Pinned mock Experiment</h2>
+        <p>Control v{plan.targets.control.mockVersion} · Candidate v{plan.targets.candidate.mockVersion}</p>
+        <p className="break-all text-muted-foreground">Server: {plan.targets.control.serverId}</p>
+      </section>}
       {failed && (
         <p role="alert">
           Could not save this decision. Reload to check the current plan.
         </p>
       )}
-      <div className="overflow-hidden rounded-lg border">
+      {!plan.stale && <div className="overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Case</TableHead>
+              <TableHead>{plan.cells.some(cell=>cell.journeyRevision != null)?"Journey or case":"Case"}</TableHead>
               <TableHead>Environment</TableHead>
               <TableHead>Repeat</TableHead>
               <TableHead>Coverage</TableHead>
@@ -200,22 +213,26 @@ function Decision({ plan }: { plan: RequestDetails }) {
             {plan.cells.map((cell, i) => (
               <TableRow key={i}>
                 <TableCell className="whitespace-normal">
-                  {cell.title}
+                  {cell.title || "Untitled case"}
+                  <p className="text-xs text-muted-foreground">{cell.journeyRevision != null ? "Journey · revision "+cell.journeyRevision : "Case"}</p>
+                  {cell.judgeModel && <p className="text-xs text-muted-foreground">Judge: {cell.judgeModel}</p>}
                 </TableCell>
-                <TableCell className="break-all whitespace-normal">
-                  {cell.environmentId}
+                <TableCell className="break-words whitespace-normal">
+                  {cell.environmentName || cell.environmentId}
+                  {cell.environmentRevision!=null && <p className="text-xs text-muted-foreground">Revision {cell.environmentRevision}</p>}
+                  {cell.mock && <p className="text-xs text-muted-foreground">Mock v{cell.mock.version}</p>}
                 </TableCell>
                 <TableCell>{cell.repetition}</TableCell>
                 <TableCell className="whitespace-normal">
                   {cell.reason
                     ? `Excluded: ${reasons[cell.reason] ?? cell.reason}`
-                    : "Included"}
+                    : cell.maximumMicros!=null ? usd(cell.maximumMicros)+" per run" : "Included"}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      </div>
+      </div>}
       <details className="text-sm text-muted-foreground">
         <summary className="cursor-pointer">Plan identifiers</summary>
         <p className="break-all">Plan: {plan.planHash}</p>
@@ -246,7 +263,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
               disabled={saving || (plan.requiresNarrowing && !narrow)}
               onClick={() => submit(true)}
             >
-              {plan.inventory?.length
+              {plan.targets || plan.inventory?.length
                 ? "Approve Benchmark and Experiment"
                 : "Approve Benchmark"}
             </Button>
@@ -257,9 +274,9 @@ function Decision({ plan }: { plan: RequestDetails }) {
           <p role="status">
             {plan.status === "active"
               ? "Approved. No run was started."
-              : `Request ${plan.status}. No further action is available.`}
+              : `Request ${plan.status}.`}
           </p>
-          {plan.status === "active" && (
+          {(plan.canWithdraw ?? plan.status === "active") && (
             <Button
               variant="outline"
               disabled={saving}

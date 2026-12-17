@@ -13,6 +13,11 @@ import type {
 const id = z.string().trim().min(1);
 const project = id.describe(PROJECT_SELECTOR_DESCRIPTION);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalMockPin = z.strictObject({
+  kind: z.literal("mock"),
+  serverId: id,
+  mockVersion: z.number().int().positive(),
+});
 const approvalPin = z.strictObject({
   kind: z.literal("preview"),
   serverId: id,
@@ -20,6 +25,11 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const request = z.strictObject({
+  approvedMock: z.strictObject({
+    climbId: id,
+    control: approvalMockPin,
+    candidate: approvalMockPin,
+  }).optional(),
   approvedPreview: z.strictObject({
     climbId: id,
     control: approvalPin,

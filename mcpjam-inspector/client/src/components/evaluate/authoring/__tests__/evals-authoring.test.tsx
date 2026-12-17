@@ -300,3 +300,23 @@ it("shows the exact reviewed pair and only withdraws on click", () => {
   fireEvent.click(screen.getByRole("button", { name: "Withdraw approval" }));
   expect(mocks.decide).toHaveBeenCalledWith({ projectId: PROJECT_ID, requestId: "saved" });
 });
+
+it("shows one maximum and distinguishes pinned Journeys from legacy cases", () => {
+  mocks.read.mockReturnValue({ ...approval, limitMicros: 500000, cells: [
+    ...approval.cells, { title: "Search", journeyRevision: 2, environmentName: "Sandbox",
+      environmentRevision: 7, judgeModel: "synthetic", maximumMicros: 125000, repetition: 1 },
+  ] });
+  openApproval();
+  for (const text of ["Lookup", "Journey · revision 2", "Sandbox", "Revision 7", "Judge: synthetic", "$0.50 USD across all included work"]) {
+    expect(screen.getByText(text)).toBeVisible();
+  }
+  expect(mocks.decide).not.toHaveBeenCalled();
+});
+
+it.each(["expired", "stale"])("keeps withdrawal available for %s grants", (status) => {
+  mocks.read.mockReturnValue({ ...approval, status, canWithdraw: true, stale: true, cells: [] });
+  openApproval();
+  expect(screen.queryByText("Approve Benchmark")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Withdraw approval" }));
+  expect(mocks.decide).toHaveBeenCalledWith({ projectId: PROJECT_ID, requestId: "saved" });
+});

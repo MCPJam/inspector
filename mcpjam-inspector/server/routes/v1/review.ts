@@ -111,6 +111,11 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
 });
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalMockPin = z.strictObject({
+  kind: z.literal("mock"),
+  serverId: text,
+  mockVersion: z.number().int().positive(),
+});
 const approvalPin = z.strictObject({
   kind: z.literal("preview"),
   serverId: text,
@@ -118,6 +123,11 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const approvalRequest = z.strictObject({
+  approvedMock: z.strictObject({
+    climbId: text,
+    control: approvalMockPin,
+    candidate: approvalMockPin,
+  }).optional(),
   approvedPreview: z.strictObject({
     climbId: text,
     control: approvalPin,
