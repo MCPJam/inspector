@@ -20,8 +20,11 @@ import {
   deleteNote,
   editNote,
   readAcceptedFindings,
+  readApprovalStatus,
   readNotes,
   readQueue,
+  readReviewEvidence,
+  readReviewStatus,
   readRunFindings,
   writeFindings,
   writeNote,
@@ -57,6 +60,7 @@ const noteBody = z.strictObject({
 });
 const noteEditBody = z.strictObject({ body: z.string().max(2000) });
 const proposeBody = z.strictObject({
+  suiteId: text.optional(),
   findings: z
     .array(
       z.strictObject({
@@ -101,6 +105,49 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
     );
   } catch (error) {
     throw gatedReadError(error, "Eval run", "v1.review");
+  }
+});
+
+const evidenceQuery = z.strictObject({ suiteId: text, sessionId: text });
+const approvalQuery = z.strictObject({ planHash: text, allowanceId: text });
+
+review.get("/projects/:projectId/eval-approval-status", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(approvalQuery, c.req.query());
+  try {
+    return v1Resource(c, await readApprovalStatus(c, { projectId, ...query }));
+  } catch (error) {
+    throw gatedReadError(error, "Spending approval", "v1.review");
+  }
+});
+
+const decisionQuery = z.strictObject({
+  suiteId: text,
+  findingId: text,
+  decidedAt: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int()).optional(),
+});
+
+review.get("/projects/:projectId/eval-runs/:runId/review-evidence", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(evidenceQuery, c.req.query());
+  try {
+    return v1Resource(c, await readReviewEvidence(c, {
+      projectId, runId: c.req.param("runId"), ...query,
+    }));
+  } catch (error) {
+    throw gatedReadError(error, "Review evidence", "v1.review");
+  }
+});
+
+review.get("/projects/:projectId/eval-runs/:runId/review-status", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(decisionQuery, c.req.query());
+  try {
+    return v1Resource(c, await readReviewStatus(c, {
+      projectId, runId: c.req.param("runId"), ...query,
+    }));
+  } catch (error) {
+    throw gatedReadError(error, "Review decision", "v1.review");
   }
 });
 
@@ -189,6 +236,7 @@ review.post(
       const ids = await writeFindings(c, {
         runId: c.req.param("runId") ?? "",
         findings: body.findings,
+        ...(body.suiteId ? { suiteId: body.suiteId } : {}),
         viaClient: resolveAgentSurface(c),
         projectId,
       });
