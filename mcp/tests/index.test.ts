@@ -495,6 +495,9 @@ describe("tools listed per caller", () => {
         }
         if (guide === "run-a-benchmark") {
           expect(guideText).toContain("only on the original request");
+          expect(guideText).toContain("original plan hash");
+          expect(guideText).toContain("new verification request ID");
+          expect(guideText).toContain("new approved plan and input hashes");
           expect(guideText).toContain("verificationOf: originalRequestId");
           expect(guideText).toContain("same approved spending limit");
         }
