@@ -365,6 +365,7 @@ interface EvalFixtureOptions {
   runOneGateWaiver?: Record<string, unknown>;
   /** Makes the run-disclosure endpoint answer 422 contract_unavailable. */
   disclosureUnavailable?: boolean;
+  disclosureDigest?: () => string;
   /**
    * Drives `GET /eval-runs/run-1/compare` for `eval gate --baseline` /
    * `eval compare` tests. Absent means the endpoint is never hit.
@@ -842,7 +843,7 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
         JSON.stringify({
           contractVersion: 1,
           computedAt: 1_700_000_000_000,
-          digest: "deadbeef",
+          digest: options.disclosureDigest ? options.disclosureDigest() : "deadbeef",
           execution: {
             engine: "emulated",
             sandbox: { engaged: false, because: "no sandbox needed" },
@@ -2748,10 +2749,10 @@ test("eval run appends a View link in human format", async () => {
 
     assert.equal(run.result.exitCode, 0);
     const lines = run.stdout.trimEnd().split("\n");
-    // The link comes AFTER the payload, on its own line, so a human reader
-    // can act on the upload they just made without leaving the terminal.
+    // Human output leads with the View link so a human reader can open the
+    // run immediately, followed by the compact data-handling notice.
     assert.equal(
-      lines.at(-1),
+      lines[0],
       "View: http://127.0.0.1:" +
         new URL(fixture.baseUrl).port +
         "/evaluate/suite/suite-1/runs/run-case?project=proj-alpha"
@@ -2832,10 +2833,12 @@ test("eval status renders an actionable decision summary for failed runs", async
       run.stdout,
       /Next action: review the authored arguments against the tool input schema/
     );
-    // The evidence pointer names the stage it came from and where to read more.
+    // The evidence pointer links straight to the iteration in the app.
     assert.match(
       run.stdout,
-      /Trace: \/projects\/proj-alpha\/eval-runs\/run-failed\/iterations\//
+      new RegExp(
+        `Trace: http://127\\.0\\.0\\.1:${new URL(fixture.baseUrl).port}/evaluate/suite/suite-1/runs/run-failed\\?iteration=iter-failed&project=proj-alpha`
+      )
     );
     assert.match(run.stdout, /View: /);
     assert.equal(run.stderr.includes("Decision summary:"), false);
@@ -3499,62 +3502,22 @@ test("eval run prints the disclosure block in human mode, before the run link", 
     );
 
     assert.equal(run.result.exitCode, 0);
-    const disclosureIndex = run.stdout.indexOf("Pre-run disclosure:");
     const viewIndex = run.stdout.indexOf("View:");
-    assert.notEqual(disclosureIndex, -1);
+    const noticeIndex = run.stdout.indexOf("Data handling:");
+    const detailsIndex = run.stdout.indexOf("Details & subprocessors:");
     assert.notEqual(viewIndex, -1);
-    assert.ok(disclosureIndex < viewIndex);
-    assert.match(run.stdout, /Execution: emulated/);
-    // Each firing touchpoint gets its OWN destination line — pooling them
-    // under the first touchpoint's destination would misattribute where the
-    // others' evidence goes.
+    assert.notEqual(noticeIndex, -1);
+    assert.notEqual(detailsIndex, -1);
+    assert.ok(viewIndex < noticeIndex);
+    assert.ok(noticeIndex < detailsIndex);
     assert.match(
       run.stdout,
-      /Goal-completion judge.*OpenRouter \(openrouter\.ai\)/
-    );
-    assert.match(
-      run.stdout,
-      /Run insights report.*A wholly different destination/
-    );
-    assert.ok(
-      !/Goal-completion judge.*A wholly different destination/.test(run.stdout)
-    );
-    // Capture/redaction facts are the human's only pre-launch view of what
-    // happens to content once it exists (the standalone disclosure command
-    // is excluded) — a consequential setting like a non-DLP redaction module
-    // must not be silently absent from the printed block.
-    assert.match(run.stdout, /Capture: full · reporting standard/);
-    assert.match(
-      run.stdout,
-      /Redaction: credential-shaped — NOT a DLP system \(not DLP\)/
+      /Data handling: local, full capture, credential-shaped redaction \(not DLP\), retention swept after 30 day\(s\)\./
     );
     assert.match(
       run.stdout,
-      /Export defaults: excludes content \(redacted by default\)/
+      /Details & subprocessors: https:\/\/docs\.mcpjam\.com\/sdk\/concepts\/enterprise-evals/
     );
-    // Printed when the backend sends it, read off the flags, with what the
-    // policy does not cover NAMED rather than left out.
-    assert.match(
-      run.stdout,
-      /Analysis providers: zero data retention and no training required on platform-key analysis calls — NOT applied to: customer Playground chat/
-    );
-    // "fires automatically" vs "fires only if asked" are different consent
-    // stories — the fixture's goalCompletion touchpoint is
-    // explicit-request-only, runInsights is auto-on-completion, and this
-    // renderer must not flatten that distinction just because both "fire".
-    assert.match(
-      run.stdout,
-      /Goal-completion judge fires only if explicitly requested/
-    );
-    assert.match(
-      run.stdout,
-      /Run insights report fires automatically on completion/
-    );
-    // The raw enum plus policy days beside it can read as self-contradictory
-    // for an org whose policy number isn't enforced — "kept-indefinitely
-    // (30d policy)" makes the 30 the number a reader takes away. Print the
-    // humanized claim only, matching the UI's already-correct phrasing.
-    assert.match(run.stdout, /Retention: swept after 30 day\(s\)/);
     assert.equal(run.stdout.includes("kept-indefinitely"), false);
   } finally {
     await fixture.close();
@@ -3597,8 +3560,8 @@ test("eval run --host prints a disclosure block, forwarding the host (G4c)", asy
     // ONE AXIS — never a host and an environment in the same query.
     assert.equal(fixture.disclosureRequests[0]?.environmentId, null);
     assert.equal(fixture.disclosureRequests[0]?.environmentIds, null);
-    assert.notEqual(run.stdout.indexOf("Pre-run disclosure:"), -1);
-    assert.match(run.stdout, /Execution: emulated/);
+    assert.notEqual(run.stdout.indexOf("Data handling:"), -1);
+    assert.match(run.stdout, /Details & subprocessors:/);
     // WHAT WAS DISCLOSED IS WHAT RAN. Asserting only the disclosure query
     // would still pass if the launch dropped the host or picked a different
     // one — the exact divergence this contract exists to rule out.
@@ -3777,14 +3740,122 @@ test("eval run --format human --reporter redirects the disclosure block to stder
     // under --wait's six-code contract (E1) — unrelated to this test's own
     // concern (where the disclosure block gets routed).
     assert.equal(run.result.exitCode, 1);
-    assert.equal(run.stdout.includes("Pre-run disclosure:"), false);
+    assert.equal(run.stdout.includes("Data handling:"), false);
     JSON.parse(await readFile(jsonPath, "utf8"));
-    assert.match(run.stderr, /Pre-run disclosure:/);
-    assert.match(run.stderr, /Execution: emulated/);
+    assert.match(run.stderr, /Data handling:/);
+    assert.match(run.stderr, /Details & subprocessors:/);
   } finally {
     // A nonzero exit code otherwise leaks into `process.exitCode` for
     // whichever `main()` call in this file runs last.
     process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --wait --format human prints verdict and View link first, Trace as an app URL, and omits raw JSON", async () => {
+  const fixture = await startEvalFixture({ runCaseResult: "failed" });
+  const prevXdg = process.env.XDG_CONFIG_HOME;
+  const configDir = await mkdtemp(path.join(os.tmpdir(), "mcpjam-eftw64-cfg-"));
+  process.env.XDG_CONFIG_HOME = configDir;
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--wait"
+          ),
+          "--format",
+          "human",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 1);
+    const verdictIndex = run.stdout.indexOf("Decision summary:");
+    const viewIndex = run.stdout.indexOf("View:");
+    const noticeIndex = run.stdout.indexOf("Data handling:");
+    assert.notEqual(verdictIndex, -1);
+    assert.notEqual(viewIndex, -1);
+    assert.notEqual(noticeIndex, -1);
+    assert.ok(verdictIndex < viewIndex, "verdict must precede View link");
+    assert.ok(viewIndex < noticeIndex, "View link must precede notice");
+    // Human output must not dump raw JSON payload.
+    assert.equal(run.stdout.includes('"launch":'), false);
+    // Trace line must be a clickable app URL, not an API-relative path.
+    const port = new URL(fixture.baseUrl).port;
+    assert.match(
+      run.stdout,
+      new RegExp(
+        `Trace: http://127\\.0\\.0\\.1:${port}/evaluate/suite/suite-1/runs/run-case\\?iteration=iter-case&project=proj-alpha`
+      )
+    );
+  } finally {
+    if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prevXdg;
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --wait --format human shows the data-handling notice once per disclosure digest", async () => {
+  let currentDigest = "digest-v1";
+  const fixture = await startEvalFixture({
+    disclosureDigest: () => currentDigest,
+  });
+  const prevXdg = process.env.XDG_CONFIG_HOME;
+  const configDir = await mkdtemp(path.join(os.tmpdir(), "mcpjam-eftw64-seen-"));
+  process.env.XDG_CONFIG_HOME = configDir;
+  try {
+    const argv = [
+      ...evalArgv(
+        fixture.baseUrl,
+        "run",
+        "--project",
+        "proj-alpha",
+        "--suite",
+        "suite-1",
+        "--wait"
+      ),
+      "--format",
+      "human",
+    ];
+    const first = await captureProcessOutput(() =>
+      main(argv, { telemetry: telemetryDisabled })
+    );
+    assert.equal(first.result.exitCode, 0);
+    assert.match(first.stdout, /Data handling:/);
+    assert.match(first.stdout, /Details & subprocessors:/);
+
+    const second = await captureProcessOutput(() =>
+      main(argv, { telemetry: telemetryDisabled })
+    );
+    assert.equal(second.result.exitCode, 0);
+    assert.equal(second.stdout.includes("Data handling:"), false);
+    assert.equal(second.stdout.includes("Details & subprocessors:"), false);
+
+    // When the disclosure digest changes, the notice shows once for the new version.
+    currentDigest = "digest-v2";
+    const third = await captureProcessOutput(() =>
+      main(argv, { telemetry: telemetryDisabled })
+    );
+    assert.equal(third.result.exitCode, 0);
+    assert.match(third.stdout, /Data handling:/);
+
+    const fourth = await captureProcessOutput(() =>
+      main(argv, { telemetry: telemetryDisabled })
+    );
+    assert.equal(fourth.result.exitCode, 0);
+    assert.equal(fourth.stdout.includes("Data handling:"), false);
+  } finally {
+    if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prevXdg;
     await fixture.close();
   }
 });
