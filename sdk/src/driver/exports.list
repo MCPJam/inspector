@@ -3719,6 +3719,8 @@ platform:operationFeature	not-applicable undocumented
 platform:patchMockServerOperation	app-internal
 platform:pauseTraceDestinationOperation	app-internal
 platform:permalinkProjectId	not-applicable undocumented
+platform:pinEvalBenchmarkJourneySchema	app-internal
+platform:planEvalBenchmarkSchema	app-internal
 platform:planSwarmRunOperation	app-internal
 platform:platformBrowserToolPolicySchema	app-internal
 platform:platformRefusalHint	app-internal
@@ -3769,6 +3771,7 @@ platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
 platform:rotateStudyLinkOperation	app-internal
 platform:rotateUserTestingLinkOperation	not-applicable undocumented
+platform:runEvalBenchmarkSchema	app-internal
 platform:runEvalCaseOperation	app-internal
 platform:runEvalJourneyOperation	app-internal
 platform:runEvalJourneySchema	app-internal
