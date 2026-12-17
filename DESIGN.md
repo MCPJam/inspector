@@ -483,6 +483,25 @@ Components/JSON viewer, and the slop check counts new `<pre>` JSON blocks.
 Docs equivalents follow the product: buttons match the app's Add Server button,
 tables are bottom-hairline only, callouts are left-rail editorial marks.
 
+### Results and outcomes
+
+Use these components for recorded results, such as a run verdict or an
+assertion comparing expected and observed arguments.
+
+| When | Component |
+| --- | --- |
+| A compact verdict in a table, list, or step | [`ResultBadge`](design-system/src/components/result-badge.tsx) for uppercase, text-only Passed, Failed, and Completed labels |
+| A row with a known pass or fail outcome | [`OutcomeIcon`](design-system/src/components/outcome-icon.tsx) for the circled check or X, paired with visible or screen-reader-only status text |
+| A selected result needs an explanation | [`OutcomeBanner`](design-system/src/components/outcome-banner.tsx) with a verdict or failed check name, the reason when known, and a summary when useful |
+
+Import these from their own `@mcpjam/design-system/*` entry points. Let the
+components supply the tone. In Evaluate, the Scorecard names the failed
+required check. Tool Calls shows a failed argument comparison alongside the
+recorded execution status, which can still be successful. See the
+[Evaluator Library result stories](mcpjam-inspector/stories/evaluator-library/03-results.stories.tsx).
+When a request or operation fails and the reader needs recovery, use the
+[error surfaces below](#where-the-message-goes).
+
 
 ## Errors
 
@@ -535,11 +554,15 @@ it disappears, and it cannot be copied.
 
 | The situation | The surface |
 | --- | --- |
-| The reader's own input is wrong or missing | **Inline**, beside the control |
+| The reader's own input is wrong or missing | [`FieldError`](design-system/src/components/field-error.tsx), beside the control. Set `aria-invalid` and connect the message with `aria-describedby`. |
 | An unmet prerequisite with a known recovery elsewhere | **Preflight notice** using the detailed `Alert` |
-| A failure with a real cause and a real next step | **`ErrorCard`** |
-| A background failure, complete in one line | **Toast** |
+| An operation fails and needs a diagnosis or recovery | [`ErrorCard`](mcpjam-inspector/client/src/components/ui/error-card.tsx), where the reader can recover |
+| A background failure that fits in one line and needs no follow-up | **Toast** |
 | The view cannot render at all | **Error boundary** |
+
+Use a contextual `Alert` for an authored notice, such as a paused trace
+destination. Use `AppBanner` when the notice applies across the app. See the
+[Storybook error patterns](mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx).
 
 **Validation never goes in a toast.** NN/g is unambiguous (Flaherty, 2024): a
 dismissible toast for a validation error risks the reader missing the correction

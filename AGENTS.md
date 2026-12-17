@@ -99,6 +99,9 @@ feature PRs.
   matching Storybook pattern. Use `@mcpjam/design-system/*` primitives and role
   tokens, except for the documented chat-ui trace palette. Put new surface
   styles in a shared primitive or variant and use it from the feature.
+- For status or failure UI, choose the shared surface using
+  [Results and outcomes](DESIGN.md#results-and-outcomes) or
+  [Where the message goes](DESIGN.md#where-the-message-goes).
 - Edit colors in `design-system/src/tokens.css`, then run `npm run design:sync`,
   `npm run design:check`, and `npm run design:lint`. Never edit generated mirrors.
 
