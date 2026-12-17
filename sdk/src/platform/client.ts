@@ -3195,7 +3195,7 @@ export class PlatformApiClient extends ReportClient {
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyRun> {
     return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
-      { body: params.body }, options);
+      { body: params.body, declareLaunch: true }, options);
   }
 
   adoptEvalJourney(
