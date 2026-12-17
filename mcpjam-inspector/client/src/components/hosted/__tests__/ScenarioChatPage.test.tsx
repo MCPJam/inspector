@@ -104,6 +104,12 @@ vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: () => false,
 }));
 
+// PostHog is off under test; the consent controls only show where it can run.
+vi.mock("@/lib/PosthogUtils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/PosthogUtils")>()),
+  isPostHogDisabled: false,
+}));
+
 vi.mock("@/lib/analytics", () => ({
   track: (...args: unknown[]) => mockPosthogCapture(...args),
 }));
@@ -284,6 +290,21 @@ describe("ScenarioChatPage", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("lets a tester change their analytics answer on the page", async () => {
+    window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
+    localStorage.setItem("mcpjam-analytics-consent", "denied");
+    consentAlreadyGiven();
+    render(<ScenarioChatPage pathToken="scenario-token" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Privacy choices" }),
+    );
+    expect(
+      await screen.findByRole("switch", {
+        name: /Analytics and session replay/,
+      }),
+    ).not.toBeChecked();
   });
 
   it("gates account-required links on the backend guest-bearer refusal without loading a preview", async () => {

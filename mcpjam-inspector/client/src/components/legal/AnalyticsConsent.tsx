@@ -123,9 +123,9 @@ export function AnalyticsConsentSetting() {
 }
 
 /**
- * The chrome-less public pages (caniuse.dev, score.mcpjam.com) have no
- * Settings, and their app links lead to another origin with its own stored
- * answer, so they offer the choice on the page itself.
+ * Pages outside the app shell have no Settings: the public ones (caniuse.dev,
+ * score.mcpjam.com), whose app links lead to another origin with its own
+ * stored answer, and tester links. They offer the choice on the page itself.
  */
 export function AnalyticsConsentFooter() {
   const posthog = usePostHog();

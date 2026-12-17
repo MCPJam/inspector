@@ -7,6 +7,8 @@
  * one. With none (a boot prefetch before anyone has used this Inspector), an
  * event is captured PERSONLESS under a per-process id: still counted in the
  * failure rate the #mcpjam-alerts block watches, never attached to a person.
+ * Once there is an actor, its events are sent only while that person's latest
+ * analytics answer allows them.
  *
  * Content-free by the analytics registry's rule: enums, versions, durations
  * and counts. Never a digest, a path, a machine id or an installer message.
@@ -28,12 +30,27 @@ export interface LocalRuntimeEventProperties {
   duration_ms?: number;
 }
 
-let actorDistinctId: string | null = null;
+let actor: { distinctId: string; analyticsAllowed: boolean } | null = null;
 const anonymousId = `local-runtime-${randomUUID()}`;
 
-/** The WorkOS subject of a signed-in request — the client's own actor key. */
-export function noteRuntimeMetricsActor(distinctId: string | null | undefined): void {
-  if (distinctId) actorDistinctId = distinctId;
+/**
+ * The WorkOS subject of a signed-in request (the client's own actor key) and
+ * that request's analytics answer (`requestAllowsAnalytics`). Background work
+ * has no request to read an answer from, so it omits it: the same person's
+ * last answer stands, and anyone else counts as not having allowed analytics.
+ */
+export function noteRuntimeMetricsActor(
+  distinctId: string | null | undefined,
+  analyticsAllowed?: boolean,
+): void {
+  if (!distinctId) return;
+  if (analyticsAllowed === undefined && actor?.distinctId === distinctId) return;
+  actor = { distinctId, analyticsAllowed: analyticsAllowed ?? false };
+}
+
+/** A request carried a refusal: stop the known actor's events at once. */
+export function noteRuntimeMetricsRefusal(): void {
+  if (actor) actor.analyticsAllowed = false;
 }
 
 type Sink = (event: LocalRuntimeEvent, properties: Record<string, unknown>, distinctId: string) => void;
@@ -45,18 +62,19 @@ export function setRuntimeMetricsSinkForTests(next: Sink | null): void {
 }
 
 export function emitLocalRuntimeEvent(event: LocalRuntimeEvent, properties: LocalRuntimeEventProperties): void {
-  const personless = actorDistinctId === null;
+  const refused = actor?.analyticsAllowed === false;
   const props: Record<string, unknown> = {
     ...properties,
-    ...(personless ? { $process_person_profile: false } : {}),
+    ...(actor === null ? { $process_person_profile: false } : {}),
   };
-  const distinctId = actorDistinctId ?? anonymousId;
+  const distinctId = actor?.distinctId ?? anonymousId;
   try {
     if (sink !== null) {
-      sink(event, props, distinctId);
+      if (!refused) sink(event, props, distinctId);
       return;
     }
     logger.info(`[local-harness] ${event}`, { ...properties });
+    if (refused) return;
     // A unit test exercising an install must not ship an event to PostHog.
     if (process.env.VITEST) return;
     captureServerEventForActor({ distinctId }, event, props);

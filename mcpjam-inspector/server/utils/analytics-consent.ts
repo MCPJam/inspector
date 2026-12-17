@@ -40,3 +40,8 @@ export function requestAllowsAnalytics(c: Context): boolean {
   if (choice === "denied") return false;
   return !analyticsConsentRequired(getAttestedCountry(c));
 }
+
+/** Whether the request carries an explicit refusal, not just no answer. */
+export function requestRefusesAnalytics(c: Context): boolean {
+  return getCookie(c, ANALYTICS_CONSENT_COOKIE) === "denied";
+}
