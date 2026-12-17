@@ -73,6 +73,18 @@ beforeEach(() => {
 });
 
 describe("review routes", () => {
+  it("requires the exact acceptance to read a resolution", async () => {
+    const fn = "reviewFindings:getFindingResolution";
+    const url = BASE + "/review-findings/resolution?suiteId=s&runId=r&findingId=f";
+    const summary = { evaluator: { id: "duplicate", version: 1 }, state: "reopened", supportingRunId: "later" };
+    queries[fn] = () => summary;
+    expect((await request("GET", url)).status).toBe(400);
+    expect(await json(await request("GET", url + "&decidedAt=100"))).toEqual(summary);
+    expect(calls(mocks.query, fn)).toEqual([
+      { suiteId: "s", findingId: "f", projectId: PROJECT, sourceRunId: "r", acceptedAt: 100 },
+    ]);
+  });
+
   it("maps the exact Review acceptance to a read-only draft", async () => {
     const fn = "reviewFindings:proposeFindingEvaluator";
     const url = BASE + "/review-findings/evaluator-draft";

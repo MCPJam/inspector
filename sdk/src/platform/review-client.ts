@@ -14,6 +14,20 @@ import type {
   PlatformSessionNote,
 } from "./review-types.js";
 
+export type FindingResolution = {
+  evaluator: { id: string; version: number } | null;
+  state: "open" | "verified" | "reopened";
+  supportingRunId: string | null;
+};
+
+type Acceptance = {
+  projectId: string;
+  suiteId: string;
+  runId: string;
+  findingId: string;
+  decidedAt: number;
+};
+
 type Options = { signal?: AbortSignal };
 
 const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
@@ -71,15 +85,18 @@ export abstract class ReviewClient extends MockServerClient {
     return this.request("DELETE", path, {}, options);
   }
 
+  getFindingResolution(params: Acceptance, options?: Options): Promise<FindingResolution> {
+    const { projectId, decidedAt, ...scope } = params;
+    return this.request(
+      "GET",
+      `${project(projectId)}/review-findings/resolution`,
+      { query: { ...scope, decidedAt: String(decidedAt) } },
+      options
+    );
+  }
+
   proposeFindingEvaluator(
-    params: {
-      projectId: string;
-      suiteId: string;
-      runId: string;
-      findingId: string;
-      decidedAt: number;
-      toolName: string;
-    },
+    params: Acceptance & { toolName: string },
     options?: Options
   ): Promise<EvalBacktestDraft> {
     const { projectId, ...body } = params;

@@ -1,3 +1,4 @@
+import type { FindingResolution } from "./review-client.js";
 import { z } from "zod";
 import type { EvalBacktestDraft } from "../contract/eval-backtest.js";
 import type { PlatformOperation } from "./operations.js";
@@ -37,5 +38,34 @@ export const proposeFindingEvaluatorOperation: PlatformOperation<
       { signal: context.signal }
     );
     return { projectId: project.id, suiteId: scope.suiteId, runId: scope.runId, draft };
+  },
+};
+
+
+const acceptance = input.omit({ toolName: true });
+
+export const getFindingResolutionOperation: PlatformOperation<
+  z.infer<typeof acceptance>,
+  FindingResolution
+> = {
+  name: "get_finding_resolution",
+  title: "Check an accepted finding's resolution",
+  description: "Read the linked evaluator version, current state and latest supporting run for one accepted Benchmark finding. Use the original run and decidedAt from list_review_findings.",
+  readOnly: true,
+  inputSchema: acceptance,
+  permalink: derivePermalinks(({ supportingRunId }, { suiteId, runId }, { resolvedScope }) => [
+    {
+      type: "eval_run",
+      id: supportingRunId ?? runId,
+      parent: { type: "eval_suite", id: suiteId },
+      projectId: resolvedScope?.projectId,
+    },
+  ]),
+  async execute({ project: selector, ...scope }, context) {
+    const { project } = await resolveProjectOrThrow(context, selector);
+    return context.client.getFindingResolution(
+      { projectId: project.id, ...scope },
+      { signal: context.signal }
+    );
   },
 };
