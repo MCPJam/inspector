@@ -5,7 +5,6 @@ import { Button } from "@mcpjam/design-system/button";
 import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { AuthoringForm } from "./authoring-form";
 import type { Goal, Persona, ScenarioHead } from "./authoring-api";
-import { useAppNavigate } from "@/lib/app-navigation";
 
 export function JourneyLibrary({
   projectId,
@@ -14,7 +13,6 @@ export function JourneyLibrary({
   clients,
   scenarios,
   openEditor,
-  isPersonas = false,
 }: {
   projectId: string;
   personas: Persona[];
@@ -22,10 +20,8 @@ export function JourneyLibrary({
   clients: { hostId: string; name: string }[];
   scenarios: UsePaginatedQueryResult<ScenarioHead>;
   openEditor: (goalId: string, revisionId?: string) => void;
-  isPersonas?: boolean;
 }) {
   const [form, setForm] = useState<Persona | "persona" | null>(null);
-  const navigate = useAppNavigate();
   return (
     <div className="space-y-5">
       {personas.length > 0 && (
@@ -36,12 +32,10 @@ export function JourneyLibrary({
       )}
       <div className="space-y-1">
         <h2 className="text-lg font-semibold">
-          {isPersonas ? "Personas" : "Journeys by goal and persona"}
+          Journeys by goal and persona
         </h2>
         <p className="text-sm text-muted-foreground">
-          {isPersonas
-            ? "The people behind your Journeys. Their background gives each goal a perspective."
-            : "Author and reopen saved Journeys without starting a run."}
+          Author and reopen saved Journeys without starting a run.
         </p>
       </div>
       {!personas.length && (
@@ -57,7 +51,7 @@ export function JourneyLibrary({
           </Button>
         </div>
       )}
-      <div className={isPersonas ? "grid gap-4 md:grid-cols-2" : "space-y-5"}>
+      <div className="space-y-5">
         {personas.map((persona) => {
           const grouped = goals.filter(
             (item) => item.personaRefId === persona._id,
@@ -86,21 +80,6 @@ export function JourneyLibrary({
                   New goal
                 </Button>
               </div>
-              {isPersonas ? (
-                <div className="space-y-3 px-5 pb-5">
-                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                    {persona.notes}
-                  </p>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => navigate("/evaluate/preview?tab=coverage")}
-                  >
-                    {grouped.length} {grouped.length === 1 ? "goal" : "goals"}
-                    <ChevronRight />
-                  </Button>
-                </div>
-              ) : (
                 <div className="border-t">
                   {!grouped.length && (
                     <p className="px-5 py-6 text-sm text-muted-foreground">
@@ -162,7 +141,6 @@ export function JourneyLibrary({
                     );
                   })}
                 </div>
-              )}
             </section>
           );
         })}

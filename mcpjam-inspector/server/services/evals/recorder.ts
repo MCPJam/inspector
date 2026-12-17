@@ -13,6 +13,7 @@ import { codeEvaluatorRunRefusalError } from "./sandbox-phases/run-refusal.js";
 import {
   asJourneyRefusal,
   journeyMockRunSchema,
+  journeyReferenceSchema,
   missingJourneyIsolation,
   signJourneyLaunch,
   type HostedJourneyLaunch,
@@ -135,6 +136,7 @@ export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperiment
 export type RoundLaunch = {
   request: ExperimentLaunch;
   serverId: string;
+  journeyReference?: import("./journey-reference-server.js").JourneyReferencePin;
   register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean }>;
 };
 
@@ -1161,7 +1163,11 @@ export const startSuiteRunWithRecorder = async ({
     // conflict server-side; the mutation it wraps still exists and is what
     // older inspector builds call.
     if (deduped !== true) {
-      if (journey) {
+      if (journey?.reference) {
+        const reference = journeyReferenceSchema.safeParse(response.journeyReference);
+        if (!reference.success || !isDeepStrictEqual(reference.data, journey.reference))
+          throw missingJourneyIsolation();
+      } else if (journey) {
         const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
         if (!scope.success || scope.data.version !== journey.mockVersion) throw missingJourneyIsolation();
         journey.binding.run = scope.data;
