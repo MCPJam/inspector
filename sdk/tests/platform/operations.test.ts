@@ -2685,8 +2685,20 @@ describe("operation catalog consistency", () => {
       },
     },
     get_eval_journey_pin: { project: "p", suiteId: "s", caseId: "c" },
-    estimate_eval_journey: {project:"p", suiteId:"s",caseId:"c",environmentId:"e",revisionId:"r"},
-    run_eval_journey: {project:"p", suiteId:"s",caseId:"c",environmentId:"e",revisionId:"r",confirmSpend:true,idempotencyKey:"one",reviewedCapability:{available:true,mockId:"m",mockVersion:1,goalCompletion:{role:"required",threshold:0.8}}},
+    estimate_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+    },
+    run_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+      confirmSpend: true,
+      idempotencyKey: "one",
+      reviewedCapability: {
+        available: true,
+        mockId: "m",
+        mockVersion: 1,
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
     adopt_eval_journey: {
       project: "p",
       suiteId: "s",
