@@ -320,6 +320,17 @@ describe("partitioning", () => {
   });
 });
 
+describe("the mcp-apps profile", () => {
+  it("is its own profile, scoring every shipped Apps check", () => {
+    const apps = conformanceProfile("mcp-apps");
+    expect(apps.id).toBe("mcp-apps");
+    expect(apps.version).toBe("2026-12-17.1");
+    expect(unscoredCheckIds(apps)).toEqual([]);
+    expect(apps.scored.some((id) => PROFILE.scored.includes(id))).toBe(false);
+    expect(apps.openRulings).toBeUndefined();
+  });
+});
+
 describe("open spec rulings", () => {
   const ruled = (id: string, ruling: string) => ({
     ...failed(id),
