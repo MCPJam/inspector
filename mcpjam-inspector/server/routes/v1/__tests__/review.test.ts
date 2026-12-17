@@ -73,6 +73,22 @@ beforeEach(() => {
 });
 
 describe("review routes", () => {
+  it("maps the exact Review acceptance to a read-only draft", async () => {
+    const fn = "reviewFindings:proposeFindingEvaluator";
+    const url = BASE + "/review-findings/evaluator-draft";
+    const scope = { suiteId: "suite", findingId: "finding", toolName: "lookup" };
+    const body = { ...scope, runId: "run", decidedAt: 100 };
+    const draft = { assertions: { mode: "extend", list: [] } };
+    queries[fn] = () => draft;
+    expect((await request("POST", url, { ...body, projectId: OTHER })).status).toBe(400);
+    expect((await request("POST", url, scope)).status).toBe(400);
+    expect((await request("POST", url, body)).status).toBe(200);
+    expect(calls(mocks.query, fn)).toEqual([
+      { ...scope, projectId: PROJECT, sourceRunId: "run", acceptedAt: 100 },
+    ]);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
   it("reads the review queue of a run", async () => {
     const queue = { total: 2, items: [{ sessionId: "s1" }] };
     queries["reviewQueue:getForRun"] = () => queue;

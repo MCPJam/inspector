@@ -3,6 +3,7 @@
  * like the mock server methods: the client extends this class and implements
  * `request`.
  */
+import type { EvalBacktestDraft } from "../contract/eval-backtest.js";
 import { MockServerClient } from "./mock-client.js";
 import type {
   PlatformReviewAnchor,
@@ -68,6 +69,21 @@ export abstract class ReviewClient extends MockServerClient {
   removeSessionNote(params: { projectId: string; noteId: string }, options?: Options): Promise<{ id: string; removed: true }> {
     const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
     return this.request("DELETE", path, {}, options);
+  }
+
+  proposeFindingEvaluator(
+    params: {
+      projectId: string;
+      suiteId: string;
+      runId: string;
+      findingId: string;
+      decidedAt: number;
+      toolName: string;
+    },
+    options?: Options
+  ): Promise<EvalBacktestDraft> {
+    const { projectId, ...body } = params;
+    return this.request("POST", `${project(projectId)}/review-findings/evaluator-draft`, { body }, options);
   }
 
   proposeReviewFindings(

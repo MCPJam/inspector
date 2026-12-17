@@ -16,6 +16,9 @@ const fn = {
     "sessionNotes:listForSession",
   ),
   notesForRun: makeFunctionReference<"query">("sessionNotes:listForRun"),
+  evaluatorDraft: makeFunctionReference<"query">(
+    "reviewFindings:proposeFindingEvaluator",
+  ),
   propose: makeFunctionReference<"mutation">("reviewFindings:propose"),
   findingsForRun: makeFunctionReference<"query">("reviewFindings:listForRun"),
   acceptedForProject: makeFunctionReference<"query">(
@@ -27,6 +30,18 @@ type Row = Record<string, unknown>;
 
 const client = async (c: Context) =>
   createConvexClient(await getConvexBearerForRequest(c));
+
+export const readEvaluatorDraft = async (
+  c: Context,
+  args: {
+    projectId: string;
+    suiteId: string;
+    sourceRunId: string;
+    findingId: string;
+    acceptedAt: number;
+    toolName: string;
+  },
+) => (await client(c)).query(fn.evaluatorDraft, args);
 
 export const readQueue = async (c: Context, runId: string, projectId: string) =>
   (await client(c)).query(fn.queue, { runId, projectId });
