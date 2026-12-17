@@ -60,6 +60,28 @@ describe("first-page-only pagination (firstPageOnly: true)", () => {
       (e) => getWireField(e.request.json, "method") === "tools/call"
     );
 
+  it("checks every page on each restricted invocation and stops before tools/call", async () => {
+    const { manager } = await connect({});
+    const seen: number[] = [];
+    manager.restrictToolCalls((_server, name, _version, catalog) => {
+      seen.push(catalog.tools.length);
+      if (name !== "tool-0") throw new Error("Not approved");
+    });
+    await manager.executeTool("fixture", "tool-0", { message: "hi" });
+    const before = listRequests("tools/list").length;
+    await expect(manager.executeTool("fixture", "tool-4", {})).rejects.toThrow("Not approved");
+    expect(seen).toEqual([12, 12]);
+    expect(listRequests("tools/list").length - before).toBeGreaterThan(1);
+    expect(toolCalls()).toHaveLength(1);
+  });
+
+  it("does not invoke a restricted tool from a truncated catalog", async () => {
+    const { manager } = await connect({ firstPageOnly: true });
+    manager.restrictToolCalls(() => {});
+    await expect(manager.executeTool("fixture", "tool-0", {})).rejects.toThrow("complete tool catalog");
+    expect(toolCalls()).toHaveLength(0);
+  });
+
   it("returns only page one and stops requesting further pages", async () => {
     const { manager } = await connect({ firstPageOnly: true });
     const result = await manager.listTools("fixture");

@@ -71,6 +71,55 @@ describe("startSuiteRunWithRecorder", () => {
     }
   });
 
+  it("admits trace evidence for a mixed ordinary cell, not legacy or duplicate starts", async () => {
+    const client = new ConvexHttpClient("https://admission.test");
+    const start = vi
+      .spyOn(client, "mutation")
+      .mockResolvedValue({ runId: "run", testCases: [] });
+    vi.spyOn(client, "action").mockResolvedValue(undefined);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-test-service");
+    const args = { convexClient: client, suiteId: "suite" };
+    const benchmark = {
+      subject: "member",
+      admissionClient: client,
+      binding: { run: null, bearer: () => "" },
+      cellIndex: 1,
+      review: {
+        request: { suiteId: "suite", projectId: "project", repetitions: 1 },
+        requestKey: "test",
+        allowanceId: "budget",
+        planHash: "plan",
+        inputHash: "input",
+        pins: [
+          { testCaseId: "journey", evalScenarioRevisionId: "revision" },
+          { testCaseId: "ordinary" },
+        ],
+      },
+    };
+    try {
+      expect(
+        (await startSuiteRunWithRecorder(args)).recorder.reviewedBenchmarkCell,
+      ).toBeUndefined();
+      const { recorder } = await startSuiteRunWithRecorder({
+        ...args,
+        benchmark,
+      });
+      expect(recorder.reviewedBenchmarkCell).toBe(true);
+      expect(recorder.benchmarkJourney).toBeUndefined();
+      start.mockResolvedValueOnce({
+        runId: "run",
+        testCases: [],
+        deduped: true,
+      });
+      expect(
+        (await startSuiteRunWithRecorder({ ...args, benchmark })).recorder
+          .reviewedBenchmarkCell,
+      ).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("uses the original member credential for Journey admission after worker renewal", async () => {
     const admissionClient = new ConvexHttpClient("https://admission.test");
     admissionClient.setAuth("member-bearer");
