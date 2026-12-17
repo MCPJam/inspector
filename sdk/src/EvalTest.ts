@@ -1075,9 +1075,8 @@ export class EvalTest {
                 // when multiple iterations run concurrently
                 budget = wrapBillableExecutor(
                   wrapAgentWithAbortSignal(
-                    // Leases are minted on the server this run started on,
-                    // falling back to the run's credential (e.g. saved CLI login)
-                    // when the runner has no explicit key/auth or MCPJAM_API_KEY.
+                    // Leases are minted on the server this run started on;
+                    // `createModelFromString` decides when the run's credential applies.
                     agent.withOptions({
                       mcpjamBaseUrl: runContext.connection.baseUrl,
                       ...(mcpjamFallbackAuth ? { mcpjamFallbackAuth } : {}),

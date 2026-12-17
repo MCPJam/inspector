@@ -37,7 +37,7 @@ const agent = new HostRunner({
 });
 ```
 
-- **Inside `EvalSuite` / `EvalTest`:** The runner's `mcpjam/` inference uses its explicit `mcpjamAuth` or `apiKey` first, then an explicit `mcpjam.apiKey` or `mcpjamAuth` on the run, then `MCPJAM_API_KEY`, then the run's saved `mcpjam cloud login`. An `mcpjam/` judge does not receive the saved login and needs its own `apiKey` or `MCPJAM_API_KEY`.
+- **Inside `EvalSuite` / `EvalTest`:** The runner's `mcpjam/` inference uses its explicit `mcpjamAuth` or `apiKey` first, then an explicit `mcpjam.apiKey` or `mcpjamAuth` on the run, then `MCPJAM_API_KEY`, then the run's saved `mcpjam cloud login`. An `mcpjam/` judge does not receive the run's credential or saved login; it uses its own `apiKey`, then `MCPJAM_API_KEY`.
 - **Standalone `HostRunner`:** Calls outside `EvalSuite` / `EvalTest` never read the saved CLI login. Pass `apiKey` (or `mcpjamAuth`) or set `MCPJAM_API_KEY`.
 
 #### Available models
