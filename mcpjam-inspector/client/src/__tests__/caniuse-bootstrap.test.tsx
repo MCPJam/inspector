@@ -2,18 +2,25 @@ import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 const reportBoundaryError = vi.hoisted(() => vi.fn());
 const capabilityPage = vi.hoisted(() => vi.fn());
+const posthogInit = vi.hoisted(() => vi.fn());
+
+// Analytics starts after the page renders. A test that ends first would leave
+// its imports to load the next test's mocks.
+const analyticsStarted = () =>
+  vi.waitFor(() => expect(posthogInit).toHaveBeenCalled());
 
 beforeEach(() => {
   vi.resetModules();
   reportBoundaryError.mockReset();
   capabilityPage.mockReset();
+  posthogInit.mockReset();
   document.body.innerHTML = '<div id="root"></div>';
   vi.doMock("../lib/sentry", () => ({ initSentry: vi.fn() }));
   vi.doMock("../lib/error-reporting", () => ({
     reportBoundaryError,
     reportCaught: vi.fn(),
   }));
-  vi.doMock("posthog-js", () => ({ default: { init: vi.fn() } }));
+  vi.doMock("posthog-js", () => ({ default: { init: posthogInit } }));
   vi.doMock("../lib/posthog-bundled-extensions", () => ({
     preloadPosthogBundledExtensions: vi.fn(async () => {}),
   }));
@@ -40,6 +47,7 @@ it("renders the capability page with its slug", async () => {
   });
   expect(await screen.findByText("Capability page")).toBeTruthy();
   expect(capabilityPage).toHaveBeenCalledWith("elicitation");
+  await analyticsStarted();
 });
 
 it("reports a crashing page and shows the error fallback", async () => {
@@ -55,6 +63,7 @@ it("reports a crashing page and shows the error fallback", async () => {
       expect.anything(),
       "caniuse",
     );
+    await analyticsStarted();
   } finally {
     logged.mockRestore();
   }
@@ -62,8 +71,7 @@ it("reports a crashing page and shows the error fallback", async () => {
 
 it("clears stale consent before PostHog starts and offers the consent controls", async () => {
   const order: string[] = [];
-  const init = vi.fn(() => order.push("init"));
-  vi.doMock("posthog-js", () => ({ default: { init } }));
+  posthogInit.mockImplementation(() => order.push("init"));
   vi.doMock("../lib/PosthogUtils", () => ({
     getPostHogKey: () => "phc_test",
     getPostHogOptions: () => ({}),
