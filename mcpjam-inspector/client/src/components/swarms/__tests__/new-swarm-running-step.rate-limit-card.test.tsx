@@ -328,6 +328,27 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     );
   });
 
+  it("keeps the queue diagnostic in details when a connection check times out", async () => {
+    attempt.status = "failed";
+    attempt.errorCode = "mcp_queue_wait_exhausted";
+    attempt.errorMessage =
+      "Version negotiation probe failed: The request was not sent because the MCP server wait exceeded the request budget.";
+    sessionRows = [{ ...sessionRow, status: "failed", messageCount: 0 }];
+    runFixture.summary = { total: 1, succeeded: 0, failed: 1, rateLimited: 0 };
+    streamState.cellStatus = { "environment:env-1:0": "failed" };
+    streamState.sessions = {};
+    renderStep();
+    await openTheSession();
+
+    const card = await screen.findByTestId("swarm-live-pane-failure");
+    expect(card).toHaveTextContent("This conversation couldn’t start");
+    expect(card).toHaveTextContent("The connection check timed out");
+    expect(card).toHaveTextContent("Run fewer goals at once");
+    expect(card).not.toHaveTextContent("request budget");
+    fireEvent.click(within(card).getByRole("button", { name: "Show details" }));
+    expect(card).toHaveTextContent("request budget");
+  });
+
   it("shows the MCP App reload summary and keeps the stack in Details", async () => {
     const stack =
       "page.evaluate: Error: View replaced; list view tools again at request (<anonymous>:49139:31) at Object.list (<anonymous>:49146:36)";

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Badge } from "@mcpjam/design-system/badge";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { cn } from "@mcpjam/design-system/cn";
 import { ChevronDown } from "lucide-react";
 import { CopyValueButton } from "@/components/connection/shared/CopyValueButton";
@@ -148,26 +148,22 @@ export function IterationResultMetadata({
 
 export function IterationResultBadge({
   result,
-  label,
+  label = outcomeLabel(result),
+  ...props
 }: {
   result: string;
   label?: string;
+  className?: string;
+  "data-testid"?: string;
 }) {
+  const tone = result === "passed"
+    ? "passed"
+    : ["failed", "timed_out", "setup_failed"].includes(result)
+      ? "failed"
+      : result === "pending" || result === "left_recording"
+        ? "warning"
+        : "neutral";
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "rounded-full text-[10px] font-semibold uppercase tracking-wide",
-        result === "passed"
-          ? "border-success/30 bg-success/10 text-success"
-          : result === "failed" || result === "timed_out"
-            ? "border-destructive/30 bg-destructive/10 text-destructive"
-            : result === "pending"
-              ? "border-pending/30 bg-pending/10 text-pending"
-              : "border-border bg-muted text-muted-foreground",
-      )}
-    >
-      {label ?? outcomeLabel(result)}
-    </Badge>
+    <ResultBadge tone={tone} {...props}>{label}</ResultBadge>
   );
 }

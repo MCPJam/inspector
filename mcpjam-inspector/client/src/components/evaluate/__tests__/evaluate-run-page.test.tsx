@@ -3,7 +3,6 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   EvaluateRunPage,
-  pairingDecision,
   useEvaluateRunPageHeaderActions,
 } from "../evaluate-run-page";
 import type { EvalIteration, EvalSuiteRun, EvalSuite } from "../../evals/types";
@@ -190,7 +189,9 @@ describe("EvaluateRunPage", () => {
     expect(within(header).queryByText("Failed")).toBeNull();
     expect(within(header).queryByText("Passed")).toBeNull();
     expect(screen.queryByTestId("run-header-decision-pill")).toBeNull();
-    expect(screen.queryByTestId("run-header-pairing")).toBeNull();
+    expect(
+      within(header).queryByRole("list", { name: "Clients and models" }),
+    ).toBeNull();
   });
 
   it("opens report sharing from Run actions when the run has a report action", async () => {
@@ -226,7 +227,7 @@ describe("EvaluateRunPage", () => {
     ["running", "pending", "Running"],
     ["completed", "inconclusive", "Inconclusive"],
   ] as const)(
-    "maps %s/%s to %s: with the logo inside that pill",
+    "shows the run state for %s/%s (%s)",
     (status, result, label) => {
       render(
         <EvaluateRunPage
@@ -247,21 +248,38 @@ describe("EvaluateRunPage", () => {
         return;
       }
       const pill = within(header).getByTestId("run-header-decision-pill");
-      expect(pill).toHaveClass("h-8", "rounded-full");
       expect(
         within(pill).getByTestId("run-header-pairing-decision"),
       ).toHaveTextContent(label);
-      const mark = within(pill).getByLabelText("Claude · Client default");
-      expect(mark).toBeVisible();
-      expect(mark).toHaveClass("bg-background");
-      expect(mark.querySelector("img")).toBeVisible();
       expect(within(header).queryByText("Failed")).toBeNull();
       expect(within(header).queryByText("Passed")).toBeNull();
       expect(within(header).queryByTestId("run-header-verdict")).toBeNull();
     },
   );
 
-  it("uses a stable run title and removes individual client report switching", () => {
+  it.each([
+    ["passed", "cancelled"],
+    ["failed", "inconclusive"],
+  ] as const)("omits a launch-wide status for %s and %s", (result, siblingResult) => {
+    render(
+      <EvaluateRunPage
+        run={makeRun({ _id: "current", runGroupId: "launch", result })}
+        hostNamesById={hostNamesById}
+        otherRuns={[
+          makeRun({ _id: "sibling", runGroupId: "launch", result: siblingResult }),
+        ]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+      >
+        body
+      </EvaluateRunPage>,
+    );
+    expect(
+      within(screen.getByTestId("evaluate-run-header")).queryByRole("status"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps a stable run title without repeating grouped models in the header", () => {
     render(
       <EvaluateRunPage
         run={makeRun({
@@ -285,20 +303,22 @@ describe("EvaluateRunPage", () => {
         ]}
         defaultCompareRunId={null}
         onCompareWithRun={vi.fn()}
+        suiteName="   "
       >
         body
       </EvaluateRunPage>,
     );
     expect(screen.getByRole("heading", { name: "Run #1" })).toBeVisible();
+    expect(screen.getByTestId("evaluate-run-header")).not.toHaveAttribute("tabindex");
     expect(screen.queryByText(/client\/model pairing/)).toBeNull();
-    expect(screen.queryByTestId("run-header-pairings")).toBeNull();
     expect(screen.queryByText("HOLD")).toBeNull();
     expect(screen.queryByText("SHIP")).toBeNull();
     expect(screen.queryByRole("button", { name: /Client report/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Run actions" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Run details" })).toBeNull();
-    expect(screen.queryByText("sonnet")).toBeNull();
-    expect(screen.queryByText("opus")).toBeNull();
+    const header = within(screen.getByTestId("evaluate-run-header"));
+    expect(header.queryByText("sonnet")).toBeNull();
+    expect(header.queryByText("opus")).toBeNull();
   });
 
   it("omits Hold badges for all failed pairings", () => {
@@ -331,35 +351,7 @@ describe("EvaluateRunPage", () => {
         body
       </EvaluateRunPage>,
     );
-    expect(screen.queryByTestId("run-header-pairings")).toBeNull();
     expect(screen.queryByText("HOLD")).toBeNull();
-  });
-
-  it("recovers the pairing model from iterations when the run omitted it", () => {
-    render(
-      <EvaluateRunPage
-        run={makeRun({ _id: "run-1", status: "running", result: "pending" })}
-        iterations={
-          [
-            {
-              suiteRunId: "run-1",
-              testCaseSnapshot: { model: "anthropic/claude-haiku-4.5" },
-            },
-          ] as EvalIteration[]
-        }
-        hostNamesById={hostNamesById}
-        otherRuns={[]}
-        defaultCompareRunId={null}
-        onCompareWithRun={vi.fn()}
-      >
-        body
-      </EvaluateRunPage>,
-    );
-    expect(
-      within(screen.getByTestId("run-header-decision-pill")).getByLabelText(
-        "Claude · claude-haiku-4.5",
-      ),
-    ).toBeVisible();
   });
 
   it("keeps launch metadata out of the header", () => {
@@ -508,39 +500,6 @@ describe("EvaluateRunPage", () => {
   });
 });
 
-describe("pairingDecision", () => {
-  it("maps the run's stored verdict, and withholds Hold/Ship while in flight", () => {
-    expect(pairingDecision(makeRun({ _id: "a", result: "passed" }))).toEqual({
-      word: "Ship",
-      tone: "ship",
-    });
-    expect(pairingDecision(makeRun({ _id: "b", result: "failed" }))).toEqual({
-      word: "Hold",
-      tone: "hold",
-    });
-    expect(
-      pairingDecision(
-        makeRun({ _id: "c", status: "timed_out", result: "pending" }),
-      ),
-    ).toEqual({ word: "Hold", tone: "hold" });
-    expect(
-      pairingDecision(
-        makeRun({ _id: "d", status: "running", result: "pending" }),
-      ),
-    ).toEqual({ word: "Running", tone: "pending" });
-    expect(
-      pairingDecision(
-        makeRun({ _id: "e", status: "grading", result: "pending" }),
-      ),
-    ).toEqual({ word: "Grading", tone: "pending" });
-    expect(
-      pairingDecision(
-        makeRun({ _id: "f", status: "completed", result: "inconclusive" }),
-      ),
-    ).toEqual({ word: "Inconclusive", tone: "pending" });
-  });
-});
-
 it("navigates directly to the comparison page when Compare runs is clicked", async () => {
   const onOpenComparison = vi.fn();
   render(
@@ -576,24 +535,33 @@ describe("run heading and scope", () => {
       status: "completed",
     }) as unknown as EvalIteration;
 
-  it("names the suite in the heading when the suite is in scope", () => {
-    render(
-      <EvaluateRunPage
-        run={makeRun({ _id: "current" })}
-        suiteName="Excalidraw"
-        hostNamesById={hostNamesById}
-        otherRuns={[]}
-        defaultCompareRunId={null}
-        onCompareWithRun={vi.fn()}
-      >
-        <p>body</p>
-      </EvaluateRunPage>,
-    );
+  it.each([
+    [1, "Run #1"],
+    [undefined, "Run j1234567"],
+  ] as const)(
+    "places the run number below the suite heading for run number %s",
+    (runNumber, label) => {
+      render(
+        <EvaluateRunPage
+          run={makeRun({ _id: "j1234567890abcdef", runNumber })}
+          suiteName="Excalidraw"
+          hostNamesById={hostNamesById}
+          otherRuns={[]}
+          defaultCompareRunId={null}
+          onCompareWithRun={vi.fn()}
+        >
+          <p>body</p>
+        </EvaluateRunPage>,
+      );
 
-    expect(
-      screen.getByRole("heading", { name: "Run #1 of Excalidraw" }),
-    ).toBeVisible();
-  });
+      const header = within(screen.getByTestId("evaluate-run-header"));
+      const title = header.getByRole("heading", { name: "Excalidraw" });
+      const runLabel = header.getByText(label);
+      expect(title).toBeVisible();
+      expect(runLabel).not.toHaveAttribute("data-slot", "badge");
+      expect(title.compareDocumentPosition(runLabel)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    },
+  );
 
   it("counts cases, iterations, and pairings from this page's runs only", () => {
     render(
@@ -616,9 +584,9 @@ describe("run heading and scope", () => {
       </EvaluateRunPage>,
     );
 
-    expect(screen.getByTestId("evaluate-run-scope")).toHaveTextContent(
-      "2 cases · 3 iterations · 1 client-model combo",
-    );
+    const scope = within(screen.getByTestId("evaluate-run-scope"));
+    expect(scope.getByText("2 test cases")).toBeVisible();
+    expect(scope.getByText("3 iterations")).toBeVisible();
   });
 
   it("says nothing about scope before any iteration has arrived", () => {

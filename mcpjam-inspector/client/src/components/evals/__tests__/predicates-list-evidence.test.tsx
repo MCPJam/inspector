@@ -182,7 +182,7 @@ describe("PredicatesList — nothing applied", () => {
     const region = screen.getByRole("region", { name: "Assertions" });
     expect(region).not.toHaveTextContent("No assertions applied");
     expect(region).not.toHaveTextContent("assertions passed");
-    expect(within(region).getByText("PASS")).toBeInTheDocument();
+    expect(within(region).getByText("Passed")).toHaveAttribute("data-slot", "result-badge");
   });
 
   it("labels a stored evidence error as Error, not FAIL", () => {
@@ -200,6 +200,6 @@ describe("PredicatesList — nothing applied", () => {
     );
     const region = screen.getByRole("region", { name: "Assertions" });
     expect(within(region).getByText("Error")).toBeInTheDocument();
-    expect(within(region).queryByText("FAIL")).not.toBeInTheDocument();
+    expect(within(region).queryByText("Failed")).not.toBeInTheDocument();
   });
 });

@@ -609,6 +609,10 @@ export function SwarmLiveStreamPane({
               attempt?.errorMessage ?? live?.errorMessage,
               errorCode,
               providerLabelForModelId(convexSession?.modelId),
+              Math.max(
+                displayTrace?.messages?.length ?? 0,
+                convexSession?.messageCount ?? 0,
+              ),
               hasReplay ? "session-with-replay" : "session",
             )}
           />

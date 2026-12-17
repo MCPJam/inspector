@@ -23,6 +23,98 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("publishes both context directions and only reports measured delivery", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const acceptance = hostConfigField("appsCap.updateModelContext");
+    const delivery = hostConfigField("appsCap.contextDelivery");
+    expect(acceptance.label).toBe("ui/update-model-context (widget → host)");
+    expect(delivery.label).toBe("ui/update-model-context (host → model)");
+    expect(getCaniuseCapabilityBySlug("mcp-apps-update-model-context")?.field).toBe(acceptance);
+    expect(getCaniuseCapabilityBySlug("mcp-apps-context-delivery")?.field).toBe(delivery);
+    expect(publicCaniuseFieldsWithData({})).toContain(delivery);
+    expect(clientCompareFieldsWithData({})).toContain(delivery);
+    const { config } = subjects["preset:claude"];
+    const profile = (contextDelivery?: boolean) => ({
+      ...config,
+      mcpProfile: {
+        profileVersion: 1 as const,
+        apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery } },
+      },
+    });
+    expect(acceptance.read(profile(false))).toBe(true);
+    expect(getCaniuseSupportLevel(delivery, profile())).toBe("untested");
+    expect(getCaniuseSupportLevel(delivery, profile(false))).toBe("neutral");
+    expect(getCaniuseSupportLevel(delivery, profile(true))).toBe("supported");
+  });
+
+  it("reports only measured widget listing support, independently of reads", () => {
+    const field = hostConfigField("appsCap.serverResourcesList");
+    expect(field.label).toBe("resources/list(from widget)");
+    expect(field.description).toBe("Can a widget list the resources available on its MCP server?");
+    expect(getCaniuseCapabilityBySlug("mcp-apps-widget-resource-listing")?.field).toBe(field);
+    expect(PUBLIC_CAN_I_USE_FIELDS[PUBLIC_CAN_I_USE_FIELDS.indexOf(field) - 1].id)
+      .toBe("appsCap.serverResources");
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    expect(publicCaniuseFieldsWithData(subjects)).toContain(field);
+    const { config } = subjects["preset:claude"];
+    for (const [listing, expected] of [
+      [true, "Supported"],
+      [false, "Not supported"],
+      [undefined, "Not yet tested"],
+    ] as const) {
+      const level = getCaniuseSupportLevel(field, {
+        ...config,
+        mcpProfile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: {
+            serverResources: !listing,
+            ...(listing === undefined ? {} : { serverResourcesList: listing }),
+          } },
+        },
+      });
+      expect(getCaniuseSupportLabel(level)).toBe(expected);
+    }
+  });
+
+  it("shows measured message declarations independently of emulation defaults", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    for (const [key, label] of [
+      ["text", "Text"], ["image", "Image"], ["audio", "Audio"],
+      ["resource", "Embedded resource"], ["resourceLink", "Resource link"],
+    ]) {
+      const field = hostConfigField(`appsCap.messageContent.${key}`);
+      expect(field.label).toBe(`ui/message (${label})`);
+      const slug = getCaniuseCapabilityForField(field)?.slug;
+      expect(getCaniuseCapabilityBySlug(slug)?.field).toBe(field);
+      const result = (id: string) => getCaniuseSupportLabel(
+        getCaniuseSupportLevel(field, subjects[`preset:${id}`].config), field.id
+      );
+      expect(result("chatgpt")).toBe(key === "audio" ? "Undeclared" : "Declared");
+      expect(result("claude")).toBe(key === "text" ? "Declared" : "Undeclared");
+      expect(result("cursor")).toBe("Undeclared");
+      expect(result("grokbot")).toBe("Unverified");
+    }
+  });
+
+  it("keeps frame nesting results separate from iframe origin and missing data", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const field = hostConfigField("sandbox.doubleIframed");
+    expect(getCaniuseCapabilityBySlug("double-iframed")?.field).toBe(field);
+    for (const [id, result] of [
+      ["chatgpt", "Yes"],
+      ["goose", "Yes"],
+      ["mcpjam", "Yes"],
+      ["chatgpt-desktop", "No"],
+      ["codex", "No"],
+      ["github-copilot", "No"],
+      ["grokbot", "Not yet tested"],
+      ["mistral", "Not yet tested"],
+    ]) {
+      const level = getCaniuseSupportLevel(field, subjects[`preset:${id}`].config);
+      expect(getCaniuseSupportLabel(level, field.id), id).toBe(result);
+    }
+  });
+
   it("reports all three storage APIs on GitHub Copilot Desktop", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const { config } = subjects["preset:github-copilot"];

@@ -19,6 +19,10 @@ import {
 } from "@/shared/swarm-attempt-error";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import {
+  MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+  describeMcpQueueWait,
+} from "@/shared/mcp-queue-wait";
+import {
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
 } from "@/lib/mcpjam-limit";
@@ -215,6 +219,7 @@ export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
   providerLabel: string,
+  messageCount?: number,
   surface: "run-banner" | "session" | "session-with-replay" = "session",
 ): NormalizedError {
   const info = humanizeSwarmAttemptError(rawMessage, errorCode);
@@ -224,6 +229,21 @@ export function describeSwarmAttemptFailure(
     rawMessage ?? undefined,
   );
   const diagnostics = { rawMessage: fallback.rawMessage, rawCode: code };
+  if (info.code === MCP_QUEUE_WAIT_EXHAUSTED_CODE) {
+    const { cause, diagnostic } = describeMcpQueueWait(info.message);
+    return {
+      ...fallback,
+      title:
+        messageCount === 0
+          ? "This conversation couldn’t start. Run fewer goals at once."
+          : "This conversation stopped early. Run fewer goals at once.",
+      oneLine: `${cause} Running fewer goals reduces the number of requests waiting at the same time.`,
+      likelyCauses: [],
+      nextSteps: [],
+      rawCode: info.code,
+      rawMessage: diagnostic,
+    };
+  }
   if (code === SWARM_SPONSORSHIP_REJECTED_CODE) {
     return {
       ...fallback,

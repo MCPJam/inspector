@@ -4855,6 +4855,14 @@ evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
 async function launchSingle(
   c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: RoundLaunch,
 ) {
+  if (Object.hasOwn(rawBody, "scenarioSelection")) {
+    return v1Error(
+      c,
+      "FEATURE_NOT_SUPPORTED",
+      "Use the dedicated Evals Journey estimate and run endpoints for a pinned Journey.",
+      { reason: "JOURNEY_UNSUPPORTED_LAUNCH" },
+    );
+  }
   // Read WITHOUT injecting path params, so the strict schema sees only the
   // caller's fields. `projectId` is a declared key and is merged back in —
   // path wins over a body value, same as before.
@@ -5823,8 +5831,18 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
     }),
   );
 
+  const pinned = run?.source === "api" && run.scriptedJourneyRequestKey
+    ? run.configSnapshot?.tests?.[0] : undefined;
+  const goal = pinned?.acceptancePolicy?.goalCompletion;
   return v1Resource(c, {
     ...toRunDto(run!),
+    ...(pinned?.evalScenarioRevisionId && goal && {
+      journey: {
+        caseId: pinned.testCaseId ?? pinned._id,
+        revisionId: pinned.evalScenarioRevisionId,
+        goalCompletion: { role: goal.role, threshold: goal.threshold },
+      },
+    }),
     ...(insights ? { insights } : {}),
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without
