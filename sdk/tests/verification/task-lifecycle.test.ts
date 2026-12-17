@@ -8,7 +8,10 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { MCPTasksConformanceTest } from "../../src/tasks-conformance/index.js";
+import {
+  MCPTasksConformanceTest,
+  type MCPTasksCheckResult,
+} from "../../src/tasks-conformance/index.js";
 import {
   EXTENSION_PROTOCOL_VERSION,
   serveExtensionTasksFixture,
@@ -18,7 +21,6 @@ import {
   type ExtensionTasksFixtureOptions,
   type TaskPhase,
 } from "../support/extension-tasks-fixture.js";
-import { verdict } from "../mcp-conformance/missing-meta-fake-server.js";
 import { loadFixtureTable, tableHeader, Verdict } from "./lean-table.js";
 
 const ID = "tasks-get-status-valid";
@@ -57,6 +59,10 @@ const table = loadFixtureTable(
     fixtures: z.array(Fixture).min(1),
   })
 );
+
+/** A verdict as the table spells it: a skipped check reads as its reason. */
+const verdict = (check: MCPTasksCheckResult | undefined) =>
+  check?.status === "skipped" ? check.skipReason : check?.status;
 
 const closers: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
