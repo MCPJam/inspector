@@ -234,6 +234,42 @@ describe("events keeper", () => {
     }
   });
 
+  it("unsubscribes a replacement whose commit lost its lease to Pause", async () => {
+    const subscription = row({ slotId: "terminated_slot" });
+    const { fixture, backend, deps, commits } = await setup(subscription);
+    backend.commitSubscription.mockRejectedValueOnce(
+      new StaleLeaseError("subscriptions/commit", "stale_generation"),
+    );
+    expect((await runKeeperTick(deps, "inspector-test")).results).toEqual(["stale"]);
+    const [replacement] = fixture.subscriptions();
+    expect(replacement).toMatchObject({ verified: true });
+
+    subscription.generation++;
+    subscription.desiredState = "paused";
+    await runKeeperTick(deps, "inspector-test");
+    expect(fixture.subscriptions()).toHaveLength(0);
+    expect(fixture.received.filter(({ method }) => method === "events/subscribe")).toHaveLength(1);
+    expect(commits[0]!.patch).toMatchObject({
+      observedState: "paused",
+      callbackUrl: replacement!.url,
+      slotId: expect.any(String),
+    });
+  });
+
+  it("pauses by callback even if the server ID was not recorded", async () => {
+    const subscription = row();
+    const { fixture, deps, commits } = await setup(subscription);
+    await runKeeperTick(deps, "inspector-test");
+    subscription.slotId = String(commits[0]!.patch.slotId);
+    subscription.callbackUrl = fixture.subscriptions()[0]!.url;
+    subscription.desiredState = "paused";
+    subscription.generation++;
+    await runKeeperTick(deps, "inspector-test");
+    expect(commits[1]!.patch.observedState).toBe("paused");
+    expect(fixture.subscriptions()).toHaveLength(0);
+    expect(fixture.received.filter(({ method }) => method === "events/subscribe")).toHaveLength(1);
+  });
+
   it("swallows a stale (409) commit and reports it", async () => {
     const { deps, backend } = await setup(row({ mode: "poll" }));
     backend.commitSubscription.mockRejectedValueOnce(

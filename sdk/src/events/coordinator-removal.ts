@@ -38,13 +38,30 @@ export async function stepPause(
   record: SubscriptionRecord
 ): Promise<StepOutcome> {
   if (record.observedState === "paused") return ctx.idle();
-  if (record.mode === "webhook" && record.callbackUrl && record.serverSubscriptionId) {
+  const recovered: SubscriptionPatch = {};
+  // A restart can subscribe successfully but lose its commit to Pause.
+  // The predecessor's allocation key still identifies the new receiver.
+  if (record.mode === "webhook" && record.slotId && !record.callbackUrl) {
+    try {
+      const inbox = await ctx.options.inbox(record);
+      const replacement = (await unrecordedAllocations(record, inbox)).at(-1);
+      if (replacement && replacement.state !== "expired") {
+        recovered.slotId = replacement.slotId;
+        recovered.callbackUrl = replacement.callbackUrl;
+      }
+    } catch (error) {
+      return ctx.fail(record, "inbox/allocation", error);
+    }
+  }
+  const callbackUrl = recovered.callbackUrl ?? record.callbackUrl;
+  const slotId = recovered.slotId ?? record.slotId;
+  if (record.mode === "webhook" && callbackUrl) {
     try {
       const rpc = await ctx.options.rpc(record);
       await rpc.unsubscribe({
         name: record.eventName,
         arguments: record.arguments,
-        delivery: { url: record.callbackUrl },
+        delivery: { url: callbackUrl },
       });
     } catch (error) {
       return ctx.fail(record, "events/unsubscribe", error);
@@ -53,10 +70,10 @@ export async function stepPause(
     // promise resume gets it back: unbind the slot (secret and URL kept)
     // so resume binds whatever id it returns instead of a conflict. A retry
     // after a failed unbind unsubscribes again, which is "already gone".
-    if (record.slotId) {
+    if (slotId) {
       try {
         const inbox = await ctx.options.inbox(record);
-        await inbox.unbind(record.slotId);
+        await inbox.unbind(slotId);
       } catch (error) {
         return ctx.fail(record, "inbox/unbind", error);
       }
@@ -64,6 +81,7 @@ export async function stepPause(
   }
   return {
     patch: {
+      ...recovered,
       observedState: "paused",
       consecutiveFailures: 0,
       lastError: undefined,
