@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
+import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { EvalsAuthoring } from "../evals-authoring";
 import type { ScenarioHead } from "../authoring-api";
@@ -321,13 +322,35 @@ it.each(["expired", "stale"])("keeps withdrawal available for %s grants", (statu
   expect(mocks.decide).toHaveBeenCalledWith({ projectId: PROJECT_ID, requestId: "saved" });
 });
 
-it.each([undefined, 0, 1999999, 2000000])("checks both runs against %s remaining micros", (remainingMicros) => {
+function openPair(remainingMicros?: number) {
   mocks.read.mockReturnValue({
     ...approval, limitMicros: 5000000, remainingMicros, requiredMicros: 2000000,
     requiresNarrowing: false, cells: [], allowedVariants: ["control", "change"],
     targets: { control: { kind: "mock", serverId: "mock", mockVersion: 1 }, candidate: { mockVersion: 2 } },
   });
   openApproval();
+}
+
+it("explains an active Experiment only for the matching approval refusal", async () => {
+  mocks.decide
+    .mockRejectedValueOnce(new ConvexError({ code: "EVAL_PAIR_ACTIVE", message: "internal detail" }))
+    .mockRejectedValueOnce(new ConvexError({ code: "EVAL_ALLOWANCE_MISMATCH", message: "EVAL_PAIR_ACTIVE" }));
+  openPair(2000000);
+  const approve = screen.getByRole("button", { name: "Approve control and change" });
+  fireEvent.click(approve);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Wait for the active Experiment to finish or stop it, then approve the next pair.",
+  );
+  expect(mocks.decide).toHaveBeenCalledTimes(1);
+  fireEvent.click(approve);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not save this decision. Reload to check the current plan.",
+  );
+  expect(mocks.decide).toHaveBeenCalledTimes(2);
+});
+
+it.each([undefined, 0, 1999999, 2000000])("checks both runs against %s remaining micros", (remainingMicros) => {
+  openPair(remainingMicros);
   expect(screen.getByText("Original maximum")).toBeVisible();
   expect(screen.getByText("$5.00 USD across all included work")).toBeVisible();
   expect(screen.getByText("Both runs combined")).toBeVisible();

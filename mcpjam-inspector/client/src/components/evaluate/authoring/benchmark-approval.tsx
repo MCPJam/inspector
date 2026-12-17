@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { ConvexError } from "convex/values";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
@@ -138,7 +139,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
   const revoke = useMutation(withdraw);
   const [narrow, setNarrow] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [decisionError, setDecisionError] = useState<string>();
   const excluded = plan.cells.filter((cell) => cell.reason).length;
   const pair = Boolean(plan.targets || plan.inventory?.length);
   const remaining = plan.remainingMicros ?? plan.verification?.remainingMicros;
@@ -155,7 +156,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
     });
   async function submit(approve: boolean | "withdraw") {
     setSaving(true);
-    setFailed(false);
+    setDecisionError(undefined);
     try {
       if (approve === "withdraw") {
         await revoke({ projectId: plan.projectId, requestId: plan.requestId });
@@ -167,8 +168,15 @@ function Decision({ plan }: { plan: RequestDetails }) {
         approve,
         approveNarrowing: approve && narrow,
       });
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setDecisionError(
+        approve === true &&
+          pair &&
+          error instanceof ConvexError &&
+          error.data?.code === "EVAL_PAIR_ACTIVE"
+          ? "Wait for the active Experiment to finish or stop it, then approve the next pair."
+          : "Could not save this decision. Reload to check the current plan.",
+      );
     } finally {
       setSaving(false);
     }
@@ -289,11 +297,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
           </p>
         </section>
       )}
-      {failed && (
-        <p role="alert">
-          Could not save this decision. Reload to check the current plan.
-        </p>
-      )}
+      {decisionError && <p role="alert">{decisionError}</p>}
       {!plan.stale && (
         <div className="overflow-hidden rounded-lg border">
           <Table>
