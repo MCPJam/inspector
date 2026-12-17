@@ -1,3 +1,4 @@
+import { journeyFields } from "../../services/evals/journey-dispatch.js";
 /**
  * The wire half of Ask MCPJam's platform billing.
  *
@@ -137,6 +138,19 @@ describe("Ask MCPJam billing claim on the wire", () => {
     global.fetch = originalFetch;
     delete process.env.CONVEX_HTTP_URL;
     vi.unstubAllEnvs();
+  });
+
+  it("sends the reviewed assistant slot on /stream only for bounded turns", async () => {
+    const slot = {
+      runId: "run", iterationId: "iteration", planHash: "plan", inputHash: "input",
+      cellIndex: 0, requestKey: "request", phase: "simulation", turn: 0, step: 1,
+    } as const;
+    const { body } = await runTurn(journeyFields(slot, { maxOutputTokens: 512, maxSteps: 2 }));
+    expect(body.evalAttempt).toEqual(slot);
+    expect(body).toMatchObject({ evalRunId: "run", evalIterationId: "iteration", maxOutputTokens: 512 });
+    expect(body).not.toHaveProperty("attemptKey");
+    vi.clearAllMocks();
+    expect((await runTurn()).body).not.toHaveProperty("evalAttempt");
   });
 
   it("refuses a turn the backend did not confirm as platform-paid", async () => {

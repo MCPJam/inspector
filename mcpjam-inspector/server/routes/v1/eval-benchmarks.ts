@@ -180,6 +180,7 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
         subject,
         admissionClient: convex,
         binding: { run: null, bearer: () => bearer },
+        preview: cell.preview,
         mock: cell.mock && {
           mockServerId: cell.mock.mockId,
           mockVersion: cell.mock.version,

@@ -1175,6 +1175,21 @@ export const startSuiteRunWithRecorder = async ({
       );
     }
   }
+  if (benchmark?.preview && !deduped) {
+    const finalize = recorder.finalize.bind(recorder);
+    recorder.finalize = async (args) => {
+      if (args.status === "completed") {
+        try {
+          if (!benchmark.verifyCompletion) throw missingJourneyIsolation();
+          await benchmark.verifyCompletion();
+        } catch (error) {
+          await finalize({ ...args, status: "failed", notes: "Check the approved preview build and read-only tools before retrying." });
+          throw error;
+        }
+      }
+      return finalize(args);
+    };
+  }
   recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 
   // Pre-create all iterations

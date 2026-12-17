@@ -8,7 +8,20 @@ const pin = z.strictObject({
   evalScenarioRevisionId: id.optional(),
 });
 
+const preview = z.strictObject({
+  kind: z.literal("preview"),
+  serverId: id,
+  buildId: id.max(128),
+  catalogHash: digest,
+});
+
 export const planEvalBenchmarkSchema = z.strictObject({
+  approvedPreview: z.strictObject({
+    climbId: id,
+    control: preview,
+    candidate: preview,
+    readOnly: z.literal(true),
+  }).optional(),
   suiteId: id,
   caseIds: z.array(id).min(1).max(64).optional(),
   environmentIds: z.array(id).min(1).max(64).optional(),
@@ -83,6 +96,7 @@ export interface PlatformBenchmarkPlan {
       repetition: number;
       reason?: string;
       maximumMicros: number | null;
+      preview?: z.infer<typeof preview>;
       mock?: { mockId: string; version: number };
       estimate?: {
         lowerBoundCredits: number;

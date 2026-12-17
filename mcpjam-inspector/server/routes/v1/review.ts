@@ -113,7 +113,19 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
 });
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalPin = z.strictObject({
+  kind: z.literal("preview"),
+  serverId: text,
+  buildId: text,
+  catalogHash: digest,
+});
 const approvalRequest = z.strictObject({
+  approvedPreview: z.strictObject({
+    climbId: text,
+    control: approvalPin,
+    candidate: approvalPin,
+    readOnly: z.literal(true),
+  }).optional(),
   suiteId: text,
   caseIds: z.array(text).min(1).max(64).optional(),
   environmentIds: z.array(text).min(1).max(64).optional(),
