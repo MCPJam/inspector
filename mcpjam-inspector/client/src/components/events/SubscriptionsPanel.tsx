@@ -24,7 +24,8 @@ import {
   formatCountdown,
   formatTime,
   hasInsecureLocalReceiver,
-  observedStateLabel,
+  isPausing,
+  subscriptionStateLabel,
   observedStateTone,
   readDeliveryStatus,
   replayUnsupported,
@@ -123,7 +124,9 @@ function SubscriptionCard({
   const deliveryNeedsAttention = deliveryStatus?.suspended || deliveryStatus?.throttled || Boolean(deliveryStatus?.lastError);
   const isWebhook = subscription.mode === "webhook";
   const localWebhook = isWebhook && !hosted;
+  const pausing = isPausing(subscription);
   const desiredDiffers =
+    !pausing &&
     subscription.desiredState !== subscription.observedState &&
     !(
       subscription.desiredState === "removed" &&
@@ -142,8 +145,8 @@ function SubscriptionCard({
           <span className="block truncate font-mono text-xs font-semibold">{subscription.eventName}</span>
           <span className="text-[11px] text-muted-foreground">{subscription.mode}</span>
         </div>
-        <span className={cn("rounded-sm border px-1.5 py-0.5 text-[10px] font-medium", observedStateTone(subscription.observedState))} data-testid="observed-state">
-          {observedStateLabel(subscription.observedState)}
+        <span className={cn("rounded-sm border px-1.5 py-0.5 text-[10px] font-medium", observedStateTone(pausing ? "pending" : subscription.observedState))} data-testid="observed-state">
+          {subscriptionStateLabel(subscription)}
         </span>
         {desiredDiffers ? <span className="text-[10px] text-muted-foreground">Requested: {subscription.desiredState}</span> : null}
         {hasInsecureLocalReceiver(subscription) ? (

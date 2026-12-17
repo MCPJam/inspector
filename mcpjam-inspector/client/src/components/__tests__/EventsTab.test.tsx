@@ -810,7 +810,7 @@ describe("EventsTab (local)", () => {
       subscriptionView({
         generation: 3,
         desiredState: "paused",
-        observedState: "paused",
+        observedState: "active",
       }),
     );
     renderTab();
@@ -822,6 +822,20 @@ describe("EventsTab (local)", () => {
     await waitFor(() =>
       expect(mockSetLocalState).toHaveBeenCalledWith("esub_1", "paused"),
     );
+    const badge = within(card).getByTestId("observed-state");
+    await waitFor(() => expect(badge).toHaveTextContent("Pausing"));
+    for (const [observedState, label] of [
+      ["pending", "Pausing"],
+      ["error", "Error"],
+      ["terminated", "Terminated"],
+      ["paused", "Paused"],
+    ] as const) {
+      emitFrame({
+        type: "subscription",
+        subscription: subscriptionView({ generation: 3, desiredState: "paused", observedState }),
+      });
+      expect(badge).toHaveTextContent(label);
+    }
     expect(
       await within(card).findByRole("button", { name: /Resume/ }),
     ).toBeInTheDocument();

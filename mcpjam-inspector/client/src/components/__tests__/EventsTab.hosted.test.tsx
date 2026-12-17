@@ -474,6 +474,29 @@ describe("EventsTab (hosted)", () => {
     expect(within(card).getByTestId("observed-state")).toHaveTextContent("Subscribed");
   });
 
+  it("shows Pausing until the keeper finishes without hiding failures or termination", async () => {
+    const tab = () => (
+      <EventsTab serverConfig={serverConfig()} serverName="github" projectId="proj_1" />
+    );
+    hostedRows = [{ ...hostedRow, desiredState: "paused" }];
+    const { rerender } = render(tab());
+    await screen.findByTestId("events-activity");
+    await openWorkspaceView("Subscriptions");
+    const card = await screen.findByTestId("subscription-sub_convex_1");
+    for (const [observedState, label] of [
+      ["active", "Pausing"],
+      ["pending", "Pausing"],
+      ["error", "Error"],
+      ["paused_auth", "Needs reauthorization"],
+      ["terminated", "Terminated"],
+      ["paused", "Paused"],
+    ] as const) {
+      hostedRows = [{ ...hostedRow, desiredState: "paused", observedState }];
+      rerender(tab());
+      expect(within(card).getByTestId("observed-state")).toHaveTextContent(label);
+    }
+  });
+
   it("pauses through setDesiredState and loads slot rejections", async () => {
     mockFetchSlotState.mockResolvedValue({
       state: "active",

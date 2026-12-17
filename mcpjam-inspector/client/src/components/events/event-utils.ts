@@ -42,8 +42,13 @@ export const OBSERVED_STATE_LABELS: Record<EventsObservedStateView, string> = {
   removed: "Removed",
 };
 
-export function observedStateLabel(state: EventsObservedStateView): string {
-  return OBSERVED_STATE_LABELS[state] ?? state;
+export function isPausing({ desiredState, observedState }: EventsSubscriptionView): boolean {
+  return desiredState === "paused" && (observedState === "active" || observedState === "pending");
+}
+
+export function subscriptionStateLabel(subscription: EventsSubscriptionView): string {
+  if (isPausing(subscription)) return "Pausing";
+  return OBSERVED_STATE_LABELS[subscription.observedState] ?? subscription.observedState;
 }
 
 /** "4m 12s" until `deadline`, or a word for the edge cases. */
