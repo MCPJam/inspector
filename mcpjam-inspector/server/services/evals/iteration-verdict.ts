@@ -36,6 +36,7 @@ import {
   annotateToolCallsWithInventoryKeys,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
+  withPinnedDeclarationInventory,
   type SelectionToolLike,
 } from "./transcript-evidence";
 import type { AgentActivityAssessment } from "./agent-activity";
@@ -167,6 +168,20 @@ export function buildEvalIterationVerdict(
   // capture states describe THIS iteration rather than whether anybody
   // happened to author a check over it.
   const evidence = extractTranscriptEvidence(input.trace, input.accountRouting, input.connectionKeys);
+  const caseToolInventory = input.selectionTools
+    ? withPinnedDeclarationInventory(
+        toTranscriptToolInventory(
+          input.selectionTools,
+          input.selectionToolAnnotations,
+          {
+            toolDeclarations: input.toolDeclarations,
+            connectionKeys: input.connectionKeys,
+          },
+        ),
+        input.toolDeclarations,
+        input.pinnedCalls,
+      )
+    : undefined;
   const casePredicateResults = input.effectivePredicates?.length
     ? evaluateWithPinnedResults(
         withClientDecisions(buildIterationTranscript({
@@ -177,6 +192,8 @@ export function buildEvalIterationVerdict(
             evaluation.toolsCalled,
             input.trace,
             input.accountRouting,
+            input.pinnedCalls,
+            caseToolInventory,
           ),
           usage: input.usage,
           renderObservations: input.renderObservations,
@@ -190,17 +207,8 @@ export function buildEvalIterationVerdict(
           timingsCaptured: evidence.timingsCaptured,
           toolDeclarations: input.toolDeclarations,
           declarationsCaptured: input.declarationsCaptured,
-          ...(input.selectionTools
-            ? {
-                toolInventory: toTranscriptToolInventory(
-                  input.selectionTools,
-                  input.selectionToolAnnotations,
-                  {
-                    toolDeclarations: input.toolDeclarations,
-                    connectionKeys: input.connectionKeys,
-                  },
-                ),
-              }
+          ...(caseToolInventory !== undefined
+            ? { toolInventory: caseToolInventory }
             : {}),
         }), input.clientDecisions),
         input.effectivePredicates,

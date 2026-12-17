@@ -71,6 +71,7 @@ import type { PinnedCallEvidence } from "./pinned-turn";
 import {
   annotateToolCallsWithInventoryKeys,
   extractTranscriptEvidence,
+  withPinnedDeclarationInventory,
 } from "./transcript-evidence";
 import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
@@ -387,11 +388,17 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
-  const toolInventory = state.getToolInventory?.();
+  const toolInventory = withPinnedDeclarationInventory(
+    state.getToolInventory?.(),
+    state.toolDeclarations,
+    state.pinnedCalls,
+  );
   const toolCalls = annotateToolCallsWithInventoryKeys(
     state.toolCalls,
     { messages: state.messages },
     state.accountRouting,
+    state.pinnedCalls,
+    toolInventory,
   );
   const transcript = buildIterationTranscript({
     toolCalls,

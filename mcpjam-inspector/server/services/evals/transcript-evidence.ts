@@ -482,15 +482,20 @@ export function toTranscriptToolInventory(
   });
 }
 
-/**
- * Project raw `tools/list` declarations into inventory entries for model-free
- * iterations that never ran `prepareChatV2`.
- */
-export function declarationsToToolInventory(
-  declarations: readonly TranscriptToolDeclaration[] | undefined,
-): TranscriptToolInventoryEntry[] {
-  return (declarations ?? []).map((tool) => ({
-    name: tool.name,
+/** Key under which a server-scoped declaration sits in `toolInventory`. */
+export function declaredServerInventoryKey(
+  serverKey: string,
+  toolName: string,
+): string {
+  return `${serverKey}\0${toolName}`;
+}
+
+function declarationToInventoryEntry(
+  tool: TranscriptToolDeclaration,
+  name: string,
+): TranscriptToolInventoryEntry {
+  return {
+    name,
     ...(tool.description !== undefined
       ? { description: tool.description }
       : {}),
@@ -500,73 +505,189 @@ export function declarationsToToolInventory(
     ...(tool.annotations !== undefined
       ? { annotations: tool.annotations }
       : {}),
-  }));
+  };
 }
 
 /**
- * Stamp `inventoryKey` on in-memory routed tool calls (e.g. `edit__work` ->
- * `edit`) using the trace's original model-visible tool names so inventory
- * checks validate each call against the exact account variant it invoked.
+ * Project raw `tools/list` declarations into inventory entries for model-free
+ * iterations that never ran `prepareChatV2`.
+ *
+ * Each declaration with a `serverKey` is indexed under
+ * `declaredServerInventoryKey(serverKey, name)` so pinned calls match the
+ * exact server they targeted even when two selected servers share a tool name.
+ * Unambiguous tool names also keep a bare-name entry.
+ */
+export function declarationsToToolInventory(
+  declarations: readonly TranscriptToolDeclaration[] | undefined,
+): TranscriptToolInventoryEntry[] {
+  const list = declarations ?? [];
+  const nameCounts = new Map<string, number>();
+  for (const tool of list) {
+    nameCounts.set(tool.name, (nameCounts.get(tool.name) ?? 0) + 1);
+  }
+  const entries: TranscriptToolInventoryEntry[] = [];
+  for (const tool of list) {
+    if (tool.serverKey) {
+      entries.push(
+        declarationToInventoryEntry(
+          tool,
+          declaredServerInventoryKey(tool.serverKey, tool.name),
+        ),
+      );
+    }
+    if (!tool.serverKey || (nameCounts.get(tool.name) ?? 0) === 1) {
+      entries.push(declarationToInventoryEntry(tool, tool.name));
+    }
+  }
+  return entries;
+}
+
+export type PinnedCallServerLink = {
+  toolName: string;
+  declaredServerKey?: string;
+  callIndices: readonly number[];
+};
+
+/**
+ * Ensure `toolInventory` includes server-qualified entries from
+ * `toolDeclarations` for any pinned call whose `declaredServerKey` is known,
+ * so hybrid runs with two servers sharing a tool name also grade pinned calls
+ * against the server they actually targeted.
+ */
+export function withPinnedDeclarationInventory(
+  toolInventory: TranscriptToolInventoryEntry[] | undefined,
+  toolDeclarations: readonly TranscriptToolDeclaration[] | undefined,
+  pinnedCalls: readonly PinnedCallServerLink[] | undefined,
+): TranscriptToolInventoryEntry[] | undefined {
+  if (!toolInventory || !toolDeclarations?.length || !pinnedCalls?.length) {
+    return toolInventory;
+  }
+  const existingNames = new Set(toolInventory.map((entry) => entry.name));
+  const declarationsByKey = new Map<string, TranscriptToolDeclaration>();
+  for (const decl of toolDeclarations) {
+    if (decl.serverKey) {
+      declarationsByKey.set(
+        declaredServerInventoryKey(decl.serverKey, decl.name),
+        decl,
+      );
+    }
+  }
+  const additions: TranscriptToolInventoryEntry[] = [];
+  for (const pinned of pinnedCalls) {
+    if (!pinned.declaredServerKey) continue;
+    const key = declaredServerInventoryKey(
+      pinned.declaredServerKey,
+      pinned.toolName,
+    );
+    if (existingNames.has(key)) continue;
+    const decl = declarationsByKey.get(key);
+    if (!decl) continue;
+    existingNames.add(key);
+    additions.push(declarationToInventoryEntry(decl, key));
+  }
+  return additions.length > 0 ? [...toolInventory, ...additions] : toolInventory;
+}
+
+/**
+ * Stamp `inventoryKey` on in-memory tool calls so inventory checks validate:
+ * - routed model account variants (e.g. `edit__work` -> `edit`) against the
+ *   exact variant they invoked, and
+ * - pinned calls against the exact server (`declaredServerKey`) they targeted
+ *   when that server's qualified declaration is present in `toolInventory`.
  */
 export function annotateToolCallsWithInventoryKeys(
   toolCalls: readonly TranscriptToolCall[],
   trace: unknown,
   accountRouting?: AccountRouting,
+  pinnedCalls?: readonly PinnedCallServerLink[],
+  toolInventory?: readonly TranscriptToolInventoryEntry[],
 ): TranscriptToolCall[] {
-  if (!accountRouting || accountRouting.size === 0 || toolCalls.length === 0) {
+  if (toolCalls.length === 0) {
     return toolCalls as TranscriptToolCall[];
   }
-  const messages = isRecord(trace)
-    ? trace.messages
-    : Array.isArray(trace)
-      ? trace
-      : undefined;
-  if (!Array.isArray(messages)) return toolCalls as TranscriptToolCall[];
+  const pinnedKeyByIndex = new Map<number, string>();
+  if (pinnedCalls?.length && toolInventory?.length) {
+    const inventoryNames = new Set(toolInventory.map((entry) => entry.name));
+    for (const pinned of pinnedCalls) {
+      if (!pinned.declaredServerKey) continue;
+      const key = declaredServerInventoryKey(
+        pinned.declaredServerKey,
+        pinned.toolName,
+      );
+      if (!inventoryNames.has(key)) continue;
+      for (const idx of pinned.callIndices) {
+        pinnedKeyByIndex.set(idx, key);
+      }
+    }
+  }
 
   const byId = new Map<string, string>();
   const byServerName = new Map<string, string[]>();
-  const recordModelCall = (modelToolName: string, toolCallId?: string) => {
-    const route = accountRouting.get(modelToolName);
-    if (!route || route.serverToolName === modelToolName) return;
-    if (toolCallId) {
-      if (!byId.has(toolCallId)) {
-        byId.set(toolCallId, modelToolName);
-      }
-      return;
-    }
-    const queue = byServerName.get(route.serverToolName) ?? [];
-    queue.push(modelToolName);
-    byServerName.set(route.serverToolName, queue);
-  };
+  if (accountRouting && accountRouting.size > 0) {
+    const messages = isRecord(trace)
+      ? trace.messages
+      : Array.isArray(trace)
+        ? trace
+        : undefined;
+    if (Array.isArray(messages)) {
+      const recordModelCall = (modelToolName: string, toolCallId?: string) => {
+        const route = accountRouting.get(modelToolName);
+        if (!route || route.serverToolName === modelToolName) return;
+        if (toolCallId) {
+          if (!byId.has(toolCallId)) {
+            byId.set(toolCallId, modelToolName);
+          }
+          return;
+        }
+        const queue = byServerName.get(route.serverToolName) ?? [];
+        queue.push(modelToolName);
+        byServerName.set(route.serverToolName, queue);
+      };
 
-  for (const message of messages) {
-    if (!isRecord(message) || !Array.isArray(message.content)) continue;
-    if (message.role === "assistant") {
-      for (const part of message.content) {
-        if (!isRecord(part) || part.type !== "tool-call") continue;
-        if (typeof part.toolName !== "string") continue;
-        recordModelCall(
-          part.toolName,
-          typeof part.toolCallId === "string" ? part.toolCallId : undefined,
-        );
+      for (const message of messages) {
+        if (!isRecord(message) || !Array.isArray(message.content)) continue;
+        if (message.role === "assistant") {
+          for (const part of message.content) {
+            if (!isRecord(part) || part.type !== "tool-call") continue;
+            if (typeof part.toolName !== "string") continue;
+            recordModelCall(
+              part.toolName,
+              typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+            );
+          }
+        }
+      }
+      if (byId.size === 0 && byServerName.size === 0) {
+        for (const message of messages) {
+          if (
+            !isRecord(message) ||
+            message.role !== "tool" ||
+            !Array.isArray(message.content)
+          ) {
+            continue;
+          }
+          for (const part of message.content) {
+            if (!isRecord(part) || part.type !== "tool-result") continue;
+            if (typeof part.toolName !== "string") continue;
+            recordModelCall(
+              part.toolName,
+              typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+            );
+          }
+        }
       }
     }
   }
-  if (byId.size === 0 && byServerName.size === 0) {
-    for (const message of messages) {
-      if (!isRecord(message) || message.role !== "tool" || !Array.isArray(message.content)) continue;
-      for (const part of message.content) {
-        if (!isRecord(part) || part.type !== "tool-result") continue;
-        if (typeof part.toolName !== "string") continue;
-        recordModelCall(
-          part.toolName,
-          typeof part.toolCallId === "string" ? part.toolCallId : undefined,
-        );
-      }
-    }
+
+  if (pinnedKeyByIndex.size === 0 && byId.size === 0 && byServerName.size === 0) {
+    return toolCalls as TranscriptToolCall[];
   }
 
-  return toolCalls.map((call) => {
+  return toolCalls.map((call, idx) => {
+    const pinnedKey = pinnedKeyByIndex.get(idx);
+    if (pinnedKey) {
+      return { ...call, inventoryKey: pinnedKey };
+    }
     const byCallId =
       call.toolCallId !== undefined ? byId.get(call.toolCallId) : undefined;
     const modelKey = byCallId ?? byServerName.get(call.toolName)?.shift();
