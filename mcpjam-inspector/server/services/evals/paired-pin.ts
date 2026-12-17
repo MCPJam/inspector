@@ -28,7 +28,8 @@ export function resolvePairedPin(
     return pinned.serverId === origin.serverId ? active.serverId : undefined;
   const label = recorder.climbServerInstructionLabel;
   return pinned.serverName === origin.serverId ||
-    (label?.serverId === active.serverId && pinned.serverName === label.label)
+    (label?.serverId === active.serverId &&
+      pinned.serverName.trim().toLowerCase() === label.label.trim().toLowerCase())
     ? active.serverId
     : undefined;
 }

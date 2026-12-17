@@ -204,7 +204,7 @@ describe("a frozen run in the runner", () => {
             serverBindings: [
               { serverName: "Fixed search", projectServerId: original },
               ...(ambiguous
-                ? [{ serverName: "Fixed search", projectServerId: "other" }]
+                ? [{ serverName: " FIXED SEARCH ", projectServerId: "other" }]
                 : []),
             ],
           },
@@ -233,6 +233,7 @@ describe("a frozen run in the runner", () => {
     }
     it.each([
       ["baseline", false, "Fixed search"],
+      ["change", false, "  FIXED SEARCH  "],
       ["change", false, "original"],
       ["change", true, "Fixed search"],
       ["change", true, "Fixed search", "original"],
