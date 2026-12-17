@@ -153,6 +153,21 @@ it("types", () => expect(1).toBe(1));`,
   assert.deepEqual(oauth.e2e, []);
 });
 
+test("an unknown tag in a skipped-only file is still reported", () => {
+  const files = {
+    ...OAUTH_TREE,
+    "client/src/components/__tests__/skipped.test.tsx": `// @surface typo
+// @surface oauth
+import { OAuthTab } from "../OAuthTab";
+it.skip("renders", () => render(<OAuthTab />));`,
+  };
+  const map = withTree(files, (dir) => buildFeatureMap(dir));
+  assert.deepEqual(map.unknownTags, [
+    "client/src/components/__tests__/skipped.test.tsx: @surface typo",
+  ]);
+  assert.deepEqual(map.surfaces[0].component, []);
+});
+
 test("a scan root that is missing reads as empty, so the check reports it", () => {
   const map = withTree(OAUTH_TREE, (dir) => buildFeatureMap(dir));
   assert.deepEqual(map.scanned, { e2eFiles: 0, componentFiles: 0, modules: 4 });
