@@ -3532,6 +3532,8 @@ platform:duplicateClientOperation	app-internal
 platform:duplicateHostOperation	not-applicable undocumented
 platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
+platform:estimateEvalJourneyOperation	app-internal
+platform:estimateEvalJourneySchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
@@ -3761,11 +3763,14 @@ platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
 platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
+platform:reviewedJourneyCapabilitySchema	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
 platform:rotateStudyLinkOperation	app-internal
 platform:rotateUserTestingLinkOperation	not-applicable undocumented
 platform:runEvalCaseOperation	app-internal
+platform:runEvalJourneyOperation	app-internal
+platform:runEvalJourneySchema	app-internal
 platform:runEvalSuiteOperation	app-internal
 platform:runOperationWithPermalinks	app-internal
 platform:saveDirectorySubmissionTestPlanOperation	app-internal
@@ -3957,12 +3962,3 @@ worker:probeMcpServer	not-applicable JavaScript runtime entry point
 worker:redactForTelemetry	not-applicable JavaScript runtime entry point
 worker:redactSensitiveValue	not-applicable JavaScript runtime entry point
 worker:runHttpServerDoctor	not-applicable JavaScript runtime entry point
-platform:estimateEvalJourneyOperation	app-internal
-platform:estimateEvalJourneySchema	app-internal
-platform:EstimateEvalJourneyBody	app-internal
-platform:PlatformEvalJourneyEstimate	app-internal
-platform:runEvalJourneyOperation	app-internal
-platform:runEvalJourneySchema	app-internal
-platform:RunEvalJourneyBody	app-internal
-platform:PlatformEvalJourneyRun	app-internal
-platform:reviewedJourneyCapabilitySchema	app-internal
