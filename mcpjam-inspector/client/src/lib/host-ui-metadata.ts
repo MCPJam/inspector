@@ -61,7 +61,7 @@ const LOGO_BY_HOST_ID: Record<string, string> = {
   opencode: openCodeLogoLight,
   // Desktop uses the GitHub mark. The CLI keeps the Copilot headphones.
   // `copilot` below is Microsoft 365 Copilot.
-  "github-copilot": githubDesktopLogoLight,
+  "github-copilot": githubDesktopLogoDark,
   "copilot-cli": githubCopilotLogoLight,
   copilot: copilotLogo,
   vscode: vscodeLogo,
@@ -93,8 +93,8 @@ const LOGO_BY_HOST_ID_AND_THEME: Record<
     dark: clineLogoDark,
   },
   "github-copilot": {
-    light: githubDesktopLogoLight,
-    dark: githubDesktopLogoDark,
+    light: githubDesktopLogoDark,
+    dark: githubDesktopLogoLight,
   },
   "copilot-cli": {
     light: githubCopilotLogoLight,

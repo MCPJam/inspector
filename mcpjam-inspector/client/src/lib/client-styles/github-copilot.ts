@@ -28,10 +28,10 @@ export function githubCopilotStyles(
   };
   // Desktop uses the GitHub mark. The CLI keeps the Copilot headphones.
   const desktopMark = {
-    logoSrc: githubDesktopLogoLight,
+    logoSrc: githubDesktopLogoDark,
     logoSrcByTheme: {
-      light: githubDesktopLogoLight,
-      dark: githubDesktopLogoDark,
+      light: githubDesktopLogoDark,
+      dark: githubDesktopLogoLight,
     },
   };
   return [

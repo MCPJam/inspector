@@ -89,7 +89,7 @@ function getClientLogo(
     haystack.includes("github/autopilot") ||
     haystack.includes("github-app")
   )
-    return themeMode === "dark" ? githubDesktopLogoDark : githubDesktopLogoLight;
+    return themeMode === "dark" ? githubDesktopLogoLight : githubDesktopLogoDark;
   if (haystack.includes("copilot")) return copilotLogo;
   // VS Code's clientInfo.name is "Visual Studio Code"; the host name is
   // "VS Code". Match both spellings (the editor, not Cursor which forks it).
