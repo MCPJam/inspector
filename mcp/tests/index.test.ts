@@ -495,6 +495,9 @@ describe("tools listed per caller", () => {
         }
         if (guide === "run-a-benchmark") {
           expect(guideText).toContain("only on the original request");
+          expect(guideText).toContain("requestKey: originalRequestId");
+          expect(guideText).toContain("requestKey: verificationRequestId");
+          expect(guideText).toContain("Never replace an existing key");
           expect(guideText).toContain("original plan hash");
           expect(guideText).toContain("new verification request ID");
           expect(guideText).toContain("new approved plan and input hashes");
