@@ -55,8 +55,13 @@ export const readClimb = async (
   c: Context,
   climbId: string,
   mockId?: string,
+  referenceProjectId?: string,
 ): Promise<ClimbRow> =>
-  (await client(c)).query(fn.get, { climbId, ...(mockId ? { mockId } : {}) });
+  (await client(c)).query(fn.get, {
+    climbId,
+    ...(mockId && { mockId }),
+    ...(referenceProjectId && { referenceProjectId }),
+  });
 
 export const readRoundSkillEvidence = async (
   c: Context,
