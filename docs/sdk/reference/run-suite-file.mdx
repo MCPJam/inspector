@@ -47,7 +47,9 @@ try {
 | `inference.mode` | `"auto"` | `"auto"`, `"byok"` or `"mcpjam"`; see [Inference](/cli/local-evals#inference). |
 | `inference.providerKeys` | `{}` | BYOK keys by provider id (`anthropic`, `openai`, `google`, `deepseek`, `mistral`, `openrouter`, `xai`). |
 | `inference.baseUrls` | None | Non-secret provider base URLs (`anthropic`, `openai`, `ollama`, …). |
-| `inference.resolveMcpjam` | None | `() => Promise<{ baseUrl, projectId, getAuth, headers? }>`, called once before every run, including BYOK. `baseUrl` is the app origin (not `/api/v1`), `projectId` a concrete id, `getAuth` returns the current bearer and is re-read for every mint, retry and revoke. `headers` go to MCPJam's API only. |
+| `inference.resolveMcpjam` | None | `() => Promise<{ baseUrl, projectId, projectName?, getAuth, headers? }>`, called once before every run, including BYOK. `baseUrl` is the app origin (not `/api/v1`), `projectId` a concrete id, `projectName` an optional display name for interactive prompts, `getAuth` returns the current bearer and is re-read for every mint, retry and revoke. `headers` go to MCPJam's API only. |
+| `upload` | `false` | When `true`, uploads results (conversation, tool calls, tool results, and spans) to MCPJam bound strictly to `suite.id`. Never matches by suite name or creates a suite. |
+| `filePath` | None | Optional suite file path included in the `mcpjam cloud eval run --file …` registration hint when `suite.id` is missing or unregistered. |
 | `hostTemplateId` | None | One host template to emulate (`claude-code`, `chatgpt`, …). |
 | `importApprovals` | None | `{ caseId, reason }[]` approving `approximated` imported cases for this run. |
 | `concurrency` | `1` | Iterations of one case in flight at once. Cases run sequentially. |
@@ -70,6 +72,9 @@ try {
 | `toolPolicy` | The declared policy, the launch snapshot and every block. |
 | `warnings`, `issues` | Warnings, and run-affecting problems (credentials, billing, integrity, cleanup) by phase and category. |
 | `report` | The validated `eval-local-run` structured report; pass it to `renderStructuredRunJson`, `renderStructuredRunJUnitXml`, `renderStructuredRunHtml`, or `formatLocalEvalRunSummary`. The JSON, HTML and JUnit renderings carry every case's per-iteration tool calls, tokens, scorer results and duration (HTML in a collapsed section per case, JUnit in each test case's `<system-out>`, both with long values cut); `formatLocalEvalRunSummary` does not. |
+| `upload` | Present when `upload: true` was passed: either `{ status: "uploaded", runId, suiteId?, url?, traceCommand }` or `{ status: "kept_local", reason, message, registerCommand? }`. |
+| `uploadTarget` | Non-secret target metadata (`{ projectId, projectName?, suiteId? }`) resolved for the run, used by interactive callers to build an upload confirmation prompt. |
+| `uploadRun` | Non-serializable callback `(reporter?) => Promise<LocalEvalRunUploadOutcome>` that uploads the already-executed run on demand (for example after TTY confirmation) without re-running cases. |
 
 Nothing in the result carries a provider key, a platform token, a lease, server headers or environment objects. Every credential the run was handed (provider keys, platform tokens, server credentials, and any header, environment or URL value whose name or shape marks it as one (`Authorization`, `GITHUB_TOKEN`, `?sig=`, a `ghp_…` token)) is replaced with `[REDACTED]` wherever observed text repeats it: execution errors, tool-call arguments, evaluator and predicate reasons, issues and warnings. Ordinary configuration such as `NODE_ENV=production` is not treated as a secret. Identifiers (case ids, server and tool names) and fixed vocabularies such as statuses are never rewritten.
 

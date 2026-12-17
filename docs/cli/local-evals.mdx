@@ -202,6 +202,24 @@ Every report identifies the run as local and emulated, carries the source-file s
 
 The unit of a verdict is the **case**; iterations are evidence. A JUnit consumer receives a `<failure>` only for a measured failure: provider errors, evaluator errors and interrupted work are reported as skipped, never as failed assertions.
 
+## Uploading a local run
+
+Results stay local by default. Pass `--upload` to upload the run (including conversation, tool calls, tool results, and spans) to MCPJam, or confirm at the interactive post-run prompt.
+
+- **TTY confirmation prompt:** On an interactive TTY without `--upload` or `--no-upload`, `mcpjam test` asks whether to upload to the resolved project and notes that conversation and tool results will be sent. Pressing **Enter** answers **no** (keeps the run local); only `y` or `yes` uploads.
+- **When the prompt is skipped:** Non-TTY shells, CI environments, `--quiet`, `--reporter`, `--format json`, `--no-upload`, and suites without `suite.id`.
+- **Strict `suite.id` binding:** Uploads attach strictly to the suite file's `suite.id` in the target project. Local upload never matches by suite name and never creates a suite. If `suite.id` is missing or not registered in that project, `--upload` keeps the run local and tells you to register it first:
+
+```bash
+mcpjam cloud eval run --file <path> --project <projectId>
+```
+
+- **Inspecting an uploaded run:** After a successful upload, the CLI prints the run ID, a link to the run in MCPJam, and the command to inspect the full trace:
+
+```bash
+mcpjam cloud eval trace --run <runId> --iteration <iterationId>
+```
+
 ## Exit codes
 
 | Code | Meaning |

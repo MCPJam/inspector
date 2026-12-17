@@ -47,7 +47,7 @@ npx -y @mcpjam/cli@latest --help
 
 ### Local MCP testing
 
-These stay at the program root. They reject `--api-key` / `--api-url` / `--project`, except `test`, which accepts them only to reach MCPJam-hosted inference.
+These stay at the program root. They reject `--api-key` / `--api-url` / `--project`, except `test`, which accepts them (with `--api-header`) for MCPJam identity, hosted inference, and opt-in `--upload`.
 
 | Group | Purpose | Key commands |
 |-------|---------|-------------|
