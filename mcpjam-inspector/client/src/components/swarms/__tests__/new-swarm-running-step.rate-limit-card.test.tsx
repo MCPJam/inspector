@@ -257,6 +257,63 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     });
   });
 
+  it("hands a stored attempt's recovery to the limit dialog", () => {
+    useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
+    runFixture.status = "running";
+    const view = renderStep();
+    const recovery = {
+      version: 1 as const,
+      reason: "invoiced_org",
+      action: "contact_support" as const,
+      actor: "support" as const,
+    };
+
+    runFixture.status = "completed";
+    attempts = [
+      {
+        ...attempt,
+        errorCode: "user_rate_limit",
+        errorMessage: "Credits exhausted",
+        recovery,
+      },
+    ];
+    view.rerender(stepElement());
+
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      recovery,
+    });
+  });
+
+  it("reopens the dismissed limit dialog with the stopped session's recovery", async () => {
+    const recovery = {
+      version: 1 as const,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan" as const,
+      actor: "owner_or_admin" as const,
+      plan: "pro",
+      url: "https://app.mcpjam.com/organizations/org-1/plans",
+    };
+    attempts = [
+      {
+        ...attempt,
+        errorCode: "user_rate_limit",
+        errorMessage: "Daily MCPJam model limit reached.",
+        recovery,
+      },
+    ];
+    const store = useMCPJamLimitDialogStore;
+    store.getState().setAuthStatus("signedIn");
+    store.getState().notifyLimitHit({ organizationId: "org-1", recovery });
+    store.getState().dismiss();
+    renderStep();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View credit options" }),
+    );
+    expect(store.getState()).toMatchObject({ isOpen: true, recovery });
+  });
+
   it("hands the live stream the swarm's organization along with the run's wave", () => {
     // The stream raises its own limit notices; without the organization the
     // wave they speak for would belong to nobody.

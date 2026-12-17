@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { toast } from "@/lib/toast";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
 import {
   StopSwarmRunButton,
@@ -388,6 +389,7 @@ function RunLiveBridge({
         organizationId,
         code: attempt.errorCode ?? undefined,
         message: attempt.errorMessage,
+        ...(attempt.recovery ? { recovery: attempt.recovery } : {}),
         surface: "swarm",
       });
     }
@@ -1225,6 +1227,7 @@ export function NewSwarmRunningStep({
     let count = 0;
     let message: string | null = null;
     let exhausted = 0;
+    let recovery: CreditRecovery | undefined;
     let held = 0;
     for (const [, snap] of uncanceledSnapshots) {
       for (const attempt of snap.attempts) {
@@ -1260,15 +1263,17 @@ export function NewSwarmRunningStep({
           !["wallet_locked", "budget_reached", "admission_invalid"].includes(
             info.refusalReason ?? "",
           )
-        )
+        ) {
           exhausted += 1;
+          recovery ??= attempt.recovery ?? info.recovery;
+        }
         // The whole-run finalize writes a code and no message; any sibling
         // that stored the backend's sentence says it better.
         if (!message && attempt.errorMessage) message = info.message;
       }
     }
     return {
-      accountLimit: count === 0 ? null : { count, message, exhausted },
+      accountLimit: count === 0 ? null : { count, message, exhausted, recovery },
       heldCredits: held === 0 ? null : { count: held },
     };
   }, [snapshots, stoppedRunIds]);
@@ -1607,6 +1612,7 @@ export function NewSwarmRunningStep({
                           code: "mcpjam_rate_limit",
                           organizationId,
                           surface: "swarm",
+                          recovery: accountLimit.recovery,
                           userInitiated: true,
                         })
                       }

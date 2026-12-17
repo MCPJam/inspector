@@ -889,6 +889,7 @@ export function ShareUsageThreadDetail({
                 status={thread.runAttemptStatus}
                 errorCode={thread.runAttemptErrorCode}
                 errorMessage={thread.runAttemptErrorMessage}
+                recovery={thread.runAttemptRecovery}
                 modelId={thread.modelId}
               />
             </div>
@@ -1016,6 +1017,7 @@ export function ShareUsageThreadDetail({
         <SwarmSessionAttemptFailure
           errorCode={thread.runAttemptErrorCode}
           errorMessage={thread.runAttemptErrorMessage}
+          recovery={thread.runAttemptRecovery}
           modelId={thread.modelId}
         />
       ) : null}
