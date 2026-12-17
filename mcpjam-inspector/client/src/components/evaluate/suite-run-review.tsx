@@ -36,7 +36,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
-import { disambiguateLabels } from "@/lib/environment-label";
+import {
+  compactModelIdTail,
+  disambiguateLabels,
+  trimOrUndefined,
+} from "@/lib/environment-label";
+import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
 import {
   hasBlockingPreflight,
@@ -60,6 +65,7 @@ import {
   startCaseReview,
 } from "./case-workspace/case-launch-preview";
 import type { CaseLaunchTarget } from "./case-workspace/pending-case-launches";
+import { reasoningEffortLabel } from "@/components/effort/effort-control";
 import { RunsAsLine } from "./suite-runs-as";
 import {
   MockSignInPreflightNotice,
@@ -72,14 +78,22 @@ import {
   supportsLiveSkillCases,
 } from "@/lib/evals/case-run-steps";
 
-import {
-  selectReviewTargets,
-  suiteReviewTargets,
-  type ReviewEnvironment,
-} from "./suite-run-review-targets";
+import { selectReviewTargets } from "./suite-run-review-targets";
 
-export { selectReviewTargets, suiteReviewTargets };
+export { selectReviewTargets };
 
+type ReviewEnvironment = Pick<
+  ProjectEnvironmentView,
+  | "environmentId"
+  | "hostId"
+  | "modelId"
+  | "modelSelection"
+  | "name"
+  | "serverAttachmentId"
+  | "skillSelection"
+  | "secretSelection"
+  | "computerEnvironmentId"
+> & Partial<Pick<ProjectEnvironmentView, "revision">>;
 export type SuiteRunReviewProps = {
   projectId?: string | null;
   suite: EvalSuite;
@@ -108,6 +122,53 @@ export type SuiteRunReviewProps = {
   /** Tools whose write a cancelled run left unknown; Start waits for a check. */
   uncertainWrites?: readonly string[];
 };
+
+export function suiteReviewTargets(
+  suite: EvalSuite,
+  environments: readonly ReviewEnvironment[],
+  names: ReadonlyMap<string, string | null>,
+) {
+  if (suite.environmentIds?.length)
+    return suite.environmentIds.map((id) => {
+      const environment = environments.find(
+        (item) => item.environmentId === id,
+      );
+      return {
+        id,
+        client: environment
+          ? (names.get(environment.hostId) ??
+            `Client …${environment.hostId.slice(-6)}`)
+          : `Environment …${id.slice(-6)}`,
+        model: environment?.modelId
+          ? `${compactModelIdTail(environment.modelId)}${
+              environment.modelSelection?.settings?.reasoningEffort
+                ? ` · ${reasoningEffortLabel(environment.modelSelection.settings.reasoningEffort)}`
+                : ""
+            }`
+          : "Client default",
+        detail: trimOrUndefined(environment?.name),
+      };
+    });
+  if (suite.hostAttachments?.length)
+    return suite.hostAttachments.map((host) => ({
+      id: host.namedHostId,
+      client:
+        names.get(host.namedHostId) ??
+        host.hostName ??
+        `Client …${host.namedHostId.slice(-6)}`,
+      model: "Case models",
+      detail: undefined,
+    }));
+  return [
+    {
+      // Defensive fallback for older suites; the backend self-heals on launch.
+      id: "suite-default",
+      client: "Suite configuration",
+      model: "Case models",
+      detail: undefined,
+    },
+  ];
+}
 
 export function SuiteRunReview(props: SuiteRunReviewProps) {
   const projectId = props.projectId ?? props.suite.projectId;
