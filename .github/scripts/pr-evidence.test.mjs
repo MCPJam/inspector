@@ -160,3 +160,14 @@ test("the comment starts with the marker the workflow finds it by", () => {
   assert.match(text, /advisory/);
   assert.match(text, /- No evidence\./);
 });
+
+test("the workflow runs the default branch's rules and cannot approve a PR", () => {
+  const workflow = readFileSync(
+    new URL("../workflows/pr-evidence.yml", import.meta.url),
+    "utf8",
+  );
+  const refs = [...workflow.matchAll(/^\s+ref: (.+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(refs, ["${{ github.event.repository.default_branch }}"]);
+  assert.equal(workflow.match(/uses: actions\/checkout@/g).length, 1);
+  assert.doesNotMatch(workflow, /pull-requests: write/);
+});

@@ -11,6 +11,11 @@ name: PR Evidence
 # Same trigger and fork trade as pr-links.yml: `pull_request`, so a fork or
 # Dependabot run gets a read-only token, and the job skips both rather than
 # fail on a 403.
+#
+# The step holds a write token, so it runs the rules from the default branch,
+# never from the PR. Not the PR's base: a stacked PR's base is another branch
+# anyone with push access can edit. A change to the rules takes effect once it
+# merges; lint.yml tests the copy in the PR.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, labeled, unlabeled]
@@ -18,7 +23,7 @@ on:
 permissions:
   contents: read
   issues: write
-  pull-requests: write
+  pull-requests: read # list changed files; issues: write covers the comment
 
 concurrency:
   group: pr-evidence-${{ github.event.pull_request.number }}
@@ -35,6 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: |
             .github/scripts
             scripts/slop
@@ -45,10 +51,12 @@ jobs:
         continue-on-error: true
         with:
           script: |
-            const workspace = process.env.GITHUB_WORKSPACE;
-            const { MARKER, commentBody, evaluate, exemption } = await import(
-              `${workspace}/.github/scripts/pr-evidence.mjs`
-            );
+            const rules = `${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-evidence.mjs`;
+            if (!require('fs').existsSync(rules)) {
+              core.notice('The default branch has no evidence rules yet, so this PR cannot be checked from trusted code.');
+              return;
+            }
+            const { MARKER, commentBody, evaluate, exemption } = await import(rules);
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
             const issue_number = pr.number;
