@@ -20,6 +20,11 @@ description: Plan a complete MCPJam Benchmark in Preview, check a member’s app
 
 ## Resume from a fresh client
 
-Call `get_benchmark_approval` with the project and the request ID for this run. Wait while pending. Stop unless approved and current. If `selection` is missing, stop rather than guessing. Pass `{project, ...status.selection}` to `plan_eval_benchmark`. Compare both hashes and the ordered pins with the approval. Check the original allowance again. Stop on any mismatch.
+The project alone cannot list pending requests through hosted MCP. As the original requester, recover the saved review link or ask the member for it. Use its `project` and `approval` values as `project` and `requestId` for `get_benchmark_approval`. Those two IDs also work without the link. Never create a replacement request to find a missing one.
+
+- Pending: wait for the member’s decision.
+- `status: "running"` with `nextAction: "wait"`: the selection and allowance ID are intentionally withheld. Keep the exact payload and key. Do not re-plan or launch. Poll the same request with backoff and re-read it after the lease closes.
+- Active with `nextAction: "check_plan"`: require the selection, allowance ID and ordered pins. Pass `{project, ...status.selection}` to `plan_eval_benchmark`. Compare both hashes and the ordered pins with the approval. Recheck the original allowance and remaining balance.
+- Stop on any mismatch, unavailable approval, missing active fields, declined, expired, revoked, stale or exhausted approval, or any other state. Never retry a terminal refusal.
 
 Save the key and exact payload before sending. On interruption, check saved runs and approval again. Repeat the identical payload with the same key until complete. Never replace an existing key on recovery, even if it differs from the recipe above. If an earlier attempt may have used a different key, recover it first or stop.

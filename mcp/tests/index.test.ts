@@ -498,6 +498,11 @@ describe("tools listed per caller", () => {
           expect(guideText).toContain("requestKey: originalRequestId");
           expect(guideText).toContain("requestKey: verificationRequestId");
           expect(guideText).toContain("Never replace an existing key");
+          expect(guideText).toContain("project alone cannot list pending requests");
+          expect(guideText).toContain('status: "running"');
+          expect(guideText).toContain('nextAction: "wait"');
+          expect(guideText).toContain("Do not re-plan or launch");
+          expect(guideText).toContain("revoked");
           expect(guideText).toContain("original plan hash");
           expect(guideText).toContain("new verification request ID");
           expect(guideText).toContain("new approved plan and input hashes");
