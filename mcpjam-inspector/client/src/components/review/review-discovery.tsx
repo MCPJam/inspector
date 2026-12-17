@@ -10,7 +10,10 @@ import {
 } from "./review-api";
 import { SessionReader, useTraces } from "./review-reader";
 
-export type Choices = Record<string, "included" | "kept" | "dismissed">;
+export type Choices = Record<
+  string,
+  { noteId: string; decision: "included" | "kept" | "dismissed" }
+>;
 
 type Props = {
   scope: DiscoveryScope;
@@ -73,7 +76,7 @@ function Matches({
         <ul className="divide-y divide-border">
           {rows.map((row, index) => {
             const id = row.sessionId;
-            const choice = choices[id];
+            const choice = choices[id]?.decision;
             const expanded = open === id;
             return (
               <li key={id} className="space-y-2 py-3 text-sm">
@@ -160,10 +163,13 @@ function Matches({
                         onClick={() =>
                           setChoices((c) => ({
                             ...c,
-                            [id]:
-                              earlier || row.runId !== runId
-                                ? "kept"
-                                : "included",
+                            [id]: {
+                              noteId,
+                              decision:
+                                earlier || row.runId !== runId
+                                  ? "kept"
+                                  : "included",
+                            },
                           }))
                         }
                       >
@@ -173,7 +179,10 @@ function Matches({
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                          setChoices((c) => ({ ...c, [id]: "dismissed" }))
+                          setChoices((c) => ({
+                            ...c,
+                            [id]: { noteId, decision: "dismissed" },
+                          }))
                         }
                       >
                         Dismiss

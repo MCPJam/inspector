@@ -116,7 +116,7 @@ function NewFinding({
   const ready = ticked.length > 0 && title.trim().length > 0;
   const [choices, setChoices] = useState<Choices>({});
   const sessionIds = Object.keys(choices).filter(
-    (id) => choices[id] === "included",
+    (id) => choices[id].decision === "included",
   );
   const controls = (
     <div className="flex flex-wrap items-center gap-2">
@@ -153,7 +153,16 @@ function NewFinding({
               checked={ticked.includes(n._id)}
               aria-label={`Include note: ${n.body}`}
               onCheckedChange={(on) => {
-                if (!on && source === n._id) setSource(null);
+                if (!on) {
+                  if (source === n._id) setSource(null);
+                  setChoices((current) =>
+                    Object.fromEntries(
+                      Object.entries(current).filter(
+                        ([, choice]) => choice.noteId !== n._id,
+                      ),
+                    ),
+                  );
+                }
                 setTicked((t) =>
                   on ? [...t, n._id] : t.filter((id) => id !== n._id),
                 );
