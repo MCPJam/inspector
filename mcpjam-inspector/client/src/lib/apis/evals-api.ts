@@ -388,6 +388,7 @@ async function postEvalRequest<TResponse>(
           details?: {
             reason?: unknown;
             rule?: unknown;
+            recovery?: unknown;
             serverId?: unknown;
             serverName?: unknown;
             cause?: unknown;
@@ -448,6 +449,10 @@ async function postEvalRequest<TResponse>(
     }
     if (typeof details?.rule === "string") {
       (error as Error & { rule?: string }).rule = details.rule;
+    }
+    // A credit refusal's next step, so the sheet offers it instead of a sentence.
+    if (details?.recovery !== undefined) {
+      (error as Error & { recovery?: unknown }).recovery = details.recovery;
     }
     // A mock whose sign-in the person must fix, so the sheet can offer Sign in.
     const mockSignIn = readMockRunSignInRefusal(details);

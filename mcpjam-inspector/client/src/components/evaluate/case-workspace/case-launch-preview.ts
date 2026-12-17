@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
+import { toastCreditRefusal } from "@/components/billing/credit-refusal";
 import { modelTarget, modelTargetKey } from "@/lib/model-target";
 import { isModelFree } from "@/shared/steps";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
@@ -124,6 +125,7 @@ export async function startCaseReview(
     finishCaseLaunch(id);
   } catch (error) {
     if (id) finishCaseLaunch(id, true);
+    if (toastCreditRefusal(error, id)) return;
     toast.error(
       aiLaunchRefusalSentence(error) ??
         getBillingErrorMessage(error, "Could not start this run. Try again."),

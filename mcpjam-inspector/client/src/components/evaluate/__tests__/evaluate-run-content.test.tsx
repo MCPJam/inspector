@@ -19,6 +19,16 @@ import {
 
 import { PASS_WORDS } from "./pass-words";
 import { EvaluateRunContent } from "../evaluate-run-content";
+vi.mock("@/components/billing/CreditRefusalNotice", () => ({
+  CreditRefusalNotice: (props: {
+    refusal: { recovery?: { action: string } };
+    surface?: string;
+  }) => (
+    <div data-testid="credit-refusal" data-surface={props.surface}>
+      {props.refusal.recovery?.action}
+    </div>
+  ),
+}));
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
 import type { UnifiedFindingsSectionProps } from "../unified-findings-section";
 
@@ -263,6 +273,33 @@ afterEach(() => {
 });
 
 describe("EvaluateRunContent", () => {
+  it("shows the credit step, not a verdict, for a run the platform fee refused", () => {
+    renderContent({
+      run: {
+        ...RUN,
+        status: "failed",
+        result: "failed",
+        stopReason: "platform_fee_required",
+        creditRecovery: {
+          version: 1,
+          reason: "platform_fee_required",
+          action: "upgrade_plan",
+          actor: "caller",
+          plan: "pro",
+        },
+      } as EvalSuiteRun,
+      iterations: [],
+    });
+    expect(screen.getByTestId("credit-refusal")).toHaveTextContent(
+      "upgrade_plan",
+    );
+    expect(screen.getByTestId("credit-refusal")).toHaveAttribute(
+      "data-surface",
+      "run",
+    );
+    expect(screen.queryByTestId("unified-findings-section")).toBeNull();
+  });
+
   it("hides findings and the fallback explanation on the run report", () => {
     detailState.current = {
       ...detailState.current,

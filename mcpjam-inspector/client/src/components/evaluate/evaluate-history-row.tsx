@@ -119,6 +119,7 @@ export function historyResult(rows: readonly RunOutcomeFields[]): string {
   // A real verdict, and NOT a failure: the run could not be measured well
   // enough to decide. Named rather than folded into either side.
   if (outcomes.some((it) => it === "inconclusive")) return "Inconclusive";
+  if (outcomes.some((it) => it === "did_not_start")) return "Did not start";
   if (outcomes.every((it) => it === "passed")) return "Passed";
   return "No result";
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFetchResponse } from "@/test";
 
 const authFetchMock = vi.fn();
@@ -57,6 +57,39 @@ describe("a refused eval launch", () => {
     expect(runsOnMcpjamInstead(failure)).toBe(true);
   });
 
+  it("keeps a credit refusal's recovery through the rethrow the run sheet catches", async () => {
+    const recovery = {
+      version: 1,
+      reason: "platform_fee_required",
+      action: "upgrade_plan",
+      actor: "caller",
+      plan: "pro",
+    };
+    authFetchMock.mockResolvedValue(
+      createFetchResponse(
+        {
+          code: "FORBIDDEN",
+          message: "Out of MCPJam credits.",
+          details: { reason: "PLATFORM_FEE_REQUIRED", recovery },
+        },
+        403,
+      ),
+    );
+    const failure = await runEvals({
+      projectId: "project-1",
+      serverIds: ["srv_a"],
+      tests: [],
+    }).catch((error: unknown) => error);
+
+    expect(launchReasonOf(failure)).toEqual({
+      reason: "PLATFORM_FEE_REQUIRED",
+      recovery,
+    });
+    expect(
+      launchReasonOf(withLaunchReason(new Error("rethrown"), failure)),
+    ).toEqual({ reason: "PLATFORM_FEE_REQUIRED", recovery });
+  });
+
   it("adds neither when the refusal names no reason", async () => {
     const failure = await refusedLaunch({ field: "tests" });
 
@@ -106,6 +139,11 @@ describe("an eval launch the organization cannot pay for", () => {
   beforeEach(() => {
     authFetchMock.mockReset();
     trackMock.mockReset();
+    vi.setSystemTime(Date.now() + 60_000);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it.each(["PLATFORM_FEE_REQUIRED", "ORGANIZATION_SPEND_BUDGET_REACHED"])(

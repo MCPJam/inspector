@@ -12,6 +12,12 @@ import {
   type AiLaunchProblem,
 } from "@/lib/ai-launch-problems";
 import { AiLaunchProblemsList } from "@/components/shared/ai-launch-problems-list";
+import { CreditRefusalNotice } from "@/components/billing/CreditRefusalNotice";
+import {
+  creditRefusalOf,
+  startedLineOf,
+  type CreditRefusal,
+} from "@/components/billing/credit-refusal";
 import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
@@ -71,6 +77,10 @@ import {
   onlyModelFreeCases,
   supportsLiveSkillCases,
 } from "@/lib/evals/case-run-steps";
+
+import { selectReviewTargets } from "./suite-run-review-targets";
+
+export { selectReviewTargets };
 
 type ReviewEnvironment = Pick<
   ProjectEnvironmentView,
@@ -158,39 +168,6 @@ export function suiteReviewTargets(
       detail: undefined,
     },
   ];
-}
-
-export function selectReviewTargets(
-  suite: EvalSuite,
-  selected: readonly string[],
-): EvalSuite {
-  if (selected.length === 0)
-    throw new Error("Select at least one client and model.");
-  const filtered = suite.environmentIds?.length
-    ? {
-        ...suite,
-        environmentIds: suite.environmentIds.filter((id) =>
-          selected.includes(id),
-        ),
-      }
-    : suite.hostAttachments?.length
-      ? {
-          ...suite,
-          hostAttachments: suite.hostAttachments.filter((host) =>
-            selected.includes(host.namedHostId),
-          ),
-        }
-      : suite;
-  if (
-    (suite.environmentIds?.length && !filtered.environmentIds?.length) ||
-    (suite.hostAttachments?.length &&
-      !suite.environmentIds?.length &&
-      !filtered.hostAttachments?.length)
-  )
-    throw new Error(
-      "The selected targets are no longer attached to this suite.",
-    );
-  return filtered;
 }
 
 export function SuiteRunReview(props: SuiteRunReviewProps) {
@@ -287,6 +264,11 @@ export function SuiteRunReviewContent({
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
   const [cloudOnly, setCloudOnly] = useState(false);
+  // A launch refused over credits shows its step in place of a sentence.
+  const [creditRefusal, setCreditRefusal] = useState<{
+    refusal: CreditRefusal;
+    startedLine?: string;
+  } | null>(null);
   const [connecting, setConnecting] = useState(false);
   // A failed start's reason is about that setup; a different one gets a
   // fresh try.
@@ -296,6 +278,7 @@ export function SuiteRunReviewContent({
     setMockSignIn(null);
     setLaunchProblems([]);
     setCloudOnly(false);
+    setCreditRefusal(null);
   }, [iterations, selected, runAccounts, matrix?.signature]);
   const lock = useRef(false);
   const count = Number(iterations);
@@ -409,6 +392,7 @@ export function SuiteRunReviewContent({
     setStartingAction(action);
     setLaunchProblems([]);
     setCloudOnly(false);
+    setCreditRefusal(null);
     try {
       await onStart(
         matrix
@@ -432,6 +416,14 @@ export function SuiteRunReviewContent({
       if (!isCaseRun) rememberIterations(suite._id, count);
       onClose();
     } catch (failure) {
+      const credit = creditRefusalOf(failure);
+      if (credit) {
+        setCreditRefusal({
+          refusal: credit,
+          startedLine: startedLineOf(failure),
+        });
+        return;
+      }
       if (failure instanceof EvalServerConnectionError) {
         setConnectionError(failure);
         return;
@@ -717,6 +709,13 @@ export function SuiteRunReviewContent({
               checked={writesChecked}
               disabled={starting}
               onCheckedChange={setWritesChecked}
+            />
+          ) : null}
+          {creditRefusal ? (
+            <CreditRefusalNotice
+              projectId={projectId ?? suite.projectId}
+              refusal={creditRefusal.refusal}
+              startedLine={creditRefusal.startedLine}
             />
           ) : null}
           {footerError ? (

@@ -14,6 +14,7 @@ import type { MockRunSignInRefusal } from "@/shared/mock-sign-in-refusal";
 type WithReason = Error & {
   reason?: string;
   rule?: string;
+  recovery?: unknown;
   mockSignIn?: MockRunSignInRefusal;
 };
 
@@ -34,17 +35,19 @@ const MCPJAM_ORIGIN =
 
 export function launchReasonOf(
   error: unknown,
-): Pick<WithReason, "reason" | "rule" | "mockSignIn"> {
+): Pick<WithReason, "reason" | "rule" | "recovery" | "mockSignIn"> {
   if (!(error instanceof Error)) return {};
-  const { reason, rule, mockSignIn } = error as WithReason;
+  const { reason, rule, recovery, mockSignIn } = error as WithReason;
   return {
     ...(typeof reason === "string" ? { reason } : {}),
     ...(typeof rule === "string" ? { rule } : {}),
+    // A credit refusal's next step, parsed where it is shown.
+    ...(recovery !== undefined ? { recovery } : {}),
     ...(mockSignIn ? { mockSignIn } : {}),
   };
 }
 
-/** `target`, carrying `source`'s refusal reason and rule when it has them. */
+/** `target`, carrying `source`'s refusal reason, rule and recovery when it has them. */
 export function withLaunchReason<E extends Error>(target: E, source: unknown): E {
   Object.assign(target, launchReasonOf(source));
   return target;
