@@ -68,16 +68,12 @@ import {
   rememberRunView,
 } from "./run-result-pages/run-view-memory";
 
-const STATUS_LABEL: Record<CellStatus, string> = {
+const STATUS_LABEL: Record<(typeof STATUS_ORDER)[number], string> = {
   failed: "Failures",
   passed: "Passed",
   running: "Running",
   queued: "Queued",
   cancelled: "Cancelled",
-  // Shown on the cell, not offered as a filter: a recording that ended is a
-  // finished result, the way the grid treated it before the cell moved out.
-  left_recording: "Left the recording",
-  setup_failed: "Setup failed",
 };
 const STATUS_ORDER = [
   "failed",
