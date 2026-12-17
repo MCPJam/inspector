@@ -217,15 +217,20 @@ const HOST_GRADIENTS = new Map<string, HostGradient>(Object.entries({
 } satisfies Record<string, HostGradient>));
 
 const HOST_GRADIENT_ALIASES = new Map([
+  ["claude-android", "claude"],
   ["claude-code", "claude"],
   ["claude-code-desktop", "claude"],
   ["claude-code-web", "claude"],
   ["claude-desktop", "claude"],
+  ["claude-ios", "claude"],
+  ["chatgpt-android", "chatgpt"],
   ["chatgpt-desktop", "chatgpt"],
+  ["chatgpt-ios", "chatgpt"],
   ["chatgpt-work", "chatgpt"],
   ["chatgpt-work-desktop", "chatgpt"],
   ["codex-cli", "codex"],
   ["cursor-cli", "cursor"],
+  ["github-copilot", "copilot-cli"],
 ]);
 
 const DARK_HOST_ARTWORK = new Set(["cursor", "notion", "grokbot", "muse"]);
