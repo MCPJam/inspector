@@ -14,6 +14,7 @@ import { useEventsEnabledState } from "@/hooks/useEventsEnabled";
 import { useEventsAccess } from "@/hooks/use-events-access";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { isHostedMode } from "@/lib/apis/mode-client";
+import { isRecord } from "@/lib/host-capabilities";
 import {
   EVENT_SUBSCRIPTIONS_API,
   buildHostedEventDescriptor,
@@ -74,10 +75,35 @@ export interface ServerEventCatalog {
   error?: string;
 }
 
+type PlaygroundEventsHost = EventsSupportHost & { hostStyle?: string };
+
+// Codex also sends ChatGPT's hostInfo and clientInfo. Disambiguate using the
+// saved preset, never the Playground's rendering preference or the model.
+const chatGptPresets = new Set([
+  "chatgpt",
+  "chatgpt-desktop",
+  "chatgpt-ios",
+  "chatgpt-android",
+  "chatgpt-work",
+  "chatgpt-work-desktop",
+]);
+
+function requiresTopLevelEvents(host: PlaygroundEventsHost | null) {
+  if (!host?.hostStyle || !chatGptPresets.has(host.hostStyle)) return false;
+  const profile = host.mcpProfile;
+  const apps = isRecord(profile) && profile.apps;
+  const init = isRecord(apps) && apps.uiInitialize;
+  return (
+    isRecord(init) &&
+    isRecord(init.hostInfo) &&
+    init.hostInfo.name === "chatgpt"
+  );
+}
+
 function useRuntime(
   projectId: string | null,
   activeHostId: string | null,
-  activeHost: EventsSupportHost | null,
+  activeHost: PlaygroundEventsHost | null,
   featureEnabled: boolean,
 ) {
   const state = usePlaygroundStateContext();
@@ -122,6 +148,23 @@ function useRuntime(
     );
   }, [agentScope]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
+  const topLevelOnly = requiresTopLevelEvents(activeHost);
+  const forClient = (entry: ServerEventCatalog): ServerEventCatalog => {
+    const { catalog, serverName } = entry;
+    if (
+      !topLevelOnly ||
+      !catalog?.support.declared ||
+      isRecord(catalog.rawCapabilities?.events)
+    ) {
+      return entry;
+    }
+    return {
+      serverName,
+      error: catalog.support.beta
+        ? "ChatGPT can’t see these events because the server declares only the Beta extension. Also declare capabilities.events."
+        : "ChatGPT can’t see these events. Declare capabilities.events on the server.",
+    };
+  };
   const [loading, setLoading] = useState(false);
   // A soft read: this list only refreshes the status of hosted connections.
   // When it fails, the Playground must stay open.
@@ -657,10 +700,10 @@ function useRuntime(
     host,
     hosted,
     bindings,
-    catalogs,
+    catalogs: topLevelOnly ? catalogs.map(forClient) : catalogs,
     loading,
     refresh,
-    loadCatalog,
+    loadCatalog: async (name: string) => forClient(await loadCatalog(name)),
     add,
     retarget,
     /** The live connections, ahead of the next render. */
@@ -697,7 +740,7 @@ export function PlaygroundEventsProvider({
   children: ReactNode;
   projectId: string | null;
   hostId: string | null;
-  host: EventsSupportHost | null;
+  host: PlaygroundEventsHost | null;
 }) {
   const enabled = useEventsEnabledState() === true;
   const runtime = useRuntime(projectId, hostId, host, enabled);

@@ -1,6 +1,10 @@
 import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_AGENT_TOOL_NAMES } from "@/shared/event-agent-tools";
+import {
+  bundledHostCompatCatalog,
+  getCatalogTemplate,
+} from "@mcpjam/sdk/host-compat";
 import type { EventsFeedEntryView } from "@/shared/events-api";
 import type { UseEventsFeedOptions } from "@/components/events/use-events-feed";
 import {
@@ -139,6 +143,61 @@ beforeEach(() => {
     consecutiveFailures: 0,
     locality: "local",
   });
+});
+
+describe("Playground event discovery", () => {
+  const beta = { extensions: { "io.modelcontextprotocol/events": {} } };
+  it.each([
+    ["chatgpt", beta, false],
+    ["chatgpt-desktop", beta, false],
+    ["chatgpt", { events: {} }, true],
+    ["chatgpt-desktop", { ...beta, events: {} }, true],
+    ["mcpjam", beta, true],
+    ["codex", beta, true],
+  ] as const)(
+    "%s with %j: visible=%s",
+    async (id, rawCapabilities, visible) => {
+      agentState(null);
+      mocks.catalog.mockResolvedValue({
+        events: [flightEvent],
+        support: { declared: true, beta: "extensions" in rawCapabilities },
+        rawCapabilities,
+      });
+      const client = getCatalogTemplate(bundledHostCompatCatalog(), id);
+      expect(client).toBeDefined();
+      await act(async () => {
+        render(
+          <PlaygroundEventsProvider
+            projectId="project"
+            hostId={id}
+            host={client ?? null}
+          >
+            <Consumer />
+          </PlaygroundEventsProvider>,
+        );
+      });
+      expect(!!executor.snapshot()).toBe(visible);
+      const list = await executor.execute(
+        EVENT_AGENT_TOOL_NAMES.listEventTypes,
+        crypto.randomUUID(),
+        { server: "flights" },
+      );
+      expect(list.content[0].text.includes(flightEvent.name)).toBe(visible);
+      await act(async () => {
+        const result = await executor.execute(
+          EVENT_AGENT_TOOL_NAMES.subscribe,
+          crypto.randomUUID(),
+          subscribeInput,
+        );
+        if (!visible) {
+          expect(result.isError).toBe(true);
+          expect(runtime?.catalogs[0].error).toContain("capabilities.events");
+          expect(result.content[0].text).toContain("capabilities.events");
+        }
+      });
+      expect(mocks.create).toHaveBeenCalledTimes(visible ? 1 : 0);
+    },
+  );
 });
 
 describe("the agent's subscription is Connect event's subscription", () => {
