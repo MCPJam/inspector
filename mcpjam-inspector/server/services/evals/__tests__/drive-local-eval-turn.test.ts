@@ -14,7 +14,7 @@ vi.mock("ai", async () => {
 import { APICallError, NoOutputGeneratedError } from "ai";
 import { toolCallMetadataOf } from "@mcpjam/sdk";
 import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
-import { driveLocalEvalTurn } from "../drive-local-eval-turn";
+import { driveLocalEvalTurn, localTraceMessages } from "../drive-local-eval-turn";
 import type {
   DriveLocalEvalTurnParams,
   LocalModelCallSettled,
@@ -494,5 +494,58 @@ describe("driveLocalEvalTurn trace context", () => {
   it("an iteration with no plan sends nothing", async () => {
     const { seen } = await callSearch();
     expect(toolCallMetadataOf(seen)).toBeUndefined();
+  });
+});
+
+describe("model-free pinned trace", () => {
+  async function drive(queries: string[], results: unknown[]) {
+    const p = params({ resolvePinnedServerKey: () => "fixed" });
+    p.acc.pinnedTrace = new Map();
+    const executeTool = vi.fn(async () => results.shift());
+    Object.assign(p.mcpClientManager, {executeTool});
+    p.browser.renderPinnedToolResult = vi.fn();
+    for (const [promptIndex, query] of queries.entries()) {
+      await driveLocalEvalTurn({
+        ...p,
+        promptIndex,
+        promptTurn: {
+          id: String(promptIndex),
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: { serverName: "Fixed search", toolName: "search", arguments: { query } },
+        },
+      });
+    }
+    const messages = localTraceMessages(p.acc);
+    expect(localTraceMessages(p.acc)).toEqual(messages);
+    expect(p.acc.conversationMessages).toHaveLength(queries.length * 2);
+    expect(executeTool).toHaveBeenCalledTimes(queries.length);
+    return { messages, executeTool };
+  }
+
+  it.each([
+    { queries: ["MCPJam", "MCPJam", "MCPJam"] },
+    { queries: ["MCPJam", "search", "MCP"] },
+  ])("records each actual call and result for $queries", async ({ queries }) => {
+    const results = queries.map((query, i) => ({ content: [{ type: "text", text: query + i }] }));
+    const { messages, executeTool } = await drive(queries, [...results]);
+    const ids = new Set<string>();
+    for (const [i, query] of queries.entries()) {
+      const call = messages[i * 3 + 1];
+      const result = messages[i * 3 + 2];
+      expect(executeTool).toHaveBeenNthCalledWith(i + 1, "fixed", "search", { query });
+      expect(call).toMatchObject({ role: "assistant", content: [{ type: "text" }, { type: "tool-call", toolName: "search", input: { query } }] });
+      if (call.role !== "assistant" || typeof call.content === "string" || call.content[1].type !== "tool-call") throw new Error("missing call");
+      const {toolCallId} = call.content[1];
+      ids.add(toolCallId);
+      expect(result).toMatchObject({ role: "tool", content: [{ type: "tool-result", toolName: "search", toolCallId, output: {type:"text", value: JSON.stringify(results[i])} }] });
+    }
+    expect(ids.size).toBe(3);
+  });
+
+  it("marks errors and leaves a missing result unpaired", async () => {
+    const { messages } = await drive(["one", "two"], [{isError:true, content:[]}, undefined]);
+    expect(messages.filter(m => m.role === "tool")).toMatchObject([{content:[{output:{type:"error-text"}}]}]);
+    expect(messages.at(-1)).toMatchObject({role:"assistant", content:[{type:"text"},{type:"tool-call"}]});
   });
 });

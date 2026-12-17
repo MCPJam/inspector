@@ -362,3 +362,30 @@ export async function runPinnedTurn(
     summary: scrubCaseSecrets(summary),
   };
 }
+
+
+export function pinnedTraceMessages(
+  call: ToolCall,
+  toolCallId: string,
+  { summary, toolResult, toolResultIsError }: PinnedTurnResult,
+): ModelMessage[] {
+  const toolName = call.toolName;
+  const messages: ModelMessage[] = [{
+    role: "assistant",
+    content: [
+      { type: "text", text: summary },
+      { type: "tool-call", toolCallId, toolName, input: scrubCaseSecrets(call.arguments) },
+    ],
+  }];
+  if (toolResult !== undefined) {
+    const value = typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult);
+    messages.push({
+      role: "tool",
+      content: [{
+        type: "tool-result", toolCallId, toolName,
+        output: toolResultIsError ? { type: "error-text", value } : { type: "text", value },
+      }],
+    });
+  }
+  return messages;
+}

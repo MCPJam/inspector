@@ -44,6 +44,7 @@ import type { ModelCallCostEvidence } from "@mcpjam/sdk";
 import type { PrepareChatV2Result } from "../../utils/chat-v2-orchestration.js";
 import {
   buildPinnedTurnAccounting,
+  pinnedTraceMessages,
   runPinnedTurn,
   type PinnedCallEvidence,
 } from "./pinned-turn.js";
@@ -68,6 +69,7 @@ import {
 import type { ToolTraceContextPlan } from "../trace-context/tool-trace-context.js";
 
 export type LocalEvalTurnAcc = {
+  pinnedTrace?: Map<ModelMessage, ModelMessage[]>;
   conversationMessages: ModelMessage[];
   capturedSpans: EvalTraceSpan[];
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
@@ -308,6 +310,14 @@ export async function driveLocalEvalTurn(
       accounting.userMessage,
       accounting.assistantMessage
     );
+    if (acc.pinnedTrace && pinnedResult.toolCall && pinnedResult.toolCallId) {
+      const { toolCall, toolCallId } = pinnedResult;
+      accounting.toolCalls = [{ ...toolCall, toolCallId }];
+      acc.pinnedTrace.set(
+        accounting.assistantMessage,
+        pinnedTraceMessages(toolCall, toolCallId, pinnedResult)
+      );
+    }
     appendToolCallsForPrompt(
       acc.toolsCalledByPrompt,
       promptIndex,
@@ -755,4 +765,11 @@ export async function driveLocalEvalTurn(
   acc.activeCompletedStepCount = 0;
 
   return { kind: "completed" };
+}
+
+
+// Expand only for persistence. Grading and subsequent turns keep their original text.
+export function localTraceMessages(acc: LocalEvalTurnAcc, messages = acc.conversationMessages): ModelMessage[] {
+  const trace = acc.pinnedTrace;
+  return trace ? messages.flatMap(message => trace.get(message) ?? [message]) : messages;
 }
