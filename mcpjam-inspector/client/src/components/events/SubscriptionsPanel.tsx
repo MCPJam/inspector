@@ -145,7 +145,8 @@ export function SubscriptionCard({
     >
       <div className="mb-4 space-y-3">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          Subscriptions <ChevronRight className="size-3" />
+          <span className="shrink-0">Subscriptions</span>
+          <ChevronRight className="size-3 shrink-0" />
           <span className="font-mono">
             {subscription.serverSubscriptionId ?? subscription.id}
           </span>
@@ -209,7 +210,7 @@ export function SubscriptionCard({
           </span>
           <span>{subscription.mode}</span>
         </div>
-        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3 pt-2 text-xs">
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.25rem),1fr))] gap-3 pt-2 text-xs">
           <div>
             <dt className="mb-1 text-muted-foreground">
               Server subscription ID
@@ -220,7 +221,7 @@ export function SubscriptionCard({
           </div>
           <div className="min-w-0">
             <dt className="mb-1 text-muted-foreground">Arguments</dt>
-            <dd className="truncate font-mono">
+            <dd className="line-clamp-2 font-mono">
               {JSON.stringify(subscription.arguments ?? {})}
             </dd>
           </div>

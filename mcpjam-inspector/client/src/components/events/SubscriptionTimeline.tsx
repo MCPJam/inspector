@@ -87,7 +87,7 @@ function Arrival({
             </span>
             <EntryFlags entry={entry} />
           </span>
-          <ChevronRight className="size-4 shrink-0 group-data-[state=open]:rotate-90" />
+          <ChevronRight className="order-2 ml-2 size-4 shrink-0 group-data-[state=open]:rotate-90" />
         </CollapsibleTrigger>
         {entry.error && (
           <p className="break-words pb-2 pl-7 text-destructive @sm:pl-25">
