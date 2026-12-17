@@ -1,6 +1,7 @@
 ---
 "@mcpjam/inspector": patch
 "@mcpjam/sdk": patch
+"@mcpjam/python": minor
 "@mcpjam/widget-react": patch
 ---
 
