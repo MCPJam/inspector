@@ -144,6 +144,7 @@ export type RoundLaunch = {
 };
 
 export type SuiteRunRecorder = {
+  benchmarkJourney?: BenchmarkLaunch;
   runId: string;
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
@@ -965,7 +966,7 @@ export const startSuiteRunWithRecorder = async ({
       toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),
-      ...(benchmark && { benchmarkProof: signBenchmark(benchmark) }),
+      ...(benchmark && { benchmarkProof: signBenchmark(benchmark), scenarioSelection }),
       ...(scenarioSelection && journey && {
         scenarioSelection,
         journeyHostedProof: signJourneyLaunch(journey, {
@@ -1142,6 +1143,7 @@ export const startSuiteRunWithRecorder = async ({
     suiteId,
     runId,
   });
+  if (benchmark && scenarioSelection) recorder.benchmarkJourney = benchmark;
   if (experiment) {
     // The first writer response can be lost before anything executes.
     // Registration elects a single executor even if a retry gets there first.

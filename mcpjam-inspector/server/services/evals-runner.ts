@@ -8027,7 +8027,14 @@ const runHostedIterationWithBrowser = async (
   const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
   // and each turn records the vendor's window, joined into the iteration's video.
   const webTurnVideos = isWebClientRuntimeId(resolvedExecution.harness) ? createWebTurnVideos() : undefined;
+  const benchmark = isModelFreeCase(test) ? undefined : recorder?.benchmarkJourney;
+  if (benchmark && (!iterationId || !steps.length || steps.some((step) => step.kind !== "prompt")))
+    throw new Error("Choose a hosted Journey with a scripted prompt prefix.");
   const hostedHandlers = buildHostedStepHandlers({
+    ...(benchmark && recorder && iterationId && { benchmarkIteration: {
+      benchmark, runId: String(recorder.runId), iterationId: String(iterationId),
+      prompts: steps.flatMap((step) => step.kind === "prompt" ? [step.prompt] : []),
+    } }),
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
     ...(webTurnSteps ? { webTurnSteps } : {}),
     ...(webTurnVideos ? { webTurnVideos } : {}),
@@ -8228,7 +8235,8 @@ const runHostedIterationWithBrowser = async (
   try {
     result = await executeStepsWithClientControls({
       setupFailure: capture?.setupFailure,
-      steps,
+      // The bounded driver consumes the entire prefix and continuation once.
+      steps: benchmark ? steps.slice(0, 1) : steps,
       state: stepState,
       browser: webTurnSteps ? webTurnSteps.route(browser) : browser,
       handlers: capture?.observe(hostedHandlers) ?? hostedHandlers,

@@ -103,6 +103,7 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewQueue:similarSessions": "Only a reviewer compares sessions from their own notes after revealing outcomes.",
   "evalRunStarts:decideBenchmarkApproval": "Only a member may grant or decline spending in Inspector.",
+  "evalRunStarts:withdrawBenchmarkApproval": "Only a member may withdraw spending approval in Inspector.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
   "reviewFindings:getResolution": "Only members can inspect private verification evidence.",

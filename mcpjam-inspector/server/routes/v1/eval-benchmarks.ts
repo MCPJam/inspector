@@ -151,7 +151,7 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
     if (
       !idempotencyKey ||
       cell.reason ||
-      (evalScenarioRevisionId && !cell.estimate?.journeyCapability)
+      (!cell.mock && !cell.preview)
     )
       throw unsupportedJourneyLaunch();
     const { runId, status } = await startHostedEval(

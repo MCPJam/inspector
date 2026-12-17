@@ -1,4 +1,7 @@
-import {verifyPreview,type TargetManager} from "../../routes/v1/climb-target.js";
+import {
+  verifyPreview,
+  type TargetManager,
+} from "../../routes/v1/climb-target.js";
 import { createHmac } from "node:crypto";
 import type { ConvexHttpClient } from "convex/browser";
 import type {
@@ -52,17 +55,23 @@ export function signBenchmark({ review, cellIndex, subject }: BenchmarkLaunch) {
   };
 }
 
-export async function verifyBenchmarkPreview(benchmark:BenchmarkLaunch|undefined, manager:TargetManager, open:()=>Promise<{manager:TargetManager & {disconnectAllServers():Promise<unknown>}}>) {
-        if (benchmark?.preview) {
-          const preview = benchmark.preview;
-          await verifyPreview(preview, manager);
-          benchmark.verifyCompletion = async () => {
-            const fresh = await open();
-            try {
-              await verifyPreview(preview, fresh.manager);
-            } finally {
-              await fresh.manager.disconnectAllServers();
-            }
-          };
-        }
+export async function verifyBenchmarkPreview(
+  benchmark: BenchmarkLaunch | undefined,
+  manager: TargetManager,
+  open: () => Promise<{
+    manager: TargetManager & { disconnectAllServers(): Promise<unknown> };
+  }>,
+) {
+  if (benchmark?.preview) {
+    const preview = benchmark.preview;
+    await verifyPreview(preview, manager);
+    benchmark.verifyCompletion = async () => {
+      const fresh = await open();
+      try {
+        await verifyPreview(preview, fresh.manager);
+      } finally {
+        await fresh.manager.disconnectAllServers();
+      }
+    };
+  }
 }

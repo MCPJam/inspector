@@ -2622,7 +2622,7 @@ export async function prepareEvalRun(
   request: RunEvalsWithManagerRequest,
   experiment?: import("../../services/evals/recorder.js").RoundLaunch,
 ): Promise<PreparedEvalRun> {
-  if (request.scenarioSelection && (!request.journey || experiment || !request.suiteId)) {
+  if (request.scenarioSelection && ((!request.journey && !request.benchmark) || experiment || !request.suiteId)) {
     throw unsupportedJourneyLaunch();
   }
   const {
@@ -2901,7 +2901,7 @@ export async function prepareEvalRun(
   // the recorder below. `resolvedSuiteId`/`committedCases`/`failedCases` keep
   // their names so the run record + return below still reference them.
   const { suiteId: resolvedSuiteId, caseUpsert: authoredCaseUpsert } =
-    journey && suiteId ? { suiteId, caseUpsert: { committed: [], failed: [] } } : await authorEvalSuite({
+    (journey || request.benchmark) && suiteId ? { suiteId, caseUpsert: { committed: [], failed: [] } } : await authorEvalSuite({
       hostAttachments: request.hostAttachments,
       convexClient,
       tests,
