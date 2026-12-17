@@ -319,7 +319,7 @@ import { http1Fetch } from "../http1-fetch.js";
  * const manager = new MCPClientManager({
  *   everything: {
  *     command: "npx",
- *     args: ["-y", "@modelcontextprotocol/server-everything"],
+ *     args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
  *   },
  *   myServer: {
  *     url: "https://my-server.com/mcp",
@@ -328,7 +328,7 @@ import { http1Fetch } from "../http1-fetch.js";
  * });
  *
  * const tools = await manager.listTools("everything");
- * const result = await manager.executeTool("everything", "add", { a: 1, b: 2 });
+ * const result = await manager.executeTool("everything", "get-sum", { a: 1, b: 2 });
  * ```
  */
 /**
