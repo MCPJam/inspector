@@ -39,6 +39,8 @@ export const AGENT_PATH_PREDICATE_KINDS: ReadonlySet<string> = new Set([
 export interface PinnedCallRecord extends PinnedCallEvidence {
   stepId: string;
   stepIndex: number;
+  /** Turn ordinal (`stepTurnIndices`) whose bucket holds this step's calls. */
+  turnOrdinal?: number;
   toolName: string;
   /** Where this step's own calls sit in `StepExecutionState.toolCalls`. */
   callIndices: number[];
@@ -79,11 +81,12 @@ export function recordPinnedCall(
   args: {
     step: ToolCallStep;
     stepIndex: number;
+    turnOrdinal?: number;
     outcome: StepEngineOutcome;
     callsBefore: number;
   },
 ): void {
-  const { step, stepIndex, outcome, callsBefore } = args;
+  const { step, stepIndex, turnOrdinal, outcome, callsBefore } = args;
   const callIndices: number[] = [];
   for (let i = callsBefore; i < state.toolCalls.length; i++) {
     callIndices.push(i);
@@ -94,6 +97,7 @@ export function recordPinnedCall(
     ...outcome.pinnedCall,
     stepId: step.id,
     stepIndex,
+    ...(turnOrdinal !== undefined ? { turnOrdinal } : {}),
     toolName: step.toolName,
     callIndices,
   });

@@ -91,6 +91,8 @@ import { parseBrowserToolPolicy } from "./evals/browser-tool-policy.js";
 import {
   collectToolAnnotations,
   collectToolDeclarations,
+  declarationsToToolInventory,
+  toTranscriptToolInventory,
 } from "./evals/transcript-evidence";
 import { browserApprovalDeliveryFor } from "./evals/browser-tool-policy.js";
 import { evalBoxFilesystemIsReachable } from "./evals/eval-box-access";
@@ -5323,9 +5325,9 @@ const runLocalIteration = async ({
   budgets,
   iterationDeadlineAt = Date.now() + budgets.unitTimeoutMs,
   sandboxWait,
-  // Suite-level raw set retained for `toolSignals`; per-iteration tool prep
-  // is delegated to prepareChatV2 below.
-  tools: _suiteTools,
+  // Suite-level raw set retained for `toolSignals` and model-free fallback;
+  // per-iteration tool prep for model cases is delegated to prepareChatV2 below.
+  tools: suiteTools,
   selectedServers,
   mcpClientManager,
   recorder,
@@ -6198,7 +6200,42 @@ const runLocalIteration = async ({
       buildSinks: makeSinks,
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
-    const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+    const stepState = createStepExecutionState({
+      ...toolDeclarations,
+      accountRouting,
+      getToolInventory: () => {
+        if (prepared?.allTools) {
+          return toTranscriptToolInventory(
+            selectionDiscoveryForFinish
+              ? narrowToolsToAdvertised(
+                  prepared.allTools,
+                  selectionDiscoveryForFinish.progressivePlan,
+                  selectionDiscoveryForFinish.discoveryState,
+                )
+              : prepared.allTools,
+            collectToolAnnotations(mcpClientManager, selectedServers),
+            toolDeclarations,
+          );
+        }
+        const captured = collectToolDeclarations(
+          mcpClientManager,
+          selectedServers,
+        );
+        if (
+          captured.declarationsCaptured === "complete" ||
+          (captured.toolDeclarations?.length ?? 0) > 0
+        ) {
+          return declarationsToToolInventory(captured.toolDeclarations);
+        }
+        return Object.keys(suiteTools).length > 0
+          ? toTranscriptToolInventory(
+              suiteTools,
+              collectToolAnnotations(mcpClientManager, selectedServers),
+              captured,
+            )
+          : undefined;
+      },
+    });
     stepState.reviewedToolChecks = reviewedToolChecks;
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
@@ -8246,7 +8283,20 @@ const runHostedIterationWithBrowser = async (
       : {}),
   });
   const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
-  const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+  const stepState = createStepExecutionState({
+    ...toolDeclarations,
+    accountRouting,
+    getToolInventory: () =>
+      toTranscriptToolInventory(
+        narrowToolsToAdvertised(
+          prepared.allTools,
+          prepared.progressivePlan,
+          prepared.discoveryState,
+        ),
+        collectToolAnnotations(mcpClientManager, selectedServers),
+        toolDeclarations,
+      ),
+  });
   let result: Awaited<ReturnType<typeof executeSteps>>;
   let evidenceFailed = false;
   try {
