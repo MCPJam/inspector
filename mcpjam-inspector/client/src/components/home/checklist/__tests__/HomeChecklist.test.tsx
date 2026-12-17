@@ -280,4 +280,71 @@ describe("Sign in recovery on Home checklist", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/evaluate");
     expect(screen.queryByTestId("error-card-action")).not.toBeInTheDocument();
   });
+
+  it("follows a superseded sign-in with ensureServersReady and navigates when the newer attempt connects", async () => {
+    setSingleServer("oauth-srv", { authMethod: "oauth" });
+    mockReconnectServerWithResult.mockResolvedValue({
+      status: "superseded",
+      error: "Reconnection superseded",
+    });
+
+    await openEvalsAndHitReauth("oauth-srv");
+    mockEnsureServersReady.mockResolvedValueOnce({
+      readyServerNames: ["oauth-srv"],
+      missingServerNames: [],
+      failedServerNames: [],
+      reauthServerNames: [],
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("error-card-action"));
+    });
+
+    expect(mockEnsureServersReady).toHaveBeenCalledTimes(2);
+    expect(mockNavigate).toHaveBeenCalledWith("/evaluate");
+    expect(screen.queryByTestId("error-card-action")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Reconnection superseded/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("follows a superseded sign-in with ensureServersReady and leaves a working card when the newer attempt fails", async () => {
+    setSingleServer("oauth-srv", { authMethod: "oauth" });
+    mockReconnectServerWithResult.mockResolvedValueOnce({
+      status: "superseded",
+      error: "Reconnection superseded",
+    });
+
+    await openEvalsAndHitReauth("oauth-srv");
+    mockEnsureServersReady.mockResolvedValueOnce({
+      readyServerNames: [],
+      missingServerNames: [],
+      failedServerNames: ["oauth-srv"],
+      failedServerErrors: { "oauth-srv": "Server unreachable" },
+      reauthServerNames: [],
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("error-card-action"));
+    });
+
+    expect(mockEnsureServersReady).toHaveBeenCalledTimes(2);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(/Reconnection superseded/i),
+    ).not.toBeInTheDocument();
+    const retryButton = screen.getByTestId("error-card-action");
+    expect(retryButton).not.toBeDisabled();
+    expect(retryButton).toHaveTextContent("Reconnect");
+
+    // Clicking the button after the superseded failure works normally.
+    mockReconnectServerWithResult.mockResolvedValueOnce({
+      status: "connected",
+    });
+    await act(async () => {
+      fireEvent.click(retryButton);
+    });
+    expect(mockReconnectServerWithResult).toHaveBeenCalledTimes(2);
+    expect(mockNavigate).toHaveBeenCalledWith("/evaluate");
+  });
 });

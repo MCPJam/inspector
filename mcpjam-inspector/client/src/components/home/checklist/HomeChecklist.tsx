@@ -294,6 +294,10 @@ export function HomeChecklist({
       go(serverName);
       return;
     }
+    if (result?.status === "superseded") {
+      await withServer(step, go);
+      return;
+    }
     if (result?.status === "reauth") {
       // Desktop opens OAuth in the external browser while Home stays open, so
       // re-enable right away. On web, hold briefly while navigation unloads
