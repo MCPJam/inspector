@@ -15,6 +15,7 @@
  * WorkOS SDK, identity, and binding helpers are mocked at module level.
  */
 
+import "../../test/support/legacy-api-key-backend.js";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { Hono } from "hono";
 

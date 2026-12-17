@@ -6,7 +6,12 @@ import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
+import {
+  isFreeHistoryAccessLimited,
+  setFreeHistoryAccessState,
+} from "./components/billing/HistoryAccessNotice";
 import { useCurrentPathname } from "./lib/app-navigation";
+import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
 import { SettingsNavigation } from "./components/settings/SettingsNavigation";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -25,7 +30,14 @@ import {
   type ReactElement,
 } from "react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { AlertTriangle, Loader2, MessageSquare, Users } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  AlertTriangle,
+  Loader2,
+  MessageSquare,
+  PanelLeft,
+  Users,
+} from "lucide-react";
 import { toast } from "@/lib/toast";
 import { fetchServerSecrets } from "@/lib/apis/server-secrets-api";
 import { MCPJamLimitDialog } from "./components/mcpjam-limit-dialog";
@@ -35,21 +47,26 @@ import { TrialDecisionDialog } from "./components/billing/TrialDecisionDialog";
 import { ReturningGuestDialog } from "./components/auth/returning-guest-prompt";
 import { AnnouncementQueueProvider } from "./components/announcement-slot";
 import { StdioCommandApprovalDialog } from "./components/connection/StdioCommandApprovalDialog";
+import { AutoOAuthAuthorizationDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
 import { LauncherProjectChoiceDialog } from "./components/connection/LauncherProjectChoiceDialog";
 import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
 import { useAuthExitCleanup } from "./hooks/use-sign-out";
 import { PendingOrganizationDeletions } from "./components/organization/PendingOrganizationDeletions";
-import { UnavailableOrganizationDialog } from "./components/organization/UnavailableOrganizationDialog";
+import {
+  isOrganizationRouteMemberAuthenticated,
+  UnavailableOrganizationDialog,
+} from "./components/organization/UnavailableOrganizationDialog";
 import { SessionRefreshBanner } from "./components/session-refresh-banner";
 import { GuestSessionRefusedBanner } from "./components/guest-session-refused-banner";
+import { PastDueBanner } from "./components/billing/PastDueBanner";
 import {
   getGuestSessionRefusal,
   subscribeGuestSessionChanges,
 } from "./lib/guest-session";
 import { HomeTab } from "./components/HomeTab";
 import { ServersTab } from "./components/ServersTab";
-import { ToolsTab } from "./components/ToolsTab";
+import { ProjectScopedToolsTab } from "./components/tools/ProjectScopedToolsTab";
 import { ResourcesTab } from "./components/ResourcesTab";
 import { PromptsTab } from "./components/PromptsTab";
 import { SkillsTab } from "./components/SkillsTab";
@@ -73,6 +90,8 @@ import {
 } from "./hooks/useProjects";
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
+import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -128,6 +147,8 @@ import { parseCommandInput } from "@/lib/command-input";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import { ProfileTab } from "./components/ProfileTab";
 import { BillingUpsellGate } from "./components/billing/BillingUpsellGate";
+import { buildUpgradeHref } from "./components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "./components/billing/upgrade/open-upgrade-page";
 import { OrganizationsTab } from "./components/OrganizationsTab";
 import { SupportTab } from "./components/SupportTab";
 import { RegistryTab } from "./components/RegistryTab";
@@ -168,6 +189,7 @@ import {
 import { useAppState, type ServerWithName } from "./hooks/use-app-state";
 import { useActorKey } from "./hooks/use-actor-key";
 import { useIsMemberActor } from "./hooks/use-is-member-actor";
+import { EvalsAuthoring } from "./components/evaluate/authoring/evals-authoring";
 import { FeedbackReporterProvider } from "./components/support/FeedbackReporterContext";
 import {
   PreferencesStoreProvider,
@@ -180,7 +202,8 @@ import {
   type HeaderSurface,
 } from "./hooks/useHiddenHeaderServers";
 import { hasDebuggerHeaderServers } from "./lib/debugger-header-servers";
-import { usePostHog, useFeatureFlagEnabled } from "posthog-js/react";
+import { usePostHog } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { usePostHogIdentify } from "./hooks/usePostHogIdentify";
 import { useSessionRecordingPathGuard } from "./hooks/useSessionRecordingPathGuard";
 import { useSessionPrivacy } from "./hooks/useSessionPrivacy";
@@ -202,6 +225,7 @@ import {
   setTelemetryIdentity,
 } from "./lib/telemetry-context";
 import { usePostHogOrgContext } from "./hooks/usePostHogOrgContext";
+import { setBillingErrorContext } from "./lib/billing-error-telemetry";
 import { PostHogThemeContext } from "./hooks/usePostHogThemeContext";
 import { DarkDefaultNudge } from "./components/DarkDefaultNudge";
 import { useSentryOrgContext } from "./hooks/useSentryOrgContext";
@@ -239,6 +263,7 @@ import LoadingScreen from "./components/LoadingScreen";
 import { StartupScreen } from "./components/startup/StartupScreen";
 import { OccupationGate } from "./components/signup/OccupationGate";
 import { Header } from "./components/Header";
+import { useChecklistChromeStore } from "./components/home/checklist/checklist-chrome-store";
 import { ThemePreset } from "./types/preferences/theme";
 import type {
   ActiveServerSelectorProps,
@@ -305,6 +330,7 @@ import { type ProjectSignInReturnRecoveryIntent } from "./lib/project-route-reco
 import {
   captureAppSignInReturnPath,
   isAccessRequestPathname,
+  readAppSignInReturnPath,
   writeAppSignInReturnPath,
 } from "./lib/app-signin-return-path";
 import { isHostedTabBlocked } from "./lib/hosted-tab-policy";
@@ -761,6 +787,10 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <EnvironmentsRoute />;
     case "sessions":
       return <SessionsRoute />;
+    case "climbs":
+      return <ClimbsRoute />;
+    case "reports":
+      return <ReportsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -811,9 +841,22 @@ function ActiveBillingUpsellGate() {
       upgradePlan={upgradePlanForActiveTab}
       canManageBilling={shellBillingStatus?.canManageBilling ?? false}
       onNavigateToBilling={() => {
-        if (billingOrganizationId) {
+        if (!billingOrganizationId) return;
+        if (
+          upgradePlanForActiveTab !== "pro" &&
+          upgradePlanForActiveTab !== "team"
+        ) {
           navigateToTarget(`organizations/${billingOrganizationId}/billing`);
+          return;
         }
+        openUpgradePage(
+          buildUpgradeHref({
+            tier: upgradePlanForActiveTab,
+            source: "upsell_gate",
+            organizationId: billingOrganizationId,
+            returnTo: window.location.pathname,
+          }),
+        );
       }}
     />
   );
@@ -1605,14 +1648,20 @@ export function RegistryRoute() {
 }
 
 export function ToolsRoute() {
-  const { selectedMCPConfig, selectedServerEntry, appState, activeHost } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    selectedMCPConfig,
+    selectedServerEntry,
+    appState,
+    activeHost,
+  } = useAppRouteContext();
   const prefHostStyle = usePreferencesStore((state) => state.hostStyle);
   const hostStyle = activeHost?.hostStyle ?? prefHostStyle;
   return (
     <ActiveHostCapsResolverScope activeHost={activeHost} hostStyle={hostStyle}>
       <div className="h-full overflow-hidden">
-        <ToolsTab
+        <ProjectScopedToolsTab
+          projectId={convexProjectId ?? null}
           serverConfig={selectedMCPConfig}
           serverName={appState.selectedServer}
           server={selectedServerEntry ?? undefined}
@@ -1643,6 +1692,7 @@ export function EvaluateRoute() {
 }
 
 function EvaluateRouteContent() {
+  const pathname = useCurrentPathname();
   const {
     activeTabBillingLocked,
     activeTabBillingFeature,
@@ -1653,6 +1703,10 @@ function EvaluateRouteContent() {
   } = useAppRouteContext();
   if (activeTabBillingLocked && activeTabBillingFeature) {
     return <ActiveBillingUpsellGate />;
+  }
+
+  if (pathname.includes("/evaluate/preview")) {
+    return <EvalsAuthoring projectId={convexProjectId} />;
   }
 
   return (
@@ -1821,8 +1875,12 @@ export function ConformanceRoute() {
 }
 
 export function ConformanceRunDetailRoute() {
-  const { convexProjectId, isAuthenticated, appState, ensureServersReady } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    isAuthenticated,
+    projectServers,
+    ensureServersReady,
+  } = useAppRouteContext();
   const { serversById, serversByName, isLoading, isBootstrapping } =
     useProjectServers({
       isAuthenticated,
@@ -1859,7 +1917,8 @@ export function ConformanceRunDetailRoute() {
               loaded: true,
               inputs: inputsByServer,
               load: loadDefaults,
-              servers: appState.servers,
+              // Runtime entries drop saved auth flags, which CI export needs.
+              servers: projectServers,
               connect: async (name, options) => {
                 const result = await ensureServersReady(
                   [name],
@@ -2284,7 +2343,7 @@ export function SessionsRoute() {
   if (unifiedSessionsEnabled === false && !permalinkSessionId) {
     return <ScopedNavigate to={routePaths.servers} replace />;
   }
-  if (unifiedSessionsEnabled === undefined) {
+  if (unifiedSessionsEnabled === undefined && !permalinkSessionId) {
     return null;
   }
 
@@ -2958,8 +3017,11 @@ export function ServersRedirectRoute() {
 }
 
 export function HomeRoute() {
-  const { activeProjectId, homeOrganizationId, isHomeContextResolving } =
-    useAppRouteContext();
+  const {
+    activeProjectId,
+    homeOrganizationId,
+    isHomeContextResolving,
+  } = useAppRouteContext();
   return (
     <HomeTab
       // Membership-validated org for `/home` (the route carries none, so it is
@@ -2992,6 +3054,9 @@ export default function App() {
     setOptimisticallyDeletedOrganizationIds,
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
+  const [settingsMobileOpen, setSettingsMobileOpen] = useState(false);
+  const isMobileViewport = useIsMobile();
+  const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
   const [initialFirstRunServerChoiceState] = useState(() =>
@@ -3123,6 +3188,12 @@ export default function App() {
   // Gates the error card's "Report this": reports need an account, and the
   // identity Convex holds (not WorkOS's) is the one the write would run as.
   const isFeedbackMember = useIsMemberActor();
+  const isMemberAuthenticated = isOrganizationRouteMemberAuthenticated({
+    isConvexAuthenticated: isAuthenticated,
+    isWorkOsLoading,
+    hasWorkOsUser: Boolean(workOsUser),
+    isMemberActor: isFeedbackMember,
+  });
   const currentUser = useQuery(
     "users:getCurrentUser" as any,
     isAuthenticated ? ({} as any) : "skip",
@@ -3178,6 +3249,7 @@ export default function App() {
     barePathname === routePaths.conformanceShared ||
     barePathname.startsWith(`${routePaths.conformanceShared}/`);
   const isCaniuseSite =
+    (barePathname === "/" && isCaniuseLandingHost(window.location.hostname)) ||
     barePathname === routePaths.caniuseCompare ||
     barePathname === routePaths.capabilities ||
     barePathname.startsWith(`${routePaths.capabilities}/`);
@@ -3185,6 +3257,7 @@ export default function App() {
     isCaniuseSite ||
     barePathname === routePaths.embedHostCompare ||
     barePathname === routePaths.embedScore ||
+    barePathname === routePaths.upgrade ||
     barePathname === routePaths.embedBench ||
     // `/embed/bench/<runId>` is the same chrome-less screen resumed, so the
     // deep link has to clear the shell and the NUX redirect too — otherwise
@@ -3211,6 +3284,10 @@ export default function App() {
     return "home";
   }, []);
   const isHostedChatRoute = isScenarioChatRoute;
+  // Public pages render without the app's startup screens.
+  const skipsAppStartup =
+    isHostedChatRoute ||
+    (isCaniuseSite && isCaniuseLandingHost(window.location.hostname));
   const locationContext = useContext(UNSAFE_LocationContext);
   const routeOrganizationId = currentOrgRoute?.orgId;
   const routeOrganizationSection = currentOrgRoute?.orgSection;
@@ -3616,10 +3693,17 @@ export default function App() {
       !!readBillingSignInReturnPath() &&
       !workOsUser;
     // Convex can still be authenticated as a guest while AuthKit settles.
-    // Preserve the scenario destination until the account sign-in completes.
+    // Preserve the scenario and generic app return destinations until the
+    // account sign-in completes.
     const isScenarioReturnWaitingForWorkOs =
       !!readScenarioSignInReturnPath() && (!workOsUser || isWorkOsLoading);
-    if (isBillingReturnWaitingForWorkOs || isScenarioReturnWaitingForWorkOs)
+    const isAppReturnWaitingForWorkOs =
+      !!readAppSignInReturnPath() && (!workOsUser || isWorkOsLoading);
+    if (
+      isBillingReturnWaitingForWorkOs ||
+      isScenarioReturnWaitingForWorkOs ||
+      isAppReturnWaitingForWorkOs
+    )
       return;
 
     // Select the return exactly once after AuthKit + Convex auth settle. A
@@ -3698,13 +3782,14 @@ export default function App() {
     selectedServerEntry,
     isSelectedServerSyncing,
     handleConnect,
-    handleDisconnect,
+    handleDisconnect: disconnectRuntimeServer,
     handleRuntimeDisconnect,
     clearAutoOAuthEscalation,
     handleReconnect,
     reconnectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     ensureHostedServerIdsForNames,
     isConnectionPreflightPending,
     syncAgentStatus,
@@ -3736,7 +3821,6 @@ export default function App() {
     // Connect-screen inspector commands (`ui_add_server` & co) delegate to
     // these — the same handles the Connect screen's own buttons use.
     connectServerWithResult,
-    handleDisconnect: handleDisconnectAction,
     handleRemoveServer: handleRemoveServerAction,
     activeMcpProfile,
     activeHost,
@@ -3760,6 +3844,10 @@ export default function App() {
       void signIn();
     },
   });
+  const handleDisconnect = useCallback(
+    (name: string) => disconnectRuntimeServer(name, { notifyOtherTabs: true }),
+    [disconnectRuntimeServer],
+  );
   const activeProject = projects[activeProjectId];
   const convexProjectId = activeProject?.sharedProjectId ?? null;
   const { serversById } = useProjectServers({
@@ -3786,7 +3874,7 @@ export default function App() {
     const serverNames = Object.keys(appState.servers);
     const cleanupPromise = Promise.allSettled([
       Promise.allSettled(
-        serverNames.map((serverName) => handleDisconnect(serverName)),
+        serverNames.map((serverName) => disconnectRuntimeServer(serverName)),
       ),
       disconnectAllRuntimeServers(),
     ]);
@@ -3805,7 +3893,7 @@ export default function App() {
         window.clearTimeout(timeoutId);
       }
     }
-  }, [appState.servers, handleDisconnect]);
+  }, [appState.servers, disconnectRuntimeServer]);
   useAuthExitCleanup(disconnectRuntimeServersForAuthExit);
   const handleInspectorScopeStepUp = useCallback(
     (event: {
@@ -3911,8 +3999,8 @@ export default function App() {
   // down and re-register on every render these identities change.
   const connectServerWithResultRef = useRef(connectServerWithResult);
   connectServerWithResultRef.current = connectServerWithResult;
-  const handleDisconnectRef = useRef(handleDisconnectAction);
-  handleDisconnectRef.current = handleDisconnectAction;
+  const handleDisconnectRef = useRef(handleDisconnect);
+  handleDisconnectRef.current = handleDisconnect;
   const handleRemoveServerRef = useRef(handleRemoveServerAction);
   handleRemoveServerRef.current = handleRemoveServerAction;
   const getInspectorServerState = useCallback((serverName: string) => {
@@ -3995,7 +4083,7 @@ export default function App() {
     activeTab === "home" || activeTab === "servers" || activeTab === "clients";
   const shouldHoldHostedDefaultRouteForAuth =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isHostedDefaultRoute &&
     hostedShellGateState === "auth-loading";
   // Auth is done and nobody is signed in: the guest was refused, its
@@ -4005,9 +4093,18 @@ export default function App() {
   // banner behind a spinner that never ends.
   const isSettledSignedOut =
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
+  // A signed-in user whose org list loaded empty (e.g. they deleted their only
+  // org) never gets a project: the project state pins the id to "none". Home
+  // shows its "Get started" state for them, so there is nothing to wait for.
+  // Guests are excluded: they have no orgs by design and do get a project.
+  const isSignedInWithoutOrganization =
+    !!workOsUser &&
+    isAuthenticated &&
+    !isLoadingOrganizations &&
+    selectableOrganizations.length === 0;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     activeTab === "home" &&
     effectiveHostedShellGateState === "ready" &&
     !isSettledSignedOut &&
@@ -4015,8 +4112,8 @@ export default function App() {
       !isAuthenticated ||
       isLoadingRemoteProjects ||
       !areServersHydrated ||
-      !activeProjectId ||
-      activeProjectId === "none");
+      ((!activeProjectId || activeProjectId === "none") &&
+        !isSignedInWithoutOrganization));
   const openFirstRunServerConnection = useCallback(
     async (draft: FirstRunServerDraft) => {
       // A token retry or edited submission replaces any OAuth authorization
@@ -4937,8 +5034,21 @@ export default function App() {
     projectPremiumness,
     selectFreeAfterTrial,
     isSelectingFreeAfterTrial,
+    openPortal: openShellBillingPortal,
+    isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
+  });
+  // Plain assignment, like the refs above: billing refusals read it later.
+  setBillingErrorContext({
+    organizationId: billingOrganizationId,
+    plan: shellBillingStatus?.effectivePlan ?? shellBillingStatus?.plan,
+    role: effectiveOrganizations.find((org) => org._id === billingOrganizationId)
+      ?.myRole,
+  });
+  setFreeHistoryAccessState({
+    organizationId: billingOrganizationId ?? null,
+    isLimited: isFreeHistoryAccessLimited(organizationPremiumness),
   });
   // Resolve every visible context using this actor's access. Unverified
   // contexts stay strict and id-only; the most restrictive answer wins.
@@ -6172,9 +6282,8 @@ export default function App() {
    * `activeProjectId` is derived from the organization-FILTERED project map,
    * which does not contain a project in the org being moved to.
    *
-   * Local fallback is the exception, and the only reason the switch is not
-   * purely a navigation: a local id is a UUID, which `buildProjectPath` refuses
-   * to put in the canonical position, so no URL can name the project and state
+   * Local project creation is the exception: a local id is a UUID, which
+   * `buildProjectPath` refuses to put in the canonical position, so state
    * is the only thing that can select it. That selection has to happen INSIDE
    * `handleCreateProject`, atomically with the create — calling
    * `handleSwitchProject` afterwards does not work, because it validates the id
@@ -6358,7 +6467,7 @@ export default function App() {
     return <LoadingScreen />;
   }
 
-  if (isLoading && !isHostedChatRoute && !isFirstRunOAuthReturnActive) {
+  if (isLoading && !skipsAppStartup && !isFirstRunOAuthReturnActive) {
     return <StartupScreen />;
   }
 
@@ -6377,7 +6486,7 @@ export default function App() {
   }
 
   if (
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isAuthenticated &&
     !isFirstRunOAuthReturnActive &&
     (currentUser === undefined ||
@@ -6636,7 +6745,8 @@ export default function App() {
   // Shared by the top bar and the middle panel: the panel's 16px top radius +
   // shadow are only correct when the bar is above them.
   const appChromeHeaderHidden =
-    playgroundOnboarding || (activeTab === "home" && !!workOsUser);
+    playgroundOnboarding ||
+    (activeTab === "home" && !!workOsUser && !homeChecklistShown);
 
   const settingsProject =
     activeProject?.organizationId === activeOrganizationId
@@ -6699,6 +6809,8 @@ export default function App() {
         />
         <SettingsNavigation
           enabled={settingsShellActive}
+          mobileOpen={settingsMobileOpen}
+          onMobileOpenChange={setSettingsMobileOpen}
           context={{
             organizationId: activeOrganizationId,
             projectId: settingsProject?.sharedProjectId ?? settingsProject?.id,
@@ -6724,6 +6836,17 @@ export default function App() {
           surface. `bg-sidebar` overrides the primitive's `bg-background`. */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-row has-[[data-agent-dock=bottom]]:flex-col">
           <SidebarInset className="bg-sidebar flex flex-col min-h-0">
+            <PastDueBanner
+              billingStatus={shellBillingStatus}
+              viewerRole={
+                effectiveOrganizations.find(
+                  (org) => org._id === billingOrganizationId,
+                )?.myRole
+              }
+              hidden={shouldShowBillingHandoffOverlay || isGuestProjectActor}
+              openPortal={openShellBillingPortal}
+              isOpeningPortal={isOpeningShellBillingPortal}
+            />
             <AppChromeHeader
               // "make nux clean" (#2868) hid this on Home for everyone, but that
               // also hid guests' only Sign in / Create account affordance there
@@ -6734,40 +6857,59 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
-            <AppChromePanel
-              settings={settingsShellActive}
-              headerHidden={appChromeHeaderHidden || settingsShellActive}
-            >
-              <PendingOrganizationDeletions />
-              {announcementsEnabled && showTrialDecisionNotice ? (
-                <div className="border-b border-border/60 px-4 py-3">
-                  <Alert>
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Billing decision required</AlertTitle>
-                    <AlertDescription>
-                      This organization&apos;s trial has ended. An owner must
-                      upgrade or choose the free plan to restore full access.
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : null}
-              <AppRouteReactContext.Provider value={routeContext}>
-                {locationContext ? (
-                  <Outlet context={routeContext} />
-                ) : (
-                  <NoRouterRouteBody activeTab={activeTab} />
-                )}
-              </AppRouteReactContext.Provider>
-            </AppChromePanel>
+            {settingsShellActive && isMobileViewport ? (
+              <div className="flex items-center gap-2 border-b border-border/50 bg-sidebar px-3 py-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-2 px-2 text-sidebar-foreground"
+                  onClick={() => setSettingsMobileOpen(true)}
+                  aria-label="Open settings navigation"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                  <span>Settings</span>
+                </Button>
+              </div>
+            ) : null}
+            {/* The header spans the working panel and the Ask dock, so its
+              actions stay in the top-right corner while chat is open. */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
+              <AppChromePanel
+                settings={settingsShellActive}
+                headerHidden={appChromeHeaderHidden || settingsShellActive}
+              >
+                <PendingOrganizationDeletions />
+                {announcementsEnabled && showTrialDecisionNotice ? (
+                  <div className="border-b border-border/60 px-4 py-3">
+                    <Alert>
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>Billing decision required</AlertTitle>
+                      <AlertDescription>
+                        This organization&apos;s trial has ended. An owner must
+                        upgrade or choose the free plan to restore full access.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : null}
+                <AppRouteReactContext.Provider value={routeContext}>
+                  {locationContext ? (
+                    <Outlet context={routeContext} />
+                  ) : (
+                    <NoRouterRouteBody activeTab={activeTab} />
+                  )}
+                </AppRouteReactContext.Provider>
+              </AppChromePanel>
+              <div className={settingsShellActive ? "hidden" : "contents"}>
+                <AgentSidePanelMount
+                  hidden={settingsShellActive}
+                  projectId={activeProjectId ?? null}
+                  organizationId={activeOrganizationId ?? null}
+                  activeTab={activeTab}
+                />
+              </div>
+            </div>
           </SidebarInset>
-          <div className={settingsShellActive ? "hidden" : "contents"}>
-            <AgentSidePanelMount
-              hidden={settingsShellActive}
-              projectId={activeProjectId ?? null}
-              organizationId={activeOrganizationId ?? null}
-              activeTab={activeTab}
-            />
-          </div>
         </div>
         <TrialDecisionDialog
           eligible={announcementsEnabled && showTrialDecisionModal}
@@ -6807,8 +6949,13 @@ export default function App() {
               onClick={() => {
                 setTrialModalDismissedForOrg(billingOrganizationId ?? null);
                 if (billingOrganizationId) {
-                  navigateToTarget(
-                    `organizations/${billingOrganizationId}/billing`,
+                  openUpgradePage(
+                    buildUpgradeHref({
+                      tier: "team",
+                      source: "trial_ended",
+                      organizationId: billingOrganizationId,
+                      returnTo: window.location.pathname,
+                    }),
                   );
                 }
               }}
@@ -6891,6 +7038,7 @@ export default function App() {
         <ServerActionsProvider
           actions={{
             ensureServersReady,
+            signInToMock,
             ensureHostedServerIdsForNames,
             runtimeDisconnectServer: handleRuntimeDisconnect,
             reconnectServer: reconnectServerForClientSwitch,
@@ -6915,12 +7063,14 @@ export default function App() {
             <Toaster />
             <DarkDefaultNudge enabled={announcementsEnabled} />
             <MCPJamLimitDialog />
-            <PlanLimitDialog />
+            {/* /upgrade is where the ticket's payment happens, not where it returns. */}
+            {barePathname !== routePaths.upgrade && <PlanLimitDialog />}
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
+            <AutoOAuthAuthorizationDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
-              isAuthenticated={isAuthenticated}
+              isAuthenticated={isMemberAuthenticated}
               routeTab={activeTab}
               routeOrganizationId={routeOrganizationId}
               isLoadingOrganizations={isLoadingOrganizations}

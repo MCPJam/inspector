@@ -1,6 +1,6 @@
 import { planPlatformSuiteGradingUpdate } from "@mcpjam/sdk";
 import type { EvalGradingPolicyEdit } from "@mcpjam/sdk/contract";
-import type { ModelSelection } from "@mcpjam/sdk";
+import { composeField, selectorField } from "../lib/compose.js";
 import { fetchArtifactBytes } from "../lib/download-screenshot.js";
 import {
   existsSync,
@@ -11,7 +11,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
+import { registerEvalJourneyCommands } from "./eval-journeys.js";
 import {
   createEvalCaseOperation,
   createEvalSuiteOperation,
@@ -22,6 +23,7 @@ import {
   getEvalCaseOperation,
   cancelEvalRunOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   getEvalRunOperation,
   getEvalRunStageAnalyticsOperation,
   getEvalRunRouteFactsOperation,
@@ -113,10 +115,12 @@ import {
   type SuiteFileFailureStage,
 } from "@mcpjam/sdk";
 import {
+  EVAL_RUN_MODES,
   EVAL_SUITE_SCHEMA_VERSION,
   EVAL_SUITE_SCHEMA_VERSIONS,
   composeSuiteGateWithBaseReport,
   isEvalRunTerminalStatus,
+  type EvalRunMode,
   type EvalSuiteSchemaVersion,
 } from "@mcpjam/sdk/contract";
 import type {
@@ -182,7 +186,9 @@ import {
   policyNeedsIterations,
   importEvidenceBlocksGate,
   importIneligibleReport,
+  iterationsToCountLeftRecording,
   reportForRun,
+  suiteGateLeftRecording,
   type EvalGateOptions,
 } from "../lib/eval-gate.js";
 import {
@@ -325,175 +331,12 @@ async function withCatalogHostHint<T>(
   }
 }
 
-/**
- * A variadic selector maps to the SINGULAR op field for one value and the
- * PLURAL for several. The op rejects both together, and the singular field
- * carries the semantics (and description) callers already rely on.
- */
-function selectorField(
-  singular: string,
-  plural: string,
-  values: string[] | undefined
-): Record<string, string | string[]> {
-  if (!values?.length) return {};
-  return values.length === 1
-    ? { [singular]: values[0]! }
-    : { [plural]: values };
-}
-
-/**
- * The `--compose-*` flags as the op's `compose` object, or nothing at all.
- *
- * `--compose-host` is what MAKES it a composed run — the other axes only
- * refine a stack that already has a host — so a `--compose-computer` with no
- * host is a usage error rather than a silently ignored flag. Combining any of
- * them with `--environment`/`--host`/`--all-targets` is rejected by the op,
- * which owns that rule for every surface.
- */
-function composeField(options: {
-  composeClient?: string;
-  composeHost?: string;
-  composeComputer?: string;
-  composeModel?: string | string[];
-  composeModelSelection?: string | string[];
-  composeServer?: string[];
-  composeServerGroup?: string;
-  composeHostServers?: boolean;
-  composeSkill?: string[];
-  composeSecret?: string[];
-  withClientDefault?: boolean;
-  saveTargets?: boolean;
-}): {
-  compose?: {
-    host: string;
-    serverGroup?: string;
-    server?: string;
-    servers?: string[];
-    models?: string[];
-    modelSelections?: ModelSelection[];
-    includeClientDefault?: boolean;
-    saveTargets?: boolean;
-    computer?: string;
-    skills?: { mode: "explicit"; skillIds: string[] };
-    secrets?: { mode: "explicit"; secretIds: string[] };
-  };
-} {
-  // The composed stack runs AS a client; `--compose-host` is the same flag
-  // under its pre-rename name. Both at once is a refusal, like every other
-  // pair here.
-  if (
-    options.composeClient !== undefined &&
-    options.composeHost !== undefined
-  ) {
-    throw usageError(
-      "Use either --compose-client or its deprecated --compose-host alias, not both."
-    );
-  }
-  const composeClient = options.composeClient ?? options.composeHost;
-  // Name the flag the caller actually typed in every refusal below.
-  const clientFlag =
-    options.composeHost !== undefined ? "--compose-host" : "--compose-client";
-  const models = Array.isArray(options.composeModel)
-    ? options.composeModel
-    : options.composeModel
-    ? [options.composeModel]
-    : undefined;
-  const modelSelections = (
-    Array.isArray(options.composeModelSelection)
-      ? options.composeModelSelection
-      : options.composeModelSelection !== undefined
-      ? [options.composeModelSelection]
-      : []
-  ).map(
-    (raw) =>
-      // The server validates the selection; the flag parser only guarantees JSON.
-      parseModelSelectionFlag(raw, "--compose-model-selection") as ModelSelection
-  );
-  const refinements =
-    options.composeComputer !== undefined ||
-    models !== undefined ||
-    modelSelections.length > 0 ||
-    (options.composeServer?.length ?? 0) > 0 ||
-    options.composeServerGroup !== undefined ||
-    options.composeHostServers === true ||
-    (options.composeSkill?.length ?? 0) > 0 ||
-    (options.composeSecret?.length ?? 0) > 0 ||
-    options.withClientDefault === true ||
-    options.saveTargets === true;
-  if (!composeClient) {
-    if (refinements) {
-      throw usageError(
-        "--compose-* flags need --compose-client: the client is what the composed stack runs as, and the others only refine it."
-      );
-    }
-    return {};
-  }
-  // Both fill the same slot: --compose-server RESOLVES to a group. Rejected
-  // here as well as in the op so the CLI names the two flags the user typed.
-  if (
-    options.composeServerGroup !== undefined &&
-    options.composeServer?.length
-  ) {
-    throw usageError(
-      "--compose-server and --compose-server-group both pin the run's servers. Use --compose-server with server names, or --compose-server-group with an existing group ID."
-    );
-  }
-  // `--compose-host-servers` used to run against the client's current server
-  // list. Eval runs take their servers from a server group alone now, so the
-  // flag could only compose an environment with no servers, which the backend
-  // refuses to launch. Refused here with the flags that replace it.
-  if (options.composeHostServers === true) {
-    throw usageError(
-      "--compose-host-servers is no longer supported: an eval run takes its servers from a server group alone, so following the client's list would run with no servers. Use --compose-server <name> or --compose-server-group <id> instead."
-    );
-  }
-  const pinsServers =
-    options.composeServerGroup !== undefined ||
-    (options.composeServer?.length ?? 0) > 0;
-  // The server is what the suite is testing, so a composed run has to name it
-  // as a server group.
-  if (!pinsServers) {
-    throw usageError(
-      `${clientFlag} needs to know which servers to test: add --compose-server <name> (or --compose-server-group <id>).`
-    );
-  }
-  return {
-    compose: {
-      host: composeClient,
-      ...(options.composeServerGroup !== undefined
-        ? { serverGroup: options.composeServerGroup }
-        : {}),
-      ...selectorField("server", "servers", options.composeServer),
-      ...(models !== undefined ? { models } : {}),
-      ...(modelSelections.length > 0 ? { modelSelections } : {}),
-      ...(options.withClientDefault === true
-        ? { includeClientDefault: true }
-        : {}),
-      ...(options.saveTargets === true ? { saveTargets: true } : {}),
-      ...(options.composeComputer !== undefined
-        ? { computer: options.composeComputer }
-        : {}),
-      ...(options.composeSkill?.length
-        ? {
-            skills: {
-              mode: "explicit" as const,
-              skillIds: options.composeSkill,
-            },
-          }
-        : {}),
-      // The credential axis. Absent means the composed cells grant NOTHING —
-      // the environment is the grant boundary, so a run that needs a token
-      // used to have no choice but a named environment.
-      ...(options.composeSecret?.length
-        ? {
-            secrets: {
-              mode: "explicit" as const,
-              secretIds: options.composeSecret,
-            },
-          }
-        : {}),
-    },
-  };
+/** `--mode`, shared by every command that starts a run. */
+function runModeOption(): Option {
+  return new Option(
+    "--mode <mode>",
+    "live (default) asks the model; frozen replays each prompt's recorded tool calls with no model"
+  ).choices(EVAL_RUN_MODES);
 }
 
 function composeModelTail(modelId: string | undefined): string {
@@ -1294,6 +1137,9 @@ const OUTAGE_POLICY_BY_FLAG = new Map([
 ]);
 
 /** Merge a --file/--json case body with the selectors (+ optional --title). */
+const FAIL_ON_TOOL_ERROR_OPT =
+  "Whether a tool call that returns an error fails the case (true or false; default true)";
+
 function buildCaseInput(
   options: Record<string, any>,
   opts: { requireCase: boolean }
@@ -1303,7 +1149,44 @@ function buildCaseInput(
   input.suite = options.suite;
   if (opts.requireCase) input.case = options.case;
   if (options.title !== undefined) input.title = options.title;
+  if (options.inputAnswers !== undefined) {
+    input.inputAnswers = parseInputAnswersOption(options.inputAnswers);
+  }
+  if (options.failOnToolError !== undefined) {
+    if (
+      options.failOnToolError !== "true" &&
+      options.failOnToolError !== "false"
+    ) {
+      throw usageError("--fail-on-tool-error takes true or false.");
+    }
+    input.failOnToolError = options.failOnToolError === "true";
+  }
   return input;
+}
+
+/**
+ * `--input-answers '[{"action":"accept","content":{"name":"Ada"}}]'`. A JSON
+ * array of replies, or `null` to clear them on an update. Malformed JSON is a
+ * usage error naming the flag, as for `--match-options`; the op's own schema
+ * then checks each reply.
+ */
+function parseInputAnswersOption(raw: string): unknown[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw usageError(
+      `--input-answers must be valid JSON: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+  if (parsed !== null && !Array.isArray(parsed)) {
+    throw usageError(
+      "--input-answers must be a JSON array of replies, or null to clear them."
+    );
+  }
+  return parsed;
 }
 
 /** A screenshot entry as emitted in JSON output (and after an optional save). */
@@ -1843,6 +1726,18 @@ async function runEvalGate(
           };
         }
 
+        // The report counts the iterations that left the recording from any
+        // walk it is given, whatever the policy. A legacy run has no verdict
+        // summary to count them, so it gets a walk here, and the decision
+        // summary below is assembled from that same walk.
+        if (!iterations && iterationError === undefined) {
+          iterations = await iterationsToCountLeftRecording(
+            client,
+            signal,
+            project.id,
+            run
+          );
+        }
         // Assembled from the walk this gate already paid for, through the
         // canonical assembler. The gate's own verdict is untouched: this
         // EXPLAINS the run, it does not re-decide it, and the summary's verdict
@@ -1886,11 +1781,7 @@ async function runEvalGate(
                 },
               ],
             }
-          : reportForRun(
-              run,
-              policyNeedsIterations(policy) ? iterations : undefined,
-              policy
-            );
+          : reportForRun(run, iterations, policy);
 
         // A failed fetch is never "complete", whether or not a report was
         // requested — `!needsReport` is a default for the "nobody asked"
@@ -2098,6 +1989,10 @@ async function runEvalGate(
         ]
       : report.verdicts,
   };
+  if (composedReport.leftRecording === undefined) {
+    const leftRecording = suiteGateLeftRecording(suiteGate);
+    if (leftRecording > 0) composedReport.leftRecording = leftRecording;
+  }
   const exitCode = evalGateExitCode(composedReport);
   const structured = needsReport
     ? buildEvalRunReport(
@@ -2545,12 +2440,14 @@ async function runEvalCompare(
   }
 
   const exitCode = evalGateExitCode(outcome.report);
+  const environmentSummary = outcome.compare?.environmentSummary;
   await writeCompareResult(
     {
       report: outcome.report,
       reporter,
       out: options.out,
       format: globalOptions.format,
+      environmentSummary,
       ...(outcome.decisionSummary
         ? { decisionSummary: outcome.decisionSummary }
         : {}),
@@ -2559,6 +2456,7 @@ async function runEvalCompare(
       ? buildRunCompareReport(outcome.compare, outcome.report, {
           flakyCases: outcome.flakyCases,
           decisionSummary: outcome.decisionSummary,
+          ...(environmentSummary ? { metadata: { environmentSummary } } : {}),
         })
       : undefined
   );
@@ -2801,6 +2699,7 @@ async function writeCompareResult(
     reporter: ReturnType<typeof parseReporterFormat>;
     out?: string;
     format: ReturnType<typeof getGlobalOptions>["format"];
+    environmentSummary?: PlatformRunCompare["environmentSummary"];
     /**
      * The COMPARE side's own decision, for the JSON document.
      *
@@ -2831,6 +2730,9 @@ async function writeCompareResult(
     {
       compare: args.report,
       exitCode: evalGateExitCode(args.report),
+      ...(args.environmentSummary
+        ? { environmentSummary: args.environmentSummary }
+        : {}),
       // JSON ONLY. `writeResult` pretty-prints this same object in human
       // format, so including it there would put the raw wire enums on the
       // terminal immediately above the label-aware block that exists to
@@ -3368,6 +3270,7 @@ export function registerEvalCommands(program: Command): void {
   const evals = program
     .command("eval")
     .description("Author and run eval suites in your hosted MCPJam projects");
+  registerEvalJourneyCommands(evals);
 
   evals
     .command("create")
@@ -3592,6 +3495,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry key for a lost launch response; for --file, one is minted and printed when omitted"
     )
+    .addOption(runModeOption())
     .option("--wait", "Wait for every started run to reach a terminal status")
     .option(
       "--wait-timeout <ms>",
@@ -3696,6 +3600,7 @@ export function registerEvalCommands(program: Command): void {
           minPassRate?: number;
           matchOptions?: string;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
           wait?: boolean;
           waitTimeout?: string;
           reporter?: string;
@@ -3863,6 +3768,7 @@ export function registerEvalCommands(program: Command): void {
                       ...(options.idempotencyKey
                         ? { idempotencyKey: options.idempotencyKey }
                         : {}),
+                      ...(options.mode ? { mode: options.mode } : {}),
                       ...(approvals ? { approvals } : {}),
                       ...composeField(options),
                     },
@@ -3916,6 +3822,7 @@ export function registerEvalCommands(program: Command): void {
                     ...(options.idempotencyKey
                       ? { idempotencyKey: options.idempotencyKey }
                       : {}),
+                    ...(options.mode ? { mode: options.mode } : {}),
                     ...composeField(options),
                   },
                   {
@@ -5607,6 +5514,26 @@ export function registerEvalCommands(program: Command): void {
 
   addProjectOption(
     evals
+      .command("origin")
+      .description("Read the original session, persona and goal for a saved eval iteration")
+      .requiredOption("--run <id>", "Eval run ID (from `eval run`)")
+      .requiredOption("--iteration <id>", "Iteration ID (from `eval iterations`)")
+  ).action(
+    async (
+      options: PlatformOptions & { project?: string; run: string; iteration: string },
+      command
+    ) => {
+      const input = getEvalIterationOriginOperation.inputSchema.parse({
+        project: options.project,
+        runId: options.run,
+        iterationId: options.iteration,
+      });
+      await executeOp(getEvalIterationOriginOperation, input, options, command);
+    }
+  );
+
+  addProjectOption(
+    evals
       .command("trace")
       .description(
         "Fetch the full trace for one eval iteration (large: full message history + spans)"
@@ -6343,6 +6270,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry-safety key: repeating the call returns the run it already started"
     )
+    .addOption(runModeOption())
     .option(
       "--compose-client <id-or-name>",
       "Compose a stack to run this case instead of naming a saved environment: the client it runs as. Default is EPHEMERAL."
@@ -6406,6 +6334,7 @@ export function registerEvalCommands(program: Command): void {
           repetitions?: number;
           iterations?: number;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
         },
         command
       ) => {
@@ -6439,6 +6368,7 @@ export function registerEvalCommands(program: Command): void {
                 ...(options.idempotencyKey
                   ? { idempotencyKey: options.idempotencyKey }
                   : {}),
+                ...(options.mode ? { mode: options.mode } : {}),
                 ...composeField(options),
               },
               options,
@@ -6456,6 +6386,11 @@ export function registerEvalCommands(program: Command): void {
     .option("--file <path>", "Case JSON body (or - for stdin)")
     .option("--json <json>", "Inline case JSON (or @file, or -)")
     .option("--title <title>", "Case title (overrides the body)")
+    .option(
+      "--input-answers <json>",
+      'What the run answers when a server asks a question: a JSON array of replies, e.g. \'[{"action":"accept","content":{"name":"Ada"}}]\''
+    )
+    .option("--fail-on-tool-error <bool>", FAIL_ON_TOOL_ERROR_OPT)
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         createEvalCaseOperation,
@@ -6473,6 +6408,11 @@ export function registerEvalCommands(program: Command): void {
     .option("--file <path>", "Case JSON body (or - for stdin)")
     .option("--json <json>", "Inline case JSON (or @file, or -)")
     .option("--title <title>", "Rename the case")
+    .option(
+      "--input-answers <json>",
+      "Replace the replies the run gives a server's question: a JSON array of replies, or null to clear them"
+    )
+    .option("--fail-on-tool-error <bool>", FAIL_ON_TOOL_ERROR_OPT)
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         updateEvalCaseOperation,

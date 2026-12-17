@@ -1,3 +1,4 @@
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import { Fragment, type FocusEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { groupHostConfigFields, HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
@@ -123,6 +124,7 @@ export function CompactClientName({ subject, href, className }: {
   href: string | null;
   className: string;
 }) {
+  const mode = useCaniuseMode();
   if (!href) return <span className={cn(className, "break-words")}>{subject.hostName}</span>;
   return (
     <Tooltip>
@@ -135,26 +137,28 @@ export function CompactClientName({ subject, href, className }: {
           {subject.hostName}
         </a>
       </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={6} variant="muted" className="dark">
+      <TooltipContent side="top" sideOffset={6} variant="muted" className={mode}>
         Verify against your server
       </TooltipContent>
     </Tooltip>
   );
 }
 
-export function CompactVerifiedDate({ subject, className }: { subject: HostComparisonSubject; className?: string }) {
+export function CompactVerifiedDate({ id, subject, className, compact }: { id?: string; subject: HostComparisonSubject; className?: string; compact?: boolean }) {
   const date = formatVerifiedAt(subject.verifiedAt);
   const stale = isVerifiedAtStale(subject.verifiedAt);
   if (date === "—") return null;
   return (
     <time
+      id={id}
       dateTime={date}
       title={stale ? STALE_VERIFIED_AT_LABEL : undefined}
       className={cn("mt-1.5 inline-flex items-center gap-1 text-[10px] leading-tight font-normal text-muted-foreground", className)}
     >
       {stale && <TriangleAlert className="size-3 shrink-0" aria-hidden />}
       <span>
-        Verified on <span className="whitespace-nowrap">{date}</span>
+        {compact ? <span className="sr-only">{`Verified on ${date}`}</span> : "Verified on "}
+        <span aria-hidden={compact || undefined} className="whitespace-nowrap">{date}</span>
       </span>
     </time>
   );

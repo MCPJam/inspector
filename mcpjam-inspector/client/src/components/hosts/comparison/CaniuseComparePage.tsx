@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCaniuseTheme, useCaniuseMode } from "@/lib/use-caniuse-theme";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { Switch } from "@mcpjam/design-system/switch";
@@ -14,8 +15,7 @@ import {
   reconcileHostCompareSelection,
 } from "./host-compare-selection";
 import {
-  CANIUSE_TASKS,
-  publicCaniuseFieldsWithData,
+  caniuseFieldsWithData,
   sortCaniusePresetHosts,
 } from "./caniuse-capability-catalog";
 import { CaniuseCompareIntro } from "./CaniuseCompareIntro";
@@ -24,12 +24,15 @@ import { buildCaniuseSummaries, caniuseAdoptionColumn } from "./caniuse-adoption
 import { CaniuseClientPicker } from "./CaniuseClientPicker";
 import { CaniuseSite } from "./CaniuseSite";
 import { HostConfigComparisonMatrix } from "./host-config-comparison-matrix";
-import { fieldSearchQueryFromParams, ShareComparisonDialog } from "./HostConfigCompareView";
+import { buildShareComparisonUrl, fieldSearchQueryFromParams, ShareComparisonDialog } from "./HostConfigCompareView";
 import { CaniuseCapabilitySearch } from "./CaniuseCapabilitySearch";
+import { CaniuseImageShareDialog } from "./CaniuseShareDialog";
+import { drawCaniuseComparisonCard } from "./caniuse-comparison-card";
 
 const DEFAULT_CLIENTS = ["preset:claude", "preset:chatgpt", "preset:cursor"];
 
 export function CaniuseComparePage() {
+  const theme = useCaniuseTheme();
   const { catalog } = useHostCatalog();
   const source = catalog ?? bundledHostCompatCatalog();
   const { hosts, subjects } = useMemo(
@@ -40,10 +43,7 @@ export function CaniuseComparePage() {
     () => sortCaniusePresetHosts(hosts).map(({ hostId }) => subjects[hostId]),
     [hosts, subjects],
   );
-  const fields = useMemo(
-    () => [...publicCaniuseFieldsWithData(subjects), CANIUSE_TASKS.field],
-    [subjects],
-  );
+  const fields = useMemo(() => caniuseFieldsWithData(subjects), [subjects]);
   const { params, query, updateQuery, updateSelection } = useCompareParams();
   const location = useLocation();
   const known = new Set(clients.map(({ hostId }) => hostId));
@@ -86,8 +86,8 @@ export function CaniuseComparePage() {
   });
 
   return (
-    <CaniuseCompareIntro eligible={location.key === "default" && !params.size} subjects={subjects}>
-      <CaniuseSite current="compare">
+    <CaniuseCompareIntro mode={theme.mode} eligible={location.key === "default" && !params.size} subjects={subjects}>
+      <CaniuseSite theme={theme} current="compare">
         <div className="caniuse-reveal">
           <div className="pb-10 pt-12 sm:pb-14 sm:pt-20">
             <div className="caniuse-hero relative z-50 flex flex-wrap items-baseline gap-x-[0.23em] gap-y-1 font-bold">
@@ -158,8 +158,14 @@ function CaniuseMatrixPanel({
   updateQuery: (query: string) => void;
   summaryColumn: ReturnType<typeof caniuseAdoptionColumn>;
 }) {
+  const mode = useCaniuseMode();
   const [showDescriptions, setShowDescriptions] = useState(false);
   const stacked = useIsMobile();
+  const drawComparison = useCallback(
+    (canvas: HTMLCanvasElement, signal: AbortSignal) =>
+      drawCaniuseComparisonCard(canvas, selected, matrixFields, query, signal),
+    [selected, matrixFields, query],
+  );
   return (
     <section aria-labelledby="caniuse-matrix-heading" className="min-w-0 rounded-xl border border-border bg-card">
       <div className="relative z-40 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-5">
@@ -174,6 +180,16 @@ function CaniuseMatrixPanel({
               fields={fields}
               preserveQuery
               copyOnShare
+              iconOnly
+            />
+          )}
+          {selected.length > 0 && (
+            <CaniuseImageShareDialog
+              title="Share comparison"
+              url={buildShareComparisonUrl(selectedIds, query, fields, true)}
+              post="Compare MCP client capability support on caniuse.dev"
+              filename="caniuse-client-comparison.png"
+              draw={drawComparison}
               iconOnly
             />
           )}
@@ -193,7 +209,7 @@ function CaniuseMatrixPanel({
             subjects={selected}
             fields={matrixFields}
             showDescriptions={showDescriptions}
-            themeMode="dark"
+            themeMode={mode}
             mobileOptimized
             stacked={stacked}
             verifyBaseUrl="https://app.mcpjam.com"

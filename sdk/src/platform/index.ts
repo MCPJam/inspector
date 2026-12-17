@@ -7,6 +7,11 @@
  * `check:platform-runtime-safety` guard). Consumed by the MCP worker
  * (Cloudflare), the CLI, and SDK users.
  */
+export type {
+  ChatTurnInputResponse,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
+
 export {
   PLATFORM_V1_ERROR_CODES,
   PlatformApiError,
@@ -28,11 +33,13 @@ export {
   PLATFORM_FEATURES,
   PLATFORM_FEATURE_KEYS,
   disabledOperations,
+  featureAvailabilityFromReport,
   isOperationAvailable,
   operationFeature,
   type FeatureAvailability,
   type OperationFeature,
   type PlatformFeatureKey,
+  type PlatformFeatureReport,
 } from "./features.js";
 
 export { CLIENT_DECLARATION_HEADER } from "./client-declaration.js";
@@ -168,13 +175,60 @@ export type {
 // The directory submission operations and their input and result types.
 export * from "./directory-submission-operations.js";
 export * from "./directory-reviewer-attempt-operations.js";
+export * from "./publishing-pack-operations.js";
+export * from "./publishing-pack-input.js";
+export type * from "./publishing-pack-client.js";
 export * from "./directory-submission-handoff-operations.js";
 export * from "./directory-test-plan-operations.js";
 export * from "./directory-submission-eval-operations.js";
 export * from "./eval-run-insights-operations.js";
+export * from "./session-export-operations.js";
+export type {
+  PlatformSessionExport,
+  PlatformSessionExportError,
+  PlatformSessionExportPart,
+  PlatformSessionExportRequested,
+  PlatformSessionExportSelection,
+  PlatformSessionExportSkip,
+} from "./session-export-types.js";
+export type { SessionExportSelectionInput } from "./session-export-client.js";
+export * from "./export-destination-operations.js";
+export type {
+  PlatformExportDestination,
+  PlatformExportDestinationConfig,
+  PlatformExportDestinationCredentials,
+  PlatformExportDestinationDeleted,
+  PlatformExportDestinationProvider,
+  PlatformExportDestinationTest,
+} from "./export-destination-types.js";
+export type { PlatformSessionExportObjectPart } from "./session-export-types.js";
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
+export * from "./mock-sign-in-operations.js";
+export * from "./review-operations.js";
+export type * from "./review-types.js";
+export * from "./climb-operations.js";
+export type * from "./climb-types.js";
+export * from "./report-operations.js";
+export type * from "./report-types.js";
+export type * from "./report-event-types.js";
 export type * from "./mock-types.js";
+export * from "./swarm-run-read-operations.js";
+export type * from "./swarm-run-read-types.js";
+export * from "./tool-errors-operations.js";
+export type * from "./tool-errors-types.js";
+export { mergeToolErrorPages } from "./tool-errors-types.js";
+export type { ToolErrorsRunInput } from "./tool-errors-client.js";
+export type * from "./swarm-run-launch-operations.js";
+export {
+  launchSwarmRunKeyedInput,
+  planSwarmRunOperation,
+  resumeSwarmRunOperation,
+  stopSwarmRunOperation,
+} from "./swarm-run-launch-operations.js";
+export type * from "./swarm-run-launch-types.js";
+export * from "./swarm-run-judge-operations.js";
+export type * from "./swarm-run-judge-types.js";
 
 export {
   computeRunTargets,
@@ -205,9 +259,11 @@ export type {
   PlatformWidgetRender,
   PlatformChatSessionDetail,
   PlatformChatSessionTrace,
+  RecordedAppOpening,
   PlatformChatMessage,
   PlatformChatTurn,
   PlatformToolMode,
+  PlatformTruncatedField,
   PlatformTurnToolCall,
   PlatformTurnTrace,
   PlatformTurnUsage,
@@ -245,6 +301,9 @@ export type {
   PlatformEvalReplayVideoMeta,
   PlatformEvalInfraError,
   PlatformEvalIteration,
+  PlatformEvalIterationOrigin,
+  PlatformEvalIterationOriginResult,
+  PlatformJudgeResults,
   PlatformMuseReadinessStartBody,
   PlatformOpenAIReadinessStartBody,
   PlatformReadinessKind,
@@ -371,6 +430,11 @@ export type {
   PlatformGoal,
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
+  PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+  PlatformGoalSource,
   PlatformJourneyRun,
   PlatformGoalRun,
   PlatformJourneyRunAttempt,
@@ -595,6 +659,7 @@ export {
   getClientOperation,
   getHostOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,
@@ -659,6 +724,7 @@ export {
   listGoalRunSessionsOperation,
   launchJourneyRunOperation,
   launchGoalRunOperation,
+  launchSwarmRunOperation,
   cancelJourneyRunOperation,
   cancelGoalRunOperation,
   publishScenarioOperation,
@@ -771,6 +837,7 @@ export {
   readServerSkillFileOperation,
   runEvalCaseOperation,
   runEvalSuiteOperation,
+  submitClimbRoundOperation,
   setEvalSuiteEnvironmentsOperation,
   setEvalSuiteScheduleOperation,
   showServersOperation,
@@ -1197,3 +1264,9 @@ export type {
   JudgeBacktestReport,
 } from "../contract/judge-backtest.js";
 export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
+
+export * from "./recorded-app-operations.js";
+export * from "./propose-eval-case-operation.js";
+export * from "./propose-eval-cases-operation.js";
+export * from "./eval-journeys.js";
+export * from "./eval-journey-operations.js";

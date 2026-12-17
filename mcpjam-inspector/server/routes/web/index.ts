@@ -91,7 +91,7 @@ web.use("/tools/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/resources/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/tasks/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // MCP Events (hosted): discovery/poll dial the caller's server; viewer-token,
-// simulate and slot-state re-check project membership with the caller's
+// simulate and slot-state re-check project Events access with the caller's
 // bearer before touching the inbox with the admin token.
 web.use("/events/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/prompts/*", bearerAuthMiddleware, guestRateLimitMiddleware);
@@ -461,7 +461,7 @@ web.onError((error, c) => {
   const routeError = mapWebBoundaryError(
     error,
     isAgentRequestPath(c.req.path)
-      ? { capture: agentRouteCapture("web.onError") }
+      ? { capture: agentRouteCapture("web.onError", c.req.raw) }
       : undefined,
   );
   return webErrorFromRoute(c, routeError);

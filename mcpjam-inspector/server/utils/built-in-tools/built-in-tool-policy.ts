@@ -21,6 +21,10 @@
  *      (`projects:getProjectCapabilities`): none without project access,
  *      reads only for a role that cannot edit, and none at all when access
  *      could not be established. Guests never get them (the registry agrees).
+ *   4. A BETA'S WORKSPACE TOOLS FOLLOW THE PROJECT'S ORGANIZATION: a tool
+ *      whose feature (`OPERATION_FEATURES` in the SDK) is off there, or that
+ *      could not be read, is dropped, as the hosted MCP server leaves it off
+ *      its list.
  *
  * It also resolves the turn's WORKSPACE APPROVAL SETTING, from the same
  * configuration: the saved host's `requireToolApproval` on a host-bound or
@@ -36,7 +40,12 @@
  * still checks it. What this closes is the request body deciding what the
  * MODEL is handed, which is what an injected instruction acts through.
  */
+import {
+  isOperationAvailable,
+  type FeatureAvailability,
+} from "@mcpjam/sdk/platform";
 import { BROWSER_BUILT_IN_TOOL_ID } from "@/shared/client-fulfilled-tools";
+import { logger } from "../logger.js";
 import { BASH_TOOL_NAME } from "./bash.js";
 import { WEB_SEARCH_TOOL_NAME } from "./exa-web-search.js";
 import {
@@ -52,11 +61,14 @@ export type BuiltInToolDropReason =
   | "no_project_access"
   | "read_only_role"
   | "access_unverified"
-  | "approval_unverifiable";
+  | "approval_unverifiable"
+  | "feature_unavailable";
 
 /** The slice of `projects:getProjectCapabilities` this policy reads. */
 export interface WorkspaceToolAccess {
   projectRole?: string | null;
+  /** The project's organization, whose betas decide which tools are offered. */
+  organizationId?: string | null;
 }
 
 /** The slice of the project's default host config this policy reads. */
@@ -125,6 +137,8 @@ export function applyBuiltInToolPolicy(input: {
   workspaceToolsBarred: boolean;
   access?: WorkspaceToolAccess | null | "unavailable";
   workspaceToolApproval?: boolean;
+  /** The project organization's features; absent reads as nothing on. */
+  features?: FeatureAvailability;
 }): BuiltInToolPolicyDecision {
   if (input.requested === undefined) return { ids: undefined, dropped: [] };
   const ids: string[] = [];
@@ -166,6 +180,10 @@ export function applyBuiltInToolPolicy(input: {
         dropped.push({ id, reason: "approval_unverifiable" });
         continue;
       }
+      if (!isOperationAvailable(id, input.features ?? {})) {
+        dropped.push({ id, reason: "feature_unavailable" });
+        continue;
+      }
     }
     ids.push(id);
   }
@@ -191,6 +209,10 @@ export async function resolveTurnBuiltInToolIds(args: {
   workspaceToolsBarred: boolean;
   requestedToolApproval?: boolean;
   loadProjectAccess: () => Promise<WorkspaceToolAccess | null>;
+  /** The features on in one organization; called only once access is known. */
+  loadOrganizationFeatures: (
+    organizationId: string,
+  ) => Promise<FeatureAvailability>;
 }): Promise<TurnBuiltInToolDecision> {
   const { requested, workspaceToolsBarred } = args;
   const workspaceToolApproval = () =>
@@ -221,6 +243,18 @@ export async function resolveTurnBuiltInToolIds(args: {
       access = "unavailable";
     }
   }
+  let features: FeatureAvailability = {};
+  if (access && access !== "unavailable" && access.organizationId) {
+    try {
+      features = await args.loadOrganizationFeatures(access.organizationId);
+    } catch (error) {
+      // Nothing on: the turn keeps its released workspace tools, and the
+      // backend refuses a beta's call either way.
+      logger.debug("[built-in-tools] feature report unavailable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 
   return {
     ...applyBuiltInToolPolicy({
@@ -229,6 +263,7 @@ export async function resolveTurnBuiltInToolIds(args: {
       workspaceToolsBarred,
       ...(access !== undefined ? { access } : {}),
       workspaceToolApproval: workspaceToolApproval(),
+      features,
     }),
     workspaceToolApproval: workspaceToolApproval(),
   };

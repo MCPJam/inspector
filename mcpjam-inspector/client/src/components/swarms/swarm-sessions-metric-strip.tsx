@@ -46,6 +46,18 @@ export function SwarmSessionsMetricStrip({
         }
       : "skip") as any
   ) as SwarmSessionMetrics | undefined;
+  return <SwarmSessionsMetricStripView metrics={metrics} />;
+}
+
+/**
+ * The strip from metrics already read, so a saved report can show the
+ * numbers it froze. Renders nothing without sessions.
+ */
+export function SwarmSessionsMetricStripView({
+  metrics,
+}: {
+  metrics: SwarmSessionMetrics | null | undefined;
+}) {
   const [expanded, setExpanded] = usePersistedBoolean(
     collapsibleSessionMetricsStorageKey(),
     true,

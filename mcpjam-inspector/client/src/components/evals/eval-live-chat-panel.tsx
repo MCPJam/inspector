@@ -73,6 +73,7 @@ export interface EvalLiveChatPanelProps {
   /** Auto-send `initialPrompt` on open (the case renders a widget). Otherwise
    *  the prompt is just prefilled and the user sends it. */
   autoRun?: boolean;
+  composerGutter?: string;
   /** Connect the case's servers before chatting (the editor's Run uses this). */
   ensureServersReady?: (
     serverNames: string[],
@@ -88,6 +89,10 @@ export interface EvalLiveChatPanelProps {
   onCaptureTurns?: (turns: CapturedTurn[]) => void;
   /** Tier-3 recorder bundle (armed widget records interaction steps). */
   recorder?: RecorderProps;
+  /** The live chat and its runtime session id, for Record's Stop. Pass a stable callback. */
+  onChatChange?: (messages: UIMessage[], chatSessionId: string) => void;
+  /** The turn-ended signal: false once the model and any tool run are done. Pass a stable callback. */
+  onStreamingChange?: (busy: boolean) => void;
 }
 
 export type CapturedTurn = {
@@ -148,20 +153,24 @@ export function EvalLiveChatPanel({
   caseServerNames,
   initialPrompt,
   autoRun = false,
+  composerGutter,
   ensureServersReady,
   evalChatHandoff = null,
   onEvalChatHandoffConsumed,
   onCaptureTurns,
   recorder,
+  onChatChange,
+  onStreamingChange,
 }: EvalLiveChatPanelProps) {
   const appState = useSharedAppState();
 
   const handleMessagesChange = useCallback(
-    (messages: UIMessage[]) => {
+    (messages: UIMessage[], chatSessionId: string) => {
+      onChatChange?.(messages, chatSessionId);
       if (!onCaptureTurns) return;
       onCaptureTurns(messagesToCapturedTurns(messages));
     },
-    [onCaptureTurns],
+    [onCaptureTurns, onChatChange],
   );
   const { isAuthenticated: isConvexAuthenticated } = useConvexAuth();
 
@@ -207,6 +216,7 @@ export function EvalLiveChatPanel({
           activeProjectId={projectId}
           serverName={primaryServerName}
           enableMultiModelChat={false}
+          singleChat
           isExecuting={state.isExecuting}
           executingToolName={state.selectedTool}
           invokingMessage={state.invokingMessage}
@@ -223,10 +233,12 @@ export function EvalLiveChatPanel({
           blockSubmitUntilServerConnected
           hideWelcomeHero
           hideCenterHeaderChrome
+          composerGutter={composerGutter}
           hideInlineEdit
           hideMessageEdit
           suppressHistoryConflictToast
           onMessagesChange={handleMessagesChange}
+          onStreamingChange={onStreamingChange}
           recorder={recorder}
           evalChatHandoff={evalChatHandoff}
           onEvalChatHandoffConsumed={onEvalChatHandoffConsumed}

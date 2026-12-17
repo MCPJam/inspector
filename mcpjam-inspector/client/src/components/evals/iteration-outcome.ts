@@ -17,6 +17,7 @@ export type IterationOutcome =
   | "timed_out"
   | "setup_failed"
   | "skipped"
+  | "left_recording"
   | "unknown";
 
 const LABELS: Record<string, string> = {
@@ -27,6 +28,7 @@ const LABELS: Record<string, string> = {
   timed_out: "Timed out",
   setup_failed: "Setup failed",
   skipped: "Skipped",
+  left_recording: "Left the recording",
   unknown: "Not loaded",
 };
 
@@ -40,6 +42,8 @@ export const outcomeTextTone = (result: string): string =>
     ? "text-destructive"
     : result === "pending"
     ? "text-pending"
+    : result === "left_recording"
+    ? "text-warning"
     : "text-muted-foreground";
 
 export const outcomeDotTone = (result: string): string =>
@@ -49,4 +53,6 @@ export const outcomeDotTone = (result: string): string =>
     ? "bg-destructive"
     : result === "pending"
     ? "bg-pending"
+    : result === "left_recording"
+    ? "bg-warning"
     : "bg-muted-foreground";

@@ -1,3 +1,4 @@
+import { JsonInputContext } from "../lib/json-input.js";
 import { waitForSessionTurn } from "../lib/session-turn-retry.js";
 import {
   addBrowserFlags,
@@ -5,6 +6,8 @@ import {
   registerSessionsBrowserCommands,
   type BrowserOptions,
 } from "./sessions-browser.js";
+import { registerSessionsExportCommands } from "./sessions-export.js";
+import { registerSessionsToolErrorsCommand } from "./sessions-tool-errors.js";
 /**
  * `mcpjam cloud sessions` — find a conversation, or list Playground chat
  * sessions.
@@ -23,6 +26,10 @@ import { Option, type Command } from "commander";
 import {
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  compileRecordedAppCaseOperation,
+  summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listChatSessionsOperation,
   resolveProject,
   searchSessionsOperation,
@@ -95,6 +102,50 @@ function validateOpInput<TInput>(
   }
   return parsed.data;
 }
+
+const showSession: typeof getChatSessionOperation.execute = async (
+  input,
+  context
+) => {
+  let page = await getChatSessionOperation.execute(input, context);
+  if (input.afterMessageIndex !== undefined || input.limit !== undefined) {
+    if (page.nextMessageIndex !== undefined) {
+      process.stderr.write(
+        `More messages available. Continue with --after-message ${page.nextMessageIndex}.\n`
+      );
+    }
+    return page;
+  }
+
+  if (
+    page.nextMessageIndex === undefined &&
+    (page.messages.length > 0 || !page.messageCount)
+  ) {
+    return page;
+  }
+
+  const projectId = page.projectId ?? undefined;
+  const messages = [];
+  let offset = 0;
+  while (true) {
+    if (page.messages.length === 0) {
+      throw new Error("Session pagination returned an empty page.");
+    }
+    messages.push(...page.messages);
+    const next = page.nextMessageIndex;
+    if (next === undefined) return { ...page, messages };
+    if (!Number.isSafeInteger(next) || next <= offset) {
+      throw new Error(
+        "Session pagination failed: nextMessageIndex did not advance."
+      );
+    }
+    offset = next;
+    page = await context.client.getChatSession(
+      { sessionId: input.sessionId, projectId, afterMessageIndex: offset },
+      { signal: context.signal }
+    );
+  }
+};
 
 export function registerSessionsCommands(program: Command): void {
   const sessions = program
@@ -232,6 +283,8 @@ export function registerSessionsCommands(program: Command): void {
   );
 
   registerSessionsBrowserCommands(sessions);
+  registerSessionsExportCommands(sessions);
+  registerSessionsToolErrorsCommand(sessions);
 
   // ── Agent Playground ──────────────────────────────────────────────────────
 
@@ -335,7 +388,7 @@ export function registerSessionsCommands(program: Command): void {
       sessions
         .command("show")
         .description(
-          "Print a session's metadata and a window of its raw messages. Message indices are ABSOLUTE transcript positions — the same ones `sessions trace` spans reference."
+          "Print session metadata and all raw messages. Use --after-message or --limit for one window. Absolute message indices match `sessions trace` spans."
         )
         .requiredOption("--session <sessionId>", "The session to read")
         .option(
@@ -344,7 +397,7 @@ export function registerSessionsCommands(program: Command): void {
         )
         .option("--limit <n>", "Messages to return (1-200)")
     ),
-    getChatSessionOperation,
+    { ...getChatSessionOperation, execute: showSession },
     (options: ShowOptions) => ({
       sessionId: options.session ?? "",
       project: options.project,
@@ -372,6 +425,7 @@ export function registerSessionsCommands(program: Command): void {
         )
         .option("--limit <n>", "Turns to return (1-20). Defaults to 1.")
         .option("--no-spans", "Return per-turn summaries without span payloads")
+        .option("--app-recording", "Include recorded persona app actions")
     ),
     getChatSessionTraceOperation,
     (options: TraceOptions) => ({
@@ -386,8 +440,99 @@ export function registerSessionsCommands(program: Command): void {
       // absent, so only an explicit opt-out is forwarded — the route's own
       // default stays the source of truth for everyone else.
       includeSpans: options.spans === false ? false : undefined,
+      includeAppRecording: options.appRecording === true ? true : undefined,
     })
   );
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-case")
+        .description(
+          "Propose an eval case from a Playground chat or goal-run session. Includes prompts, saved replies, approvals capped at the recorded calls, app clicks and typing, and suggested checks. " +
+            "Read-only. Prints { sessionId, projectId, case, proposals, notes }. " +
+            "After review, pass the case object to `cloud eval cases create --suite <suite> --json <case>`. " +
+            "On create only, add source.chatSessionId to that object using the returned sessionId. " +
+            "Copy --prompt to source.promptIndex (--prompt 0 means source.promptIndex: 0). Omit source.promptIndex for the whole session. " +
+            "Set source.contentTransferAcknowledged to true only with explicit consent to transfer the session content."
+        )
+        .requiredOption("--session <sessionId>", "The session to turn into a case")
+        .option(
+          "--prompt <promptIndex>",
+          "Compile only the turn this prompt opened (0-based). Defaults to the whole session."
+        )
+        .option("--title <title>", "The case title. Defaults to the first prompt.")
+    ),
+    proposeEvalCaseOperation,
+    (options: PlatformOptions & { project?: string; session?: string; prompt?: string; title?: string }) => ({
+      session: options.session ?? "",
+      project: options.project,
+      promptIndex: parseIntegerOption(options.prompt, "--prompt", { min: 0 }),
+      title: options.title,
+    })
+  );
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-cases")
+        .description(
+          "Turn a settled swarm run, a finished goal run, or up to 20 sessions, into proposed eval cases: a goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Prints { nextCursor?, skipped, cases }; save each case with `cloud eval cases create --json`."
+        )
+        .option("--swarm-run <swarmRunId>", "A settled swarm run: a case for each goal, oldest first")
+        .option("--goal-run <goalRunId>", "A finished goal run")
+        .option("--session <sessionId...>", "Sessions to turn into cases")
+        .option("--route-assertions", "Put a goal case's recorded route checks in its steps")
+        .option("--limit <n>", "Goals per page for a swarm run, 1-10. Defaults to 3.")
+        .option("--cursor <cursor>", "The nextCursor of the previous page")
+    ),
+    proposeEvalCasesOperation,
+    (
+      options: PlatformOptions & {
+        project?: string;
+        swarmRun?: string;
+        goalRun?: string;
+        session?: string[];
+        routeAssertions?: boolean;
+        limit?: string;
+        cursor?: string;
+      }
+    ) => ({
+      project: options.project,
+      swarmRunId: options.swarmRun,
+      goalRunId: options.goalRun,
+      sessionIds: options.session,
+      includeRouteAssertions: options.routeAssertions,
+      limit: parseIntegerOption(options.limit, "--limit", { min: 1, max: 10 }),
+      cursor: options.cursor,
+    })
+  );
+  bindOperation(
+    sessions
+      // Deprecated with its operation: still runs, no longer listed in help.
+      .command("compile-app-case", { hidden: true })
+      .description("Compile recorded persona clicks into a model-free eval case")
+      .requiredOption("--json <input>", "Case inputs as JSON, @file, or - for stdin"),
+    compileRecordedAppCaseOperation,
+    (options: PlatformOptions & { json: string }) =>
+      validateOpInput(
+        compileRecordedAppCaseOperation,
+        new JsonInputContext().parseJsonInputRecord(options.json, "--json")
+      )
+  );
+
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("summarize-app-actions")
+        .description("Count persona app clicks and recording coverage across goal-run sessions")
+        .requiredOption("--session <id...>", "Goal-run session IDs")
+    ),
+    summarizeRecordedAppActionsOperation,
+    (options: PlatformOptions & { session: string[]; project?: string }) => ({
+      sessionIds: options.session,
+      project: options.project,
+    })
+  );
+
 }
 
 type SendOptions = BrowserOptions & {
@@ -428,6 +573,7 @@ type TraceOptions = PlatformOptions & {
   afterTurn?: string;
   limit?: string;
   spans?: boolean;
+  appRecording?: boolean;
 };
 
 /** Parse a float option, refusing a non-numeric value rather than dropping it. */

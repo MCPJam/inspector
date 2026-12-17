@@ -1,5 +1,12 @@
 export type ConnectionIntent =
   { kind: "add" } | { kind: "replace"; credentialId: string };
+/**
+ * The backend's caps on one server's accounts (`lib/connectionProfile.ts`):
+ * accounts that hold a token, and every row counting the ones that need
+ * reconnecting. The backend refuses past its own caps, so it raises them first.
+ */
+export const MAX_LIVE_ACCOUNTS_PER_SERVER = 16;
+export const MAX_ACCOUNT_ROWS_PER_SERVER = MAX_LIVE_ACCOUNTS_PER_SERVER * 2;
 export interface OAuthConnection {
   connectionId: string;
   /**

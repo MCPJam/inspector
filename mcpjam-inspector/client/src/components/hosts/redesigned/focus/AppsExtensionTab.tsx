@@ -30,6 +30,7 @@ import { Switch } from "@mcpjam/design-system/switch";
 import { hostConfigField } from "@/lib/host-config-field-schema";
 import {
   ALL_DISPLAY_MODES,
+  MESSAGE_CONTENT_TYPES,
   MCP_APPS_DIMENSIONS,
   OPENAI_APPS_METHOD_LABELS,
   type DisplayMode,
@@ -38,6 +39,7 @@ import {
 import { hostSupportsWidgetRendering, isRecord } from "@/lib/host-capabilities";
 import type { HostAttentionIssue, SandboxConfigSubKey } from "../types";
 import { HostStyleTokens } from "./HostStyleTokens";
+import { MessageContentCard } from "./MessageContentCard";
 import { SameOriginAppIframeCard } from "./SameOriginAppIframeCard";
 import {
   PLUGIN_EXTENSION_CAPABILITY_KEYS,
@@ -67,14 +69,6 @@ interface AppsExtensionTabProps {
    * is in place end-to-end so that landing is a one-file change.
    */
   focusSubKey?: SandboxConfigSubKey;
-  /**
-   * When true, the tab renders all controls disabled. Threaded as
-   * `disabled` onto the surrounding fieldset, which bubbles to every
-   * form control inside (capability-matrix switches, sub-toggles, etc.)
-   * and as the JsonEditor's own `readOnly` prop. Phase 3 can refine
-   * individual write-only buttons if any leak through; today no caller
-   * passes `readOnly={true}` so this is a prep-only addition.
-   */
   readOnly?: boolean;
 }
 
@@ -448,7 +442,7 @@ function liftSandboxIntoPolicy(args: {
   return next;
 }
 
-function appsToJson(draft: HostConfigInputV2): AppsDoc {
+export function appsToJson(draft: HostConfigInputV2): AppsDoc {
   // hostContext is required by the type and always present — render even
   // when empty so the user sees the literal field rather than wondering
   // why it disappears.
@@ -622,14 +616,14 @@ export function applyJsonToDraft(
         (out as Record<string, unknown>)[key] = value;
       }
     }
-    // cspConnectDomains / cspResourceDomains are the only object-valued
-    // override keys. They are NOT in `booleanKeys`, so without this pass an
+    // Nested records are not in `booleanKeys`, so without this pass an
     // apply would silently drop them — and seeded ChatGPT / Claude / Cursor
     // rows carry them, so the user would lose their subtype policy by
     // touching anything else in the editor. Soft-validate per leaf the same
     // way the boolean rows do: keep known keys with boolean values, drop the
     // rest, and only emit the object when at least one leaf survived.
     for (const [key, leafKeys] of [
+      ["messageContent", MESSAGE_CONTENT_TYPES.map(([key]) => key)],
       ["cspConnectDomains", ["fetch", "xhr", "websocket"]],
       [
         "cspResourceDomains",
@@ -1086,8 +1080,10 @@ function setCompatRuntimeOnDraft(
 function OpenaiAppsCapabilityMatrix({
   draft,
   onDraftChange,
+  readOnly,
 }: {
   draft: HostConfigInputV2;
+  readOnly: boolean;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2
   ) => void;
@@ -1225,6 +1221,7 @@ function OpenaiAppsCapabilityMatrix({
         <div className="flex items-center border-l border-border pl-3 pr-3.5">
           <Switch
             id="apps-extension-openai-toggle"
+            disabled={readOnly}
             checked={injected}
             onCheckedChange={setInjected}
             aria-label={fInjectShim.label}
@@ -1237,7 +1234,11 @@ function OpenaiAppsCapabilityMatrix({
           is off, where every row shows off and switching one on injects
           the shim with ONLY that method (build the subset from scratch). */}
       {methodsOpen ? (
-        <div id="apps-extension-openai-methods" className="flex flex-col">
+        <fieldset
+          id="apps-extension-openai-methods"
+          className="flex flex-col"
+          disabled={readOnly}
+        >
           {OPENAI_APPS_METHOD_LABELS.map(({ key, label }) => {
             // Off → empty surface: show every method off regardless of the
             // preset so the user builds their subset up from nothing.
@@ -1286,7 +1287,7 @@ function OpenaiAppsCapabilityMatrix({
               </div>
             );
           })}
-        </div>
+        </fieldset>
       ) : null}
     </div>
   );
@@ -1400,8 +1401,10 @@ const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
 function McpAppsCapabilityMatrix({
   draft,
   onDraftChange,
+  readOnly,
 }: {
   draft: HostConfigInputV2;
+  readOnly: boolean;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2
   ) => void;
@@ -1757,6 +1760,7 @@ function McpAppsCapabilityMatrix({
         <div className="flex items-center border-l border-border pl-3 pr-3.5">
           <Switch
             id="apps-extension-mcp-apps-toggle"
+            disabled={readOnly}
             checked={advertised}
             onCheckedChange={setAdvertised}
             aria-label="Advertise MCP App support"
@@ -1765,7 +1769,7 @@ function McpAppsCapabilityMatrix({
       </div>
 
       {dimensionsOpen ? (
-        <div id="apps-extension-mcp-apps-dimensions">
+        <fieldset id="apps-extension-mcp-apps-dimensions" disabled={readOnly}>
           {/* availableDisplayModes — multi-checkbox cluster. */}
           <div
             data-testid="mcp-apps-dimension-availableDisplayModes"
@@ -1873,7 +1877,7 @@ function McpAppsCapabilityMatrix({
               />
             ))}
           </div>
-        </div>
+        </fieldset>
       ) : null}
     </div>
   );
@@ -2124,8 +2128,10 @@ function WidgetToolResultsCard({
 function PluginExtensionsCard({
   draft,
   onDraftChange,
+  readOnly,
 }: {
   draft: HostConfigInputV2;
+  readOnly: boolean;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2
   ) => void;
@@ -2153,6 +2159,7 @@ function PluginExtensionsCard({
         </div>
         <Switch
           checked={resolved.enabled}
+          disabled={readOnly}
           onCheckedChange={(checked) =>
             onDraftChange((prev) =>
               setPluginExtensionsEnabledOnDraft(prev, checked)
@@ -2193,6 +2200,7 @@ function PluginExtensionsCard({
                 </div>
                 <Switch
                   checked={resolved.capabilities[key]}
+                  disabled={readOnly}
                   onCheckedChange={(checked) =>
                     onDraftChange((prev) =>
                       setPluginExtensionCapabilityOnDraft(prev, key, checked)
@@ -2228,54 +2236,60 @@ export function AppsExtensionTab({
   });
 
   return (
-    // `fieldset[disabled] + display:contents` bulk-disables every form
-    // control inside without changing layout. JsonEditor gets `readOnly`
-    // threaded explicitly because its editor surface isn't a form
-    // control fieldset can reach.
-    <fieldset disabled={readOnly} className="contents">
+    <div className="flex min-h-full flex-col gap-3">
       {/* `min-h-full` (not `h-full`) lets the column grow past the panel
           when the matrices expand so the parent scroll region takes over,
           instead of clamping to the viewport and squeezing the editor to
           nothing. When collapsed, it still fills the panel and the editor
           flex-grows. */}
-      <div className="flex min-h-full flex-col gap-3">
-        <OpenaiAppsCapabilityMatrix
-          draft={draft}
-          onDraftChange={onDraftChange}
-        />
-        {/* Two-matrix architecture: window.openai (shim) and app.* (spec
-            bridge) are independent surfaces and never cross-gate. The
-            subtitle on each section makes this explicit so users don't
-            confuse them. */}
-        <McpAppsCapabilityMatrix draft={draft} onDraftChange={onDraftChange} />
+      <OpenaiAppsCapabilityMatrix
+        draft={draft}
+        onDraftChange={onDraftChange}
+        readOnly={readOnly}
+      />
+      {/* Two-matrix architecture: window.openai (shim) and app.* (spec
+          bridge) are independent surfaces and never cross-gate. The
+          subtitle on each section makes this explicit so users don't
+          confuse them. */}
+      <McpAppsCapabilityMatrix
+        draft={draft}
+        onDraftChange={onDraftChange}
+        readOnly={readOnly}
+      />
+      <fieldset disabled={readOnly} className="contents">
         <BrowserStorageCard draft={draft} onDraftChange={onDraftChange} />
         <SameOriginAppIframeCard
           draft={draft}
           onDraftChange={onDraftChange}
         />
+        <MessageContentCard draft={draft} onDraftChange={onDraftChange} />
         <WidgetToolResultsCard draft={draft} onDraftChange={onDraftChange} />
-        <PluginExtensionsCard draft={draft} onDraftChange={onDraftChange} />
-        {/* Read-only companion to the two matrices: the capability rows say
-            what the host CAN do, this says what it LOOKS like to a view. */}
-        <HostStyleTokens draft={draft} />
-        {/* `min-h-[320px]` guarantees the editor keeps a usable, scrollable
-            height even when both matrices above are expanded — its own
-            CodeMirror scroll then works instead of the editor collapsing. */}
-        <div className="min-h-[320px] flex-1">
-          <JsonEditor
-            rawContent={content}
-            onRawChange={onRawChange}
-            mode={effectiveJsonMode}
-            onModeChange={readOnly ? undefined : setJsonMode}
-            showModeToggle={!readOnly}
-            showToolbar
-            showLineNumbers
-            autoFormatOnEdit={false}
-            height="100%"
-            readOnly={readOnly}
-          />
-        </div>
+      </fieldset>
+      <PluginExtensionsCard
+        draft={draft}
+        onDraftChange={onDraftChange}
+        readOnly={readOnly}
+      />
+      {/* Read-only companion to the two matrices: the capability rows say
+          what the host CAN do, this says what it LOOKS like to a view. */}
+      <HostStyleTokens draft={draft} />
+      {/* `min-h-[320px]` guarantees the editor keeps a usable, scrollable
+          height even when both matrices above are expanded — its own
+          CodeMirror scroll then works instead of the editor collapsing. */}
+      <div className="min-h-[320px] flex-1">
+        <JsonEditor
+          rawContent={content}
+          onRawChange={onRawChange}
+          mode={effectiveJsonMode}
+          onModeChange={readOnly ? undefined : setJsonMode}
+          showModeToggle={!readOnly}
+          showToolbar
+          showLineNumbers
+          autoFormatOnEdit={false}
+          height="100%"
+          readOnly={readOnly}
+        />
       </div>
-    </fieldset>
+    </div>
   );
 }

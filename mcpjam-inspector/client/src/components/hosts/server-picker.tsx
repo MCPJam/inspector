@@ -44,6 +44,7 @@ import type { EvalServerAttachment } from "@/components/evals/types";
 import { deriveServerGroupName } from "./server-group-name";
 import {
   findSoloGroup,
+  groupDeletedServerReason,
   listGroupsForTab,
   resolvePickerSelection,
   resolveServerConnection,
@@ -101,6 +102,8 @@ export type ServerPickerProps = {
   triggerTestId?: string;
   /** So a sibling `<Label htmlFor>` names it "Server", not "Stripe". */
   triggerId?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
   /**
    * Shape only. `field` lines up with an `<Input>` in a labelled column; a
    * pill beside a select reads as a different kind of control. The empty
@@ -120,6 +123,8 @@ export function ServerPicker({
   inModal = false,
   triggerTestId,
   triggerId,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
   variant = "pill",
 }: ServerPickerProps) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
@@ -438,6 +443,7 @@ export function ServerPicker({
         id: group._id,
         name: group.name,
         serverNames: group.resolvedServerNames ?? [],
+        disabledReason: groupDeletedServerReason(group),
         deleteDisabledReason: group.inUse
           ? "In use by a test suite."
           : undefined,
@@ -721,7 +727,7 @@ export function ServerPicker({
     async (groupId: string) => {
       if (writing.current || creating) return;
       const group = attachments.find((row) => row._id === groupId);
-      if (!group) return;
+      if (!group || groupDeletedServerReason(group)) return;
       writing.current = true;
       const isCurrent = sinceNow();
       try {
@@ -769,6 +775,8 @@ export function ServerPicker({
             disabled={disabled || creating}
             id={triggerId}
             data-testid={triggerTestId ?? "server-picker-trigger"}
+            aria-invalid={ariaInvalid}
+            aria-describedby={ariaDescribedBy}
             className={cn(
               "flex items-center gap-1.5 border text-foreground",
               "outline-none transition-colors",

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HARNESS_IDS } from "../host-config/types.js";
 import type { McpAppsCapabilities } from "../host-config/types.js";
 import type { SeededHostConfigInput } from "../host-config/templates/index.js";
+import { extensionProbeResultSchema } from "./extension-probe-result.js";
 
 /**
  * Zod schema for the host-compat catalog document + the envelope the backend
@@ -52,6 +53,13 @@ export const mcpAppsCapabilitiesSchema = z.object({
   logging: z.boolean().optional(),
   updateModelContext: z.boolean().optional(),
   message: z.boolean().optional(),
+  messageContent: z.object({
+    text: z.boolean().optional(),
+    image: z.boolean().optional(),
+    audio: z.boolean().optional(),
+    resource: z.boolean().optional(),
+    resourceLink: z.boolean().optional(),
+  }).optional(),
   sandboxPermissions: z.boolean().optional(),
   cspFrameDomains: z.boolean().optional(),
   cspBaseUriDomains: z.boolean().optional(),
@@ -179,6 +187,7 @@ const hostCatalogMetadataSchema = z.object({
     .enum(["observed", "probe", "vendor-doc", "assumed"])
     .catch("assumed"),
   rendersMcpApps: z.boolean(),
+  doubleIframed: z.boolean().optional(),
   supportedProtocolVersions: z.array(z.string()).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),
@@ -195,6 +204,9 @@ const hostCatalogMetadataSchema = z.object({
       dark: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
+  // MCP extension probe results (Kestral KES-1314), at most one per extension.
+  // Declared for the same reason as above: an undeclared key is stripped.
+  extensionProbeResults: z.array(extensionProbeResultSchema).optional(),
 });
 
 const hostConfigMcpProfileSchema = z

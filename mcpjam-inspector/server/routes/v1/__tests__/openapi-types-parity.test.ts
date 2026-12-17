@@ -88,10 +88,25 @@ const PAIRS: Readonly<Record<string, string>> = {
   ProjectServer: "PlatformProjectServer",
   ChatSession: "PlatformChatSession",
   ChatTurn: "PlatformChatTurn",
+  ChatTurnToolCall: "PlatformTurnToolCall",
+  ChatMessage: "PlatformChatMessage",
+  TruncatedField: "PlatformTruncatedField",
   ChatSessionDetail: "PlatformChatSessionDetail",
   ChatSessionTrace: "PlatformChatSessionTrace",
   ChatSessionTraceTurn: "PlatformChatSessionTraceTurn",
   ChatSessionTraceEvent: "PlatformChatSessionTraceEvent",
+  // `SessionExportRequested` is `SessionExport` plus `reused`, an `allOf` this
+  // file does not flatten, so it is unpaired like `ServerRevision`.
+  SessionExport: "PlatformSessionExport",
+  SessionExportPart: "PlatformSessionExportPart",
+  SessionExportSkip: "PlatformSessionExportSkip",
+  SessionExportError: "PlatformSessionExportError",
+  ToolErrors: "PlatformToolErrors",
+  ToolErrorGroup: "PlatformToolErrorGroup",
+  ToolErrorClient: "PlatformToolErrorClient",
+  ToolErrorArgument: "PlatformToolErrorArgument",
+  ToolErrorExample: "PlatformToolErrorExample",
+  ToolErrorCoverage: "PlatformToolErrorCoverage",
   EvalRun: "PlatformEvalRun",
   EvalRunEnvironment: "PlatformEvalRunEnvironment",
   EvalRunAccount: "PlatformEvalRunAccount",
@@ -120,6 +135,10 @@ const PAIRS: Readonly<Record<string, string>> = {
   EvalSuiteRevision: "PlatformEvalSuiteRevision",
   EvalSuiteFromFileSynced: "PlatformFileOwnedEvalSuiteSynced",
   EvalIteration: "PlatformEvalIteration",
+  // `GoalJudgeResult` and its variants are unpaired: the SDK twin is the
+  // zod-inferred union in `sdk/src/contract/goal-judge-result.ts`, which this
+  // parser does not read, as with `SuiteGatePolicyV1`.
+  JudgeResults: "PlatformJudgeResults",
   EvalCase: "PlatformEvalCase",
   // The vocabulary-2 twins: what a client constructed with `evalVocabulary: 2`
   // reads back. Paired so the canonical spellings the route projects and the
@@ -162,6 +181,9 @@ const PAIRS: Readonly<Record<string, string>> = {
   PersonaDeleted: "PlatformPersonaDeleted",
   PersonaDraft: "PlatformPersonaDraft",
   Goal: "PlatformGoal",
+  GoalSource: "PlatformGoalSource",
+  FrozenGoal: "PlatformFrozenGoal",
+  FrozenGoalCriterion: "PlatformFrozenGoalCriterion",
   GoalArchived: "PlatformGoalArchived",
   Swarm: "PlatformSwarm",
   SwarmArchived: "PlatformSwarmArchived",
@@ -185,6 +207,46 @@ const PAIRS: Readonly<Record<string, string>> = {
   SwarmRunInsights: "PlatformSwarmRunInsights",
   SwarmRunInsightsRequested: "PlatformSwarmRunInsightsRequested",
   SwarmRunInsightsCanceled: "PlatformSwarmRunInsightsCanceled",
+  SwarmOverviewSwarmRun: "PlatformSwarmOverviewSwarmRun",
+
+  // ── One swarm run, from `swarm-run-read-types.ts` ─────────────────────
+  //
+  // `SwarmRunSession` is unpaired: it is `GoalRunSession` with three fields
+  // required, written as `allOf`, so it has no properties of its own to compare.
+  SwarmRun: "PlatformSwarmRun",
+  SwarmRunTotals: "PlatformSwarmRunTotals",
+  SwarmRunSessionCounts: "PlatformSwarmRunSessionCounts",
+  SwarmRunGradingCounts: "PlatformSwarmRunGradingCounts",
+  SwarmRunGoalScoreCounts: "PlatformSwarmRunGoalScoreCounts",
+  SwarmRunGoalRun: "PlatformSwarmRunGoalRun",
+  SwarmRunGoalRunGrading: "PlatformSwarmRunGoalRunGrading",
+  SwarmRunLaunch: "PlatformSwarmRunLaunch",
+  SwarmRunLaunchGoal: "PlatformSwarmRunLaunchGoal",
+  SwarmRunLaunchError: "PlatformSwarmRunLaunchError",
+  RunLaunchFailures: "PlatformRunLaunchFailures",
+  RunLaunchFailureReason: "PlatformRunLaunchFailureReason",
+
+  // ── Launching a swarm run, from `swarm-run-launch-types.ts` ───────────
+  SwarmRunGoalInput: "PlatformSwarmRunGoalInput",
+  SwarmRunPlanRequest: "PlatformSwarmRunPlanBody",
+  SwarmRunLaunchRequest: "PlatformSwarmRunLaunchBody",
+  SwarmRunFunding: "PlatformSwarmRunFunding",
+  SwarmRunLaunchedGoal: "PlatformSwarmRunLaunchedGoal",
+  SwarmRunLaunchedPlan: "PlatformSwarmRunLaunchedPlan",
+  SwarmRunLaunched: "PlatformSwarmRunLaunched",
+  SwarmRunPlanProblem: "PlatformSwarmRunPlanProblem",
+  SwarmRunPlannedGoal: "PlatformSwarmRunPlannedGoal",
+  SwarmRunPlan: "PlatformSwarmRunPlan",
+  JudgeSpendEstimate: "PlatformJudgeSpendEstimate",
+  SwarmRunStoppedRun: "PlatformSwarmRunStoppedRun",
+  SwarmRunStopped: "PlatformSwarmRunStopped",
+
+  // ── Grading a swarm run again, from `swarm-run-judge-types.ts` ────────
+  SwarmRunJudgeRequest: "PlatformSwarmRunJudgeBody",
+  SwarmRunJudgeRequested: "PlatformSwarmRunJudgeRequested",
+  SwarmRunJudgeSkip: "PlatformSwarmRunJudgeSkip",
+  SwarmJudgeRetry: "PlatformSwarmJudgeRetry",
+  SessionGoalScore: "PlatformSessionGoalScore",
 
   // ── A4: User testing ──────────────────────────────────────────────────
   //
@@ -257,10 +319,15 @@ const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {
   ProjectEnvironment: ["pluginVersionIds", "sandboxImageId"],
   AdhocEnvironment: ["pluginVersionIds", "sandboxImageId"],
   ProjectEnvironmentResolved: ["pluginVersions", "sandboxImageId"],
-  // Code evaluators and setup and cleanup scripts are behind the
-  // `eval-code-evaluators` flag, so the spec leaves them out the same way.
+  // Code evaluators and grading settings are behind the `eval-code-evaluators`
+  // flag, and setup and cleanup scripts behind `eval-setup-cleanup-scripts`, so
+  // the spec leaves them out the same way.
   EvalSuiteSettings: ["codeEvaluators", "scripts", "grading"],
   EvalSuiteSettingsV2: ["codeEvaluators", "scripts", "grading"],
+  // Export destinations are behind `export-destinations`: a destination
+  // export's fields, and the `private_session` skip only it produces.
+  SessionExport: ["destinationId", "manifestKey"],
+  SessionExportSkip: ["reason"],
 };
 // ── SDK type extraction ─────────────────────────────────────────────────────
 
@@ -322,7 +389,13 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
     TYPES_PATH,
     [TYPES_PATH, resolve(dirname(TYPES_PATH), "readiness-start-types.ts"),
       resolve(dirname(TYPES_PATH), "widget-session-types.ts"),
-      resolve(dirname(TYPES_PATH), "eval-run-account-types.ts")]
+      resolve(dirname(TYPES_PATH), "eval-run-account-types.ts"),
+      resolve(dirname(TYPES_PATH), "session-export-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-judge-types.ts"),
+      resolve(dirname(TYPES_PATH), "tool-errors-types.ts"),
+      resolve(dirname(TYPES_PATH), "goal-lineage.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
     ts.ScriptTarget.Latest,
@@ -330,6 +403,30 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
   );
 
   const out = new Map<string, SdkInterface>();
+
+  // `type PlatformFooKind = "a" | "b"`, by name. A field typed with such an
+  // alias is a reference node, so without this it reads as no enum at all and
+  // its values are never compared. Only string-literal unions are expanded:
+  // an alias of an object or a ref keeps comparing by name.
+  const literalAliases = new Map<string, ts.TypeNode[]>();
+  ts.forEachChild(source, (node) => {
+    if (!ts.isTypeAliasDeclaration(node)) return;
+    const root = unwrapTypeNode(node.type);
+    const members = ts.isUnionTypeNode(root)
+      ? root.types.map(unwrapTypeNode)
+      : [root];
+    if (
+      members.every(
+        (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)
+      )
+    ) {
+      literalAliases.set(node.name.text, members);
+    }
+  });
+  const expandLiteralAlias = (t: ts.TypeNode): ts.TypeNode[] =>
+    ts.isTypeReferenceNode(t) && !t.typeArguments
+      ? (literalAliases.get(t.typeName.getText()) ?? [t])
+      : [t];
 
   const describeType = (
     node: ts.TypeNode
@@ -368,6 +465,7 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
         return true;
       });
     }
+    members = members.flatMap(expandLiteralAlias);
 
     // A union of string literals is an enum.
     const literals = members.filter(

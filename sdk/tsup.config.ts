@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "tsup";
+import { defineConfig, type Options } from "tsup";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { version: SDK_VERSION } = JSON.parse(
   readFileSync(join(here, "package.json"), "utf8"),
 ) as { version: string };
 
-export default defineConfig({
+export const options: Options = {
   entry: [
     "src/index.ts",
     "src/platform-auth.ts",
@@ -52,11 +52,13 @@ export default defineConfig({
     // and instance session reducer. Published as `./internal/plugin-host`.
     "src/internal/plugin-host.ts",
     "src/internal/telemetry.ts",
+    "src/context-compaction/index.ts",
     "src/internal/deployment.ts",
     "src/internal/network-proxy.ts",
     // How platform operations appear as MCP tools, shared by the hosted MCP
     // server and `mcpjam mcp`.
     "src/internal/mcp-surface.ts",
+    "src/internal/report-plugin.ts",
     // Node-only start-or-attach engine for a local Inspector (CLI + launcher).
     "src/internal/inspector.ts",
     // Node-only SSRF-hardened OAuth networking (classifier + DNS-pinned
@@ -76,4 +78,6 @@ export default defineConfig({
   define: {
     __MCPJAM_SDK_VERSION__: JSON.stringify(SDK_VERSION),
   },
-});
+};
+
+export default defineConfig(options);

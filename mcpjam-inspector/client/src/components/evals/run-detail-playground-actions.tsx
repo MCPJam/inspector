@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { Loader2, RotateCw, X } from "lucide-react";
 import { EVAL_REPLAY_SNAPSHOT_CLOUD_UNREACHABLE_MESSAGE } from "@/components/computer/CloudUnreachableNotice";
 import { useEphemeralCloudAvailable } from "@/hooks/useProjectComputer";
+import { HOSTED_MODE } from "@/lib/config";
+import { evalSandboxPhaseRefusal } from "./helpers";
 import type { EvalSuite, EvalSuiteRun } from "./types";
 
 /** Replay / rerun / cancel controls for a run detail view (SuiteHeader row or CI sidebar). */
@@ -26,6 +28,7 @@ export function RunDetailPlaygroundActions({
   showCloseButton = false,
   onBackToOverview,
   runsDisabledReason = null,
+  replayDisabledReason,
   className,
 }: {
   suite: EvalSuite;
@@ -54,6 +57,12 @@ export function RunDetailPlaygroundActions({
    * a replay provisions from the run's frozen image pin just like a rerun.
    */
   runsDisabledReason?: string | null;
+  /**
+   * The same reason without what only a NEW run of the suite needs (its own
+   * scripts and graders): a replay runs the run's frozen config, checked
+   * below. When left out, a replay takes `runsDisabledReason`.
+   */
+  replayDisabledReason?: string | null;
   className?: string;
 }) {
   // Spinner only — see the disabled prop below, which is the wider guard.
@@ -74,14 +83,25 @@ export function RunDetailPlaygroundActions({
   // pin may have been cleared or changed since, so the externally-derived
   // reason (live suite/environment state) can't cover this case.
   const ephemeralCloudAvailable = useEphemeralCloudAvailable();
-  const replaySnapshotBlockedReason =
-    isReplayAction &&
-    ephemeralCloudAvailable === false &&
-    Boolean(selectedRun.configSnapshot?.environment?.computerEnvironmentId)
+  // The run's frozen scripts and code evaluators replay too, on the venue the
+  // run used: a local one stays on this machine.
+  const replaySnapshotBlockedReason = !isReplayAction
+    ? null
+    : ephemeralCloudAvailable === false &&
+        Boolean(selectedRun.configSnapshot?.environment?.computerEnvironmentId)
       ? EVAL_REPLAY_SNAPSHOT_CLOUD_UNREACHABLE_MESSAGE
-      : null;
+      : (evalSandboxPhaseRefusal("run", selectedRun.configSnapshot, {
+          ephemeralCloudAvailable,
+          localRun:
+            !HOSTED_MODE &&
+            selectedRun.configSnapshot?.executionVenue === "local",
+        })?.message ?? null);
+  const sharedDisabledReason =
+    isReplayAction && replayDisabledReason !== undefined
+      ? replayDisabledReason
+      : runsDisabledReason;
   const effectiveDisabledReason =
-    runsDisabledReason ?? replaySnapshotBlockedReason;
+    sharedDisabledReason ?? replaySnapshotBlockedReason;
   const runActionDisabled = Boolean(
     effectiveDisabledReason ||
       (isReplayAction

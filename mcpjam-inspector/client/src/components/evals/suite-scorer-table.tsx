@@ -47,6 +47,8 @@ import { SuiteEvaluatorLibrary } from "./evaluator-library/suite-evaluator-libra
 import { useEvaluatorLibraryEnabled } from "./evaluator-library/evaluator-library-flag";
 import { EvaluatorStageRows } from "./evaluator-library/evaluator-stage-rows";
 import { CustomJudgesSection } from "./evaluator-library/custom-judges-section";
+import { CodeEvaluatorsSection } from "./evaluator-library/code-evaluators-section";
+import type { SuiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
 import { DecisionQuestionsSection } from "./evaluator-library/decision-questions-section";
 import { customJudgeLimits } from "./evaluator-library/custom-judges-model";
 import {
@@ -112,6 +114,7 @@ export function SuiteScorerTable({
   onJudgeConfigChange,
   availableModels = [],
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
   scenarioMigrationNotice,
@@ -122,6 +125,7 @@ export function SuiteScorerTable({
   headerContent,
   headerDescription,
   headerActions,
+  codeEvaluators,
 }: {
   scope: ScorerTableScope;
   matchOptions?: EvalMatchOptions;
@@ -133,6 +137,7 @@ export function SuiteScorerTable({
   availableModels?: ModelDefinition[];
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -155,6 +160,8 @@ export function SuiteScorerTable({
   headerContent?: React.ReactNode;
   headerDescription?: React.ReactNode;
   headerActions?: React.ReactNode;
+  /** Suite scope: the suite settings draft's code evaluators. */
+  codeEvaluators?: SuiteCodeEvaluators;
 }) {
   const suitePredicates =
     scope.kind === "suite" ? scope.predicates : scope.suitePredicates;
@@ -267,6 +274,7 @@ export function SuiteScorerTable({
     judgeConfig,
     onJudgeConfigChange,
     judgeLimit,
+    codeEvaluators,
   );
   const stackedStages = evaluatorLibraryEnabled && scope.kind === "suite";
   const addPredicate = (predicate: Predicate) => {
@@ -276,6 +284,14 @@ export function SuiteScorerTable({
       scope.onDraftChange(addCaseRule(scope.draft, predicate));
     }
   };
+  const addAssertion = (
+    <SuiteScorerLibraryMenu
+      primary
+      authorableKinds={authorableKinds}
+      triggerLabel="Add assertion"
+      onAdd={(kind) => addPredicate(blankPredicate(kind))}
+    />
+  );
 
   /**
    * The On column, per row kind.
@@ -433,15 +449,11 @@ export function SuiteScorerTable({
                 authorableKinds={authorableKinds}
                 judgeConfig={judgeConfig}
                 capabilities={capabilities}
+                codeEvaluators={codeEvaluators}
                 onAdd={library.add}
+                fallback={addAssertion}
               />
-            ) : null}
-            <SuiteScorerLibraryMenu
-              primary
-              authorableKinds={authorableKinds}
-              triggerLabel="Add assertion"
-              onAdd={(kind) => addPredicate(blankPredicate(kind))}
-            />
+            ) : addAssertion}
           </div>
         </div>
         {headerDescription ? (
@@ -597,6 +609,9 @@ export function SuiteScorerTable({
                     capabilities={capabilities}
                   />
                 ) : null}
+                {codeEvaluators && group.stage === "userValue" ? (
+                  <CodeEvaluatorsSection codeEvaluators={codeEvaluators} />
+                ) : null}
                 {evaluatorLibraryEnabled &&
                 rubricChecks &&
                 scope.kind === "suite" &&
@@ -670,6 +685,7 @@ export function SuiteScorerTable({
               onChange={onJudgeConfigChange}
               availableModels={availableModels}
               requireOrgKeys={requireOrgKeys}
+              orgDefaultReady={orgDefaultReady}
               onManageOrgProviders={onManageOrgProviders}
               onAddProvider={onAddProvider}
             />

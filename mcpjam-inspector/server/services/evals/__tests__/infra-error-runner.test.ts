@@ -54,6 +54,19 @@ vi.mock("../../../utils/chat-v2-orchestration", () => ({
   })),
 }));
 
+/** Returns a recording outcome for an iteration, or undefined to use the real one. */
+const recordingOutcomeMock = vi.hoisted(() => vi.fn());
+vi.mock("../recording-outcome", async () => {
+  const actual = await vi.importActual<typeof import("../recording-outcome")>(
+    "../recording-outcome",
+  );
+  return {
+    ...actual,
+    recordingOutcome: (args: Parameters<typeof actual.recordingOutcome>[0]) =>
+      recordingOutcomeMock(args) ?? actual.recordingOutcome(args),
+  };
+});
+
 const assistantTurnMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../utils/assistant-turn.js", () => ({
   runAssistantTurn: (...args: unknown[]) => assistantTurnMock(...args),
@@ -200,7 +213,17 @@ beforeEach(() => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   assistantTurnMock.mockReset();
   streamTextMock.mockReset();
+  recordingOutcomeMock.mockReset();
 });
+
+/** The first iteration's run decided one call off its recording. */
+function firstIterationLeftItsRecording() {
+  recordingOutcomeMock.mockReturnValueOnce({
+    offRecording: 1,
+    interactFailed: false,
+    effort: { questions: 0, approvals: 1, clicks: 0, decisionMs: 0 },
+  });
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -522,6 +545,55 @@ describe("local runner — the provider's own typed answer", () => {
     const { rows } = await runSuite(1, "gpt-4-turbo");
     expect(rows[0]).toMatchObject({ status: "completed", passed: false });
     expect(rows[0]).not.toHaveProperty("infraError");
+  });
+});
+
+describe("an iteration that failed after leaving its recording", () => {
+  it("is in no count of the hosted runner's summary", async () => {
+    firstIterationLeftItsRecording();
+    const { rows, recorder } = await runHosted([
+      failingTurn({
+        message: "Cannot read properties of undefined",
+        code: "unknown_error",
+        httpStatus: 500,
+        phase: "stream",
+        infra: { source: "backend_model", code: "unknown_error" },
+      }),
+      answeringTurn,
+    ]);
+    expect(rows[0]).toMatchObject({ status: "left_recording", passed: false });
+    expect(rows[1]).toMatchObject({ status: "completed", passed: true });
+    // One measured trial, and it passed.
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: expect.objectContaining({ total: 1, passed: 1, failed: 0, passRate: 1 }),
+      }),
+    );
+  });
+
+  it("is in no count of the local runner's summary", async () => {
+    firstIterationLeftItsRecording();
+    // A customer endpoint's 503: a measured failure, not ours.
+    streamTextMock.mockReturnValueOnce({
+      fullStream: (async function* () {
+        yield {
+          type: "error",
+          error: { name: "AI_APICallError", message: "Service Unavailable", statusCode: 503, isRetryable: true },
+        };
+      })(),
+      response: Promise.resolve({ messages: [] }),
+      responseMessages: Promise.resolve([]),
+      steps: Promise.resolve([]),
+      totalUsage: Promise.resolve({}),
+      finishReason: Promise.resolve("error"),
+    });
+    const { rows, recorder } = await runSuite(1, "llama3", undefined, "ollama");
+    expect(rows[0]).toMatchObject({ status: "left_recording", passed: false });
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: expect.objectContaining({ total: 0, failed: 0 }),
+      }),
+    );
   });
 });
 

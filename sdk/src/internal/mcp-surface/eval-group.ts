@@ -1,4 +1,20 @@
-import { HELD_OPERATION_NAMES } from "./hold.js";
+import {
+  isOperationAvailable,
+  type FeatureAvailability,
+} from "../../platform/features.js";
+
+// Released on other surfaces, but only part of local Evals in preview.
+const PREVIEW_TOOLS = [
+  "list_personas",
+  "get_persona",
+  "create_persona",
+  "update_persona",
+  "list_goals",
+  "get_goal",
+  "create_goal",
+  "update_goal",
+] as const;
+const previewTools: ReadonlySet<string> = new Set(PREVIEW_TOOLS);
 
 /**
  * The tools `mcpjam mcp --evals` serves: every eval tool the hosted MCP server
@@ -7,8 +23,8 @@ import { HELD_OPERATION_NAMES } from "./hold.js";
  * when a new tool with "eval" in its name is in neither this list nor
  * `NOT_EVAL_TOOL_NAMES`.
  *
- * Held betas are listed too, so they reach local MCP the day the hosted
- * server releases them.
+ * Gated betas are listed too; `localEvalToolNames` drops the ones the
+ * caller's organization doesn't have.
  */
 export const EVAL_TOOL_NAMES = [
   // Suites and cases.
@@ -29,6 +45,8 @@ export const EVAL_TOOL_NAMES = [
   "delete_eval_case",
   "generate_eval_cases",
   "import_eval_cases",
+  "propose_eval_case",
+  "propose_eval_cases",
   // Runs and their results.
   "run_eval_suite",
   "run_eval_case",
@@ -42,6 +60,14 @@ export const EVAL_TOOL_NAMES = [
   "get_eval_gate_waiver",
   "list_eval_run_iterations",
   "get_eval_iteration_trace",
+  "list_eval_journeys",
+  "get_eval_journey_revision",
+  "save_eval_journey",
+  "get_eval_journey_pin",
+  "estimate_eval_journey",
+  "run_eval_journey",
+  "adopt_eval_journey",
+  "get_eval_iteration_origin",
   "get_eval_run_steps",
   "cancel_eval_run",
   "backtest_eval_run",
@@ -50,6 +76,8 @@ export const EVAL_TOOL_NAMES = [
   "build_eval_run_findings",
   "request_eval_run_insights",
   "cancel_eval_run_insights",
+  // Failed tool calls of a run, grouped by cause; reads eval runs too.
+  "get_tool_errors",
   // Held on the hosted server while in beta.
   "list_eval_github_repos",
   "connect_eval_github_repo",
@@ -66,6 +94,7 @@ export const EVAL_TOOL_NAMES = [
   "list_models",
   "list_clients",
   "list_project_environments",
+  ...PREVIEW_TOOLS,
 ] as const;
 
 export type EvalToolName = (typeof EVAL_TOOL_NAMES)[number];
@@ -77,7 +106,19 @@ export const NOT_EVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   "set_directory_submission_evals",
 ]);
 
-/** The eval tools local MCP lists: the group, with held betas still held. */
-export function localEvalToolNames(): EvalToolName[] {
-  return EVAL_TOOL_NAMES.filter((name) => !HELD_OPERATION_NAMES.has(name));
+/**
+ * The eval tools local MCP lists: the group, minus the betas `features` leaves
+ * off. No report means released tools only.
+ */
+export function localEvalToolNames(
+  features: FeatureAvailability = {}
+): EvalToolName[] {
+  const preview =
+    Object.hasOwn(features, "evals-preview") &&
+    features["evals-preview"] === true;
+  return EVAL_TOOL_NAMES.filter(
+    (name) =>
+      (preview || !previewTools.has(name)) &&
+      isOperationAvailable(name, features)
+  );
 }

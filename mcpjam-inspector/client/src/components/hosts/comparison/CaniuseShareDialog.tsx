@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
+import { useCallback, useEffect, useState } from "react";
+import { cn } from "@mcpjam/design-system/cn";
 import { Download, Link2, Share2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -10,6 +12,7 @@ import {
 import { Input } from "@mcpjam/design-system/input";
 import { buildCaniuseCapabilityPath } from "./caniuse-capability-catalog";
 import {
+  capabilityClientAction,
   eventsSupportSummary,
   sliceLabel,
   type CapabilityCoverage,
@@ -37,15 +40,8 @@ export function CaniuseShareDialog({
   slice: string;
   coverage: CapabilityCoverage;
 }) {
-  const [open, setOpen] = useState(false);
-  const [imageState, setImageState] = useState<"loading" | "ready" | "error">(
-    "loading",
-  );
-  const [feedback, setFeedback] = useState("");
-  const [showLink, setShowLink] = useState(false);
-  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const url = buildCapabilityShareUrl(slug, slice);
-  const label = sliceLabel(coverage.eventsMode ?? slice);
+  const label = sliceLabel(coverage.eventsMode ?? slice) || (coverage.protocolVersion === "" ? "All versions" : "");
   const post = [
     title,
     label,
@@ -53,10 +49,49 @@ export function CaniuseShareDialog({
       ? "No published client results yet"
       : coverage.eventsMode
         ? eventsSupportSummary(coverage)
-        : `${coverage.full} of ${coverage.probed} probed clients ${coverage.reporting ? "report a value" : "fully support this capability"}`,
+        : `${coverage.full} of ${coverage.probed} probed clients ${capabilityClientAction(coverage)}`,
   ]
     .filter(Boolean)
     .join(" · ");
+  const draw = useCallback(
+    (canvas: HTMLCanvasElement, signal: AbortSignal) =>
+      drawCaniuseReportCard(
+        canvas,
+        title,
+        label,
+        coverage,
+        signal,
+        `caniuse.dev${buildCaniuseCapabilityPath(slug)}`,
+      ),
+    [title, label, coverage, slug],
+  );
+  return (
+    <CaniuseImageShareDialog
+      title="Share capability"
+      url={url}
+      post={post}
+      filename={`caniuse-${slug}${slice && slice !== "any" ? `-${slice}` : ""}.png`}
+      draw={draw}
+    />
+  );
+}
+
+export function CaniuseImageShareDialog({
+  title, url, post, filename, draw, iconOnly = false,
+}: {
+  title: string;
+  url: string;
+  post: string;
+  filename: string;
+  draw: (canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
+  iconOnly?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const mode = useCaniuseMode();
+  const [imageState, setImageState] = useState<"loading" | "ready" | "error">("loading");
+  const [feedback, setFeedback] = useState("");
+  const [showLink, setShowLink] = useState(false);
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const x = new URL("https://x.com/intent/tweet");
   x.search = new URLSearchParams({ text: post, url }).toString();
   const linkedin = new URL("https://www.linkedin.com/sharing/share-offsite/");
@@ -66,7 +101,7 @@ export function CaniuseShareDialog({
     if (!open || !canvas) return;
     const controller = new AbortController();
     setImageState("loading");
-    void drawCaniuseReportCard(canvas, title, label, coverage, controller.signal).then(
+    void draw(canvas, controller.signal).then(
       () => {
         if (!controller.signal.aborted) setImageState("ready");
       },
@@ -75,7 +110,7 @@ export function CaniuseShareDialog({
       },
     );
     return () => controller.abort();
-  }, [open, canvas, title, label, coverage]);
+  }, [open, canvas, draw]);
 
   async function copyLink() {
     try {
@@ -96,7 +131,7 @@ export function CaniuseShareDialog({
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = href;
-      anchor.download = `caniuse-${slug}${slice && slice !== "any" ? `-${slice}` : ""}.png`;
+      anchor.download = filename;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(href), 1000);
     }, "image/png");
@@ -115,21 +150,27 @@ export function CaniuseShareDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="h-9 shrink-0 border-primary/50 bg-accent hover:border-primary">
-          <Share2 className="size-4" /> Share
+        <Button
+          variant="outline"
+          size={iconOnly ? "icon" : "sm"}
+          aria-label={iconOnly ? title : undefined}
+          title={iconOnly ? title : undefined}
+          className={cn("shrink-0 border-primary/50 bg-accent hover:border-primary", iconOnly ? "size-8" : "h-9")}
+        >
+          <Share2 className="size-4" /> {!iconOnly && "Share"}
         </Button>
       </DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
-        className="dark caniuse-dialog max-h-[calc(100dvh-2rem)] overflow-auto border-0 text-foreground sm:max-w-[680px]"
+        className={`${mode} caniuse-dialog max-h-[calc(100dvh-2rem)] overflow-auto border-0 text-foreground sm:max-w-[680px]`}
       >
-        <DialogTitle>Share capability</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
         <div className="relative aspect-[1200/630] overflow-hidden rounded-lg bg-background">
           <canvas
             ref={setCanvas}
             width={CARD_WIDTH}
             height={CARD_HEIGHT}
-            className="block h-auto w-full"
+            className="dark caniuse-artwork block h-auto w-full"
             role="img"
             aria-label={post}
           />
@@ -181,7 +222,7 @@ export function CaniuseShareDialog({
         {showLink && (
           <Input
             readOnly
-            aria-label="Capability link"
+            aria-label="Shareable link"
             value={url}
             onFocus={(event) => event.target.select()}
           />

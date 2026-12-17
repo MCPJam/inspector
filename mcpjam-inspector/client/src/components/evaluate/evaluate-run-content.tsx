@@ -16,12 +16,10 @@ import type { EvalSuiteRunListItem } from "../evals/types";
  */
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Copy } from "lucide-react";
-import { runClientIdentity } from "../evals/helpers";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 
-import { compactModelIdTail } from "@/lib/environment-label";
-import { runTargetKey, targetKeySuffix } from "@/lib/eval-target-key";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
@@ -53,11 +51,16 @@ import {
   previousCompletedRunOf,
 } from "./run-verdict-hero-deltas";
 import { CombinedRunContent } from "./combined-run-content";
-import { launchRuns } from "./run-results-matrix-model";
+import {
+  describeRunTargets,
+  labelRunTargets,
+  launchRuns,
+} from "./run-results-matrix-model";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
 import { useRunScrollMemory } from "./run-result-pages/run-view-memory";
+import { RunScriptNotices } from "../evals/code-grading/script-failure-cards";
 
 export function EvaluateRunContent(
   props: Parameters<typeof SingleRunContent>[0],
@@ -88,6 +91,9 @@ export function SingleRunContent({
   onOpenIteration,
   onEditCase,
   onEditEvaluator,
+  onEditScripts,
+  onEditJudge,
+  renderJudgeRecovery,
 }: {
   projectId: string | null | undefined;
   run: EvalSuiteRun;
@@ -106,6 +112,14 @@ export function SingleRunContent({
   }) => void;
   onEditCase?: (testCaseId: string) => void;
   onEditEvaluator?: (testCaseId: string) => void;
+  /** Opens suite settings from a failed run setup or cleanup script's card. */
+  onEditScripts?: () => void;
+  onEditJudge?: () => void;
+  renderJudgeRecovery?: (
+    run: EvalSuiteRun,
+    iterations: readonly EvalIteration[],
+    label?: string,
+  ) => ReactNode;
   fallbackBody?: ReactNode;
 }) {
   // Terminal only, matching `RunDecisionSummarySection`: a running row has no
@@ -140,29 +154,11 @@ export function SingleRunContent({
   }, [allIterations, previousLaunch]);
 
   const pairings = useMemo(() => {
-    const names = hostNamesById ?? new Map();
-    // Identity and label stay separate: the twin lookup keys on the run's
-    // own effective model, so a fallback label must not leak into the key.
-    const modelId = run.effectiveModelId ?? "";
-    // The run's target (`targetKey`, the bare model id when default) is the
-    // twin key, so the previous Sonnet·Low run is not Sonnet·High's baseline.
-    const targetKey = run.effectiveModelId ? runTargetKey(run) : undefined;
-    const modelLabel = run.effectiveModelId ?? "Client default";
+    const tests = run.configSnapshot?.tests ?? [];
+    const targets = describeRunTargets(run, iterations, tests, hostNamesById);
     return buildHeroPairings({
-      targets: [
-        {
-          key: run._id,
-          run,
-          client: runClientIdentity(run, names).name,
-          modelId,
-          ...(targetKey ? { targetKey } : {}),
-          model: `${compactModelIdTail(modelLabel)}${
-            targetKey ? targetKeySuffix(targetKey, [targetKey]) : ""
-          }`,
-          iterations,
-        },
-      ],
-      previousLaunch: previousLaunch.length > 0 ? previousLaunch : null,
+      targets: labelRunTargets(targets),
+      previousLaunch,
       previousIterations,
     });
   }, [run, iterations, hostNamesById, previousLaunch, previousIterations]);
@@ -395,23 +391,25 @@ export function SingleRunContent({
       <RunVerdictHero
         view={view}
         explanation={
-          <UnifiedFindingsSection
-            suiteRunId={String(run._id)}
-            iterations={iterations}
-            clientLabel={view.pairings?.[0]?.client ?? null}
-            fallback={<HeroExplanation view={view} />}
-            generation={{
-              pending: serverQuality.pending,
-              failedGeneration: serverQuality.failedGeneration,
-              error: serverQuality.error,
-              unavailable: serverQuality.unavailable,
-              canRequest: serverQuality.canRequest,
-              requestInsight: serverQuality.requestServerQuality,
-            }}
-            {...(onOpenIteration
-              ? { onOpenIteration: openEvidenceIteration }
-              : {})}
-          />
+          SHOW_RUN_REPORT_FINDINGS ? (
+            <UnifiedFindingsSection
+              suiteRunId={String(run._id)}
+              iterations={iterations}
+              clientLabel={view.pairings?.[0]?.client ?? null}
+              fallback={<HeroExplanation view={view} />}
+              generation={{
+                pending: serverQuality.pending,
+                failedGeneration: serverQuality.failedGeneration,
+                error: serverQuality.error,
+                unavailable: serverQuality.unavailable,
+                canRequest: serverQuality.canRequest,
+                requestInsight: serverQuality.requestServerQuality,
+              }}
+              {...(onOpenIteration
+                ? { onOpenIteration: openEvidenceIteration }
+                : {})}
+            />
+          ) : null
         }
         {...(!inRunPageHeader && canOpenFailingTrace
           ? { onOpenFailingTrace: openFailingTrace }
@@ -431,6 +429,8 @@ export function SingleRunContent({
           ) : null
         }
       />
+      <RunScriptNotices run={run} onEditScripts={onEditScripts} />
+      {renderJudgeRecovery?.(run, iterations)}
 
       {changeSummary ? (
         <p
@@ -443,10 +443,11 @@ export function SingleRunContent({
         </p>
       ) : null}
 
-      <div className="border-t border-border/40">
+      <div className="min-w-0">
         <RunResultsMatrix
           onEditCase={onEditCase}
           onEditEvaluator={onEditEvaluator}
+          onEditJudge={onEditJudge}
           {...caseResultLinks}
           key={run._id}
           run={run}

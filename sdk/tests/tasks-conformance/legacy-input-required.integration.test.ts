@@ -106,8 +106,11 @@ async function serveParkedTask(options: {
   questions?: Question[];
   /** For `ask`: how long the task works after the last answer. */
   finishAfterMs?: number;
-  /** `tasks/get` fails once `tasks/result` has been answered. */
-  failGetAfterResult?: boolean;
+  failGet?: "always" | "after-result";
+  /** `ttl` on every task read. Absent ⇒ 60 s. `null` is "unlimited". */
+  ttl?: unknown;
+  /** Omit ttl from the selected replies only. */
+  omitTtl?: "all" | "creation" | "first poll";
 }): Promise<Fixture> {
   const methods: string[] = [];
   const answers: ClientAnswer[] = [];
@@ -125,12 +128,15 @@ async function serveParkedTask(options: {
   const questions = [...(options.questions ?? [SEAT])];
   let asked = 0;
 
-  const task = () => ({
+  let pollCount = 0;
+  const task = (omitTtl: boolean) => ({
     taskId: TASK_ID,
     status,
     createdAt: "2026-07-27T00:00:00Z",
     lastUpdatedAt: "2026-07-27T00:00:00Z",
-    ttl: 60_000,
+    ...(omitTtl || options.omitTtl === "all"
+      ? {}
+      : { ttl: "ttl" in options ? options.ttl : 60_000 }),
     pollInterval:
       status === "input_required" && "parkedPollInterval" in options
         ? options.parkedPollInterval
@@ -278,7 +284,7 @@ async function serveParkedTask(options: {
           reply({
             result: {
               task: {
-                ...task(),
+                ...task(options.omitTtl === "creation"),
                 status: "working",
                 pollInterval: options.pollInterval ?? 5,
               },
@@ -286,11 +292,19 @@ async function serveParkedTask(options: {
           });
           return;
         case "tasks/get":
-          if (options.failGetAfterResult && resultAnswered) {
+          if (
+            options.failGet === "always" ||
+            (options.failGet === "after-result" && resultAnswered)
+          ) {
             reply({ error: { code: -32603, message: "The task store is down" } });
             return;
           }
-          reply({ result: task() });
+          pollCount++;
+          if (options.omitTtl === "first poll" && pollCount === 1) {
+            reply({ result: { ...task(true), status: "working" } });
+          } else {
+            reply({ result: task(false) });
+          }
           return;
         case "tasks/result":
           if (options.resultMethodNotFound) {
@@ -550,7 +564,7 @@ describe("2025-11-25: one time limit for the polls, the call and the reads after
   it("reports the error when the task cannot be read after the call", async () => {
     const fixture = await serveParkedTask({
       onResult: "complete",
-      failGetAfterResult: true,
+      failGet: "after-result",
     });
     const result = await run(fixture, { pollTimeoutMs: 1_000 });
 
@@ -919,4 +933,70 @@ describe("tasks that are not parked on the 2025-11-25 wire", () => {
       fixture.received.filter((request) => request.method === "tasks/result"),
     ).toEqual([]);
   });
+});
+
+describe("tasks-ttl-shape on the 2025-11-25 wire", () => {
+  it("cannot pass on creation alone when every tasks/get fails", async () => {
+    const fixture = await serveParkedTask({
+      onResult: "hold",
+      failGet: "always",
+    });
+    const result = await run(fixture, { checkIds: ["tasks-ttl-shape"] });
+
+    expect(fixture.methods).toContain("tasks/get");
+    expect(verdict(result, "tasks-ttl-shape")).toEqual(COULD_NOT_RUN);
+  });
+
+  // `Task.ttl` is "Actual retention duration from creation in milliseconds,
+  // null for unlimited": `ttl: number | null` (2025-11-25 schema.ts:1378).
+  it("passes a task whose ttl is null (unlimited)", async () => {
+    const fixture = await serveParkedTask({
+      onResult: "hold",
+      neverParks: true,
+      ttl: null,
+    });
+    const result = await run(fixture, { checkIds: ["tasks-ttl-shape"] });
+
+    const ttl = check(result, "tasks-ttl-shape");
+    expect(ttl.status).toBe("passed");
+    expect(ttl.error).toBeUndefined();
+  });
+
+  it("still fails a ttl of another type", async () => {
+    const fixture = await serveParkedTask({
+      onResult: "hold",
+      neverParks: true,
+      ttl: "60000",
+    });
+    const result = await run(fixture, { checkIds: ["tasks-ttl-shape"] });
+
+    expect(check(result, "tasks-ttl-shape")).toMatchObject({
+      status: "failed",
+      details: { violations: ["legacy task ttl must be a number or null"] },
+    });
+  });
+});
+
+describe("tasks-ttl-shape when the 2025-11-25 task has no ttl", () => {
+  // schema/2025-11-25/schema.json lists `ttl` in Task's `required`.
+  it.each(["all", "creation", "first poll"] as const)(
+    "fails when ttl is missing from %s",
+    async (omitTtl) => {
+      const fixture = await serveParkedTask({
+        onResult: "hold",
+        neverParks: true,
+        omitTtl,
+      });
+      const result = await run(fixture, { checkIds: ["tasks-ttl-shape"] });
+
+      expect(check(result, "tasks-ttl-shape")).toMatchObject({
+        status: "failed",
+        details: {
+          violations: [
+            "legacy task ttl is required (a number, or null for unlimited)",
+          ],
+        },
+      });
+    }
+  );
 });

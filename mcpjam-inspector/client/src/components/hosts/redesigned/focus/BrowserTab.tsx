@@ -19,6 +19,7 @@ export function BrowserTab({
   draft,
   onDraftChange,
   readOnly = false,
+  showPersonalSettings = !readOnly,
 }: {
   projectId?: string;
   /** The saved client, for a web client's accounts. */
@@ -28,6 +29,7 @@ export function BrowserTab({
     updater: (prev: HostConfigInputV2) => HostConfigInputV2,
   ) => void;
   readOnly?: boolean;
+  showPersonalSettings?: boolean;
 }) {
   const navigate = useAppNavigate();
   const available = useBrowserEnabled();
@@ -104,7 +106,7 @@ export function BrowserTab({
           />
         )}
       </FocusBlock>
-      {!readOnly && projectId && (
+      {showPersonalSettings && projectId && (
         <FocusBlock
           title="Your browser"
           subtitle={

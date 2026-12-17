@@ -65,7 +65,7 @@ export function isWebClientRuntimeId(
  * is a different client even when the site did not change.
  */
 export const WEB_CLIENT_PAGE_MODULE_VERSIONS = {
-  claude: "page-2026-11-20",
+  claude: "page-2026-11-30",
   chatgpt: "page-2026-11-20",
 } as const satisfies Record<WebClientVendor, string>;
 
@@ -86,6 +86,14 @@ export function webConnectorPath(connectorId: string): string {
  * only.
  */
 export type WebConnectorAuth = "oauth" | "capability";
+
+/**
+ * How a turn the vendor's site signed out of starts its message, so the chat
+ * can offer to sign in and send again.
+ */
+export function webClientNeedsSignInLead(name: string): string {
+  return `${name} needs sign-in.`;
+}
 
 /** Status of a project's web account, as the UI shows it. */
 export type WebAccountStatus = "ready" | "needs_sign_in" | "checking";

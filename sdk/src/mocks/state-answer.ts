@@ -14,8 +14,10 @@ import type {
   MockRecords,
   MockRecordWrite,
 } from "./record-store.js";
+import { authRefs } from "./saved-answers.js";
 import { toolErrorResult } from "./self-answer.js";
 import { bindOperation, shapeResult } from "./state-ops.js";
+import type { MockAuthCaller } from "./auth/gate.js";
 
 export interface StateCall {
   /** The tool as the mock lists it. */
@@ -28,7 +30,18 @@ export interface StateCall {
   /** Absent when the host gave the mock no records. */
   records: MockRecords | undefined;
   observer?: MockObserver;
+  /** The signed-in caller, whom `{{auth.*}}` names; absent on a mock without sign-in. */
+  caller?: MockAuthCaller;
 }
+
+/** What a declaration's references read: the input and, when signed in, `auth`. */
+function refScope(input: Record<string, unknown>, caller?: MockAuthCaller) {
+  const auth = authRefs(caller);
+  return auth ? { input, auth } : { input };
+}
+
+/** Added to an error the caller gets after a write committed, so it does not repeat the write blindly. */
+const CHANGE_SAVED = "The change was saved.";
 
 function recordRefusal(
   name: string,
@@ -81,6 +94,7 @@ export async function answerFromState(
   call: StateCall
 ): Promise<CallToolResult> {
   const { name, state, input, observer } = call;
+  const scope = refScope(input, call.caller);
   const report = (
     refusal?: "invalid_input" | "invalid_output" | "record_refused"
   ) => observer?.({ tool: name, source: "state", ...(refusal && { refusal }) });
@@ -97,7 +111,7 @@ export async function answerFromState(
       `${name} reads the mock's records, and this connection has none. Open the mock from a saved version or a test run, then call again.`
     );
   }
-  const operation = bindOperation(name, state, input);
+  const operation = bindOperation(name, state, scope);
   if (!operation.ok) {
     report("invalid_input");
     return toolErrorResult(operation.message);
@@ -130,10 +144,12 @@ export async function answerFromState(
     report("record_refused");
     return toolErrorResult(recordRefusal(name, state, outcome.code));
   }
-  const shaped = shapeResult(name, state, outcome, input);
+  const shaped = shapeResult(name, state, outcome, scope);
   if (!shaped.ok) {
     report("invalid_output");
-    return toolErrorResult(shaped.message);
+    return toolErrorResult(
+      writes ? `${shaped.message} ${CHANGE_SAVED}` : shaped.message
+    );
   }
   const result: CallToolResult = {
     content: [{ type: "text", text: JSON.stringify(shaped.value) }],
@@ -143,7 +159,7 @@ export async function answerFromState(
   if (!output.ok) {
     report("invalid_output");
     return toolErrorResult(
-      `The result of ${name} does not match its output schema: ${output.message}.${writes ? " The change was saved." : ""} Fix the result template, or the output schema.`
+      `The result of ${name} does not match its output schema: ${output.message}.${writes ? ` ${CHANGE_SAVED}` : ""} Fix the result template, or the output schema.`
     );
   }
   report();

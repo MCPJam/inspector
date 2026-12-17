@@ -74,7 +74,7 @@ vi.mock("@/hooks/useClients", () => ({
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
-  useQuery: () => undefined,
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
 }));
 

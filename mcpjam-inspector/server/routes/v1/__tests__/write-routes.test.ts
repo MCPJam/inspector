@@ -1,3 +1,4 @@
+import "../../../test/support/legacy-api-key-backend.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -554,6 +555,33 @@ describe("v1 write routes", () => {
         await vi.waitFor(() =>
           expect(disconnectAllServers).toHaveBeenCalledTimes(1)
         );
+      });
+
+      it("carries a frozen run's mode to the run it starts", async () => {
+        const { disconnectAllServers } = mockHappyLaunch();
+        const res = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", mode: "frozen" }
+        );
+        expect(res.status).toBe(202);
+        expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({ mode: "frozen" });
+        await vi.waitFor(() =>
+          expect(disconnectAllServers).toHaveBeenCalledTimes(1)
+        );
+      });
+
+      it("refuses a mode that isn't live or frozen (400, no launch)", async () => {
+        mockHappyLaunch();
+        const res = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", mode: "replay" }
+        );
+        expect(res.status).toBe(400);
+        expect(prepareEvalRunMock).not.toHaveBeenCalled();
       });
 
       it("is absent, not empty, on a launch that approved nothing", async () => {
@@ -2294,6 +2322,30 @@ describe("v1 write routes", () => {
       await drain(releaseGates, disconnectAllServers, 2);
     });
 
+    it("runs every target of a fan-out in the mode it asked for", async () => {
+      hostSuiteQueries();
+      const { releaseGates, disconnectAllServers } = mockPendingLaunches();
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          mode: "frozen",
+          targets: [
+            { namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" },
+            { namedHostId: "hostchatgptxxxxxxxxxxxxxxxxxxxxx" },
+          ],
+        }
+      );
+      expect(res.status).toBe(202);
+      expect(prepareEvalRunMock).toHaveBeenCalledTimes(2);
+      for (const call of prepareEvalRunMock.mock.calls) {
+        expect(call[1]).toMatchObject({ mode: "frozen" });
+      }
+      await drain(releaseGates, disconnectAllServers, 2);
+    });
+
     it("reports an import refusal as a validation failure, not INTERNAL_ERROR", async () => {
       hostSuiteQueries();
       createAuthorizedManagerMock.mockResolvedValue({
@@ -3690,6 +3742,40 @@ describe("v1 write routes", () => {
         usage: { inputTokens: 1100, outputTokens: 242 },
         actualToolCalls: [{ toolName: "echo", arguments: { a: 1 } }],
       });
+    });
+
+    it("times an iteration to finishedAt after a judge write moves updatedAt", async () => {
+      convexQueryMock.mockResolvedValueOnce(RUN_DOC).mockResolvedValueOnce({
+        page: [
+          {
+            _id: "iter1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            suiteRunId: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            iterationNumber: 1,
+            status: "completed",
+            result: "passed",
+            startedAt: 100,
+            finishedAt: 5330,
+            updatedAt: 90_000,
+            testCaseSnapshot: {
+              title: "case",
+              model: "m",
+              provider: "anthropic",
+            },
+          },
+        ],
+        isDone: true,
+        continueCursor: "",
+      });
+      const res = await request(
+        makeApp(),
+        "GET",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs/run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx/iterations",
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        items: Array<Record<string, unknown>>;
+      };
+      expect(body.items[0]?.durationMs).toBe(5230);
     });
 
     it.each([

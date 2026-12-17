@@ -48,6 +48,7 @@ import { useEvalComposeCapable } from "@/components/environment-composer/use-eva
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useAvailableModels } from "@/hooks/use-available-models";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
+import { groupDeletedServerReason } from "@/components/hosts/server-picker-model";
 import { RequiredMark } from "@/components/shared/required-mark";
 import { toast } from "@/lib/toast";
 import { EvalTargetMatrix } from "./eval-target-matrix";
@@ -102,6 +103,7 @@ type CreateSuitePageProps = {
    * Name-only prefills (the agent command) leave this unset on purpose.
    */
   initialServerId?: string | null;
+  recoveringCaseDraft?: boolean;
   /**
    * Suite names already in this project. Used only when `initialName` is
    * empty, to seed the next unused "Suite N".
@@ -116,6 +118,7 @@ export function CreateSuitePage({
   projectId = null,
   initialName = null,
   initialServerId = null,
+  recoveringCaseDraft = false,
   existingSuiteNames = [],
 }: CreateSuitePageProps) {
   const seededName = seedCreateSuiteName(initialName, existingSuiteNames);
@@ -205,7 +208,10 @@ export function CreateSuitePage({
     if (!shouldFetchDefaults) return;
     if (initialServerId) return;
     if (target.stack.serverAttachmentId !== null) return;
-    if (serverAttachments.length === 0) return;
+    const firstHealthy = serverAttachments.find(
+      (attachment) => !groupDeletedServerReason(attachment),
+    );
+    if (!firstHealthy) return;
     setTarget((current) =>
       current.stack.serverAttachmentId !== null
         ? current
@@ -213,7 +219,7 @@ export function CreateSuitePage({
             ...current,
             stack: {
               ...current.stack,
-              serverAttachmentId: serverAttachments[0]._id,
+              serverAttachmentId: firstHealthy._id,
             },
             customized: true,
           },
@@ -264,7 +270,15 @@ export function CreateSuitePage({
 
   const attachmentsRequired = hostsEnabled && projectId !== null;
   const composeHasTarget = composerHasTarget(target);
-  const hasServer = target.stack.serverAttachmentId !== null;
+  const selectedAttachment = target.stack.serverAttachmentId
+    ? serverAttachments.find((a) => a._id === target.stack.serverAttachmentId)
+    : undefined;
+  const selectedAttachmentDeletedReason = selectedAttachment
+    ? groupDeletedServerReason(selectedAttachment)
+    : undefined;
+  const hasServer =
+    target.stack.serverAttachmentId !== null &&
+    !selectedAttachmentDeletedReason;
   const hasRequiredAttachments = attachmentsRequired
     ? hasServer &&
       (composeMode ? composeHasTarget : target.stack.hostIds.length > 0)
@@ -280,6 +294,9 @@ export function CreateSuitePage({
     if (canSubmit || isSaving) return null;
     if (name.trim().length === 0) return "Add a suite name first.";
     if (!composerReady) return "Loading this project's clients…";
+    if (attachmentsRequired && selectedAttachmentDeletedReason) {
+      return `${selectedAttachmentDeletedReason} Pick another server or group.`;
+    }
     if (attachmentsRequired && !hasServer) {
       return target.stack.hostIds.length === 0
         ? "Pick a server or group and a client first."
@@ -462,7 +479,9 @@ export function CreateSuitePage({
               Create a new eval suite
             </h1>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Set up the client you will be evaluating.
+              {recoveringCaseDraft
+                ? "Couldn't reopen this case draft. Create a suite to generate new cases."
+                : "Set up the client you will be evaluating."}
             </p>
           </div>
 
@@ -516,6 +535,8 @@ export function CreateSuitePage({
                     disabled={isSaving}
                     editable
                     labelAbove
+                    allowEvalServerSkills={target.stack.hostIds.length > 0 &&
+                      target.stack.hostIds.every((id) => hosts.find((host) => host.hostId === id)?.runtime === null)}
                     scopeOffered={
                       capabilities?.allSharedLibrarySkillScope === true
                     }

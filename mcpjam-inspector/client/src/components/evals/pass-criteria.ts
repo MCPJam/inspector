@@ -48,6 +48,7 @@ export const DEFAULT_CRITERIA: PassCriteria = {
  */
 export function computeIterationResult(
   iteration: {
+    incompleteSkillListing?: boolean;
     status:
       | "pending"
       | "running"
@@ -56,7 +57,8 @@ export function computeIterationResult(
       | "cancelled"
       | "timed_out"
       | "setup_failed"
-      | "skipped";
+      | "skipped"
+      | "left_recording";
     result?: "pending" | "passed" | "failed" | "cancelled" | "timed_out";
     resultSource?: "reported" | "derived";
     testCaseSnapshot?: {
@@ -78,7 +80,16 @@ export function computeIterationResult(
   | "cancelled"
   | "timed_out"
   | "setup_failed"
-  | "skipped" {
+  | "skipped"
+  | "left_recording" {
+  if (iteration.incompleteSkillListing && iteration.status === "setup_failed")
+    return "setup_failed";
+  // Ahead of the reported verdict, as the backend's fold reads it: the run
+  // left its recorded script before failing, so its stored `failed` is not a
+  // measurement of the server, and no pass rate counts it.
+  if (iteration.status === "left_recording") {
+    return "left_recording";
+  }
   if (
     iteration.resultSource === "reported" &&
     (iteration.result === "pending" ||

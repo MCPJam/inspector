@@ -5,10 +5,13 @@ import {
   PlatformApiClient,
   closeMockRunOperation,
   createMockServerOperation,
+  endMockSignInOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   getMockServerOperation,
   openMockRunOperation,
   isOperationAvailable,
+  listMockSignInsOperation,
   patchMockServerOperation,
   resetMockRunOperation,
   refreshMockServerOperation,
@@ -79,6 +82,66 @@ describe("mock server operations", () => {
     const result = await run(createMockServerOperation, { name: "markets (mock)", server: "markets", definition: { tools: {} } }, client);
     expect(bodies).toEqual([{ name: "markets (mock)", serverId: "server-1", definition: { tools: {} } }]);
     expect(result).toMatchObject({ id: "mock-1", version: 1, address: SAVED.address, project: { id: "project-1" } });
+  });
+
+  it("expire ends the access token of the caller's own run sign-in for the mock", async () => {
+    const expired = {
+      projectId: "project-1",
+      mockId: "mock-1",
+      signInId: "signin-1",
+      expired: true,
+    };
+    const route =
+      "/api/v1/projects/project-1/mock-servers/mock-1/sign-ins/mine/expire";
+    const { client, bodies, lastUrl } = clientWith({
+      [`POST ${route}`]: expired,
+    });
+    const result = await run(
+      expireMockSignInOperation,
+      { mock: "markets (mock)" },
+      client
+    );
+    expect(lastUrl().pathname).toBe(route);
+    expect(bodies).toEqual([{}]);
+    expect(result).toEqual({
+      ...expired,
+      project: expect.objectContaining({ id: "project-1" }),
+    });
+    expect(expireMockSignInOperation).toMatchObject({
+      readOnly: false,
+      risk: "none",
+    });
+  });
+
+  it("expire with a sign-in id expires that sign-in, by its own route", async () => {
+    const route = "/api/v1/projects/project-1/mock-servers/mock-1/sign-ins/signin-2/expire";
+    const expired = { projectId: "project-1", mockId: "mock-1", signInId: "signin-2", expired: true };
+    const { client, bodies, lastUrl } = clientWith({ [`POST ${route}`]: expired });
+    const result = await run(expireMockSignInOperation, { mock: "markets (mock)", signIn: "signin-2" }, client);
+    expect(lastUrl().pathname).toBe(route);
+    expect(bodies).toEqual([{}]);
+    expect(result).toMatchObject(expired);
+  });
+
+  it("list reads the mock's sign-ins the caller can see", async () => {
+    const route = "/api/v1/projects/project-1/mock-servers/mock-1/sign-ins";
+    const listed = { projectId: "project-1", mockId: "mock-1", canEndOthers: false, signIns: [] };
+    const { client, lastUrl } = clientWith({ [`GET ${route}`]: listed });
+    const result = await run(listMockSignInsOperation, { mock: "markets (mock)" }, client);
+    expect(lastUrl().pathname).toBe(route);
+    expect(result).toEqual({ ...listed, project: expect.objectContaining({ id: "project-1" }) });
+    expect(listMockSignInsOperation).toMatchObject({ readOnly: true });
+  });
+
+  it("end ends the named sign-in", async () => {
+    const route = "/api/v1/projects/project-1/mock-servers/mock-1/sign-ins/signin-2/end";
+    const ended = { projectId: "project-1", mockId: "mock-1", signInId: "signin-2", ended: true };
+    const { client, bodies, lastUrl } = clientWith({ [`POST ${route}`]: ended });
+    const result = await run(endMockSignInOperation, { mock: "markets (mock)", signIn: "signin-2" }, client);
+    expect(lastUrl().pathname).toBe(route);
+    expect(bodies).toEqual([{}]);
+    expect(result).toMatchObject(ended);
+    expect(endMockSignInOperation).toMatchObject({ readOnly: false, risk: "destructive" });
   });
 
   it("create without a server makes a mock from nothing", async () => {
@@ -156,10 +219,11 @@ describe("mock server operations", () => {
     expect(setMockForwardingPolicyOperation.risk).toBe("exposure");
   });
 
-  it("are not hidden by an organization feature: the backend answers the flag", () => {
-    for (const name of ["create_mock_server", "update_mock_server", "get_mock_server", "patch_mock_server", "refresh_mock_server", "get_mock_forwarding_policy", "set_mock_forwarding_policy"]) {
-      expect(OPERATION_FEATURES[name]).toBeNull();
-      expect(isOperationAvailable(name, {} as never)).toBe(true);
+  it("are hidden unless the caller's organization has mock servers", () => {
+    for (const name of ["create_mock_server", "update_mock_server", "get_mock_server", "patch_mock_server", "refresh_mock_server", "get_mock_forwarding_policy", "set_mock_forwarding_policy", "list_mock_sign_ins", "expire_mock_sign_in", "end_mock_sign_in"]) {
+      expect(OPERATION_FEATURES[name]).toBe("mock-servers");
+      expect(isOperationAvailable(name, {})).toBe(false);
+      expect(isOperationAvailable(name, { "mock-servers": true })).toBe(true);
     }
   });
 });
@@ -218,5 +282,11 @@ describe("results match the shared surface fixture", () => {
     expect(reset).toEqual(withProject(fixture.reset));
     expect(runBodies).toEqual([{ expectedEpoch: 1 }]);
     expect(await run(closeMockRunOperation, { mock: "markets (mock)", runId: "run-1" }, client)).toEqual(withProject(fixture.closed));
+  });
+
+  it("takes a platform run ID of up to 200 characters, as the route does", () => {
+    const open = (platformRunId: string) => openMockRunOperation.inputSchema.safeParse({ mock: "m", platformRunId }).success;
+    expect(open("r".repeat(200))).toBe(true);
+    expect(open("r".repeat(201))).toBe(false);
   });
 });

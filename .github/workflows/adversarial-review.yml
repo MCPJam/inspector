@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
       - run: node --test scripts/slop/adversarial-review.test.mjs scripts/slop/review-*.test.mjs
 
   pipeline:
@@ -93,11 +93,13 @@ jobs:
           path: .reviewer
           sparse-checkout: |
             scripts/slop
+            mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
 
       - name: Pick the phase to act on
         id: gate

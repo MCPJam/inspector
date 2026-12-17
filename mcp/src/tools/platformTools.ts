@@ -37,6 +37,14 @@ import {
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -83,6 +91,14 @@ import {
   getStudyOperation,
   getEvalCaseOperation,
   getEvalIterationTraceOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  adoptEvalJourneyOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   getEvalGateWaiverOperation,
   getEvalRunOperation,
@@ -109,6 +125,15 @@ import {
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  requestSessionExportOperation,
+  getSessionExportOperation,
+  listExportDestinationsOperation,
+  getExportDestinationOperation,
+  deleteExportDestinationOperation,
+  testExportDestinationOperation,
+  proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
+  summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
   listEvalSuiteRunsOperation,
@@ -136,8 +161,29 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
+  startClimbOperation,
+  getClimbOperation,
+  getClimbChangesOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   deleteServerAccountOperation,
@@ -176,6 +222,15 @@ import {
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  launchSwarmRunKeyedInput,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -227,6 +282,7 @@ import {
   uninstallRegistryServerOperation,
   sendFeedbackOperation,
   ALL_OPERATIONS,
+  isOperationAvailable,
   runOperationWithPermalinks,
   withPermalinkEnvelope,
   type PlatformOperation,
@@ -234,8 +290,6 @@ import {
 import {
   describeOperationError,
   errorStructuredContent,
-  HELD_OPERATION_NAMES,
-  HELD_WHILE_IN_BETA,
   MCP_RESULT_PROJECTIONS,
   operationAnnotations,
   operationDescription,
@@ -257,10 +311,10 @@ import {
 } from "../guestMint.js";
 
 /**
- * Every operation this catalog carries, in list order — including the held
- * betas, which `PLATFORM_CATALOG_OPERATIONS` filters out.
+ * Every operation this catalog carries, in list order. A caller is listed the
+ * ones the features report leaves available to them (`registerPlatformCatalogTools`).
  */
-const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
+export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   PlatformOperation<any, any>
 > = [
   getMeOperation,
@@ -310,8 +364,34 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  // SESSION REVIEW. Notes and findings are proposals a member decides on in the app.
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
+  // CLIMBS. A round starts a paid eval run.
+  startClimbOperation,
+  getClimbOperation,
+  getClimbChangesOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
+  // EVALUATION REPORTS (beta). Starting a report runs a search, and approving
+  // goals_review launches a swarm run and a conformance run. Exporting a
+  // published version prints it once and returns a link to the PDF.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   // SERVER ACCOUNTS — the reads plus the delete. The upload and the update
   // are in EXCLUDED_FROM_CATALOG; deleting the default while other accounts
   // exist is refused, so the delete never moves runs onto another account.
@@ -328,8 +408,9 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   getServerSkillOperation,
   readServerSkillFileOperation,
   checkHostCompatibilityOperation,
-  // Directory readiness: in beta, yet listed for every caller. The backend refuses
-  // an organization outside the beta with the reason, and each description says so.
+  // Readiness runs: listed for every caller, since only a run that grades a
+  // directory submission is in the beta. The submission tools below are
+  // listed only where the organization has directory readiness.
   startClaudeReadinessRunOperation,
   startOpenAIReadinessRunOperation,
   startMuseReadinessRunOperation,
@@ -359,6 +440,14 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -422,6 +511,14 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   getEvalGateWaiverOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  adoptEvalJourneyOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  getEvalIterationOriginOperation,
   getEvalRunStepsOperation,
   cancelEvalRunOperation,
   backtestEvalRunOperation,
@@ -490,6 +587,19 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  // Session exports: the full, uncut transcripts the two reads above shorten,
+  // as files to download. The links are plain JSON fields in the result.
+  requestSessionExportOperation,
+  getSessionExportOperation,
+  // Export destinations: the bucket a session export can be written into.
+  // The two writes that carry credentials are in EXCLUDED_FROM_CATALOG.
+  listExportDestinationsOperation,
+  getExportDestinationOperation,
+  deleteExportDestinationOperation,
+  testExportDestinationOperation,
+  summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //
@@ -534,6 +644,14 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -590,23 +708,10 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   sendFeedbackOperation,
 ];
 
-/** Every catalog operation registered as a tool, in list order. */
-export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
-  PlatformOperation<any, any>
-> = CATALOG_OPERATIONS_INCLUDING_HELD.filter(
-  (operation) => !HELD_OPERATION_NAMES.has(operation.name)
-);
-
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(
-    HELD_WHILE_IN_BETA.flatMap(({ feature, operations }) =>
-      operations.map((operation) => [
-        operation.name,
-        `Held while ${feature} is in beta. This catalog is one static list for every caller, so it would offer the tool to organizations that cannot use it; it returns when the tool list is resolved per caller.`,
-      ])
-    )
-  ),
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",
   create_reviewer_handoff:
     "Returns a single-use browser sign-in link that should stay with the requester. Generate it in Readiness or through a direct API or CLI call so it stays out of the MCP host transcript.",
@@ -755,6 +860,11 @@ export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
     "Same as list_trace_destinations: admin configuration. Available on REST, the SDK and the CLI.",
   list_trace_destination_backfills:
     "Operational detail for an admin diagnosing an export. Available on REST, the SDK and the CLI.",
+  // EXPORT DESTINATION credential writes, on create_secret's argument.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would transit model context and be written into chat transcripts before any approval could run. Available on REST, the SDK and the CLI, where the caller controls where the values come from.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments. Available on REST, the SDK and the CLI.",
 };
 
 const catalogOperationNames = new Set(
@@ -771,25 +881,16 @@ const uncoveredCatalogOperations = ALL_OPERATIONS.filter(
     !catalogOperationNames.has(operation.name) &&
     !Object.prototype.hasOwnProperty.call(EXCLUDED_FROM_CATALOG, operation.name)
 );
-// A held operation must be one the catalog would otherwise register; holding
-// anything else would leave its real exclusion reason unwritten.
-const orderedOperationNames = new Set(
-  CATALOG_OPERATIONS_INCLUDING_HELD.map((operation) => operation.name)
-);
-const strayHeldOperations = [...HELD_OPERATION_NAMES].filter(
-  (name) => !orderedOperationNames.has(name)
-);
 if (
   staleCatalogExclusions.length > 0 ||
-  uncoveredCatalogOperations.length > 0 ||
-  strayHeldOperations.length > 0
+  uncoveredCatalogOperations.length > 0
 ) {
   throw new Error(
     `Platform MCP catalog partition drift: stale=${staleCatalogExclusions.join(
       ","
     )}; uncovered=${uncoveredCatalogOperations
       .map((operation) => operation.name)
-      .join(",")}; heldOutsideCatalog=${strayHeldOperations.join(",")}`
+      .join(",")}`
   );
 }
 
@@ -813,11 +914,25 @@ export const PLATFORM_TOOL_WIDGET_VIEWS: Readonly<
   [getStudyOperation.name]: "scenario",
 };
 
+/**
+ * Inputs this catalog takes in place of an operation's own schema. A model
+ * retries a call it believes failed, so a launch it can repeat must carry the
+ * key that makes the repeat answer with the same launch.
+ */
+export const MCP_INPUT_SCHEMAS: Readonly<
+  Partial<Record<string, PlatformOperation<any, any>["inputSchema"]>>
+> = {
+  [launchSwarmRunOperation.name]: launchSwarmRunKeyedInput,
+};
+
 export function registerPlatformCatalogTools(
   registrar: SessionToolRegistrar,
   context: PlatformToolContext
 ): void {
   for (const operation of PLATFORM_CATALOG_OPERATIONS) {
+    // A beta the caller's organization doesn't have is not listed, so calling
+    // it gets the unknown-tool error. The backend refuses it either way.
+    if (!isOperationAvailable(operation.name, context.features)) continue;
     // `PLATFORM_WIDGETS_ENABLED` off ⇒ no view, so every tool takes the plain
     // branch below and registers with no UI resource and no tagged payload.
     const view = PLATFORM_WIDGETS_ENABLED
@@ -828,7 +943,8 @@ export function registerPlatformCatalogTools(
       {
         title: operation.title,
         description: operationDescription(operation),
-        inputSchema: operation.inputSchema,
+        inputSchema:
+          MCP_INPUT_SCHEMAS[operation.name] ?? operation.inputSchema,
         annotations: operationAnnotations(operation),
       },
       async (input) =>

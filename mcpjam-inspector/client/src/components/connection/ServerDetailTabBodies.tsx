@@ -11,6 +11,7 @@ import { ServerHistoryContent } from "./ServerHistoryContent";
 import { ServerHistoryDriftChip } from "./ServerHistoryDriftChip";
 import { ServerInfoContent } from "./ServerInfoContent";
 import { ServerInfoToolsMetadataContent } from "./ServerInfoToolsMetadataContent";
+import { ServerToolsTableInspectorContent } from "./ServerToolsTableInspectorContent";
 import { EffectiveProtocolVersionChip } from "./shared/EffectiveProtocolVersionChip";
 import type { ServerDetailController } from "./hooks/use-server-detail-controller";
 
@@ -154,7 +155,7 @@ export function ServerConfigSaveButton({ controller }: ControllerProps) {
           form.offersReconnect
             ? () =>
                 void connection.connect({
-                  allowInteractiveOAuthFlow: false,
+                  allowInteractiveOAuthFlow: true,
                 })
             : undefined
         }
@@ -204,18 +205,11 @@ export function ServerSettingsTabBody({ controller }: ControllerProps) {
       serverId={hostedServerId}
       serverName={server.name}
       launchProfile={settings.launchProfile}
-      launchObservation={settings.launch}
     />
   );
 }
 
-export function ServerOverviewTabBody({
-  controller,
-  evaluatedCapabilities,
-}: ControllerProps & {
-  /** The server canvas's capability names; the modal leaves this unset. */
-  evaluatedCapabilities?: readonly string[];
-}) {
+export function ServerOverviewTabBody({ controller }: ControllerProps) {
   const { server, connection, projectId, hostedServerId } = controller;
   return !connection.isConnected &&
     !server.lastError &&
@@ -229,7 +223,6 @@ export function ServerOverviewTabBody({
       server={server}
       projectId={projectId}
       hostedServerId={hostedServerId}
-      evaluatedCapabilities={evaluatedCapabilities}
     />
   );
 }
@@ -262,7 +255,21 @@ export function ServerAuthTabBody({ controller }: ControllerProps) {
   );
 }
 
-export function ServerToolsTabBody({ controller }: ControllerProps) {
+interface ServerToolsTabBodyProps {
+  controller: {
+    connection: Pick<ServerDetailController["connection"], "isConnected">;
+    tools: Pick<
+      ServerDetailController["tools"],
+      "data" | "error" | "isLoading"
+    >;
+  };
+  presentation?: "list" | "table-inspector";
+}
+
+export function ServerToolsTabBody({
+  controller,
+  presentation = "list",
+}: ServerToolsTabBodyProps) {
   const { connection, tools } = controller;
   if (!connection.isConnected) {
     return (
@@ -289,7 +296,11 @@ export function ServerToolsTabBody({ controller }: ControllerProps) {
       </div>
     );
   }
-  return <ServerInfoToolsMetadataContent toolsData={tools.data} />;
+  return presentation === "table-inspector" ? (
+    <ServerToolsTableInspectorContent toolsData={tools.data} />
+  ) : (
+    <ServerInfoToolsMetadataContent toolsData={tools.data} />
+  );
 }
 
 /**

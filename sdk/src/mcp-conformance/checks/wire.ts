@@ -36,7 +36,10 @@ import {
 } from "./helpers.js";
 import { drivePromptFixtures } from "./modern.js";
 import { WireSchemaValidator } from "../wire-schema.js";
-import type { WireObservationRecorder } from "../wire-observations.js";
+import type {
+  ObservedWireMessage,
+  WireObservationRecorder,
+} from "../wire-observations.js";
 import type { WireSchemaValidationReport } from "../wire-schema.js";
 
 export const WIRE_SCHEMA_CHECK_ID = "wire-schema-valid" as const;
@@ -141,6 +144,14 @@ export async function runWireSchemaCheck(
   });
   const report = validator.validate(observations);
 
+  // A result whose id matches no request was checked only against the
+  // envelope union, not its method's result, which is what this check says it
+  // grades. A wrong echo of a matching id (1 as "1") is a schema violation and
+  // fails the check; an id that matches nothing leaves the result ungraded, so
+  // with nothing else wrong the check could not run (catalog 44.W3). Listed in
+  // the details either way.
+  const unmatched = unmatchedResults(observations);
+
   const details = {
     protocolVersion,
     extensionIds: report.extensionIds,
@@ -153,9 +164,26 @@ export async function runWireSchemaCheck(
     violationCount: report.violations.length,
     promptFixturesDriven,
     ...(promptFixtureError ? { promptFixtureError } : {}),
+    ...(unmatched.length > 0 ? { unmatchedResults: unmatched } : {}),
   };
 
   if (report.violations.length === 0) {
+    if (unmatched.length > 0) {
+      const shownUnmatched = unmatched.slice(0, MAX_REPORTED_VIOLATIONS);
+      const more = unmatched.length - shownUnmatched.length;
+      return {
+        results: [
+          couldNotRunResult(
+            meta,
+            `${unmatched.length} result(s) could not be matched to the request they answer (their id matched no request sent), so they were checked only against the generic JSON-RPC message, not their method's result: ${shownUnmatched
+              .map(({ origin, id }) => `${origin} (id ${JSON.stringify(id)})`)
+              .join(", ")}${more > 0 ? ` (+${more} more)` : ""}`,
+            details,
+          ),
+        ],
+        report,
+      };
+    }
     return {
       results: [passedResult(meta, Date.now() - startedAt, details)],
       report,
@@ -180,6 +208,27 @@ export async function runWireSchemaCheck(
     ],
     report,
   };
+}
+
+/**
+ * Results whose id is not the id of the request they came back to (the
+ * recorder's `unmatchedId`): an answer to a request with a different id, or
+ * an id on the answer to a notification. A `null` id is not counted, since
+ * JSON-RPC answers with it when it could not detect the request id, and
+ * neither are errors, which have no method-specific definition to miss.
+ */
+export function unmatchedResults(
+  observations: readonly ObservedWireMessage[],
+): Array<{ origin: string; id: unknown }> {
+  return observations
+    .filter(
+      (entry) =>
+        entry.unmatchedId === true &&
+        entry.message !== null &&
+        typeof entry.message === "object" &&
+        "result" in entry.message,
+    )
+    .map((entry) => ({ origin: entry.origin, id: entry.id }));
 }
 
 /**

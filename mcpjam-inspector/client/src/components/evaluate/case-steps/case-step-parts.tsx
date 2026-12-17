@@ -1,6 +1,6 @@
 /** The steps editor's pieces: rail, section, assertion row, chips, role, ⋯ menu. */
 import type { ReactNode } from "react";
-import { Lock, MoreHorizontal, type LucideIcon } from "lucide-react";
+import { Check, Lock, MoreHorizontal, X, type LucideIcon } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import {
@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { RoleSegmentGroup } from "@/components/evals/scorer-role-control";
 import {
+  ROLE_LEGEND,
   roleOfPredicate,
   withPredicateRole,
 } from "@/components/evals/suite-scorer-table-model";
@@ -27,6 +28,7 @@ const CHIP_TONE = {
   case: "bg-primary/10 text-primary",
   suite: "bg-muted text-muted-foreground",
   outline: "border border-border text-muted-foreground",
+  proposed: "border border-dashed border-muted-foreground/50 text-muted-foreground",
 } as const;
 
 export function StepChip({
@@ -64,12 +66,35 @@ export const ScopeChip = ({ suite }: { suite?: boolean }) =>
   );
 
 export const NonBlockingChip = () => (
-  <StepChip
-    tone="outline"
-    title="Shown on the result. Never fails the iteration."
-  >
-    Advisory
+  <StepChip tone="outline" title={ROLE_LEGEND.advisory.meaning}>
+    {ROLE_LEGEND.advisory.label}
   </StepChip>
+);
+
+/** A check proposed from a recording: its tone and a mark that it passed there. */
+export const ProposedChips = () => (
+  <>
+    <StepChip tone="proposed" title="Proposed from the recording. Saved with the case unless you remove it.">
+      Proposed
+    </StepChip>
+    <span title="Passes on the recorded run." className="flex size-6 items-center justify-center">
+      <Check className="size-3.5 text-success" strokeWidth={3} aria-label="Passes on the recorded run." />
+    </span>
+  </>
+);
+
+/** A proposed check's one-click remove, in place of the ⋯ menu. */
+export const RemoveProposed = ({ label, onRemove }: { label: string; onRemove: () => void }) => (
+  <Button
+    variant="ghost"
+    size="sm"
+    className="size-7 p-0 text-muted-foreground"
+    aria-label={`Remove proposed check: ${label}`}
+    title="Remove"
+    onClick={onRemove}
+  >
+    <X className="size-4" aria-hidden />
+  </Button>
 );
 
 export const InheritedLock = () => (
@@ -122,7 +147,7 @@ export function StepMenu({
   );
 }
 
-/** "If this misses": the shared Required / Advisory switch. */
+/** "If this misses": the shared evaluator role switch. */
 export function RoleControl({
   predicate,
   onChange,

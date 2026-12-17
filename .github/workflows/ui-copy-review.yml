@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
       # Same install as slop-ratchet.yml: the tests count rules that parse.
       - name: Install TypeScript for the rules
         run: |
@@ -85,7 +85,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
 
       - name: Review the copy this change adds
         env:

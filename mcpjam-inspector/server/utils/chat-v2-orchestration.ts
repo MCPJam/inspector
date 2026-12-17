@@ -2,10 +2,12 @@ import { WIDGET_TOOL_VERBS } from "../services/widget-tool-verbs.js";
 import { wrapModelToolsets, type ModelToolExecutor } from "./model-tool-executor.js";
 import {
   mergeConnectionToolsets,
+  type ConnectionToolMetadata,
   type ConnectionsByServerId,
   type McpToolConnection,
 } from "@mcpjam/sdk";
-import { getManagerConnections } from "./mcp-connections.js";
+import { getManagerConnections, listBaseServers } from "./mcp-connections.js";
+import { buildServerInstructions } from "../services/environments/turn-instructions.js";
 /**
  * Shared chat-v2 tool preparation and message scrubbing.
  *
@@ -33,7 +35,7 @@ import { jsonSchema, tool, type ToolSet } from "ai";
 import { markUserServerHop } from "./route-error-report.js";
 import { createTurnToolLister } from "./plugin-server-isolation.js";
 import { withinToolListingBudget } from "./within-budget.js";
-import { mcpToolOptionsFor } from "./mcp-tool-options.js";
+import { mcpToolOptionsFor, type McpToolOptionsInput } from "./mcp-tool-options.js";
 import { forwardToolLogs } from "../services/chat-turn/tool-notifications.js";
 import {
   MCPClientManager,
@@ -52,6 +54,11 @@ import {
 } from "./chat-helpers.js";
 import { getEffectiveSkillToolsAndPrompt } from "./computers/effective-skill-tools.js";
 import { listLiveServerSkills } from "./computers/live-server-skills.js";
+import {
+  preparePreviewSkillTurn,
+  type PreviewSkillEvidence,
+  type PreviewSkillTarget,
+} from "../services/evals/preview-skill-turn.js";
 import { applyActingServerSkillGate } from "./server-skill-acting-gate.js";
 import {
   planWithLiveServerSkills,
@@ -690,6 +697,7 @@ export function buildWidgetInteractionContextSystemPrompt(
 
 export interface PrepareChatV2Options {
   modelToolExecutor?: ModelToolExecutor;
+  resumeTool?: { serverId: string; name: string };
   connectionsByServerId?: ConnectionsByServerId;
   mcpClientManager: InstanceType<typeof MCPClientManager>;
   selectedServers?: string[];
@@ -705,6 +713,12 @@ export interface PrepareChatV2Options {
    */
   serverLabels?: Record<string, string>;
   /**
+   * serverId → the display name the route holds, for the headings of the
+   * servers' instructions. Unlike `serverLabels`, it leaves server-skill refs
+   * alone, so a route can name its servers without renaming their skills.
+   */
+  serverNames?: Record<string, string>;
+  /**
    * The host's tool-cancellation setting for this turn, resolved server-side
    * from the host config. Passed per turn because the connection's own copy
    * is captured at connect time and goes stale the moment the user saves.
@@ -716,6 +730,7 @@ export interface PrepareChatV2Options {
    * before the model sees the catalog.
    */
   toolDescriptionOverrides?: Readonly<Record<string, string>>;
+  toolCallTimeoutForServer?: McpToolOptionsInput["toolCallTimeoutForServer"];
   /**
    * Upper bound, in ms, on connecting to the selected servers and listing
    * their tools. On expiry the turn fails with a `MCP server "<name>" timed
@@ -822,6 +837,7 @@ export interface PrepareChatV2Options {
    * no skills at all, not even the connected servers'.
    */
   skills?: TurnSkills;
+  previewSkillTarget?: PreviewSkillTarget;
   /**
    * The turn's abort signal. A skill body or supporting-file read fetches a
    * signed `_storage` URL, and without it that fetch runs its full 30s timeout
@@ -1193,6 +1209,7 @@ function approvalGuidance(
 }
 
 export interface PrepareChatV2Result {
+  previewSkillEvidence?: () => PreviewSkillEvidence;
   /** A selected server serves skills on this live turn, read now rather
    *  than captured, so the turn cannot record what they were. */
   liveServerSkills?: boolean;
@@ -1204,7 +1221,21 @@ export interface PrepareChatV2Result {
   }>;
   toolConnections?: Map<string, McpToolConnection>;
   allTools: ToolSet;
+  replayTools?: ToolSet;
   enhancedSystemPrompt: string;
+  /**
+   * The selected servers' instructions as one section, or `""`. Part of
+   * `enhancedSystemPrompt` on MCPJam's harness; a harness turn adds it to its
+   * instructions only when MCPJam's MCP client serves its tools.
+   */
+  serverInstructions: string;
+  /**
+   * Whether `enhancedSystemPrompt` holds `serverInstructions`. False when a
+   * harness runs the turn, because the harness route adds the section itself.
+   * An engine that runs such a turn on MCPJam's own loop reads only the
+   * prompt, so it adds the section from `serverInstructions`.
+   */
+  serverInstructionsInPrompt: boolean;
   resolvedTemperature: number | undefined;
   scrubMessages: (msgs: ModelMessage[]) => ModelMessage[];
   /**
@@ -1305,8 +1336,10 @@ export async function prepareChatV2(
     harness,
     tasks,
     serverLabels,
+    serverNames,
     toolCallCancellation,
     toolDescriptionOverrides,
+    toolCallTimeoutForServer,
     toolListingTimeoutMs,
   } = options;
 
@@ -1332,7 +1365,7 @@ export async function prepareChatV2(
     ?.flatMap((id) => selectedGroups?.[id]?.map((c) => c.key) ?? [id])
     .filter((id) => mcpClientManager.hasServer(id));
   // What a server sends while its tool runs reaches the call's card.
-  if (knownSelectedServers) forwardToolLogs(mcpClientManager, knownSelectedServers);
+  forwardToolLogs(mcpClientManager, knownSelectedServers);
 
   // `undefined` for every default turn, which is what keeps those turns on the
   // pre-existing no-options overload. See `mcpToolOptionsFor`.
@@ -1345,6 +1378,7 @@ export async function prepareChatV2(
     tasks,
     toolCallCancellation,
     toolDescriptionOverrides,
+    toolCallTimeoutForServer,
   });
 
   // 1. Get MCP + skill tools
@@ -1367,19 +1401,46 @@ export async function prepareChatV2(
   });
   const listByServer = async () =>
     wrapModelToolsets(await lister.byServer(), options.modelToolExecutor);
+  const mergeOptions = {
+    snapshot,
+    onRoute: (id: string, connection: McpToolConnection) => {
+      toolConnections.set(id, connection);
+    },
+  };
   let mcpTools;
+  const replayTools: ToolSet = {};
   try {
-    mcpTools =
-      selectedGroups && Object.keys(selectedGroups).length
-        ? mergeConnectionToolsets(await listByServer(), selectedGroups, {
-            snapshot,
-            onRoute: (id, connection) => {
-              toolConnections.set(id, connection);
-            },
-          })
-        : options.modelToolExecutor
-          ? Object.assign({}, ...Object.values(await listByServer()))
-          : await lister.flat();
+    const byServer =
+      options.resumeTool ||
+      options.modelToolExecutor ||
+      (selectedGroups && Object.keys(selectedGroups).length)
+        ? await listByServer()
+        : undefined;
+    mcpTools = !byServer
+      ? await lister.flat()
+      : selectedGroups && Object.keys(selectedGroups).length
+        ? mergeConnectionToolsets(byServer, selectedGroups, mergeOptions)
+        : Object.assign({}, ...Object.values(byServer));
+    const resume = options.resumeTool;
+    const current = resume && (mcpTools[resume.name] as ConnectionToolMetadata | undefined);
+    if (resume && byServer && current && current._serverId !== resume.serverId) {
+      const group = selectedGroups?.[resume.serverId];
+      const scoped = group
+        ? mergeConnectionToolsets(
+            Object.fromEntries(
+              group
+                .filter(({ key }) => Object.hasOwn(byServer, key))
+                .map(({ key }) => [key, byServer[key]]),
+            ),
+            { [resume.serverId]: group },
+            mergeOptions,
+          )
+        : byServer[resume.serverId];
+      const tool = scoped && Object.hasOwn(scoped, resume.name) && scoped[resume.name];
+      if (tool && (!("_mcpToolName" in tool) || tool._mcpToolName === resume.name)) {
+        replayTools[resume.name] = tool;
+      }
+    }
   } catch (error) {
     // The ONE hop here that leaves MCPJam: a dead or slow user server the turn
     // did not isolate lands here, and without this mark the route's outer catch
@@ -1424,18 +1485,21 @@ export async function prepareChatV2(
   // lack of visibility filtering.
   if (respectToolVisibility !== false) {
     filterAppOnlyTools(mcpTools, mcpClientManager);
+    filterAppOnlyTools(replayTools, mcpClientManager);
   }
   // Host-declined server tools (see `excludeMcpToolNames`). Deletes by name
   // across the flattened set, so a name offered by two selected servers is
   // removed for both rather than leaving whichever one won the flatten.
   if (excludeMcpToolNames?.length) {
-    for (const name of excludeMcpToolNames) {
-      for (const [key, tool] of Object.entries(mcpTools)) {
-        if (
-          key === name ||
-          (tool as { _mcpToolName?: string })._mcpToolName === name
-        )
-          delete mcpTools[key];
+    for (const tools of [mcpTools, replayTools]) {
+      for (const name of excludeMcpToolNames) {
+        for (const [key, tool] of Object.entries(tools)) {
+          if (
+            key === name ||
+            (tool as { _mcpToolName?: string })._mcpToolName === name
+          )
+            delete tools[key];
+        }
       }
     }
   }
@@ -1473,6 +1537,17 @@ export async function prepareChatV2(
   // A frozen or environment set's server skills were captured with it, so a
   // live fetch would falsify the claim that the set describes the turn; a
   // turn with no plan gets no skills at all.
+  const preview = options.previewSkillTarget
+    ? await preparePreviewSkillTurn({
+        target: options.previewSkillTarget,
+        manager: mcpClientManager,
+        selectedServers,
+        groups: selectedGroups,
+        plan: harness ? undefined : skills,
+        signal: abortSignal,
+        ...modelContextTokens,
+      })
+    : undefined;
   const liveServerSkills =
     skills?.agent?.kind === "live"
       ? await listLiveServerSkills(
@@ -1505,7 +1580,7 @@ export async function prepareChatV2(
           liveServerSkills,
           modelDefinition.contextLength,
         )
-      : skills;
+      : preview?.plan ?? skills;
   const skillPrep: SkillPrep = !effectiveSkills?.agent
     ? { tools: {}, systemPromptSection: "" }
     : getEffectiveSkillToolsAndPrompt(effectiveSkills.set, {
@@ -1658,6 +1733,7 @@ export async function prepareChatV2(
   for (const name of Object.keys(builtInToolEntries)) {
     // Page tools were resolved above, on the opposite policy.
     if (isWebmcpPageToolName(name)) continue;
+    delete replayTools[name];
     if (Object.prototype.hasOwnProperty.call(mcpTools, name)) {
       logger.warn(
         `[chat-v2] built-in tool '${name}' shadows an MCP tool with the same name; using the built-in`,
@@ -1779,6 +1855,7 @@ export async function prepareChatV2(
     : {};
 
   const allTools = { ...realTools, ...metaTools } as ToolSet;
+  for (const name of Object.keys(metaTools)) delete replayTools[name];
   const availableToolNames = Object.keys(allTools);
 
   // 3. Tool names a harness runtime would merge. Claude Code shows `a.b` and
@@ -1826,6 +1903,17 @@ export async function prepareChatV2(
     }
   }
 
+  // The servers' own instructions, read now that the listing above has
+  // connected them. Built for every turn, because a harness turn takes them
+  // from the result when MCPJam's MCP client serves its tools.
+  const serverInstructions = buildServerInstructions({
+    manager: mcpClientManager,
+    serverIds: selectedServers ?? listBaseServers(mcpClientManager),
+    groups: selectedGroups,
+    labels: { ...serverLabels, ...serverNames },
+    unavailable: lister.unavailable().keys(),
+  });
+
   // 3. System prompt concatenation
   //
   // The skills stanza lists every skill the turn can load, the connected
@@ -1835,6 +1923,7 @@ export async function prepareChatV2(
     snapshot.size > 1
       ? "When the account is ambiguous, ask which connected account to use before creating or modifying data."
       : "",
+    harness ? "" : serverInstructions,
     skillsPromptSection,
     buildUiToolsSystemPrompt(effectiveUiTools, { requireToolApproval }),
     buildDeclaredToolsSystemPrompt(
@@ -1883,7 +1972,8 @@ export async function prepareChatV2(
     );
 
   return {
-    liveServerSkills: liveServerSkills !== undefined,
+    liveServerSkills: liveServerSkills !== undefined || preview !== undefined,
+    ...(preview ? { previewSkillEvidence: preview.snapshot } : {}),
     ...(effectiveSkills ? { effectiveSkills } : {}),
     ...(selectedGroups
       ? {
@@ -1899,7 +1989,12 @@ export async function prepareChatV2(
         }
       : {}),
     allTools,
+    ...(Object.keys(replayTools).length
+      ? { replayTools: applyActingServerSkillGate(replayTools) }
+      : {}),
     enhancedSystemPrompt,
+    serverInstructions,
+    serverInstructionsInPrompt: !harness,
     resolvedTemperature,
     scrubMessages,
     progressivePlan,
