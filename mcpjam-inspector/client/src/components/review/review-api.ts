@@ -72,6 +72,12 @@ export type Suggestion = {
 export type RunKind = "eval";
 export type RunArgs = { runKind: RunKind; runId: string };
 
+export const decisionStatus = makeFunctionReference<
+  "query",
+  { projectId: string; suiteId: string; runId: string; findingId: string; decidedAt?: number },
+  { status: "stale" } | { status: "proposed" | "accepted" | "dismissed"; findingId: string }
+>("reviewQueue:decisionStatus");
+
 export const getQueue = makeFunctionReference<
   "query",
   { runId: string },

@@ -463,6 +463,7 @@ describe("the route registry is the type list", () => {
       host: `/hosts/id-1?project=${PROJECT}`,
       eval_suite: `/evaluate/suite/id-1?project=${PROJECT}`,
       eval_case: `/evaluate/suite/p-1/test/id-1?project=${PROJECT}`,
+      preview_climb: `/evaluate/preview?tab=experiments&climb=id-1&project=${PROJECT}`,
       eval_run: `/evaluate/suite/p-1/runs/id-1?project=${PROJECT}`,
       eval_run_group: `/evaluate/suite/p-1?view=runs&project=${PROJECT}`,
       chat_session: `/sessions?session=id-1&project=${PROJECT}`,
@@ -700,5 +701,36 @@ describe("the receipt covers a result that stops carrying its project", () => {
     expect(permalinks[0]!.url).toBe(
       `${ORIGIN}/evaluate/suite/s_1/runs/run_1?project=${PROJECT}`
     );
+  });
+});
+
+describe("Preview decision links", () => {
+  const run: PlatformResourceRef = {
+    type: "eval_run",
+    id: "run",
+    projectId: PROJECT,
+    parent: { type: "eval_suite", id: "suite" },
+  };
+
+  it("selects the finding without turning its ID into query parameters", () => {
+    const findingId = "item&project=other";
+    const pending = build({ ...run, review: { findingId } });
+    expect(pending.path).toBe(
+      `/evaluate/suite/suite/runs/run?view=review&previewTab=benchmarks&benchmark=suite&findingId=item%26project%3Dother&project=${PROJECT}`
+    );
+    const accepted = build({ ...run, review: { findingId, decidedAt: 1234 } });
+    expect(accepted.path).toBe(
+      pending.path.replace("&project=", "&decidedAt=1234&project=")
+    );
+    expect(accepted.resource).toEqual({ type: "eval_run", id: "run" });
+  });
+
+  it("rejects missing findings and invalid decision times", () => {
+    expect(() => build({ ...run, review: { findingId: " " } })).toThrow(
+      PlatformPermalinkError
+    );
+    expect(() =>
+      build({ ...run, review: { findingId: "id", decidedAt: NaN } })
+    ).toThrow(PlatformPermalinkError);
   });
 });

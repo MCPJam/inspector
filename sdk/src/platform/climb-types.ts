@@ -243,7 +243,17 @@ export interface PlatformClimbMock {
 }
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
+type ExperimentPin =
+  | { kind: "preview"; serverId: string; buildId: string }
+  | { kind: "mock"; serverId: string; mockVersion: number };
+
 export interface PlatformExperimentLaunch {
+  pair?: {
+    planHash: string;
+    control: ExperimentPin;
+    candidate: ExperimentPin;
+    controlRunId?: string;
+  };
   liveSkillsEnabled?: true;
   version: 1;
   requestKey: string;

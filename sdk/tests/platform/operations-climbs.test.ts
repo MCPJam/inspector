@@ -668,3 +668,23 @@ describe("submit_climb_round", () => {
     }});
   });
 });
+
+describe("hosted Experiment rounds",()=>{
+  it("passes registered IDs and exact pins through the isolated launch endpoint",async()=>{
+    const {submitExperimentRoundOperation:operation}=await import("../../src/platform/experiment-round-operation.js");
+    const route=`POST ${BASE}/climbs/climb-1/launch`;
+    const {client,bodyOf}=clientWith({
+      [`GET ${BASE}/climbs/climb-1`]:{climb:CLIMB,experimentLaunchVersion:1,rounds:[SETTLED_BASELINE]},
+      [route]:{runId:"changed",number:1}
+    });
+    const input=operation.inputSchema.parse({
+      climbId:"climb-1",kind:"change",requestKey:"change-1",summary:"Shorter search results",aimKey:"tokens",
+      planHash:"plan",controlRunId:"base",control:{kind:"preview",serverId:"real",buildId:"search-001"},
+      candidate:{kind:"preview",serverId:"preview",buildId:"search-002"}
+    });
+    await expect(operation.execute(input,{client})).resolves.toMatchObject({runId:"changed"});
+    expect(bodyOf(route)).toMatchObject({experiment:{parentRunId:"base",pair:{control:input.control,candidate:input.candidate,planHash:"plan"}},launch:{serverIds:["preview"]}});
+    expect(operation.inputSchema.safeParse({...input,url:"https://preview.example.com"}).success).toBe(false);
+    await expect(operation.execute({...input,controlRunId:"missing"},{client})).rejects.toThrow("settled parent");
+  });
+});

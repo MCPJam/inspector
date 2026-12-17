@@ -3,6 +3,7 @@
  * like the mock server methods: the client extends this class and implements
  * `request`.
  */
+import type { EvalBacktestDraft } from "../contract/eval-backtest.js";
 import { MockServerClient } from "./mock-client.js";
 import type {
   PlatformReviewAnchor,
@@ -15,9 +16,69 @@ import type {
 
 type Options = { signal?: AbortSignal };
 
+type ApprovalRef = { projectId: string; planHash: string; allowanceId: string };
+export type ApprovalStatus = ApprovalRef & {
+  limitMicros: number;
+  reservedMicros: number;
+  settledMicros: number;
+  remainingMicros: number;
+  coveredCosts: string[];
+  expiresAt: number;
+  status: "active" | "exhausted" | "revoked" | "expired";
+  nextAction: "check_plan" | "stop";
+};
+
+type ReviewScope = { projectId: string; suiteId: string; runId: string };
+type Evidence = {
+  runId: string;
+  iterationId: string;
+  sessionId: string;
+  result: "passed" | "failed";
+  toolCalls: string[];
+  truncated: boolean;
+};
+type Match = Evidence & { reason: string };
+export type ReviewEvidence = ReviewScope & Evidence & {
+  current: Match[];
+  previous: Match[];
+  partial: boolean;
+};
+export type ReviewDecision =
+  | { status: "stale"; nextAction: "refresh_review" }
+  | (ReviewScope & { findingId: string } & (
+    | { status: "proposed"; nextAction: "await_member_decision" }
+    | { status: "dismissed"; nextAction: "stop" }
+    | { status: "accepted"; decidedAt: number; nextAction: "check_experiment_eligibility" | "stop" }
+  ));
+
 const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
 
 export abstract class ReviewClient extends MockServerClient {
+  getApprovalStatus(
+    { projectId, planHash, allowanceId }: ApprovalRef,
+    options?: Options
+  ): Promise<ApprovalStatus> {
+    return this.request("GET", `${project(projectId)}/eval-approval-status`, {
+      query: { planHash, allowanceId },
+    }, options);
+  }
+
+  searchReviewEvidence(
+    { projectId, runId, suiteId, sessionId }: ReviewScope & { sessionId: string },
+    options?: Options
+  ): Promise<ReviewEvidence> {
+    const path = `${project(projectId)}/eval-runs/${encodeURIComponent(runId)}/review-evidence`;
+    return this.request("GET", path, { query: { suiteId, sessionId } }, options);
+  }
+
+  getReviewStatus(
+    { projectId, runId, suiteId, findingId, decidedAt }: ReviewScope & { findingId: string; decidedAt?: number },
+    options?: Options
+  ): Promise<ReviewDecision> {
+    const path = `${project(projectId)}/eval-runs/${encodeURIComponent(runId)}/review-status`;
+    return this.request("GET", path, { query: { suiteId, findingId, decidedAt } }, options);
+  }
+
   /** The sessions of an eval run worth reading, each with a digest. */
   getReviewQueue(
     params: { projectId: string; runId: string },
@@ -70,12 +131,27 @@ export abstract class ReviewClient extends MockServerClient {
     return this.request("DELETE", path, {}, options);
   }
 
+  proposeFindingEvaluator(
+    params: {
+      projectId: string;
+      suiteId: string;
+      runId: string;
+      findingId: string;
+      decidedAt: number;
+      toolName: string;
+    },
+    options?: Options
+  ): Promise<EvalBacktestDraft> {
+    const { projectId, ...body } = params;
+    return this.request("POST", `${project(projectId)}/review-findings/evaluator-draft`, { body }, options);
+  }
+
   proposeReviewFindings(
-    params: { projectId: string; runId: string; findings: PlatformReviewFindingInput[] },
+    params: { projectId: string; runId: string; suiteId?: string; findings: PlatformReviewFindingInput[] },
     options?: Options
   ): Promise<{ findingIds: string[] }> {
     const path = `${project(params.projectId)}/eval-runs/${encodeURIComponent(params.runId)}/review-findings`;
-    return this.request("POST", path, { body: { findings: params.findings } }, options);
+    return this.request("POST", path, { body: { suiteId: params.suiteId, findings: params.findings } }, options);
   }
 
   /** A run's findings and suggestions, or (with `status: "accepted"`) the project's accepted findings. */

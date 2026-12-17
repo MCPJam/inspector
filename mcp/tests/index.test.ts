@@ -446,15 +446,18 @@ describe("tools listed per caller", () => {
   );
 
   it.each([
-    ["session-review", "review-an-mcp-run", "get_review_queue"],
-    ["climbs", "climb-an-mcp-server", "get_climb"],
-  ])("serves the %s guide only alongside its tools", async (feature, guide, tool) => {
+    ["session-review", "review-an-mcp-run", "get_review_queue", true],
+    ["session-review", "review-an-mcp-run", "get_review_queue", false],
+    ["climbs", "climb-an-mcp-server", "get_climb", true],
+    ["climbs", "climb-an-mcp-server", "get_climb", false],
+  ] as const)("matches %s guide %s to %s (enabled: %s)", async (feature, guide, tool, enabled) => {
+    const keys = enabled ? [feature] : [];
     const uri = `skill://mcpjam/${guide}/SKILL.md`;
     const env = makeEnv({ guestAccess: "mixed" });
     stubOutboundFetch({
       [FEATURES_URL]: {
-        enabled: [feature],
-        organizations: [{ organizationId: "org-a", enabled: [feature] }],
+        enabled: keys,
+        organizations: [{ organizationId: "org-a", enabled: keys }],
       },
     });
     const member = await authkitToken();
@@ -465,7 +468,7 @@ describe("tools listed per caller", () => {
       const tools = await listedFor(token);
       const { result: catalog } = await call("skills/list");
       const { result: resources } = await call("resources/list");
-      const visible = token === member;
+      const visible = enabled && token === member;
       expect(tools.includes(tool)).toBe(visible);
       expect(catalog.cacheScope).toBe("private");
       expect(catalog.skills.some((s: { uri: string }) => s.uri === uri)).toBe(visible);
