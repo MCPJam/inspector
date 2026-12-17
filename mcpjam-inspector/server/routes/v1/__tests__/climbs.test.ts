@@ -136,7 +136,21 @@ describe("climb routes", () => {
     expect(read.rounds).toEqual([{ id: "r2", number: 2, measurement }]);
   });
 
+  it("discovers scoped builds before the first climb", async () => {
+    const previewTargets = [{ serverId: "one", buildId: "v1", catalogHash: "a".repeat(64) }];
+    queries["climbs:listForProject"] = () => [];
+    queries["climbs:discoverPreviewTargets"] = ({ projectId }) => {
+      expect(projectId).toBe(PROJECT);
+      return previewTargets;
+    };
+    expect(await json(request("GET", `${BASE}/climbs`))).toMatchObject({
+      climbs: [],
+      previewTargets,
+    });
+  });
+
   it("lists climbs and reads one with its rounds", async () => {
+    queries["climbs:discoverPreviewTargets"] = () => [];
     queries["climbs:listForProject"] = () => [climbDoc()];
     queries["climbs:get"] = () => ({
       climb: climbDoc(),

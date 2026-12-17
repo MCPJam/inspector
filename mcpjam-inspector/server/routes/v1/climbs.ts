@@ -121,8 +121,10 @@ async function startedRunContext(c: Context, climbId: string) {
 climbs.get("/projects/:projectId/climbs", async (c) => {
   const projectId = projectIdOf(c);
   try {
+    const { climbs, previewTargets } = await listClimbs(c, projectId);
     return v1Resource(c, {
-      climbs: (await listClimbs(c, projectId)).map(publicDoc),
+      climbs: climbs.map(publicDoc),
+      ...(previewTargets.length && { previewTargets }),
     });
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");

@@ -269,7 +269,17 @@ export interface PlatformExperimentLaunch {
   removals: { kind: "tool" | "skill"; name: string }[];
 }
 
+export interface PlatformClimbList {
+  climbs: PlatformClimb[];
+  previewTargets?: (Extract<ExperimentPin, { kind: "preview" }> & {
+    name: string;
+    expiresAt: number;
+    allowedTools: string[];
+  })[];
+}
+
 export interface PlatformClimbRead {
+  previewTargets?: PlatformClimbList["previewTargets"];
   experimentLaunchVersion?: number;
   climb: PlatformClimb;
   baseline: Record<string, unknown>;

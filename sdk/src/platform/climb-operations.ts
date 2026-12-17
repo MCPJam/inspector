@@ -19,7 +19,7 @@ import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { noPermalink } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
-import type { PlatformClimb, PlatformClimbChanges, PlatformClimbRead, PlatformClimbRunContext } from "./climb-types.js";
+import type { PlatformClimbList, PlatformClimbChanges, PlatformClimbRead, PlatformClimbRunContext } from "./climb-types.js";
 import {
   assertClimbRoundSignIn,
   climbRefusal,
@@ -103,10 +103,7 @@ export type StartClimbResult = Scoped<{
 }>;
 export type GetClimbResult = Scoped<PlatformClimbRead>;
 export type GetClimbChangesResult = Scoped<PlatformClimbChanges>;
-export type ListClimbsResult = Scoped<{
-  historyCoverage: "bounded";
-  climbs: PlatformClimb[];
-}>;
+export type ListClimbsResult = Scoped<PlatformClimbList & { historyCoverage: "bounded" }>;
 export type StopClimbResult = Scoped<{ stopped: true }>;
 export type SubmitClimbRoundResult = Scoped<{
   climb: string;
@@ -208,7 +205,7 @@ export const listClimbsOperation: PlatformOperation<ListClimbsInput, ListClimbsR
   name: "list_climbs",
   title: "List climbs",
   description:
-    "List the project's climbs, newest first: each with its server, suite, baseline run, targets, state (ready, running or stopped) and best run so far. This is a bounded history without continuation. Missing entries do not establish absence.",
+    "List the project's climbs, newest first: each with its server, suite, baseline run, targets, state (ready, running or stopped) and best run so far. When available, previewTargets lists registered read-only builds, catalog hashes, allowed tools and expiry even before the first climb. This is a bounded history without continuation. Missing entries do not establish absence.",
   readOnly: true,
   permalink: noLink,
   inputSchema: listInput,

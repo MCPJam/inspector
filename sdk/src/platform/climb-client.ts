@@ -4,7 +4,7 @@
  */
 import { ReviewClient } from "./review-client.js";
 import type {
-  PlatformClimb,
+  PlatformClimbList,
   PlatformClimbChanges,
   PlatformClimbRead,
   PlatformClimbRoundBody,
@@ -54,7 +54,7 @@ export abstract class ClimbClient extends ReviewClient {
     return this.request("GET", path, { query: { round: params.round } }, options);
   }
 
-  listClimbs(params: { projectId: string }, options?: Options): Promise<{ climbs: PlatformClimb[] }> {
+  listClimbs(params: { projectId: string }, options?: Options): Promise<PlatformClimbList> {
     return this.request("GET", climbs(params.projectId), {}, options);
   }
 
