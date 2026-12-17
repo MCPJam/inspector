@@ -44,6 +44,8 @@ export const startClimb = async (
     baselineRunId: string;
     projectId: string;
     serverId: string;
+    objective?: "pass_rate" | "tokens";
+    findingId?: string;
     targets?: { kind: string; findingId?: string }[];
   },
 ): Promise<string> => (await client(c)).mutation(fn.start, args);
@@ -53,8 +55,21 @@ export const readClimb = async (
   c: Context,
   climbId: string,
   mockId?: string,
-): Promise<ClimbRow> =>
-  (await client(c)).query(fn.get, { climbId, ...(mockId ? { mockId } : {}) });
+  referenceProjectId?: string,
+): Promise<ClimbRow> => {
+  const convex = await client(c);
+  const args = { climbId, ...(mockId && { mockId }) };
+  if (!referenceProjectId) return convex.query(fn.get, args);
+  try {
+    return await convex.query(fn.get, { ...args, referenceProjectId });
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !/ArgumentValidationError:[^\n]*extra field .?referenceProjectId.? that is not in the validator/.test(error.message)
+    ) throw error;
+    return convex.query(fn.get, args);
+  }
+};
 
 export const readRoundSkillEvidence = async (
   c: Context,
@@ -66,7 +81,24 @@ export const readRoundSkillEvidence = async (
 export const listClimbs = async (
   c: Context,
   projectId: string,
-): Promise<Row[]> => (await client(c)).query(fn.list, { projectId });
+) => {
+  const convex = await client(c);
+  const climbs: Row[] = await convex.query(fn.list, { projectId });
+  let previewTargets: Row[];
+  try {
+    previewTargets = await convex.query(
+      makeFunctionReference<"query">("climbs:discoverPreviewTargets"),
+      { projectId },
+    );
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !/Could not find public function[^\n]*climbs:discoverPreviewTargets\b/.test(error.message)
+    ) throw error;
+    previewTargets = [];
+  }
+  return { climbs, previewTargets };
+};
 
 export const stopClimb = async (c: Context, climbId: string) =>
   (await client(c)).mutation(fn.stop, { climbId });
@@ -101,4 +133,25 @@ export async function readServerName(
     await client(c)
   ).query(fn.servers, { projectId });
   return servers.find((s) => String(s._id) === serverId)?.name;
+}
+
+export async function confirmRoundBuild(
+  c: Context,
+  args: { climbId: string; runId: string; executorId: string; buildId: string },
+) {
+  await (await client(c)).mutation(
+    makeFunctionReference<"mutation">("climbRounds:verifyTarget"),
+    args,
+  );
+}
+
+export async function readPreviewTarget(
+  c: Context,
+  projectId: string,
+  experiment: import("../../services/evals/recorder.js").ExperimentLaunch,
+): Promise<{ name: string; registrationHash: string }> {
+  return (await client(c)).query(
+    makeFunctionReference<"query">("climbs:previewTarget"),
+    { projectId, experiment },
+  );
 }
