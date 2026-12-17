@@ -299,3 +299,43 @@ describe("review routes", () => {
     );
   });
 });
+
+it("lets an agent request but never decide a Benchmark allowance", async () => {
+  const path = `${BASE}/benchmark-approvals`;
+  const planHash = "a".repeat(64);
+  const inputHash = "b".repeat(64);
+  const selection = { suiteId: "suite", repetitions: 1 };
+  const body = { ...selection, planHash, inputHash };
+  const ref = { projectId: PROJECT, requestId: "request" };
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => ref;
+  expect(await json(request("POST", path, body))).toEqual(ref);
+  expect((await request("POST", path, { ...body, approve: true })).status).toBe(400);
+  expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
+    { request: { ...selection, projectId: PROJECT }, planHash, inputHash },
+  ]);
+  mutations["evalRunStarts:resumeBenchmarkApproval"] = () => ({
+    ...ref, status: "declined", selection, allowanceId: "hidden", cells: ["not exposed"],
+  });
+  expect(await json(request("GET", path + "/request"))).toEqual({ ...ref, status: "declined" });
+});
+
+it("forwards an original ceiling separately from the plan and reads its balance", async () => {
+  const path = `${BASE}/benchmark-approvals`;
+  const ref = { projectId: PROJECT, requestId: "request" };
+  const selection = { suiteId: "suite", repetitions: 1 };
+  const hashes = { planHash: "a".repeat(64), inputHash: "b".repeat(64) };
+  const body = { ...selection, ...hashes, limitMicros: 0 };
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => ref;
+  for (const invalid of [{ verificationOf: "original" }, { limitMicros: -1 }, { limitMicros: 0.5 }, { limitMicros: Number.MAX_SAFE_INTEGER + 1 }]) {
+    expect((await request("POST", path, { ...body, ...invalid })).status).toBe(400);
+  }
+  expect(await json(request("POST", path, body))).toEqual(ref);
+  expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
+    { request: { ...selection, projectId: PROJECT }, ...hashes, limitMicros: 0 },
+  ]);
+  const status = { ...ref, selection: { ...selection, caseIds: ["b","a"], environmentIds: ["e2","e1"], repetitions: 3 },
+    pins: [{ testCaseId: "b", evalScenarioRevisionId: "r" }, { testCaseId: "a" }],
+    status: "pending", limitMicros: 3000000, remainingMicros: 2500000, requiredMicros: 2000000 };
+  mutations["evalRunStarts:resumeBenchmarkApproval"] = () => ({ ...status, allowanceId: "hidden" });
+  expect(await json(request("GET", path + "/request"))).toEqual(status);
+});
