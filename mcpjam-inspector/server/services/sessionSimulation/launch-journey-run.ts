@@ -712,7 +712,7 @@ async function createAndStartJourneyRun(
           // live config's.
           host.clientCapabilities,
           {
-            accessScope: "project_member",
+            accessScope: "project_member", refreshBearer: getRunBearer,
             swarmMcpTraffic: input.swarmMcpTraffic,
             ...(hooks?.clientDriver
               ? {

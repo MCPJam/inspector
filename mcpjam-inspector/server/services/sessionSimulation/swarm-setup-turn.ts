@@ -21,6 +21,7 @@ import {
   type McpAdmissionErrorCode,
 } from "../../utils/mcp-backpressure";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration";
+import { bearerTurnAuthorization } from "../../utils/run-bearer";
 import { drainAssistantTurn } from "./runner";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits";
 import { abortable, type DiscoveryTool } from "./target-discovery";
@@ -283,6 +284,8 @@ export async function runSwarmSetupTurn(args: {
   modelDefinition: ModelDefinition;
   managerFactory: JourneyManagerFactory;
   authHeader: string;
+  /** Re-resolves a fresh bearer before each model call during a long setup. */
+  getBearer?: () => Promise<string>;
   signal?: AbortSignal;
   retried?: boolean;
   /** The target has sponsored conversations: the setup turn carries the claim. */
@@ -414,6 +417,9 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
         hostId: args.target.hostId,
         projectId: args.projectId,
         authHeader: args.authHeader,
+        ...(args.getBearer
+          ? { turnAuthorization: bearerTurnAuthorization(args.getBearer) }
+          : {}),
         mcpClientManager: connection.manager,
         tools,
         maxSteps: GROUNDING_LIMITS.setupSteps,
