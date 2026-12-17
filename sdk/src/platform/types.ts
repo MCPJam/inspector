@@ -1175,6 +1175,11 @@ export interface PlatformEvalRunAttribution {
  * the condensed latest-run projection embedded in `PlatformEvalSuite`.
  */
 export interface PlatformEvalRun {
+  journey?: {
+    caseId: string;
+    revisionId: string;
+    goalCompletion: { role: "required" | "advisory"; threshold: number };
+  };
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;

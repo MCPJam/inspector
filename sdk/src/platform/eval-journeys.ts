@@ -83,3 +83,52 @@ export interface PlatformEvalJourneyPin {
   revisionId: string | null;
   caseRevisionNumber: number;
 }
+
+const reviewedGrading = {
+  available: z.literal(true),
+  goalCompletion: z.strictObject({
+    role: z.enum(["required", "advisory"]),
+    threshold: z.number().min(0).max(1),
+  }),
+};
+
+export const reviewedJourneyCapabilitySchema = z.union([
+  z.strictObject({
+    ...reviewedGrading,
+    mockId: z.string().min(1),
+    mockVersion: z.number().int().positive(),
+  }),
+  z.strictObject({
+    ...reviewedGrading,
+    reference: z.strictObject({
+      serverId: z.string().min(1),
+      version: z.string().min(1),
+    }),
+  }),
+]);
+
+export const estimateEvalJourneySchema = z.strictObject({
+  suiteId: id,
+  caseId: id,
+  revisionId: id,
+  environmentId: id,
+  runRole: z.literal("advisory").optional(),
+});
+export const runEvalJourneySchema = estimateEvalJourneySchema.extend({
+  reviewedCapability: reviewedJourneyCapabilitySchema,
+  idempotencyKey: id.max(256),
+  confirmSpend: z.literal(true),
+});
+export type EstimateEvalJourneyBody = z.infer<typeof estimateEvalJourneySchema>;
+export type RunEvalJourneyBody = z.infer<typeof runEvalJourneySchema>;
+export interface PlatformEvalJourneyEstimate {
+  credits: number | null;
+  lowerBoundCredits: number;
+  coverage: "full" | "partial" | "none";
+  journeyCapability: RunEvalJourneyBody["reviewedCapability"];
+}
+export interface PlatformEvalJourneyRun {
+  suiteId: string;
+  runId: string;
+  status: string;
+}

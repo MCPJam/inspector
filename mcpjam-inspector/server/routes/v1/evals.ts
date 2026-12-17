@@ -4859,7 +4859,7 @@ async function launchSingle(
     return v1Error(
       c,
       "FEATURE_NOT_SUPPORTED",
-      "This API cannot launch a pinned Journey. Use Evals Preview in hosted Inspector.",
+      "Use the dedicated Evals Journey estimate and run endpoints for a pinned Journey.",
       { reason: "JOURNEY_UNSUPPORTED_LAUNCH" },
     );
   }
@@ -5831,8 +5831,18 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
     }),
   );
 
+  const pinned = run?.source === "api" && run.scriptedJourneyRequestKey
+    ? run.configSnapshot?.tests?.[0] : undefined;
+  const goal = pinned?.acceptancePolicy?.goalCompletion;
   return v1Resource(c, {
     ...toRunDto(run!),
+    ...(pinned?.evalScenarioRevisionId && goal && {
+      journey: {
+        caseId: pinned.testCaseId ?? pinned._id,
+        revisionId: pinned.evalScenarioRevisionId,
+        goalCompletion: { role: goal.role, threshold: goal.threshold },
+      },
+    }),
     ...(insights ? { insights } : {}),
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without
