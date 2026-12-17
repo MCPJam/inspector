@@ -137,6 +137,17 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "put /projects/{projectId}/mock-forwarding-policy",
     ],
   },
+  {
+    features: ["evals-preview"],
+    routes: ["get /projects/{projectId}/eval-approval-status"],
+  },
+  {
+    features: ["session-review", "evals-preview"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/review-evidence",
+      "get /projects/{projectId}/eval-runs/{runId}/review-status",
+    ],
+  },
   // Review and climb routes answer to feature flags the backend checks on
   // every call: document each group when its flag comes off.
   {
