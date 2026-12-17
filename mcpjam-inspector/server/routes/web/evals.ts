@@ -10,7 +10,8 @@ import {
 } from "../../services/evals/suite-account-choices.js";
 import type { ConnectionIdSets } from "../../utils/oauth-account-sets.js";
 import { handleEvalAuthoring } from "../shared/eval-authoring.js";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { readLaunchContext } from "../../utils/launch-context.js";
 import { captureServerEvent } from "../../utils/analytics.js";
 import { z } from "zod";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
@@ -173,16 +174,25 @@ evals.post("/authoring-v1", (c) => handleEvalAuthoring(c, false));
 evals.post("/run", async (c) =>
   handleRoute(
     c,
-    async () => {
-      const rawBody = await readJsonBody<Record<string, unknown>>(c);
+    async () => startHostedEval(c, await readJsonBody<Record<string, unknown>>(c), "ui"),
+    202,
+  ),
+);
+
+export async function startHostedEval(
+  c: Context, rawBody: Record<string, unknown>, source: "api" | "ui",
+) {
+      if (source === "api" && !rawBody.scenarioSelection) throw unsupportedJourneyLaunch();
       const journeyRequest = rawBody.scenarioSelection === undefined ? undefined : hostedJourneySchema.safeParse(rawBody);
       let journey: HostedJourneyLaunch | undefined;
       let mockPin: { mockServerId: string; mockVersion: number } | undefined;
       if (journeyRequest) {
         if (!journeyRequest.success) throw unsupportedJourneyLaunch();
         const bearer = await getConvexBearerForRequest(c);
-        const subject = c.get("authMethod") === "authkit_jwt" ? c.get("workosUserId") : undefined;
-        const preflight = await prepareHostedJourneyLaunch(createConvexClient(bearer), bearer, subject, journeyRequest.data);
+        const method = c.get("authMethod");
+        const delegated = method === "workos_api_key" || method === "workos_agent";
+        const subject = method === "authkit_jwt" || (source === "api" && delegated) ? c.get("workosUserId") : undefined;
+        const preflight = await prepareHostedJourneyLaunch(createConvexClient(bearer), bearer, subject, journeyRequest.data, source);
         if (preflight.retry) {
           return {
             success: true,
@@ -271,6 +281,7 @@ evals.post("/run", async (c) =>
         prepared = await prepareEvalRun(manager, {
           ...body,
           ...(journey && { journey }),
+          ...(source === "api" && { source, launchContext: readLaunchContext(c) }),
           sharedSkillBearer,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
@@ -291,7 +302,7 @@ evals.post("/run", async (c) =>
         convexAuthToken,
         logPrefix: "[web evals]",
         logContext: {
-          route: "/api/web/evals/run",
+          route: source === "api" ? "/api/v1/eval-journeys/run" : "/api/web/evals/run",
           projectId: body.projectId,
         },
         cleanup: close,
@@ -313,10 +324,7 @@ evals.post("/run", async (c) =>
           : "Eval run started. Results will appear shortly.",
         caseUpsert: prepared.caseUpsert,
       };
-    },
-    202,
-  ),
-);
+}
 
 /**
  * Resolve the environment a raw eval body names and prime its connection

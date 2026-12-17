@@ -2685,6 +2685,23 @@ describe("operation catalog consistency", () => {
       },
     },
     get_eval_journey_pin: { project: "p", suiteId: "s", caseId: "c" },
+    estimate_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+    },
+    run_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+      confirmSpend: true,
+      idempotencyKey: "one",
+      reviewedCapability: {
+        selection: {
+          projectId: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+        },
+        available: true,
+        mockId: "m",
+        mockVersion: 1,
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
     adopt_eval_journey: {
       project: "p",
       suiteId: "s",
@@ -3097,6 +3114,7 @@ describe("operation catalog consistency", () => {
       // Saving advances the Journey head, and adoption sets the case's pin.
       "save_eval_journey",
       "adopt_eval_journey",
+      "run_eval_journey",
       "run_eval_suite",
       "run_eval_case",
       "cancel_eval_run",

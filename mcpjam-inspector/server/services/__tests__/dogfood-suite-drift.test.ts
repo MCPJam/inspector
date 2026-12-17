@@ -126,6 +126,7 @@ describe("the dogfood eval suites", () => {
     // Saved Journey reads are private to Evals Preview. Keep them out of the
     // shared dogfood suites and require coverage for every other read.
     const privateJourneyReads = [
+      "estimate_eval_journey",
       "get_eval_journey_pin",
       "get_eval_journey_revision",
       "list_eval_journeys",
