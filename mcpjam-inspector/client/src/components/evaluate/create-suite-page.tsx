@@ -48,6 +48,7 @@ import { useEvalComposeCapable } from "@/components/environment-composer/use-eva
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useAvailableModels } from "@/hooks/use-available-models";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
+import { groupDeletedServerReason } from "@/components/hosts/server-picker-model";
 import { RequiredMark } from "@/components/shared/required-mark";
 import { toast } from "@/lib/toast";
 import { EvalTargetMatrix } from "./eval-target-matrix";
@@ -207,7 +208,10 @@ export function CreateSuitePage({
     if (!shouldFetchDefaults) return;
     if (initialServerId) return;
     if (target.stack.serverAttachmentId !== null) return;
-    if (serverAttachments.length === 0) return;
+    const firstHealthy = serverAttachments.find(
+      (attachment) => !groupDeletedServerReason(attachment),
+    );
+    if (!firstHealthy) return;
     setTarget((current) =>
       current.stack.serverAttachmentId !== null
         ? current
@@ -215,7 +219,7 @@ export function CreateSuitePage({
             ...current,
             stack: {
               ...current.stack,
-              serverAttachmentId: serverAttachments[0]._id,
+              serverAttachmentId: firstHealthy._id,
             },
             customized: true,
           },
@@ -266,7 +270,15 @@ export function CreateSuitePage({
 
   const attachmentsRequired = hostsEnabled && projectId !== null;
   const composeHasTarget = composerHasTarget(target);
-  const hasServer = target.stack.serverAttachmentId !== null;
+  const selectedAttachment = target.stack.serverAttachmentId
+    ? serverAttachments.find((a) => a._id === target.stack.serverAttachmentId)
+    : undefined;
+  const selectedAttachmentDeletedReason = selectedAttachment
+    ? groupDeletedServerReason(selectedAttachment)
+    : undefined;
+  const hasServer =
+    target.stack.serverAttachmentId !== null &&
+    !selectedAttachmentDeletedReason;
   const hasRequiredAttachments = attachmentsRequired
     ? hasServer &&
       (composeMode ? composeHasTarget : target.stack.hostIds.length > 0)
@@ -282,6 +294,9 @@ export function CreateSuitePage({
     if (canSubmit || isSaving) return null;
     if (name.trim().length === 0) return "Add a suite name first.";
     if (!composerReady) return "Loading this project's clients…";
+    if (attachmentsRequired && selectedAttachmentDeletedReason) {
+      return `${selectedAttachmentDeletedReason} Pick another server or group.`;
+    }
     if (attachmentsRequired && !hasServer) {
       return target.stack.hostIds.length === 0
         ? "Pick a server or group and a client first."

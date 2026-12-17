@@ -437,13 +437,14 @@ describe("run history filters", () => {
 });
 
 describe("summarizeTestCase", () => {
-  it("summarizes assertions and expected tools", () => {
+  it("counts step and after-run assertions alongside expected tools", () => {
     expect(
       summarizeTestCase(
         makeCase({
           _id: "c1",
           title: "Pay",
           expectedToolCalls: [{ toolName: "checkout", arguments: {} }],
+          predicates: { mode: "extend", list: [{ type: "noToolErrors" }] },
           steps: [
             { id: "s1", kind: "prompt", prompt: "Pay" },
             {
@@ -454,7 +455,7 @@ describe("summarizeTestCase", () => {
           ],
         }),
       ),
-    ).toBe("1 assertion · checkout");
+    ).toBe("2 assertions · checkout");
   });
 
   it("falls back to query when there is no assertion or tool data", () => {
@@ -535,6 +536,23 @@ describe("suiteRunBlockedReason", () => {
         runningTestCase: false,
       }),
     ).toBeNull();
+  });
+
+  it("blocks a run whose server group has a deleted server", () => {
+    expect(
+      suiteRunBlockedReason({
+        caseCount: 1,
+        hasServersConfigured: true,
+        isEnvironmentSuite: true,
+        isRerunning: false,
+        isReplaying: false,
+        runningTestCase: false,
+        deletedServerReason:
+          'Server "billing" in this suite\'s server group was deleted. Pick another server or group in suite settings.',
+      }),
+    ).toBe(
+      'Server "billing" in this suite\'s server group was deleted. Pick another server or group in suite settings.',
+    );
   });
 });
 

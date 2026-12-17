@@ -26,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
 import { SectionLabel } from "@/components/shared/section-label";
@@ -57,6 +58,11 @@ import {
   PersonaReviewWorkspace,
 } from "./new-swarm-persona-review";
 import {
+  GOAL_MAX_CHARS,
+  PERSONA_TEXT_LIMITS,
+  textLimitError,
+} from "./swarm-text-limits";
+import {
   fundingPreviewRuns,
   fundingSplitOf,
   launchOutOfCreditsReason,
@@ -70,6 +76,7 @@ import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import { type JourneyCriterion } from "@/shared/journey-rubric";
 import { toast } from "@/lib/toast";
+import { convexErrMessage } from "@/lib/convex-error";
 
 /** A generated persona + journeys, still only in memory. */
 export type ProposedPersona = {
@@ -236,8 +243,23 @@ export function diffReusedDraft(
 function journeyLabel(journey: { name?: string; goal: string }): string {
   const name = journey.name?.trim();
   if (name) return name;
-  const goal = journey.goal.trim();
-  return goal.length > 48 ? `${goal.slice(0, 47)}…` : goal;
+  return clipLabel(journey.goal);
+}
+
+function clipLabel(text: string): string {
+  const label = text.trim();
+  return label.length > 48 ? `${label.slice(0, 47)}…` : label;
+}
+
+function proposedOverLimit(persona: ProposedPersona): boolean {
+  // The launch skips a persona with no goals, so its text is never saved.
+  if (!persona.journeys.some(({ goal }) => goal.trim())) return false;
+  return (
+    textLimitError(persona.name, PERSONA_TEXT_LIMITS.name) !== null ||
+    textLimitError(persona.role, PERSONA_TEXT_LIMITS.role) !== null ||
+    textLimitError(persona.notes ?? "", PERSONA_TEXT_LIMITS.notes) !== null ||
+    persona.journeys.some(({ goal }) => textLimitError(goal, GOAL_MAX_CHARS))
+  );
 }
 
 /**
@@ -384,10 +406,11 @@ function PersonaIterationsRow({
  * The header carries Save changes and nothing else: Remove belongs to the
  * collapsed card, which is the list row, while this is the editor.
  *
- * That one button always shows and is always live — it means "done here" and
- * always collapses the panel. A header with no button reads as broken, and a
- * disabled one leaves the panel with no visible way out; Escape still works
- * but nobody guesses it.
+ * That one button always shows and means "done here": it collapses the panel.
+ * A header with no button reads as broken, and a disabled one leaves the panel
+ * with no visible way out; Escape still works but nobody guesses it. So it is
+ * disabled only during a save, or while text is past its limit, when the
+ * message beside that field says what to change.
  *
  * Focus moves into the panel on mount, which is what makes Escape reachable at
  * all: the Edit button that opened it unmounts on the same commit, so focus
@@ -470,6 +493,20 @@ function PersonaDetailPanel({
   avatarPalette?: number;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const id = useId();
+  // A read-only panel has nothing to shorten and must still close.
+  const limitError = (text: string, max: number) =>
+    readOnly ? null : textLimitError(text, max);
+  const nameError = limitError(name, PERSONA_TEXT_LIMITS.name);
+  const roleError = limitError(role, PERSONA_TEXT_LIMITS.role);
+  const contextError = limitError(context, PERSONA_TEXT_LIMITS.notes);
+  const goalRows = goals.map((goal) => ({
+    ...goal,
+    error: limitError(goal.label, GOAL_MAX_CHARS),
+  }));
+  const overLimit =
+    [nameError, roleError, contextError].some(Boolean) ||
+    goalRows.some(({ error }) => error);
   // An `useEffect`, not an inline ref callback: an inline callback is a new
   // function every render, so React would re-run it on each keystroke and yank
   // focus out of the field being typed in.
@@ -502,7 +539,7 @@ function PersonaDetailPanel({
             size="sm"
             variant="outline"
             className="h-8 bg-background px-3 text-[13px]"
-            disabled={saving}
+            disabled={saving || overLimit}
             data-testid="new-swarm-persona-save"
             onClick={onSave}
           >
@@ -529,8 +566,11 @@ function PersonaDetailPanel({
             onChange={(event) => onChangeName?.(event.target.value)}
             placeholder="Name"
             aria-label="Persona name"
+            aria-invalid={nameError !== null}
+            aria-describedby={nameError ? `${id}-name-error` : undefined}
             className="h-9 bg-background"
           />
+          <FieldError id={`${id}-name-error`}>{nameError}</FieldError>
         </div>
 
         <div className="space-y-1.5">
@@ -541,8 +581,11 @@ function PersonaDetailPanel({
             onChange={(event) => onChangeRole?.(event.target.value)}
             placeholder="Role"
             aria-label="Persona role"
+            aria-invalid={roleError !== null}
+            aria-describedby={roleError ? `${id}-role-error` : undefined}
             className="h-9 bg-background"
           />
+          <FieldError id={`${id}-role-error`}>{roleError}</FieldError>
         </div>
 
         <div className="space-y-1.5">
@@ -553,9 +596,12 @@ function PersonaDetailPanel({
             onChange={(event) => onChangeContext?.(event.target.value)}
             placeholder="Who they are and how they show up…"
             aria-label="Use cases and context"
+            aria-invalid={contextError !== null}
+            aria-describedby={contextError ? `${id}-context-error` : undefined}
             rows={4}
-            className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-sm leading-relaxed text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-sm leading-relaxed text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 aria-invalid:border-destructive"
           />
+          <FieldError id={`${id}-context-error`}>{contextError}</FieldError>
         </div>
 
         <div className="space-y-1.5">
@@ -580,8 +626,8 @@ function PersonaDetailPanel({
             </p>
           ) : (
             <ul className="space-y-1.5">
-              {goals.map((goal) => (
-                <li key={goal.key}>
+              {goalRows.map((goal) => (
+                <li key={goal.key} className="space-y-1.5">
                   <div className="flex items-center gap-2.5 rounded-lg border border-input bg-background px-3 py-2">
                     <span
                       className="size-2 shrink-0 rounded-full bg-primary"
@@ -595,6 +641,10 @@ function PersonaDetailPanel({
                         }
                         placeholder="What should they try to do?"
                         aria-label="Goal"
+                        aria-invalid={goal.error !== null}
+                        aria-describedby={
+                          goal.error ? `${id}-${goal.key}-error` : undefined
+                        }
                         className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
                       />
                     ) : (
@@ -613,6 +663,9 @@ function PersonaDetailPanel({
                       </button>
                     ) : null}
                   </div>
+                  <FieldError id={`${id}-${goal.key}-error`}>
+                    {goal.error}
+                  </FieldError>
                 </li>
               ))}
             </ul>
@@ -1032,12 +1085,19 @@ export function NewSwarmConfirmStep({
   const sponsorshipAllowance = useSwarmSponsorshipAllowance(
     outOfCreditsReason !== null,
   );
-  const launchBlockedReason = launchOutOfCreditsReason({
-    outOfCreditsReason,
-    split: shownSplit,
-    pendingGoals,
-    allowanceRemaining: sponsorshipAllowance?.remaining,
-  });
+  // Goals a launch attempt already created are saved, so only unsaved text
+  // can still be cut.
+  const overLimitPersona = structureLocked
+    ? undefined
+    : proposed.find(proposedOverLimit);
+  const launchBlockedReason = overLimitPersona
+    ? `Shorten the text in ${clipLabel(overLimitPersona.name) || "Untitled persona"} to start.`
+    : launchOutOfCreditsReason({
+        outOfCreditsReason,
+        split: shownSplit,
+        pendingGoals,
+        allowanceRemaining: sponsorshipAllowance?.remaining,
+      });
 
   const selectedProposed =
     selected?.kind === "proposed"
@@ -1128,9 +1188,10 @@ export function NewSwarmConfirmStep({
         // and the open panel are deliberately left alone: the edit is still on
         // screen to retry, which is the whole reason it is held locally.
         toast.error(
-          error instanceof Error
-            ? error.message
-            : "Couldn't save this persona. Your changes are still here."
+          convexErrMessage(
+            error,
+            "Couldn't save this persona. Your changes are still here.",
+          ),
         );
       } finally {
         setSavingReusedId(null);

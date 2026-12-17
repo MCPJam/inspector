@@ -681,6 +681,14 @@ export type McpAppsCapabilities = {
   logging?: boolean;
   updateModelContext?: boolean;
   message?: boolean;
+  /** Content types advertised in hostCapabilities.message. */
+  messageContent?: {
+    text?: boolean;
+    image?: boolean;
+    audio?: boolean;
+    resource?: boolean;
+    resourceLink?: boolean;
+  };
   sandboxPermissions?: boolean;
   cspFrameDomains?: boolean;
   cspBaseUriDomains?: boolean;
