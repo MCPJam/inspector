@@ -176,6 +176,14 @@ import {
   expireMockSignInOperation,
   listMockSignInsOperation,
 } from "./mock-sign-in-operations.js";
+import { planEvalBenchmarkOperation, runEvalBenchmarkOperation, pinEvalBenchmarkJourneyOperation } from "./eval-benchmark-operations.js";
+import {
+  requestBenchmarkApprovalOperation,
+  getBenchmarkApprovalOperation,
+} from "./benchmark-approval-operations.js";
+import { searchReviewEvidenceOperation, proposeReviewEvidenceOperation, getReviewStatusOperation, getApprovalStatusOperation, getExperimentDecisionOperation } from "./review-resume-operations.js";
+import { proposeFindingEvaluatorOperation, getFindingResolutionOperation } from "./finding-evaluator-operations.js";
+import { startExperimentOperation, submitExperimentRoundOperation } from "./experiment-round-operation.js";
 import {
   addSessionNoteOperation,
   getReviewQueueOperation,
@@ -19808,6 +19816,20 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  planEvalBenchmarkOperation,
+  runEvalBenchmarkOperation,
+  pinEvalBenchmarkJourneyOperation,
+  searchReviewEvidenceOperation,
+  proposeReviewEvidenceOperation,
+  getReviewStatusOperation,
+  getApprovalStatusOperation,
+  requestBenchmarkApprovalOperation,
+  getBenchmarkApprovalOperation,
+  getExperimentDecisionOperation,
+  proposeFindingEvaluatorOperation,
+  getFindingResolutionOperation,
+  startExperimentOperation,
+  submitExperimentRoundOperation,
   // Session review: read what an eval run did, write notes and findings.
   getReviewQueueOperation,
   listSessionNotesOperation,

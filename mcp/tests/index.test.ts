@@ -446,12 +446,22 @@ describe("tools listed per caller", () => {
   );
 
   it.each([
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", true],
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", false],
+    ["evals-preview climbs eval-experiment-launch", "run-a-versioned-experiment", "submit_experiment_round", true],
+    ["evals-preview climbs eval-experiment-launch", "run-a-versioned-experiment", "submit_experiment_round", false],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", true],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", false],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", false],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", false],
     ["session-review", "review-an-mcp-run", "get_review_queue", true],
     ["session-review", "review-an-mcp-run", "get_review_queue", false],
     ["climbs", "climb-an-mcp-server", "get_climb", true],
     ["climbs", "climb-an-mcp-server", "get_climb", false],
   ] as const)("matches %s guide %s to %s (enabled: %s)", async (feature, guide, tool, enabled) => {
-    const keys = enabled ? [feature] : [];
+    const keys = enabled ? feature.split(" ") : [];
     const uri = `skill://mcpjam/${guide}/SKILL.md`;
     const env = makeEnv({ guestAccess: "mixed" });
     stubOutboundFetch({
@@ -478,9 +488,29 @@ describe("tools listed per caller", () => {
       if (visible) {
         expect(manifest.result.skill.uri).toBe(uri);
         expect(manifest.result.cacheScope).toBe("private");
-        expect(file.result.contents[0].text).toContain(tool);
+        const guideText = file.result.contents[0].text;
+        expect(guideText).toContain(tool);
         if (feature === "climbs") {
-          expect(file.result.contents[0].text).toContain("Keeping a change selects it for review.");
+          expect(guideText).toContain("Keeping a change selects it for review.");
+        }
+        if (guide === "resume-benchmark-review") {
+          expect(guideText).toContain("current support, not verification history");
+        }
+        if (guide === "run-a-benchmark") {
+          expect(guideText).toContain("only on the original request");
+          expect(guideText).toContain("requestKey: originalRequestId");
+          expect(guideText).toContain("requestKey: verificationRequestId");
+          expect(guideText).toContain("Never replace an existing key");
+          expect(guideText).toContain("project alone cannot list pending requests");
+          expect(guideText).toContain('status: "running"');
+          expect(guideText).toContain('nextAction: "wait"');
+          expect(guideText).toContain("Do not re-plan or launch");
+          expect(guideText).toContain("revoked");
+          expect(guideText).toContain("original plan hash");
+          expect(guideText).toContain("new verification request ID");
+          expect(guideText).toContain("new approved plan and input hashes");
+          expect(guideText).toContain("verificationOf: originalRequestId");
+          expect(guideText).toContain("same approved spending limit");
         }
       } else {
         expect(manifest.error.code).toBe(-32602);
