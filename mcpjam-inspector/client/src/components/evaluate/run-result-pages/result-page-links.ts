@@ -115,15 +115,16 @@ export function useCaseResultLinks(run: { suiteId: string; _id: string }) {
     return null;
   });
   if (enabled !== true) return {};
-  const page = (caseKey: string, target: MatrixTarget | null) => ({
+  const page = (caseKey: string, target: MatrixTarget | null, iterationId?: string) => ({
     caseKey,
+    iterationId,
     ...(target ? { target: targetParam(target) } : {}),
   });
   return {
-    caseResultHref: (caseKey: string, target: MatrixTarget | null) =>
-      resultHref(ref, page(caseKey, target)),
-    onOpenCaseResult: (caseKey: string, target: MatrixTarget | null) =>
-      openResult(ref, page(caseKey, target), { state: FROM_GRID_STATE }),
+    caseResultHref: (caseKey: string, target: MatrixTarget | null, iterationId?: string) =>
+      resultHref(ref, page(caseKey, target, iterationId)),
+    onOpenCaseResult: (caseKey: string, target: MatrixTarget | null, iterationId?: string) =>
+      openResult(ref, page(caseKey, target, iterationId), { state: FROM_GRID_STATE }),
     // The pages read back what the grid showed, so only they keep it.
     viewMemoryRunId: run._id,
   };

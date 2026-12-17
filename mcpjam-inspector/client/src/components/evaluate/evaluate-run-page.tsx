@@ -27,10 +27,14 @@ import {
   concurrencyLimitLine,
   runConcurrencyLimit,
 } from "./run-queue-model";
+import { runsUsedSeveralAccounts } from "@/lib/evals/eval-run-accounts";
 import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds } from "../evals/helpers";
 import {
   ArrowUpRight,
+  CirclePlay,
+  ListChecks,
+  Repeat2,
   Copy,
   FileText,
   Loader2,
@@ -39,7 +43,9 @@ import {
   Download,
   MoreHorizontal,
   TrendingUp,
+  Info,
 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { Button } from "@mcpjam/design-system/button";
 import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
@@ -64,6 +70,7 @@ import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
 import { JourneyClimbFromRunAction } from "../climbs/JourneyClimbFromRunAction";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
+import { RunFact } from "./run-fact";
 import { RunActivity } from "./run-header-activity";
 import { RunAccountFacts, launchAccounts } from "./run-account-facts";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
@@ -242,8 +249,8 @@ export function EvaluateRunPage({
         other.status === "completed" && other.suiteId === run.suiteId && !other.experimentOrigin)
     : otherRuns;
   const canCompare = comparisonRuns.length >= 1;
-  const showRanAs =
-    useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
+  const accounts = useEvalAccountSelectionEnabled() && launchAccounts(targets);
+  const stacked = accounts && runsUsedSeveralAccounts(targets);
 
   if (blindPreview && !reviewTab) {
     if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
@@ -270,39 +277,35 @@ export function EvaluateRunPage({
             className="flex max-h-[50%] shrink-0 flex-wrap content-start items-start gap-x-6 gap-y-3 overflow-y-auto px-5 py-4"
             data-testid="evaluate-run-header"
           >
-            <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
+            <div className="min-w-0 max-w-full flex-auto space-y-2.5">
               <h2
                 className="truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
                 title={suiteTitle || undefined}
               >
                 {suiteTitle || runLabel}
               </h2>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
-                {showRanAs ? <RunAccountFacts runs={targets} /> : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {accounts && (
+                  <div className={stacked ? "w-full" : "min-w-0"}>
+                    <RunAccountFacts launch={accounts} />
+                  </div>
+                )}
                 <RunServerGroups
                   targets={targets}
                   hostNamesById={hostNamesById}
-                  lead={showRanAs ? "on" : undefined}
+                  accounts={accounts ? accounts.accounts : undefined}
                 />
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-foreground/80 empty:hidden">
-                {suiteTitle && <span>{runLabel}</span>}
+                {suiteTitle && <RunFact icon={CirclePlay}>{runLabel}</RunFact>}
                 {scope && (
-                  <span className="flex flex-wrap gap-x-3" data-testid="evaluate-run-scope">
-                    {scope.cases > 0 && <span>{plural(scope.cases, "test case")}</span>}
-                    <span>{plural(scope.iterations, "iteration")}</span>
+                  <span className="contents" data-testid="evaluate-run-scope">
+                    {scope.cases > 0 && (
+                      <RunFact icon={ListChecks}>{plural(scope.cases, "test case")}</RunFact>
+                    )}
+                    <RunFact icon={Repeat2}>{plural(scope.iterations, "iteration")}</RunFact>
                   </span>
                 )}
                 <RunActivity runs={targets} iterations={iterations} />
               </div>
-              {concurrencyLimit !== null ? (
-                <p
-                  className="text-[12.5px] text-muted-foreground"
-                  data-testid="evaluate-run-concurrency"
-                >
-                  {concurrencyLimitLine(concurrencyLimit, targets.length)}
-                </p>
-              ) : null}
               {journeyRevisionId && import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && (
                 <JourneyRunFacts
                   projectId={run.projectId ?? launchReview?.projectId ?? undefined}
@@ -312,6 +315,16 @@ export function EvaluateRunPage({
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
+              {concurrencyLimit !== null && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="sm"><Info aria-hidden />Run details</Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="text-sm" data-testid="evaluate-run-concurrency">
+                    {concurrencyLimitLine(concurrencyLimit, targets.length)}
+                  </PopoverContent>
+                </Popover>
+              )}
               {SHOW_EXPORT_REPORT && onExport && (
                 <Button
                   type="button"

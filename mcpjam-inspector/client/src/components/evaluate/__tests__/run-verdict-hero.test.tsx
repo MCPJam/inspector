@@ -197,11 +197,10 @@ describe("RunVerdictHero", () => {
       within(pairings).getByTestId("run-verdict-pairing-rate"),
     ).toHaveTextContent("88%");
     const row = within(pairings).getByTestId("run-verdict-pairing");
-    for (const label of ["Passed", "Failed", "P50", "P95", "Tokens", "Calls"]) {
+    for (const label of ["P50", "P95", "Tokens", "Calls"]) {
       expect(within(row).getByText(label)).toBeVisible();
     }
-    expect(within(row).getByText("21")).toBeVisible();
-    expect(within(row).getByText("3")).toBeVisible();
+    expect(row).toHaveTextContent("21/24 passed");
     expect(within(row).getByText("21s")).toBeVisible();
     expect(within(row).getByText("64s")).toBeVisible();
     expect(within(row).getByText("980k")).toBeVisible();

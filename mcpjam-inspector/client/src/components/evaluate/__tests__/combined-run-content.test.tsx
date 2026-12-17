@@ -537,10 +537,9 @@ describe("combined run report", () => {
     expect(rateOf(pairingRows[1])).toBe("0%");
     expect(pairingRows[2]).toHaveTextContent("ChatGPT");
     expect(rateOf(pairingRows[2])).toBe("0%");
-    for (const row of pairingRows) {
-      expect(within(row).getByText("Passed")).toBeVisible();
-      expect(within(row).getByText("Failed")).toBeVisible();
-    }
+    expect(pairingRows[0]).toHaveTextContent("1/1 passed");
+    expect(pairingRows[1]).toHaveTextContent("0/1 passed");
+    expect(pairingRows[2]).toHaveTextContent("0/1 passed");
     expect(within(hero).queryByText("1 of 3")).toBeNull();
     expect(within(hero).queryByText(/ of /)).toBeNull();
     // Each row carries its own measurements; there is no rolled-up strip that
