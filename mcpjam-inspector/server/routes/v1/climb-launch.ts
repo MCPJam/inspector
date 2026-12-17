@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { ExperimentLaunch } from "../../services/evals/recorder.js";
+import { journeyReferenceSchema } from "../../services/evals/scripted-journey-launch.js";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { cancelUnregistered, readClimb, submitRound } from "./climb-io.js";
@@ -82,7 +83,16 @@ export async function readRoundLaunch(
       "Use the climb's baseline, suite and one matching target.",
     );
   }
-  return { experiment: { ...experiment, climbId }, launch, serverId: read.climb.serverId };
+  const journeyReference = read.journeyReference === undefined
+    ? undefined
+    : journeyReferenceSchema.safeParse(read.journeyReference);
+  if (journeyReference && (!journeyReference.success || journeyReference.data.serverId !== read.climb.serverId)) {
+    throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "The Journey reference server identity changed.");
+  }
+  return {
+    experiment: { ...experiment, climbId }, launch, serverId: read.climb.serverId,
+    journeyReference: journeyReference?.data,
+  };
 }
 
 export async function registerRound(

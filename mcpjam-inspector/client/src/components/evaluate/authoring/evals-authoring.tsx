@@ -13,6 +13,7 @@ import { ScenarioEditor } from "./scenario-editor";
 import { authoringApi, type Revision } from "./authoring-api";
 
 import { JourneyLibrary } from "./journey-library";
+import { PersonaCoverage } from "./persona-coverage";
 import { PreviewBenchmarks } from "./preview-benchmarks";
 import { PreviewExperimentsPanel } from "./preview-experiments-panel";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
@@ -213,8 +214,10 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
         <PreviewExperimentsPanel projectId={projectId} climbId={search.get("climb") || undefined} />
       ) : activeTab === "experiments" ? (
         <section className="space-y-3"><h2 className="font-semibold">Climbs are unavailable</h2><p className="text-sm text-muted-foreground">Return to Benchmarks to review Journeys and runs.</p><Button variant="outline" onClick={() => selectBenchmark(null)}>Back to Benchmarks</Button></section>
+      ) : activeTab === "journeys" ? (
+        <JourneyLibrary projectId={projectId} personas={personas} goals={goals} clients={clients} scenarios={scenarios} openEditor={openEditor} />
       ) : (
-        <JourneyLibrary projectId={projectId} personas={personas} goals={goals} clients={clients} scenarios={scenarios} openEditor={openEditor} isPersonas={isPersonas} />
+        <PersonaCoverage projectId={projectId} personas={personas} goals={goals} clients={clients} scenarios={scenarios} openEditor={openEditor} />
       )}
     </div>
   );

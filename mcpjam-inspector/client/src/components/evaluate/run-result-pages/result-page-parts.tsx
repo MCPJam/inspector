@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ResultBadge } from "@mcpjam/design-system/result-badge";
+import { IterationResultBadge as SharedIterationResultBadge } from "@/components/evals/iteration-result-header";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { outcomeLabel } from "./outcome";
@@ -38,16 +38,7 @@ export function IterationResultBadge({
   label = outcomeLabel(result),
   ...props
 }: { result: string; label?: string; className?: string; "data-testid"?: string }) {
-  const tone = result === "passed"
-    ? "passed"
-    : ["failed", "timed_out", "setup_failed"].includes(result)
-      ? "failed"
-      : result === "pending" || result === "left_recording"
-        ? "warning"
-        : "neutral";
-  return (
-    <ResultBadge tone={tone} {...props}>{label}</ResultBadge>
-  );
+  return <SharedIterationResultBadge result={result} label={label} {...props} />;
 }
 
 /**

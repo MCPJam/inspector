@@ -195,7 +195,7 @@ async function admit(
   if (door.kind === "anonymous") return admitAnonymous(request, mockId, deps.anonymous);
   const caller = identityOf(door.caller);
   if (door.kind === "in-process" && door.signIn) {
-    if (door.journeyRun !== undefined) throw new MockRefusal("forbidden");
+    if (door.journeyRun !== undefined || door.journeyReferenceBase) throw new MockRefusal("forbidden");
     // MCPJam's own dialer holds the person's stored sign-in: the token door
     // names them, and the dialer's own bearer serves them.
     const admitted = await admitMockToken(
@@ -230,6 +230,12 @@ async function admit(
     if (door.pinnedVersion !== undefined && (resolved.mockId !== mockId || resolved.version !== door.pinnedVersion)) {
       throw new MockRefusal("forbidden");
     }
+    if (door.journeyReferenceBase &&
+      (door.pinnedVersion === undefined ||
+       resolved.baseServerId !== door.journeyReferenceBase.serverId ||
+       resolved.baseJourneyReferenceVersion !== door.journeyReferenceBase.version)) {
+      throw new MockRefusal("forbidden");
+    }
     if (journeyRun !== undefined && (resolved.baseServerId ||
         (journeyRun && (resolved.run?.runId !== journeyRun.runId || resolved.run.epoch !== journeyRun.epoch)))) {
       throw new MockRefusal("forbidden");
@@ -246,11 +252,12 @@ export async function serveMock(
 ): Promise<Response> {
   const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
   const journey = journeyRun !== undefined;
-  const journeyFacts = journey ? await readRequestFacts(request) : undefined;
+  const reference = door.kind === "in-process" && !!door.journeyReferenceBase;
+  const journeyFacts = journey || reference ? await readRequestFacts(request) : undefined;
   if (
     journeyFacts &&
     !JOURNEY_DISCOVERY_METHODS.has(journeyFacts.method ?? "") &&
-    !(journeyRun && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)
+    !((journeyRun || reference) && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)
   ) {
     return mockRefusalResponse("forbidden");
   }
@@ -329,7 +336,7 @@ export async function serveMock(
     });
   const sharedBus = acquireSharedBus(
     // Anonymous callers are strangers to each other: each request gets a bus of its own.
-    anonymous
+    anonymous || reference
       ? `anonymous|${randomUUID()}`
       : sharedBusKey({ caller, bearerToken, mockId, version: resolved.version, run: resolved.run }),
     onBusError,
@@ -377,12 +384,12 @@ export async function serveMock(
       observer,
       bus: feedBus ? withFeed(sharedBus.bus, feedBus) : sharedBus.bus,
       records: {
-        store: anonymous ? INERT_RECORDS : (deps.recordStore ?? recordStoreFor)({ mockId, version: resolved.version, door, bearer }),
+        store: anonymous || reference ? INERT_RECORDS : (deps.recordStore ?? recordStoreFor)({ mockId, version: resolved.version, door, bearer }),
         context,
       },
       ...(admitted.auth && { auth: admitted.auth }),
       tasks: {
-        store: anonymous || journey ? INERT_TASKS : (deps.taskStore ?? taskStoreFor)({ mockId, door, bearer }),
+        store: anonymous || journey || reference ? INERT_TASKS : (deps.taskStore ?? taskStoreFor)({ mockId, door, bearer }),
         owner: caller.workosUserId ?? actorDigest(caller, bearerToken),
         onError: (error) =>
           logger.warn("[mock-route] a mock task could not be stored", {

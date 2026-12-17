@@ -213,6 +213,7 @@ export function TrialScorecardTabs({
                         data-testid="evaluator-result-option"
                         data-result-key={key}
                         data-result-state={hidden ? "notMeasured" : row.result.state}
+                        data-role={row.role}
                         data-provenance={row.provenance}
                         aria-pressed={selected?.key === key}
                         title={status}

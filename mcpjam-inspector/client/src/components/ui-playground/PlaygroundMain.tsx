@@ -172,6 +172,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { CompareElicitationLane, CompareElicitationQueue } from "./compare-elicitation-queue";
 import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
@@ -576,6 +577,7 @@ function PlaygroundCompareThemeScope({
 
 interface PlaygroundMainProps {
   activeProjectId?: string | null;
+  playgroundFormConsumer?: boolean;
   serverName: string;
   ensureServersReady?: (
     serverNames: string[],
@@ -755,6 +757,7 @@ type CompareMode = "none" | "model" | "host";
 
 export function PlaygroundMain({
   activeProjectId = null,
+  playgroundFormConsumer = false,
   serverName,
   ensureServersReady,
   onSaveHostContext,
@@ -1643,6 +1646,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    playgroundFormConsumer,
     claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
@@ -4344,6 +4348,7 @@ export function PlaygroundMain({
   const recoveryReads = useRecoveryColumnReads(comparisonRecovery);
   // What a compare column needs to restore its chat and to save its place.
   const multiModelColumnProps = (columnKey: string) => ({
+    playgroundFormConsumer,
     comparisonRecovery: recoveryReads.recoveryFor(columnKey),
     onRecoveryColumnRead: recoveryReads.markRead,
     multiModelPosition: multiModelSessions.positionFor(columnKey),
@@ -8595,16 +8600,27 @@ export function PlaygroundMain({
         Playground had no elicitation UI at all — a server that asked for input
         here would block until the request timed out with no way to answer.
       */}
-      <ElicitationRequestDialog
-        key={pendingElicitations[0]?.rendezvousId ?? "none"}
-        request={pendingElicitations[0] ?? null}
-        onRespond={async (answer) => {
-          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+      {isCompareMode && playgroundFormConsumer ? (
+        <CompareElicitationLane
+          chatSessionId={chatSessionId}
+          label="Main chat"
+          requests={pendingElicitations}
+          respond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
             kind: "answer", request, action: answer.action, content: answer.content,
-          }));
-        }}
-        loading={elicitationResponding}
-      />
+          }))}
+        />
+      ) : (
+        <ElicitationRequestDialog
+          key={pendingElicitations[0]?.rendezvousId ?? "none"}
+          request={pendingElicitations[0] ?? null}
+          onRespond={async (answer) => {
+            await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+              kind: "answer", request, action: answer.action, content: answer.content,
+            }));
+          }}
+          loading={elicitationResponding}
+        />
+      )}
       <PlaygroundLocalElicitation
         key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
         requests={playgroundLocalElicitation.requests}
@@ -8628,7 +8644,7 @@ export function PlaygroundMain({
   // card) read who is reading it, and the fix, from here.
   return (
     <OrgAiRefusalHandoffProvider value={refusalHandoff}>
-      {surface}
+      <CompareElicitationQueue>{surface}</CompareElicitationQueue>
     </OrgAiRefusalHandoffProvider>
   );
 }
