@@ -481,3 +481,26 @@ it("uses scoped Benchmark operations without forwarding unreviewed launch fields
   });
   expect(mutation).toHaveBeenCalledTimes(1);
 });
+
+it("returns a narrowing conflict without starting a Benchmark", async () => {
+  const reason = "BENCHMARK_NARROWING_REQUIRED";
+  query.mockRejectedValueOnce(new ConvexError({ code: reason }));
+  await expect(client().runEvalBenchmark({
+    projectId,
+    body: {
+      suiteId,
+      repetitions: 1,
+      planHash: "a".repeat(64),
+      inputHash: "b".repeat(64),
+      pins: [{ testCaseId: caseId }],
+      requestKey: "review",
+      allowanceId: "allowance",
+      confirmSpend: true,
+    },
+  })).rejects.toMatchObject({
+    status: 409,
+    code: "CONFLICT",
+    details: { reason },
+  });
+  expect(mutation).not.toHaveBeenCalled();
+});

@@ -41,6 +41,7 @@ import { ConvexError } from "convex/values";
 import { assertOrgModelAllowed } from "@mcpjam/sdk/model-factory";
 import { buildGuardedOrgModel } from "../utils/guarded-org-model.js";
 import { modelWorkloadFor } from "../utils/model-workload.js";
+import { resolvePairedPin } from "./evals/paired-pin";
 import { listBaseServers } from "../utils/mcp-connections.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { isCreditExhaustion } from "../../shared/credit-exhaustion.js";
@@ -1738,7 +1739,15 @@ function resolvePinnedServerKey(
   environment: RunEvalSuiteOptions["config"]["environment"] | undefined,
   selectedServers: string[],
   mcpClientManager: MCPClientManager,
+  recorder: SuiteRunRecorder | null | undefined,
 ): string | undefined {
+  if (recorder?.experiment?.pair) {
+    const target = resolvePairedPin(recorder, pinned);
+    return target && selectedServers.includes(target) &&
+      listBaseServers(mcpClientManager).includes(target) &&
+      mcpClientManager.getConnectionStatus(target) === "connected"
+      ? target : undefined;
+  }
   const connected = new Set(selectedServers);
   const candidates = [pinned.serverId, pinned.serverName].filter(
     (ref): ref is string => !!ref,
@@ -6103,6 +6112,7 @@ const runLocalIteration = async ({
           environment,
           selectedServers,
           mcpClientManager,
+          recorder,
         ),
       prepared,
       llmModel,
@@ -6206,7 +6216,7 @@ const runLocalIteration = async ({
       inputAnswers: caseInputAnswers(test, mcpClientManager),
       onClientDecision: (span) => acc.capturedSpans.push(span),
       resolveDeniedToolServer: (step) =>
-        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
+        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager, recorder),
       isAborted: localIsAborted,
       // PR5: per-step status → SSE (keyed by stepId for per-card ticking).
       ...(emit
@@ -8222,14 +8232,8 @@ const runHostedIterationWithBrowser = async (
       iterationCalls,
     },
     buildSinks: hostedBuildSinks,
-    // Same closure shape the local step handlers use (see runLocalIteration).
     resolvePinnedServerKey: (pinned) =>
-      resolvePinnedServerKey(
-        pinned,
-        environment,
-        selectedServers,
-        mcpClientManager,
-      ),
+      resolvePinnedServerKey(pinned, environment, selectedServers, mcpClientManager, recorder),
     pinnedToolErrors,
     ...(emit
       ? {
@@ -8268,7 +8272,7 @@ const runHostedIterationWithBrowser = async (
           capturedSpanPromptIndices.set(span, span.promptIndex);
       },
       resolveDeniedToolServer: (step) =>
-        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
+        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager, recorder),
       isAborted,
       ...(emit
         ? {

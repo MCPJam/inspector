@@ -6,6 +6,7 @@ import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits.js";
 import {
   driveHostedEvalTurn,
   type DriveHostedEvalTurnParams,
+  type HostedEvalTurnOutcome,
 } from "./drive-hosted-eval-turn.js";
 import {
   journeyFields,
@@ -137,6 +138,12 @@ type Context = Omit<
   DriveHostedEvalTurnParams,
   "prompt" | "promptIndex" | "widgetChecks"
 >;
+export class JourneyTurnFailure extends Error {
+  constructor(readonly outcome: Extract<HostedEvalTurnOutcome, { kind: "failed" }>) {
+    super(outcome.iterationError);
+  }
+}
+
 export function hostedJourneyDriver(
   ctx: Context,
   snapshot?: Simulation["snapshot"],
@@ -178,7 +185,7 @@ export function hostedJourneyDriver(
       });
       if (outcome.kind === "cancelled")
         throw new DOMException("Journey cancelled", "AbortError");
-      if (outcome.kind === "failed") throw new Error(outcome.iterationError);
+      if (outcome.kind === "failed") throw new JourneyTurnFailure(outcome);
       return (
         extractFinalAssistantMessage(ctx.acc.messageHistory.slice(offset)) ?? ""
       );

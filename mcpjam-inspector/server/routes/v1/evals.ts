@@ -4550,7 +4550,7 @@ async function launchEvalRun(params: {
     : null;
   const round = params.experiment;
   const mockPin = round && resolveRoundTarget(round.request).mockPin;
-  const open = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
+  const connect = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
     params.callerContext,
     convexAuthToken,
     projectId,
@@ -4586,6 +4586,13 @@ async function launchEvalRun(params: {
     },
     // A mock with sign-in refuses here, before the backend's own run refusal.
   ).catch(rethrowMockSignInRunRefusal).then(async connection => {
+    if (params.experiment?.request.liveSkillsEnabled) {
+      await checkSkillConnection(connection.manager, params.experiment.request.mockServerId);
+    }
+    return connection;
+  });
+  const open = async (sets?: ConnectionIdSets) => {
+    const connection = await connect(sets);
     if (round) {
       try {
         await verifyRoundTarget(round.request, connection.manager);
@@ -4594,11 +4601,8 @@ async function launchEvalRun(params: {
         throw error;
       }
     }
-    if (params.experiment?.request.liveSkillsEnabled) {
-      await checkSkillConnection(connection.manager, params.experiment.request.mockServerId);
-    }
     return connection;
-  });
+  };
   const connectionIdSets = await loadSuiteConnectionIdSets(convexClient, { suiteId: body.suiteId, serverIds });
   const groups = plan
     ? await openEvalAccountGroups(plan, async (sets) => (await open(sets)).manager, connectionIdSets)
@@ -4656,7 +4660,8 @@ async function launchEvalRun(params: {
     }, round && {
       ...round,
       verifyFresh: async (confirm) => {
-        const fresh = await open(connectionIdSets);
+        // Confirmation verifies the fresh catalog and installs its own guard.
+        const fresh = await connect(connectionIdSets);
         try {
           await confirm(fresh.manager);
         } finally {
