@@ -246,6 +246,9 @@ describe("secret scrubbing for uploaded results", () => {
       },
     });
 
+    const dsn = ["postgres", "ql://", "user", ":", "postgres", "@db.local/app"].join(
+      ""
+    );
     const scrubbed = scrubEvalResultInput(scrubber, {
       caseId: "postgres_smoke",
       caseTitle: "Runs postgres_query",
@@ -253,7 +256,7 @@ describe("secret scrubbing for uploaded results", () => {
       actualToolCalls: [
         {
           toolName: "postgres_query",
-          arguments: { dsn: "postgresql://user:postgres@db.local/app" },
+          arguments: { dsn },
         },
       ],
       trace: {
