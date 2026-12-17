@@ -81,13 +81,13 @@ export const requestBenchmarkApprovalOperation: PlatformOperation<
 export const getBenchmarkApprovalOperation: PlatformOperation<
   z.infer<typeof reference>,
   BenchmarkApproval & {
-    nextAction: "await_member_decision" | "check_plan" | "stop";
+    nextAction: "await_member_decision" | "wait" | "check_plan" | "stop";
   }
 > = {
   name: "get_benchmark_approval",
   title: "Check Benchmark approval",
   description:
-    "Check the saved request after a restart. Wait for a member while pending. When active, pass project and the fields of selection to plan_eval_benchmark. Stop if selection is missing or planHash, inputHash or pins differ. Never substitute a different plan or retry a declined request.",
+    "Check the saved request after a restart. Wait for a member while pending. While running, keep the original payload and request key. Wait and recheck this request without planning or launching. When active, pass project and the fields of selection to plan_eval_benchmark. When active, stop if selection is missing or planHash, inputHash or pins differ. Never substitute a different plan or retry a declined request.",
   inputSchema: reference,
   readOnly: true,
   permalink: derivePermalinks(approvalLink),
@@ -97,6 +97,7 @@ export const getBenchmarkApprovalOperation: PlatformOperation<
       { projectId: resolved.project.id, requestId },
       { signal: context.signal }
     );
+    if (result.status === "running") return { ...result, nextAction: "wait" };
     return {
       ...result,
       nextAction:

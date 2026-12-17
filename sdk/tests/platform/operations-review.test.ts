@@ -280,8 +280,8 @@ it("resumes the exact Benchmark request with a new client and stops on decline",
   };
   const pins = [{ testCaseId: "b" }, { testCaseId: "a" }];
   const saved = { project: PROJECT.id, requestId: "saved" };
-  for (const [status, nextAction] of [["pending", "await_member_decision"], ["active", "check_plan"], ["declined", "stop"]]) {
-    const resume = status === "declined" ? {} : { selection, pins };
+  for (const [status, nextAction] of [["pending", "await_member_decision"], ["active", "check_plan"], ["running", "wait"], ["declined", "stop"]]) {
+    const resume = status === "declined" || status === "running" ? {} : { selection, pins };
     const fresh = clientWith({
       [`GET ${path}/saved`]: { ...ref, ...resume, status, allowanceId: status === "active" ? "allowed" : undefined },
     });
