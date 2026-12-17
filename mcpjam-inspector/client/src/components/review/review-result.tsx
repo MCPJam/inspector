@@ -13,6 +13,8 @@ export function ResultStep({
   projectId,
   runId,
   serverNames,
+  suiteId,
+  findingAction,
   journeyClimbAction,
 }: {
   cards: SortCard[];
@@ -21,6 +23,8 @@ export function ResultStep({
   projectId?: string;
   runId: string;
   serverNames?: string[];
+  suiteId?: string;
+  findingAction?: (findingId: string) => ReactNode;
   journeyClimbAction?: ReactNode;
 }) {
   const accepted = cards.filter((c) => c.status === "accepted");
@@ -50,6 +54,11 @@ export function ResultStep({
                     {sourceLabel(c.source)} · {c.sessionCount}{" "}
                     {c.sessionCount === 1 ? "session" : "sessions"}
                   </p>
+                  {suiteId && projectId && c.decidedId && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                      {c.fixIn !== "client" && c.fixIn !== "test" && findingAction?.(c.decidedId)}
+                    </div>
+                  )}
                 </div>
                 <Badge variant="outline" className="shrink-0" data-testid={`result-fix-${c.id}`}>
                   Fix: {fixShort(c.fixIn)}

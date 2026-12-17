@@ -105,6 +105,7 @@ export function capabilityCoverage(
   return {
     rows,
     messageField: field.id.startsWith("appsCap.messageContent.") ? field.id : undefined,
+    isContextDelivery: field.id === "appsCap.contextDelivery",
     isFrameNesting,
     probedRows,
     full,

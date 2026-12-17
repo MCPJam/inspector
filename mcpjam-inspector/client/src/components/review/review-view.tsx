@@ -53,6 +53,8 @@ type ReviewProps = {
   projectId?: string;
   /** The names of the servers the run used, so Climb offers only those. */
   serverNames?: string[];
+  suiteId?: string;
+  findingAction?: (findingId: string) => ReactNode;
   journeyClimbAction?: ReactNode;
 };
 
@@ -84,6 +86,8 @@ function ReviewBody({
   runId,
   projectId,
   serverNames,
+  suiteId,
+  findingAction,
   journeyClimbAction,
 }: ReviewProps) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
@@ -336,6 +340,8 @@ function ReviewBody({
         projectId={projectId}
         runId={runId}
         serverNames={serverNames}
+        suiteId={suiteId}
+        findingAction={findingAction}
         journeyClimbAction={journeyClimbAction}
       />
     ) : (

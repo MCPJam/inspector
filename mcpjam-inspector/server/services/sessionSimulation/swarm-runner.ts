@@ -5,6 +5,7 @@ import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
 import {
   DEFAULT_BROWSER_HOST_CAPABILITIES,
   resolveBrowserHostCapabilities,
+  resolveBrowserWidgetSettings,
 } from "../../utils/browser-host-capabilities.js";
 import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
@@ -1652,7 +1653,7 @@ async function runJourneyFanOut(
             maxTurns,
             runtime: {
               clientWorkspaceHost: target,
-              hostCapabilities: resolveBrowserHostCapabilities(target),
+              ...resolveBrowserWidgetSettings(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
               systemPrompt: target.systemPrompt,

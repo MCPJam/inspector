@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   query: vi.fn(),
   mutate: vi.fn(),
 }));
+vi.mock("@/hooks/useEvalsPreview", () => ({ usePreviewNavigation: () => ({ experiments: false }) }));
 vi.mock("@/lib/app-route-context", () => ({
   useAppRouteContext: () => ({ convexProjectId: projectId }),
 }));

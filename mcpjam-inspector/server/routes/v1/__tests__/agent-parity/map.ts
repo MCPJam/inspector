@@ -74,6 +74,10 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "testSuites:getJourneyPin":
+    "Signed-in Preview selection for the Benchmark dialog. Agents read explicit pins.",
+  "testSuites:addJourney":
+    "Signed-in Preview authoring transaction. Agents retain the scoped adoption contract.",
   "testSuites:listEvalScenarios":
     "Private member-only Evals Preview authoring index; B1 scenario revisions are deliberately unavailable to delegated API actors.",
   "testSuites:getEvalScenarioRevision":
@@ -88,6 +92,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
   "serverSkills:listEvalServerSkillVersions":
     "Shows exact versions in the signed-in Evaluate Skills picker; shared server skill confirmation requires a user session.",
+  "climbs:findingReason":
+    "Only a member in Preview sees the observation. Agents receive the objective, not private review context.",
+  "climbs:experimentLaunchEnabled":
+    "The member UI checks whether to offer Preview starts. Launch enforces the same project flags.",
   "climbs:journeySourceEligibility":
     "Gates the signed-in Journey Preview action. Starting a Climb checks the saved source independently.",
   "testSuites:findSuiteRunByIdempotencyKey":

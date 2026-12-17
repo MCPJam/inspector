@@ -8,6 +8,7 @@ import {
   serveMultiPageFixtureOnPort,
   type ServedMultiPageFixture,
 } from "./support/multi-page-fixture.js";
+import { servePolicyTargetFixture } from "./support/policy-target-fixture.js";
 import { getWireField } from "./support/raw-capture.js";
 
 /**
@@ -59,6 +60,42 @@ describe("first-page-only pagination (firstPageOnly: true)", () => {
     served!.exchanges.filter(
       (e) => getWireField(e.request.json, "method") === "tools/call"
     );
+
+  it("refreshes a complete catalog per concurrent restricted call", async () => {
+    const server = await servePolicyTargetFixture({
+      listDelaysMs: [0, 0, 40, 30, 20, 10],
+    });
+    const client = new MCPClientManager();
+    try {
+      await client.connectToServer("fixture", { url: server.url });
+      const approved = await client.listTools("fixture");
+      const seen: string[] = [];
+      client.restrictToolCalls((id, name, version, catalog) => {
+        expect(id).toBe("fixture");
+        expect(version).toBe("1.0.0");
+        expect(catalog.tools).toEqual(approved.tools);
+        expect(name).toBe("read_note");
+        seen.push(name);
+      });
+      const lists = () => server.methods.filter((m) => m === "tools/list").length;
+      await client.executeTool("fixture", "read_note", { id: "single" });
+      expect(server.calls.read_note).toBe(1);
+      expect(seen).toHaveLength(1);
+      const before = lists();
+      const results = await Promise.allSettled(
+        ["A", "B", "C", "D"].map((id) =>
+          client.executeTool("fixture", "read_note", { id })
+        )
+      );
+      expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+      expect(seen).toHaveLength(5);
+      expect(lists() - before).toBeGreaterThanOrEqual(4);
+      expect(server.calls.read_note).toBe(5);
+    } finally {
+      await client.disconnectAllServers();
+      await server.close();
+    }
+  });
 
   it("checks every page on each restricted invocation and stops before tools/call", async () => {
     const { manager } = await connect({});

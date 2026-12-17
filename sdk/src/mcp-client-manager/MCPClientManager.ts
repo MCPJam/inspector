@@ -319,7 +319,7 @@ import { http1Fetch } from "../http1-fetch.js";
  * const manager = new MCPClientManager({
  *   everything: {
  *     command: "npx",
- *     args: ["-y", "@modelcontextprotocol/server-everything"],
+ *     args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
  *   },
  *   myServer: {
  *     url: "https://my-server.com/mcp",
@@ -328,7 +328,7 @@ import { http1Fetch } from "../http1-fetch.js";
  * });
  *
  * const tools = await manager.listTools("everything");
- * const result = await manager.executeTool("everything", "add", { a: 1, b: 2 });
+ * const result = await manager.executeTool("everything", "get-sum", { a: 1, b: 2 });
  * ```
  */
 /**
@@ -1383,7 +1383,12 @@ export class MCPClientManager {
     options?: ClientRequestOptions
   ): Promise<ListToolsResult> {
     return this.runRetryableReadOperation(serverId, options, (client) =>
-      this.listToolsOnClient(serverId, client, params, options)
+      this.toolDeclarationCapture.withIsolation(
+        serverId,
+        !!this.toolCallGuard,
+        options?.signal,
+        () => this.listToolsOnClient(serverId, client, params, options)
+      )
     );
   }
 
@@ -1881,44 +1886,52 @@ export class MCPClientManager {
         };
       }
 
-      // `mirrorToolParamHeaders: false` (host config `toolParamHeaderMirroring:
-      // "omit"`) simulates a client that never sends `Mcp-Param-*`. Upstream
-      // `callTool` mirrors internally with no disable knob, so the suppression
-      // rides the one seam it honors — a `toolDefinition` whose `x-mcp-header`
-      // annotations are stripped.
-      const unmirroredToolDefinition = this.xMcpMirroringDisabled(serverId)
-        ? await this.resolveUnmirroredToolDefinition(
-            serverId,
-            client,
-            toolName,
-            schemaLookupOptions
-          )
-        : undefined;
-      if (!this.xMcpMirroringDisabled(serverId)) {
-        await this.ensureXMcpHeaderMirroringSource(
-          serverId,
-          client,
-          schemaLookupOptions
-        );
-      }
+      const unmirroredToolDefinition = await this.toolDeclarationCapture.withIsolation(
+        serverId,
+        !!this.toolCallGuard,
+        setupSignal,
+        async () => {
+          // `mirrorToolParamHeaders: false` (host config `toolParamHeaderMirroring:
+          // "omit"`) simulates a client that never sends `Mcp-Param-*`. Upstream
+          // `callTool` mirrors internally with no disable knob, so the suppression
+          // rides the one seam it honors — a `toolDefinition` whose `x-mcp-header`
+          // annotations are stripped.
+          const definition = this.xMcpMirroringDisabled(serverId)
+            ? await this.resolveUnmirroredToolDefinition(
+                serverId,
+                client,
+                toolName,
+                schemaLookupOptions
+              )
+            : undefined;
+          if (!this.xMcpMirroringDisabled(serverId)) {
+            await this.ensureXMcpHeaderMirroringSource(
+              serverId,
+              client,
+              schemaLookupOptions
+            );
+          }
 
-      stopSignal?.throwIfAborted();
-      if (this.toolCallGuard) {
-        const catalog = await client.listTools(undefined, {
-          ...schemaLookupOptions,
-          cacheMode: "refresh",
-        });
-        if (this.getCapturedToolDeclarations(serverId)?.capture !== "complete") {
-          throw new Error("Restricted calls require a complete tool catalog.");
+          stopSignal?.throwIfAborted();
+          if (this.toolCallGuard) {
+            const catalog = await client.listTools(undefined, {
+              ...schemaLookupOptions,
+              cacheMode: "refresh",
+            });
+            if (this.getCapturedToolDeclarations(serverId)?.capture !== "complete") {
+              throw new Error("Restricted calls require a complete tool catalog.");
+            }
+            this.toolCallGuard(
+              serverId,
+              toolName,
+              client.getServerVersion()?.version,
+              catalog
+            );
+          }
+          return definition;
         }
-        this.toolCallGuard(
-          serverId,
-          toolName,
-          client.getServerVersion()?.version,
-          catalog
-        );
-        stopSignal?.throwIfAborted();
-      }
+      );
+      stopSignal?.throwIfAborted();
       const plainResult = await this.withElicitationTimeoutSuspension(
         serverId,
         mergedOptions,
