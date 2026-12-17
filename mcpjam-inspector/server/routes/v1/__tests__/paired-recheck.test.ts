@@ -1,3 +1,4 @@
+import { MCPClientManager } from "@mcpjam/sdk";
 import { expect, it, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
 import { bearerNow, type RunBearer } from "../../../utils/run-bearer.js";
@@ -86,11 +87,12 @@ beforeEach(() => {
   });
   mocks.open.mockImplementation(async (_caller, identity: RunBearer) => {
     opened.push(bearerNow(identity));
+    const manager = new MCPClientManager();
     return {
       manager: {
         disconnectAllServers: disconnect,
         listTools: async () => ({ tools }),
-        restrictToolCalls: vi.fn(),
+        restrictToolCalls: manager.restrictToolCalls.bind(manager),
         getInitializationInfo: () => ({ serverVersion: { version: "one" } }),
       },
     };
