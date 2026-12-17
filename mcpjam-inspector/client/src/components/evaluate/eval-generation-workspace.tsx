@@ -13,9 +13,15 @@ import {
   toGenerationOptions,
   type GenerateCasesConfig,
 } from "@/lib/evals/eval-generation-config";
-import { EvalGeneratedDrafts } from "./eval-generated-drafts";
-import { describeMCPJamLimitMessage } from "@/lib/mcpjam-limit";
-import { isUnretryableGenerationScope } from "@/shared/eval-generation-errors";
+import {
+  describeEvalDraftError,
+  EvalGeneratedDrafts,
+} from "./eval-generated-drafts";
+import { navigateApp, routePaths } from "@/lib/app-navigation";
+import {
+  isGenerationServerDiscoveryError,
+  isUnretryableGenerationScope,
+} from "@/shared/eval-generation-errors";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
 import { isDeletedServerError } from "../evals/deleted-server-helpers";
@@ -148,12 +154,17 @@ function MemberEvalGenerationWorkspace({
   }, [nextDraftId]);
 
   const error = startError || generation?.error;
-  // The limit dialog already opened on the refusal; the inline line only has
-  // to say why generation stopped, not echo the raw JSON body.
-  const errorText = error
-    ? (describeMCPJamLimitMessage(error) ?? error)
-    : undefined;
+  const running = generation?.status === "running" || (!generation && !error);
   const scopeIsUnfixableByRetry = isUnretryableGenerationScope(error);
+  const serverDiscoveryFailed = isGenerationServerDiscoveryError(error);
+  // The limit dialog already opened on the refusal; the inline line only has
+  // to say why generation stopped, not echo the raw JSON body. Skip model-error
+  // rewording for discovery failures so a server's JSON refusal stays intact.
+  const errorText = error
+    ? serverDiscoveryFailed
+      ? error
+      : describeEvalDraftError(error, { retrying: running })
+    : undefined;
   /**
    * An empty list reads as "nothing was generated", but the usual way to
    * reach it is the opposite: every draft was saved or discarded, and the
@@ -170,7 +181,6 @@ function MemberEvalGenerationWorkspace({
     if (draftCount > 0) setSawDraft(true);
     else if (generationStatus === "running") setSawDraft(false);
   }, [draftCount, generationStatus]);
-  const running = generation?.status === "running" || (!generation && !error);
   const revealing = Boolean(nextDraftId);
   const busy = running || revealing;
   const revealedCount = [...visibleIds].filter(
@@ -218,14 +228,46 @@ function MemberEvalGenerationWorkspace({
         ))}
         {error && (
           <div className="space-y-3">
-            {(startError || !generation?.drafts.length) && (
+            {(startError ||
+              (!generation?.drafts.length && !generation?.authoringJobId)) && (
               <p role="alert" className="text-sm text-destructive">
                 {errorText}
               </p>
             )}
-            {/* Retrying a scope the servers cannot satisfy fails identically
-                every time. Offer the setting that would fix it instead. */}
-            {scopeIsUnfixableByRetry && onChangeSettings ? (
+            {/* Server discovery failures need reconnection, server fixes, or a
+                different server. Retrying a scope the servers cannot satisfy
+                fails identically every time. Offer the action that would fix
+                it instead. */}
+            {serverDiscoveryFailed ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigateApp(routePaths.servers)}
+                  disabled={busy}
+                >
+                  Open servers
+                </Button>
+                {onChangeServers && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onChangeServers}
+                    disabled={busy}
+                  >
+                    Suite settings
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={start}
+                  disabled={busy}
+                >
+                  Retry generation
+                </Button>
+              </div>
+            ) : scopeIsUnfixableByRetry && onChangeSettings ? (
               <Button
                 variant="outline"
                 size="sm"
