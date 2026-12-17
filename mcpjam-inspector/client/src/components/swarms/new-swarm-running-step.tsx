@@ -1696,7 +1696,7 @@ export function NewSwarmRunningStep({
                                   const selected =
                                     selection?.chatSessionId ===
                                     slot.chatSessionId;
-                                  const { label: status, Icon } =
+                                  const { label: status, Icon, iconClassName } =
                                     sessionStatusPresentation(
                                       slot.view.outcome,
                                       slot.view.verdict,
@@ -1749,7 +1749,10 @@ export function NewSwarmRunningStep({
                                       <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
                                         {slot.view.headline}
                                         <span className="mt-0.5 flex items-center gap-1 font-normal text-muted-foreground">
-                                          <Icon className="size-3 shrink-0" aria-hidden />
+                                          <Icon
+                                            className={cn("size-3 shrink-0", iconClassName)}
+                                            aria-hidden
+                                          />
                                           {status}
                                         </span>
                                       </p>

@@ -336,11 +336,10 @@ export function describeSwarmAttemptFailure(
     return {
       ...fallback,
       title: "App view unavailable",
-      oneLine: "The session could no longer access the MCP App view.",
+      oneLine:
+        "The session lost access to the MCP App view. Open Replay if available to review recorded interactions.",
       likelyCauses: [],
-      nextSteps: [
-        "Open Replay when available to see the recorded app interactions.",
-      ],
+      nextSteps: [],
       ...diagnostics,
     };
   }

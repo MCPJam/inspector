@@ -50,6 +50,12 @@ const unrubricked = {
 } as const satisfies Partial<SwarmSessionVerdictInput>;
 
 describe("SwarmHostCell status", () => {
+  it("animates the running indicator unless motion is reduced", () => {
+    const el = cell(undefined, "running");
+    expect(el).toHaveTextContent("Running");
+    expect(el.querySelector("svg")).toHaveClass("animate-spin", "motion-reduce:animate-none");
+  });
+
   it("says the goal passed", () => {
     const el = cell(
       deriveSwarmSessionVerdict({
@@ -59,6 +65,7 @@ describe("SwarmHostCell status", () => {
       }),
     );
     expect(el).toHaveTextContent("Finished · Goal met");
+    expect(el.querySelector(".animate-spin")).toBeNull();
   });
 
   it("says the goal failed on a session that broke after the judge failed it", () => {
