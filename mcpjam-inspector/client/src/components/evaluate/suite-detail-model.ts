@@ -622,6 +622,7 @@ export function suiteRunBlockedReason({
   isReplaying,
   runningTestCase,
   evalRunsDisabledReason,
+  deletedServerReason,
 }: {
   caseCount: number;
   draftCount?: number;
@@ -631,6 +632,8 @@ export function suiteRunBlockedReason({
   isReplaying: boolean;
   runningTestCase: boolean;
   evalRunsDisabledReason?: string | null;
+  /** Set when a launch would fail because a server in the group was deleted. */
+  deletedServerReason?: string | null;
 }): string | null {
   if (evalRunsDisabledReason) return evalRunsDisabledReason;
   if (!isEnvironmentSuite && !hasServersConfigured) {
@@ -647,5 +650,6 @@ export function suiteRunBlockedReason({
     return "A suite or replay is already in progress.";
   }
   if (runningTestCase) return "Finish the in-progress test case run first.";
+  if (deletedServerReason) return deletedServerReason;
   return null;
 }
