@@ -1,6 +1,6 @@
 import { ConvexHttpClient } from "convex/browser";
 import { startSuiteRunWithRecorder } from "../recorder.js";
-import { driveBenchmark } from "../benchmark-driver.js";
+import { buildHostedStepHandlers } from "../step-handlers.js";
 import {
   runBoundedExperimentCell,
   type ExperimentCellReceipt,
@@ -145,9 +145,13 @@ export function registerExperimentTests(
         ]);
       },
     );
-    it.each(["baseline", "change"] as const)(
-      "records and verifies the owned %s before completion",
-      async (kind) => {
+    it.each([
+      ["baseline", false],
+      ["change", false],
+      ["baseline", true],
+    ] as const)(
+      "records the owned %s before completion (turn failure: %s)",
+      async (kind, fail) => {
         const { options, cell, calls } = experimentCell(kind);
         const { runId, iterationId } = cell.launch;
         const pin = (serverId: string) => ({
@@ -220,30 +224,53 @@ export function registerExperimentTests(
         });
         if (!id) throw Error("missing iteration");
         expect(id).toBe(iterationId);
-        await driveBenchmark(options.ctx, {
-          recorder,
-          runId,
-          iterationId: id,
-          prompts: cell.prompts,
+        if (fail)
+          runAssistantTurnMock.mockRejectedValueOnce(
+            new Error("model unavailable"),
+          );
+        const handlers = buildHostedStepHandlers({
+          ...options.ctx,
+          benchmarkIteration: {
+            recorder,
+            runId,
+            iterationId: id,
+            prompts: cell.prompts,
+          },
+          resolvePinnedServerKey: () => undefined,
+          pinnedToolErrors: [],
         });
-        expect(calls).toHaveLength(3);
+        const outcome = await handlers.onPrompt({
+          step: { kind: "prompt", id: "ask", prompt: cell.prompts[0] },
+          stepIndex: 0,
+          turnOrdinal: 0,
+        });
+        if (fail) {
+          expect(outcome).toMatchObject({
+            errorSource: "model",
+            iterationError: expect.any(String),
+          });
+          expect(outcome.messages?.[0]?.content).toBe("Find a chair");
+          expect(runAssistantTurnMock).toHaveBeenCalledOnce();
+        } else expect(calls).toHaveLength(3);
+        const status = outcome.iterationError ? "failed" : "completed";
         await recorder.finishIteration({
           iterationId: id,
-          passed: true,
-          status: "completed",
-          toolsCalled: [],
-          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+          passed: !outcome.iterationError,
+          status,
+          error: outcome.iterationError,
+          toolsCalled: outcome.toolCalls ?? [],
+          usage: options.ctx.acc.accumulatedUsage,
           messages: options.ctx.acc.messageHistory,
         });
-        await recorder.finalize({ status: "completed" });
+        await recorder.finalize({ status });
         expect(action).toHaveBeenCalledWith(
           "testSuites:updateTestIteration",
-          expect.objectContaining({ iterationId }),
+          expect.objectContaining({ iterationId, status }),
         );
-        expect(verifyCompletion).toHaveBeenCalledOnce();
+        expect(verifyCompletion).toHaveBeenCalledTimes(fail ? 0 : 1);
         expect(mutation).toHaveBeenCalledWith(
           "testSuites:updateTestSuiteRun",
-          expect.objectContaining({ runId, status: "completed" }),
+          expect.objectContaining({ runId, status }),
         );
       },
     );

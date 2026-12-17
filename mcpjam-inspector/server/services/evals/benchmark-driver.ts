@@ -1,6 +1,6 @@
 import { makeFunctionReference } from "convex/server";
 import { signBenchmark } from "./benchmark-launch.js";
-import { hostedJourneyDriver, runBoundedJourney } from "./bounded-journey.js";
+import { hostedJourneyDriver, JourneyTurnFailure, runBoundedJourney } from "./bounded-journey.js";
 
 import { runBoundedExperimentCell } from "./experiment-journey.js";
 import type { SuiteRunRecorder } from "./recorder.js";
@@ -28,6 +28,18 @@ export type BenchmarkIteration = {
 };
 
 export async function driveBenchmark(
+  ctx: Parameters<typeof hostedJourneyDriver>[0],
+  iteration: BenchmarkIteration,
+) {
+  try {
+    return await executeBenchmark(ctx, iteration);
+  } catch (error) {
+    if (error instanceof JourneyTurnFailure) return error.outcome;
+    throw error;
+  }
+}
+
+async function executeBenchmark(
   ctx: Parameters<typeof hostedJourneyDriver>[0],
   { benchmark, recorder, runId, iterationId, prompts }: BenchmarkIteration,
 ) {
