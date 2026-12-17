@@ -6,7 +6,7 @@ import {
   runEvalJourneySchema,
   type EstimateEvalJourneyBody,
   adoptEvalJourneySchema,
-  saveEvalJourneySchema,
+  hostedSaveEvalJourneySchema,
   type AdoptEvalJourneyBody,
   type PlatformSavedEvalJourney,
   type SaveEvalJourneyBody,
@@ -198,7 +198,7 @@ evalJourneys.get(`${journeysPath}/revisions/:revisionId`, (c) =>
 evalJourneys.post(journeysPath, async (c) => {
   const projectId = id(c.req.param("projectId"), "projectId", "Project");
   const input = parseWithSchema(
-    saveEvalJourneySchema,
+    hostedSaveEvalJourneySchema,
     await readJsonObjectBody(c),
   );
   id(input.journeyId, "journeyId", "Goal");
