@@ -49,10 +49,13 @@ type Step = "queue" | "sort" | "result";
 
 type ReviewProps = {
   blind?: boolean;
+  preview?: boolean;
   runId: string;
   projectId?: string;
   /** The names of the servers the run used, so Climb offers only those. */
   serverNames?: string[];
+  suiteId?: string;
+  findingAction?: (findingId: string) => ReactNode;
   journeyClimbAction?: ReactNode;
 };
 
@@ -74,16 +77,22 @@ export function ReviewView(props: ReviewProps) {
         </div>
       )}
     >
-      <ReviewBody key={props.blind ? props.runId : "ordinary"} {...props} />
+      <ReviewBody
+        key={props.blind ? `${props.projectId}:${props.runId}` : "ordinary"}
+        {...props}
+      />
     </ErrorBoundary>
   );
 }
 
 function ReviewBody({
   blind = false,
+  preview = false,
   runId,
   projectId,
   serverNames,
+  suiteId,
+  findingAction,
   journeyClimbAction,
 }: ReviewProps) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
@@ -228,14 +237,21 @@ function ReviewBody({
           undo({ findingId: card.decidedId ?? "" }),
         )
       : undefined;
-  const createFinding = (title: string, noteIds: string[], fixIn: FixIn) =>
+  const createFinding = (
+    title: string,
+    noteIds: string[],
+    fixIn: FixIn,
+    sessionIds: string[] = [],
+  ) =>
     attempt(
       "Couldn't add the finding. Try adding it again.",
       "Your notes are saved.",
       async () => {
         const [findingId] = await propose({
           ...run,
-          findings: [{ title, noteIds }],
+          findings: [
+            { title, noteIds, ...(sessionIds.length ? { sessionIds } : {}) },
+          ],
         });
         await decide({ findingId, decision: "accept", fixIn });
       },
@@ -315,6 +331,11 @@ function ReviewBody({
   const body =
     step === "sort" ? (
       <SortStep
+        discovery={
+          preview && blind && projectId && me
+            ? { projectId, runId, userId: me }
+            : undefined
+        }
         cards={cards}
         notes={allNotes.filter((n) => n.kind !== "suggested")}
         fixes={fixes}
@@ -336,6 +357,8 @@ function ReviewBody({
         projectId={projectId}
         runId={runId}
         serverNames={serverNames}
+        suiteId={suiteId}
+        findingAction={findingAction}
         journeyClimbAction={journeyClimbAction}
       />
     ) : (

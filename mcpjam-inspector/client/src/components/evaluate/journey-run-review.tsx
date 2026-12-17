@@ -23,7 +23,7 @@ import {
 } from "@/lib/evals/journey-run-selection";
 
 const launchRefusals = new Map([
-  ["JOURNEY_STALE_PIN", "The Benchmark case changed. Go back and choose a pinned case."],
+  ["JOURNEY_STALE_PIN", "The Benchmark changed. Go back and review the Journey revision."],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading is unavailable. Choose another environment or restore grading."],
   ["JOURNEY_ACCESS_DENIED", "You don’t have access to run this Journey. Ask a project admin for access."],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "This setup doesn’t support this Journey. Choose another environment or scripted Journey."],
@@ -104,7 +104,7 @@ export function JourneyRunReview({
   const blockedReason = !hosted
     ? "Open this Journey on hosted MCPJam to run it."
     : !pinned
-      ? "This case no longer uses the selected revision. Go back and choose a pinned case."
+      ? "This Benchmark no longer uses the selected revision. Go back and review the Journey."
       : !targets
         ? "Loading Benchmark environments…"
         : !targets.length
@@ -227,7 +227,7 @@ export function JourneyRunReview({
         {canReview && !awaitingConfirmation && !hasEffectiveChecks &&
           isModelFree(steps) && steps.some((step) => step.kind === "toolCall") && (
             <p className="text-sm text-muted-foreground">
-              Without case or Benchmark checks, this Journey must display a widget to pass.
+              Without Journey or Benchmark checks, this Journey must display a widget to pass.
             </p>
           )}
         {capability && !awaitingConfirmation && (
