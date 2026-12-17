@@ -60,9 +60,26 @@ const run = <I, O>(op: { execute(i: I, c: never): Promise<O> }, input: I, client
 const fail = async (promise: Promise<unknown>) => String(((await promise.catch((e: unknown) => e)) as Error).message);
 
 describe("review operations", () => {
+  it.each([
+    ["running", "wait"],
+    ["failed", "stop"],
+    ["settled", "inspect_control"],
+  ])("resumes a %s control without asking for Keep or Revert", async (status, nextAction) => {
+    const input = { project: PROJECT.id, suiteId: "suite", climbId: "c", runId: "control" };
+    const { client, requests } = clientWith({
+      [`GET ${BASE}/climbs/c`]: {
+        climb: { id: "c", projectId: PROJECT.id, suiteId: "suite" },
+        rounds: [{ runId: "control", kind: "baseline", status }],
+      },
+    });
+    expect(await run(getExperimentDecisionOperation, input, client)).toMatchObject({ status, nextAction });
+    expect(requests.every(({ key }) => key.startsWith("GET "))).toBe(true);
+  });
+
   it("reopens only the named direct-objective round and distinguishes a rule from a member", async () => {
     const input = { project: PROJECT.id, suiteId: "suite", climbId: "c", runId: "change" };
     for (const [decidedBy, verdict, nextAction] of [
+      [undefined, "not_decided", "await_member_decision"],
       ["rule", "kept", "await_member_decision"],
       ["member", "reverted", "stop"],
       ["member", "kept", "check_verification_eligibility"],
@@ -72,7 +89,7 @@ describe("review operations", () => {
           climb: { id: "c", projectId: PROJECT.id, suiteId: "suite" },
           rounds: [
             { runId: "other", status: "running" },
-            { runId: "change", status: "settled", decidedBy, verdict, decisionReason: "private" },
+            { runId: "change", kind: "change", status: "settled", decidedBy, verdict, decisionReason: "private" },
           ],
         },
       });
