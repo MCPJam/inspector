@@ -13,6 +13,7 @@ import type {
   PlatformSessionNote,
 } from "./review-types.js";
 
+type PreviewPin = { kind: "preview"; serverId: string; buildId: string; catalogHash: string };
 type Options = { signal?: AbortSignal };
 
 type ApprovalRef = { projectId: string; planHash: string; allowanceId: string };
@@ -61,7 +62,7 @@ export type BenchmarkApproval = BenchmarkApprovalRef & {
 
 export abstract class ReviewClient extends MockServerClient {
   requestBenchmarkApproval(
-    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];repetitions:number;planHash:string;inputHash:string },
+    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
     options?:Options
   ):Promise<BenchmarkApprovalRef>{
     return this.request("POST", `${project(projectId)}/benchmark-approvals`, { body }, options);

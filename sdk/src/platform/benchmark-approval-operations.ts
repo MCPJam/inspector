@@ -3,7 +3,7 @@ import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
 } from "./operation-support.js";
-import { derivePermalinks, isPlatformResourceType } from "./permalinks.js";
+import { type PlatformResourceRef, derivePermalinks, isPlatformResourceType } from "./permalinks.js";
 import type { PlatformOperation } from "./operations.js";
 import type {
   BenchmarkApproval,
@@ -13,7 +13,19 @@ import type {
 const id = z.string().trim().min(1);
 const project = id.describe(PROJECT_SELECTOR_DESCRIPTION);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalPin = z.strictObject({
+  kind: z.literal("preview"),
+  serverId: id,
+  buildId: id,
+  catalogHash: digest,
+});
 const request = z.strictObject({
+  approvedPreview: z.strictObject({
+    climbId: id,
+    control: approvalPin,
+    candidate: approvalPin,
+    readOnly: z.literal(true),
+  }).optional(),
   project,
   suiteId: id,
   caseIds: z.array(id).min(1).max(64).optional(),
@@ -23,7 +35,7 @@ const request = z.strictObject({
   inputHash: digest,
 });
 const reference = z.strictObject({ project, requestId: id });
-function approvalLink({ projectId, requestId }: BenchmarkApprovalRef) {
+function approvalLink({ projectId, requestId }: BenchmarkApprovalRef): PlatformResourceRef[] {
   const type = "preview_approval";
   return isPlatformResourceType(type)
     ? [{ type, projectId, id: requestId }]
