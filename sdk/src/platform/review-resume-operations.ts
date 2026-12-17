@@ -67,6 +67,7 @@ type RoundDecision =
       decidedAt?: number;
       nextAction:
         | "wait"
+        | "inspect_control"
         | "stop"
         | "await_member_decision"
         | "check_verification_eligibility";
@@ -79,7 +80,7 @@ export const getExperimentDecisionOperation: PlatformOperation<
   name: "get_experiment_decision",
   title: "Check Keep or Revert",
   description:
-    "Resume an exact Experiment round, including a direct objective without a finding. A rule verdict is not member approval. Never Keep, Revert or start verification automatically.",
+    "Resume an exact Experiment round, including a direct objective without a finding. Inspect the settled control. Only changes need Keep or Revert. A rule verdict is not member approval. Never Keep, Revert or start verification automatically.",
   readOnly: true,
   inputSchema: round,
   permalink: derivePermalinks((result) => {
@@ -120,6 +121,7 @@ export const getExperimentDecisionOperation: PlatformOperation<
     };
     if (status === "running") return { ...result, nextAction: "wait" };
     if (status === "failed") return { ...result, nextAction: "stop" };
+    if (match.kind === "baseline") return { ...result, nextAction: "inspect_control" };
     if (decidedBy !== "member" || !verdict || verdict === "not_decided") {
       return { ...result, nextAction: "await_member_decision" };
     }
