@@ -80,6 +80,8 @@ function toKebab(input: string): string {
 }
 
 function slugForField(field: HostConfigFieldDef): string {
+  // Preserve links published before the two visibility directions had labels.
+  if (field.id === "respectToolVisibility") return "respect-tool-visibility";
   if (field.id.startsWith("capabilities.")) {
     return toKebab(field.id.replace(/^capabilities\./, ""));
   }
@@ -151,8 +153,7 @@ export const CLIENT_COMPARE_FIELDS: ReadonlyArray<HostConfigFieldDef> =
  * A row whose every column reads "Not yet tested" answers nothing — it
  * advertises a question we have not asked yet. Fields added ahead of their
  * measurements therefore stay hidden until the first real host value lands,
- * and appear on their own the moment one does. No allowlist to maintain: the
- * data decides.
+ * and appear on their own the moment one does.
  *
  * Only public presets (Claude, ChatGPT, Copilot, Cursor, Slack, VS Code) reach
  * these surfaces, so "a host that is not MCPJam" holds by construction — the
@@ -167,12 +168,12 @@ export function caniuseFieldHasPresetData(
   );
 }
 
-/** {@link PUBLIC_CAN_I_USE_FIELDS} minus the rows nobody has measured yet. */
+/** Keep the two visibility directions together while widget results roll in. */
 export function publicCaniuseFieldsWithData(
   subjects: Record<string, HostComparisonSubject>,
 ): ReadonlyArray<HostConfigFieldDef> {
-  return PUBLIC_CAN_I_USE_FIELDS.filter((field) =>
-    caniuseFieldHasPresetData(field, subjects),
+  return PUBLIC_CAN_I_USE_FIELDS.filter(
+    (field) => field.id === "blockModelOnlyCalls" || caniuseFieldHasPresetData(field, subjects),
   );
 }
 
@@ -289,6 +290,7 @@ export function getCaniuseSupportLevel(
   if (
     (field.id.startsWith("toolResult.") ||
       field.id.startsWith("sandbox.browserStorage.") ||
+      field.id === "blockModelOnlyCalls" ||
       field.id === "sandbox.sameOriginAppIframe" ||
       field.id.startsWith("toolListChanged.") ||
       // Enum rather than boolean, so it resolves to "neutral" rather than

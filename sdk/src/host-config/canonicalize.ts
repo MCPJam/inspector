@@ -1575,6 +1575,14 @@ function canonicalizeMcpProfile(
         (input.apps as { pluginExtensions?: unknown }).pluginExtensions
       );
     }
+    const blockModelOnlyCalls = readOptionalBoolean(
+      input.apps,
+      "blockModelOnlyCalls",
+      "mcpProfile.apps"
+    );
+    if (blockModelOnlyCalls !== undefined) {
+      appsOut.blockModelOnlyCalls = blockModelOnlyCalls;
+    }
     const modelContextPolicy = (input.apps as { modelContextPolicy?: unknown })
       .modelContextPolicy;
     if (modelContextPolicy !== undefined) {

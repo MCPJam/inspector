@@ -230,6 +230,7 @@ type AppsDoc = {
   pluginExtensions?: NonNullable<
     NonNullable<HostConfigMcpProfileV1["apps"]>["pluginExtensions"]
   >;
+  blockModelOnlyCalls?: boolean;
   /**
    * Round-trips with `mcpProfile.apps.modelContextPolicy`, the client's
    * plugin App context budgets. Present only when the client saved one.
@@ -527,6 +528,10 @@ function appsToJson(draft: HostConfigInputV2): AppsDoc {
   const pluginExtensions = draft.mcpProfile?.apps?.pluginExtensions;
   if (pluginExtensions !== undefined) {
     doc.pluginExtensions = pluginExtensions;
+  }
+  const blockModelOnlyCalls = draft.mcpProfile?.apps?.blockModelOnlyCalls;
+  if (blockModelOnlyCalls !== undefined) {
+    doc.blockModelOnlyCalls = blockModelOnlyCalls;
   }
   const modelContextPolicy = draft.mcpProfile?.apps?.modelContextPolicy;
   if (modelContextPolicy !== undefined) {
@@ -963,6 +968,9 @@ export function applyJsonToDraft(
   );
   if (nextPluginExtensions !== undefined) {
     appsBlock.pluginExtensions = nextPluginExtensions;
+  }
+  if (typeof parsed.blockModelOnlyCalls === "boolean") {
+    appsBlock.blockModelOnlyCalls = parsed.blockModelOnlyCalls;
   }
   const nextModelContextPolicy = parseModelContextPolicyDoc(
     parsed.modelContextPolicy,

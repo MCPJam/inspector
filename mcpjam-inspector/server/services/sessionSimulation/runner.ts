@@ -354,6 +354,7 @@ export interface SyntheticHostRuntime {
   clientWorkspaceHost?: NonNullable<RunAppCatalogHost> & { hostContext?: unknown };
   /** Capabilities resolved from the immutable client snapshot. */
   hostCapabilities?: Record<string, unknown>;
+  blockModelOnlyCalls?: boolean;
   modelDefinition: ModelDefinition;
   /**
    * The saved selection behind `modelDefinition`, already checked with
@@ -1329,6 +1330,7 @@ export async function runSyntheticHostSession(
         : {}),
       logScope: "sessionSimulation",
       hostCapabilities: runtime.hostCapabilities,
+      blockModelOnlyCalls: runtime.blockModelOnlyCalls,
       // Live view: a frame per action, at CAPTURE time. Only wired when this
       // surface has a stream to put it on and the flag is on — absent, the
       // context does no thumbnail work at all.
@@ -1543,6 +1545,7 @@ export async function runSyntheticHostSession(
           manager,
           selectedServerIds,
           driver: clientDriver,
+          blockModelOnlyCalls: runtime.blockModelOnlyCalls,
           requireToolApproval,
           onApprovalUnanswered: (tool) => {
             refusedAppTool ??= tool;

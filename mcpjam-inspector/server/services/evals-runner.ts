@@ -31,6 +31,7 @@ import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
   InvalidClientProfileError,
   resolveBrowserHostCapabilities,
+  resolveBrowserWidgetSettings,
 } from "../utils/browser-host-capabilities";
 import { projectWorkspaceTranscript, workspacePresentationHostConfig } from "../../shared/unattended-workspace";
 import { resolveEvalRunAttachments } from "../utils/computers/control-plane-client.js";
@@ -2976,7 +2977,7 @@ const runHostedIteration = async (
     model: params.test.model,
     mcpClientManager: params.mcpClientManager,
     injectOpenAiCompat: params.injectOpenAiCompat,
-    hostCapabilities: resolveBrowserHostCapabilities(
+    ...resolveBrowserWidgetSettings(
       params.suiteHostConfig,
       params.test.hostConfigOverride,
     ),
@@ -5654,7 +5655,7 @@ const runLocalIteration = async ({
     ...(caseNeedsModel ? { model: test.model } : {}),
     mcpClientManager,
     injectOpenAiCompat,
-    hostCapabilities: resolveBrowserHostCapabilities(
+    ...resolveBrowserWidgetSettings(
       suiteHostConfig,
       test.hostConfigOverride,
     ),

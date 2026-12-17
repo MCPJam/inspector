@@ -208,6 +208,18 @@ it("does not dispatch a model-only tool from an App", async () => {
   expect(state.gate).not.toHaveBeenCalled();
   expect(state.dispatch).not.toHaveBeenCalled();
 });
+it.each([true, false])("still gates model-only calls with the block off and approval %s", async (approved) => {
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  state.scope.mockResolvedValue({
+    ...await state.scope(),
+    hostConfig: { hostStyle: "claude", mcpProfile: { apps: { blockModelOnlyCalls: false } } },
+  });
+  if (!approved) state.gate.mockRejectedValue(new ExecutionControlError("approval_denied"));
+  const text = await (await request()).text();
+  expect(text).toContain(approved ? '"type":"result"' : '"type":"error"');
+  expect(state.gate).toHaveBeenCalledTimes(1);
+  expect(state.dispatch).toHaveBeenCalledTimes(approved ? 1 : 0);
+});
 it("returns the unprojected App result only after the gate dispatches", async () => {
   const response = await request();
   expect(await response.text()).toContain('"_meta":{"private":"widget-only"}');

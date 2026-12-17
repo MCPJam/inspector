@@ -597,6 +597,8 @@ export type HostConfigMcpProfileV1 = {
     // OpenAI plugin extensions (sidebar Apps, file viewers, forms, …) this
     // client offers. Absent → the client style's default.
     pluginExtensions?: HostConfigPluginExtensionsV1;
+    // Host policy only. Omitted profiles block widget calls to model-only tools.
+    blockModelOnlyCalls?: boolean;
     // Budgets for plugin App context. Absent → MCPJam's defaults.
     modelContextPolicy?: HostConfigModelContextPolicyV1;
   };

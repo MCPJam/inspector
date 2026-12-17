@@ -12,8 +12,6 @@ import { buildCaniuseCapabilitySnapshot } from "@/lib/webmcp/review-surface-snap
 import { buildPresetCompareEntries } from "./host-compare-presets";
 import {
   buildCaniuseCapabilityPath,
-  CANIUSE_EXTENSIONS,
-  caniuseFieldHasPresetData,
   caniuseFieldsWithData,
   getCaniuseCapabilityBySlug,
   getCaniuseCapabilityForField,
@@ -60,7 +58,6 @@ const SOURCES: Record<string, string> = {
   [extensionFieldId("skills")]: SKILLS_SPEC,
 };
 const PROPOSALS = new Set([extensionFieldId("events")]);
-const EXTENSION_IDS = new Set(CANIUSE_EXTENSIONS.map(({ field }) => field.id));
 
 function groupCapability({ field }: CaniuseCapability) {
   if (EXTENSIONS.includes(field.id)) return "Extensions";
@@ -105,12 +102,7 @@ export function CaniuseCapabilityPage({
     });
   }, [subjects]);
   const resolved = getCaniuseCapabilityBySlug(capabilitySlug);
-  const capability =
-    resolved &&
-    (EXTENSION_IDS.has(resolved.field.id) ||
-      caniuseFieldHasPresetData(resolved.field, subjects))
-      ? resolved
-      : null;
+  const capability = resolved && capabilities.includes(resolved) ? resolved : null;
   const [params, setParams] = useSearchParams();
   const [navSearch, setNavSearch] = useState("");
   const navigate = useNavigate();

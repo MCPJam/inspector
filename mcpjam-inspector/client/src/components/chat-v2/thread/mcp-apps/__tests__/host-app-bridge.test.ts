@@ -78,6 +78,7 @@ function register(
     effectiveHostCapabilities: opts.effectiveHostCapabilities ?? ALL_CAPS,
     getMatrix: opts.getMatrix,
     getToolMetadata: opts.getToolMetadata,
+    getBlockModelOnlyCalls: opts.getBlockModelOnlyCalls,
     getToolCallId: opts.getToolCallId ?? (() => "tc-1"),
     nextInvocationSequence: opts.nextInvocationSequence,
     onWidgetDebug: opts.onWidgetDebug,
@@ -182,6 +183,23 @@ describe("registerHostBridgeHandlers — model-only visibility (SEP-1865)", () =
     expect(onCallTool).not.toHaveBeenCalled();
     // matrix permits the side-channel notification by default
     expect(bridge.sendToolCancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the current widget policy on each call", async () => {
+    const bridge = makeStubBridge();
+    const onCallTool = vi.fn().mockResolvedValue({ content: [] });
+    let block = false;
+    register(bridge, {
+      getToolMetadata: () => ({ ui: { visibility: ["model"] } }),
+      getBlockModelOnlyCalls: () => block,
+      callbacks: { onCallTool },
+    });
+    const call = bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>;
+    const invoke = () => call({ name: "echo" }, { signal: new AbortController().signal });
+    await expect(invoke()).resolves.toMatchObject({ content: [] });
+    block = true;
+    await expect(invoke()).rejects.toThrow(/not callable by apps/);
+    expect(onCallTool).toHaveBeenCalledTimes(1);
   });
 
   it("dispatches a normally-visible tool and returns its result", async () => {

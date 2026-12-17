@@ -3,7 +3,7 @@ import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
 import { retainedResourceProofSchema, readRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedProfileFingerprint, retainedResourceLegGate, readRetainedResourceScope } from "../../utils/harness/forwarding/retained-resources";
 import { historyProvenanceContextFor, verifyToolResult, verifyAppResourceSource } from "../../utils/history-provenance";
-import { appResourcesEnabled, appToolsEnabled } from "@/shared/app-resource-capability";
+import { appResourcesEnabled, appToolsEnabled, blocksModelOnlyCalls } from "@/shared/app-resource-capability";
 import { buildMcpAppsWidgetContent, mcpAppsWidgetContentSchema } from "./apps";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -28,7 +28,7 @@ import {
   buildHostConnectionPins,
   hostClientCapabilities,
 } from "../../services/host-connection-pins.js";
-import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
+import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import { createNativeRpcLogger } from "../../utils/harness/forwarding/native-rpc-logs.js";
 import { isEnhancedMcpProfile } from "../../utils/harness/harness-connection-profile.js";
@@ -227,7 +227,8 @@ harnessWidgets.post("/widget", async (c) => {
         const tool = catalog.tools.find(
           (entry) => entry.name === body.toolName,
         );
-        if (!tool || isVisibleToModelOnly(tool._meta))
+        const blockModelOnlyCalls = blocksModelOnlyCalls(scope.hostConfig);
+        if (!tool || isWidgetToolBlocked(tool._meta, blockModelOnlyCalls))
           throw new Error("App tool unavailable");
         const result = await executeForwardedOperation({
           control,
@@ -252,7 +253,7 @@ harnessWidgets.post("/widget", async (c) => {
             await revalidateScope();
             const currentTools = await authorized.manager.listTools(serverKey, undefined, {signal: abort.signal, cacheMode: "bypass"});
             const currentTool = currentTools.tools.find(entry => entry.name === params.name);
-            if (!currentTool || isVisibleToModelOnly(currentTool._meta)) throw new Error("App tool unavailable");
+            if (!currentTool || isWidgetToolBlocked(currentTool._meta, blockModelOnlyCalls)) throw new Error("App tool unavailable");
             await revalidateScope();
             abort.signal.throwIfAborted();
             const result = await authorized.manager.executeTool(
