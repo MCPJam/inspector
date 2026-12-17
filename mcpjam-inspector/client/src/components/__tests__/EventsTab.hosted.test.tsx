@@ -486,6 +486,7 @@ describe("EventsTab (hosted)", () => {
       }),
     );
 
+    fireEvent.click(within(card).getByRole("button", { name: "Details" }));
     fireEvent.click(within(card).getByRole("button", { name: /Check inbox/ }));
     await waitFor(() =>
       expect(mockFetchSlotState).toHaveBeenCalledWith({

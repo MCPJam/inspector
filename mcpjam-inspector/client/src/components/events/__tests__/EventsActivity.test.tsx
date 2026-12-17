@@ -1,0 +1,169 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { copyToClipboard } from "@/lib/clipboard";
+import type {
+  EventsFeedEntryView,
+  EventsSubscriptionView,
+} from "@/shared/events-api";
+import { EventsActivity } from "../EventsActivity";
+import type { EventsFeedStatus } from "../use-events-feed";
+
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
+
+const subscription: EventsSubscriptionView = {
+  id: "row",
+  logicalId: "selected",
+  serverId: "github",
+  eventName: "issue.updated",
+  arguments: { repo: "inspector" },
+  mode: "webhook",
+  desiredState: "active",
+  observedState: "active",
+  generation: 1,
+  consecutiveFailures: 0,
+  locality: "hosted",
+};
+
+function entry(
+  seq: number,
+  overrides: Partial<EventsFeedEntryView> = {},
+): EventsFeedEntryView {
+  return {
+    seq,
+    logicalSubscriptionId: "selected",
+    kind: "event",
+    origin: "webhook",
+    namespace: "live",
+    name: "issue.updated",
+    receivedAt: 1000 * seq,
+    eventId: "evt-" + seq,
+    data: { issue: seq },
+    ...overrides,
+  };
+}
+
+function activity(
+  entries: EventsFeedEntryView[],
+  selected = subscription,
+  status: EventsFeedStatus = "live",
+  hasGap = false,
+) {
+  return (
+    <EventsActivity
+      activeTab="subscriptions"
+      hosted
+      subscription={selected}
+      notice={null}
+      registryError={null}
+      subscriptionsUnavailable={false}
+      subscriptionsLoading={false}
+      busySubscriptionId={null}
+      slotStates={{}}
+      onSubscriptionAction={vi.fn()}
+      entries={entries}
+      gaps={hasGap ? [{ fromSeq: 1, toSeq: 2, at: 100 }] : []}
+      feedStatus={status}
+      feedError={null}
+      labelForEntry={() => undefined}
+      rejections={[]}
+    />
+  );
+}
+
+describe("selected subscription", () => {
+  it("follows journal order, scopes by logical ID and keeps copy attached to the expanded arrival", () => {
+    vi.mocked(copyToClipboard).mockResolvedValue(true);
+    const entries = [
+      entry(1),
+      entry(2, { timestamp: "1990-01-01" }),
+      entry(3, { logicalSubscriptionId: "row" }),
+      entry(4, { kind: "terminated" }),
+    ];
+    Object.freeze(entries);
+    const { rerender } = render(activity(entries));
+    const timeline = screen.getByRole("list", { name: "Recent events" });
+    const rows = within(timeline).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("evt-2");
+    const older = within(rows[1]);
+    expect(older.queryByText("Copy payload")).toBeNull();
+    fireEvent.click(older.getByRole("button"));
+    rerender(activity([...entries, entry(5)]));
+    fireEvent.click(older.getByText("Copy payload"));
+    expect(copyToClipboard).toHaveBeenLastCalledWith(
+      JSON.stringify({ issue: 1 }, null, 2),
+    );
+    expect(within(timeline).getAllByRole("listitem")[0]).toHaveTextContent(
+      "evt-5",
+    );
+    rerender(
+      activity(entries, { ...subscription, id: "row", logicalId: undefined }),
+    );
+    expect(screen.queryByText("evt-1")).toBeNull();
+    fireEvent.click(screen.getByText("Copy payload"));
+    expect(copyToClipboard).toHaveBeenLastCalledWith(
+      JSON.stringify({ issue: 3 }, null, 2),
+    );
+  });
+
+  it("labels test and quarantined deliveries and reports clipboard denial", async () => {
+    vi.mocked(copyToClipboard).mockResolvedValue(false);
+    render(
+      activity([
+        entry(1, {
+          kind: "quarantined",
+          namespace: "test",
+          idConflict: true,
+          data: { text: "<img src=x>" },
+        }),
+      ]),
+    );
+    for (const label of ["Test", "Subscription mismatch", "Quarantined"])
+      expect(screen.getByText(label)).toBeVisible();
+    expect(screen.queryByRole("img")).toBeNull();
+    fireEvent.click(screen.getByText("Copy payload"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't copy the payload",
+    );
+  });
+
+  it.each([
+    ["connecting", "Loading events"],
+    ["live", "No events"],
+    ["error", "Disconnected"],
+    ["reconnecting", "Reconnecting"],
+  ] as const)("handles an empty %s feed", (status, text) => {
+    render(activity([], subscription, status));
+    expect(screen.getByText(new RegExp(text))).toBeVisible();
+    expect(screen.queryByText("Copy payload")).toBeNull();
+  });
+
+  it("shows gaps and never offers to copy an absent payload", () => {
+    render(
+      activity(
+        [entry(2, { data: undefined }), entry(1, { kind: "gap" })],
+        subscription,
+        "live",
+        true,
+      ),
+    );
+    expect(screen.getByText(/Some entries are no longer/)).toBeVisible();
+    expect(screen.getByText("No payload received.")).toBeVisible();
+    expect(screen.queryByText("Copy payload")).toBeNull();
+  });
+
+  it("keeps received events on pause and exposes management through Details", () => {
+    render(
+      activity([entry(1)], {
+        ...subscription,
+        desiredState: "paused",
+        observedState: "paused",
+      }),
+    );
+    expect(screen.getByText("Resume")).toBeVisible();
+    expect(screen.getByText("Copy payload")).toBeVisible();
+    expect(screen.queryByText("Unsubscribe")).toBeNull();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("Unsubscribe")).toBeVisible();
+  });
+});
