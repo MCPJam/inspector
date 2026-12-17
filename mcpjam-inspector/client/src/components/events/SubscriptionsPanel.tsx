@@ -58,7 +58,7 @@ function SubscriptionJson({ label, value }: { label: string; value: unknown }) {
         collapsible
         defaultExpandDepth={2}
         height="auto"
-        className="mt-1 rounded-md bg-muted p-2 text-[11px] [overflow-wrap:anywhere]"
+        className="mt-1 rounded-md bg-muted p-2 text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]"
       />
     </details>
   );
