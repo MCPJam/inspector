@@ -521,11 +521,11 @@ export function OrganizationsTab({
   onOrganizationDeleted,
 }: OrganizationsTabProps) {
   const appNavigate = useAppNavigate();
-  const { user, signIn } = useInspectorAuth();
+  const { user, signIn, isLoading: isWorkOsLoading } = useInspectorAuth();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
 
   const { sortedOrganizations, isLoading } = useOrganizationQueries({
-    isAuthenticated,
+    isAuthenticated: isAuthenticated && Boolean(user),
   });
   const deletingOrganizationIds = useOrganizationDeletionStore(
     (state) => state.deletingOrganizationIds,
@@ -536,7 +536,7 @@ export function OrganizationsTab({
     ? sortedOrganizations.find((org) => org._id === organizationId)
     : null;
 
-  if (isAuthLoading) {
+  if (isAuthLoading || isWorkOsLoading) {
     return (
       <OrganizationStateShell organizationId={organizationId}>
         <div className="flex items-center gap-2 text-sm text-muted-foreground">

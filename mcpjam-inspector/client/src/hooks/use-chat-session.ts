@@ -85,6 +85,7 @@ import {
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { trackChatBannerRefusal } from "@/lib/billing-error-telemetry";
 import { askStdioCommandApprovalForChatError } from "@/lib/stdio-command-approval";
 import {
   convertToModelMessages,
@@ -322,6 +323,7 @@ import {
 import {
   HOSTED_ELICITATION_VERSION,
   HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
   isHostedElicitationDataPart,
   type HostedElicitationAction,
   type HostedElicitationRequestEvent,
@@ -560,6 +562,7 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  playgroundFormConsumer?: boolean;
   onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
    * Called after the person's answers to a suspended server question round are
@@ -2266,6 +2269,7 @@ export function useChatSession(
     pickedModelSelection,
     selectionIntent = "picked",
     rememberPickedTarget = false,
+    playgroundFormConsumer = false,
   } = options;
   // Caller-provided (Playground): send local only when it will actually run
   // there. Consent-gated `engine`, device-scoped token — both from the caller.
@@ -4263,15 +4267,16 @@ export function useChatSession(
         parsed?.limitKind === "total" || parsed?.limitKind === "concurrency"
           ? parsed.limitKind
           : undefined;
+      const bannerCode = formatErrorMessage(chatError.message)?.code;
+      // A User Testing tester is not the organization that pays.
+      if (!hostedScenarioId) trackChatBannerRefusal(bannerCode);
       notifyMCPJamLimitError({
         message: chatError.message,
         limitKind,
         ...(hostedScenarioId ? { surface: "scenario" as const } : {}),
         // Follow the banner's own reading, so an error that only quotes a
         // decline still opens the dialog the banner won't replace.
-        showsDeclinedCard:
-          formatErrorMessage(chatError.message)?.code ===
-          AUTO_TOPUP_DECLINED_CODE,
+        showsDeclinedCard: bannerCode === AUTO_TOPUP_DECLINED_CODE,
       });
       if (hostedProjectId) {
         void askStdioCommandApprovalForChatError(
@@ -4482,6 +4487,9 @@ export function useChatSession(
         // and therefore only advertises `elicitation` — when it sees this.
         hostedElicitationVersion: HOSTED_ELICITATION_VERSION,
         hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+        ...(isHostedDirectChat && playgroundFormConsumer
+          ? { hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION }
+          : {}),
         // Handshake: tells the server this bundle can render a suspended MRTR
         // (`input_required`) round AND resume it (§12.5). The server only
         // registers the suspending collector — and therefore only takes the
@@ -4807,6 +4815,7 @@ export function useChatSession(
     systemPrompt,
     selectedServers,
     directVisibility,
+    playgroundFormConsumer,
     hostedProjectId,
     pluginWorkspace?.workspaceId,
     pluginWorkspace?.version,

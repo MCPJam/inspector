@@ -20,6 +20,7 @@ import { CompareLaneWorkspace } from "@/components/host-workspace/CompareLaneWor
 import { OwnedModelAppPortsProvider } from "@/components/host-workspace/OwnedModelApp";
 import { useCompareLaneModelApps } from "@/components/host-workspace/use-compare-lane-model-apps";
 import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
+import { useCompareElicitationLane } from "./compare-elicitation-queue";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import {
   useThreadAppWorkspace,
@@ -223,6 +224,7 @@ interface MultiModelPlaygroundCardProps {
   /** Visible title rendered in the card header. */
   compareLabel: string;
   compareKind: "model" | "host";
+  playgroundFormConsumer?: boolean;
   /**
    * Secondary line under the title. In model mode this is undefined; in
    * host mode it's the resolved model name (so users see which model the
@@ -373,6 +375,7 @@ export function MultiModelPlaygroundCard({
   compareId,
   compareLabel,
   compareKind,
+  playgroundFormConsumer = false,
   compareSubLabel,
   model,
   selection,
@@ -634,7 +637,10 @@ export function MultiModelPlaygroundCard({
     loadChatSession,
     selectedModel,
     consumeTurnAborted,
+    pendingElicitations,
+    respondToElicitation,
   } = useChatSession({
+    playgroundFormConsumer,
     onLocalElicitationEvent,
     pickedModelSelection: selection,
     inheritedEnvironmentModel,
@@ -682,6 +688,12 @@ export function MultiModelPlaygroundCard({
       setBroadcastId(undefined);
     },
   });
+
+  useCompareElicitationLane(chatSessionId, {
+    label: compareLabel,
+    requests: pendingElicitations,
+    respond: respondToElicitation,
+  }, playgroundFormConsumer);
 
   const paneHeader = renderPaneHeader?.({
     environmentId: hiddenEnvironmentActive
@@ -741,6 +753,19 @@ export function MultiModelPlaygroundCard({
   ]);
 
   const appReopenKey = useAppSessionReopenKey(chatSessionId, appSessionScopeId);
+  const [overrideScope, setOverrideScope] = useState({
+    appSessionScopeId,
+    appReopenKey,
+  });
+  if (
+    overrideScope.appSessionScopeId !== appSessionScopeId ||
+    overrideScope.appReopenKey !== appReopenKey
+  ) {
+    // Drop stale overrides before the new App host renders.
+    setOverrideScope({ appSessionScopeId, appReopenKey });
+    setInjectedToolRenderOverrides({});
+  }
+
   // Reopening the source starts a fresh workspace at the same persisted address:
   // the reopen key only makes this a new object.
   const laneScope = useMemo(() => {
@@ -1111,17 +1136,15 @@ export function MultiModelPlaygroundCard({
     [compareKind, displayDeviceOverride, effectiveThreadTheme],
   );
 
-  const notifySummary = useEffectEvent(onSummaryChange);
-  const notifyHasMessages = useEffectEvent((id: string, hasMessages: boolean) =>
-    onHasMessagesChange?.(id, hasMessages),
-  );
+  const publishSummary = useEffectEvent(() => onSummaryChange(summary));
+  const publishHasMessages = useEffectEvent(() => onHasMessagesChange?.(compareId, !isThreadEmpty));
 
   useEffect(() => {
-    notifySummary(summary);
+    publishSummary();
   }, [summary]);
 
   useEffect(() => {
-    notifyHasMessages(compareId, !isThreadEmpty);
+    publishHasMessages();
   }, [isThreadEmpty, compareId]);
 
   useEffect(() => {
@@ -1136,10 +1159,6 @@ export function MultiModelPlaygroundCard({
     setRevealedInChat(false);
     setPreludeTraceExecutions([]);
   }, [chatSessionId]);
-
-  useEffect(() => {
-    setInjectedToolRenderOverrides({});
-  }, [appSessionScopeId, appReopenKey]);
 
   const drainModelContextQueue = useCallback(() => {
     const queued = modelContextQueue;
@@ -1402,6 +1421,7 @@ export function MultiModelPlaygroundCard({
               statusCode={errorMessage.statusCode}
               isRetryable={errorMessage.isRetryable}
               isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
+              isScenarioSession={Boolean(hostedContext?.scenarioId)}
               onChangeProtocolVersion={changeProtocolVersionHandler}
             />
           </div>

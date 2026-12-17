@@ -23,6 +23,7 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { convexErrMessage } from "@/lib/convex-error";
 import { toast } from "@/lib/toast";
 import { startClimb } from "./climb-api";
+import { previewClimbPath } from "./climb-format";
 
 export type ClimbServerOption = { id: string; name: string; isMock?: boolean };
 
@@ -32,10 +33,12 @@ export type ClimbServerOption = { id: string; name: string; isMock?: boolean };
  * every project server when the run recorded none.
  */
 export function ClimbFromRunAction({
+  preview,
   projectId,
   runId,
   serverNames,
 }: {
+  preview?: boolean;
   projectId: string | undefined;
   runId: string;
   serverNames?: string[];
@@ -49,6 +52,7 @@ export function ClimbFromRunAction({
   if (!enabled || !projectId || !servers) return null;
   return (
     <ClimbFromRunButton
+      previewSource={preview ? "Benchmark" : undefined}
       projectId={projectId}
       runId={runId}
       serverOptions={servers
@@ -67,9 +71,12 @@ export function ClimbFromRunAction({
  * left out of the picker. Renders nothing when no server can be climbed.
  */
 export function ClimbFromRunButton({
+  projectId,
+  previewSource,
   runId,
   serverOptions,
 }: {
+  previewSource?: "Benchmark" | "Journey";
   projectId: string;
   runId: string;
   serverOptions: ClimbServerOption[];
@@ -87,7 +94,7 @@ export function ClimbFromRunButton({
     try {
       const climbId = await start({ baselineRunId: runId, serverId });
       setOpen(false);
-      navigate(`/climbs/${climbId}`);
+      navigate(previewSource ? previewClimbPath(projectId, climbId) : `/climbs/${climbId}`);
     } catch (error) {
       // The backend says which check failed and what to pick instead.
       toast.error(convexErrMessage(error, "Could not start the climb. Try again."));
@@ -106,7 +113,7 @@ export function ClimbFromRunButton({
           <DialogHeader>
             <DialogTitle>Climb from this run</DialogTitle>
             <DialogDescription>
-              Choose the server to improve. Each round reruns this suite against a mock of it.
+              Choose the server to improve. Each round reruns this {previewSource ?? "suite"} against a mock of it.
             </DialogDescription>
           </DialogHeader>
           <Select value={serverId} onValueChange={setServerId}>

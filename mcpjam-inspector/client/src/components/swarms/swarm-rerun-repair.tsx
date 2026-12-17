@@ -1,5 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { SwarmRunDetail } from "./swarm-run-detail";
+import { backendErrorMessage } from "./swarm-target-materialize";
 import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
@@ -240,9 +241,8 @@ export function SwarmRerunRepairDialog({
       onDone(true);
     } catch (cause) {
       setError(
-        cause instanceof Error
-          ? cause.message
-          : "Could not save replacements. Try again.",
+        backendErrorMessage(cause) ??
+          "Could not save replacements. Try again.",
       );
     } finally {
       setBusy(false);

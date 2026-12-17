@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 vi.unmock("../src/eval-run-start.js");
 vi.unmock("../src/eval-iteration-payment.js");
@@ -68,6 +69,7 @@ function online(
   return payments;
 }
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -101,6 +103,134 @@ it("pays once before callbacks and reuses payment across retries", async () => {
     "iterationKey",
     "runStartId",
   ]);
+});
+
+it("replays an accepted payment when fetch rejects from a different realm", async () => {
+  const disconnected: unknown = runInNewContext(
+    'new TypeError("fetch failed")'
+  );
+  const receipts = new Map<unknown, string>();
+  const payments = online((body) => {
+    const key = body.iterationKey;
+    const receipt = receipts.get(key);
+    if (!receipt) {
+      receipts.set(key, "accepted-payment");
+      return Promise.reject(disconnected);
+    }
+    return Response.json({ ok: true, ...body, paymentId: receipt });
+  });
+  const execute = vi.fn(async () => {
+    expect(payments).toHaveLength(2);
+  });
+  const test = new EvalTest({ id: "case_a", name: "lost payment", execute });
+
+  const result = await test.run(executor(), options);
+
+  expect(payments).toHaveLength(2);
+  expect(payments[1]).toEqual(payments[0]);
+  expect(receipts.size).toBe(1);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(result.iterationDetails[0].billingPaymentId).toBe("accepted-payment");
+});
+
+it("keeps pre-cancelled standalone results local with strict auto-save", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({ code: "UNEXPECTED_REQUEST" }, { status: 400 })
+  );
+  vi.stubGlobal("fetch", fetch);
+  const execute = vi.fn(async () => {});
+  const test = new EvalTest({
+    id: "case_a",
+    name: "cancelled before start",
+    execute,
+  });
+
+  const result = await test.run(executor(), {
+    ...options,
+    iterations: 3,
+    signal: AbortSignal.abort(new Error("cancelled before run")),
+    mcpjam: { ...options.mcpjam, enabled: true, apiKey: "sk_test", strict: true },
+  });
+
+  expect(result).toMatchObject({ iterations: 3, failures: 3 });
+  expect(test.getResults()).toBe(result);
+  expect(result.iterationDetails).toHaveLength(3);
+  for (const row of result.iterationDetails) {
+    expect(row.status).toBe("cancelled");
+    expect(row.billingPaymentId).toBeUndefined();
+  }
+  expect(test.getReportingReceipt()).toMatchObject({
+    state: "not_requested",
+    acceptedIterations: 0,
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("allows a payment retry more time than the initial attempt", async () => {
+  vi.useFakeTimers();
+  const payments = online(async (body) => {
+    if (payments.length === 1) return new Promise<Response>(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    return Response.json({ ok: true, ...body, paymentId: "paid" });
+  });
+  const execute = vi.fn(async () => {});
+  const test = new EvalTest({ id: "case_a", name: "slow replay", execute });
+  const result = test.run(executor(), options);
+  await vi.advanceTimersByTimeAsync(3100);
+  expect(execute).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(4500);
+  await expect(result).resolves.toMatchObject({ iterations: 1 });
+  expect(payments).toHaveLength(2);
+  expect(payments[1]).toEqual(payments[0]);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+it("ends stalled payment attempts at ten seconds with zero completed iterations", async () => {
+  vi.useFakeTimers();
+  const payments = online(() => new Promise<Response>(() => {}));
+  const execute = vi.fn(async () => {});
+  const test = new EvalTest({ id: "case_a", name: "payment deadline", execute });
+  const run = test.run(executor(), options);
+  const failure = expect(run).rejects.toMatchObject({
+    code: "PLATFORM_FEE_UNAVAILABLE",
+    message: expect.stringContaining("0 of 1 iterations completed"),
+  });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await failure;
+  expect(payments).toHaveLength(3);
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("refuses a mismatched payment receipt before executing the callback", async () => {
+  const payments = online((body) => Response.json({
+    ok: true, ...body, iterationKey: crypto.randomUUID(), paymentId: "mismatched",
+  }));
+  const execute = vi.fn(async () => {});
+  const test = new EvalTest({ id: "case_a", name: "mismatched receipt", execute });
+  await expect(test.run(executor(), options)).rejects.toMatchObject({ code: "INVALID_PAYMENT_RESPONSE" });
+  expect(payments).toHaveLength(1);
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it.each(["test", "suite"])("counts startup against the %s caller deadline", async (kind) => {
+  vi.useFakeTimers();
+  const getAuth = vi.fn(() => new Promise<string>(() => {}));
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const execute = vi.fn(async () => {});
+  const test = new EvalTest({ id: "case_a", name: "startup deadline", execute });
+  const suite = new EvalSuite({ name: "startup deadline" });
+  suite.add(test);
+  const run = (kind === "test" ? test : suite).run(executor(), {
+    ...options, apiKey: undefined, mcpjamAuth: { getAuth }, runTimeoutMs: 50,
+  });
+  const failure = expect(run).rejects.toThrow("deadline exceeded");
+  await vi.advanceTimersByTimeAsync(50);
+  await failure;
+  expect(getAuth).toHaveBeenCalledTimes(1);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
 });
 
 it.each([false, true])(
@@ -245,7 +375,10 @@ it("keeps the terminal billing reason when strict partial reporting fails", asyn
         strict: true,
       },
     })
-  ).rejects.toMatchObject({ code: "PLATFORM_FEE_REQUIRED" });
+  ).rejects.toMatchObject({
+    code: "PLATFORM_FEE_REQUIRED",
+    message: expect.stringContaining("1 of 3 iterations completed"),
+  });
   expect(payments).toHaveLength(2);
   expect(capture).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -295,7 +428,10 @@ it("stops the suite after a payment refusal and reports its paid partial result"
         strict: true,
       },
     })
-  ).rejects.toMatchObject({ code: "PLATFORM_FEE_REQUIRED" });
+  ).rejects.toMatchObject({
+    code: "PLATFORM_FEE_REQUIRED",
+    message: expect.stringContaining("1 of 6 iterations completed"),
+  });
   expect(first).toHaveBeenCalledTimes(1);
   expect(later).not.toHaveBeenCalled();
   expect(payments).toHaveLength(2);

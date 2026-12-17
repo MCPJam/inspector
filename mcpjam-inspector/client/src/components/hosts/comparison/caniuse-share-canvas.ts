@@ -75,7 +75,7 @@ export async function prepareShareCanvas(
   const sources = [...new Set([
     "/caniuse-jar.webp",
     "/mcp_jam_dark.png",
-    ...clients.map(clientLogo),
+    ...clients.map((client) => clientLogo(client, "dark")),
   ])];
   const [images] = await Promise.all([
     Promise.all(sources.map(async (src) => [src, await loadImage(src)] as const)),
@@ -175,5 +175,5 @@ export async function prepareShareCanvas(
   image("/mcp_jam_dark.png", CARD_RIGHT - 147, 564, 147, 32);
 
   return { ctx, text, fit, fitSize, rect, statusPill, flag, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
-    image(clientLogo(client), x, y, size, size) };
+    image(clientLogo(client, "dark"), x, y, size, size) };
 }

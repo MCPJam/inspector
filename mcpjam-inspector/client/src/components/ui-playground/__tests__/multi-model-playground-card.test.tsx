@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
 import { MultiModelPlaygroundCard } from "../multi-model-playground-card";
+import { CompareElicitationQueue } from "../compare-elicitation-queue";
 import { getScenarioShellStyle } from "@/lib/scenario-client-style";
 import type { MultiModelCardSummary } from "@/components/chat-v2/model-compare-card-header";
 import type { BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
@@ -312,8 +313,10 @@ function Harness({
   hostCapsResolver,
   pluginComputerAttached,
   renderPaneHeader,
+  playgroundFormConsumer = false,
   theme = "light",
 }: {
+  playgroundFormConsumer?: boolean;
   theme?: "light" | "dark";
   renderPaneHeader?: Parameters<
     typeof MultiModelPlaygroundCard
@@ -359,6 +362,7 @@ function Harness({
         {Object.keys(messageFlags).length}
       </div>
       <MultiModelPlaygroundCard
+        playgroundFormConsumer={playgroundFormConsumer}
         active={active}
         renderPaneHeader={renderPaneHeader}
         showIdentityHeader={!!renderPaneHeader}
@@ -408,6 +412,46 @@ function Harness({
 }
 
 describe("MultiModelPlaygroundCard", () => {
+  it("shows its own session's form request and answers it on that session", async () => {
+    const previous = mockUseChatSession.pendingElicitations;
+    onTestFinished(() => {
+      mockUseChatSession.pendingElicitations = previous;
+      mockUseChatSession.respondToElicitation.mockReset();
+    });
+    mockUseChatSession.pendingElicitations = [{
+      kind: "request",
+      chatSessionId: mockUseChatSession.chatSessionId,
+      rendezvousId: "rv-ask-name",
+      serverId: "stateless",
+      serverName: "stateless",
+      mode: "form",
+      message: "What's your name?",
+      requestedSchema: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+      },
+      expiresAt: Date.now() + 60_000,
+    }] as never;
+    render(
+      <CompareElicitationQueue>
+        <Harness compareKind="host" playgroundFormConsumer />
+      </CompareElicitationQueue>,
+    );
+
+    expect(await screen.findByText(/What's your name\?/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/name/), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: /accept/i }));
+
+    await waitFor(() =>
+      expect(mockUseChatSession.respondToElicitation).toHaveBeenCalledWith({
+        rendezvousId: "rv-ask-name",
+        action: "accept",
+        content: { name: "Ada" },
+      }),
+    );
+  });
+
   it("exposes the resolved host pane theme to the widget display context", () => {
     const previousMessages = mockUseChatSession.messages;
     onTestFinished(() => {
@@ -709,9 +753,15 @@ describe("MultiModelPlaygroundCard", () => {
       expect(lane.thread.mock.lastCall?.[0].toolRenderOverrides).toMatchObject({
         "counter-call": renderOverride,
       });
+      lane.thread.mockClear();
       mockUseChatSession.chatSessionId = "source-session";
       rerender(<Harness />);
       expect(lane.thread.mock.lastCall?.[0].toolRenderOverrides).not.toHaveProperty("counter-call");
+      // The first render of the reopened row must not see the fork's live App.
+      expect(lane.thread.mock.calls.length).toBeGreaterThan(0);
+      for (const [props] of lane.thread.mock.calls) {
+        expect(props.toolRenderOverrides).not.toHaveProperty("counter-call");
+      }
     } finally {
       mockUseChatSession.messages = previousMessages;
     }

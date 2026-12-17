@@ -51,7 +51,7 @@ describe("CodeEvaluatorEditor, new", () => {
     expect(textbox("Script")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Add evaluator" })).toBeEnabled();
     expect(
-      screen.getByText("Shown on the result. Never fails the iteration."),
+      screen.getByText("The result is shown and the iteration verdict stays the same."),
     ).toBeInTheDocument();
   });
 
@@ -114,24 +114,24 @@ describe("CodeEvaluatorEditor, new", () => {
   it("disables Required with the reason when grading can't enforce it", () => {
     renderEditor({
       requiredRefusal:
-        "Required needs this suite's grading set to Enforce. Until it is, this evaluator can only be Advisory.",
+        "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
     });
-    const role = within(screen.getByRole("group", { name: "Evaluator role" }));
-    expect(role.getByRole("button", { name: "Required" })).toBeDisabled();
-    expect(role.getByRole("button", { name: "Advisory" })).toHaveAttribute(
+    const role = within(screen.getByRole("group", { name: "Effect on verdict" }));
+    expect(role.getByRole("button", { name: "Must pass" })).toBeDisabled();
+    expect(role.getByRole("button", { name: "Report only" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Required needs this suite's grading set to Enforce.",
+      "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
     );
   });
 
   it("saves Required with a passing score when grading enforces it", () => {
     const { onSave } = renderEditor();
     fill("Totals", "totals.sh");
-    const role = within(screen.getByRole("group", { name: "Evaluator role" }));
-    fireEvent.click(role.getByRole("button", { name: "Required" }));
+    const role = within(screen.getByRole("group", { name: "Effect on verdict" }));
+    fireEvent.click(role.getByRole("button", { name: "Must pass" }));
     expect(
       screen.getByText(
         "If this evaluator fails, the iteration fails. If it errors, the iteration is left out of the pass rate.",
