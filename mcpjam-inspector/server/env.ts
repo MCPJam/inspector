@@ -145,11 +145,27 @@ function normalizeHttpOrigin(url: string | undefined): string | undefined {
   }
 }
 
+/** Values last reported as invalid, so a bad one is logged once rather than per document. */
+const reportedPublicOrigins = new Map<string, string>();
+
+function parsePublicOriginEnv(name: string): string | undefined {
+  const raw = getNonEmptyEnv(name);
+  if (!raw) return undefined;
+  const origin = normalizeHttpOrigin(raw);
+  if (!origin && reportedPublicOrigins.get(name) !== raw) {
+    reportedPublicOrigins.set(name, raw);
+    const warning = `[runtime-config] ${name} is not an http(s) origin, so it is ignored. Set it to one like https://mcpjam.example.com.`;
+    appLogger.warn(warning);
+    printForOperator(warning);
+  }
+  return origin;
+}
+
 function getRuntimePublicOrigin(): string | undefined {
-  const raw =
-    getNonEmptyEnv("MCPJAM_PUBLIC_ORIGIN") ??
-    getNonEmptyEnv("MCPJAM_INSPECTOR_PUBLIC_URL");
-  return normalizeHttpOrigin(raw);
+  return (
+    parsePublicOriginEnv("MCPJAM_PUBLIC_ORIGIN") ??
+    parsePublicOriginEnv("MCPJAM_INSPECTOR_PUBLIC_URL")
+  );
 }
 
 function replaceConvexHostnameSuffix(

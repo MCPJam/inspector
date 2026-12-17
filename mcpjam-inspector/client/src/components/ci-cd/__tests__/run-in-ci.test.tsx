@@ -11,6 +11,18 @@ import {
   CI_CLI_VERSION,
 } from "@/lib/ci-cd/ci-workflows";
 
+const configState = vi.hoisted(() => ({ hostedMode: false }));
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    get HOSTED_MODE() {
+      return configState.hostedMode;
+    },
+  };
+});
+
 vi.mock("@/components/evals/sdk-eval-quickstart", () => ({
   CreateApiKeyStep: ({
     onKeyCreated,
@@ -258,10 +270,12 @@ describe("ConformanceRunInCi", () => {
 
 describe("EvalsRunInCi deployment origin", () => {
   afterEach(() => {
+    configState.hostedMode = false;
     delete window.__MCP_RUNTIME_CONFIG__;
   });
 
   it("includes MCPJAM_API_URL in the workflow on self-hosted https installs", () => {
+    configState.hostedMode = true;
     window.__MCP_RUNTIME_CONFIG__ = {
       publicOrigin: "https://gcp.mcpjam.com",
     };
@@ -279,6 +293,7 @@ describe("EvalsRunInCi deployment origin", () => {
   });
 
   it("does not offer a workflow on self-hosted http installs and explains HTTPS is needed", () => {
+    configState.hostedMode = true;
     window.__MCP_RUNTIME_CONFIG__ = {
       publicOrigin: "http://mcpjam.internal:6274",
     };
@@ -289,13 +304,15 @@ describe("EvalsRunInCi deployment origin", () => {
     const notice = screen.getByTestId("evals-run-in-ci-https-required");
     expect(notice).toHaveTextContent("CI/CD needs an HTTPS address");
     expect(notice).toHaveTextContent("http://mcpjam.internal:6274");
+    expect(notice).toHaveTextContent("restart MCPJam and reload this page");
     expect(screen.queryByText("mcpjam-evals.yml")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Copy prompt for your agent" }),
     ).not.toBeInTheDocument();
   });
 
-  it("omits MCPJAM_API_URL on app.mcpjam.com and localhost", () => {
+  it("omits MCPJAM_API_URL on app.mcpjam.com, localhost, and non-hosted OSS installs", () => {
+    configState.hostedMode = true;
     for (const origin of ["https://app.mcpjam.com", "http://localhost:6274"]) {
       window.__MCP_RUNTIME_CONFIG__ = { publicOrigin: origin };
       const { unmount } = render(
@@ -308,5 +325,19 @@ describe("EvalsRunInCi deployment origin", () => {
       expect(drawer).not.toHaveTextContent("MCPJAM_API_URL");
       unmount();
     }
+
+    configState.hostedMode = false;
+    window.__MCP_RUNTIME_CONFIG__ = { publicOrigin: "http://10.0.0.5:6274" };
+    const { unmount } = render(
+      <EvalsRunInCi projectId="proj_1" suiteId="suite_1" />,
+    );
+    fireEvent.click(screen.getByTestId("evals-run-in-ci"));
+    expect(
+      screen.queryByTestId("evals-run-in-ci-https-required"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("evals-run-in-ci-drawer")).not.toHaveTextContent(
+      "MCPJAM_API_URL",
+    );
+    unmount();
   });
 });

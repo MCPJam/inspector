@@ -31,7 +31,7 @@ export function RunInCiButton({
   description: string;
   onOpenChange?: (open: boolean) => void;
   /** Copied by the footer action for readers who hand setup to a coding agent. */
-  agentPrompt?: string | null;
+  agentPrompt?: string;
   testId: string;
 }) {
   const copyAgentPrompt = async () => {

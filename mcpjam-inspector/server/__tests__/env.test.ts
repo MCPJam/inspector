@@ -353,6 +353,15 @@ describe("env loader", () => {
       expect(getInspectorClientRuntimeConfigScript()).toBeNull();
     },
   );
+
+  it("falls back to MCPJAM_INSPECTOR_PUBLIC_URL when MCPJAM_PUBLIC_ORIGIN is invalid", () => {
+    process.env.MCPJAM_PUBLIC_ORIGIN = "mcpjam.corp.com";
+    process.env.MCPJAM_INSPECTOR_PUBLIC_URL =
+      "https://inspector.example.com/path";
+    expect(getInspectorClientRuntimeConfig().publicOrigin).toBe(
+      "https://inspector.example.com",
+    );
+  });
 });
 
 describe("getConfiguredConvexOrigins", () => {

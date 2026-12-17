@@ -65,7 +65,7 @@ export function EvalsRunInCi({
             <p>
               Serve MCPJam over HTTPS, or set{" "}
               <code className="font-mono text-xs">MCPJAM_PUBLIC_ORIGIN</code> to
-              its HTTPS address, then reopen this panel.
+              its HTTPS address, then restart MCPJam and reload this page.
             </p>
           </AlertDescription>
         </Alert>

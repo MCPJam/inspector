@@ -10,6 +10,18 @@ import {
   buildSdkEvalQuickstartDotenv,
 } from "../sdk-eval-quickstart";
 
+const configState = vi.hoisted(() => ({ hostedMode: false }));
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    get HOSTED_MODE() {
+      return configState.hostedMode;
+    },
+  };
+});
+
 vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn(() => Promise.resolve(true)),
 }));
@@ -443,6 +455,7 @@ describe("SdkEvalQuickstart", () => {
       "MCPJAM_BASE_URL",
     );
 
+    configState.hostedMode = true;
     window.__MCP_RUNTIME_CONFIG__ = {
       publicOrigin: "https://gcp.mcpjam.com",
     };
@@ -474,7 +487,18 @@ describe("SdkEvalQuickstart", () => {
       );
       expect(screen.queryByText(/MCPJAM_BASE_URL/)).not.toBeInTheDocument();
       cloudRender.unmount();
+
+      configState.hostedMode = false;
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "http://10.0.0.5:6274",
+      };
+      const ossRender = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(screen.queryByText(/MCPJAM_BASE_URL/)).not.toBeInTheDocument();
+      ossRender.unmount();
     } finally {
+      configState.hostedMode = false;
       delete window.__MCP_RUNTIME_CONFIG__;
     }
   });
