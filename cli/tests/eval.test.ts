@@ -2749,10 +2749,8 @@ test("eval run appends a View link in human format", async () => {
 
     assert.equal(run.result.exitCode, 0);
     const lines = run.stdout.trimEnd().split("\n");
-    // Human output leads with the View link so a human reader can open the
-    // run immediately, followed by the compact data-handling notice.
     assert.equal(
-      lines[0],
+      lines[lines.length - 1],
       "View: http://127.0.0.1:" +
         new URL(fixture.baseUrl).port +
         "/evaluate/suite/suite-1/runs/run-case?project=proj-alpha"
@@ -3508,8 +3506,9 @@ test("eval run prints the disclosure block in human mode, before the run link", 
     assert.notEqual(viewIndex, -1);
     assert.notEqual(noticeIndex, -1);
     assert.notEqual(detailsIndex, -1);
-    assert.ok(viewIndex < noticeIndex);
+    // Pre-run notice prints before the launch (and therefore before View:).
     assert.ok(noticeIndex < detailsIndex);
+    assert.ok(detailsIndex < viewIndex);
     assert.match(
       run.stdout,
       /Data handling: local, full capture, credential-shaped redaction \(not DLP\), retention swept after 30 day\(s\)\./
@@ -3784,8 +3783,10 @@ test("eval run --wait --format human prints verdict and View link first, Trace a
     assert.notEqual(verdictIndex, -1);
     assert.notEqual(viewIndex, -1);
     assert.notEqual(noticeIndex, -1);
+    // Pre-run notice prints ahead of launch; post-run output leads with
+    // verdict before the View link.
+    assert.ok(noticeIndex < verdictIndex, "pre-run notice must precede verdict");
     assert.ok(verdictIndex < viewIndex, "verdict must precede View link");
-    assert.ok(viewIndex < noticeIndex, "View link must precede notice");
     // Human output must not dump raw JSON payload.
     assert.equal(run.stdout.includes('"launch":'), false);
     // Trace line must be a clickable app URL, not an API-relative path.

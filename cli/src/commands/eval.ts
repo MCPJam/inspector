@@ -3555,9 +3555,7 @@ export function registerEvalCommands(program: Command): void {
           options.waitTimeout !== undefined ? 0 : GRADING_WAIT_EXTENSION_MS;
         // Set by the operation's first step, before any use.
         let webOrigin = "";
-        let runDisclosure: PlatformEvalRunDisclosure | undefined;
-        let disclosureUnavailableReason: string | undefined;
-        let pendingReporterNotice: Promise<boolean> | undefined;
+        let pendingDisclosureNotice: Promise<boolean> | undefined;
         const resolved = resolveCloudProjectArgs(options);
         // Auth -> 3 is scoped to THIS action, and only under --wait: the shared
         // `runPlatformOperation` preflight (below) stays the chokepoint every
@@ -3601,25 +3599,25 @@ export function registerEvalCommands(program: Command): void {
               // somewhere a human or a log aggregator can see it. `--format
               // json` without a reporter is unaffected — `writeRunDisclosure`
               // already no-ops there regardless of stream.
+              const disclosureStream =
+                reporter !== undefined ? process.stderr : process.stdout;
               const onDisclosure = (disclosure: PlatformEvalRunDisclosure) => {
-                runDisclosure = disclosure;
-                if (reporter !== undefined) {
-                  pendingReporterNotice = writeDisclosureNoticeOnce(
-                    globalOptions.format,
-                    webOrigin,
-                    disclosure,
-                    undefined,
-                    process.stderr
-                  );
-                }
+                pendingDisclosureNotice = writeDisclosureNoticeOnce(
+                  globalOptions.format,
+                  webOrigin,
+                  disclosure,
+                  undefined,
+                  disclosureStream
+                );
               };
               const onDisclosureUnavailable = (reason: string) => {
-                disclosureUnavailableReason = reason;
-                if (reporter !== undefined && globalOptions.format === "human") {
-                  process.stderr.write(
-                    `Pre-run disclosure unavailable: ${reason}\n`
-                  );
-                }
+                pendingDisclosureNotice = writeDisclosureNoticeOnce(
+                  globalOptions.format,
+                  webOrigin,
+                  undefined,
+                  reason,
+                  disclosureStream
+                );
               };
               if (options.file) {
                 const source = readSuiteFileInput(options.file);
@@ -3762,24 +3760,19 @@ export function registerEvalCommands(program: Command): void {
             );
           }
           throw error;
+        } finally {
+          if (pendingDisclosureNotice) await pendingDisclosureNotice;
         }
         // EXACTLY ONE JSON document on `--format json`: the receipt already
         // carries every run, so appending human lines to it would make the
         // stream unparseable for the CI callers that read it. The human-mode
-        // block already printed from `onDisclosure`, ahead of the launch
+        // notice already printed from `onDisclosure`, ahead of the launch
         // itself — nothing to print again here.
         if (!options.wait) {
           if (globalOptions.format === "json") {
             writeResult(result, globalOptions.format);
           } else {
             writeRunGroupSummary(globalOptions.format, webOrigin, result);
-            await writeDisclosureNoticeOnce(
-              globalOptions.format,
-              webOrigin,
-              runDisclosure ?? result.disclosure,
-              disclosureUnavailableReason,
-              process.stdout
-            );
           }
           // A partial or wholly failed fan-out is not a success. Exiting 0 would
           // let a pipeline treat "1 of 3 runs never started" as a clean launch.
@@ -4064,7 +4057,6 @@ export function registerEvalCommands(program: Command): void {
           }
         }
         if (reporter && report) {
-          if (pendingReporterNotice) await pendingReporterNotice;
           writeReporterResult(reporter, report);
         } else if (globalOptions.format === "json") {
           writeResult(
@@ -4078,8 +4070,9 @@ export function registerEvalCommands(program: Command): void {
             globalOptions.format
           );
         } else {
-          // Human output leads with the verdict and run link, then accounts
-          // and the compact data-handling notice (once per disclosure digest).
+          // Post-run human output leads with the verdict and run link, then
+          // server accounts. The pre-run data-handling notice (when unseen)
+          // already printed ahead of launch in `onDisclosure`.
           if (completion.decisionSummary) {
             writeEvalDecisionSummary(
               globalOptions.format,
@@ -4108,13 +4101,6 @@ export function registerEvalCommands(program: Command): void {
             globalOptions.format,
             completion.runs,
             accountServerNames
-          );
-          await writeDisclosureNoticeOnce(
-            globalOptions.format,
-            webOrigin,
-            runDisclosure ?? result.disclosure,
-            disclosureUnavailableReason,
-            process.stdout
           );
         }
 
