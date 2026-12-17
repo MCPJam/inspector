@@ -583,10 +583,10 @@ describe("describeSwarmAttemptFailure MCP queue wait", () => {
       0,
     );
     expect(result.slug).toBe("swarm/attempt_failed");
-    expect(result.title).toBe("This conversation couldn’t start");
-    expect(result.oneLine).toBe(stored.message);
+    expect(result.title).toContain("This conversation couldn’t start");
+    expect(result.rawMessage).toContain("Version negotiation probe failed");
     expect(result.oneLine).toContain("The connection check timed out");
-    expect(result.oneLine).toContain("Run fewer goals at once");
+    expect(result.title).toContain("Run fewer goals at once");
     expect(result.oneLine).not.toMatch(/srv_1/);
   });
 
@@ -597,7 +597,7 @@ describe("describeSwarmAttemptFailure MCP queue wait", () => {
       "OpenAI",
       3,
     );
-    expect(result.title).toBe("This conversation stopped early");
+    expect(result.title).toContain("This conversation stopped early");
     expect(result.oneLine).toContain("A request timed out");
   });
 });

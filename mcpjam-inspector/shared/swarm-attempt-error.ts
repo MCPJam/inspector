@@ -35,6 +35,7 @@ import {
 } from "./ai-execution-refusal.js";
 import { describeAiRefusal } from "./ai-refusal-copy.js";
 import {
+  describeMcpQueueWait,
   isMcpQueueWaitExhausted,
   MCP_QUEUE_WAIT_EXHAUSTED_CODE,
 } from "./mcp-queue-wait.js";
@@ -532,15 +533,10 @@ export function humanizeSwarmAttemptError(
     errorCode === MCP_QUEUE_WAIT_EXHAUSTED_CODE ||
     isMcpQueueWaitExhausted(input)
   ) {
-    const subject =
-      input.includes("Version negotiation probe failed") ||
-      input.startsWith("The connection check timed out")
-        ? "The connection check"
-        : "A request";
     return {
       code: MCP_QUEUE_WAIT_EXHAUSTED_CODE,
       hasUserFacingMessage: true,
-      message: `${subject} timed out in MCPJam's request queue before we could send it to the server. Run fewer goals at once so fewer requests compete for a spot in the queue.`,
+      message: describeMcpQueueWait(input).message,
     };
   }
   if (isXaaConnectFailureReason(errorCode)) {
