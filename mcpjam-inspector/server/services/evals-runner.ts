@@ -79,6 +79,7 @@ import {
   type MultiTurnEvaluationResult,
   type UsageTotals,
 } from "./evals/types";
+import { journeyPrompts, journeyVerdictTurns } from "./evals/journey-recording";
 import { buildEvalIterationVerdict } from "./evals/iteration-verdict";
 import {
   assessAgentActivity,
@@ -8030,10 +8031,11 @@ const runHostedIterationWithBrowser = async (
   const benchmark = !isModelFreeCase(test) && (recorder?.benchmarkJourney || recorder?.experiment?.pair);
   if (benchmark && (!iterationId || steps.some((step) => step.kind !== "prompt")))
     throw new Error("Choose a hosted Journey with a scripted prompt prefix.");
+  const prefix = benchmark ? journeyPrompts(steps) : [];
   const hostedHandlers = buildHostedStepHandlers({
     ...(benchmark && recorder && iterationId && { benchmarkIteration: {
       recorder, benchmark: recorder.benchmarkJourney, runId: String(recorder.runId), iterationId: String(iterationId),
-      prompts: steps.flatMap((step) => step.kind === "prompt" ? [step.prompt] : []),
+      prompts: prefix,
     } }),
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
     ...(webTurnSteps ? { webTurnSteps } : {}),
@@ -8414,7 +8416,9 @@ const runHostedIterationWithBrowser = async (
     accountRouting,
     pinnedCalls: stepState.pinnedCalls,
     clientDecisions: stepState.clientDecisionLog?.decisions,
-    promptTurns,
+    promptTurns: benchmark
+      ? journeyVerdictTurns(promptTurns, prefix.length, traceMessagePromptIndices)
+      : promptTurns,
     toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
     isNegativeTest: test.isNegativeTest,
     matchOptions: test.matchOptions,
