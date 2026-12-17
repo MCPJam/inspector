@@ -1,4 +1,5 @@
 import { recordDesktopActivity } from "@/lib/desktop-diagnostics";
+import { requireWebAuthorizationUrl } from "./authorization-url";
 import { persistRequestedScopes } from "./requested-scopes";
 import {
   captureHostedOAuthConnection,
@@ -2333,8 +2334,9 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   }
 
   async redirectToAuthorization(authorizationUrl: URL) {
-    recordDesktopActivity({ kind: "oauth_authorize", phase: "start" });
     const authorizationUrlString = authorizationUrl.toString();
+    requireWebAuthorizationUrl(authorizationUrlString);
+    recordDesktopActivity({ kind: "oauth_authorize", phase: "start" });
     captureServerDetailModalOAuthResume(this.serverName);
     // Store server name for callback recovery
     localStorage.setItem(OAUTH_PENDING_STORAGE_KEY, this.serverName);
@@ -2953,6 +2955,7 @@ export async function initiateOAuth(
       },
       onAuthorizationRequest: async ({ authorizationUrl }) => {
         assertCurrent();
+        requireWebAuthorizationUrl(authorizationUrl);
         const electronAuthorization =
           buildElectronMcpAuthorizationRequest(authorizationUrl);
         const resourceMetadata = getState().resourceMetadata as

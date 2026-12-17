@@ -1908,6 +1908,15 @@ class ConnectionFacts(_Model):
     protocol_version: str | None = Field(default=None, alias="protocolVersion")
 
 
+class McpAppsCapabilitiesMessageContent(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    text: bool | None = Field(default=None)
+    image: bool | None = Field(default=None)
+    audio: bool | None = Field(default=None)
+    resource: bool | None = Field(default=None)
+    resource_link: bool | None = Field(default=None, alias="resourceLink")
+
+
 class McpAppsCapabilitiesCspConnectDomains(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     fetch: bool | None = Field(default=None)
@@ -1953,6 +1962,7 @@ class McpAppsCapabilities(_Model):
     logging: bool | None = Field(default=None)
     update_model_context: bool | None = Field(default=None, alias="updateModelContext")
     message: bool | None = Field(default=None)
+    message_content: McpAppsCapabilitiesMessageContent | None = Field(default=None, alias="messageContent")
     sandbox_permissions: bool | None = Field(default=None, alias="sandboxPermissions")
     csp_frame_domains: bool | None = Field(default=None, alias="cspFrameDomains")
     csp_base_uri_domains: bool | None = Field(default=None, alias="cspBaseUriDomains")

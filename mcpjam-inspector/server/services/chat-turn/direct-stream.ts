@@ -159,6 +159,7 @@ export function streamDirectChatWithLiveTrace(options: {
   llmModel: RunDirectChatTurnOptions["llmModel"];
   modelId: string;
   provider?: string;
+  toolNameProvider?: string;
   messageHistory: ModelMessage[];
   systemPrompt: string;
   temperature?: number;

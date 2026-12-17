@@ -386,6 +386,7 @@ describe("resolveTurnRuntime — runtime shape", () => {
         doStream: expect.any(Function),
       }),
       modelId: "llama3",
+      toolNameProvider: "openai",
     });
     // Byte-parity: no provider string is forwarded (spans carried none before).
     expect((rt.runtime as { provider?: string }).provider).toBeUndefined();

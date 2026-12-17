@@ -61,6 +61,7 @@ export type DirectRuntime = {
   llmModel: ReturnType<typeof createLlmModel>;
   modelId: string;
   provider?: string;
+  toolNameProvider?: string;
   /**
    * Provider options the run's saved settings resolve to on this rail (a
    * reasoning effort). Belongs to the runtime, not the turn: it is decided
@@ -244,6 +245,7 @@ export async function runUnifiedAssistantTurn(
     llmModel: runtime.llmModel,
     modelId: runtime.modelId,
     provider: runtime.provider,
+    toolNameProvider: runtime.toolNameProvider,
     ...(runtime.providerOptions
       ? { providerOptions: runtime.providerOptions }
       : {}),
