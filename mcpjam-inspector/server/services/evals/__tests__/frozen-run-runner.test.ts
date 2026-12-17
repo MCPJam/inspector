@@ -134,6 +134,143 @@ describe("a frozen run in the runner", () => {
     return call?.[1] as Record<string, any>;
   }
 
+  describe("paired pinned calls", () => {
+    async function paired(
+      kind: "baseline" | "change",
+      preview: boolean,
+      serverName: string,
+      serverId?: string,
+      ambiguous = false,
+    ) {
+      const original = "original";
+      const version = kind === "baseline" ? 1 : 2;
+      const target = (v: number) =>
+        preview
+          ? {
+              kind: "preview" as const,
+              serverId: v === 1 ? original : "srv-1",
+              buildId: "build" + v,
+              catalogHash: "catalog",
+            }
+          : { kind: "mock" as const, serverId: "srv-1", mockVersion: v };
+      const request = {
+        version: 1 as const,
+        kind,
+        climbId: "climb",
+        baselineRunId: "source",
+        parentRunId: "source",
+        requestKey: "key",
+        mockServerId: "srv-1",
+        mockVersion: preview ? 0 : version,
+        summary: "Reviewed arm",
+        removals: [],
+        pair: {
+          planHash: "plan",
+          control: target(1),
+          candidate: target(2),
+          ...(kind === "change" && { controlRunId: "control" }),
+        },
+      };
+      const steps = [
+        {
+          id: "call",
+          kind: "toolCall",
+          serverName,
+          ...(serverId && { serverId }),
+          toolName: "search",
+          arguments: { query: "MCPJam" },
+        },
+        {
+          id: "check",
+          kind: "assert",
+          assertion: {
+            type: "toolResultContains",
+            toolName: "search",
+            needle: "Lima",
+          },
+        },
+      ];
+      const frozen = structuredClone(steps);
+      const client = new ConvexHttpClient("https://example.convex.cloud");
+      vi.spyOn(client, "mutation").mockResolvedValue({
+        runId: "run",
+        experimentOrigin: { ...request, serverId: original },
+        testCases: [{ _id: "case", title: "Search", steps, models: [] }],
+      });
+      vi.spyOn(client, "action").mockImplementation(convexClient.action);
+      vi.spyOn(client, "query").mockResolvedValue({
+        configSnapshot: {
+          environment: {
+            serverBindings: [
+              { serverName: "Fixed search", projectServerId: original },
+              ...(ambiguous
+                ? [{ serverName: "Fixed search", projectServerId: "other" }]
+                : []),
+            ],
+          },
+        },
+      });
+      const { recorder, config } = await startSuiteRunWithRecorder({
+        suiteId: "suite",
+        convexClient: client,
+        experiment: {
+          serverId: original,
+          request,
+          register: async () => ({ number: version, ownsExecution: true }),
+        },
+      });
+      recorder.startIteration = async () => "iter-1";
+      recorder.finalize = vi.fn();
+      await run(steps, config.tests[0], {
+        runId: "run",
+        mode: undefined,
+        recorder,
+        suiteHostConfig: {},
+      });
+      expect(config.tests[0].steps).toEqual(frozen);
+      expect(request.pair.planHash).toBe("plan");
+      expect(createLlmModelMock).not.toHaveBeenCalled();
+    }
+    it.each([
+      ["baseline", false, "Fixed search"],
+      ["change", false, "original"],
+      ["change", true, "Fixed search"],
+      ["change", true, "Fixed search", "original"],
+    ] as const)(
+      "dispatches %s (registered: %s) for %s",
+      async (kind, preview, label, id) => {
+        await paired(kind, preview, label, id);
+        expect(mcpClientManager.executeTool).toHaveBeenCalledOnce();
+        expect(mcpClientManager.executeTool.mock.calls[0]).toEqual(
+          expect.arrayContaining(["srv-1", "search", { query: "MCPJam" }]),
+        );
+        expect(finalized().result).toBe("passed");
+      },
+    );
+    it("does not call a disconnected candidate", async () => {
+      mcpClientManager.getConnectionStatus.mockReturnValue("disconnected");
+      try {
+        await paired("change", true, "Fixed search");
+        expect(mcpClientManager.executeTool).not.toHaveBeenCalled();
+      } finally {
+        mcpClientManager.getConnectionStatus.mockReturnValue("connected");
+      }
+    });
+    it.each([
+      ["Fixed search", undefined, true],
+      ["Fixed search", "other", false],
+      ["Flights", undefined, false],
+      ["unrelated", undefined, false],
+    ] as const)(
+      "refuses %s (id %s, ambiguous %s)",
+      async (label, id, ambiguous) => {
+        await paired("change", true, label, id, ambiguous);
+        expect(mcpClientManager.executeTool).not.toHaveBeenCalled();
+        expect(finalized().result).toBe("failed");
+      },
+    );
+  });
+
   describe.each(["ordinary", "journey"])("reviewed %s", (kind) => {
     const call = {
       id: "echo",

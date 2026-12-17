@@ -202,6 +202,7 @@ export function buildLocalStepHandlers(
           prompt: "",
           expectedToolCalls: [],
           pinnedToolCall: {
+            ...(step.serverId !== undefined && { serverId: step.serverId }),
             serverName: step.serverName,
             toolName: step.toolName,
             arguments: desanitizeFromConvexTransport(step.arguments),
@@ -391,6 +392,7 @@ export function buildHostedStepHandlers(
     turnOrdinal: number,
   ): Promise<StepEngineOutcome> {
     const pinned: PinnedToolCall = {
+      ...(step.serverId !== undefined && { serverId: step.serverId }),
       serverName: step.serverName,
       toolName: step.toolName,
       arguments: desanitizeFromConvexTransport(step.arguments),
