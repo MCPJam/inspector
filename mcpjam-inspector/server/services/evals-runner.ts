@@ -5593,7 +5593,9 @@ const runLocalIteration = async ({
   // fields stay empty/false here (streaming quick-run rejects pinned/model-free
   // up front in `streamTestCase` until PR5).
   const acc: LocalEvalTurnAcc = {
-    ...(!caseNeedsModel && !test.frozenRun ? { pinnedTrace: new Map<ModelMessage, ModelMessage[]>() } : {}),
+    ...(recorder?.reviewedPinnedTrace && !caseNeedsModel && !test.frozenRun
+      ? { pinnedTrace: new Map<ModelMessage, ModelMessage[]>() }
+      : {}),
     conversationMessages: [],
     capturedSpans: [],
     requestPayloads: [],

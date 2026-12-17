@@ -211,6 +211,7 @@ export function registerExperimentTests(
               }),
           },
         });
+        expect(recorder.reviewedPinnedTrace).toBe(true);
         const id = await recorder.startIteration({
           testCaseId: "case",
           iterationNumber: 1,
