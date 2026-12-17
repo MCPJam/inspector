@@ -934,6 +934,115 @@ describe("connecting as a lead client whose pin the server does not offer", () =
     );
   });
 
+  it("reports the refusal when the client's pin is edited while the auto-connect is in flight", async () => {
+    let finishConnect: (value: unknown) => void = () => {};
+    reconnectServerMock
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishConnect = resolve;
+        }),
+      )
+      .mockResolvedValue({ success: false, error: PIN_REFUSAL });
+    const connectingState = buildDisconnectedAppState();
+    connectingState.servers["demo-server"] = {
+      ...connectingState.servers["demo-server"],
+      connectionStatus: "connecting",
+    };
+    const beforeEdit = {
+      ...codexCli,
+      profile: { mcpProtocolVersion: "2026-07-28" },
+    };
+    const dispatch = vi.fn();
+    const { result, rerender } = renderRevalidationHook(
+      dispatch,
+      beforeEdit,
+      buildDisconnectedAppState(),
+    );
+
+    let connecting: Promise<unknown> = Promise.resolve();
+    act(() => {
+      connecting = result.current.ensureServersReady(["demo-server"], {
+        automatic: true,
+      });
+    });
+    await waitFor(() => expect(reconnectServerMock).toHaveBeenCalledOnce());
+    rerender({ ...beforeEdit, appState: connectingState });
+    rerender(codexCli);
+    await act(async () => {
+      finishConnect({ success: true, initInfo: null });
+      await connecting;
+    });
+    rerender({ ...codexCli, appState: buildConnectedAppState() });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_FAILURE",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "PROTOCOL_PIN_UNSUPPORTED" }),
+    );
+  });
+
+  it("negotiates when the client is switched after a pin edit made while connecting", async () => {
+    let finishConnect: (value: unknown) => void = () => {};
+    reconnectServerMock
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishConnect = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ success: false, error: PIN_REFUSAL })
+      .mockResolvedValue({ success: true, initInfo: null });
+    const connectingState = buildDisconnectedAppState();
+    connectingState.servers["demo-server"] = {
+      ...connectingState.servers["demo-server"],
+      connectionStatus: "connecting",
+    };
+    const beforeEdit = {
+      ...codexCli,
+      profile: { mcpProtocolVersion: "2026-07-28" },
+    };
+    const dispatch = vi.fn();
+    const { result, rerender } = renderRevalidationHook(
+      dispatch,
+      beforeEdit,
+      buildDisconnectedAppState(),
+    );
+
+    let connecting: Promise<unknown> = Promise.resolve();
+    act(() => {
+      connecting = result.current.ensureServersReady(["demo-server"], {
+        automatic: true,
+      });
+    });
+    await waitFor(() => expect(reconnectServerMock).toHaveBeenCalledOnce());
+    rerender({ ...beforeEdit, appState: connectingState });
+    rerender(codexCli);
+    const otherClient = { ...codexCli, hostId: "host-other" };
+    rerender(otherClient);
+    await act(async () => {
+      finishConnect({ success: true, initInfo: null });
+      await connecting;
+    });
+    rerender({ ...otherClient, appState: buildConnectedAppState() });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith({
+        type: "PROTOCOL_PIN_UNSUPPORTED",
+        name: "demo-server",
+        pin: "2025-06-18",
+      });
+    });
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+  });
+
   it("negotiates when the project default client loads after its server connected", async () => {
     reconnectServerMock
       .mockResolvedValueOnce({ success: true, initInfo: null })

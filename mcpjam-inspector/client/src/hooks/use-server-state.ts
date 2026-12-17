@@ -3005,6 +3005,9 @@ export function useServerState({
     undefined,
   );
   const lastRevalidatedHostLoadedRef = useRef(false);
+  // Servers still connecting when the client's pin was edited. The re-test
+  // after the connect lands has to report a refusal of that pin.
+  const pendingHostPinEditsRef = useRef(new Set<string>());
   const lastRevalidatedOverrideRef = useRef(
     new Map<string, McpProtocolVersion | undefined>(),
   );
@@ -3030,6 +3033,8 @@ export function useServerState({
       !hostArrived &&
       lastRevalidatedHostPinRef.current !== hostPin;
     lastRevalidatedHostPinRef.current = hostPin;
+    // An edit belongs to the client it was made on.
+    if (clientSwitched) pendingHostPinEditsRef.current.clear();
     if (pinEdited) {
       for (const [name, server] of Object.entries(appState.servers)) {
         if (server.unsupportedHostProtocolPin) {
@@ -3063,6 +3068,7 @@ export function useServerState({
         lastRevalidatedOverrideRef.current.has(name) &&
         lastRevalidatedOverrideRef.current.get(name) !== serverOverride;
       overrideObserved.add(name);
+      if (!connected && pinEdited) pendingHostPinEditsRef.current.add(name);
       // An override edited mid-connect stays unconsumed, so the re-test after
       // the connect lands still knows about it.
       if (!connected && overrideEdited) continue;
@@ -3075,6 +3081,7 @@ export function useServerState({
       }
       lastRevalidatedOverrideRef.current.set(name, serverOverride);
       if (!connected) continue;
+      const pendingPinEdit = pendingHostPinEditsRef.current.delete(name);
       observed.add(name);
       // Same precedence as the connect resolver (shared helper) so the
       // "did the effective version change?" decision matches what we would
@@ -3108,7 +3115,7 @@ export function useServerState({
             serverConfig,
             { attempt: "protocol_revalidation" },
             undefined,
-            !pinEdited && !overrideEdited,
+            !pinEdited && !pendingPinEdit && !overrideEdited,
             undefined,
             () => !isStaleOp(name, token),
           );
@@ -3171,6 +3178,11 @@ export function useServerState({
     for (const name of Array.from(lastRevalidatedOverrideRef.current.keys())) {
       if (!overrideObserved.has(name)) {
         lastRevalidatedOverrideRef.current.delete(name);
+      }
+    }
+    for (const name of Array.from(pendingHostPinEditsRef.current)) {
+      if (!overrideObserved.has(name)) {
+        pendingHostPinEditsRef.current.delete(name);
       }
     }
   }, [
