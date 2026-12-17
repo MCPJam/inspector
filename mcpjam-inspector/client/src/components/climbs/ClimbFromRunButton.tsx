@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useProjectServers } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
@@ -46,8 +47,13 @@ export function ClimbFromRunAction({
   findingId?: string;
   serverNames?: string[];
 }) {
-  const enabled = useFeatureFlagEnabled("climbs-enabled") === true;
+  const climbs = useFeatureFlagEnabled("climbs-enabled") === true;
   const { isAuthenticated } = useConvexAuth();
+  const launch = useSoftQuery<boolean>(
+    "climbs:experimentLaunchEnabled",
+    preview && climbs && isAuthenticated && projectId ? { projectId } : "skip",
+  );
+  const enabled = climbs && (!preview || (!launch.error && launch.data === true));
   const { servers } = useProjectServers({
     projectId: enabled ? (projectId ?? null) : null,
     isAuthenticated,

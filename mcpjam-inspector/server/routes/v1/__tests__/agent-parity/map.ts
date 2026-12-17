@@ -94,6 +94,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Shows exact versions in the signed-in Evaluate Skills picker; shared server skill confirmation requires a user session.",
   "climbs:findingReason":
     "Only a member in Preview sees the observation. Agents receive the objective, not private review context.",
+  "climbs:experimentLaunchEnabled":
+    "The member UI checks whether to offer Preview starts. Launch enforces the same project flags.",
   "climbs:journeySourceEligibility":
     "Gates the signed-in Journey Preview action. Starting a Climb checks the saved source independently.",
   "testSuites:findSuiteRunByIdempotencyKey":
