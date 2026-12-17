@@ -464,4 +464,60 @@ describe("buildEvalIterationVerdict — case-wide pinned server matching", () =>
     expect(verdict.passed).toBe(true);
     expect(verdict.predicateResults.every((r) => r.passed)).toBe(true);
   });
+
+  test("model-free pinned-only case with no selectionTools falls back to toolDeclarations for case-wide checks", () => {
+    const verdict = buildEvalIterationVerdict({
+      promptTurns: [
+        {
+          id: "tc-1",
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        },
+      ],
+      toolsCalledByPrompt: [
+        [{ toolName: "edit", arguments: { dangerous: 7 } }],
+      ],
+      isNegativeTest: false,
+      matchOptions: undefined,
+      turnCheckResults: [],
+      effectivePredicates: [
+        { type: "argumentsMatchToolSchema", toolName: "edit" },
+        { type: "noDestructiveToolCalled" },
+      ],
+      trace: { messages: [] },
+      usage: undefined,
+      renderObservations: [],
+      toolDeclarations: twoServerDeclarations,
+      declarationsCaptured: "complete",
+      pinnedCalls: [
+        {
+          stepId: "tc-1",
+          stepIndex: 0,
+          turnOrdinal: 0,
+          toolName: "edit",
+          declaredServerKey: "srv-2",
+          callIndices: [0],
+          isError: false,
+        },
+      ],
+      iterationError: undefined,
+      failOnToolError: false,
+      pinnedToolErrors: [],
+      scriptedCheckFailures: [],
+    });
+
+    expect(verdict.passed).toBe(false);
+    expect(verdict.predicateResults).toEqual([
+      expect.objectContaining({ passed: true }),
+      expect.objectContaining({
+        passed: false,
+        reason: expect.stringContaining("destructiveHint"),
+      }),
+    ]);
+  });
 });

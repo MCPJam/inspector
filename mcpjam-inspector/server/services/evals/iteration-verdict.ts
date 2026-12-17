@@ -34,6 +34,7 @@ import {
 import { finalizePassedForEval } from "@mcpjam/sdk";
 import {
   annotateToolCallsWithInventoryKeys,
+  declarationsToToolInventory,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
   withPinnedDeclarationInventory,
@@ -182,7 +183,9 @@ export function buildEvalIterationVerdict(
         input.toolDeclarations,
         input.pinnedCalls,
       )
-    : undefined;
+    : input.declarationsCaptured === "complete" && input.toolDeclarations
+      ? declarationsToToolInventory(input.toolDeclarations)
+      : undefined;
   const casePinnedCalls = projectPinnedCallsToCaseIndices(
     input.pinnedCalls,
     evaluation.promptSummaries,
