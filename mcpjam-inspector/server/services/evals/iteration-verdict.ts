@@ -36,6 +36,8 @@ import {
   annotateToolCallsWithInventoryKeys,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
+  withPinnedDeclarationInventory,
+  type PinnedCallServerLink,
   type SelectionToolLike,
 } from "./transcript-evidence";
 import type { AgentActivityAssessment } from "./agent-activity";
@@ -168,15 +170,23 @@ export function buildEvalIterationVerdict(
   // happened to author a check over it.
   const evidence = extractTranscriptEvidence(input.trace, input.accountRouting, input.connectionKeys);
   const caseToolInventory = input.selectionTools
-    ? toTranscriptToolInventory(
-        input.selectionTools,
-        input.selectionToolAnnotations,
-        {
-          toolDeclarations: input.toolDeclarations,
-          connectionKeys: input.connectionKeys,
-        },
+    ? withPinnedDeclarationInventory(
+        toTranscriptToolInventory(
+          input.selectionTools,
+          input.selectionToolAnnotations,
+          {
+            toolDeclarations: input.toolDeclarations,
+            connectionKeys: input.connectionKeys,
+          },
+        ),
+        input.toolDeclarations,
+        input.pinnedCalls,
       )
     : undefined;
+  const casePinnedCalls = projectPinnedCallsToCaseIndices(
+    input.pinnedCalls,
+    evaluation.promptSummaries,
+  );
   const casePredicateResults = input.effectivePredicates?.length
     ? evaluateWithPinnedResults(
         withClientDecisions(buildIterationTranscript({
@@ -187,6 +197,8 @@ export function buildEvalIterationVerdict(
             evaluation.toolsCalled,
             input.trace,
             input.accountRouting,
+            casePinnedCalls,
+            caseToolInventory,
           ),
           usage: input.usage,
           renderObservations: input.renderObservations,
@@ -264,6 +276,38 @@ export function buildEvalIterationVerdict(
       scriptedCheckFailures: input.scriptedCheckFailures,
     },
   };
+}
+
+function projectPinnedCallsToCaseIndices(
+  pinnedCalls: readonly PinnedCallRecord[] | undefined,
+  promptSummaries: readonly {
+    promptIndex: number;
+    actualToolCalls: readonly unknown[];
+  }[],
+): PinnedCallServerLink[] | undefined {
+  if (!pinnedCalls?.length) return undefined;
+  const turnOffsets = new Map<number, number>();
+  let offset = 0;
+  for (const summary of promptSummaries) {
+    turnOffsets.set(summary.promptIndex, offset);
+    offset += summary.actualToolCalls.length;
+  }
+  const projected: PinnedCallServerLink[] = [];
+  for (const pinned of pinnedCalls) {
+    if (pinned.turnOrdinal === undefined || pinned.callIndices.length === 0) {
+      continue;
+    }
+    const start = turnOffsets.get(pinned.turnOrdinal);
+    if (start === undefined) continue;
+    projected.push({
+      toolName: pinned.toolName,
+      declaredServerKey: pinned.declaredServerKey,
+      // `mergeToolCallsByPromptIndex` places a turn's base (pinned) calls
+      // before any widget calls merged into the same turn.
+      callIndices: pinned.callIndices.map((_, i) => start + i),
+    });
+  }
+  return projected.length > 0 ? projected : undefined;
 }
 
 function withClientDecisions(

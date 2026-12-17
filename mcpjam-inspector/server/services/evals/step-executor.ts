@@ -886,7 +886,7 @@ async function runSteps(
       });
       const callsBefore = state.toolCalls.length;
       applyOutcome(state, outcome, turnOrdinal);
-      recordPinnedCall(state, { step, stepIndex, outcome, callsBefore });
+      recordPinnedCall(state, { step, stepIndex, turnOrdinal, outcome, callsBefore });
       if (outcome.cancelled)
         return { state, cancelled: true, setupFailure: false };
       if (outcome.iterationError) {
