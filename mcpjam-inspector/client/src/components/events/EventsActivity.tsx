@@ -129,7 +129,7 @@ export function EventsActivity({
           action={subscribeAction}
         />
       ) : null}
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]>div]:block!">
         <div className="space-y-4 p-4">
           {notice ? (
             <p className="text-xs text-muted-foreground">{notice}</p>

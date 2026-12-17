@@ -326,6 +326,28 @@ describe("EventsTab (hosted)", () => {
     );
   });
 
+  it("renders subscription arguments and delivery status as structured JSON", async () => {
+    const tripId = "a".repeat(180);
+    hostedRows = [
+      { ...hostedRow, arguments: { tripId }, deliveryStatus: { active: true } },
+    ];
+    render(
+      <EventsTab
+        serverConfig={serverConfig()}
+        serverName="github"
+        projectId="proj_1"
+      />,
+    );
+    await screen.findByTestId("events-activity");
+    await openWorkspaceView("Subscriptions");
+    const card = within(await screen.findByTestId("subscription-sub_convex_1"));
+    fireEvent.click(card.getByText("Arguments"));
+    fireEvent.click(card.getByText("Delivery status"));
+    const editors = card.getAllByTestId("json-editor");
+    expect(editors[0]).toHaveTextContent(JSON.stringify({ tripId }));
+    expect(editors[1]).toHaveTextContent(JSON.stringify({ active: true }));
+  });
+
   it("creates a guest subscription and reopens its stream with a fresh token", async () => {
     access = { scope: "own", logicalSubscriptionIds: [hostedRow.logicalId] };
     render(

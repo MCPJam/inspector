@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { copyToClipboard } from "@/lib/clipboard";
 import { ReachabilityHeader } from "./ReachabilityHeader";
 import { BUILT_IN_EVENTS_HOST_NAME } from "./use-events-host";
@@ -28,7 +29,6 @@ import {
   observedStateTone,
   readDeliveryStatus,
   replayUnsupported,
-  safeJson,
   type TerminationReason,
 } from "./event-utils";
 
@@ -47,6 +47,22 @@ export type SubscriptionAction =
   | { kind: "rotate" }
   | { kind: "reauthorize" }
   | { kind: "slot-state" };
+
+function SubscriptionJson({ label, value }: { label: string; value: unknown }) {
+  return (
+    <details className="text-[11px]">
+      <summary className="cursor-pointer text-muted-foreground">{label}</summary>
+      <JsonEditor
+        value={value}
+        viewOnly
+        collapsible
+        defaultExpandDepth={2}
+        height="auto"
+        className="mt-1 rounded-md bg-muted p-2 text-[11px] [overflow-wrap:anywhere]"
+      />
+    </details>
+  );
+}
 
 function Field({
   label,
@@ -254,24 +270,16 @@ function SubscriptionCard({
       </dl>
 
       {Object.keys(subscription.arguments ?? {}).length > 0 ? (
-        <details className="text-[11px]">
-          <summary className="cursor-pointer text-muted-foreground">
-            Arguments
-          </summary>
-          <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(subscription.arguments)}
-          </pre>
-        </details>
+        <SubscriptionJson
+          label="Arguments"
+          value={subscription.arguments}
+        />
       ) : null}
       {hosted && subscription.deliveryStatus !== undefined ? (
-        <details className="text-[11px]">
-          <summary className="cursor-pointer text-muted-foreground">
-            Delivery status
-          </summary>
-          <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(subscription.deliveryStatus)}
-          </pre>
-        </details>
+        <SubscriptionJson
+          label="Delivery status"
+          value={subscription.deliveryStatus}
+        />
       ) : null}
       {slotState ? (
         <div className="space-y-1 rounded-md border border-border p-2 text-[11px]">
