@@ -178,14 +178,14 @@ evals.post("/run", async (c) =>
     202,
   ),
 );
-
 export async function startHostedEval(
   c: Context, rawBody: Record<string, unknown>, source: "api" | "ui",
+  benchmark?: import("../../services/evals/benchmark-launch.js").BenchmarkLaunch,
 ) {
-      if (source === "api" && !rawBody.scenarioSelection) throw unsupportedJourneyLaunch();
+      if (source === "api" && !benchmark && !rawBody.scenarioSelection) throw unsupportedJourneyLaunch();
       const journeyRequest = rawBody.scenarioSelection === undefined ? undefined : hostedJourneySchema.safeParse(rawBody);
       let journey: HostedJourneyLaunch | undefined;
-      let mockPin: { mockServerId: string; mockVersion: number } | undefined;
+      let mockPin: { mockServerId: string; mockVersion: number } | undefined = benchmark?.mock;
       if (journeyRequest) {
         if (!journeyRequest.success) throw unsupportedJourneyLaunch();
         const bearer = await getConvexBearerForRequest(c);
@@ -205,7 +205,7 @@ export async function startHostedEval(
         }
         ({ journey, mockPin } = preflight);
       }
-      const sharedSkillBearer = journey ? undefined : evalSkillSessionBearer(c);
+      const sharedSkillBearer = journey || benchmark ? undefined : evalSkillSessionBearer(c);
       const preflightEnvironment = await resolveHostedSuiteEnvironment(c, rawBody, {
         suiteServerSkills: Boolean(sharedSkillBearer),
         journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId,
@@ -216,7 +216,7 @@ export async function startHostedEval(
         hostedRunEvalsSchema,
         {
           pluginComputerRuntime: false,
-          ...(mockPin && { mockPin, journeyBinding: journey?.binding }),
+          ...(mockPin && { mockPin, journeyBinding: journey?.binding ?? benchmark?.binding }),
           ...(journey?.reference && { journeyReferencePin: journey.reference }),
           // The host THIS run executes under, so the manager negotiates as that
           // host. An environment pins its own, and the browser's pins come from
@@ -280,13 +280,13 @@ export async function startHostedEval(
       try {
         prepared = await prepareEvalRun(manager, {
           ...body,
-          ...(journey && { journey }),
+          journey, benchmark,
           ...(source === "api" && { source, launchContext: readLaunchContext(c) }),
           sharedSkillBearer,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
           } : {}),
-          ...(!journey && (await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
+          ...(!benchmark && !journey && (await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
           convexAuthToken,
           ...(preflightEnvironment
             ? { resolvedEnvironment: preflightEnvironment }
