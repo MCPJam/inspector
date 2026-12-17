@@ -22,6 +22,7 @@ import {
   readAcceptedFindings,
   readApprovalStatus,
   readEvaluatorDraft,
+  readFindingResolution,
   readNotes,
   readQueue,
   readReviewEvidence,
@@ -298,6 +299,26 @@ review.post("/projects/:projectId/review-findings/evaluator-draft", async (c) =>
       acceptedAt: decidedAt,
     });
     return v1Resource(c, draft);
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+const acceptanceQuery = evaluatorDraft.omit({ toolName: true }).extend({
+  decidedAt: z.coerce.number().int().positive(),
+});
+
+review.get("/projects/:projectId/review-findings/resolution", async (c) => {
+  const projectId = projectIdOf(c);
+  const { runId, decidedAt, ...scope } = parseWithSchema(acceptanceQuery, c.req.query());
+  try {
+    const summary = await readFindingResolution(c, {
+      projectId,
+      ...scope,
+      sourceRunId: runId,
+      acceptedAt: decidedAt,
+    });
+    return v1Resource(c, summary);
   } catch (error) {
     throw gatedReadError(error, "Review finding", "v1.review");
   }

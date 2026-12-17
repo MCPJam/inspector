@@ -3,6 +3,7 @@ import type { PlatformOperation } from "./operations.js";
 import { resolveProjectOrThrow } from "./operation-support.js";
 import { operationInputError } from "./resource-selectors.js";
 import { noPermalink } from "./permalinks.js";
+import type { PlatformClimbStarted } from "./climb-types.js";
 import type { PlatformEvalRunCreated } from "./types.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]+$/);
@@ -18,6 +19,38 @@ const pin = z.discriminatedUnion("kind", [
     mockVersion: z.number().int().positive(),
   }),
 ]);
+
+const startInput = z.strictObject({
+  project: z.string().optional(),
+  runId: id,
+  serverId: id,
+  objective: z.enum(["pass_rate", "tokens"]),
+  findingId: id.optional(),
+});
+
+export const startExperimentOperation: PlatformOperation<
+  z.infer<typeof startInput>,
+  PlatformClimbStarted
+> = {
+  name: "start_experiment",
+  title: "Start an Experiment",
+  description:
+    "Start from a completed run and its registered server. Optionally cite a finding as the reason. This does not run a round.",
+  readOnly: false,
+  risk: "none",
+  permalink: noPermalink(
+    "no-addressable-resource",
+    "Open the Experiment in Inspector."
+  ),
+  inputSchema: startInput,
+  async execute({ project: selector, ...input }, context) {
+    const { project } = await resolveProjectOrThrow(context, selector);
+    return context.client.startClimb(
+      { projectId: project.id, ...input },
+      { signal: context.signal }
+    );
+  },
+};
 
 const inputSchema = z.strictObject({
   project: z.string().optional(),
