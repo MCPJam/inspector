@@ -909,6 +909,16 @@ describe("listEvalSuitesOperation", () => {
 });
 
 describe("listEvalSuiteRunsOperation", () => {
+  it("marks a one-run window as bounded, not complete history", async () => {
+    const { client } = makeClient();
+    const result = await listEvalSuiteRunsOperation.execute(
+      { suite: "smoke", limit: 1 },
+      { client }
+    );
+    expect(result.items).toEqual([RUN]);
+    expect(result.historyCoverage).toBe("bounded");
+  });
+
   it("resolves the suite by name and forwards the limit", async () => {
     const { client, fetchMock } = makeClient();
 
