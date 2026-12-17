@@ -102,6 +102,7 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Recovers a signed-in member’s Journey from its original launch key. Agent launches check replay internally.",
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewQueue:similarSessions": "Only a reviewer compares sessions from their own notes after revealing outcomes.",
+  "evalRunStarts:decideBenchmarkApproval": "Only a member may grant or decline spending in Inspector.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
   "reviewFindings:getResolution": "Only members can inspect private verification evidence.",

@@ -20,6 +20,8 @@ import {
   deleteNote,
   editNote,
   readAcceptedFindings,
+  requestBenchmarkApproval,
+  reviewBenchmarkApproval,
   readApprovalStatus,
   readEvaluatorDraft,
   readFindingResolution,
@@ -107,6 +109,41 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
     );
   } catch (error) {
     throw gatedReadError(error, "Eval run", "v1.review");
+  }
+});
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalRequest = z.strictObject({
+  suiteId: text,
+  caseIds: z.array(text).min(1).max(64).optional(),
+  environmentIds: z.array(text).min(1).max(64).optional(),
+  repetitions: z.number().int().min(1).max(64),
+  planHash: digest,
+  inputHash: digest,
+});
+
+review.post("/projects/:projectId/benchmark-approvals", async (c) => {
+  const projectId = projectIdOf(c);
+  const { planHash, inputHash, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
+  try {
+    return v1Resource(c, await requestBenchmarkApproval(c, {
+      request: { ...selection, projectId }, planHash, inputHash,
+    }));
+  } catch (error) {
+    throw gatedWriteError(error, "Benchmark approval");
+  }
+});
+
+review.get("/projects/:projectId/benchmark-approvals/:requestId", async (c) => {
+  const projectId = projectIdOf(c);
+  try {
+    const { requestId, suiteId, planHash, inputHash, expiresAt, limitMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, allowanceId } =
+      await reviewBenchmarkApproval(c, { projectId, requestId: c.req.param("requestId") });
+    return v1Resource(c, { projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, ...(status === "active" && { allowanceId }) });
+  } catch (error) {
+    throw gatedReadError(error, "Benchmark approval", "v1.review");
   }
 });
 

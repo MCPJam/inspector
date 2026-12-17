@@ -11,6 +11,7 @@ const pin = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("preview"),
     serverId: id,
+    catalogHash: z.string().regex(/^[a-f0-9]{64}$/),
     buildId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:+-]{0,127}$/),
   }),
   z.strictObject({

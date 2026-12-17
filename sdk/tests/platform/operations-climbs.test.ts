@@ -703,8 +703,8 @@ describe("hosted Experiment rounds", () => {
       aimKey: "tokens",
       planHash: "plan",
       controlRunId: "base",
-      control: { kind: "preview", serverId: "real", buildId: "search-001" },
-      candidate: { kind: "preview", serverId: "preview", buildId: "search-002" },
+      control: { kind: "preview", serverId: "real", buildId: "search-001", catalogHash:"a".repeat(64) },
+      candidate: { kind: "preview", serverId: "preview", buildId: "search-002",catalogHash:"b".repeat(64) },
     });
     await expect(operation.execute(input, { client })).resolves.toMatchObject({ runId: "changed" });
     expect(bodyOf(route)).toMatchObject({
