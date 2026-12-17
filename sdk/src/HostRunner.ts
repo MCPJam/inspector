@@ -287,7 +287,7 @@ type StartedToolCall = {
  * @example
  * ```typescript
  * const manager = new MCPClientManager({
- *   everything: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"] },
+ *   everything: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"] },
  * });
  * await manager.connectToServer("everything");
  *
@@ -298,7 +298,7 @@ type StartedToolCall = {
  * });
  *
  * const result = await runner.run("Add 2 and 3");
- * console.log(result.toolsCalled()); // ["add"]
+ * console.log(result.toolsCalled()); // ["get-sum"]
  * console.log(result.text); // "The result of adding 2 and 3 is 5."
  * ```
  */
