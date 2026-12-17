@@ -310,7 +310,9 @@ describe("Accepted finding follow-up", () => {
     renderWithProviders(actions);
     inspect();
     click("Iteration 1");
-    await screen.findByText(/no readable evidence/i);
+    await screen.findByText(
+      trace === null ? /couldn’t load the trace/i : /no readable evidence/i,
+    );
     expect(screen.getByRole("button", { name: "Confirm fix" })).toBeDisabled();
   });
   it.each(["trace", "check"] as const)(
