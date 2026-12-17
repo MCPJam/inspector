@@ -42,7 +42,7 @@ async function showChat(page: Page) {
 async function showFailure(page: Page) {
   await page.getByRole("button", { name: /Inspect Unknown city/ }).click();
   await page.getByRole("button", { name: "Open iteration 2 details" }).click();
-  const drawer = page.getByRole("dialog", { name: "#2 Weather reliability" });
+  const drawer = page.getByRole("dialog", { name: "Iteration #2" });
   await expect(drawer).toBeVisible();
   await drawer.getByRole("tab", { name: "User-value chain" }).click();
   const userValue = drawer.getByTestId("user-value-stage-userValue");

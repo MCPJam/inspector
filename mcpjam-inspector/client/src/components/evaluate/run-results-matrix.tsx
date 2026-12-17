@@ -22,8 +22,6 @@ import {
   average,
   compactMetric,
   formatCostOrDash,
-  formatRelativeTime,
-  formatRunId,
   iterationLatencyP50,
   iterationLatencyP95,
   runClientLogo,
@@ -31,6 +29,10 @@ import {
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
 import { computeIterationResult } from "../evals/pass-criteria";
+import {
+  IterationResultBadge,
+  IterationResultMetadata,
+} from "../evals/iteration-result-header";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -50,7 +52,7 @@ import { cellStatus, type CellStatus } from "./run-queue-model";
 import { CellResults } from "./run-results-cell";
 import { CaseIterations } from "./run-result-pages/case-iterations";
 import { IterationReport } from "./run-result-pages/iteration-report";
-import { IterationResultBadge } from "./run-result-pages/result-page-parts";
+import { outcomeLabel } from "./run-result-pages/outcome";
 import {
   trackCaseResultViewed,
   trackIterationViewed,
@@ -693,22 +695,27 @@ function IterationDrawer({
       <EvalInspectHeader
         crumb={
           <>
-            {caseTitle} <span aria-hidden="true">›</span> Run #
-            {target.run.runNumber}
+            {caseTitle} <span aria-hidden="true">›</span>{" "}
+            {suiteName ?? target.run.name ?? "Run"} #{target.run.runNumber}
           </>
         }
         onBack={onBack}
         backAriaLabel="Back to test case iterations"
-        title={`#${iterationNumber} ${suiteName ?? target.run.name ?? "Run"}`}
-        badge={<IterationResultBadge result={result} />}
-        description={
-          <>
-            {target.client} · {target.model} ·{" "}
-            {formatRelativeTime(
-              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt,
-            )}{" "}
-            · {formatRunId(iteration._id)}
-          </>
+        title={`Iteration #${iterationNumber}`}
+        badge={
+          <IterationResultBadge result={result} label={outcomeLabel(result)} />
+        }
+        metadata={
+          <IterationResultMetadata
+            clientName={target.client}
+            clientLogo={runClientLogo(target.run)}
+            model={target.model}
+            timestamp={
+              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
+            }
+            iterationId={iteration._id}
+            density="compact"
+          />
         }
       />
       {/* `fill` keeps IterationDetails / TraceViewer in a definite flex
