@@ -9,7 +9,7 @@ import { createConvexClient } from "./convex-client.js";
 
 const fn = {
   requestApproval: makeFunctionReference<"mutation">("evalRunStarts:requestBenchmarkApproval"),
-  reviewApproval: makeFunctionReference<"query">("evalRunStarts:reviewBenchmarkApproval"),
+  reviewApproval: makeFunctionReference<"mutation">("evalRunStarts:resumeBenchmarkApproval"),
   approval: makeFunctionReference<"query">("evalRunStarts:approvalStatus"),
   evidence: makeFunctionReference<"mutation">("reviewQueue:searchEvidence"),
   status: makeFunctionReference<"mutation">("reviewQueue:decisionStatus"),
@@ -60,7 +60,7 @@ export const requestBenchmarkApproval = async (c: Context, args: Row) =>
   (await client(c)).mutation(fn.requestApproval, args);
 
 export const reviewBenchmarkApproval = async (c: Context, args: { projectId: string; requestId: string }) =>
-  (await client(c)).query(fn.reviewApproval, args);
+  (await client(c)).mutation(fn.reviewApproval, args);
 
 export const readApprovalStatus = async (
   c: Context,

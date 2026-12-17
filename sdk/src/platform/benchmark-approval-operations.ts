@@ -87,7 +87,7 @@ export const getBenchmarkApprovalOperation: PlatformOperation<
   name: "get_benchmark_approval",
   title: "Check Benchmark approval",
   description:
-    "Check the saved request after a restart. Wait for a member while pending. Recheck the exact plan before launch. Never substitute a different plan or retry a declined request.",
+    "Check the saved request after a restart. Wait for a member while pending. When active, pass project and the fields of selection to plan_eval_benchmark. Stop if selection is missing or planHash, inputHash or pins differ. Never substitute a different plan or retry a declined request.",
   inputSchema: reference,
   readOnly: true,
   permalink: derivePermalinks(approvalLink),
@@ -102,7 +102,7 @@ export const getBenchmarkApprovalOperation: PlatformOperation<
       nextAction:
         result.status === "pending"
           ? "await_member_decision"
-          : result.status === "active" && result.allowanceId
+          : result.status === "active" && result.allowanceId && result.selection && result.pins
             ? "check_plan"
             : "stop",
     };
