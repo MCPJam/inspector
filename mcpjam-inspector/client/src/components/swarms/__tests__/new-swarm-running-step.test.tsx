@@ -1518,8 +1518,31 @@ describe("NewSwarmRunningStep — frame copy", () => {
         runStatus: "running",
         goal: "Verify echo",
         liveMessageCount: 0,
+        sessionsLoaded: true,
       }).headline,
     ).toBe("Didn't run: Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 0,
+        sessionsLoaded: false,
+      }).headline,
+    ).toBe("Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 2,
+        sessionsLoaded: false,
+      }).headline,
+    ).toBe("Ended early: Verify echo");
 
     expect(
       slotView({
@@ -1529,7 +1552,8 @@ describe("NewSwarmRunningStep — frame copy", () => {
           messageCount: 0,
           verdict: {
             lifecycle: "broke",
-            verdict: "passed",
+            verdict: "notEstablished",
+            reason: "executionFailed",
             grading: { state: "settled" },
           },
         },
