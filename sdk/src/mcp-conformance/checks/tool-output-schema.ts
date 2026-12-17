@@ -255,6 +255,7 @@ export async function gradeToolOutputSchemas(
     );
   }
   if (
+    interruptedCall === undefined &&
     inputRequired.length > 0 &&
     inputRequired.length === fixtures.filter((fixture) => declared.has(fixture.toolName)).length
   ) {

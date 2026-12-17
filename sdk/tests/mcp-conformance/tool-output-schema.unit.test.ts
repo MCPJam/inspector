@@ -30,9 +30,9 @@ function outputSchema($schema?: unknown) {
 
 interface ScriptedTool {
   name: string;
-  outputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   /** What the tool returns as `structuredContent`. */
-  returns: Record<string, unknown> | Error;
+  returns: Record<string, unknown> | Error | "input_required";
 }
 
 const BROKEN = { value: 7 };
@@ -68,6 +68,9 @@ function scriptedFetch(tools: ScriptedTool[]): typeof fetch {
       case "tools/call": {
         const called = tools.find((tool) => tool.name === body.params?.name);
         if (called?.returns instanceof Error) throw called.returns;
+        if (called?.returns === "input_required") {
+          return ok({ resultType: "input_required" });
+        }
         return ok({
           content: [{ type: "text", text: "done" }],
           structuredContent: called?.returns,
@@ -113,6 +116,15 @@ describe("transport loss during output validation", () => {
       status: "skipped",
       skipReason: "could-not-run",
     });
+    expect(check.error?.message).toContain("transport loss");
+  });
+
+  it("does not dismiss a lost call when every known schema awaits input", async () => {
+    const check = await runCheck([
+      { name: "waiting", outputSchema: outputSchema(), returns: "input_required" },
+      { name: lost.name, returns: lost.returns },
+    ]);
+    expect(check.skipReason).toBe("could-not-run");
     expect(check.error?.message).toContain("transport loss");
   });
 
