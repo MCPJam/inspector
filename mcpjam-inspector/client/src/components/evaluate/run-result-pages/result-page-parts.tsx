@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
+import { IterationResultBadge as SharedIterationResultBadge } from "@/components/evals/iteration-result-header";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
-import { IterationResultBadge as SharedIterationResultBadge } from "@/components/evals/iteration-result-header";
 import { outcomeLabel } from "./outcome";
 
 export function ResultPageTitle({
@@ -24,9 +24,7 @@ export function ResultPageTitle({
           </h1>
           {badge}
         </div>
-        {meta ? (
-          <p className="text-sm text-muted-foreground">{meta}</p>
-        ) : null}
+        {meta ? <p className="text-sm text-muted-foreground">{meta}</p> : null}
       </div>
       {actions ? (
         <div className="flex shrink-0 items-center gap-2">{actions}</div>
@@ -35,10 +33,12 @@ export function ResultPageTitle({
   );
 }
 
-export function IterationResultBadge({ result }: { result: string }) {
-  return (
-    <SharedIterationResultBadge result={result} label={outcomeLabel(result)} />
-  );
+export function IterationResultBadge({
+  result,
+  label = outcomeLabel(result),
+  ...props
+}: { result: string; label?: string; className?: string; "data-testid"?: string }) {
+  return <SharedIterationResultBadge result={result} label={label} {...props} />;
 }
 
 /**
