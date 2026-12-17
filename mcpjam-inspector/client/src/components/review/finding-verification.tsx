@@ -163,6 +163,13 @@ function RunEvidence({ scope, runId }: { scope: FindingScope; runId: string }) {
       </p>
     );
   if (!data) return <p role="status">Checking evidence…</p>;
+  if (
+    data.state === "verified" &&
+    data.history.some(
+      (event) => event.state === "verified" && event.runId === runId,
+    )
+  )
+    return <p role="status">Fix verified on this run.</p>;
   const { evidence, link, revisionNumber } = data;
   if (
     !evidence?.iterationIds.length ||
