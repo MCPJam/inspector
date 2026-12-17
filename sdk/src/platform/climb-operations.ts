@@ -103,7 +103,10 @@ export type StartClimbResult = Scoped<{
 }>;
 export type GetClimbResult = Scoped<PlatformClimbRead>;
 export type GetClimbChangesResult = Scoped<PlatformClimbChanges>;
-export type ListClimbsResult = Scoped<{ climbs: PlatformClimb[] }>;
+export type ListClimbsResult = Scoped<{
+  historyCoverage: "bounded";
+  climbs: PlatformClimb[];
+}>;
 export type StopClimbResult = Scoped<{ stopped: true }>;
 export type SubmitClimbRoundResult = Scoped<{
   climb: string;
@@ -205,14 +208,14 @@ export const listClimbsOperation: PlatformOperation<ListClimbsInput, ListClimbsR
   name: "list_climbs",
   title: "List climbs",
   description:
-    "List the project's climbs, newest first: each with its server, suite, baseline run, targets, state (ready, running or stopped) and best run so far.",
+    "List the project's climbs, newest first: each with its server, suite, baseline run, targets, state (ready, running or stopped) and best run so far. This is a bounded history without continuation. Missing entries do not establish absence.",
   readOnly: true,
   permalink: noLink,
   inputSchema: listInput,
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
     const listed = await context.client.listClimbs({ projectId: project.id }, { signal: context.signal });
-    return { ...listed, project: toSelectedProjectInfo(project) };
+    return { ...listed, historyCoverage: "bounded", project: toSelectedProjectInfo(project) };
   },
 };
 

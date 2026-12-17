@@ -92,7 +92,7 @@ export interface PlatformResourceRef {
   /** Open the browser pane only for a conversation known to have a browser. */
   browser?: boolean;
   /** A finding on this Benchmark run. Only accepted references carry the saved decision time. */
-  review?: { findingId: string; decidedAt?: number };
+  review?: { findingId?: string; decidedAt?: number };
   /** Overrides the route's default label ("View run", "Open suite", …). */
   label?: string;
 }
@@ -558,7 +558,7 @@ export function buildAppPermalink(
   if (resource.type === "eval_run" && resource.review) {
     const { findingId, decidedAt } = resource.review;
     const suiteId = ancestorIds[0];
-    if (!suiteId || !findingId.trim()) {
+    if (!suiteId || (findingId !== undefined && !findingId.trim())) {
       throw new PlatformPermalinkError(
         "A review link needs a Benchmark and a finding."
       );
@@ -566,9 +566,9 @@ export function buildAppPermalink(
     url.searchParams.set("view", "review");
     url.searchParams.set("previewTab", "benchmarks");
     url.searchParams.set("benchmark", suiteId);
-    url.searchParams.set("findingId", findingId.trim());
+    if (findingId) url.searchParams.set("findingId", findingId.trim());
     if (decidedAt !== undefined) {
-      if (!Number.isFinite(decidedAt) || decidedAt < 0) {
+      if (!findingId || !Number.isSafeInteger(decidedAt) || decidedAt <= 0) {
         throw new PlatformPermalinkError(
           "A review link needs a valid decision time."
         );

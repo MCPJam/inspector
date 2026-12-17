@@ -712,6 +712,13 @@ describe("Preview decision links", () => {
     parent: { type: "eval_suite", id: "suite" },
   };
 
+  it("opens the run’s Review before a finding exists", () => {
+    expect(build({ ...run, review: {} }).path).toBe(
+      `/evaluate/suite/suite/runs/run?view=review&previewTab=benchmarks&benchmark=suite&project=${PROJECT}`
+    );
+    expect(() => build({ ...run, review: { decidedAt: 1 } })).toThrow(PlatformPermalinkError);
+  });
+
   it("selects the finding without turning its ID into query parameters", () => {
     const findingId = "item&project=other";
     const pending = build({ ...run, review: { findingId } });

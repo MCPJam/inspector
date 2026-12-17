@@ -176,7 +176,8 @@ describe("review operations", () => {
     const { client, requests } = clientWith({ [`GET ${BASE}/review-findings`]: { findings: [] } });
     expect(await fail(run(listReviewFindingsOperation, {}, client))).toContain("exactly one");
     await run(listReviewFindingsOperation, { run: "r1" }, client);
-    await run(listReviewFindingsOperation, { status: "accepted" }, client);
+    const accepted = await run(listReviewFindingsOperation, { status: "accepted" }, client);
+    expect(accepted.historyCoverage).toBe("bounded");
     expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects")).slice(-2)).toEqual([
       `GET ${BASE}/review-findings?run=r1`,
       `GET ${BASE}/review-findings?status=accepted`,
