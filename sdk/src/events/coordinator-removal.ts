@@ -41,11 +41,11 @@ export async function stepPause(
   const recovered: SubscriptionPatch = {};
   // A restart can subscribe successfully but lose its commit to Pause.
   // The predecessor's allocation key still identifies the new receiver.
-  if (record.mode === "webhook" && record.slotId && !record.callbackUrl) {
+  if (record.mode === "webhook" && !record.callbackUrl) {
     try {
       const inbox = await ctx.options.inbox(record);
       const replacement = (await unrecordedAllocations(record, inbox)).at(-1);
-      if (replacement && replacement.state !== "expired") {
+      if (replacement) {
         recovered.slotId = replacement.slotId;
         recovered.callbackUrl = replacement.callbackUrl;
       }
@@ -73,7 +73,14 @@ export async function stepPause(
     if (slotId) {
       try {
         const inbox = await ctx.options.inbox(record);
-        await inbox.unbind(slotId);
+        try {
+          await inbox.unbind(slotId);
+        } catch (error) {
+          // Expiry stops delivery, not the upstream subscription. Only
+          // confirmed expiry makes unbind unnecessary after unsubscribe.
+          if ((await inbox.getSecret(slotId)).state !== "expired") throw error;
+          recovered.callbackUrl = undefined;
+        }
       } catch (error) {
         return ctx.fail(record, "inbox/unbind", error);
       }
