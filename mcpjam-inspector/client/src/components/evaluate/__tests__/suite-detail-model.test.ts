@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { EvalCase, EvalIteration, EvalSuite, EvalSuiteRun } from "../../evals/types";
+import { runMetricsFromIterations } from "../../evals/run-metrics";
 import {
   SUITE_RUN_HISTORY_PAGE_SIZE,
   buildSuiteRunHistoryAggregates,
-  buildSuiteRunHistoryRows,
+  buildSuiteRunHistoryRowsFromMetrics,
   buildSuiteTestCaseRows,
   filterSuiteRunHistoryRows,
   formatRunHistoryDate,
@@ -198,37 +199,37 @@ describe("runPlatformLabel", () => {
   });
 });
 
-describe("buildSuiteRunHistoryRows", () => {
+describe("buildSuiteRunHistoryRowsFromMetrics", () => {
   it("uses launch time consistently with global Runs, even when an older run finishes later", () => {
-    const rows = buildSuiteRunHistoryRows([
+    const rows = buildSuiteRunHistoryRowsFromMetrics([
       makeRun({ _id: "older", createdAt: 100, completedAt: 900 }),
       makeRun({ _id: "newer", createdAt: 200, completedAt: 300 }),
-    ], [], makeSuite(), new Map(), false);
+    ], new Map(), makeSuite(), new Map(), false);
     expect(rows.map(row => row.runId)).toEqual(["newer", "older"]);
     expect(rows[0].date).toBe(200);
   });
 
   it("preserves the recorded SDK client name and version after a rename", () => {
-    const rows = buildSuiteRunHistoryRows([makeRun({
+    const rows = buildSuiteRunHistoryRowsFromMetrics([makeRun({
       _id: "sdk-run", source: "sdk", client: {
         source: "sdk", name: "Original name", namedHostId: "client1",
         hostConfigId: "config1", versionId: "version1", versionNumber: 1,
       },
-    })], [], makeSuite(), new Map([["client1", "Renamed client"]]), false);
+    })], new Map(), makeSuite(), new Map([["client1", "Renamed client"]]), false);
     expect(rows[0]).toMatchObject({ client: "Original name", clientId: "client1", clientVersionId: "version1", clientVersionNumber: 1 });
   });
 
   it("shows the frozen client model before any iterations arrive", () => {
-    const rows = buildSuiteRunHistoryRows(
+    const rows = buildSuiteRunHistoryRowsFromMetrics(
       [makeRun({ _id: "pending", effectiveModelId: "claude-sonnet", status: "pending" })],
-      [], makeSuite(), new Map(), false,
+      new Map(), makeSuite(), new Map(), false,
     );
     expect(rows[0].models).toEqual(["claude-sonnet"]);
     expect(rows[0].latencyMs).toBeNull();
   });
 
   it("builds newest-first rows with real pass rate, platform, and models", () => {
-    const rows = buildSuiteRunHistoryRows(
+    const rows = buildSuiteRunHistoryRowsFromMetrics(
       [
         makeRun({
           _id: "old",
@@ -246,41 +247,51 @@ describe("buildSuiteRunHistoryRows", () => {
           summary: { total: 1, passed: 0, failed: 1, passRate: 0 },
         }),
       ],
-      [
-        makeIteration({
-          _id: "i-old",
-          suiteRunId: "old",
-          result: "passed",
-          tokensUsed: 100,
-          actualToolCalls: [{ toolName: "pay", arguments: {} }],
-          startedAt: 1_000,
-          updatedAt: 2_000,
-          testCaseSnapshot: {
-            title: "ok",
-            query: "",
-            provider: "openai",
-            model: "gpt-5-nano",
-            expectedToolCalls: [],
-          },
-        }),
-        makeIteration({
-          _id: "i-new",
-          suiteRunId: "new",
-          result: "failed",
-          resultSource: "reported",
-          error: "card declined",
-          tokensUsed: 50,
-          startedAt: 5_000,
-          updatedAt: 6_500,
-          testCaseSnapshot: {
-            title: "checkout",
-            query: "",
-            provider: "openai",
-            model: "claude-haiku",
-            expectedToolCalls: [],
-          },
-        }),
-      ],
+      new Map([
+        [
+          "old",
+          runMetricsFromIterations([
+            makeIteration({
+              _id: "i-old",
+              suiteRunId: "old",
+              result: "passed",
+              tokensUsed: 100,
+              actualToolCalls: [{ toolName: "pay", arguments: {} }],
+              startedAt: 1_000,
+              updatedAt: 2_000,
+              testCaseSnapshot: {
+                title: "ok",
+                query: "",
+                provider: "openai",
+                model: "gpt-5-nano",
+                expectedToolCalls: [],
+              },
+            }),
+          ]),
+        ],
+        [
+          "new",
+          runMetricsFromIterations([
+            makeIteration({
+              _id: "i-new",
+              suiteRunId: "new",
+              result: "failed",
+              resultSource: "reported",
+              error: "card declined",
+              tokensUsed: 50,
+              startedAt: 5_000,
+              updatedAt: 6_500,
+              testCaseSnapshot: {
+                title: "checkout",
+                query: "",
+                provider: "openai",
+                model: "claude-haiku",
+                expectedToolCalls: [],
+              },
+            }),
+          ]),
+        ],
+      ]),
       makeSuite({ defaultPassCriteria: { minimumPassRate: 80 } }),
       new Map([["host-1", "Claude"]]),
       false,
@@ -536,6 +547,23 @@ describe("suiteRunBlockedReason", () => {
         runningTestCase: false,
       }),
     ).toBeNull();
+  });
+
+  it("blocks a run whose server group has a deleted server", () => {
+    expect(
+      suiteRunBlockedReason({
+        caseCount: 1,
+        hasServersConfigured: true,
+        isEnvironmentSuite: true,
+        isRerunning: false,
+        isReplaying: false,
+        runningTestCase: false,
+        deletedServerReason:
+          'Server "billing" in this suite\'s server group was deleted. Pick another server or group in suite settings.',
+      }),
+    ).toBe(
+      'Server "billing" in this suite\'s server group was deleted. Pick another server or group in suite settings.',
+    );
   });
 });
 

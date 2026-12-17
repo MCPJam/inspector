@@ -46,7 +46,7 @@ export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows)
     title: coverage.messageField
       ? getCaniuseSupportLabel(group.status, coverage.messageField)
       : group.status === "untested"
-      ? group.title
+      ? coverage.isContextDelivery ? "Not yet tested" : group.title
       : capabilityResultLabel(
           group.status,
           coverage.isFrameNesting ? "sandbox.doubleIframed" : undefined,
