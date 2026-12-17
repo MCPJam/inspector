@@ -11,7 +11,7 @@ import { serve, type ServerType } from "@hono/node-server";
 import { Hono } from "hono";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { buildWebhookHeaders } from "@mcpjam/sdk/events";
-import type { EventsFeedEntryView, EventsStreamFrame } from "@/shared/events-api";
+import type { EventsFeedEntryView, EventsStreamFrame, EventsSubscriptionView } from "@/shared/events-api";
 import {
   startEventsFixture,
   type EventsFixtureHandle,
@@ -452,6 +452,56 @@ describe("local events routes", () => {
 
     const rotated = await call("POST", `/subscriptions/${id}/rotate`);
     expect(rotated.status).toBe(200);
+  });
+
+  it.each(["Subscribe", "Resume"])("%s replaces a terminated webhook in place", async (action) => {
+    const document_id = "restart_" + action;
+    const request = {
+      serverId: SERVER_ID,
+      eventName: "comment.created",
+      arguments: { document_id },
+      mode: "webhook",
+      host: null,
+      overrides: ["insecure-local-receiver"],
+    };
+    const { id } = (await call("POST", "/subscriptions", request)).body.subscription;
+    const current = async (): Promise<EventsSubscriptionView> =>
+      (await call("GET", "/subscriptions")).body.subscriptions.find(
+        (row: EventsSubscriptionView) => row.id === id,
+      );
+    await vi.waitFor(async () => expect((await current()).observedState).toBe("active"));
+    const before = await current();
+    const old = fixture.subscriptions().find((row) => row.url === before.callbackUrl)!;
+    await fixture.sendControl(old.id, {
+      type: "terminated",
+      error: { code: -32012, message: "Forbidden" },
+    });
+    expect((await current()).observedState).toBe("terminated");
+    const restart = action === "Subscribe"
+      ? await call("POST", "/subscriptions", request)
+      : await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+    expect(restart.body.subscription).toMatchObject({ id, observedState: "pending" });
+    expect(restart.body.subscription).not.toHaveProperty("serverSubscriptionId");
+    expect(restart.body.subscription).not.toHaveProperty("callbackVerifiedAt");
+    await vi.waitFor(async () => expect((await current()).observedState).toBe("active"));
+    const after = await current();
+    expect(after.callbackUrl).not.toBe(old.url);
+    expect(after.serverSubscriptionId).not.toBe(old.id);
+    expect(after.callbackVerifiedAt).toEqual(expect.any(Number));
+
+    const body = JSON.stringify({
+      eventId: "late_" + action, name: request.eventName,
+      timestamp: new Date().toISOString(), data: { document_id },
+    });
+    const headers = await buildWebhookHeaders({
+      secrets: old.secrets, webhookId: "late_" + action, body,
+      subscriptionId: old.id, timestampSeconds: Math.floor(Date.now() / 1000),
+    });
+    expect((await fetch(old.url, { method: "POST", body, headers })).status).toBe(410);
+    await fixture.emit(request.eventName, { document_id, comment_id: "new", text: "ok" });
+    const entries = (await feed()).filter((entry) => entry.logicalSubscriptionId === id);
+    expect(entries.map((entry) => entry.kind)).toEqual(["terminated", "event"]);
+    expect(entries[1].serverSubscriptionId).toBe(after.serverSubscriptionId);
   });
 
   it("validates custom URLs and pins a live subscription to its receiver", async () => {

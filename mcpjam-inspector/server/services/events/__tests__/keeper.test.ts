@@ -201,6 +201,39 @@ describe("events keeper", () => {
     );
   });
 
+  it("retires the terminated slot and retries the same replacement after a lost commit", async () => {
+    const subscription = row();
+    const { fixture, stub, deps, commits } = await setup(subscription);
+    await runKeeperTick(deps, "inspector-test");
+    const old = fixture.subscriptions()[0]!;
+    await fixture.sendControl(old.id, {
+      type: "terminated",
+      error: { code: -32012, message: "Forbidden" },
+    });
+    subscription.generation++;
+    subscription.inboxId = stub.memory.inboxId;
+    subscription.slotId = String(commits[0]!.patch.slotId);
+    await runKeeperTick(deps, "inspector-test");
+    expect(stub.requests).toContainEqual(expect.objectContaining({
+      method: "POST",
+      path: `/admin/i/${subscription.inboxId}/slots/${subscription.slotId}/unbind`,
+      body: { replace: true },
+    }));
+    expect(stub.memory.slotState(subscription.slotId)?.state).toBe("expired");
+    const replacement = fixture.subscriptions()[0]!;
+    expect(replacement.id).not.toBe(old.id);
+    expect(replacement.url).not.toBe(old.url);
+    await runKeeperTick(deps, "inspector-test");
+    expect(fixture.subscriptions()).toHaveLength(1);
+    for (const commit of commits.slice(1)) {
+      expect(commit.patch).toMatchObject({
+        observedState: "active",
+        callbackUrl: replacement.url,
+        serverSubscriptionId: replacement.id,
+      });
+    }
+  });
+
   it("swallows a stale (409) commit and reports it", async () => {
     const { deps, backend } = await setup(row({ mode: "poll" }));
     backend.commitSubscription.mockRejectedValueOnce(

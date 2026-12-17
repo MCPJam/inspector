@@ -450,6 +450,30 @@ describe("EventsTab (hosted)", () => {
     expect(screen.getByRole("radio", { name: /Poll/ })).toBeChecked();
   });
 
+  it("resumes a terminated subscription and only shows Subscribed once live", async () => {
+    hostedRows = [{ ...hostedRow, observedState: "terminated" }];
+    const tab = () => (
+      <EventsTab serverConfig={serverConfig()} serverName="github" projectId="proj_1" />
+    );
+    const { rerender } = render(tab());
+    await screen.findByTestId("events-activity");
+    await openWorkspaceView("Subscriptions");
+    const card = await screen.findByTestId("subscription-sub_convex_1");
+    fireEvent.click(within(card).getByRole("button", { name: "Resume" }));
+    await waitFor(() =>
+      expect(mutations.get(EVENT_SUBSCRIPTIONS_API.setDesiredState)).toHaveBeenCalledWith({
+        subscriptionId: hostedRow._id,
+        desiredState: "active",
+      }),
+    );
+    hostedRows = [{ ...hostedRow, generation: 2, observedState: "pending" }];
+    rerender(tab());
+    expect(within(card).getByTestId("observed-state")).toHaveTextContent("Connecting");
+    hostedRows = [{ ...hostedRow, generation: 2 }];
+    rerender(tab());
+    expect(within(card).getByTestId("observed-state")).toHaveTextContent("Subscribed");
+  });
+
   it("pauses through setDesiredState and loads slot rejections", async () => {
     mockFetchSlotState.mockResolvedValue({
       state: "active",

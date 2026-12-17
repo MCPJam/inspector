@@ -307,8 +307,13 @@ export class HttpInboxClient implements InboxPort {
     };
   }
 
-  async unbind(slotId: string): Promise<void> {
-    await this.request("slot unbind", "POST", this.slotPath(slotId, "unbind"));
+  async unbind(slotId: string, options?: { replace: true }): Promise<void> {
+    try {
+      await this.request("slot unbind", "POST", this.slotPath(slotId, "unbind"), options);
+    } catch (error) {
+      if (options?.replace && error instanceof InboxHttpError && error.httpStatus === 404) return;
+      throw error;
+    }
   }
 
   async rotate(slotId: string, overlapMs?: number): Promise<{ secret: string }> {

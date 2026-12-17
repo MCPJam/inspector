@@ -232,6 +232,18 @@ export class LocalEventsRuntime {
       if (local.record.desiredState === "removed" && local.record.mode === "webhook") {
         local.record = { ...local.record, nextActionAt: this.clock.now() };
         this.kick();
+      } else if (entry.kind === "terminated" && entry.slotId) {
+        // A signed control may beat the subscribe response. Keep its slot
+        // for replacement and fence the in-flight step with a new generation.
+        local.record = {
+          ...local.record,
+          slotId: entry.slotId,
+          observedState: "terminated",
+          terminatedError: entry.error,
+          generation: local.record.generation + 1,
+          nextActionAt: IDLE_NEXT_ACTION_AT,
+        };
+        this.publish(local);
       } else if (entry.kind === "event" && !entry.quarantined) {
         const first = local.lastWebhookAt === undefined;
         local.lastWebhookAt = entry.receivedAt;
@@ -245,7 +257,7 @@ export class LocalEventsRuntime {
     return subscriptionView(local.record, {
       locality: "local",
       receiverKind: local.receiver?.kind,
-      callbackVerifiedAt: slotId ? this.inbox.slotState(slotId)?.verifiedAt : undefined,
+      callbackVerifiedAt: slotId && local.record.callbackUrl ? this.inbox.slotState(slotId)?.verifiedAt : undefined,
       lastWebhookAt: local.lastWebhookAt,
       host: local.host,
       overrides: local.overrides,
@@ -363,7 +375,9 @@ export class LocalEventsRuntime {
           );
         }
         this.requireWebhookConsent(receiver, request.overrides);
-        return this.view(existing);
+        return existing.record.observedState === "terminated"
+          ? this.setDesiredState(existing.record.id, "active")
+          : this.view(existing);
       }
     }
     this.requireWebhookConsent(receiver, request.overrides);
@@ -438,6 +452,19 @@ export class LocalEventsRuntime {
       desiredState === "active" &&
       ["paused_auth", "error", "terminated"].includes(next.observedState)
     ) {
+      if (next.observedState === "terminated") {
+        // Retain slotId as the predecessor, never reuse its callback or cursor.
+        delete next.callbackUrl;
+        delete next.serverSubscriptionId;
+        delete next.conflictingServerSubscriptionId;
+        delete next.lastCursor;
+        delete next.refreshBefore;
+        delete next.deliveryStatus;
+        delete next.rotation;
+        delete next.lastGapAt;
+        delete next.lastHealthCheckAt;
+        delete local.lastWebhookAt;
+      }
       // Resuming from a state that waits for the user is the local
       // equivalent of "reauthorize": start over from pending.
       next = { ...next, observedState: "pending", consecutiveFailures: 0 };

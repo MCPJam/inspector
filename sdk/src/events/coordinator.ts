@@ -231,6 +231,15 @@ export class EventsCoordinator {
     let slotId = record.slotId;
     let callbackUrl = record.callbackUrl;
     let secret: string | undefined;
+    // A restart retains the old slot only as the allocation key. Fence it
+    // before subscribing, including when retrying after a lost commit.
+    if (slotId && !callbackUrl) {
+      try {
+        await inbox.unbind(slotId, { replace: true });
+      } catch (error) {
+        return this.fail(record, "inbox/unbind", error);
+      }
+    }
     if (slotId && callbackUrl && record.rotation?.phase !== "requested") {
       // A slot never reconciled expires after its pending TTL, and its URL
       // then answers 410 — a challenge sent there can only fail. A first

@@ -293,7 +293,7 @@ function SubscriptionCard({
 
       {!removed ? (
         <div className="flex flex-wrap gap-1.5">
-          {subscription.desiredState === "active" ? (
+          {subscription.desiredState === "active" && subscription.observedState !== "terminated" ? (
             <Button
               type="button"
               variant="outline"

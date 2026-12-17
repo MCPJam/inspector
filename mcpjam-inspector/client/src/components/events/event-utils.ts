@@ -32,8 +32,8 @@ export function observedStateTone(state: EventsObservedStateView): string {
 }
 
 export const OBSERVED_STATE_LABELS: Record<EventsObservedStateView, string> = {
-  pending: "Pending",
-  active: "Active",
+  pending: "Connecting",
+  active: "Subscribed",
   paused: "Paused",
   error: "Error",
   terminated: "Terminated",

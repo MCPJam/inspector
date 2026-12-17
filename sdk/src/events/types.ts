@@ -182,8 +182,9 @@ export interface InboxPort {
    * Back to `pending`, keeping the secret and URL, with its reconciled id
    * cleared and no pending expiry (C3) — after a successful unsubscribe, so
    * the next subscribe binds its id, new or reused, instead of conflicting.
+   * A replacement instead expires the old callback permanently.
    */
-  unbind(slotId: string): Promise<void>;
+  unbind(slotId: string, options?: { replace: true }): Promise<void>;
   rotate(slotId: string): Promise<{ secret: string }>;
   retirePrevious(slotId: string): Promise<void>;
   remove(slotId: string): Promise<void>;
