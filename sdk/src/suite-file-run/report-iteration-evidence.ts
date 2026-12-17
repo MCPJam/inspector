@@ -195,8 +195,9 @@ export function formatScorerLabel(scorerId: string): string {
 
 export function formatLocalFailureText(text: string): string {
   return text.replace(
-    /\b(?:platform|predicate|code|legacy):[A-Za-z0-9_#-]+/gu,
-    (match) => formatScorerLabel(match)
+    /(^|[;:]\s*)((?:platform|predicate|code|legacy):[A-Za-z0-9_#-]+)(?=:\s)/gu,
+    (_full, prefix: string, scorerId: string) =>
+      `${prefix}${formatScorerLabel(scorerId)}`
   );
 }
 
