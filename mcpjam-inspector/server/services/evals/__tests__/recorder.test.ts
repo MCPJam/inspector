@@ -121,6 +121,29 @@ describe("startSuiteRunWithRecorder", () => {
       }));
       expect(recorder.reviewedBenchmarkCell).toBe(true);
       expect(recorder.benchmarkJourney).toBeUndefined();
+      const failure = new Error("final preview verification failed");
+      const verifyCompletion = vi.fn().mockRejectedValue(failure);
+      const preview = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        benchmark: {
+          ...benchmark,
+          preview: {
+            kind: "preview",
+            serverId: "mock",
+            buildId: "v1",
+            catalogHash: "a".repeat(64),
+          },
+          verifyCompletion,
+        },
+      });
+      await expect(preview.recorder.finalize({ status: "completed" })).rejects.toBe(failure);
+      expect(verifyCompletion).toHaveBeenCalledOnce();
+      expect(start.mock.calls.at(-1)?.[1]).toMatchObject({
+        runId: "run",
+        status: "failed",
+        notes: "Check the approved preview build and read-only tools before retrying.",
+      });
       start.mockResolvedValueOnce({
         runId: "run",
         testCases: [],

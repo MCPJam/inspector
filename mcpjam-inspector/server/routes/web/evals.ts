@@ -209,31 +209,26 @@ export async function startHostedEval(
         suiteServerSkills: Boolean(sharedSkillBearer),
         journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId ?? benchmark?.preview?.serverId,
       });
-      const open = (sets?: ConnectionIdSets) => createManualHostedConnection(
+      const open = (sets?: ConnectionIdSets, runBearer?: RunBearer) => createManualHostedConnection(
         c,
         rawBody,
         hostedRunEvalsSchema,
         {
+          runBearer,
           pluginComputerRuntime: false,
           ...(mockPin && { mockPin, journeyBinding: journey?.binding ?? benchmark?.binding }),
           ...(journey?.reference && { journeyReferencePin: journey.reference }),
-          // The host THIS run executes under, so the manager negotiates as that
-          // host. An environment pins its own, and the browser's pins come from
-          // whichever host it had ACTIVE — without this a run could take its
-          // tool visibility from one host and its protocol version from
-          // another. Resolved inside the connection rather than before it, so
-          // it stays one step with the rest of the connection work instead of a
-          // network hop that reorders this route's failures.
-          // `loadSuiteHostConfig` is never hostless: no named host and no suite
-          // config falls back to the default MCPJam host.
+          // Resolve inside the connection to preserve failure ordering.
+          // The run host (or MCPJam default), not the active browser host,
+          // controls both protocol negotiation and tool visibility.
           connectionIdSetsForBody: async (body) =>
             journey ? undefined : sets ?? await loadSuiteConnectionIdSets(
-              createConvexClient(await getConvexBearerForRequest(c)),
+              createConvexClient(runBearer ? bearerNow(runBearer) : await getConvexBearerForRequest(c)),
               { suiteId: body.suiteId },
             ),
           hostConfigForBody: async (body) =>
             await loadSuiteHostConfig(
-              createConvexClient(await getConvexBearerForRequest(c)),
+              createConvexClient(runBearer ? bearerNow(runBearer) : await getConvexBearerForRequest(c)),
               typeof body.suiteId === "string" ? body.suiteId : undefined,
               preflightEnvironment?.hostId ??
                 (typeof body.namedHostId === "string"
@@ -277,7 +272,7 @@ export async function startHostedEval(
       };
       let prepared: PreparedEvalRun;
       try {
-        await verifyBenchmarkPreview(benchmark, manager, open);
+        await verifyBenchmarkPreview(benchmark, manager, () => open(undefined, runBearer));
         prepared = await prepareEvalRun(manager, {
           ...body,
           journey, benchmark,
