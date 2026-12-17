@@ -6,6 +6,7 @@ export interface InspectorClientRuntimeConfig {
   doNotTrack?: boolean;
   sandboxOrigin?: string;
   platformAgentDisabled?: boolean;
+  publicOrigin?: string;
 }
 
 declare global {
@@ -82,4 +83,12 @@ export function getRuntimeDoNotTrack(): boolean {
  */
 export function isPlatformAgentEnabled(): boolean {
   return getRuntimeConfig()?.platformAgentDisabled !== true;
+}
+
+/**
+ * The deployment's configured public origin (`MCPJAM_PUBLIC_ORIGIN`,
+ * `MCPJAM_INSPECTOR_PUBLIC_URL`, or `BASE_URL`), when set on the server.
+ */
+export function getRuntimePublicOrigin(): string | undefined {
+  return getNonEmptyString(getRuntimeConfig()?.publicOrigin);
 }

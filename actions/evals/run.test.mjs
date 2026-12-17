@@ -790,6 +790,30 @@ test("process failure and unsafe report write cannot produce success", async (t)
   ).then((state) => assert.equal(state.result, "failed"));
 });
 
+test("hosted mode forwards MCPJAM_API_URL when only MCPJAM_BASE_URL is set", async (t) => {
+  const f = await fixture(t, {
+    MCPJAM_BASE_URL: "https://gcp.mcpjam.com/",
+  });
+  const result = await f.run();
+  assert.equal(result.result, "passed");
+  assert.equal(f.calls[0].env.MCPJAM_API_URL, "https://gcp.mcpjam.com/api/v1");
+  assert.equal(f.calls[0].env.MCPJAM_BASE_URL, "https://gcp.mcpjam.com/");
+
+  const explicit = await fixture(t, {
+    MCPJAM_BASE_URL: "https://gcp.mcpjam.com",
+    MCPJAM_API_URL: "https://gcp.mcpjam.com/custom/v1",
+  });
+  assert.equal((await explicit.run()).result, "passed");
+  assert.equal(
+    explicit.calls[0].env.MCPJAM_API_URL,
+    "https://gcp.mcpjam.com/custom/v1",
+  );
+
+  const cloud = await fixture(t);
+  assert.equal((await cloud.run()).result, "passed");
+  assert.equal(cloud.calls[0].env.MCPJAM_API_URL, undefined);
+});
+
 test("final step only passes after both evaluation and upload succeed", () => {
   for (const result of ["passed", "failed", "", undefined]) {
     for (const upload of [

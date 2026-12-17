@@ -27,6 +27,8 @@ export interface InspectorClientRuntimeConfig {
   sandboxOrigin?: string;
   /** Present only under `MCPJAM_PLATFORM_AGENT=off`: the browser then hides the agent. */
   platformAgentDisabled?: boolean;
+  /** Explicit public origin (`MCPJAM_PUBLIC_ORIGIN`, `MCPJAM_INSPECTOR_PUBLIC_URL`, or `BASE_URL`). */
+  publicOrigin?: string;
 }
 
 function getInspectorEnvMode(): InspectorEnvMode {
@@ -129,6 +131,28 @@ function normalizeUrlOrigin(url: string | undefined): string | undefined {
   }
 }
 
+function normalizeHttpOrigin(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function getRuntimePublicOrigin(): string | undefined {
+  const raw =
+    getNonEmptyEnv("MCPJAM_PUBLIC_ORIGIN") ??
+    getNonEmptyEnv("MCPJAM_INSPECTOR_PUBLIC_URL") ??
+    getNonEmptyEnv("BASE_URL");
+  return normalizeHttpOrigin(raw);
+}
+
 function replaceConvexHostnameSuffix(
   url: string | undefined,
   fromSuffix: string,
@@ -213,6 +237,8 @@ export function getInspectorClientRuntimeConfig(): InspectorClientRuntimeConfig 
     getNonEmptyEnv("WORKOS_API_HOSTNAME") ??
     getNonEmptyEnv("VITE_WORKOS_API_HOSTNAME");
 
+  const publicOrigin = getRuntimePublicOrigin();
+
   return {
     convexUrl,
     convexSiteUrl,
@@ -225,6 +251,7 @@ export function getInspectorClientRuntimeConfig(): InspectorClientRuntimeConfig 
       : {}),
     sandboxOrigin: getRuntimeSandboxOrigin(),
     ...(isPlatformAgentEnabled() ? {} : { platformAgentDisabled: true }),
+    ...(publicOrigin ? { publicOrigin } : {}),
   };
 }
 

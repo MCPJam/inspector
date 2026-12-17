@@ -431,4 +431,51 @@ describe("SdkEvalQuickstart", () => {
       buildSdkEvalQuickstartDotenv("ws-1"),
     );
   });
+
+  it("includes MCPJAM_BASE_URL in dotenv on self-hosted https and http installs", () => {
+    expect(
+      buildSdkEvalQuickstartDotenv("ws-1", null, "https://gcp.mcpjam.com"),
+    ).toContain("MCPJAM_BASE_URL=https://gcp.mcpjam.com");
+    expect(
+      buildSdkEvalQuickstartDotenv("ws-1", null, "http://mcpjam.internal:6274"),
+    ).toContain("MCPJAM_BASE_URL=http://mcpjam.internal:6274");
+    expect(buildSdkEvalQuickstartDotenv("ws-1", null)).not.toContain(
+      "MCPJAM_BASE_URL",
+    );
+
+    window.__MCP_RUNTIME_CONFIG__ = {
+      publicOrigin: "https://gcp.mcpjam.com",
+    };
+    try {
+      const { unmount } = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(
+        screen.getByText(/MCPJAM_BASE_URL=https:\/\/gcp\.mcpjam\.com/),
+      ).toBeInTheDocument();
+      unmount();
+
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "http://mcpjam.internal:6274",
+      };
+      const httpRender = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(
+        screen.getByText(/MCPJAM_BASE_URL=http:\/\/mcpjam\.internal:6274/),
+      ).toBeInTheDocument();
+      httpRender.unmount();
+
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "https://app.mcpjam.com",
+      };
+      const cloudRender = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(screen.queryByText(/MCPJAM_BASE_URL/)).not.toBeInTheDocument();
+      cloudRender.unmount();
+    } finally {
+      delete window.__MCP_RUNTIME_CONFIG__;
+    }
+  });
 });

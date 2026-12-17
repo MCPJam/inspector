@@ -1,4 +1,10 @@
 import { useMemo, useState } from "react";
+import { AlertCircle } from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@mcpjam/design-system/alert";
 import {
   buildCiAgentPrompt,
   buildEvalsWorkflow,
@@ -7,6 +13,7 @@ import {
 import { CopyableCodeBlock } from "@/components/evals/copyable-code-block";
 import { CreateApiKeyStep } from "@/components/evals/sdk-eval-quickstart";
 import { captureCurrentReturnPath } from "@/lib/app-navigation";
+import { resolveDeploymentOrigin } from "@/lib/deployment-origin";
 import {
   CiStep,
   CiWorkflowFile,
@@ -26,12 +33,46 @@ export function EvalsRunInCi({
   suiteId: string;
   testId?: string;
 }) {
+  const deployment = resolveDeploymentOrigin();
+  const apiUrl =
+    deployment.kind === "self-hosted-https" ? deployment.apiUrl : undefined;
   const workflow = useMemo(
-    () => buildEvalsWorkflow({ projectId, suiteId }),
-    [projectId, suiteId],
+    () => buildEvalsWorkflow({ projectId, suiteId, apiUrl }),
+    [projectId, suiteId, apiUrl],
   );
   // The one-time plaintext value, dropped when the drawer closes.
   const [mintedKey, setMintedKey] = useState<string | null>(null);
+
+  if (deployment.kind === "self-hosted-http") {
+    return (
+      <RunInCiButton
+        testId={testId}
+        description="Run this suite on every pull request with GitHub Actions."
+      >
+        <Alert
+          className="border-border/70 bg-muted/40"
+          data-testid="evals-run-in-ci-https-required"
+        >
+          <AlertCircle className="size-4" aria-hidden />
+          <AlertTitle>CI/CD needs an HTTPS address</AlertTitle>
+          <AlertDescription>
+            <p>
+              The MCPJam GitHub Action only connects over HTTPS. This install is
+              currently served at{" "}
+              <code className="font-mono text-xs">{deployment.origin}</code>, so
+              a generated workflow cannot reach it safely.
+            </p>
+            <p>
+              Serve MCPJam over HTTPS, or set{" "}
+              <code className="font-mono text-xs">MCPJAM_PUBLIC_ORIGIN</code> to
+              its HTTPS address, then reopen this panel.
+            </p>
+          </AlertDescription>
+        </Alert>
+      </RunInCiButton>
+    );
+  }
+
   return (
     <RunInCiButton
       testId={testId}

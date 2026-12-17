@@ -31,10 +31,11 @@ export function RunInCiButton({
   description: string;
   onOpenChange?: (open: boolean) => void;
   /** Copied by the footer action for readers who hand setup to a coding agent. */
-  agentPrompt: string;
+  agentPrompt?: string | null;
   testId: string;
 }) {
   const copyAgentPrompt = async () => {
+    if (!agentPrompt) return;
     if (await copyToClipboard(agentPrompt)) {
       toast.success("Copied prompt for your agent");
     } else {
@@ -69,17 +70,19 @@ export function RunInCiButton({
             <SheetDescription>{description}</SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-6 px-6 py-5">{children}</div>
-          <div className="mt-auto border-t px-6 py-4">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={copyAgentPrompt}
-            >
-              <Bot className="size-3.5" aria-hidden />
-              Copy prompt for your agent
-            </Button>
-          </div>
+          {agentPrompt ? (
+            <div className="mt-auto border-t px-6 py-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={copyAgentPrompt}
+              >
+                <Bot className="size-3.5" aria-hidden />
+                Copy prompt for your agent
+              </Button>
+            </div>
+          ) : null}
         </SheetContent>
       </Sheet>
     </>
