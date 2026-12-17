@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   me: { _id: "ana" } as unknown,
   members: [] as unknown[],
 }));
+const readStatus = vi.hoisted(() => vi.fn(async () => state.decision));
 const mutations = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   fail: new Set<string>(),
@@ -21,7 +22,6 @@ const mutations = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useQuery: (ref: never) => {
     const name = getFunctionName(ref);
-    if (name === "reviewQueue:decisionStatus") return state.decision;
     if (name === "reviewQueue:similarSessions") return state.matches;
     if (name === "reviewQueue:getForRun") return state.queue;
     if (name === "sessionNotes:listForRun") return state.notes;
@@ -31,6 +31,7 @@ vi.mock("convex/react", () => ({
   },
   useMutation: (ref: never) => {
     const name = getFunctionName(ref);
+    if (name === "reviewQueue:decisionStatus") return readStatus;
     return async (args: unknown) => {
       mutations.calls.push([name, args]);
       if (mutations.hold) await mutations.hold;
@@ -104,6 +105,7 @@ describe("ReviewView", () => {
     await user.keyboard("s");
     await user.click(screen.getByRole("button", { name: "Reveal suggestions" }));
     expect(mutations.calls).toEqual([]);
+    expect(readStatus).toHaveBeenCalledWith({ projectId: "p1", suiteId: "suite", runId: "r1", findingId: "second" });
     expect(screen.queryByText("first")).toBeNull();
     if (status === "stale") {
       expect(screen.queryByText("second")).toBeNull();
