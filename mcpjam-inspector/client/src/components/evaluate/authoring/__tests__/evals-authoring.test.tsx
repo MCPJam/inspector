@@ -331,6 +331,16 @@ function openPair(remainingMicros?: number) {
   openApproval();
 }
 
+it("explains how to change targets without requesting another approval", async () => {
+  mocks.decide.mockRejectedValueOnce(new ConvexError({ code: "EVAL_PAIR_NEW_EXPERIMENT" }));
+  openPair(2000000);
+  fireEvent.click(screen.getByRole("button", { name: "Approve control and change" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Start a new Experiment on the original Benchmark to use different targets. The same spending limit applies.",
+  );
+  expect(mocks.decide).toHaveBeenCalledTimes(1);
+});
+
 it("explains an active Experiment only for the matching approval refusal", async () => {
   mocks.decide
     .mockRejectedValueOnce(new ConvexError({ code: "EVAL_PAIR_ACTIVE", message: "internal detail" }))

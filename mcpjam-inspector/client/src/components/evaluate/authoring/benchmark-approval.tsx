@@ -17,6 +17,7 @@ import {
 } from "@mcpjam/design-system/table";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { buildProjectPath } from "@/lib/project-route";
+import { NEW_EXPERIMENT_REQUIRED } from "@/shared/benchmark-approval";
 
 type Reference = { projectId: string; requestId: string };
 type RequestDetails = Reference & {
@@ -169,14 +170,21 @@ function Decision({ plan }: { plan: RequestDetails }) {
         approveNarrowing: approve && narrow,
       });
     } catch (error) {
-      setDecisionError(
-        approve === true &&
-          pair &&
-          error instanceof ConvexError &&
-          error.data?.code === "EVAL_PAIR_ACTIVE"
-          ? "Wait for the active Experiment to finish or stop it, then approve the next pair."
-          : "Could not save this decision. Reload to check the current plan.",
-      );
+      const code =
+        approve === true && pair && error instanceof ConvexError
+          ? error.data?.code
+          : undefined;
+      if (code === "EVAL_PAIR_ACTIVE") {
+        setDecisionError(
+          "Wait for the active Experiment to finish or stop it, then approve the next pair.",
+        );
+      } else if (code === "EVAL_PAIR_NEW_EXPERIMENT") {
+        setDecisionError(NEW_EXPERIMENT_REQUIRED);
+      } else {
+        setDecisionError(
+          "Could not save this decision. Reload to check the current plan.",
+        );
+      }
     } finally {
       setSaving(false);
     }

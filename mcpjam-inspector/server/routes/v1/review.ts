@@ -6,6 +6,8 @@
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
+import { NEW_EXPERIMENT_REQUIRED } from "@/shared/benchmark-approval";
+import { convexErrorData } from "./convex-errors.js";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { resolveAgentSurface } from "../../utils/agent-attribution.js";
 import { readJsonObjectBody } from "./adapter.js";
@@ -167,6 +169,10 @@ review.post("/projects/:projectId/benchmark-approvals", async (c) => {
       ...(limitMicros !== undefined && { limitMicros }),
     }));
   } catch (error) {
+    const code = convexErrorData(error)?.code;
+    if (code === "EVAL_PAIR_NEW_EXPERIMENT") {
+      throw new WebRouteError(409, ErrorCode.CONFLICT, NEW_EXPERIMENT_REQUIRED, { code });
+    }
     throw gatedWriteError(error, "Benchmark approval");
   }
 });
