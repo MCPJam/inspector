@@ -780,13 +780,18 @@ function validateReportingResponse(
 function normalizeRejection(
   value: Record<string, unknown>
 ): NormalizedReportingError {
-  return normalizeReportingErrorMessage(
+  const rawMessage =
     typeof value.error === "string"
       ? value.error
       : typeof value.message === "string"
         ? value.message
-        : "Reporting request was rejected"
-  );
+        : "Reporting request was rejected";
+  const code = typeof value.code === "string" ? value.code.trim() : "";
+  const messageWithCode =
+    code === "DECLARED_SUITE_NOT_FOUND" && !rawMessage.includes(code)
+      ? `${code}: ${rawMessage}`
+      : rawMessage;
+  return normalizeReportingErrorMessage(messageWithCode);
 }
 
 async function requestWithRetry<T>(

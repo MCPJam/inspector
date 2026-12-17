@@ -149,6 +149,32 @@ describe("uploadLocalEvalRun", () => {
     }
   });
 
+  it("classifies 404 with code=DECLARED_SUITE_NOT_FOUND (even when omitted from message) as suiteNotFound", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          code: "DECLARED_SUITE_NOT_FOUND",
+          message: "Suite was not found in this project.",
+        }),
+        { status: 404, headers: { "content-type": "application/json" } }
+      )
+    ) as typeof fetch;
+
+    try {
+      const outcome = await uploadLocalEvalRun(baseContext());
+      expect(outcome.status).toBe("keptLocal");
+      if (outcome.status === "keptLocal") {
+        expect(outcome.reason).toBe("suiteNotFound");
+        expect(outcome.fixCommand).toBe(
+          buildRegisterSuiteCommand("suites/checkout.yaml", "proj_123")
+        );
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("reuses the same externalRunId across retried uploadLocalEvalRun calls", async () => {
     const seenExternalRunIds: Array<string | undefined> = [];
     const reporter = vi.fn(async (input) => {
