@@ -232,7 +232,7 @@ describe("exa web search — organization AI key policy refusals", () => {
     [
       "locked-wallet",
       { reason: "wallet_locked", action: "contact_support", actor: "support" },
-      "Contact MCPJam support to arrange more credits.",
+      "Contact MCPJam support to review the wallet lock.",
     ],
   ])(
     "renders a %s admission refusal's recovery on HTTP 429",

@@ -62,6 +62,27 @@ describe("humanizeSwarmAttemptError — credit recovery", () => {
     expect(info.recovery?.url).toBe(BILLING_URL);
   });
 
+  it("stores the wallet-lock step for a locked wallet", () => {
+    const info = humanizeSwarmAttemptError(
+      swarmError({
+        ok: false,
+        code: "wallet_locked",
+        error:
+          "Credit spending is unavailable for this organization. Contact support to resolve.",
+        walletLocked: true,
+        recovery: {
+          version: 1,
+          reason: "wallet_locked",
+          action: "contact_support",
+          actor: "support",
+        },
+      }),
+    );
+    expect(info.message).toBe(
+      "Contact MCPJam support to review the wallet lock.",
+    );
+  });
+
   it("carries no recovery, and keeps today's prose, for an older backend", () => {
     const info = humanizeSwarmAttemptError(
       swarmError({
