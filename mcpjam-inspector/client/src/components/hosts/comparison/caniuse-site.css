@@ -51,7 +51,7 @@ body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
   --muted-foreground: #5d564e;
   --border: #bdb7af;
   --input: var(--border);
-  --primary: #b64100;
+  --primary: #e07856;
   --primary-foreground: var(--background);
   --ring: var(--primary);
   --accent: #ffebdc;
