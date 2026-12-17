@@ -195,7 +195,6 @@ export function SwarmsSessionsPanel({
     prevInitialThreadRef.current = initialThreadId;
     appliedInitialRef.current = false;
     // Re-resolve each URL target against this run's rows before opening it.
-    setRunSearch("");
     setSelectedThreadId(null);
   }
   useEffect(() => {
@@ -207,6 +206,7 @@ export function SwarmsSessionsPanel({
     );
     if (linkedRow) {
       appliedInitialRef.current = true;
+      setRunSearch("");
       setSelectedRunId(linkedRow.journeyRunId ?? null);
       setSelectedThreadId(initialThreadId);
     }

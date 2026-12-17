@@ -984,6 +984,32 @@ describe("SwarmsTab — top-level Journeys view", () => {
     });
   });
 
+  it("opens a linked run that arrives after a run search hides it", () => {
+    const panel = () => (
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={null}
+        initialThreadId="thread-later"
+        onPersonaRefIdChange={() => {}}
+      />
+    );
+    const { rerender } = render(panel());
+    const search = screen.getByRole("searchbox", { name: "Search session history" });
+    fireEvent.change(search, { target: { value: "Order support" } });
+    expect(screen.queryByTestId("viewer")).toBeNull();
+
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-later",
+      journeyRunId: "run-later",
+      conversation: { goal: "Book a flight" },
+    }];
+    rerender(panel());
+    expect(screen.getByTestId("viewer")).toHaveAttribute("data-thread-id", "thread-later");
+    expect(search).toHaveValue("");
+  });
+
   it("keeps a linked transcript and its metrics on the same run after a persona change", async () => {
     additionalProjectSessions = [{
       ...session,
