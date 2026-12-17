@@ -2736,7 +2736,10 @@ export async function prepareEvalRun(
     // the backend refuses the launch with `ENV_MODEL_REQUIRED`.) Keeping the
     // check here would make an unattended env-backed rerun the one launch
     // shape that cannot run a suite the interactive UI runs fine.
-    if (!environmentId) {
+    const reviewedModel = experiment?.reviewed?.hostConfig.modelId;
+    const environmentBacked = Boolean(environmentId) ||
+      (typeof reviewedModel === "string" && reviewedModel.trim().length > 0);
+    if (!environmentBacked) {
       assertBareRerunCasesRunnable(
         persistedCases as Parameters<typeof assertBareRerunCasesRunnable>[0],
       );
@@ -2744,7 +2747,7 @@ export async function prepareEvalRun(
     assertSuiteRunWithinCap({
       ...request,
       tests: buildCapEntriesFromPersistedCases(persistedCases ?? [], {
-        environmentBacked: Boolean(environmentId),
+        environmentBacked,
       }),
     });
   } else {
