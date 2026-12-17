@@ -106,6 +106,7 @@ import {
 } from "./eval-reporting-receipt.js";
 import {
   actualToolCallsFromPrompts,
+  derivePromptErrors,
   iterationsToEvalResultInputs,
   iterationTraceFromPrompts,
   traceMessagesFromPrompts,
@@ -526,9 +527,12 @@ export interface IterationResult {
    * What happened to this iteration's EXECUTION, independent of `passed`.
    *
    * Always set on a terminal iteration: `completed` once the iteration ran and
-   * was graded (including when it graded FAILED — that is the server's verdict,
-   * not an execution failure), `timed_out` when the iteration budget expired,
-   * and `failed` when it threw and retries were exhausted.
+   * was graded with no execution error (including when it graded FAILED — that
+   * is the server's verdict, not an execution failure), `timed_out` when the
+   * iteration budget expired, and `failed` when it threw and retries were
+   * exhausted or a prompt recorded an execution error (`iterationError`). With
+   * `failOnToolError: false`, a prompt error can produce `passed: true` with
+   * `status: "failed"` because `platform:iterationError` is advisory.
    *
    * Optional only because `IterationResult` is also constructed by callers
    * outside this file; consumers that need a status use
@@ -1095,15 +1099,17 @@ export class EvalTest {
                 const predicates = this.effectiveAssertions.map(
                   (value) => value.rule
                 );
+                const iterationError = timeoutTriggered
+                  ? passed
+                    ? undefined
+                    : timeoutError.message
+                  : derivePromptErrors(promptResults);
                 const graded = await this.scoreIteration({
                   iterationIndex,
                   promptResults,
                   tokens: promptMetrics.tokens,
                   legacy: { kind: "returned", passed },
-                  iterationError:
-                    timeoutTriggered && !passed
-                      ? timeoutError.message
-                      : undefined,
+                  iterationError,
                   reportedEvidence,
                   evaluationConfig,
                   options,
@@ -1140,19 +1146,20 @@ export class EvalTest {
                   passed: graded.passed,
                   // The iteration RAN. `graded.passed === false` is the server
                   // under test failing its task, which is not an execution
-                  // failure — only the timeout stopped execution short. Bound to
-                  // the same condition that stamps the timeout error, so a test
-                  // that finished DESPITE a fired abort is not retroactively
-                  // reclassified as stopped.
+                  // failure — only a timeout or prompt-level execution error
+                  // (`iterationError`) marks execution as stopped/failed. Bound
+                  // to the same condition that stamps the timeout error, so a
+                  // test that finished DESPITE a fired abort is not
+                  // retroactively reclassified as stopped.
                   status: controller.signal.aborted
                     ? "cancelled"
                     : timeoutTriggered && !passed
                       ? "timed_out"
-                      : "completed",
+                      : iterationError
+                        ? "failed"
+                        : "completed",
                   ...promptMetrics,
-                  ...(timeoutTriggered && !passed
-                    ? { error: timeoutError.message }
-                    : {}),
+                  ...(iterationError ? { error: iterationError } : {}),
                   retryCount: attempt,
                   ...(reportedEvidence.length ? { reportedEvidence } : {}),
                   hostSnapshot: iterationHostSnapshot,
