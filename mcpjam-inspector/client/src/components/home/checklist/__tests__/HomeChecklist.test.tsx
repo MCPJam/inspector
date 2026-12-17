@@ -241,6 +241,28 @@ describe("Sign in recovery on Home checklist", () => {
     });
   });
 
+  it("keeps saved mock servers on mockSignInTarget without forceOAuthFlow", async () => {
+    setSingleServer("mock-srv", {
+      config: { type: "http", url: "https://mock.mcpjam.invalid/mock-123" },
+      useOAuth: false,
+      authMethod: undefined,
+    });
+    mockReconnectServerWithResult.mockResolvedValue({
+      status: "reauth",
+      error: "Reauthenticate mock-srv to continue.",
+    });
+
+    await openEvalsAndHitReauth("mock-srv");
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("error-card-action"));
+    });
+
+    expect(mockReconnectServerWithResult).toHaveBeenCalledWith("mock-srv", {
+      allowInteractiveOAuthFlow: true,
+      forceOAuthFlow: false,
+    });
+  });
+
   it("surfaces the OAuth error and keeps Sign in when sign-in fails", async () => {
     setSingleServer("oauth-srv", { authMethod: "oauth" });
     mockReconnectServerWithResult.mockResolvedValue({

@@ -25,6 +25,7 @@ import type {
   EnsureServersReadyResult,
 } from "@/hooks/use-server-state";
 import type { ServerWithName } from "@/state/app-types";
+import { isMockRow } from "@/state/mock-sign-in";
 import { AgentStep } from "./AgentStep";
 import { ChecklistStepRow } from "./ChecklistStepRow";
 import { ConnectStep } from "./ConnectStep";
@@ -252,11 +253,19 @@ export function HomeChecklist({
     setReconnecting(step);
     let result: EnsureServerConnectionResult | undefined;
     try {
+      const shouldForceOAuthFlow = Boolean(
+        isReauth &&
+          activeServer &&
+          activeServer.authMethod !== "auto" &&
+          !isMockRow(activeServer) &&
+          (activeServer.authMethod === "oauth" || activeServer.useOAuth),
+      );
       result = await ctx.reconnectServerWithResult(serverName, {
         allowInteractiveOAuthFlow: true,
         // Skip the redundant synced-credential round-trip for explicit OAuth
-        // servers, but keep Auto servers on gateAutoEscalation.
-        forceOAuthFlow: isReauth && activeServer?.authMethod !== "auto",
+        // servers, while keeping Auto servers on gateAutoEscalation and saved
+        // mocks on mockSignInTarget.
+        forceOAuthFlow: shouldForceOAuthFlow,
       });
     } catch (error) {
       setReconnecting(null);
