@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 type Holder = {
   holding: boolean;
-  release: (isCurrent: () => boolean) => Promise<boolean>;
+  release: (isCurrent: () => boolean, signal?: AbortSignal) => Promise<boolean>;
   mounted: boolean;
   releaseInFlight?: Promise<void>;
 };
@@ -70,7 +70,7 @@ export function useBrowserChatHandoff({
   projectId: string | null;
   sessionId?: string;
   holding: boolean;
-  release: (isCurrent: () => boolean) => Promise<boolean>;
+  release: (isCurrent: () => boolean, signal?: AbortSignal) => Promise<boolean>;
 }) {
   const key = keyFor(projectId, sessionId);
   const ref = useRef<{ key: string; holder: Holder } | null>(null);
@@ -95,6 +95,7 @@ export function useBrowserChatHandoff({
 export async function releaseBrowserForChat(
   projectId: string | null | undefined,
   sessionId?: string | null,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!projectId) return;
   const key = keyFor(projectId, sessionId);
@@ -103,7 +104,7 @@ export async function releaseBrowserForChat(
   if (!holder) return;
   if (!holder.releaseInFlight && holder.holding) {
     holder.releaseInFlight = holder
-      .release(() => holder.mounted && holders.get(key) === holder)
+      .release(() => holder.mounted && holders.get(key) === holder, signal)
       .then((released) => {
         if (!released) {
           throw new Error(
@@ -119,4 +120,57 @@ export async function releaseBrowserForChat(
   }
   // Also await an existing request if a render already updated holding.
   await holder.releaseInFlight;
+}
+
+const agentHolds = new Map<string, number>();
+const AGENT_RELEASE_WAIT_MS = 10_000;
+
+/** What a pane says when input arrives while the agent keeps the browser. */
+export const AGENT_HOLDS_NOTICE =
+  "MCPJam is using the browser to save the account. You can use it again when the save finishes.";
+
+/**
+ * Returns control to the agent and keeps it there while `task` runs: a pane
+ * that sees input meanwhile doesn't take the browser back. For a server step
+ * that drives the browser itself, such as saving a web account's sign-in.
+ */
+export async function withBrowserForAgent<T>(
+  projectId: string,
+  sessionId: string | null | undefined,
+  task: () => Promise<T>,
+): Promise<T> {
+  const key = keyFor(projectId, sessionId);
+  agentHolds.set(key, (agentHolds.get(key) ?? 0) + 1);
+  try {
+    // A release that never answers mustn't hold the task: the server refuses
+    // a browser the person still holds, and says so. The deadline aborts the
+    // pane's request, and stops the wait for a release another caller began.
+    const deadline = AbortSignal.timeout(AGENT_RELEASE_WAIT_MS);
+    const givenUp = new Promise<void>((resolve) =>
+      deadline.addEventListener("abort", () => resolve(), { once: true }),
+    );
+    try {
+      await Promise.race([
+        releaseBrowserForChat(projectId, sessionId, deadline),
+        givenUp,
+      ]);
+    } catch (error) {
+      // An aborted release is the deadline doing its job; anything else is a
+      // real failure to hand the browser back.
+      if (!deadline.aborted) throw error;
+    }
+    return await task();
+  } finally {
+    const left = (agentHolds.get(key) ?? 1) - 1;
+    if (left > 0) agentHolds.set(key, left);
+    else agentHolds.delete(key);
+  }
+}
+
+/** Whether `withBrowserForAgent` is keeping this browser for the agent now. */
+export function agentHoldsBrowser(
+  projectId: string | null | undefined,
+  sessionId?: string | null,
+): boolean {
+  return agentHolds.has(keyFor(projectId ?? null, sessionId));
 }
