@@ -370,21 +370,35 @@ export function pinnedTraceMessages(
   { summary, toolResult, toolResultIsError }: PinnedTurnResult,
 ): ModelMessage[] {
   const toolName = call.toolName;
-  const messages: ModelMessage[] = [{
-    role: "assistant",
-    content: [
-      { type: "text", text: summary },
-      { type: "tool-call", toolCallId, toolName, input: scrubCaseSecrets(call.arguments) },
-    ],
-  }];
+  const messages: ModelMessage[] = [
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: summary },
+        {
+          type: "tool-call",
+          toolCallId,
+          toolName,
+          input: scrubCaseSecrets(call.arguments),
+        },
+      ],
+    },
+  ];
   if (toolResult !== undefined) {
-    const value = typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult);
+    const value =
+      typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult);
     messages.push({
       role: "tool",
-      content: [{
-        type: "tool-result", toolCallId, toolName,
-        output: toolResultIsError ? { type: "error-text", value } : { type: "text", value },
-      }],
+      content: [
+        {
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          output: toolResultIsError
+            ? { type: "error-text", value }
+            : { type: "text", value },
+        },
+      ],
     });
   }
   return messages;

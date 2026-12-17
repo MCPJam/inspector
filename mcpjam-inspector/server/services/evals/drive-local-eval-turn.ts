@@ -312,7 +312,6 @@ export async function driveLocalEvalTurn(
     );
     if (acc.pinnedTrace && pinnedResult.toolCall && pinnedResult.toolCallId) {
       const { toolCall, toolCallId } = pinnedResult;
-      accounting.toolCalls = [{ ...toolCall, toolCallId }];
       acc.pinnedTrace.set(
         accounting.assistantMessage,
         pinnedTraceMessages(toolCall, toolCallId, pinnedResult)
@@ -767,9 +766,13 @@ export async function driveLocalEvalTurn(
   return { kind: "completed" };
 }
 
-
 // Expand only for persistence. Grading and subsequent turns keep their original text.
-export function localTraceMessages(acc: LocalEvalTurnAcc, messages = acc.conversationMessages): ModelMessage[] {
+export function localTraceMessages(
+  acc: LocalEvalTurnAcc,
+  messages = acc.conversationMessages,
+): ModelMessage[] {
   const trace = acc.pinnedTrace;
-  return trace ? messages.flatMap(message => trace.get(message) ?? [message]) : messages;
+  return trace
+    ? messages.flatMap((message) => trace.get(message) ?? [message])
+    : messages;
 }
