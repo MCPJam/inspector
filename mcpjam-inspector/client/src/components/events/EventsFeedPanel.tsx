@@ -1,4 +1,8 @@
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@mcpjam/design-system/collapsible";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@mcpjam/design-system/collapsible";
 import { cn } from "@mcpjam/design-system/cn";
 import { ChevronRight } from "lucide-react";
 import type {
@@ -68,6 +72,31 @@ function Flag({
   );
 }
 
+export function EntryFlags({ entry }: { entry: EventsFeedEntryView }) {
+  return (
+    <>
+      {entry.namespace !== "live" ? (
+        <span
+          className="text-[10px] text-muted-foreground"
+          data-testid="namespace-badge"
+        >
+          Test
+        </span>
+      ) : null}
+      {entry.idConflict ? (
+        <Flag title="The server sent a different subscription ID. The event was still recorded.">
+          Subscription mismatch
+        </Flag>
+      ) : null}
+      {entry.quarantined || entry.kind === "quarantined" ? (
+        <Flag title="The payload did not match the event schema; nothing was run.">
+          Quarantined
+        </Flag>
+      ) : null}
+    </>
+  );
+}
+
 export function EventOccurrenceDetails({
   entry,
   subscriptionLabel,
@@ -81,11 +110,7 @@ export function EventOccurrenceDetails({
       <CollapsibleTrigger className="group flex w-full items-center gap-2 py-3 text-left text-xs">
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
         <span className="min-w-0 flex-1 break-all font-mono font-medium">{entry.name ?? entry.kind}</span>
-        {entry.namespace !== "live" ? (
-          <span className="text-[10px] text-muted-foreground" data-testid="namespace-badge">Test</span>
-        ) : null}
-        {entry.idConflict ? <Flag title="The server sent a different subscription ID. The event was still recorded.">Subscription mismatch</Flag> : null}
-        {entry.quarantined || entry.kind === "quarantined" ? <Flag title="The payload did not match the event schema; nothing was run.">Quarantined</Flag> : null}
+        <EntryFlags entry={entry} />
         <span className="shrink-0 text-[10px] text-muted-foreground">{formatTime(entry.receivedAt)}</span>
       </CollapsibleTrigger>
       {entry.kind === "terminated" ? <TerminationLine error={entry.error} /> : entry.error ? (

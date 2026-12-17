@@ -1,17 +1,23 @@
 import { useEffect, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@mcpjam/design-system/collapsible";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@mcpjam/design-system/collapsible";
 import { cn } from "@mcpjam/design-system/cn";
 import {
   AlertTriangle,
   Copy,
   ChevronRight,
+  SlidersHorizontal,
   KeyRound,
   Pause,
   Play,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { copyToClipboard } from "@/lib/clipboard";
 import { ReachabilityHeader } from "./ReachabilityHeader";
 import { BUILT_IN_EVENTS_HOST_NAME } from "./use-events-host";
@@ -29,7 +35,6 @@ import {
   observedStateTone,
   readDeliveryStatus,
   replayUnsupported,
-  safeJson,
   type TerminationReason,
 } from "./event-utils";
 
@@ -48,6 +53,22 @@ export type SubscriptionAction =
   | { kind: "rotate" }
   | { kind: "reauthorize" }
   | { kind: "slot-state" };
+
+function SubscriptionJson({ label, value }: { label: string; value: unknown }) {
+  return (
+    <details className="text-[11px]">
+      <summary className="cursor-pointer text-muted-foreground">{label}</summary>
+      <JsonEditor
+        value={value}
+        viewOnly
+        collapsible
+        defaultExpandDepth={2}
+        height="auto"
+        className="mt-1 rounded-md bg-muted p-2 text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]"
+      />
+    </details>
+  );
+}
 
 function Field({
   label,
@@ -100,28 +121,32 @@ function DeliveryStatusFields({ value }: { value: unknown }) {
   );
 }
 
-function SubscriptionCard({
+export function SubscriptionCard({
   subscription,
   hosted,
-  now,
+  serverName,
   busy,
   slotState,
   termination,
   onAction,
-  defaultOpen = false,
 }: {
-  defaultOpen?: boolean;
   subscription: EventsSubscriptionView;
   hosted: boolean;
-  now: number;
+  serverName?: string;
   busy: boolean;
   slotState?: EventsSlotStateResponse;
   termination: TerminationReason | null;
   onAction: (action: SubscriptionAction) => void;
 }) {
+  const now = useNow();
+  const active =
+    subscription.desiredState === "active" && subscription.observedState !== "terminated";
   const removed = subscription.desiredState === "removed";
   const deliveryStatus = readDeliveryStatus(subscription.deliveryStatus);
-  const deliveryNeedsAttention = deliveryStatus?.suspended || deliveryStatus?.throttled || Boolean(deliveryStatus?.lastError);
+  const deliveryNeedsAttention =
+    deliveryStatus?.suspended ||
+    deliveryStatus?.throttled ||
+    Boolean(deliveryStatus?.lastError);
   const isWebhook = subscription.mode === "webhook";
   const localWebhook = isWebhook && !hosted;
   const pausing = isPausing(subscription);
@@ -134,26 +159,100 @@ function SubscriptionCard({
     );
 
   return (
-    <Collapsible asChild defaultOpen={defaultOpen}>
-    <li
-      className="rounded-md border border-border bg-card"
+    <Collapsible
+      className="border-b border-border [overflow-wrap:anywhere]"
       data-testid={`subscription-${subscription.id}`}
     >
-      <CollapsibleTrigger className="group flex w-full items-center gap-2 p-3 text-left">
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
-        <div className="min-w-0 flex-1">
-          <span className="block truncate font-mono text-xs font-semibold">{subscription.eventName}</span>
-          <span className="text-[11px] text-muted-foreground">{subscription.mode}</span>
+      <div className="mb-4 space-y-3">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="shrink-0">Subscriptions</span>
+          <ChevronRight className="size-3 shrink-0" />
+          <span className="font-mono">
+            {subscription.serverSubscriptionId ?? subscription.id}
+          </span>
         </div>
-        <span className={cn("rounded-sm border px-1.5 py-0.5 text-[10px] font-medium", observedStateTone(pausing ? "pending" : subscription.observedState))} data-testid="observed-state">
-          {subscriptionStateLabel(subscription)}
-        </span>
-        {desiredDiffers ? <span className="text-[10px] text-muted-foreground">Requested: {subscription.desiredState}</span> : null}
-        {hasInsecureLocalReceiver(subscription) ? (
-          <span className="text-[10px] text-warning" title="Uses plain HTTP for local development.">Plain HTTP</span>
-        ) : null}
-      </CollapsibleTrigger>
-
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="min-w-0 font-mono text-base font-semibold">
+            {subscription.eventName}
+          </h2>
+          <span
+            className={cn(
+              "rounded-sm border px-1.5 py-0.5 text-[10px] font-medium",
+              observedStateTone(pausing ? "pending" : subscription.observedState),
+            )}
+            data-testid="observed-state"
+          >
+            {subscriptionStateLabel(subscription)}
+          </span>
+          {desiredDiffers ? (
+            <span className="text-[10px] text-muted-foreground">
+              Requested: {subscription.desiredState}
+            </span>
+          ) : null}
+          {hasInsecureLocalReceiver(subscription) ? (
+            <span
+              className="text-[10px] text-warning"
+              title="Uses plain HTTP for local development."
+            >
+              Plain HTTP
+            </span>
+          ) : null}
+          <div className="ml-auto flex flex-wrap gap-2">
+            {!removed && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  onAction({
+                    kind: "state",
+                    desiredState: active ? "paused" : "active",
+                  })
+                }
+              >
+                {active ? <Pause /> : <Play />}
+                {active ? "Pause" : "Resume"}
+              </Button>
+            )}
+            <CollapsibleTrigger asChild>
+              <Button type="button" variant="outline" size="sm">
+                <SlidersHorizontal />
+                Details
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3 divide-x divide-border text-xs text-muted-foreground">
+          <span className="pr-3">{serverName ?? subscription.serverId}</span>
+          <span className="pr-3" data-testid="subscription-host">
+            {subscription.host?.name ?? BUILT_IN_EVENTS_HOST_NAME}
+          </span>
+          <span>{subscription.mode}</span>
+        </div>
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.25rem),1fr))] gap-3 pt-2 text-xs">
+          <div>
+            <dt className="mb-1 text-muted-foreground">
+              Server subscription ID
+            </dt>
+            <dd className="font-mono">
+              {subscription.serverSubscriptionId ?? "None yet"}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="mb-1 text-muted-foreground">Arguments</dt>
+            <dd className="line-clamp-2 font-mono">
+              {JSON.stringify(subscription.arguments ?? {})}
+            </dd>
+          </div>
+          {isWebhook && (
+            <div>
+              <dt className="mb-1 text-muted-foreground">Refresh before</dt>
+              <dd>{formatCountdown(subscription.refreshBefore, now)}</dd>
+            </div>
+          )}
+        </dl>
+      </div>
       {subscription.conflictingServerSubscriptionId ? (
         <div className="mx-3 mb-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-[11px] text-foreground">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-warning" />
@@ -203,15 +302,6 @@ function SubscriptionCard({
       ) : null}
       <CollapsibleContent className="space-y-3 border-t border-border p-3">
       <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Field label="Client"><span data-testid="subscription-host">{subscription.host?.name ?? BUILT_IN_EVENTS_HOST_NAME}</span></Field>
-        <Field label="Server subscription id">
-          {subscription.serverSubscriptionId ?? "none yet"}
-        </Field>
-        {isWebhook ? (
-          <Field label="Refresh before">
-            {formatCountdown(subscription.refreshBefore, now)}
-          </Field>
-        ) : null}
         <Field label="cursor">
           {replayUnsupported(subscription)
             ? "null (replay not supported)"
@@ -257,24 +347,16 @@ function SubscriptionCard({
       </dl>
 
       {Object.keys(subscription.arguments ?? {}).length > 0 ? (
-        <details className="text-[11px]">
-          <summary className="cursor-pointer text-muted-foreground">
-            Arguments
-          </summary>
-          <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(subscription.arguments)}
-          </pre>
-        </details>
+        <SubscriptionJson
+          label="Arguments"
+          value={subscription.arguments}
+        />
       ) : null}
       {hosted && subscription.deliveryStatus !== undefined ? (
-        <details className="text-[11px]">
-          <summary className="cursor-pointer text-muted-foreground">
-            Delivery status
-          </summary>
-          <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(subscription.deliveryStatus)}
-          </pre>
-        </details>
+        <SubscriptionJson
+          label="Delivery status"
+          value={subscription.deliveryStatus}
+        />
       ) : null}
       {slotState ? (
         <div className="space-y-1 rounded-md border border-border p-2 text-[11px]">
@@ -296,35 +378,6 @@ function SubscriptionCard({
 
       {!removed ? (
         <div className="flex flex-wrap gap-1.5">
-          {subscription.desiredState === "active" && subscription.observedState !== "terminated" ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              disabled={busy}
-              onClick={() =>
-                onAction({ kind: "state", desiredState: "paused" })
-              }
-            >
-              <Pause className="mr-1 h-3 w-3" />
-              Pause
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              disabled={busy}
-              onClick={() =>
-                onAction({ kind: "state", desiredState: "active" })
-              }
-            >
-              <Play className="mr-1 h-3 w-3" />
-              Resume
-            </Button>
-          )}
           {isWebhook ? (
             <Button
               type="button"
@@ -377,55 +430,6 @@ function SubscriptionCard({
         </div>
       ) : null}
     </CollapsibleContent>
-    </li>
     </Collapsible>
-  );
-}
-
-export function SubscriptionsPanel({
-  subscriptions,
-  hosted,
-  busyId,
-  slotStates,
-  emptyText,
-  terminationFor,
-  onAction,
-  defaultOpen = false,
-}: {
-  defaultOpen?: boolean;
-  subscriptions: EventsSubscriptionView[];
-  hosted: boolean;
-  busyId: string | null;
-  slotStates: Record<string, EventsSlotStateResponse>;
-  emptyText: string;
-  /** Why a terminated subscription ended, when the feed says. */
-  terminationFor: (
-    subscription: EventsSubscriptionView,
-  ) => TerminationReason | null;
-  onAction: (
-    subscription: EventsSubscriptionView,
-    action: SubscriptionAction,
-  ) => void;
-}) {
-  const now = useNow();
-  if (subscriptions.length === 0) {
-    return <p className="text-xs text-muted-foreground">{emptyText}</p>;
-  }
-  return (
-    <ul className="space-y-2">
-      {subscriptions.map((subscription) => (
-        <SubscriptionCard
-          key={subscription.id}
-          subscription={subscription}
-          defaultOpen={defaultOpen}
-          hosted={hosted}
-          now={now}
-          busy={busyId === subscription.id}
-          slotState={slotStates[subscription.id]}
-          termination={terminationFor(subscription)}
-          onAction={(action) => onAction(subscription, action)}
-        />
-      ))}
-    </ul>
   );
 }
