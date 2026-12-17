@@ -14,6 +14,13 @@ const { mutation, query, setAuth } = vi.hoisted(() => ({
   query: vi.fn(),
   setAuth: vi.fn(),
 }));
+vi.mock("../../../services/authkit-jwt.js", async (original) => ({
+  ...(await original<typeof import("../../../services/authkit-jwt.js")>()),
+  classifyAuthKitBearer: async () => ({ kind: "verified", sub: "fixture-owner" }),
+}));
+vi.mock("../../../services/signed-in-account.js", () => ({
+  ensureSignedInAccount: async () => ({ kind: "existing" }),
+}));
 vi.mock("../../../services/guest-token.js", () => ({
   validateGuestTokenDetailedAsync: vi.fn(async () => ({ valid: false })),
 }));
@@ -300,25 +307,7 @@ it("replays under the API caller without opening another connection", async () =
     status: "completed",
     deduped: true,
   });
-  const app = new Hono<{
-    Variables: {
-      authMethod: "authkit_jwt";
-      workosUserId: string;
-      bearerToken: string;
-    };
-  }>();
-  app.use("*", async (c, next) => {
-    c.set("authMethod", "authkit_jwt");
-    c.set("workosUserId", "fixture-owner");
-    c.set("bearerToken", bearer);
-    await next();
-  });
-  app.route("/api/v1", v1Routes);
-  const api = new PlatformApiClient({
-    baseUrl: "https://inspector.example/api/v1",
-    getAuth: () => bearer,
-    fetch: async (input, init) => app.fetch(new Request(input, init)),
-  });
+  const api = client();
   await expect(
     api.runEvalJourney({ projectId, body: confirmed }),
   ).resolves.toEqual({ runId, suiteId, status: "completed" });
