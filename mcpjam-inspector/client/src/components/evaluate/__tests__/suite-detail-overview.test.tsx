@@ -1206,6 +1206,46 @@ it("keeps Run off when a server in the suite group was deleted", () => {
   expect(onRerun).not.toHaveBeenCalled();
 });
 
+it("keeps Run enabled when one environment is broken and another is healthy", () => {
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite({
+        environmentIds: ["env_healthy", "env_broken"],
+        environmentTargets: [
+          {
+            environmentId: "env_healthy",
+            hostName: "Claude",
+            serverNames: ["search"],
+            pluginVersionCount: 0,
+          },
+          {
+            environmentId: "env_broken",
+            hostName: "MCPJam",
+            serverNames: [],
+            deletedServerNames: ["billing"],
+            pluginVersionCount: 0,
+          },
+        ],
+      })}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={vi.fn()}
+      onEditSuite={vi.fn()}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  const run = screen.getByRole("button", { name: "Run" });
+  expect(run).not.toBeDisabled();
+  fireEvent.click(run);
+  expect(screen.getByRole("button", { name: "Start run" })).toBeTruthy();
+});
+
 /**
  * A suite whose configuration lives in a repository.
  *

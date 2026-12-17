@@ -186,6 +186,16 @@ vi.mock("../eval-target-matrix", () => ({
       >
         Add second client
       </button>
+      <button
+        disabled={disabled}
+        onClick={() =>
+          onHostsChange(
+            Object.keys(modelSelectionsByHost).filter((id) => id !== "mcpjam"),
+          )
+        }
+      >
+        Remove second client
+      </button>
       <button disabled={disabled} onClick={() => onModelSelectionChange("mcpjam", {
         includeClientDefaults: false, explicitTargets: [{ modelId: "sonnet" }],
       })}>Choose second client model</button>
@@ -1709,5 +1719,71 @@ it("saves the case before deriving the environments it runs in", async () => {
   );
   expect(saveBeforeRun.mock.invocationCallOrder[0]).toBeLessThan(
     mutation.mock.invocationCallOrder[0],
+  );
+});
+
+it("refuses Start while a broken environment is selected and allows running the healthy one once unticked", async () => {
+  capabilities.value = { environmentDerivation: true };
+  const onStart = vi.fn();
+  const mixedSuite = {
+    ...suite,
+    environmentIds: ["env-healthy", "env-broken"],
+    environmentTargets: [
+      {
+        environmentId: "env-healthy",
+        hostName: "Claude",
+        serverNames: ["search"],
+        pluginVersionCount: 0,
+      },
+      {
+        environmentId: "env-broken",
+        hostName: "MCPJam",
+        serverNames: [],
+        deletedServerNames: ["billing"],
+        pluginVersionCount: 0,
+      },
+    ],
+  } as EvalSuite;
+  const mixedEnvironments = [
+    {
+      ...environments[0],
+      environmentId: "env-healthy",
+      hostId: "claude",
+      modelId: "sonnet",
+      serverAttachmentId: "servers-healthy",
+    },
+    {
+      ...environments[0],
+      environmentId: "env-broken",
+      hostId: "mcpjam",
+      modelId: "sonnet",
+      serverAttachmentId: "servers-broken",
+    },
+  ];
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={mixedSuite}
+      cases={cases}
+      environments={mixedEnvironments}
+      hostNamesById={new Map()}
+      onStart={onStart}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  expect(screen.getByRole("alert").textContent).toContain('Server "billing"');
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove second client" }),
+  );
+  const start = screen.getByRole("button", { name: "Start run" });
+  expect(start).not.toBeDisabled();
+  fireEvent.click(start);
+  await waitFor(() =>
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentIds: ["env-healthy"] }),
+      expect.objectContaining({ throwOnFailure: true }),
+    ),
   );
 });

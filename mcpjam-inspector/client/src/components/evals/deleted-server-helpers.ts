@@ -43,6 +43,59 @@ export function formatDeletedServerActionReason(
 }
 
 /**
+ * Returns a Run-blocking reason only when NO environment target on the suite is
+ * runnable. When at least one environment is still healthy, Run stays enabled
+ * so the user can open the Run sheet and untick the broken environment(s).
+ */
+export function suiteRunDeletedServerReason(suite: {
+  environmentTargets?: EvalSuite["environmentTargets"];
+}): string | null {
+  const deletedNames = suiteDeletedServerNames(suite);
+  if (deletedNames.length === 0) return null;
+  const hasHealthyTarget = (suite.environmentTargets ?? []).some(
+    (target) =>
+      !target.unavailable &&
+      (target.deletedServerNames?.length ?? 0) === 0 &&
+      target.serverNames.length > 0,
+  );
+  if (hasHealthyTarget) return null;
+  return formatDeletedServerActionReason(deletedNames);
+}
+
+/**
+ * Deduplicated deleted server names referenced by the currently selected Run
+ * sheet cells (direct environments or template environments being copied).
+ */
+export function selectedPlanDeletedServerNames(
+  suite: Pick<EvalSuite, "environmentTargets">,
+  plan: readonly {
+    environmentId?: string;
+    templateEnvironmentId?: string;
+    derive?: { sourceEnvironmentId?: string };
+  }[],
+): string[] {
+  const targets = suite.environmentTargets ?? [];
+  if (targets.length === 0) return [];
+  const byId = new Map(
+    targets.map((target) => [target.environmentId, target] as const),
+  );
+  const names: string[] = [];
+  for (const item of plan) {
+    const envId =
+      item.environmentId ??
+      item.templateEnvironmentId ??
+      item.derive?.sourceEnvironmentId;
+    if (!envId) continue;
+    const target = byId.get(envId);
+    if (!target || target.unavailable) continue;
+    for (const name of target.deletedServerNames ?? []) {
+      if (!names.includes(name)) names.push(name);
+    }
+  }
+  return names;
+}
+
+/**
  * Recognizes backend deleted-server launch/validation errors so Generate,
  * Import, and Retry surfaces can offer Suite settings instead of a dead retry.
  */

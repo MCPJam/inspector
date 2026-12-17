@@ -20,6 +20,11 @@ import {
   DELETED_SERVER_PLACEHOLDER,
   groupDeletedServerReason,
 } from "@/components/hosts/server-picker-model";
+import {
+  formatDeletedServerActionReason,
+  selectedPlanDeletedServerNames,
+  suiteDeletedServerNames,
+} from "../evals/deleted-server-helpers";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Label } from "@mcpjam/design-system/label";
 import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
@@ -669,6 +674,7 @@ export function ConfiguredSuiteRunReview(
               }),
     }),
   };
+  const savedDeletedServers = suiteDeletedServerNames(suite);
   if (useSavedSetup) {
     return (
       <SuiteRunReviewContent
@@ -677,14 +683,26 @@ export function ConfiguredSuiteRunReview(
           props.disabledReason ??
           (unresolved
             ? "Some suite environments are unavailable. Check suite settings."
-            : null)
+            : savedDeletedServers.length > 0
+              ? formatDeletedServerActionReason(savedDeletedServers)
+              : null)
         }
       />
     );
   }
   // Older deployments retain their launch path until they support model overrides.
   if ((!capable && !pending) || ownLaunch)
-    return <SuiteRunReviewContent {...props} />;
+    return (
+      <SuiteRunReviewContent
+        {...props}
+        disabledReason={
+          props.disabledReason ??
+          (!withoutSetups && savedDeletedServers.length > 0
+            ? formatDeletedServerActionReason(savedDeletedServers)
+            : null)
+        }
+      />
+    );
   const loadingSetups =
     withoutSetups &&
     (capabilities === undefined ||
@@ -706,6 +724,13 @@ export function ConfiguredSuiteRunReview(
       : defaults.missing.length
         ? "A selected client is no longer available. Choose another client."
         : null;
+  const selectedDeletedServers = runInSaved
+    ? []
+    : selectedPlanDeletedServerNames(suite, plan);
+  const deletedServerBlock =
+    selectedDeletedServers.length > 0
+      ? formatDeletedServerActionReason(selectedDeletedServers)
+      : null;
   const blocked =
     props.disabledReason ??
     (isLoading || pending || modelsPending || unresolved || loadingSetups ||
@@ -725,7 +750,7 @@ export function ConfiguredSuiteRunReview(
                 ? withoutSetups
                   ? null
                   : "A selected client has no server group, so its run would connect no servers. Pick a server group in suite settings."
-                : venues.startBlockedReason));
+                : deletedServerBlock ?? venues.startBlockedReason));
   const startMatrix: SuiteRunReviewProps["onStart"] = async (_, options) => {
     const missing = plan.filter((item) => !item.environmentId);
     if (missing.length) {
