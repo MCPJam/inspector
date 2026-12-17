@@ -123,23 +123,36 @@ describe("transport loss during output validation", () => {
   it.each([
     { partial: true, reason: "could-not-run" },
     { partial: false, reason: "not-applicable" },
-  ])("only ignores a lost call known to have no schema (partial: $partial)", async ({ partial, reason }) => {
-    const check = await runCheck(
-      [
-        { name: "waiting", outputSchema: outputSchema(), returns: "input_required" },
-        { name: lost.name, returns: lost.returns },
-      ],
-      partial
-    );
-    expect(check.skipReason).toBe(reason);
-    if (partial) expect(check.error?.message).toContain("transport loss");
-  });
+  ])(
+    "only ignores a lost call known to have no schema (partial: $partial)",
+    async ({ partial, reason }) => {
+      const check = await runCheck(
+        [
+          {
+            name: "waiting",
+            outputSchema: outputSchema(),
+            returns: "input_required",
+          },
+          { name: lost.name, returns: lost.returns },
+        ],
+        partial
+      );
+      expect(check.skipReason).toBe(reason);
+      if (partial) expect(check.error?.message).toContain("transport loss");
+    }
+  );
 
   it.each(["before", "after"])(
     "reports a violation %s the loss",
     async (order) => {
-      const bad = { name: "broken", outputSchema: outputSchema(), returns: BROKEN };
-      const check = await runCheck(order === "before" ? [bad, lost] : [lost, bad]);
+      const bad = {
+        name: "broken",
+        outputSchema: outputSchema(),
+        returns: BROKEN,
+      };
+      const check = await runCheck(
+        order === "before" ? [bad, lost] : [lost, bad]
+      );
       expect(check.status).toBe("failed");
       expect(check.error?.message).toContain("broken structuredContent");
     }
