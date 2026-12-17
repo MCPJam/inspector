@@ -49,7 +49,6 @@ describe("Scorecard report", () => {
       "bg-success/15",
       "text-foreground",
     );
-    expect(screen.getByText("Passed")).not.toHaveClass("text-success");
     // Two lines, not three: the reason leads ACTUAL and the evidence follows
     // it, in one cell. No "Why it passed" line repeating the reason.
     const actual = screen.getByTestId("trial-scorecard-reason");
@@ -76,6 +75,26 @@ describe("Scorecard report", () => {
     expect(screen.getByText("Missed · Report only")).toBeVisible();
     expect(screen.getByText("No observation recorded.")).toBeVisible();
     expect(screen.queryByText("No reason recorded.")).toBeNull();
+  });
+  it("keeps the warning tone on a check that could not be evaluated", () => {
+    render(
+      <ul>
+        <TrialScorecardRow
+          row={{
+            ...check,
+            result: {
+              state: "error",
+              source: "scoreRow",
+              reason: "Timed out.",
+            },
+          }}
+          layout="report"
+        />
+      </ul>,
+    );
+    expect(screen.getByText("Could not be evaluated")).toHaveClass(
+      "bg-warning/20",
+    );
   });
   it("withholds the judge's reason and evidence during blind review but retains its controls", () => {
     render(

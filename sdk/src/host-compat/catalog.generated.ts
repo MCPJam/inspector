@@ -17,6 +17,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "MCPJam",
       provenance: "assumed",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "oklch(0.9818 0.0054 95.0986)",
@@ -426,6 +427,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -706,6 +708,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
@@ -744,6 +753,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Desktop",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -1020,6 +1030,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
@@ -1058,6 +1075,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude iOS",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -1333,6 +1351,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Android",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -1729,6 +1748,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Code Desktop",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -1978,6 +1998,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
@@ -2006,6 +2033,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Code Web",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -2258,6 +2286,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
@@ -2286,6 +2321,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "#fff",
@@ -2719,6 +2755,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -2757,6 +2800,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT Desktop",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: false,
       styleVariablesByTheme: {
         dark: {
           "--color-background-primary":
@@ -3079,6 +3123,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: true,
             toolInfo: false,
             widgetDisplayModeRequests: "accept",
@@ -3116,6 +3167,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT iOS",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         dark: {
           "--color-background-primary": "#212121",
@@ -3495,6 +3547,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT Android",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         dark: {
           "--color-background-primary": "#212121",
@@ -4190,6 +4243,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -4523,6 +4583,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -4772,6 +4839,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Goose",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: ["2025-03-26"],
       verifiedAt: 1797379200000,
       modelVisibleMcpToolResults: {
@@ -5028,6 +5096,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Slackbot",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "#fff",
@@ -5386,6 +5455,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: false,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: false,
             cspFrameDomains: false,
             cspBaseUriDomains: false,
@@ -5443,6 +5519,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Cursor",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
       verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
@@ -5569,6 +5646,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: false,
             message: false,
+            messageContent: {
+              text: false,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -5607,6 +5691,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "GitHub Copilot Desktop",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: false,
       verifiedAt: 1797292800000,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
       modelVisibleMcpToolResults: {
@@ -6056,6 +6141,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Codex",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: false,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -6474,6 +6560,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             toolInfo: false,
             downloadFile: true,
             sandboxPermissions: true,
@@ -6715,6 +6808,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Copilot",
       provenance: "vendor-doc",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2024-11-05",
         "2025-03-26",
@@ -7130,6 +7224,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -7151,6 +7252,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "VS Code",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--border-radius-full": "9999px",
@@ -7573,6 +7675,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: false,
+            messageContent: {
+              text: false,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -7770,6 +7879,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Gemini",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: ["2025-11-25"],
       verifiedAt: 1796169600000,
       modelVisibleMcpToolResults: {},
@@ -7842,6 +7952,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             logging: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             serverResources: true,
             serverTools: false,
             updateModelContext: false,

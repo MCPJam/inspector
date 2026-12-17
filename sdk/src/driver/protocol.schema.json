@@ -7398,6 +7398,26 @@
               "message": {
                 "type": "boolean"
               },
+              "messageContent": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "resource": {
+                    "type": "boolean"
+                  },
+                  "resourceLink": {
+                    "type": "boolean"
+                  }
+                }
+              },
               "sandboxPermissions": {
                 "type": "boolean"
               },
@@ -7938,6 +7958,26 @@
               },
               "message": {
                 "type": "boolean"
+              },
+              "messageContent": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "resource": {
+                    "type": "boolean"
+                  },
+                  "resourceLink": {
+                    "type": "boolean"
+                  }
+                }
               },
               "sandboxPermissions": {
                 "type": "boolean"
