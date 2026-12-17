@@ -11,7 +11,6 @@ import {
   runHostLabel,
   runClientIdentity,
 } from "../evals/helpers";
-import { computeRunEffectiveStats } from "../evals/suite-runs-list";
 import {
   computeRunEffectiveStatsFromMetrics,
   poolLatency,
@@ -21,7 +20,6 @@ import {
 import { evalRunDecisionRevision } from "@/lib/evals/eval-decision-summary-store";
 import { RUN_ORIGIN_META, resolveRunOrigin } from "@/lib/evals/run-origin";
 import {
-  iterationTargetKey,
   modelEffortTargetKey,
   runTargetKey,
 } from "@/lib/eval-target-key";
@@ -231,19 +229,6 @@ function runClientLabel(
 }
 
 /**
- * The TARGETS a run's iterations ran (`targetKey`; the bare model id when
- * default), so two efforts of one model are two filter values.
- */
-function runModels(iterations: readonly EvalIteration[]): string[] {
-  const models = new Set<string>();
-  for (const iteration of iterations) {
-    const model = iterationTargetKey(iteration)?.trim();
-    if (model) models.add(model);
-  }
-  return [...models];
-}
-
-/**
  * A measured total, or `null` when nothing was measured.
  *
  * Zero is a RESULT: a run that made no tool calls made no tool calls, and
@@ -277,17 +262,17 @@ export function sumToolCalls(
   );
 }
 
-type RunHistoryMeasurement = Pick<
-  SuiteRunHistoryRow,
-  "passRate" | "models" | "latencyMs" | "tokens" | "toolCalls"
->;
-
-function buildRunHistoryRows(
+/**
+ * Suite run history rows built from per-run metrics (the server rollup, or a
+ * fold of one run's iterations). A run with no metrics yet shows its summary
+ * pass rate and `—` elsewhere.
+ */
+export function buildSuiteRunHistoryRowsFromMetrics(
   runs: readonly EvalSuiteRunListItem[],
+  metricsByRun: RunMetricsByRun,
   suite: Pick<EvalSuite, "defaultPassCriteria">,
   hostNamesById: Map<string, string | null> | undefined,
   projectEnvironmentsEnabled: boolean,
-  measure: (run: EvalSuiteRunListItem) => RunHistoryMeasurement,
 ): SuiteRunHistoryRow[] {
   return [...runs]
     .sort(
@@ -296,11 +281,23 @@ function buildRunHistoryRows(
         (b.runNumber ?? 0) - (a.runNumber ?? 0),
     )
     .map((run) => {
-      const measured = measure(run);
+      const metrics = metricsByRun.get(run._id);
+      const passRate = computeRunEffectiveStatsFromMetrics(run, metrics).passRate;
+      const models = run.effectiveModelId
+        ? [runTargetKey(run) ?? run.effectiveModelId]
+        : // Rollup rows are per model × effective effort; an effort-less
+          // row keys as the bare model id, exactly as before.
+          [
+            ...new Set(
+              metrics?.models.map((row) =>
+                modelEffortTargetKey(row.model, row.reasoningEffort),
+              ) ?? [],
+            ),
+          ];
       const threshold = passRateThreshold(run, suite);
       const { verdict, label } = resolveRunHistoryVerdict(
         run,
-        measured.passRate,
+        passRate,
         threshold,
       );
       const date = runTimestamp(run);
@@ -313,7 +310,7 @@ function buildRunHistoryRows(
         revision: evalRunDecisionRevision(run),
         verdict,
         verdictLabel: label,
-        passRate: measured.passRate,
+        passRate,
         platform: runPlatformLabel(run),
         source: run.source ?? "ui",
         client: runClientLabel(run, hostNamesById, projectEnvironmentsEnabled),
@@ -321,87 +318,12 @@ function buildRunHistoryRows(
         clientId: run.client?.namedHostId,
         clientVersionId: run.client?.versionId,
         clientVersionNumber: run.client?.versionNumber,
-        models: measured.models,
-        latencyMs: measured.latencyMs,
-        tokens: measured.tokens,
-        toolCalls: measured.toolCalls,
-      };
-    });
-}
-
-export function buildSuiteRunHistoryRows(
-  runs: readonly EvalSuiteRunListItem[],
-  allIterations: readonly EvalIteration[],
-  suite: Pick<EvalSuite, "defaultPassCriteria">,
-  hostNamesById: Map<string, string | null> | undefined,
-  projectEnvironmentsEnabled: boolean,
-): SuiteRunHistoryRow[] {
-  const iterationsByRun = new Map<string, EvalIteration[]>();
-  for (const iteration of allIterations) {
-    if (!iteration.suiteRunId) continue;
-    const list = iterationsByRun.get(iteration.suiteRunId);
-    if (list) list.push(iteration);
-    else iterationsByRun.set(iteration.suiteRunId, [iteration]);
-  }
-
-  return buildRunHistoryRows(
-    runs,
-    suite,
-    hostNamesById,
-    projectEnvironmentsEnabled,
-    (run) => {
-      const iterations = iterationsByRun.get(run._id) ?? [];
-      return {
-        passRate: computeRunEffectiveStats(run, iterations).passRate,
-        models: run.effectiveModelId
-          ? [runTargetKey(run) ?? run.effectiveModelId]
-          : runModels(iterations),
-        latencyMs: iterationLatencyP50(iterations),
-        tokens: sumTokens(iterations),
-        toolCalls: sumToolCalls(iterations),
-      };
-    },
-  );
-}
-
-/**
- * `buildSuiteRunHistoryRows` read from per-run metrics (the server rollup, or
- * a fold of one run's iterations) instead of the whole suite's iterations.
- * A run with no metrics yet shows its summary pass rate and `—` elsewhere.
- */
-export function buildSuiteRunHistoryRowsFromMetrics(
-  runs: readonly EvalSuiteRunListItem[],
-  metricsByRun: RunMetricsByRun,
-  suite: Pick<EvalSuite, "defaultPassCriteria">,
-  hostNamesById: Map<string, string | null> | undefined,
-  projectEnvironmentsEnabled: boolean,
-): SuiteRunHistoryRow[] {
-  return buildRunHistoryRows(
-    runs,
-    suite,
-    hostNamesById,
-    projectEnvironmentsEnabled,
-    (run) => {
-      const metrics = metricsByRun.get(run._id);
-      return {
-        passRate: computeRunEffectiveStatsFromMetrics(run, metrics).passRate,
-        models: run.effectiveModelId
-          ? [runTargetKey(run) ?? run.effectiveModelId]
-          : // Rollup rows are per model × effective effort; an effort-less
-            // row keys as the bare model id, exactly as before.
-            [
-              ...new Set(
-                metrics?.models.map((row) =>
-                  modelEffortTargetKey(row.model, row.reasoningEffort),
-                ) ?? [],
-              ),
-            ],
+        models,
         latencyMs: metrics?.latencyP50Ms ?? null,
         tokens: metrics?.tokensTotal ?? null,
         toolCalls: metrics?.toolCallsTotal ?? null,
       };
-    },
-  );
+    });
 }
 
 export function buildSuiteRunHistoryAggregates(
