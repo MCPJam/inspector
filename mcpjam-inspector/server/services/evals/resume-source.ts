@@ -4,7 +4,10 @@ import { parseResumeSelection } from "@mcpjam/sdk";
 import { translateConvexReadError } from "../../routes/v1/convex-read-errors.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { logger } from "../../utils/logger.js";
-import { resumeSourceNotFoundError } from "./resume-refusal.js";
+import {
+  resumeSourceNotFoundError,
+  resumeSourceTooLargeError,
+} from "./resume-refusal.js";
 
 /**
  * What an earlier attempt with the same key started, for a keyed launch that
@@ -43,11 +46,26 @@ export async function keyedLaunchLookup(
 }
 
 /** The part of a run read that a resume's source check needs. */
+type SourceRun = {
+  suiteId?: unknown;
+  status?: unknown;
+  manualSkills?: unknown;
+  configSnapshot?: { tests?: unknown };
+};
+
 const sourceRunSuiteQuery = makeFunctionReference<
   "query",
   { runId: string },
-  { suiteId?: unknown; configSnapshot?: { tests?: unknown } } | null
+  SourceRun | null
 >("testSuites:getTestSuiteRun");
+
+/** The statuses the backend's `isTerminalRunStatus` lets a resume start from. */
+const FINISHED_RUN_STATUSES: readonly unknown[] = [
+  "completed",
+  "failed",
+  "cancelled",
+  "timed_out",
+];
 
 const sourceRunResumeSelectionQuery = makeFunctionReference<
   "query",
@@ -89,12 +107,14 @@ function snapshotIterationOverride(snapshot: { tests?: unknown } | undefined) {
 
 /**
  * What a resume runs, read off the run it names with the caller's token: its
- * unfinished case ids (undefined when the source carries no selection) and
- * the iteration override it inherits. A source the caller cannot read, or one
- * from another suite, answers `RESUME_SOURCE_NOT_FOUND` here: the backend's
- * own check for that case throws an untyped error that every route would
- * answer as a 500. Undefined when the source is gone but the request's key
- * already started a run, which the backend then returns.
+ * unfinished case ids (undefined when the backend will refuse the source) and
+ * the iteration override it inherits. A finished source too large for the
+ * backend to list its cases answers `RESUME_SOURCE_TOO_LARGE`. A source the
+ * caller cannot read, or one from another suite, answers
+ * `RESUME_SOURCE_NOT_FOUND` here: the backend's own check for that case throws
+ * an untyped error that every route would answer as a 500. Undefined when the
+ * source is gone or too large but the request's key already started a run,
+ * which the backend then returns.
  */
 export async function readResumeSource(
   client: ConvexHttpClient,
@@ -105,7 +125,8 @@ export async function readResumeSource(
   } catch (error) {
     if (
       error instanceof WebRouteError &&
-      error.details?.reason === "RESUME_SOURCE_NOT_FOUND" &&
+      (error.details?.reason === "RESUME_SOURCE_NOT_FOUND" ||
+        error.details?.reason === "RESUME_SOURCE_TOO_LARGE") &&
       (await resumeKeyStartedRunId(client, args.idempotencyKey, args.suiteId))
     ) {
       return undefined;
@@ -119,10 +140,7 @@ async function readResumeSourceUnkeyed(
   runId: string,
   suiteId: string,
 ): Promise<{ caseIds?: string[]; iterationOverride?: number }> {
-  let sourceRun: {
-    suiteId?: unknown;
-    configSnapshot?: { tests?: unknown };
-  } | null;
+  let sourceRun: SourceRun | null;
   try {
     sourceRun = await client.query(sourceRunSuiteQuery, { runId });
   } catch (error) {
@@ -154,8 +172,18 @@ async function readResumeSourceUnkeyed(
         )
       : translated;
   }
+  const caseIds = parseResumeSelection(selection)?.caseIds;
+  // A source still running, or one with live skills, has no selection either,
+  // and the launch is left to refuse those with the backend's own reason.
+  if (
+    !caseIds &&
+    !sourceRun.manualSkills &&
+    FINISHED_RUN_STATUSES.includes(sourceRun.status)
+  ) {
+    throw resumeSourceTooLargeError();
+  }
   return {
-    caseIds: parseResumeSelection(selection)?.caseIds,
+    caseIds,
     iterationOverride: snapshotIterationOverride(sourceRun.configSnapshot),
   };
 }

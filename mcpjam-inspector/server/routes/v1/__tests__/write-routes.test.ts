@@ -1047,11 +1047,18 @@ describe("v1 write routes", () => {
 
       describe("a resume that names no target", () => {
         const SOURCE_RUN_ID = "runsrcxxxxxxxxxxxxxxxxxxxxxxxxxx";
+        const RESUMABLE = {
+          "testSuites:getTestSuiteRunResumeSelection": () => ({
+            caseIds: ["case_a"],
+            totalCaseCount: 1,
+          }),
+        };
         function mockResume(
           attached: string[],
           sourceEnvironmentId: string,
         ): void {
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuite": () => ({
               ...SUITE_DOC,
               environmentIds: attached,
@@ -1114,6 +1121,7 @@ describe("v1 write routes", () => {
         it("keeps a named host that is the suite's only attachment", async () => {
           mockHappyCreate();
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuite": () => ({
               ...SUITE_DOC,
               hostAttachments: [
@@ -1157,6 +1165,7 @@ describe("v1 write routes", () => {
         it("connects the servers a default-host source ran on", async () => {
           mockHappyCreate();
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuiteRun": () => ({
               ...RUN_DOC,
               _id: SOURCE_RUN_ID,
@@ -1201,6 +1210,7 @@ describe("v1 write routes", () => {
           // saved selection and the run's snapshot carries only those ids.
           mockHappyCreate();
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuiteRun": () => ({
               ...RUN_DOC,
               _id: SOURCE_RUN_ID,
@@ -1276,6 +1286,38 @@ describe("v1 write routes", () => {
             suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
             caseIds: ["case_b"],
           });
+        });
+
+        it("refuses a finished source too large to list its cases before planning accounts", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+            }),
+            "testSuites:getTestSuiteRunResumeSelection": () => null,
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(409);
+          const body = (await res.json()) as { details?: { reason?: string } };
+          expect(body.details?.reason).toBe("RESUME_SOURCE_TOO_LARGE");
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
         });
 
         const KEYED_RUN_ID = "runkeyedxxxxxxxxxxxxxxxxxxxxxxxx";

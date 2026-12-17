@@ -761,6 +761,38 @@ describe("startSuiteRunWithRecorder", () => {
     },
   );
 
+  it("answers a replay whose servers changed with a 409 and what moved", async () => {
+    const { ConvexError } = await import("convex/values");
+    const before = {
+      environmentId: null,
+      hostId: "host-1",
+      servers: [{ name: "Linear", serverId: "s1" }],
+    };
+    const after = { ...before, environmentId: "env-1", hostId: null };
+    const action = vi.fn();
+    const mutation = vi.fn().mockRejectedValue(
+      new ConvexError({
+        code: "LAUNCH_SERVERS_CHANGED",
+        message: "This suite's servers changed.",
+        details: { before, after },
+      }),
+    );
+
+    await expect(
+      startSuiteRunWithRecorder({
+        convexClient: { mutation, action } as any,
+        suiteId: "suite-1",
+        idempotencyKey: "key-1",
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      message: "This suite's servers changed.",
+      details: { reason: "LAUNCH_SERVERS_CHANGED", before, after },
+    });
+    expect(action).not.toHaveBeenCalled();
+  });
+
   it("asks for refusals as values only on a keyed start", async () => {
     const mutation = vi.fn().mockResolvedValue({ runId: "run-1", testCases: [] });
     await startSuiteRunWithRecorder({

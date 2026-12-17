@@ -470,6 +470,16 @@ describe("runHarnessTurn on the organization's own key", () => {
           url: "https://app.mcpjam.com/organizations/org_1/budget",
         },
       ],
+      [
+        "spend_admission",
+        {
+          version: 1,
+          reason: "insufficient_for_request",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/organizations/org_1/billing?topup=open",
+        },
+      ],
     ])("a %s refusal carries its recovery to the run stop", async (reason, recovery) => {
       harnessState.streamParts = [{ type: "start-step" }];
       harnessState.streamError = bridgeRefusalError;
