@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { Badge } from "@mcpjam/design-system/badge";
@@ -10,10 +10,13 @@ import {
 } from "./review-api";
 import { SessionReader, useTraces } from "./review-reader";
 
+export type Choices = Record<string, "included" | "kept" | "dismissed">;
+
 type Props = {
   scope: DiscoveryScope;
   noteId: string;
-  controls: (sessionIds: string[]) => ReactNode;
+  choices: Choices;
+  setChoices: Dispatch<SetStateAction<Choices>>;
 };
 
 export function Discovery(props: Props) {
@@ -29,7 +32,6 @@ export function Discovery(props: Props) {
           <Button variant="outline" size="sm" onClick={reset}>
             Retry comparison
           </Button>
-          {props.controls([])}
         </>
       )}
     >
@@ -38,27 +40,23 @@ export function Discovery(props: Props) {
   );
 }
 
-function Matches({ scope: { projectId, runId }, noteId, controls }: Props) {
+function Matches({
+  scope: { projectId, runId },
+  noteId,
+  choices,
+  setChoices,
+}: Props) {
   const comparison = { projectId, runId, noteId };
   const results = useQuery(similarSessions, comparison);
-  const [choices, setChoices] = useState<
-    Record<string, "included" | "dismissed">
-  >({});
   const [open, setOpen] = useState<string | null>(null);
   const { traces, load } = useTraces(comparison);
   if (!results)
     return (
-      <>
-        <p role="status" className="text-sm">
-          Looking for similar sessions…
-        </p>
-        {controls([])}
-      </>
+      <p role="status" className="text-sm">
+        Looking for similar sessions…
+      </p>
     );
   const { current, previous, partial } = results;
-  const included = current.filter(
-    (row) => choices[row.sessionId] === "included" && row.runId === runId,
-  );
   function group(rows: SimilarSession[], earlier: boolean) {
     if (!rows.length) return null;
     return (
@@ -160,7 +158,13 @@ function Matches({ scope: { projectId, runId }, noteId, controls }: Props) {
                         size="sm"
                         variant="outline"
                         onClick={() =>
-                          setChoices((c) => ({ ...c, [id]: "included" }))
+                          setChoices((c) => ({
+                            ...c,
+                            [id]:
+                              earlier || row.runId !== runId
+                                ? "kept"
+                                : "included",
+                          }))
                         }
                       >
                         {earlier ? "Keep for comparison" : "Include"}
@@ -185,25 +189,22 @@ function Matches({ scope: { projectId, runId }, noteId, controls }: Props) {
     );
   }
   return (
-    <>
-      <div className="space-y-3 border-y border-border py-3">
-        <h3 className="text-sm font-semibold">Similar sessions</h3>
-        {partial && (
-          <p role="status" className="text-xs text-muted-foreground">
-            Partial results. Some sessions or earlier runs couldn’t be checked
-            or shown.
-          </p>
-        )}
-        {!current.length && !previous.length && (
-          <p className="text-sm">
-            No matches in the sessions checked. You can still add a finding from
-            your notes.
-          </p>
-        )}
-        {group(current, false)}
-        {group(previous, true)}
-      </div>
-      {controls(included.map((row) => row.sessionId))}
-    </>
+    <div className="space-y-3 border-y border-border py-3">
+      <h3 className="text-sm font-semibold">Similar sessions</h3>
+      {partial && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Partial results. Some sessions or earlier runs couldn’t be checked or
+          shown.
+        </p>
+      )}
+      {!current.length && !previous.length && (
+        <p className="text-sm">
+          No matches in the sessions checked. You can still add a finding from
+          your notes.
+        </p>
+      )}
+      {group(current, false)}
+      {group(previous, true)}
+    </div>
   );
 }

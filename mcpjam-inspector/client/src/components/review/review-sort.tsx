@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Discovery } from "./review-discovery";
+import { Discovery, type Choices } from "./review-discovery";
 import type { DiscoveryScope } from "./review-api";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
@@ -114,7 +114,11 @@ function NewFinding({
         ticked.includes(n._id),
     );
   const ready = ticked.length > 0 && title.trim().length > 0;
-  const controls = (sessionIds: string[]) => (
+  const [choices, setChoices] = useState<Choices>({});
+  const sessionIds = Object.keys(choices).filter(
+    (id) => choices[id] === "included",
+  );
+  const controls = (
     <div className="flex flex-wrap items-center gap-2">
       <FixSelect id="new" value={fix} onChange={setFix} />
       <Button
@@ -124,6 +128,7 @@ function NewFinding({
           // Keep the draft when adding fails, so the retry has it.
           if (!(await onCreate(title.trim(), ticked, fix, sessionIds))) return;
           setSource(null);
+          setChoices({});
           setTicked([]);
           setTitle("");
         }}
@@ -183,16 +188,26 @@ function NewFinding({
         aria-label="Finding name"
         className="h-8"
       />
-      {selected && discovery ? (
+      {selected && discovery && (
         <Discovery
           key={selected._id}
           scope={discovery}
           noteId={selected._id}
-          controls={controls}
+          choices={choices}
+          setChoices={setChoices}
         />
-      ) : (
-        controls([])
       )}
+      {sessionIds.length > 0 && (
+        <div className="flex items-center gap-2 text-sm">
+          {sessionIds.length === 1
+            ? "1 session included"
+            : `${sessionIds.length} sessions included`}
+          <Button size="sm" variant="link" onClick={() => setChoices({})}>
+            Clear selections
+          </Button>
+        </div>
+      )}
+      {controls}
     </div>
   );
 }
