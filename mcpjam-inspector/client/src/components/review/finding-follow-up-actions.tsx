@@ -191,7 +191,7 @@ function FollowUp({
         <p className="p-5">
           {resolution.data.link
             ? "This finding already has a linked assertion. Choose Verify fix to review it."
-            : "The evaluator library is unavailable."}
+            : "The evaluator library is unavailable. Check your access before creating another draft."}
         </p>
       ) : (
         <FindingEvaluatorDraft
