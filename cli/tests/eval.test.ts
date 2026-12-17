@@ -13,6 +13,7 @@ import {
 import { evalStageAnalyticsSchema } from "@mcpjam/sdk/contract";
 import type { PlatformRunCompare } from "@mcpjam/sdk/platform";
 import { main } from "../src/index.js";
+import { formatDisclosureNotice } from "../src/lib/disclosure-notice.js";
 
 /**
  * One materialized stage-analytics document, read from the SHARED golden
@@ -3501,22 +3502,29 @@ test("eval run prints the disclosure block in human mode, before the run link", 
 
     assert.equal(run.result.exitCode, 0);
     const viewIndex = run.stdout.indexOf("View:");
-    const noticeIndex = run.stdout.indexOf("Data handling:");
-    const detailsIndex = run.stdout.indexOf("Details & subprocessors:");
+    const disclosureIndex = run.stdout.indexOf("Pre-run disclosure:");
     assert.notEqual(viewIndex, -1);
-    assert.notEqual(noticeIndex, -1);
-    assert.notEqual(detailsIndex, -1);
-    // Pre-run notice prints before the launch (and therefore before View:).
-    assert.ok(noticeIndex < detailsIndex);
-    assert.ok(detailsIndex < viewIndex);
+    assert.notEqual(disclosureIndex, -1);
+    // Pre-run disclosure prints before the launch (and therefore before View:).
+    assert.ok(disclosureIndex < viewIndex);
+    assert.match(run.stdout, /Execution: emulated · your own machine/);
     assert.match(
       run.stdout,
-      /Data handling: local, full capture, credential-shaped redaction \(not DLP\), retention swept after 30 day\(s\)\./
+      /Model: openai\/gpt-5\.4-mini — gateway or openrouter \(currently: gateway\)/
+    );
+    assert.match(run.stdout, /Capture: full · reporting standard/);
+    assert.match(run.stdout, /Redaction: credential-shaped — NOT a DLP system/);
+    assert.match(run.stdout, /Export defaults: excludes content/);
+    assert.match(
+      run.stdout,
+      /Analysis: Goal-completion judge fires only if explicitly requested, may send evidence to OpenRouter \(openrouter\.ai\)/
     );
     assert.match(
       run.stdout,
-      /Details & subprocessors: https:\/\/docs\.mcpjam\.com\/sdk\/concepts\/enterprise-evals/
+      /Analysis: Run insights report fires automatically on completion, may send evidence to A wholly different destination/
     );
+    assert.match(run.stdout, /Retention: swept after 30 day\(s\)/);
+    assert.match(run.stdout, /Region: not stated/);
     assert.equal(run.stdout.includes("kept-indefinitely"), false);
   } finally {
     await fixture.close();
@@ -3559,8 +3567,8 @@ test("eval run --host prints a disclosure block, forwarding the host (G4c)", asy
     // ONE AXIS — never a host and an environment in the same query.
     assert.equal(fixture.disclosureRequests[0]?.environmentId, null);
     assert.equal(fixture.disclosureRequests[0]?.environmentIds, null);
-    assert.notEqual(run.stdout.indexOf("Data handling:"), -1);
-    assert.match(run.stdout, /Details & subprocessors:/);
+    assert.notEqual(run.stdout.indexOf("Pre-run disclosure:"), -1);
+    assert.match(run.stdout, /Execution: emulated · your own machine/);
     // WHAT WAS DISCLOSED IS WHAT RAN. Asserting only the disclosure query
     // would still pass if the launch dropped the host or picked a different
     // one — the exact divergence this contract exists to rule out.
@@ -3739,10 +3747,10 @@ test("eval run --format human --reporter redirects the disclosure block to stder
     // under --wait's six-code contract (E1) — unrelated to this test's own
     // concern (where the disclosure block gets routed).
     assert.equal(run.result.exitCode, 1);
-    assert.equal(run.stdout.includes("Data handling:"), false);
+    assert.equal(run.stdout.includes("Pre-run disclosure:"), false);
     JSON.parse(await readFile(jsonPath, "utf8"));
-    assert.match(run.stderr, /Data handling:/);
-    assert.match(run.stderr, /Details & subprocessors:/);
+    assert.match(run.stderr, /Pre-run disclosure:/);
+    assert.match(run.stderr, /Execution: emulated · your own machine/);
   } finally {
     // A nonzero exit code otherwise leaks into `process.exitCode` for
     // whichever `main()` call in this file runs last.
@@ -3779,13 +3787,16 @@ test("eval run --wait --format human prints verdict and View link first, Trace a
     assert.equal(run.result.exitCode, 1);
     const verdictIndex = run.stdout.indexOf("Decision summary:");
     const viewIndex = run.stdout.indexOf("View:");
-    const noticeIndex = run.stdout.indexOf("Data handling:");
+    const disclosureIndex = run.stdout.indexOf("Pre-run disclosure:");
     assert.notEqual(verdictIndex, -1);
     assert.notEqual(viewIndex, -1);
-    assert.notEqual(noticeIndex, -1);
-    // Pre-run notice prints ahead of launch; post-run output leads with
+    assert.notEqual(disclosureIndex, -1);
+    // Pre-run disclosure prints ahead of launch; post-run output leads with
     // verdict before the View link.
-    assert.ok(noticeIndex < verdictIndex, "pre-run notice must precede verdict");
+    assert.ok(
+      disclosureIndex < verdictIndex,
+      "pre-run disclosure must precede verdict"
+    );
     assert.ok(verdictIndex < viewIndex, "verdict must precede View link");
     // Human output must not dump raw JSON payload.
     assert.equal(run.stdout.includes('"launch":'), false);
@@ -3831,34 +3842,99 @@ test("eval run --wait --format human shows the data-handling notice once per dis
       main(argv, { telemetry: telemetryDisabled })
     );
     assert.equal(first.result.exitCode, 0);
-    assert.match(first.stdout, /Data handling:/);
-    assert.match(first.stdout, /Details & subprocessors:/);
+    assert.match(first.stdout, /Pre-run disclosure:/);
+    assert.match(first.stdout, /Execution: emulated · your own machine/);
+    assert.ok(
+      first.stdout.indexOf("Pre-run disclosure:") <
+        first.stdout.indexOf("Decision summary:")
+    );
 
     const second = await captureProcessOutput(() =>
       main(argv, { telemetry: telemetryDisabled })
     );
     assert.equal(second.result.exitCode, 0);
-    assert.equal(second.stdout.includes("Data handling:"), false);
-    assert.equal(second.stdout.includes("Details & subprocessors:"), false);
+    assert.equal(second.stdout.includes("Pre-run disclosure:"), false);
+    assert.equal(second.stdout.includes("Execution: emulated"), false);
+    assert.ok(second.stdout.startsWith("Decision summary:"));
 
-    // When the disclosure digest changes, the notice shows once for the new version.
+    // When the disclosure digest changes, the full block shows once for the new version.
     currentDigest = "digest-v2";
     const third = await captureProcessOutput(() =>
       main(argv, { telemetry: telemetryDisabled })
     );
     assert.equal(third.result.exitCode, 0);
-    assert.match(third.stdout, /Data handling:/);
+    assert.match(third.stdout, /Pre-run disclosure:/);
+    assert.match(third.stdout, /Execution: emulated · your own machine/);
 
     const fourth = await captureProcessOutput(() =>
       main(argv, { telemetry: telemetryDisabled })
     );
     assert.equal(fourth.result.exitCode, 0);
-    assert.equal(fourth.stdout.includes("Data handling:"), false);
+    assert.equal(fourth.stdout.includes("Pre-run disclosure:"), false);
   } finally {
     if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = prevXdg;
     await fixture.close();
   }
+});
+
+test("formatDisclosureNotice prints 'retention not stated' when retention days are missing", () => {
+  const rendered = formatDisclosureNotice({
+    contractVersion: 1,
+    computedAt: 1_700_000_000_000,
+    digest: "digest-missing-days",
+    executionAbsence: { kind: "ingested-run", reason: "ingested locally" },
+    capture: {
+      captureLevel: "full",
+      reportingMode: "standard",
+      tiersImplemented: false,
+      redaction: {
+        kind: "credential-shaped",
+        module: "credential-shaped-ingest-redaction",
+        isDlp: false,
+        limitation: "not DLP",
+        appliesTo: [],
+      },
+      exportDefaults: {
+        includeContent: false,
+        ruleLocation: "trace-export-redaction",
+        note: "redacts content by default",
+      },
+    },
+    analysis: [],
+    retention: {
+      planName: "free",
+      policyDays: null,
+      source: "Organization plan entitlements",
+      enforced: true,
+      enforcementBlockers: [],
+      effectiveToday: "swept-after-policy-days",
+      evidentiaryClasses: [],
+      backupStatement: {
+        vendor: "Convex",
+        capturedAt: "2026-08-23",
+        sourceUrl: "https://docs.convex.dev/database/backup-restore",
+        statements: [],
+      },
+    },
+    region: { stated: false, reason: "not configured" },
+    subprocessors: [
+      {
+        vendor: "OpenRouter",
+        role: "Model routing",
+        dataCategories: ["prompts"],
+        engagedWhen: "platform-managed-rail",
+        capturedAt: "2026-08-23",
+        sourceUrl: "https://openrouter.ai/privacy",
+        statements: [],
+        engaged: true,
+        because: "used by run",
+      },
+    ],
+  });
+  assert.match(rendered, /Retention: retention not stated/);
+  assert.match(rendered, /Subprocessors: OpenRouter/);
+  assert.equal(rendered.includes("? day(s)"), false);
 });
 
 // The record stays on the iteration, but `--wait` no longer prints it.
