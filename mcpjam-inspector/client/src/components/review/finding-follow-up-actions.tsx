@@ -144,7 +144,7 @@ function FollowUp({
 }) {
   const resolution = useSoftQuery<Resolution | null>(
     "reviewFindings:getResolution",
-    scope,
+    create && library ? { ...scope, includeDraftTools: true } : scope,
   );
   const found = useQuery(listRunFindings, {
     runId: scope.sourceRunId,
@@ -197,6 +197,8 @@ function FollowUp({
         <FindingEvaluatorDraft
           scope={scope}
           suite={suite.data}
+          acceptedAt={resolution.data.acceptedAt}
+          draftTools={resolution.data.draftTools}
           revision={resolution.data.revisionNumber}
           onDirtyChange={onDirtyChange}
           onSaved={onSaved}
