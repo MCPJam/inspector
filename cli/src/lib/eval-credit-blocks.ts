@@ -10,13 +10,15 @@ import {
   type CreditRecovery,
   type IncompleteEvalCases,
 } from "@mcpjam/sdk";
-import type {
-  PlatformApiClient,
-  PlatformEvalIteration,
-  PlatformEvalRun,
-  RunEvalSuiteResult,
+import {
+  accountsChosenForRun,
+  type PlatformApiClient,
+  type PlatformEvalIteration,
+  type PlatformEvalRun,
+  type RunEvalSuiteResult,
 } from "@mcpjam/sdk/platform";
 import {
+  approvesFileCases,
   buildResumeArgv,
   idempotencyKeyOfErrorDetails,
   pinnedSelectorsOfErrorDetails,
@@ -71,9 +73,19 @@ function resumeOf(
   return { resumeCommand: quoteResumeArgv(resumeArgv), resumeArgv };
 }
 
-/** True when the launch composed its target, which no receipt id replays. */
-function composesTarget(options: EvalRunLaunchOptions): boolean {
-  return Boolean(options.composeClient || options.composeHost);
+/**
+ * True when the replay keeps the target flags the launch was typed with
+ * instead of the ids it resolved to. No id replays a composed target. An
+ * approved launch replays its file, and the file check reads a client the file
+ * names with the servers the file gives it, but a `--client` id with that
+ * client's saved ones. `--all-targets` is still pinned: replayed as typed, it
+ * would launch targets attached since.
+ */
+function keepsTargetFlags(options: EvalRunLaunchOptions): boolean {
+  return (
+    Boolean(options.composeClient || options.composeHost) ||
+    (approvesFileCases(options) && !options.allTargets)
+  );
 }
 
 /**
@@ -81,9 +93,8 @@ function composesTarget(options: EvalRunLaunchOptions): boolean {
  * share ONE resume: the same launch replayed under the same group key, which
  * the server turns into the same per-target run keys, so the targets that
  * started return their existing runs and only the refused ones launch. A
- * `--file -` launch replays on its suite by id (stdin was consumed). The
  * replay names the receipt's targets by id, and the project and suite the
- * launch resolved.
+ * launch resolved, unless it has to {@link keepsTargetFlags keep its flags}.
  */
 export function refusedTargetCreditBlocks(
   result: RunEvalSuiteResult,
@@ -106,7 +117,7 @@ export function refusedTargetCreditBlocks(
     target.host ? [target.host.id] : [],
   );
   const replay: EvalRunLaunchOptions =
-    !composesTarget(options) && (environment.length > 0 || client.length > 0)
+    !keepsTargetFlags(options) && (environment.length > 0 || client.length > 0)
       ? { ...options, allTargets: false, host: undefined, environment, client }
       : options;
   const resume = resumeOf(replay, {
@@ -130,7 +141,9 @@ export function refusedTargetCreditBlocks(
 /**
  * The block of a single launch credits refused before it created a run: the
  * same launch replayed with the key, the suite and project, and the targets
- * the thrown error's `details` recorded, unless the launch composed its own.
+ * the thrown error's `details` recorded, unless the launch has to
+ * {@link keepsTargetFlags keep its flags}. A launch replayed from its file
+ * keeps its `--case` values too, which name the file's authored cases.
  * A launch that resolved to no target replays with `--require-no-attachments`
  * in place of `--all-targets`, so it runs the saved selection or nothing.
  */
@@ -140,15 +153,16 @@ export function refusedLaunchCreditBlock(
   options: EvalRunLaunchOptions,
 ): CreditBlock {
   const suiteId = suiteIdOfErrorDetails(details);
-  const pinned = composesTarget(options)
-    ? undefined
-    : pinnedTargetsOfErrorDetails(details);
+  const keepsFlags = keepsTargetFlags(options);
+  const pinned = keepsFlags ? undefined : pinnedTargetsOfErrorDetails(details);
   const selectors = pinnedSelectorsOfErrorDetails(details);
   const launch: EvalRunLaunchOptions = selectors
     ? {
         ...options,
-        ...(composesTarget(options) ? {} : { server: selectors.server }),
-        case: selectors.case ?? options.case,
+        ...(keepsFlags ? {} : { server: selectors.server }),
+        case: approvesFileCases(options)
+          ? options.case
+          : (selectors.case ?? options.case),
       }
     : options;
   const replay: EvalRunLaunchOptions = pinned
@@ -189,6 +203,16 @@ export function receiptWithoutRepeatResumes(
 }
 
 /**
+ * A refused launch's error details as printed under `--resume`, without the
+ * `resume` call that would tell an agent to run the same replay again.
+ */
+export function detailsWithoutRepeatResume(details: unknown): unknown {
+  if (!details || typeof details !== "object") return details;
+  const { resume: _resume, ...rest } = details as { resume?: unknown };
+  return rest;
+}
+
+/**
  * False when the backend's resume selection for a stopped run is empty: every
  * unfinished case was deleted, and it refuses that resume with
  * RESUME_NOTHING_TO_RESUME, so there is no command to offer.
@@ -199,6 +223,15 @@ export function hasCasesToResume(run: PlatformEvalRun): boolean {
 
 /** The suite file `eval status` cannot know, in a resume from that file. */
 export const SUITE_FILE_PLACEHOLDER = "<suite-file>";
+const CASE_PLACEHOLDER = "<case-id>";
+const REASON_PLACEHOLDER = "<reason>";
+
+/** What a person must replace in a status resume that reads the suite file. */
+export const SUITE_FILE_RESUME_PLACEHOLDERS = [
+  SUITE_FILE_PLACEHOLDER,
+  CASE_PLACEHOLDER,
+  REASON_PLACEHOLDER,
+];
 
 /**
  * What `eval status` resumes a stopped run with. The backend does not carry a
@@ -208,6 +241,11 @@ export const SUITE_FILE_PLACEHOLDER = "<suite-file>";
  * file nor the authored case ids, so the command leaves both for the user. The
  * reason is left to them too: a recorded reason is another member's free text,
  * and no quoting makes it safe to paste into every shell.
+ *
+ * The accounts chosen for that run only are named again, or the resume would
+ * use each server's configured account. One recorded without an id is the
+ * server's default or an XAA identity, which no `--account` value names and
+ * the resume uses anyway.
  */
 export function statusResumeOptions(
   run: PlatformEvalRun,
@@ -219,12 +257,16 @@ export function statusResumeOptions(
   const reruns = approved.filter(
     (receipt) => selection?.caseIds.includes(receipt.testCaseId) ?? true,
   );
-  if (reruns.length === 0) return { project: projectId };
+  const account = accountsChosenForRun(run).flatMap((chosen) =>
+    chosen.accountId ? [`${chosen.serverId}=${chosen.accountId}`] : [],
+  );
+  const launch = { project: projectId, account };
+  if (reruns.length === 0) return launch;
   return {
-    project: projectId,
+    ...launch,
     file: SUITE_FILE_PLACEHOLDER,
-    allowApproximated: ["<case-id>"],
-    approvalReason: "<reason>",
+    allowApproximated: [CASE_PLACEHOLDER],
+    approvalReason: REASON_PLACEHOLDER,
   };
 }
 

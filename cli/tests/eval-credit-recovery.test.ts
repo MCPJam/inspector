@@ -246,6 +246,28 @@ test("eval status resumes an approved approximation from the suite file", async 
   // `--suite` resume that reruns the approved case with approval_required.
   const server = await startRunFixture(fixture, {
     resumeSelection: { caseIds: ["case-1"], totalCaseCount: 2 },
+    accounts: [
+      {
+        serverId: "srv-1",
+        accountId: "acct-picked",
+        name: "Picked",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+      {
+        serverId: "srv-2",
+        accountId: "acct-suite",
+        name: "Suite",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "suite" }],
+      },
+      {
+        serverId: "srv-3",
+        name: "Default",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+    ],
     importEligibility: {
       status: "eligible",
       gateable: true,
@@ -273,7 +295,7 @@ test("eval status resumes an approved approximation from the suite file", async 
     assert.equal(human.result.exitCode, 6, human.stderr);
     assert.ok(
       human.stdout.includes(
-        "Resume: mcpjam cloud eval run --file '<suite-file>' --project proj-alpha --allow-approximated '<case-id>' --approval-reason '<reason>' --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
+        "Resume: mcpjam cloud eval run --file '<suite-file>' --project proj-alpha --account srv-1=acct-picked --allow-approximated '<case-id>' --approval-reason '<reason>' --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
       ),
       human.stdout
     );
@@ -290,6 +312,11 @@ test("eval status resumes an approved approximation from the suite file", async 
     );
     assert.equal(json.result.exitCode, 6);
     const document = JSON.parse(json.stdout.trim());
+    assert.deepEqual(document.resumeNeedsInput, [
+      "<suite-file>",
+      "<case-id>",
+      "<reason>",
+    ]);
     assert.ok(document.resumeArgv.includes("--file"), document.resumeCommand);
     assert.ok(!document.resumeArgv.includes("--suite"), document.resumeCommand);
     assert.doesNotMatch(
@@ -309,6 +336,28 @@ test("eval status keeps the --suite resume when no approved case reruns", async 
   })!;
   const server = await startRunFixture(fixture, {
     resumeSelection: { caseIds: ["case-1"], totalCaseCount: 2 },
+    accounts: [
+      {
+        serverId: "srv-1",
+        accountId: "acct-picked",
+        name: "Picked",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+      {
+        serverId: "srv-2",
+        accountId: "acct-suite",
+        name: "Suite",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "suite" }],
+      },
+      {
+        serverId: "srv-3",
+        name: "Default",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+    ],
     importEligibility: {
       status: "eligible",
       gateable: true,
@@ -335,11 +384,17 @@ test("eval status keeps the --suite resume when no approved case reruns", async 
     assert.equal(human.result.exitCode, 6, human.stderr);
     assert.ok(
       human.stdout.includes(
-        "Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
+        "Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --account srv-1=acct-picked --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
       ),
       human.stdout
     );
     assert.doesNotMatch(human.stdout, /<suite-file>/);
+    const json = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "json"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(JSON.parse(json.stdout.trim()).resumeNeedsInput, undefined);
   } finally {
     process.exitCode = 0;
     await server.close();

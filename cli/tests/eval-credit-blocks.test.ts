@@ -91,7 +91,7 @@ test("refused targets share one replay of the receipt's targets under its group 
   assert.equal(blocks[0]!.target, "Prod (env_prod)");
   assert.equal(
     blocks[0]!.resumeCommand,
-    "mcpjam cloud eval run --file suite.json --project p1 --environment env_stg --environment env_prod --iterations 2 --wait --idempotency-key k1 --resume",
+    "mcpjam cloud eval run --suite s1 --project p1 --environment env_stg --environment env_prod --iterations 2 --wait --idempotency-key k1 --resume",
   );
 });
 
@@ -266,9 +266,26 @@ test("an approved --file - fan-out replays from the file, piped again", () => {
   );
   assert.equal(
     blocks[0]!.resumeCommand,
-    "mcpjam cloud eval run --file - --project p1 --client h1 --client h2 --allow-approximated refund --approval-reason 'Known gap' --idempotency-key k1 --resume",
+    "mcpjam cloud eval run --file - --project p1 --allow-approximated refund --approval-reason 'Known gap' --idempotency-key k1 --resume",
   );
   assert.equal(blocks[0]!.pipeAgain, true);
+});
+
+test("an approved --all-targets launch replays the targets it resolved", () => {
+  // Replayed as typed, it would also launch a target attached since.
+  const block = refusedLaunchCreditBlock(
+    {
+      idempotencyKey: "k1",
+      suiteId: "s1",
+      resume: { arguments: { environments: ["env_1"], cases: ["row_1"] } },
+    },
+    RECOVERY,
+    { file: "suite.yaml", allTargets: true, allowApproximated: ["refund"] },
+  );
+  assert.equal(
+    block.resumeCommand,
+    "mcpjam cloud eval run --file suite.yaml --environment env_1 --allow-approximated refund --idempotency-key k1 --resume",
+  );
 });
 
 test("a refused solo launch replays on the project and suite in its details", () => {

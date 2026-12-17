@@ -191,7 +191,7 @@ export function resumeReadsStdin(
  * authored cases, so only a file run accepts them, and its resume, of a
  * refused launch or a stopped run, reads the file again to keep them.
  */
-function approvesFileCases(
+export function approvesFileCases(
   options: Pick<EvalRunLaunchOptions, "file" | "allowApproximated">,
 ): boolean {
   return (
@@ -248,8 +248,9 @@ export interface ResumeSource {
  * the same `--idempotency-key` plus `--resume`, every selector and compose
  * flag included. For a fan-out the server derives each target's run key from
  * that group key, so targets that started come back as their existing runs
- * and only the refused ones launch. A refused `--file -` launch names its
- * suite by id when it is known, because stdin was consumed.
+ * and only the refused ones launch. A refused `--file` launch names the suite
+ * it wrote by id, because the file check reads the hosted case and client ids
+ * of a replay differently from the flags the launch was typed with.
  *
  * A run that stopped partway is resumed on its suite with `--resume
  * --resume-from <runId>` and no target: the backend runs it on the source
@@ -284,16 +285,13 @@ export function buildResumeArgv(
   const sourceRunId = resume.sourceRunId ?? options.resumeFrom;
   const resumesSource = sourceRunId !== undefined;
 
-  // A stopped run already belongs to a suite, so its resume names that suite
-  // by id: re-sending `--file` would re-upsert the cases first, and `--file -`
-  // would wait on stdin that was consumed by the first launch. A `--suite`
-  // launch names the suite and project it resolved, so funding the account
-  // cannot switch which suite a name resolves to. A launch that approved
-  // approximated cases keeps its file, the only route its approvals take.
-  const bySuiteId =
-    resume.suiteId !== undefined &&
-    !approvesFileCases(options) &&
-    (resumesSource || options.file === undefined || options.file === "-");
+  // Once the suite is known, the resume names it by id. Re-sending `--file`
+  // would upsert the cases again and check the hosted ids against the file,
+  // which can refuse them, and `--file -` would wait on stdin the first launch
+  // consumed. For a `--suite` launch the id keeps a rename from switching which
+  // suite runs. A launch that approved approximated cases keeps its file, the
+  // only route its approvals take.
+  const bySuiteId = resume.suiteId !== undefined && !approvesFileCases(options);
   if (bySuiteId) push("--suite", resume.suiteId!);
   else if (options.file) push("--file", options.file);
   else if (options.suite) push("--suite", options.suite);

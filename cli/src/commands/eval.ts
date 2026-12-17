@@ -202,6 +202,7 @@ import {
 import { creditRecoveryOfCliError } from "../lib/eval-resume.js";
 import {
   creditBlocksJsonFields,
+  detailsWithoutRepeatResume,
   hasCasesToResume,
   launchCreditExitCode,
   readRunCreditStops,
@@ -211,6 +212,7 @@ import {
   statusResumeOptions,
   stoppedRunCreditBlock,
   SUITE_FILE_PLACEHOLDER,
+  SUITE_FILE_RESUME_PLACEHOLDERS,
   writeCreditBlocks,
 } from "../lib/eval-credit-blocks.js";
 import { fetchAllIterations, p95Of } from "../lib/eval-iterations.js";
@@ -3902,15 +3904,15 @@ export function registerEvalCommands(program: Command): void {
             throw error;
           }
         }
-        // A refused `--file -` launch resumes on its suite by id, and a suite
+        // A refused `--file` launch resumes on its suite by id, and a suite
         // launch with no `--case` runs every stored case, including the rows
         // the file disabled. Its resume names the cases this launch ran.
-        let stdinRunCases: string[] | undefined;
+        let fileRunCases: string[] | undefined;
         // An approved launch replays from the file itself (approvals name its
         // authored cases), so it keeps the file's own case choice.
         const replayOptions = () =>
-          stdinRunCases && !approvals
-            ? { ...options, case: stdinRunCases }
+          fileRunCases && !approvals
+            ? { ...options, case: fileRunCases }
             : options;
         let result: RunEvalSuiteResult;
         try {
@@ -3967,7 +3969,7 @@ export function registerEvalCommands(program: Command): void {
                       process.stderr.write(`Eval idempotency key: ${key}\n`);
                     },
                     onRunCases: (caseIds) => {
-                      if (options.file === "-") stdinRunCases = caseIds;
+                      fileRunCases = caseIds;
                     },
                   },
                   {
@@ -4112,7 +4114,16 @@ export function registerEvalCommands(program: Command): void {
             } else {
               writeResult(
                 {
-                  ...toStructuredError(error),
+                  ...toStructuredError(
+                    resumed
+                      ? new CliError(
+                          error.code,
+                          error.message,
+                          error.exitCode,
+                          detailsWithoutRepeatResume(error.details)
+                        )
+                      : error
+                  ),
                   creditRecovery: launchRecovery,
                   ...creditBlocksJsonFields([block], resumed, true),
                 },
@@ -4760,6 +4771,9 @@ export function registerEvalCommands(program: Command): void {
                   ...result,
                   resumeCommand: statusBlock.resumeCommand,
                   resumeArgv: statusBlock.resumeArgv,
+                  ...(statusResume.file
+                    ? { resumeNeedsInput: SUITE_FILE_RESUME_PLACEHOLDERS }
+                    : {}),
                 }
               : result;
         writeResult(resultForOutput, globalOptions.format);

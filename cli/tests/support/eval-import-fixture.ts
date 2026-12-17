@@ -144,6 +144,8 @@ export type FixtureOptions = {
   stoppedRunResumeCaseIds?: string[];
   /** The environment NAME `run-stopped` ran on. */
   stoppedRunEnvironment?: string;
+  /** While set, every launch is refused for credits with this recovery. */
+  runCreditRefusal?: Record<string, unknown>;
   /** The trials `run-stopped` recorded, for a run read with no selection. */
   stoppedRunIterations?: Array<{ testCaseId: string; status: string }>;
 };
@@ -509,7 +511,7 @@ export async function startFixture(
 
     if (
       url.pathname === "/api/v1/projects/proj-alpha/eval-suites/suite-file-1" &&
-      method === "GET"
+      (method === "GET" || method === "PATCH")
     ) {
       json({
         id: "suite-file-1",
@@ -557,6 +559,17 @@ export async function startFixture(
       method === "POST"
     ) {
       runBodies.push(body);
+      if (options.runCreditRefusal) {
+        json(
+          {
+            code: "FORBIDDEN",
+            message: "Out of credits.",
+            details: { recovery: options.runCreditRefusal },
+          },
+          403
+        );
+        return;
+      }
       json(
         {
           runId: `run-${runBodies.length}`,

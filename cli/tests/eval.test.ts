@@ -7216,6 +7216,34 @@ test("eval run --resume-from refused for credits is still blocked and starts not
       /Still blocked: Buy credits to keep going: https:\/\/app\.mcpjam\.com\/billing\n/
     );
     assert.doesNotMatch(run.stderr, /Resume:/);
+
+    const launch = async (...flags: string[]) => {
+      const json = await captureProcessOutput(() =>
+        main(
+          evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            ...flags,
+            "--format",
+            "json"
+          ),
+          { telemetry: telemetryDisabled }
+        )
+      );
+      return JSON.parse(json.stdout) as {
+        stillBlocked?: true;
+        error: { details: { resume?: unknown; recovery?: unknown } };
+      };
+    };
+    assert.ok((await launch()).error.details.resume);
+    const again = await launch("--resume");
+    assert.equal(again.stillBlocked, true);
+    assert.ok(again.error.details.recovery);
+    assert.equal(again.error.details.resume, undefined);
   } finally {
     process.exitCode = 0;
     await fixture.close();
