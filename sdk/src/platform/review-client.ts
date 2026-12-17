@@ -56,6 +56,16 @@ const project = (projectId: string) => `/projects/${encodeURIComponent(projectId
 type ApprovalMockPin = { kind: "mock"; serverId: string; mockVersion: number };
 export type BenchmarkApprovalRef = { projectId:string;requestId:string };
 export type BenchmarkApproval = BenchmarkApprovalRef & {
+  selection?: {
+    suiteId: string;
+    caseIds: string[];
+    environmentIds: string[];
+    repetitions: number;
+    approvedPreview?: { climbId: string; control: PreviewPin; candidate: PreviewPin; readOnly: true };
+  };
+  pins?: { testCaseId: string; evalScenarioRevisionId?: string }[];
+  approvedMock?: { climbId: string; control: ApprovalMockPin; candidate: ApprovalMockPin };
+  verificationOf?: string;
   suiteId:string;planHash:string;inputHash:string;expiresAt:number;limitMicros:number;
   remainingMicros?: number;
   requiredMicros?: number;

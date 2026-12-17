@@ -210,8 +210,23 @@ it("resumes the exact Benchmark request with a new client and stops on decline",
   }
   expect(await run(requestBenchmarkApprovalOperation, input, first.client)).toMatchObject(ref);
   expect(first.bodyOf(`POST ${path}`)).toEqual(plan);
-  for (const [status, nextAction] of [["pending","await_member_decision"],["active","check_plan"],["declined","stop"]]) {
-    const fresh = clientWith({ [`GET ${path}/saved`]: { ...ref, status, allowanceId: status === "active" ? "allowed" : undefined } });
-    expect(await run(getBenchmarkApprovalOperation, { project: PROJECT.id, requestId: "saved" }, fresh.client)).toMatchObject({ status, nextAction });
+  const selection = {
+    suiteId: "suite",
+    caseIds: ["b", "a"],
+    environmentIds: ["env"],
+    repetitions: 3,
+  };
+  const pins = [{ testCaseId: "b" }, { testCaseId: "a" }];
+  const saved = { project: PROJECT.id, requestId: "saved" };
+  for (const [status, nextAction] of [["pending", "await_member_decision"], ["active", "check_plan"], ["declined", "stop"]]) {
+    const resume = status === "declined" ? {} : { selection, pins };
+    const fresh = clientWith({
+      [`GET ${path}/saved`]: { ...ref, ...resume, status, allowanceId: status === "active" ? "allowed" : undefined },
+    });
+    expect(await run(getBenchmarkApprovalOperation, saved, fresh.client)).toMatchObject({ ...resume, status, nextAction });
   }
+  const missing = clientWith({
+    [`GET ${path}/saved`]: { ...ref, status: "active", allowanceId: "allowed" },
+  });
+  expect(await run(getBenchmarkApprovalOperation, saved, missing.client)).toMatchObject({ nextAction: "stop" });
 });

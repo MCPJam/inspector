@@ -285,8 +285,8 @@ it("lets an agent request but never decide a Benchmark allowance", async () => {
   expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
     { request: { ...selection, projectId: PROJECT }, planHash, inputHash },
   ]);
-  queries["evalRunStarts:reviewBenchmarkApproval"] = () => ({
-    ...ref, status: "declined", allowanceId: "hidden", cells: ["not exposed"],
+  mutations["evalRunStarts:resumeBenchmarkApproval"] = () => ({
+    ...ref, status: "declined", selection, allowanceId: "hidden", cells: ["not exposed"],
   });
   expect(await json(request("GET", path + "/request"))).toEqual({ ...ref, status: "declined" });
 });
@@ -305,7 +305,9 @@ it("forwards an original ceiling separately from the plan and reads its balance"
   expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
     { request: { ...selection, projectId: PROJECT }, ...hashes, limitMicros: 0 },
   ]);
-  const status = { ...ref, status: "pending", limitMicros: 3000000, remainingMicros: 2500000, requiredMicros: 2000000 };
-  queries["evalRunStarts:reviewBenchmarkApproval"] = () => ({ ...status, allowanceId: "hidden" });
+  const status = { ...ref, selection: { ...selection, caseIds: ["b","a"], environmentIds: ["e2","e1"], repetitions: 3 },
+    pins: [{ testCaseId: "b", evalScenarioRevisionId: "r" }, { testCaseId: "a" }],
+    status: "pending", limitMicros: 3000000, remainingMicros: 2500000, requiredMicros: 2000000 };
+  mutations["evalRunStarts:resumeBenchmarkApproval"] = () => ({ ...status, allowanceId: "hidden" });
   expect(await json(request("GET", path + "/request"))).toEqual(status);
 });

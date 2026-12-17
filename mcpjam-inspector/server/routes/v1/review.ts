@@ -122,7 +122,7 @@ const approvalPin = z.strictObject({
   buildId: text,
   catalogHash: digest,
 });
-const approvalRequest = z.strictObject({
+const approvalFields = z.strictObject({
   limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   verificationOf: text.optional(),
   approvedMock: z.strictObject({
@@ -142,7 +142,15 @@ const approvalRequest = z.strictObject({
   repetitions: z.number().int().min(1).max(64),
   planHash: digest,
   inputHash: digest,
-}).refine(
+});
+const resumeFields = z.strictObject({
+  selection: approvalFields.pick({ suiteId: true, approvedPreview: true, caseIds: true, environmentIds: true, repetitions: true })
+    .required({ caseIds: true, environmentIds: true }),
+  pins: z.array(z.strictObject({ testCaseId: text, evalScenarioRevisionId: text.optional() })).min(1).max(64),
+  approvedMock: approvalFields.shape.approvedMock,
+  verificationOf: approvalFields.shape.verificationOf,
+});
+const approvalRequest = approvalFields.refine(
   (plan) => plan.limitMicros === undefined ||
     !(plan.approvedMock || plan.approvedPreview || plan.verificationOf),
   { message: "Set the spending limit only on the original Benchmark request.", path: ["limitMicros"] },
@@ -165,9 +173,12 @@ review.get("/projects/:projectId/benchmark-approvals/:requestId", async (c) => {
   const projectId = projectIdOf(c);
   try {
     const { requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
-      coveredCosts, allowedVariants, requiresNarrowing, status, allowanceId } =
+      coveredCosts, allowedVariants, requiresNarrowing, status, allowanceId, selection, pins, approvedMock, verificationOf } =
       await reviewBenchmarkApproval(c, { projectId, requestId: c.req.param("requestId") });
-    return v1Resource(c, { projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
+    const resume = (status === "pending" || status === "active") && selection
+      ? resumeFields.parse({ selection, pins, approvedMock, verificationOf })
+      : {};
+    return v1Resource(c, { ...resume, projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
       coveredCosts, allowedVariants, requiresNarrowing, status, ...(status === "active" && { allowanceId }) });
   } catch (error) {
     throw gatedReadError(error, "Benchmark approval", "v1.review");
