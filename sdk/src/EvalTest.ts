@@ -14,7 +14,12 @@ import {
   startEvalRun,
   executorProviders,
   type EvalIdentityOptions,
+  type EvalRunContext,
 } from "./eval-run-start.js";
+import type {
+  McpjamAuthContext,
+  McpjamGetAuth,
+} from "./mcpjam-model-lease.js";
 import {
   assertEvalCaptureWithinLimit,
   DEFAULT_MAX_CAPTURED_BYTES,
@@ -120,6 +125,33 @@ import {
 import { resolveServerReplayConfigs } from "./server-replay-configs.js";
 import { buildHostSnapshotMetadata } from "./host-config/internal.js";
 import { canonicalizeCheckRole } from "./predicates/policy.js";
+
+const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
+
+function toMcpjamFallbackAuth(
+  connection: EvalRunContext["connection"]
+):
+  | (McpjamAuthContext & {
+      project?: string;
+      explicit?: boolean;
+      apiKey?: string;
+    })
+  | undefined {
+  const auth = connection.auth;
+  if (!auth) return undefined;
+  let getAuth = fallbackAuthGetters.get(auth);
+  if (!getAuth) {
+    getAuth = () => auth.getAuth();
+    fallbackAuthGetters.set(auth, getAuth);
+  }
+  return {
+    getAuth,
+    ...(auth.headers ? { headers: auth.headers } : {}),
+    ...(connection.project ? { project: connection.project } : {}),
+    ...(connection.explicit ? { explicit: true } : {}),
+    ...(connection.apiKey ? { apiKey: connection.apiKey } : {}),
+  };
+}
 
 function snapshotEvaluator<T extends AnyEvaluator>(evaluator: T): T {
   return {
@@ -1001,6 +1033,9 @@ export class EvalTest {
           options.mcpjam?.failOnToolError
         );
         this.lastEvaluationConfig = evaluationConfig;
+        const mcpjamFallbackAuth = runContext
+          ? toMcpjamFallbackAuth(runContext.connection)
+          : undefined;
 
         const runSingleIteration = async (
           iterationIndex: number
@@ -1040,9 +1075,11 @@ export class EvalTest {
                 // when multiple iterations run concurrently
                 budget = wrapBillableExecutor(
                   wrapAgentWithAbortSignal(
-                    // Leases are minted on the server this run started on.
+                    // Leases are minted on the server this run started on;
+                    // `createModelFromString` decides when the run's credential applies.
                     agent.withOptions({
                       mcpjamBaseUrl: runContext.connection.baseUrl,
+                      ...(mcpjamFallbackAuth ? { mcpjamFallbackAuth } : {}),
                     }),
                     abortController.signal
                   ),
