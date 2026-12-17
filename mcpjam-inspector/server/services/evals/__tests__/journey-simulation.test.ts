@@ -143,6 +143,7 @@ it("checks cancellation after claiming and after generation", async () => {
 it("rejects missing model, unbounded allowance, stale pins and divergent prefixes before claiming", async () => {
   for (const change of [
     { personaModel: "" },
+    { temperature: NaN },
     { turnMicros: 0 },
     { totalMicros: Infinity },
     { revisionId: "old" },

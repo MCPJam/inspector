@@ -56,10 +56,25 @@ type Options = {
   ) => Promise<string>;
 };
 
-function checkSnapshot(
+export function checkLaunch(launch: Launch, revisionId: string) {
+  if (
+    !launch.runId.trim() ||
+    !launch.inputHash.trim() ||
+    !launch.planHash.trim() ||
+    !launch.iterationId.trim() ||
+    !revisionId.trim() ||
+    !launch.pins.every(
+      (pin) => pin.testCaseId.trim() && pin.evalScenarioRevisionId.trim(),
+    ) ||
+    launch.pins[launch.pinIndex]?.evalScenarioRevisionId !== revisionId
+  )
+    throw new Error("Review the selected Journey revision and launch.");
+}
+
+export function checkSnapshot(
   snapshot: SimulationSnapshot,
   launch: Launch,
-  transcript: readonly Message[],
+  transcript?: readonly Message[],
 ) {
   const {
     revisionId,
@@ -70,16 +85,10 @@ function checkSnapshot(
     totalMicros,
     prefix,
   } = snapshot;
+  checkLaunch(launch, revisionId);
   if (
-    !launch.runId.trim() ||
-    !launch.inputHash.trim() ||
-    !launch.planHash.trim() ||
-    !launch.iterationId.trim() ||
-    !revisionId.trim() ||
-    !launch.pins.every(
-      (pin) => pin.testCaseId.trim() && pin.evalScenarioRevisionId.trim(),
-    ) ||
-    launch.pins[launch.pinIndex]?.evalScenarioRevisionId !== revisionId ||
+    (snapshot.temperature !== undefined &&
+      !Number.isFinite(snapshot.temperature)) ||
     !snapshot.system.trim() ||
     !snapshot.personaModel.trim() ||
     ![revision, maxTurns, maxOutputTokens, turnMicros, totalMicros].every(
@@ -91,6 +100,7 @@ function checkSnapshot(
     throw new Error(
       "Review the Journey revision and simulation allowance before running.",
     );
+  if (!transcript) return;
   if (
     transcript.length !== prefix.length * 2 ||
     prefix.some((prompt, index) => {
