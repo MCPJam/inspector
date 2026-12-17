@@ -240,17 +240,33 @@ export class EventsCoordinator {
         return this.fail(record, "inbox/unbind", error);
       }
     }
-    if (slotId && callbackUrl && record.rotation?.phase !== "requested") {
+    if (slotId && callbackUrl) {
       // A slot never reconciled expires after its pending TTL, and its URL
       // then answers 410 — a challenge sent there can only fail. A first
       // subscribe that outlived it (retries through an outage) gets a fresh
       // slot instead of reusing the dead one.
       try {
         const current = await inbox.getSecret(slotId);
+        if (current.terminated && record.observedState !== "active") {
+          // Pause can mask a termination. Commit the restart fence before
+          // subscribing: the first delivery can beat the subscribe response.
+          return {
+            action: "restarting",
+            patch: {
+              observedState: "pending",
+              callbackUrl: undefined,
+              serverSubscriptionId: undefined,
+              lastCursor: undefined,
+              rotation: undefined,
+            },
+            nextActionAt: now,
+            appended: 0,
+          };
+        }
         if (current.state === "expired") {
           slotId = undefined;
           callbackUrl = undefined;
-        } else {
+        } else if (record.rotation?.phase !== "requested") {
           secret = current.secret;
         }
       } catch (error) {

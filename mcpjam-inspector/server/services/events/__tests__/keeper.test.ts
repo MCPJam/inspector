@@ -234,6 +234,53 @@ describe("events keeper", () => {
     }
   });
 
+  it.each([true, false])("accepts early Resume delivery after Pause (terminated: %s)", async (terminated) => {
+    const subscription = row();
+    const { fixture, stub, deps, commits } = await setup(subscription);
+    const tick = async () => {
+      await runKeeperTick(deps, "inspector-test");
+      const commit = commits.at(-1)!;
+      Object.assign(subscription, commit.patch);
+      for (const field of commit.clear ?? []) Reflect.deleteProperty(subscription, field);
+      return commit;
+    };
+    await tick();
+    const old = fixture.subscriptions()[0]!;
+    const slotId = subscription.slotId!;
+    subscription.desiredState = "paused";
+    await tick();
+    expect(subscription.observedState).toBe("paused");
+    // Hosted inbox remembers a termination even when Pause unbound the slot.
+    const secret = await stub.memory.getSecret(slotId);
+    if (terminated) {
+      const marked = { ...secret, terminated };
+      vi.spyOn(stub.memory, "getSecret").mockResolvedValueOnce(marked);
+    }
+    subscription.desiredState = "active";
+    fixture.misbehave({ eventBeforeResponse: true });
+    const resume = await tick();
+    if (terminated) {
+      expect(resume).toMatchObject({
+        release: true,
+        patch: { observedState: "pending" },
+        clear: expect.arrayContaining(["callbackUrl", "serverSubscriptionId", "lastCursor"]),
+      });
+      expect(subscription.slotId).toBe(slotId);
+      expect(fixture.subscriptions()).toHaveLength(0);
+      await tick();
+      expect(subscription.callbackUrl).not.toBe(old.url);
+      expect(stub.memory.slotState(slotId)?.state).toBe("expired");
+    } else {
+      expect(subscription.callbackUrl).toBe(old.url);
+      expect(subscription.slotId).toBe(slotId);
+    }
+    expect(subscription.observedState).toBe("active");
+    expect(fixture.deliveries.find((d) => d.kind === "event")?.status).toBe(200);
+    expect(stub.memory.read(0).entries).toMatchObject([
+      { kind: "event", slotId: subscription.slotId, dispatch: "pending" },
+    ]);
+  });
+
   it("unsubscribes a replacement whose commit lost its lease to Pause", async () => {
     const subscription = row({ slotId: "terminated_slot" });
     const { fixture, backend, deps, commits } = await setup(subscription);
