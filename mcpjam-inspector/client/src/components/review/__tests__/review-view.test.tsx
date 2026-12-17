@@ -404,27 +404,43 @@ describe("Preview comparison", () => {
     ]);
   });
 
-  it("drops only the evidence of an unchecked note after switching comparisons", async () => {
-    const user = await compare({
-      current: [
-        { ...item("s2", "passed", "Same test case"), runId: "r1", toolCalls: [] },
-      ],
-      previous: [],
-      partial: false,
-    });
-    await user.click(screen.getByText("Include"));
-    await user.click(screen.getByLabelText("Include note: Different problem"));
-    await user.click(screen.getByText("Find similar sessions"));
-    expect(screen.getByText("1 session included")).toBeVisible();
-    await user.click(screen.getByLabelText("Include note: Repeated lookup"));
-    expect(screen.queryByText("1 session included")).toBeNull();
-    await user.click(screen.getByText("Add as a finding"));
-    expect(mutations.calls[0][1]).toEqual({
-      runKind: "eval",
-      runId: "r1",
-      findings: [{ title: "Extra calls", noteIds: ["n2"] }],
-    });
-  });
+  it.each([true, false])(
+    "keeps only explicit choices after switching notes (also include: %s)",
+    async (alsoInclude) => {
+      const user = await compare({
+        current: [
+          {
+            ...item("s2", "passed", "Same test case"),
+            runId: "r1",
+            toolCalls: [],
+          },
+        ],
+        previous: [],
+        partial: false,
+      });
+      await user.click(screen.getByText("Include"));
+      await user.click(
+        screen.getByLabelText("Include note: Different problem"),
+      );
+      await user.click(screen.getByText("Find similar sessions"));
+      expect(screen.getByText("1 session included")).toBeVisible();
+      if (alsoInclude) await user.click(screen.getByText("Include"));
+      await user.click(screen.getByLabelText("Include note: Repeated lookup"));
+      expect(!!screen.queryByText("1 session included")).toBe(alsoInclude);
+      await user.click(screen.getByText("Add as a finding"));
+      expect(mutations.calls[0][1]).toEqual({
+        runKind: "eval",
+        runId: "r1",
+        findings: [
+          {
+            title: "Extra calls",
+            noteIds: ["n2"],
+            ...(alsoInclude ? { sessionIds: ["s2"] } : {}),
+          },
+        ],
+      });
+    },
+  );
 
   it.each([true, false])(
     "keeps included evidence on close unless cleared (clear: %s)",
