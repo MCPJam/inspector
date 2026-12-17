@@ -605,7 +605,7 @@ export function annotateToolCallsWithInventoryKeys(
   if (toolCalls.length === 0) {
     return toolCalls as TranscriptToolCall[];
   }
-  const pinnedKeyByIndex = new Map<number, string>();
+  const pinnedByIndex = new Map<number, { toolName: string; key: string }>();
   if (pinnedCalls?.length && toolInventory?.length) {
     const inventoryNames = new Set(toolInventory.map((entry) => entry.name));
     for (const pinned of pinnedCalls) {
@@ -616,7 +616,7 @@ export function annotateToolCallsWithInventoryKeys(
       );
       if (!inventoryNames.has(key)) continue;
       for (const idx of pinned.callIndices) {
-        pinnedKeyByIndex.set(idx, key);
+        pinnedByIndex.set(idx, { toolName: pinned.toolName, key });
       }
     }
   }
@@ -679,14 +679,18 @@ export function annotateToolCallsWithInventoryKeys(
     }
   }
 
-  if (pinnedKeyByIndex.size === 0 && byId.size === 0 && byServerName.size === 0) {
+  if (pinnedByIndex.size === 0 && byId.size === 0 && byServerName.size === 0) {
     return toolCalls as TranscriptToolCall[];
   }
 
   return toolCalls.map((call, idx) => {
-    const pinnedKey = pinnedKeyByIndex.get(idx);
-    if (pinnedKey) {
-      return { ...call, inventoryKey: pinnedKey };
+    const pinned = pinnedByIndex.get(idx);
+    if (
+      pinned &&
+      call.toolCallId === undefined &&
+      call.toolName === pinned.toolName
+    ) {
+      return { ...call, inventoryKey: pinned.key };
     }
     const byCallId =
       call.toolCallId !== undefined ? byId.get(call.toolCallId) : undefined;

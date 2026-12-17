@@ -36,7 +36,6 @@ import {
   annotateToolCallsWithInventoryKeys,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
-  withPinnedDeclarationInventory,
   type SelectionToolLike,
 } from "./transcript-evidence";
 import type { AgentActivityAssessment } from "./agent-activity";
@@ -169,17 +168,13 @@ export function buildEvalIterationVerdict(
   // happened to author a check over it.
   const evidence = extractTranscriptEvidence(input.trace, input.accountRouting, input.connectionKeys);
   const caseToolInventory = input.selectionTools
-    ? withPinnedDeclarationInventory(
-        toTranscriptToolInventory(
-          input.selectionTools,
-          input.selectionToolAnnotations,
-          {
-            toolDeclarations: input.toolDeclarations,
-            connectionKeys: input.connectionKeys,
-          },
-        ),
-        input.toolDeclarations,
-        input.pinnedCalls,
+    ? toTranscriptToolInventory(
+        input.selectionTools,
+        input.selectionToolAnnotations,
+        {
+          toolDeclarations: input.toolDeclarations,
+          connectionKeys: input.connectionKeys,
+        },
       )
     : undefined;
   const casePredicateResults = input.effectivePredicates?.length
@@ -192,8 +187,6 @@ export function buildEvalIterationVerdict(
             evaluation.toolsCalled,
             input.trace,
             input.accountRouting,
-            input.pinnedCalls,
-            caseToolInventory,
           ),
           usage: input.usage,
           renderObservations: input.renderObservations,
