@@ -104,6 +104,21 @@ describe("deleting a persona goal", () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
+  it("focuses the open edit form when the other goal is deleted", async () => {
+    const archive = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Harness initial={goals("Refund", "Reconcile")} archive={archive} />,
+    );
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Edit goal: Refund" }));
+    await confirmDelete(user, "Reconcile");
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Goal" })).toHaveFocus(),
+    );
+  });
+
   it("keeps the dialog and the goal when the delete fails", async () => {
     const error = vi.spyOn(toast, "error").mockImplementation(() => "");
     const archive = vi
