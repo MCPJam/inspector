@@ -120,8 +120,10 @@ export async function gradeToolOutputSchemas(
       result = await probe.callTool(fixture, id++);
     } catch (error) {
       probe.signal?.throwIfAborted();
-      if (!complete || declared.size > 0) {
-        if (probe.era === "legacy") throw error;
+      if (probe.era === "legacy" && (!complete || declared.size > 0)) {
+        throw error;
+      }
+      if (!complete || outputSchema !== undefined) {
         // An independent fixture can still demonstrate a violation.
         const reason = errorMessage(error);
         unexercised.push(`${fixture.toolName} did not complete: ${reason}`);
