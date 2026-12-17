@@ -329,11 +329,13 @@ export function CaniuseCapabilityPage({
                       <p className="mt-2 text-pretty text-sm text-foreground/85">
                         {coverage.score === null
                           ? "No published client results yet."
-                          : coverage.eventsMode
-                            ? eventsSupportSummary(coverage)
-                            : coverage.reporting
-                              ? `${coverage.full} of ${coverage.probed} probed clients report a value.`
-                              : `${coverage.full} of ${coverage.probed} probed clients fully support this capability.`}
+                          : coverage.messageField
+                            ? `${coverage.full} of ${coverage.probed} probed clients declare this content type.`
+                            : coverage.eventsMode
+                              ? eventsSupportSummary(coverage)
+                              : coverage.reporting
+                                ? `${coverage.full} of ${coverage.probed} probed clients report a value.`
+                                : `${coverage.full} of ${coverage.probed} probed clients fully support this capability.`}
                       </p>
                     </div>
                     <div className="border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">

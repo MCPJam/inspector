@@ -25,6 +25,7 @@ import {
   isMcpLinkedResourceBlobImageVisible,
   isMcpLinkedResourceBlobImageRendered,
   resolveEffectiveCompatRuntime,
+  resolveEffectiveHostCapabilities,
   resolveEffectiveMcpAppsCapabilities,
 } from "@/lib/client-config-v2";
 import type {
@@ -40,7 +41,9 @@ import {
 } from "@/lib/catalog-row-values";
 import {
   ALL_DISPLAY_MODES,
+  MESSAGE_CONTENT_TYPES,
   MCP_APPS_DIMENSIONS,
+  mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
 } from "@/lib/apps-capability-dimensions";
 import {
@@ -527,6 +530,26 @@ function rendersNoMcpApps(cfg: HostConfigDtoV2): boolean {
   return (cfg as HostConfigDtoWithCatalogFacts).rendersMcpApps === false;
 }
 
+const MESSAGE_FIELDS = MESSAGE_CONTENT_TYPES.map(
+  ([key, label]): HostConfigFieldDef => ({
+    id: `appsCap.messageContent.${key}`,
+    section: "apps",
+    subsection: "MCP Apps capabilities",
+    label: `ui/message (${label})`,
+    path: `mcpProfile.apps.mcpAppsOverrides.messageContent.${key}`,
+    description: `Whether the host declares ${label.toLowerCase()} blocks in ui/message during ui/initialize.`,
+    kind: { kind: "boolean" },
+    read: (cfg) =>
+      isCatalogRow(cfg)
+        ? cfg.mcpProfile?.apps?.mcpAppsOverrides?.messageContent?.[key]
+        : !!resolveEffectiveHostCapabilities({
+            hostStyle: cfg.hostStyle,
+            profile: cfg.mcpProfile,
+            hostCapabilitiesOverride: cfg.hostCapabilitiesOverride,
+          }).message?.[key],
+  })
+);
+
 const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
   {
     // The MCP Apps (UI) extension, declared in `initialize`. It leads the MCP
@@ -581,19 +604,25 @@ const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
           ? undefined
           : effMcpApps(cfg).widgetDisplayModeRequests,
   },
-  ...MCP_APPS_DIMENSIONS.map(
-    ({ key, description }): HostConfigFieldDef => ({
+  ...MCP_APPS_DIMENSIONS.flatMap((dimension) => {
+    const { key, label, description, comparisonDescription } = dimension;
+    const field: HostConfigFieldDef = {
       id: `appsCap.${key}`,
       section: "apps",
       subsection: "MCP Apps capabilities",
-      label: key,
+      label: label ?? key,
       path: `mcpProfile.apps.mcpAppsOverrides.${key} (effective)`,
-      description,
+      description: comparisonDescription ?? description,
       kind: { kind: "boolean" },
       read: (cfg) =>
-        untestedCatalogAppValue(cfg, [key]) ? undefined : effMcpApps(cfg)[key],
-    })
-  ),
+        key === "contextDelivery" && isCatalogRow(cfg)
+          ? cfg.mcpProfile?.apps?.mcpAppsOverrides?.contextDelivery
+          : untestedCatalogAppValue(cfg, [key])
+          ? undefined
+          : mcpAppsDimensionEnabled(effMcpApps(cfg), key),
+    };
+    return key === "message" ? [field, ...MESSAGE_FIELDS] : [field];
+  }),
   // Read the RESOLVED matrix, not the raw override, exactly like every
   // sibling `appsCap` row above. A preset carries these subtypes (ChatGPT
   // blocks fetch/xhr, Goose blocks all three) and the sandbox proxy enforces

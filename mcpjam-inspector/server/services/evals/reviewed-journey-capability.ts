@@ -1,29 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
-import { z } from "zod";
+import type { z } from "zod";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 
-const reviewedGrading = {
-  available: z.literal(true),
-  goalCompletion: z.strictObject({
-    role: z.enum(["required", "advisory"]),
-    threshold: z.number().min(0).max(1),
-  }),
-};
-
-export const reviewedJourneyCapabilitySchema = z.union([
-  z.strictObject({
-    ...reviewedGrading,
-    mockId: z.string().min(1),
-    mockVersion: z.number().int().positive(),
-  }),
-  z.strictObject({
-    ...reviewedGrading,
-    reference: z.strictObject({
-      serverId: z.string().min(1),
-      version: z.string().min(1),
-    }),
-  }),
-]);
+import { reviewedJourneyCapabilitySchema } from "@mcpjam/sdk/platform";
+export { reviewedJourneyCapabilitySchema };
 
 export function requireReviewedJourneyCapability(
   reviewed: z.infer<typeof reviewedJourneyCapabilitySchema> | undefined,

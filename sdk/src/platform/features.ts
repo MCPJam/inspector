@@ -401,6 +401,8 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   get_eval_journey_revision: "evals-preview",
   save_eval_journey: "evals-preview",
   get_eval_journey_pin: "evals-preview",
+  estimate_eval_journey: "evals-preview",
+  run_eval_journey: "evals-preview",
   adopt_eval_journey: "evals-preview",
   get_eval_iteration_origin: "evals-preview",
   cancel_eval_run: null,

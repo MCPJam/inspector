@@ -2309,6 +2309,7 @@ describe("tier derives from operation.risk", () => {
       tier: "excluded",
       reason: "The Evals Preview authoring rollout covers the dedicated API and tools.",
     },
+    run_eval_journey: { tier: "excluded", reason: "Spend requires explicit Preview review." },
     adopt_eval_journey: {
       tier: "excluded",
       reason: "The Benchmark pin changes through the explicit Preview authoring flow or dedicated tools.",

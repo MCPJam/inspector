@@ -122,6 +122,7 @@ import type { DeviceType, DisplayMode } from "@/stores/ui-playground-store";
 import type { BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
 import type { TraceViewMode } from "@/components/evals/trace-view-mode-tabs";
 import { useWidgetModelContextQueue } from "@/hooks/use-widget-model-context-queue";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { fitWidgetModelContext } from "@/lib/widget-model-context";
 import { useComparisonBrowser } from "@/hooks/use-comparison-browser";
 import type {
@@ -643,6 +644,7 @@ export function MultiModelPlaygroundCard({
     pickedModelSelection: selection,
     inheritedEnvironmentModel,
     savedClientConfig: compareKind === "host" ? hostCapsResolver ?? undefined : undefined,
+    deliverWidgetContext: shouldDeliverModelContext(effectiveMcpProfile),
     selectionIntent:
       compareKind === "host" && !modelPicked ? "inherit" : "picked",
     // Bind extension ownership to this lane.

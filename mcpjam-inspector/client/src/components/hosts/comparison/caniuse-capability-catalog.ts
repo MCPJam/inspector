@@ -82,6 +82,10 @@ function toKebab(input: string): string {
 function slugForField(field: HostConfigFieldDef): string {
   // Preserve links published before the two visibility directions had labels.
   if (field.id === "respectToolVisibility") return "respect-tool-visibility";
+  // Keep links stable when the two directions get new display labels.
+  if (field.id === "appsCap.updateModelContext") return "mcp-apps-update-model-context";
+  if (field.id === "appsCap.contextDelivery") return "mcp-apps-context-delivery";
+  if (field.id === "appsCap.serverResourcesList") return "mcp-apps-widget-resource-listing";
   if (field.id.startsWith("capabilities.")) {
     return toKebab(field.id.replace(/^capabilities\./, ""));
   }
@@ -168,12 +172,15 @@ export function caniuseFieldHasPresetData(
   );
 }
 
-/** Keep the two visibility directions together while widget results roll in. */
+/** Keep both directions of visibility and context visible before measurements arrive. */
 export function publicCaniuseFieldsWithData(
   subjects: Record<string, HostComparisonSubject>,
 ): ReadonlyArray<HostConfigFieldDef> {
   return PUBLIC_CAN_I_USE_FIELDS.filter(
-    (field) => field.id === "blockModelOnlyCalls" || caniuseFieldHasPresetData(field, subjects),
+    (field) =>
+      field.id === "blockModelOnlyCalls" ||
+      field.id === "appsCap.contextDelivery" ||
+      caniuseFieldHasPresetData(field, subjects),
   );
 }
 
@@ -341,6 +348,11 @@ export function getCaniuseSupportLabel(
   level: CaniuseSupportLevel,
   fieldId?: string,
 ): string {
+  if (fieldId?.startsWith("appsCap.messageContent.")) {
+    if (level === "supported") return "Declared";
+    if (level === "untested") return "Unverified";
+    return "Undeclared";
+  }
   if (fieldId !== undefined && YES_NO_FIELD_IDS.has(fieldId)) {
     if (level === "supported") return "Yes";
     if (level === "neutral" || level === "unsupported") return "No";

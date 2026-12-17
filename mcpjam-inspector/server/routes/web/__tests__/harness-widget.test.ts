@@ -396,6 +396,25 @@ it("does not return resource data after authority changes during a read", async 
   expect(await response.text()).not.toContain("private resource");
   expect(state.read).toHaveBeenCalledOnce();
 });
+it.each([true, false])("checks listing authority separately from reads (%s)", async (listing) => {
+  const scope = await state.scope();
+  state.scope.mockResolvedValue({
+    ...scope,
+    hostConfig: {
+      hostStyle: "claude",
+      mcpProfile: { apps: { mcpAppsOverrides: {
+        serverResources: !listing,
+        serverResourcesList: listing,
+      } } },
+    },
+  });
+  state.resources.mockResolvedValue({ resources: [] });
+  const response = await boundResource({ method: "resources/list", cursor: "next" });
+  expect(response.status).toBe(listing ? 200 : 409);
+  expect(state.resources).toHaveBeenCalledTimes(listing ? 1 : 0);
+  expect(state.read).not.toHaveBeenCalled();
+});
+
 it("loads initial widget HTML using the same bound resource route", async () => {
   const scope = await state.scope(); state.scope.mockClear();
   state.scope.mockResolvedValue({ ...scope, hostConfig: { hostStyle: "claude", mcpProfile: { apps: { mcpAppsOverrides: { serverResources: false } } } } });

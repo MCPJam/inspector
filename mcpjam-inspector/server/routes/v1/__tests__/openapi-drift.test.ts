@@ -568,6 +568,8 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
     routes: [
       "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",
       "get /projects/{projectId}/eval-journeys",
+      "post /projects/{projectId}/eval-journeys/estimate",
+      "post /projects/{projectId}/eval-journeys/run",
       "post /projects/{projectId}/eval-journeys",
       "get /projects/{projectId}/eval-journeys/revisions/{revisionId}",
       "get /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey",

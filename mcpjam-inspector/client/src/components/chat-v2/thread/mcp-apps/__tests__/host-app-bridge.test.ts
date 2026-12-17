@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { resolveEffectiveHostCapabilities } from "@/lib/client-config-v2";
 import {
   registerHostBridgeHandlers,
   resolveIframeSandboxPolicy,
@@ -87,6 +88,24 @@ function register(
 }
 
 describe("registerHostBridgeHandlers — capability gating (advertise = enforce)", () => {
+  it("acknowledges updates when the host accepts them but delivery is disabled", async () => {
+    const bridge = makeStubBridge();
+    const onUpdateModelContext = vi.fn();
+    register(bridge, {
+      effectiveHostCapabilities: resolveEffectiveHostCapabilities({
+        hostStyle: "claude",
+        profile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery: false } },
+        },
+      }),
+      callbacks: { onUpdateModelContext },
+    });
+    const params = { content: [{ type: "text", text: "board marker" }] };
+    await expect(bridge.onupdatemodelcontext?.(params)).resolves.toEqual({});
+    expect(onUpdateModelContext).toHaveBeenCalledWith("tc-1", params);
+  });
+
   it("refuses resource reads and installs no other gated handlers when all caps are off", async () => {
     const bridge = makeStubBridge();
     register(bridge, { effectiveHostCapabilities: NO_CAPS });
@@ -107,6 +126,30 @@ describe("registerHostBridgeHandlers — capability gating (advertise = enforce)
     expect(bridge.onloggingmessage).toBeUndefined();
     expect(bridge.onupdatemodelcontext).toBeUndefined();
     expect(bridge.ondownloadfile).toBeUndefined();
+  });
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])("handles reads=%s and listing=%s independently", async (reads, listing) => {
+    const bridge = makeStubBridge();
+    const onListResources = vi.fn().mockResolvedValue({ resources: [] });
+    const onReadResource = vi.fn().mockResolvedValue({ contents: [] });
+    register(bridge, {
+      effectiveHostCapabilities: reads ? { serverResources: {} } : {},
+      getMatrix: () => ({ serverResourcesList: listing }),
+      callbacks: { onReadResource, onListResources },
+    });
+    const read = bridge.onreadresource?.({ uri: "test://item" }, {});
+    if (reads) await expect(read).resolves.toEqual({ contents: [] });
+    else await expect(read).rejects.toMatchObject({ code: -32601 });
+    expect(Boolean(bridge.onlistresourcetemplates)).toBe(reads);
+    expect(Boolean(bridge.onlistresources)).toBe(listing);
+    await bridge.onlistresources?.({ cursor: "next" });
+    if (listing) expect(onListResources).toHaveBeenCalledWith({ cursor: "next" });
+    else expect(onListResources).not.toHaveBeenCalled();
   });
 
   it("keeps the unconditional handlers installed even with all caps off", () => {

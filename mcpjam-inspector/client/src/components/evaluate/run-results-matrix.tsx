@@ -1,3 +1,4 @@
+import { CaseAccounts } from "./run-account-facts";
 import type {
   EvalRunDecisionChain,
   EvalRunDecisionDiagnostic,
@@ -192,8 +193,8 @@ export function RunResultsMatrix({
   onEditEvaluator?: (testCaseId: string) => void;
   onEditJudge?: () => void;
   /** When set, each cell is a link to its test case page instead of a drawer. */
-  caseResultHref?: (caseKey: string, target: MatrixTarget | null) => string;
-  onOpenCaseResult?: (caseKey: string, target: MatrixTarget | null) => void;
+  caseResultHref?: (caseKey: string, target: MatrixTarget | null, iterationId?: string) => string;
+  onOpenCaseResult?: (caseKey: string, target: MatrixTarget | null, iterationId?: string) => void;
   /** Seeds and keeps the filters and view under this run for the back button. */
   viewMemoryRunId?: string;
 }) {
@@ -306,20 +307,21 @@ export function RunResultsMatrix({
   const linkTarget = (target: MatrixTarget) =>
     data.columnCount > 1 || modelIds || extraFiltersActive ? target : null;
   const caseLinkProps: RunCaseLinkProps | undefined = caseResultHref
-    ? (caseKey, target) => ({
-        href: caseResultHref(caseKey, linkTarget(target)),
+    ? (caseKey, target, ...iteration) => ({
+        href: caseResultHref(caseKey, linkTarget(target), ...iteration),
         onClick: (event) =>
           onOpenCaseResult &&
-          followLink(event, () => onOpenCaseResult(caseKey, linkTarget(target))),
+          followLink(event, () => onOpenCaseResult(caseKey, linkTarget(target), ...iteration)),
       })
     : undefined;
   // Views name the run whose page is open, even on a sibling run's column, so
   // each joins the one run visit that page recorded.
   const viewedRun = { suiteId: run.suiteId, runId: run._id };
-  const inspectCase = (caseKey: string, target: MatrixTarget) => {
-    setSelectedIterationId(null);
+  const inspectCase = (caseKey: string, target: MatrixTarget, iterationId?: string) => {
+    setSelectedIterationId(iterationId ?? null);
     setSelection({ caseKey, targetKey: target.key });
-    trackCaseResultViewed(viewedRun, target.run._id, "drawer");
+    if (iterationId) trackIterationViewed(viewedRun, target.run._id, "drawer", "grid");
+    else trackCaseResultViewed(viewedRun, target.run._id, "drawer");
   };
 
   return (
@@ -717,6 +719,7 @@ function IterationDrawer({
               iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
             }
             iterationId={iteration._id}
+            details={<CaseAccounts run={target.run} testCaseId={iteration.testCaseId} />}
             density="compact"
           />
         }

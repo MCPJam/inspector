@@ -443,7 +443,7 @@ export function SingleRunContent({
         </p>
       ) : null}
 
-      <div className="border-t border-border/40">
+      <div className="min-w-0">
         <RunResultsMatrix
           onEditCase={onEditCase}
           onEditEvaluator={onEditEvaluator}

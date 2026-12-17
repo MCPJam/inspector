@@ -4,9 +4,12 @@ import {
   callServerToolOperation,
   sendFeedbackOperation,
   closeTunnelOperation,
-  createEvalSuiteOperation,
   createClientOperation,
+  createEvalSuiteOperation,
+  createGoalOperation,
   createHostOperation,
+  createJourneyOperation,
+  createSwarmOperation,
   cancelEvalRunOperation,
   listEvalCheckReposOperation,
   connectEvalCheckRepoOperation,
@@ -35,6 +38,9 @@ import {
   listEvalSuiteRunsOperation,
   listEvalSuitesOperation,
   updateEvalSuiteOperation,
+  updateGoalOperation,
+  updateJourneyOperation,
+  updateSwarmOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
   listProjectsOperation,
@@ -2685,6 +2691,23 @@ describe("operation catalog consistency", () => {
       },
     },
     get_eval_journey_pin: { project: "p", suiteId: "s", caseId: "c" },
+    estimate_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+    },
+    run_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+      confirmSpend: true,
+      idempotencyKey: "one",
+      reviewedCapability: {
+        selection: {
+          projectId: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+        },
+        available: true,
+        mockId: "m",
+        mockVersion: 1,
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
     adopt_eval_journey: {
       project: "p",
       suiteId: "s",
@@ -3097,6 +3120,7 @@ describe("operation catalog consistency", () => {
       // Saving advances the Journey head, and adoption sets the case's pin.
       "save_eval_journey",
       "adopt_eval_journey",
+      "run_eval_journey",
       "run_eval_suite",
       "run_eval_case",
       "cancel_eval_run",
@@ -3887,5 +3911,138 @@ describe("sendFeedbackOperation", () => {
         summary: "nice",
       }).success
     ).toBe(false);
+  });
+});
+
+describe("goal, journey, and swarm text limits", () => {
+  it("enforces 1000-char goal and 120-char name limits with field-naming errors", () => {
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "g".repeat(1000),
+        name: "n".repeat(120),
+        persona: "p1",
+        iterations: 1,
+        maxTurns: 6,
+      }).success
+    ).toBe(true);
+
+    const badGoalCreate = createGoalOperation.inputSchema.safeParse({
+      goal: "g".repeat(1001),
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badGoalCreate.success).toBe(false);
+    if (!badGoalCreate.success) {
+      expect(badGoalCreate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badGoalNameCreate = createGoalOperation.inputSchema.safeParse({
+      goal: "valid",
+      name: "n".repeat(121),
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badGoalNameCreate.success).toBe(false);
+    if (!badGoalNameCreate.success) {
+      expect(badGoalNameCreate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      updateGoalOperation.inputSchema.safeParse({
+        goalId: "g1",
+        goal: "g".repeat(1000),
+        name: "n".repeat(120),
+      }).success
+    ).toBe(true);
+
+    const badGoalUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      goal: "g".repeat(1001),
+    });
+    expect(badGoalUpdate.success).toBe(false);
+    if (!badGoalUpdate.success) {
+      expect(badGoalUpdate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badGoalNameUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      name: "n".repeat(121),
+    });
+    expect(badGoalNameUpdate.success).toBe(false);
+    if (!badGoalNameUpdate.success) {
+      expect(badGoalNameUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    const badJourneyGoalCreate = createJourneyOperation.inputSchema.safeParse({
+      goal: "g".repeat(1001),
+      persona: "p1",
+      sessionsPerTarget: 1,
+      maxTurns: 6,
+    });
+    expect(badJourneyGoalCreate.success).toBe(false);
+    if (!badJourneyGoalCreate.success) {
+      expect(badJourneyGoalCreate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badJourneyNameUpdate = updateJourneyOperation.inputSchema.safeParse({
+      journey: "j1",
+      name: "n".repeat(121),
+    });
+    expect(badJourneyNameUpdate.success).toBe(false);
+    if (!badJourneyNameUpdate.success) {
+      expect(badJourneyNameUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      createSwarmOperation.inputSchema.safeParse({
+        name: "s".repeat(120),
+        iterations: 1,
+        maxTurns: 6,
+      }).success
+    ).toBe(true);
+
+    const badSwarmCreate = createSwarmOperation.inputSchema.safeParse({
+      name: "s".repeat(121),
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badSwarmCreate.success).toBe(false);
+    if (!badSwarmCreate.success) {
+      expect(badSwarmCreate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      updateSwarmOperation.inputSchema.safeParse({
+        swarm: "s1",
+        name: "s".repeat(120),
+      }).success
+    ).toBe(true);
+
+    const badSwarmUpdate = updateSwarmOperation.inputSchema.safeParse({
+      swarm: "s1",
+      name: "s".repeat(121),
+    });
+    expect(badSwarmUpdate.success).toBe(false);
+    if (!badSwarmUpdate.success) {
+      expect(badSwarmUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
   });
 });

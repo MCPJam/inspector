@@ -150,6 +150,7 @@ export type ResolvedMcpAppsCapabilities = {
   openLinks: boolean;
   serverTools: boolean;
   serverResources: boolean;
+  serverResourcesList?: boolean;
   logging: boolean;
   updateModelContext: boolean;
   message: boolean;

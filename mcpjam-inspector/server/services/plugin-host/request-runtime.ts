@@ -1,6 +1,6 @@
 import { pluginRuntimeProfile } from "@/shared/plugin-runtime-profile";
 import { createInlineMrtrCollector } from "./inline-mrtr.js";
-import { appResourcesEnabled, blocksModelOnlyCalls } from "@/shared/app-resource-capability";
+import { appResourceListingEnabled, appResourcesEnabled, blocksModelOnlyCalls } from "@/shared/app-resource-capability";
 import type { ElicitResult } from "@modelcontextprotocol/client";
 import { pluginLocalFormFilesOptInSchema } from "../../../shared/plugin-form-services.js";
 import { pluginFormFileGrants } from "./form-file-grants.js";
@@ -898,6 +898,7 @@ export function createPluginRequestRuntime(
       appToolsEnabled: pluginAppToolsEnabled(config),
       blockModelOnlyCalls: blocksModelOnlyCalls(config),
       resourcesEnabled: appResourcesEnabled(config),
+      resourceListingEnabled: appResourceListingEnabled(config),
       contextEnabled:
         pluginModelContextEnabled(config) &&
         extensions.capabilities.modelContext,

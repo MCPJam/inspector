@@ -444,6 +444,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Evals Preview owns scripted authoring, and its gated agent APIs save against an explicit Journey head revision.",
   get_eval_journey_pin:
     "Evals Preview and its gated agent APIs show which exact Journey revision a Benchmark case uses.",
+  estimate_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  run_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
   adopt_eval_journey:
     "Evals Preview and its gated agent APIs require the current case revision and previous pin before replacing a Benchmark case pin.",
   get_eval_iteration_origin:
