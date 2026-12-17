@@ -1,0 +1,82 @@
+import { z } from "zod";
+import {
+  PROJECT_SELECTOR_DESCRIPTION,
+  resolveProjectOrThrow,
+} from "./operation-support.js";
+import { derivePermalinks, isPlatformResourceType } from "./permalinks.js";
+import type { PlatformOperation } from "./operations.js";
+import type {
+  BenchmarkApproval,
+  BenchmarkApprovalRef,
+} from "./review-client.js";
+
+const id = z.string().trim().min(1);
+const project = id.describe(PROJECT_SELECTOR_DESCRIPTION);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const request = z.strictObject({
+  project,
+  suiteId: id,
+  caseIds: z.array(id).min(1).max(64).optional(),
+  environmentIds: z.array(id).min(1).max(64).optional(),
+  repetitions: z.number().int().min(1).max(64),
+  planHash: digest,
+  inputHash: digest,
+});
+const reference = z.strictObject({ project, requestId: id });
+function approvalLink({ projectId, requestId }: BenchmarkApprovalRef) {
+  const type = "preview_approval";
+  return isPlatformResourceType(type)
+    ? [{ type, projectId, id: requestId }]
+    : [];
+}
+export const requestBenchmarkApprovalOperation: PlatformOperation<
+  z.infer<typeof request>,
+  BenchmarkApprovalRef & { nextAction: "check_member_decision" }
+> = {
+  name: "request_benchmark_approval",
+  title: "Request Benchmark approval",
+  description:
+    "Send the exact selection and hashes from the reviewed Benchmark plan. Save the request ID and check its status. This does not approve, launch or spend.",
+  inputSchema: request,
+  readOnly: false,
+  risk: "none",
+  permalink: derivePermalinks(approvalLink),
+  async execute({ project, ...plan }, context) {
+    const resolved = await resolveProjectOrThrow(context, project);
+    const ref = await context.client.requestBenchmarkApproval(
+      { ...plan, projectId: resolved.project.id },
+      { signal: context.signal }
+    );
+    return { ...ref, nextAction: "check_member_decision" };
+  },
+};
+export const getBenchmarkApprovalOperation: PlatformOperation<
+  z.infer<typeof reference>,
+  BenchmarkApproval & {
+    nextAction: "await_member_decision" | "check_plan" | "stop";
+  }
+> = {
+  name: "get_benchmark_approval",
+  title: "Check Benchmark approval",
+  description:
+    "Check the saved request after a restart. Wait for a member while pending. Recheck the exact plan before launch. Never substitute a different plan or retry a declined request.",
+  inputSchema: reference,
+  readOnly: true,
+  permalink: derivePermalinks(approvalLink),
+  async execute({ project, requestId }, context) {
+    const resolved = await resolveProjectOrThrow(context, project);
+    const result = await context.client.getBenchmarkApproval(
+      { projectId: resolved.project.id, requestId },
+      { signal: context.signal }
+    );
+    return {
+      ...result,
+      nextAction:
+        result.status === "pending"
+          ? "await_member_decision"
+          : result.status === "active" && result.allowanceId
+            ? "check_plan"
+            : "stop",
+    };
+  },
+};

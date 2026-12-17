@@ -1,3 +1,4 @@
+import { requestBenchmarkApprovalOperation, getBenchmarkApprovalOperation } from "../../src/platform/benchmark-approval-operations.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   getReviewStatusOperation,
@@ -195,4 +196,19 @@ describe("review operations", () => {
     }
     expect(Object.keys(OPERATION_FEATURES).filter((name) => /accept|dismiss/.test(name) && OPERATION_FEATURES[name] === "session-review")).toEqual([]);
   });
+});
+
+it("resumes the exact Benchmark request with a new client and stops on decline", async () => {
+  const ref = { projectId: PROJECT.id, requestId: "saved" };
+  const plan = { suiteId: "suite", repetitions: 1, planHash: "a".repeat(64), inputHash: "b".repeat(64) };
+  const path = `${BASE}/benchmark-approvals`;
+  const first = clientWith({ [`POST ${path}`]: ref });
+  const input = { project: PROJECT.id, ...plan };
+  expect(requestBenchmarkApprovalOperation.inputSchema.safeParse({ ...input, approve: true }).success).toBe(false);
+  expect(await run(requestBenchmarkApprovalOperation, input, first.client)).toMatchObject(ref);
+  expect(first.bodyOf(`POST ${path}`)).toEqual(plan);
+  for (const [status, nextAction] of [["pending","await_member_decision"],["active","check_plan"],["declined","stop"]]) {
+    const fresh = clientWith({ [`GET ${path}/saved`]: { ...ref, status, allowanceId: status === "active" ? "allowed" : undefined } });
+    expect(await run(getBenchmarkApprovalOperation, { project: PROJECT.id, requestId: "saved" }, fresh.client)).toMatchObject({ status, nextAction });
+  }
 });

@@ -271,3 +271,22 @@ describe("review routes", () => {
     );
   });
 });
+
+it("lets an agent request but never decide a Benchmark allowance", async () => {
+  const path = `${BASE}/benchmark-approvals`;
+  const planHash = "a".repeat(64);
+  const inputHash = "b".repeat(64);
+  const selection = { suiteId: "suite", repetitions: 1 };
+  const body = { ...selection, planHash, inputHash };
+  const ref = { projectId: PROJECT, requestId: "request" };
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => ref;
+  expect(await json(request("POST", path, body))).toEqual(ref);
+  expect((await request("POST", path, { ...body, approve: true })).status).toBe(400);
+  expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
+    { request: { ...selection, projectId: PROJECT }, planHash, inputHash },
+  ]);
+  queries["evalRunStarts:reviewBenchmarkApproval"] = () => ({
+    ...ref, status: "declined", allowanceId: "hidden", cells: ["not exposed"],
+  });
+  expect(await json(request("GET", path + "/request"))).toEqual({ ...ref, status: "declined" });
+});

@@ -52,7 +52,25 @@ export type ReviewDecision =
 
 const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
 
+export type BenchmarkApprovalRef = { projectId:string;requestId:string };
+export type BenchmarkApproval = BenchmarkApprovalRef & {
+  suiteId:string;planHash:string;inputHash:string;expiresAt:number;limitMicros:number;
+  coveredCosts:string[];allowedVariants:string[];requiresNarrowing:boolean;
+  status:ApprovalStatus["status"] | "pending" | "declined"; allowanceId?:string;
+};
+
 export abstract class ReviewClient extends MockServerClient {
+  requestBenchmarkApproval(
+    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];repetitions:number;planHash:string;inputHash:string },
+    options?:Options
+  ):Promise<BenchmarkApprovalRef>{
+    return this.request("POST", `${project(projectId)}/benchmark-approvals`, { body }, options);
+  }
+
+  getBenchmarkApproval({ projectId,requestId }:BenchmarkApprovalRef,options?:Options):Promise<BenchmarkApproval>{
+    return this.request("GET", `${project(projectId)}/benchmark-approvals/${encodeURIComponent(requestId)}`, {}, options);
+  }
+
   getApprovalStatus(
     { projectId, planHash, allowanceId }: ApprovalRef,
     options?: Options
