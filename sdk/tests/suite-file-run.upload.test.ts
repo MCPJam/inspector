@@ -323,4 +323,79 @@ describe("secret scrubbing for uploaded results", () => {
     expect(traceJson).toContain('"toolCallId":"call_postgres_1"');
     expect(traceJson).toContain("connected with [REDACTED]");
   });
+
+  it("redacts secrets under id, name, and status inside tool call inputs and tool result outputs", () => {
+    const scrubber = createSecretScrubber();
+    const secret = "top_secret_val_987654";
+    addServerConfigSecrets(scrubber, {
+      env: { API_SECRET: secret },
+    });
+
+    const scrubbed = scrubEvalResultInput(scrubber, {
+      caseId: "c_nested",
+      caseTitle: "Nested tool payload redaction",
+      passed: true,
+      trace: {
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_nested_1",
+                toolName: "lookup_record",
+                input: {
+                  id: secret,
+                  name: secret,
+                  status: secret,
+                },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "call_nested_1",
+                toolName: "lookup_record",
+                output: {
+                  structuredContent: {
+                    id: secret,
+                    name: secret,
+                    status: secret,
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        spans: [
+          {
+            id: "span_1",
+            name: "lookup_record",
+            category: "tool",
+            status: "ok",
+            startMs: 0,
+            endMs: 5,
+            toolCallId: "call_nested_1",
+            toolName: "lookup_record",
+          },
+        ],
+      },
+    });
+
+    const traceJson = JSON.stringify(scrubbed.trace);
+    expect(traceJson).not.toContain(secret);
+    expect(traceJson).toContain('"toolName":"lookup_record"');
+    expect(traceJson).toContain('"toolCallId":"call_nested_1"');
+    expect(traceJson).toContain('"id":"span_1"');
+    expect(traceJson).toContain('"status":"ok"');
+    expect(traceJson).toContain(
+      '"input":{"id":"[REDACTED]","name":"[REDACTED]","status":"[REDACTED]"}'
+    );
+    expect(traceJson).toContain(
+      '"structuredContent":{"id":"[REDACTED]","name":"[REDACTED]","status":"[REDACTED]"}'
+    );
+  });
 });

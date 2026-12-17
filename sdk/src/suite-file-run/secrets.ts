@@ -427,57 +427,123 @@ export function scrubErrorDetails(
   };
 }
 
-/** Keys inside trace messages, spans, or metadata that carry identifiers or closed vocabularies, never observed text. */
-const IDENTITY_KEYS: ReadonlySet<string> = new Set([
+/** Envelope keys on a trace message object that carry identifiers or closed vocabularies. */
+const TRACE_MESSAGE_IDENTITY_KEYS: ReadonlySet<string> = new Set([
   "id",
-  "caseId",
-  "externalCaseId",
-  "externalIterationId",
+  "role",
+  "name",
   "toolCallId",
   "toolName",
   "serverId",
   "serverName",
-  "scorerId",
-  "parentId",
   "modelId",
   "model",
   "provider",
-  "role",
-  "type",
-  "category",
-  "status",
-  "verdict",
-  "name",
-  "protocol",
-  "resourceUri",
-  "widgetHtmlBlobId",
 ]);
 
-function scrubObservedDeep<T>(scrubber: SecretScrubber, value: T): T {
-  if (typeof value === "string") return scrubber.scrub(value) as T;
-  if (Array.isArray(value)) {
-    return value.map((entry) => scrubObservedDeep(scrubber, entry)) as T;
+/** Envelope keys on a trace content part object (never applied inside tool inputs/outputs). */
+const TRACE_PART_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  "id",
+  "type",
+  "toolCallId",
+  "toolName",
+  "serverId",
+  "serverName",
+  "status",
+  "state",
+  "mediaType",
+  "mimeType",
+]);
+
+/** Envelope keys on a trace span object that carry identifiers or closed vocabularies. */
+const TRACE_SPAN_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  "id",
+  "parentId",
+  "name",
+  "category",
+  "status",
+  "toolCallId",
+  "toolName",
+  "serverId",
+  "serverName",
+  "modelId",
+  "model",
+  "provider",
+  "scorerId",
+]);
+
+function scrubEnvelopeObject(
+  scrubber: SecretScrubber,
+  value: unknown,
+  identityKeys: ReadonlySet<string>
+): unknown {
+  if (typeof value === "string") return scrubber.scrub(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return scrubber.scrubDeep(value);
   }
-  if (value && typeof value === "object") {
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (identityKeys.has(key) && typeof entry === "string") {
+      out[key] = entry;
+    } else {
+      out[key] = scrubber.scrubDeep(entry);
+    }
+  }
+  return out;
+}
+
+function scrubTraceMessage(scrubber: SecretScrubber, message: unknown): unknown {
+  if (typeof message === "string") return scrubber.scrub(message);
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return scrubber.scrubDeep(message);
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(
+    message as Record<string, unknown>
+  )) {
+    if (TRACE_MESSAGE_IDENTITY_KEYS.has(key) && typeof entry === "string") {
+      out[key] = entry;
+    } else if (key === "content" && Array.isArray(entry)) {
+      out[key] = entry.map((part) =>
+        scrubEnvelopeObject(scrubber, part, TRACE_PART_IDENTITY_KEYS)
+      );
+    } else {
+      out[key] = scrubber.scrubDeep(entry);
+    }
+  }
+  return out;
+}
+
+function scrubTrace<T>(scrubber: SecretScrubber, trace: T): T {
+  if (typeof trace === "string") return scrubber.scrub(trace) as T;
+  if (Array.isArray(trace)) {
+    return trace.map((message) => scrubTraceMessage(scrubber, message)) as T;
+  }
+  if (trace && typeof trace === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(
-      value as Record<string, unknown>
+      trace as Record<string, unknown>
     )) {
-      if (IDENTITY_KEYS.has(key) && typeof entry === "string") {
-        out[key] = entry;
+      if (key === "messages" && Array.isArray(entry)) {
+        out[key] = entry.map((message) => scrubTraceMessage(scrubber, message));
+      } else if (key === "spans" && Array.isArray(entry)) {
+        out[key] = entry.map((span) =>
+          scrubEnvelopeObject(scrubber, span, TRACE_SPAN_IDENTITY_KEYS)
+        );
       } else {
-        out[key] = scrubObservedDeep(scrubber, entry);
+        out[key] = scrubber.scrubDeep(entry);
       }
     }
     return out as T;
   }
-  return value;
+  return trace;
 }
 
 /**
  * Scrub observed text inside an `EvalResultInput` prepared for upload while
- * preserving authored/catalog identifiers (case titles, case/iteration IDs,
- * provider/model names, tool names, span names, and closed-vocabulary statuses).
+ * preserving authored/catalog identifiers on the result and trace envelope
+ * objects (messages, parts, spans) and applying `scrubDeep` to all tool inputs,
+ * tool outputs, metadata, and widget payloads.
  */
 export function scrubEvalResultInput(
   scrubber: SecretScrubber,
@@ -500,10 +566,10 @@ export function scrubEvalResultInput(
         }
       : {}),
     ...(entry.trace !== undefined
-      ? { trace: scrubObservedDeep(scrubber, entry.trace) }
+      ? { trace: scrubTrace(scrubber, entry.trace) }
       : {}),
     ...(entry.metadata !== undefined
-      ? { metadata: scrubObservedDeep(scrubber, entry.metadata) }
+      ? { metadata: scrubber.scrubDeep(entry.metadata) }
       : {}),
     ...(entry.widgetSnapshots !== undefined
       ? {
