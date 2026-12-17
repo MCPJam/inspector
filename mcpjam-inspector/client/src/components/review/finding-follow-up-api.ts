@@ -11,6 +11,8 @@ export type FindingScope = {
 };
 
 export type Resolution = {
+  acceptedAt: number;
+  draftTools: string[];
   state: "open" | "verified" | "reopened";
   revisionNumber: number;
   link: { id: string; version: number; check: Predicate } | null;
@@ -24,9 +26,17 @@ export type Resolution = {
   } | null;
 };
 
+export const proposeFindingEvaluator = makeFunctionReference<
+  "query",
+  FindingScope & { acceptedAt: number; toolName: string },
+  { assertions: { mode: "extend"; list: Predicate[] } }
+>("reviewFindings:proposeFindingEvaluator");
+
 export const addFindingCheck = makeFunctionReference<
   "mutation",
   FindingScope & {
+    acceptedAt: number;
+    proposed?: boolean;
     expectedRevisionNumber: number;
     check: Predicate;
   },

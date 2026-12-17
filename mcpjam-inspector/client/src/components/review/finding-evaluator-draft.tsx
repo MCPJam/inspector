@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   AlertDialog,
@@ -24,6 +24,7 @@ import { withRubricChecks } from "../evals/rubric-checks-model";
 import type { EvalSuite } from "../evals/types";
 import {
   addFindingCheck,
+  proposeFindingEvaluator,
   saveEvaluator,
   type FindingScope,
 } from "./finding-follow-up-api";
@@ -31,22 +32,32 @@ import {
 export function FindingEvaluatorDraft({
   scope,
   suite,
+  acceptedAt,
+  draftTools,
   revision,
   onSaved,
   onDirtyChange,
 }: {
   scope: FindingScope;
   suite: EvalSuite;
+  acceptedAt: number;
+  draftTools: string[];
   revision: number;
   onSaved: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [base] = useState(suite);
+  const [acceptance] = useState(acceptedAt);
+  const convex = useConvex();
+  const [loadingTool, setLoadingTool] = useState<string>();
+  const [unavailable, setUnavailable] = useState(false);
   const expectedRevisionNumber = base.revisionNumber ?? 0;
   const { state, capabilities } = useSuiteCapabilities(base._id, revision);
   const { grading } = useCodeGradingGates(capabilities);
   const [method, setMethod] = useState<EvaluatorMethod>();
-  const [pending, setPending] = useState<LibraryAddition>();
+  const [pending, setPending] = useState<
+    LibraryAddition & { proposed?: boolean }
+  >();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const link = useMutation(addFindingCheck);
@@ -64,14 +75,58 @@ export function FindingEvaluatorDraft({
         definition in CI.
       </p>
     );
+  if (acceptance !== acceptedAt || !acceptedAt)
+    return (
+      <p className="p-5" role="alert">
+        The decision changed. Reopen Review to check the latest finding.
+      </p>
+    );
+  const kinds = authorablePredicateKinds(capabilities.scorers?.predicateKinds);
+  const tools = kinds.includes("noRepeatedIdenticalCall") ? draftTools : [];
+  const check = pending?.checks[0];
   const stale =
+    (pending?.proposed &&
+      (check?.type !== "noRepeatedIdenticalCall" ||
+        !tools.includes(check.toolName ?? ""))) ||
     revision !== expectedRevisionNumber ||
     (suite.revisionNumber ?? 0) !== expectedRevisionNumber;
-  const check = pending?.checks[0];
   const question = pending?.questions[0];
   const judge = pending?.judges[0];
   const code = pending?.codeEvaluators?.[0];
   const config = base.judgeConfig;
+  const review = async (toolName: string) => {
+    setLoadingTool(toolName);
+    setUnavailable(false);
+    try {
+      const { assertions } = await convex.query(proposeFindingEvaluator, {
+        ...scope,
+        acceptedAt: acceptance,
+        toolName,
+      });
+      const [draft] = assertions.list;
+      if (
+        assertions.mode !== "extend" ||
+        assertions.list.length !== 1 ||
+        draft?.type !== "noRepeatedIdenticalCall" ||
+        draft.role !== "advisory" ||
+        draft.toolName !== toolName
+      ) {
+        setUnavailable(true);
+        return;
+      }
+      setFailed(false);
+      setPending({
+        checks: assertions.list,
+        questions: [],
+        judges: [],
+        proposed: true,
+      });
+    } catch {
+      setUnavailable(true);
+    } finally {
+      setLoadingTool(undefined);
+    }
+  };
   const save = async () => {
     if (stale || saving || !pending) return;
     setSaving(true);
@@ -80,7 +135,11 @@ export function FindingEvaluatorDraft({
         await link({
           ...scope,
           expectedRevisionNumber,
-          check: { ...check, role: "advisory", evaluator: identity },
+          acceptedAt: acceptance,
+          ...(pending.proposed ? { proposed: true } : {}),
+          check: pending.proposed
+            ? { ...check, evaluator: identity }
+            : { ...check, role: "advisory", evaluator: identity },
         });
       } else {
         await apply({
@@ -122,9 +181,7 @@ export function FindingEvaluatorDraft({
         predicates={base.defaultPredicates ?? []}
         judgeConfig={config}
         capabilities={capabilities}
-        authorableKinds={authorablePredicateKinds(
-          capabilities.scorers?.predicateKinds,
-        )}
+        authorableKinds={kinds}
         codeEvaluators={{
           gate: grading,
           gradingMode: suiteGradingMode(base),
@@ -139,7 +196,41 @@ export function FindingEvaluatorDraft({
         singleDraft={({ methods, render }) =>
           !method ? (
             <div className="overflow-y-auto p-5">
-              <MethodCards methods={methods} onMethod={setMethod} />
+              {tools.length > 0 && methods.assertions === null && (
+                <section className="mb-5 space-y-2 border-b pb-5">
+                  <h4 className="text-sm font-semibold">
+                    Suggested from this finding
+                  </h4>
+                  <p className="text-sm text-muted-foreground">
+                    Report when a tool runs twice in a row with the same inputs.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {tools.map((tool) => (
+                      <Button
+                        key={tool}
+                        size="sm"
+                        variant="outline"
+                        className="h-auto max-w-full whitespace-normal break-all"
+                        disabled={stale || !!loadingTool}
+                        onClick={() => review(tool)}
+                      >
+                        {loadingTool === tool
+                          ? "Loading draft…"
+                          : `Review draft for ${tool}`}
+                      </Button>
+                    ))}
+                  </div>
+                  {unavailable && (
+                    <p role="alert" className="text-sm">
+                      Couldn’t load the draft. Reopen Review to check the latest
+                      finding.
+                    </p>
+                  )}
+                </section>
+              )}
+              <fieldset disabled={!!loadingTool}>
+                <MethodCards methods={methods} onMethod={setMethod} />
+              </fieldset>
             </div>
           ) : methods[method] !== null ? (
             <p role="alert">
