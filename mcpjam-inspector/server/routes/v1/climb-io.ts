@@ -68,7 +68,15 @@ export const readRoundSkillEvidence = async (
 export const listClimbs = async (
   c: Context,
   projectId: string,
-): Promise<Row[]> => (await client(c)).query(fn.list, { projectId });
+) => {
+  const convex = await client(c);
+  const climbs: Row[] = await convex.query(fn.list, { projectId });
+  const previewTargets: Row[] = await convex.query(
+    makeFunctionReference<"query">("climbs:discoverPreviewTargets"),
+    { projectId },
+  );
+  return { climbs, previewTargets };
+};
 
 export const stopClimb = async (c: Context, climbId: string) =>
   (await client(c)).mutation(fn.stop, { climbId });
