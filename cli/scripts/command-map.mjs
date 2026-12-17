@@ -122,9 +122,8 @@ function parseHelp(help) {
 function isHelpFor(help, commandPath) {
   const usage = help.match(/^Usage: (.*)$/m)?.[1] ?? "";
   // Commander writes an aliased command as `name|alias`.
-  return `${usage.replace("|", " ")} `.startsWith(
-    `mcpjam ${commandPath.join(" ")} `,
-  );
+  const words = usage.split(/[ |]/);
+  return ["mcpjam", ...commandPath].every((word, i) => words[i] === word);
 }
 
 /**
