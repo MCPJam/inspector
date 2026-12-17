@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, usePaginatedQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { formatCriterion } from "@/shared/predicate-kinds";
@@ -8,6 +8,7 @@ import { benchmarkApi } from "../evaluate/authoring/benchmark-api";
 import { previewRunPath } from "../evaluate/authoring/preview-result-navigation";
 import { useSelectedRun } from "../evals/use-selected-run";
 import { TraceViewer } from "../evals/trace-viewer";
+import { adaptTraceToUiMessages } from "../evals/trace-viewer-adapter";
 import { useTraces } from "./review-reader";
 import {
   verifyFix,
@@ -202,9 +203,28 @@ function Repetitions({
   const { iterationIds, sessionIds, eligible, method, reason } = evidence;
   const active = index !== undefined ? iterationIds[index] : undefined;
   const current = active ? traces[active] : undefined;
+  const adapted = useMemo(
+    () =>
+      current?.trace
+        ? adaptTraceToUiMessages({
+            trace: current.trace,
+            toolResultDisplay: "tool-card",
+          })
+        : undefined,
+    [current?.trace],
+  );
+  const readable = adapted?.messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      message.parts.some((part) =>
+        part.type === "text"
+          ? part.text.trim().length > 0
+          : part.type === "dynamic-tool" || part.type.startsWith("tool-"),
+      ),
+  );
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const ready = iterationIds.every((id) =>
-    id === active ? current?.trace : seen.has(id),
+    id === active ? readable : seen.has(id),
   );
   async function confirm() {
     setStatus("saving");
@@ -236,10 +256,10 @@ function Repetitions({
             variant={i === index ? "secondary" : "outline"}
             aria-pressed={i === index}
             onClick={() => {
-              if (active && current?.trace)
+              if (active && readable)
                 setSeen((previous) => new Set(previous).add(active));
               setIndex(i);
-              if (!traces[id]?.trace) load(id);
+              if (!(active === id && readable) && !seen.has(id)) load(id);
             }}
           >
             Iteration {i + 1}
@@ -251,11 +271,17 @@ function Repetitions({
           <p role="alert">
             Couldn’t load the trace. Select the iteration to try again.
           </p>
+        ) : current && "trace" in current && !readable ? (
+          <p role="alert">
+            This trace has no readable evidence. Select the iteration to retry
+            or choose another run.
+          </p>
         ) : current?.trace ? (
           <div className="h-72 overflow-hidden rounded-lg border">
             <TraceViewer
               key={active}
               trace={current.trace}
+              adaptedTrace={adapted}
               forcedViewMode="chat"
               fillContent
               frame="none"
