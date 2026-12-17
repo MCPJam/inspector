@@ -1,6 +1,6 @@
 import { planPlatformSuiteGradingUpdate } from "@mcpjam/sdk";
 import type { EvalGradingPolicyEdit } from "@mcpjam/sdk/contract";
-import type { ModelSelection } from "@mcpjam/sdk";
+import { composeField, selectorField } from "../lib/compose.js";
 import { fetchArtifactBytes } from "../lib/download-screenshot.js";
 import {
   existsSync,
@@ -12,6 +12,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Option, type Command } from "commander";
+import { registerEvalJourneyCommands } from "./eval-journeys.js";
 import {
   createEvalCaseOperation,
   createEvalSuiteOperation,
@@ -22,6 +23,7 @@ import {
   getEvalCaseOperation,
   cancelEvalRunOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   getEvalRunOperation,
   getEvalRunStageAnalyticsOperation,
   getEvalRunRouteFactsOperation,
@@ -329,183 +331,12 @@ async function withCatalogHostHint<T>(
   }
 }
 
-/**
- * A variadic selector maps to the SINGULAR op field for one value and the
- * PLURAL for several. The op rejects both together, and the singular field
- * carries the semantics (and description) callers already rely on.
- */
-function selectorField(
-  singular: string,
-  plural: string,
-  values: string[] | undefined
-): Record<string, string | string[]> {
-  if (!values?.length) return {};
-  return values.length === 1
-    ? { [singular]: values[0]! }
-    : { [plural]: values };
-}
-
 /** `--mode`, shared by every command that starts a run. */
 function runModeOption(): Option {
   return new Option(
     "--mode <mode>",
     "live (default) asks the model; frozen replays each prompt's recorded tool calls with no model"
   ).choices(EVAL_RUN_MODES);
-}
-
-/**
- * The `--compose-*` flags as the op's `compose` object, or nothing at all.
- *
- * `--compose-host` is what MAKES it a composed run — the other axes only
- * refine a stack that already has a host — so a `--compose-computer` with no
- * host is a usage error rather than a silently ignored flag. Combining any of
- * them with `--environment`/`--host`/`--all-targets` is rejected by the op,
- * which owns that rule for every surface.
- */
-function composeField(options: {
-  composeClient?: string;
-  composeHost?: string;
-  composeComputer?: string;
-  composeModel?: string | string[];
-  composeModelSelection?: string | string[];
-  composeServer?: string[];
-  composeServerGroup?: string;
-  composeHostServers?: boolean;
-  composeSkill?: string[];
-  composeSecret?: string[];
-  withClientDefault?: boolean;
-  saveTargets?: boolean;
-}): {
-  compose?: {
-    host: string;
-    serverGroup?: string;
-    server?: string;
-    servers?: string[];
-    models?: string[];
-    modelSelections?: ModelSelection[];
-    includeClientDefault?: boolean;
-    saveTargets?: boolean;
-    computer?: string;
-    skills?: { mode: "explicit"; skillIds: string[] };
-    secrets?: { mode: "explicit"; secretIds: string[] };
-  };
-} {
-  // The composed stack runs AS a client; `--compose-host` is the same flag
-  // under its pre-rename name. Both at once is a refusal, like every other
-  // pair here.
-  if (
-    options.composeClient !== undefined &&
-    options.composeHost !== undefined
-  ) {
-    throw usageError(
-      "Use either --compose-client or its deprecated --compose-host alias, not both."
-    );
-  }
-  const composeClient = options.composeClient ?? options.composeHost;
-  // Name the flag the caller actually typed in every refusal below.
-  const clientFlag =
-    options.composeHost !== undefined ? "--compose-host" : "--compose-client";
-  const models = Array.isArray(options.composeModel)
-    ? options.composeModel
-    : options.composeModel
-    ? [options.composeModel]
-    : undefined;
-  const modelSelections = (
-    Array.isArray(options.composeModelSelection)
-      ? options.composeModelSelection
-      : options.composeModelSelection !== undefined
-      ? [options.composeModelSelection]
-      : []
-  ).map(
-    (raw) =>
-      // The server validates the selection; the flag parser only guarantees JSON.
-      parseModelSelectionFlag(raw, "--compose-model-selection") as ModelSelection
-  );
-  const refinements =
-    options.composeComputer !== undefined ||
-    models !== undefined ||
-    modelSelections.length > 0 ||
-    (options.composeServer?.length ?? 0) > 0 ||
-    options.composeServerGroup !== undefined ||
-    options.composeHostServers === true ||
-    (options.composeSkill?.length ?? 0) > 0 ||
-    (options.composeSecret?.length ?? 0) > 0 ||
-    options.withClientDefault === true ||
-    options.saveTargets === true;
-  if (!composeClient) {
-    if (refinements) {
-      throw usageError(
-        "--compose-* flags need --compose-client: the client is what the composed stack runs as, and the others only refine it."
-      );
-    }
-    return {};
-  }
-  // Both fill the same slot: --compose-server RESOLVES to a group. Rejected
-  // here as well as in the op so the CLI names the two flags the user typed.
-  if (
-    options.composeServerGroup !== undefined &&
-    options.composeServer?.length
-  ) {
-    throw usageError(
-      "--compose-server and --compose-server-group both pin the run's servers. Use --compose-server with server names, or --compose-server-group with an existing group ID."
-    );
-  }
-  // `--compose-host-servers` used to run against the client's current server
-  // list. Eval runs take their servers from a server group alone now, so the
-  // flag could only compose an environment with no servers, which the backend
-  // refuses to launch. Refused here with the flags that replace it.
-  if (options.composeHostServers === true) {
-    throw usageError(
-      "--compose-host-servers is no longer supported: an eval run takes its servers from a server group alone, so following the client's list would run with no servers. Use --compose-server <name> or --compose-server-group <id> instead."
-    );
-  }
-  const pinsServers =
-    options.composeServerGroup !== undefined ||
-    (options.composeServer?.length ?? 0) > 0;
-  // The server is what the suite is testing, so a composed run has to name it
-  // as a server group.
-  if (!pinsServers) {
-    throw usageError(
-      `${clientFlag} needs to know which servers to test: add --compose-server <name> (or --compose-server-group <id>).`
-    );
-  }
-  return {
-    compose: {
-      host: composeClient,
-      ...(options.composeServerGroup !== undefined
-        ? { serverGroup: options.composeServerGroup }
-        : {}),
-      ...selectorField("server", "servers", options.composeServer),
-      ...(models !== undefined ? { models } : {}),
-      ...(modelSelections.length > 0 ? { modelSelections } : {}),
-      ...(options.withClientDefault === true
-        ? { includeClientDefault: true }
-        : {}),
-      ...(options.saveTargets === true ? { saveTargets: true } : {}),
-      ...(options.composeComputer !== undefined
-        ? { computer: options.composeComputer }
-        : {}),
-      ...(options.composeSkill?.length
-        ? {
-            skills: {
-              mode: "explicit" as const,
-              skillIds: options.composeSkill,
-            },
-          }
-        : {}),
-      // The credential axis. Absent means the composed cells grant NOTHING —
-      // the environment is the grant boundary, so a run that needs a token
-      // used to have no choice but a named environment.
-      ...(options.composeSecret?.length
-        ? {
-            secrets: {
-              mode: "explicit" as const,
-              secretIds: options.composeSecret,
-            },
-          }
-        : {}),
-    },
-  };
 }
 
 function composeModelTail(modelId: string | undefined): string {
@@ -2609,12 +2440,14 @@ async function runEvalCompare(
   }
 
   const exitCode = evalGateExitCode(outcome.report);
+  const environmentSummary = outcome.compare?.environmentSummary;
   await writeCompareResult(
     {
       report: outcome.report,
       reporter,
       out: options.out,
       format: globalOptions.format,
+      environmentSummary,
       ...(outcome.decisionSummary
         ? { decisionSummary: outcome.decisionSummary }
         : {}),
@@ -2623,6 +2456,7 @@ async function runEvalCompare(
       ? buildRunCompareReport(outcome.compare, outcome.report, {
           flakyCases: outcome.flakyCases,
           decisionSummary: outcome.decisionSummary,
+          ...(environmentSummary ? { metadata: { environmentSummary } } : {}),
         })
       : undefined
   );
@@ -2865,6 +2699,7 @@ async function writeCompareResult(
     reporter: ReturnType<typeof parseReporterFormat>;
     out?: string;
     format: ReturnType<typeof getGlobalOptions>["format"];
+    environmentSummary?: PlatformRunCompare["environmentSummary"];
     /**
      * The COMPARE side's own decision, for the JSON document.
      *
@@ -2895,6 +2730,9 @@ async function writeCompareResult(
     {
       compare: args.report,
       exitCode: evalGateExitCode(args.report),
+      ...(args.environmentSummary
+        ? { environmentSummary: args.environmentSummary }
+        : {}),
       // JSON ONLY. `writeResult` pretty-prints this same object in human
       // format, so including it there would put the raw wire enums on the
       // terminal immediately above the label-aware block that exists to
@@ -3436,6 +3274,7 @@ export function registerEvalCommands(program: Command): void {
       "after",
       "\nAgents: install the mcpjam-cloud skill for the run, poll, triage and credit rules:\n  npx skills add mcpjam/inspector --skill mcpjam-cloud\n"
     );
+  registerEvalJourneyCommands(evals);
 
   evals
     .command("create")
@@ -5676,6 +5515,26 @@ export function registerEvalCommands(program: Command): void {
         await runEvalPull(options, command);
       }
     );
+
+  addProjectOption(
+    evals
+      .command("origin")
+      .description("Read the original session, persona and goal for a saved eval iteration")
+      .requiredOption("--run <id>", "Eval run ID (from `eval run`)")
+      .requiredOption("--iteration <id>", "Iteration ID (from `eval iterations`)")
+  ).action(
+    async (
+      options: PlatformOptions & { project?: string; run: string; iteration: string },
+      command
+    ) => {
+      const input = getEvalIterationOriginOperation.inputSchema.parse({
+        project: options.project,
+        runId: options.run,
+        iterationId: options.iteration,
+      });
+      await executeOp(getEvalIterationOriginOperation, input, options, command);
+    }
+  );
 
   addProjectOption(
     evals

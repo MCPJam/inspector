@@ -420,7 +420,7 @@ describe("ServerDetailModal", () => {
     ).toBeInTheDocument();
   });
 
-  it("uses the non-interactive reconnect path when toggling on from the detail modal", () => {
+  it("allows interactive OAuth fallback when toggling on from the detail modal", () => {
     const onReconnect = vi.fn().mockResolvedValue(undefined);
     render(
       <ServerDetailModal
@@ -433,7 +433,56 @@ describe("ServerDetailModal", () => {
     fireEvent.click(screen.getByRole("switch"));
 
     expect(onReconnect).toHaveBeenCalledWith("test-server", {
-      allowInteractiveOAuthFlow: false,
+      allowInteractiveOAuthFlow: true,
+    });
+  });
+
+  it("allows interactive OAuth fallback when toggling on an OAuth server with existing tokens", () => {
+    const onReconnect = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServerDetailModal
+        {...defaultProps}
+        server={createServer({
+          connectionStatus: "failed",
+          useOAuth: true,
+          oauthTokens: {
+            access_token: "stale-token",
+            token_type: "Bearer",
+          },
+        })}
+        onReconnect={onReconnect}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("switch"));
+
+    expect(onReconnect).toHaveBeenCalledWith("test-server", {
+      allowInteractiveOAuthFlow: true,
+    });
+  });
+
+  it("allows interactive OAuth fallback when clicking Reconnect in the configuration footer", () => {
+    const onReconnect = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServerDetailModal
+        {...defaultProps}
+        defaultTab="configuration"
+        server={createServer({
+          connectionStatus: "connected",
+          useOAuth: true,
+          oauthTokens: {
+            access_token: "stale-token",
+            token_type: "Bearer",
+          },
+        })}
+        onReconnect={onReconnect}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+
+    expect(onReconnect).toHaveBeenCalledWith("test-server", {
+      allowInteractiveOAuthFlow: true,
     });
   });
 

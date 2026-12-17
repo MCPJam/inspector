@@ -75,6 +75,7 @@ interface JudgesSectionProps {
    * MCPJam credits for the model tokens.
    */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -221,6 +222,7 @@ export function JudgeModelControl({
   availableModels,
   saveModelSelections,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
 }: {
@@ -231,6 +233,7 @@ export function JudgeModelControl({
   availableModels: ModelDefinition[];
   saveModelSelections?: boolean;
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   onManageOrgProviders?: () => void;
   /**
    * The same from a model search with no match, under any key policy, or
@@ -250,6 +253,7 @@ export function JudgeModelControl({
       value={gc?.judgeModel ?? MANAGED_DEFAULT_JUDGE_MODEL}
       selection={gc?.judgeSelection}
       requireOrgKeys={requireOrgKeys}
+      orgDefaultReady={orgDefaultReady}
       onManageOrgProviders={onManageOrgProviders}
       onAddProvider={onAddProvider}
       availableModels={availableModels}
@@ -287,6 +291,7 @@ export function JudgesSection({
   bareAutoGradeAriaLabel = "Auto-grade every run with LLM as Judge",
   saveModelSelections,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
 }: JudgesSectionProps) {
@@ -390,6 +395,7 @@ export function JudgesSection({
               value={judgeModel}
               selection={gc?.judgeSelection}
               requireOrgKeys={requireOrgKeys}
+              orgDefaultReady={orgDefaultReady}
               onManageOrgProviders={onManageOrgProviders}
               onAddProvider={onAddProvider}
               availableModels={availableModels}

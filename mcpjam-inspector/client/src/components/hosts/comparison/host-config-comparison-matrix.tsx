@@ -26,6 +26,7 @@ import {
 } from "@/lib/host-config-field-schema";
 import { CompactMatrixRows, CompactClientName, CompactVerifiedDate, revealFocusedCell, type MatrixSummaryColumn } from "./compact-matrix-rows";
 import { StackedMatrixResults } from "./stacked-matrix-results";
+import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
 import { SupportChip } from "./support-chip";
 import { ExtensionProbeCell } from "./caniuse-extension-cell";
 import { PRESET_HOST_ID_PREFIX } from "./host-compare-presets";
@@ -656,6 +657,11 @@ function FieldCell({
   const value = field.read(subject.config);
   const kind = field.kind;
 
+  if (field.id.startsWith("appsCap.messageContent.")) {
+    const level = value === undefined ? "untested" : value ? "supported" : "unsupported";
+    return <SupportChip level={level} label={getCaniuseSupportLabel(level, field.id)} />;
+  }
+
   // An explicit "we probed this host and it does not send this" — distinct
   // from the em dash below, which means nobody has looked.
   if (value === NOT_SUPPORTED) {
@@ -682,7 +688,7 @@ function FieldCell({
 
   switch (kind.kind) {
     case "boolean": {
-      if (compact) {
+      if (compact && field.id !== "sandbox.doubleIframed") {
         return value === true ? (
           <SupportChip level="supported" label="Supported" />
         ) : (
