@@ -5,12 +5,14 @@ import Conformance.PostResponseContentType
 import Conformance.HeaderMismatch
 import Conformance.SubscriptionAck
 import Conformance.CacheHintValues
+import Conformance.ToolOrder
 
 namespace Conformance
 
 /-- Every exported fixture table, one per modeled rule. -/
 def allTables : List RuleTable :=
   [S237.table, PostResponseContentType.table, HeaderMismatch.table,
-    SubscriptionAck.table, CacheHintValues.table]
+    SubscriptionAck.table, CacheHintValues.table,
+    ToolOrder.table]
 
 end Conformance
