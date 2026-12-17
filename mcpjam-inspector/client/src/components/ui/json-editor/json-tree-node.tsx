@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, Fragment, memo } from "react";
+import { jsonChildPath } from "./json-tree-path";
 import { ChevronRight, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/clipboard";
@@ -403,9 +404,9 @@ function JsonObjectNode({
       </div>
       {visibleEntries.map(([key, val], index) => (
         <JsonTreeNode
-          key={`${path}.${key}`}
+          key={key}
           value={val}
-          path={`${path}.${key}`}
+          path={jsonChildPath(path, key)}
           keyName={key}
           isLast={
             index === entries.length - 1 &&

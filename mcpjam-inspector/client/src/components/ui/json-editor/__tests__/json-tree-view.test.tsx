@@ -43,6 +43,22 @@ describe("JsonTreeView", () => {
     }
   });
 
+  it("toggles dotted keys independently of nested keys", () => {
+    const value = { "a.b": [1], a: { b: { c: 2 } } };
+    const { getByRole } = render(
+      <JsonTreeView value={value} defaultExpandDepth={2} />,
+    );
+    const literal = getByRole("button", { name: 'Toggle root["a.b"]' });
+    const nested = getByRole("button", { name: "Toggle root.a.b" });
+    expect(literal).toHaveAttribute("aria-expanded", "true");
+    expect(nested).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(nested);
+    fireEvent.click(literal);
+    expect(literal).toHaveAttribute("aria-expanded", "false");
+    expect(nested).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("escapes displayed keys without changing copied values", () => {
     const value = { 'a"b': { "c\\d": [{ 'e"\\f': 'raw"\\text' }] } };
     const { getByText, getByRole } = render(
