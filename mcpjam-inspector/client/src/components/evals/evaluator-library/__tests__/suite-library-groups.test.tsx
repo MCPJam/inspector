@@ -130,7 +130,7 @@ describe("library groups in the suite table", () => {
     // kind, so there is nothing to offer.
     renderTable([]);
     expect(
-      screen.queryByRole("button", { name: "From library" }),
+      screen.queryByRole("button", { name: "Add evaluator" }),
     ).not.toBeInTheDocument();
   });
 
@@ -141,7 +141,7 @@ describe("library groups in the suite table", () => {
       screen.queryByRole("region", { name: /^No Wasted Calls in / }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "From library" }),
+      screen.queryByRole("button", { name: "Add evaluator" }),
     ).not.toBeInTheDocument();
     for (const li of document.querySelectorAll("li[data-scorer-row]")) {
       expect(li.parentElement).not.toHaveClass("border");

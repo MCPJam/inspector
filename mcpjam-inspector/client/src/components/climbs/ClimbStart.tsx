@@ -23,7 +23,9 @@ export function ClimbStart({
   projectId,
   serverId,
   serverName,
+  preview,
 }: {
+  preview?: boolean;
   climbId: string;
   projectId: string;
   serverId: string;
@@ -58,7 +60,7 @@ export function ClimbStart({
           climb-an-mcp-server skill
         </a>
         . It makes a new mock of {serverName ?? "the server"} for this climb,
-        runs the suite once on the unchanged mock as the baseline round, then
+        runs the {preview ? "Benchmark" : "suite"} once on the unchanged mock as the baseline round, then
         tries one change a round.
       </p>
       <CopyableCodeBlock
@@ -71,7 +73,7 @@ export function ClimbStart({
         makes this climb's mock. The second checks that its forwarding is
         allow: under block the mock can't call the real server, so the baseline
         would measure the block, and only a workspace admin can change it. The
-        third runs the suite once on the mock, which uses credits like any eval
+        third runs the {preview ? "Benchmark" : "suite"} once on the mock, which uses credits like any eval
         run.
       </p>
       <CopyableCodeBlock

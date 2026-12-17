@@ -12,7 +12,7 @@ function reportThumbnails(clients: readonly Client[]) {
   const byLogo = new Map<string, Client>();
   const repeats: Client[] = [];
   for (const client of clients) {
-    const logo = clientLogo(client);
+    const logo = clientLogo(client, "dark");
     if (byLogo.has(logo)) repeats.push(client);
     else byLogo.set(logo, client);
   }
@@ -88,7 +88,7 @@ export async function drawCaniuseReportCard(
 
   if (shown.length) {
     rect(panelX, 161, CARD_RIGHT - panelX, 321, 22, "--background", "--border");
-    const label = group.status === "supported"
+    const label = group.status === "supported" && !coverage.messageField
       ? coverage.reporting ? "Clients reporting a value" : "Clients with support"
       : group.title;
     statusPill(label, panelX + 24, 185, CARD_RIGHT - panelX - 48, 42, 25, group.status);
