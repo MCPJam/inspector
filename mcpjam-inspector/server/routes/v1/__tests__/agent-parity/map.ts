@@ -95,6 +95,7 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
+  "reviewQueue:similarSessions": "Only a reviewer compares sessions from their own notes after revealing outcomes.",
   "eventSubscriptions:access":
     "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":
