@@ -119,7 +119,18 @@ export async function gradeToolOutputSchemas(
       result = await probe.callTool(fixture, id++);
     } catch (error) {
       probe.signal?.throwIfAborted();
-      if (!complete || declared.size > 0) throw error;
+      if (!complete || declared.size > 0) {
+        if (probe.era === "legacy") throw error;
+        // A lost call neither proves a mismatch nor erases one already seen.
+        const reason = errorMessage(error);
+        unexercised.push(`${fixture.toolName} did not complete: ${reason}`);
+        if (problems.length > 0) break;
+        return couldNotRunResult(meta, reason, {
+          graded,
+          unexercised,
+          fixtureCount: fixtures.length,
+        });
+      }
       graded.push({
         tool: fixture.toolName,
         outcome: `No outputSchema declared. The call did not complete: ${errorMessage(error)}`,

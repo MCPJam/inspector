@@ -32,7 +32,7 @@ interface ScriptedTool {
   name: string;
   outputSchema: Record<string, unknown>;
   /** What the tool returns as `structuredContent`. */
-  returns: Record<string, unknown>;
+  returns: Record<string, unknown> | Error;
 }
 
 const BROKEN = { value: 7 };
@@ -67,6 +67,7 @@ function scriptedFetch(tools: ScriptedTool[]): typeof fetch {
         });
       case "tools/call": {
         const called = tools.find((tool) => tool.name === body.params?.name);
+        if (called?.returns instanceof Error) throw called.returns;
         return ok({
           content: [{ type: "text", text: "done" }],
           structuredContent: called?.returns,
@@ -98,6 +99,32 @@ async function runCheck(tools: ScriptedTool[]) {
   );
   return results[0];
 }
+
+describe("transport loss during output validation", () => {
+  const lost = {
+    name: "lost",
+    outputSchema: outputSchema(),
+    returns: new Error("transport loss"),
+  };
+
+  it("cannot establish a schema violation without a result", async () => {
+    const check = await runCheck([lost]);
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(check.error?.message).toContain("transport loss");
+  });
+
+  it("preserves a violation already observed before the loss", async () => {
+    const check = await runCheck([
+      { name: "broken", outputSchema: outputSchema(), returns: BROKEN },
+      lost,
+    ]);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("broken structuredContent");
+  });
+});
 
 describe("an output schema in a dialect the check cannot read", () => {
   it("is not checked, costs no point, and is named in the message", async () => {

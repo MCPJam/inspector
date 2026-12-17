@@ -100,11 +100,12 @@ export function decideConformanceOutcome(checks: OutcomeCheckLike[]): {
       };
     }
     // Setup gaps alone don't block a verdict, but they can't make one either.
-    if (checks.every(isMissingInputCheck)) {
+    const applicable = checks.filter((check) => !isInapplicableCheck(check));
+    if (applicable.length > 0 && applicable.every(isMissingInputCheck)) {
       return {
         outcome: "incomplete",
         incompleteReason:
-          "every selected check needs input from setup, so this run establishes nothing",
+          "every applicable check needs input from setup, so this run establishes nothing",
       };
     }
     return { outcome: "passed" };
