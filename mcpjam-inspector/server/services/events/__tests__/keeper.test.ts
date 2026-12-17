@@ -234,6 +234,21 @@ describe("events keeper", () => {
     }
   });
 
+  it("parks an active row without refreshing while termination dispatch is delayed", async () => {
+    const subscription = row();
+    const { fixture, stub, deps, commits } = await setup(subscription);
+    await runKeeperTick(deps, "inspector-test");
+    Object.assign(subscription, commits[0]!.patch);
+    const marked = { ...(await stub.memory.getSecret(subscription.slotId!)), terminated: true };
+    vi.spyOn(stub.memory, "getSecret").mockResolvedValueOnce(marked);
+    await runKeeperTick(deps, "inspector-test");
+    expect(fixture.received.filter(({ method }) => method === "events/subscribe")).toHaveLength(1);
+    expect(commits[1]!.patch).toMatchObject({
+      observedState: "terminated",
+      nextActionAt: Number.MAX_SAFE_INTEGER,
+    });
+  });
+
   it.each([true, false])("accepts early Resume delivery after Pause (terminated: %s)", async (terminated) => {
     const subscription = row();
     const { fixture, stub, deps, commits } = await setup(subscription);

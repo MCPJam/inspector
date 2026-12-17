@@ -247,7 +247,12 @@ export class EventsCoordinator {
       // slot instead of reusing the dead one.
       try {
         const current = await inbox.getSecret(slotId);
-        if (current.terminated && record.observedState !== "active") {
+        if (current.terminated) {
+          // The inbox can see termination before the registry. A scheduled
+          // refresh is not permission to restart the subscription.
+          if (record.observedState === "active") {
+            return { ...this.idle(), patch: { observedState: "terminated" } };
+          }
           // Pause can mask a termination. Commit the restart fence before
           // subscribing: the first delivery can beat the subscribe response.
           return {
