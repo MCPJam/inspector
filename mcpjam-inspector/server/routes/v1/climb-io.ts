@@ -44,6 +44,8 @@ export const startClimb = async (
     baselineRunId: string;
     projectId: string;
     serverId: string;
+    objective?: "pass_rate" | "tokens";
+    findingId?: string;
     targets?: { kind: string; findingId?: string }[];
   },
 ): Promise<string> => (await client(c)).mutation(fn.start, args);
@@ -101,4 +103,25 @@ export async function readServerName(
     await client(c)
   ).query(fn.servers, { projectId });
   return servers.find((s) => String(s._id) === serverId)?.name;
+}
+
+export async function confirmRoundBuild(
+  c: Context,
+  args: { climbId: string; runId: string; executorId: string; buildId: string },
+) {
+  await (await client(c)).mutation(
+    makeFunctionReference<"mutation">("climbRounds:verifyTarget"),
+    args,
+  );
+}
+
+export async function readPreviewTarget(
+  c: Context,
+  projectId: string,
+  experiment: import("../../services/evals/recorder.js").ExperimentLaunch,
+): Promise<{ name: string; registrationHash: string }> {
+  return (await client(c)).query(
+    makeFunctionReference<"query">("climbs:previewTarget"),
+    { projectId, experiment },
+  );
 }

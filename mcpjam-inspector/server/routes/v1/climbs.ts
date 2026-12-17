@@ -29,6 +29,8 @@ const climbs = new Hono();
 
 const text = z.string().trim().min(1);
 const startBody = z.strictObject({
+  objective: z.enum(["pass_rate", "tokens"]).optional(),
+  findingId: text.optional(),
   runId: text,
   serverId: text,
   targets: z
@@ -83,6 +85,8 @@ climbs.post("/projects/:projectId/climbs", async (c) => {
       projectId,
       serverId: body.serverId,
       targets: body.targets,
+      objective: body.objective,
+      findingId: body.findingId,
     });
     return v1Resource(
       c,
