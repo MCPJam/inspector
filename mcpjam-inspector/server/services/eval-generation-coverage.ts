@@ -3,6 +3,7 @@ import {
   NO_READ_ONLY_CASES_MESSAGE,
   NO_READ_ONLY_TOOLS_MESSAGE,
 } from "@/shared/eval-generation-errors";
+import { ErrorCode, WebRouteError } from "../routes/web/errors";
 import type { ServerToolSnapshot } from "../utils/export-helpers";
 import type { GeneratedTestCase } from "./eval-agent";
 
@@ -30,7 +31,9 @@ export function readOnlyGenerationSnapshot(
     }))
     .filter((entry) => entry.reason.length > 0);
   if (failedServers.length > 0) {
-    throw new Error(
+    throw new WebRouteError(
+      502,
+      ErrorCode.SERVER_UNREACHABLE,
       formatGenerationServerDiscoveryError({
         unreachableServers: [],
         refusedServers: failedServers,

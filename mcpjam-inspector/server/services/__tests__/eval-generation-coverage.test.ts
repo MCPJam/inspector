@@ -58,7 +58,8 @@ it("surfaces captureError instead of no read-only tools when tool listing failed
   ).toThrow("Couldn't list tools from srv_broken: HTTP 502 Bad Gateway");
 });
 it("surfaces captureError even when another server has tools in a partial capture", () => {
-  expect(() =>
+  let thrown: unknown;
+  try {
     readOnlyGenerationSnapshot({
       ...snapshot,
       servers: [
@@ -72,8 +73,17 @@ it("surfaces captureError even when another server has tools in a partial captur
           captureError: "Connection refused",
         },
       ],
-    }),
-  ).toThrow("Couldn't list tools from srv_down: Connection refused");
+    });
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toMatchObject({
+    status: 502,
+    code: "SERVER_UNREACHABLE",
+    message: expect.stringContaining(
+      "Couldn't list tools from srv_down: Connection refused",
+    ),
+  });
 });
 it("filters write prerequisites in later turns before assertions are reduced", () => {
   const write = {
