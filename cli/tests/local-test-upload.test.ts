@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -531,5 +532,243 @@ cases:
     assert.doesNotMatch(out.stderr, /mcpjam cloud eval run/);
   } finally {
     process.exitCode = 0;
+  }
+});
+
+test("redirecting stderr suppresses the TTY upload prompt even when stdin and stdout are TTYs", async () => {
+  const { cwd, suitePath } = writeTestWorkspace();
+  const identity = await evalIdentityFixture();
+  let prompted = false;
+  let uploadCalls = 0;
+  const uploadReporter: LocalEvalRunReporter = async () => {
+    uploadCalls += 1;
+    throw new Error("should not upload when stderr is not a TTY");
+  };
+
+  const stdinDesc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  const stdoutDesc = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const stderrDesc = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+
+  try {
+    Object.defineProperty(process.stdin, "isTTY", {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(process.stdout, "isTTY", {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(process.stderr, "isTTY", {
+      value: false,
+      configurable: true,
+    });
+
+    const out = await captureProcessOutput(() =>
+      main(["node", "mcpjam", "test", suitePath], {
+        telemetry: telemetryDisabled,
+        localTest: {
+          cwd,
+          env: { ANTHROPIC_API_KEY: PROVIDER_KEY, ...identity.env },
+          promptUpload: async () => {
+            prompted = true;
+            return "y";
+          },
+          uploadReporter,
+          runtime: {
+            createLanguageModel: () => scriptedReadModel() as never,
+          },
+        },
+      })
+    );
+
+    assert.equal(process.exitCode, 0, out.stderr);
+    assert.equal(prompted, false);
+    assert.equal(uploadCalls, 0);
+  } finally {
+    if (stdinDesc) Object.defineProperty(process.stdin, "isTTY", stdinDesc);
+    else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    if (stdoutDesc) Object.defineProperty(process.stdout, "isTTY", stdoutDesc);
+    else delete (process.stdout as { isTTY?: boolean }).isTTY;
+    if (stderrDesc) Object.defineProperty(process.stderr, "isTTY", stderrDesc);
+    else delete (process.stderr as { isTTY?: boolean }).isTTY;
+    process.exitCode = 0;
+    await identity.close();
+  }
+});
+
+test("mcpjam test --upload sends destination, bearer auth, verdictPolicy, and redacted body through the real reporter", async () => {
+  const { cwd, suitePath } = writeTestWorkspace();
+  const capturedRequests: Array<{
+    url: string;
+    authorization: string | undefined;
+    rawBody: string;
+    body: Record<string, unknown>;
+  }> = [];
+
+  const server = createServer(async (req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.headers.authorization !== "Bearer sk_real_reporter") {
+      res
+        .writeHead(401)
+        .end(JSON.stringify({ code: "UNAUTHORIZED", message: "Bad token" }));
+      return;
+    }
+    if (req.url === "/api/v1/projects") {
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: "proj_real",
+              name: "Real Project",
+              organizationId: "org_real",
+              updatedAt: 1,
+            },
+          ],
+          nextCursor: null,
+        })
+      );
+      return;
+    }
+    let rawBody = "";
+    for await (const chunk of req) rawBody += chunk;
+    const body = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+    if (req.url === "/api/v1/projects/proj_real/eval-ingest/start-run") {
+      res.end(
+        JSON.stringify({
+          ok: true,
+          runStartId: body.runStartId,
+          organizationId: "org_real",
+          projectId: "proj_real",
+        })
+      );
+      return;
+    }
+    if (req.url === "/api/v1/projects/proj_real/eval-ingest/pay-iteration") {
+      res.end(
+        JSON.stringify({
+          ok: true,
+          ...body,
+          paymentId: body.iterationKey,
+        })
+      );
+      return;
+    }
+    if (req.url === "/api/v1/projects/proj_real/eval-ingest/report") {
+      capturedRequests.push({
+        url: req.url,
+        authorization: req.headers.authorization,
+        rawBody,
+        body,
+      });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          suiteId: "suite_real_1",
+          runId: "run_real_1",
+          projectId: "proj_real",
+          status: "completed",
+          result: "passed",
+          summary: { total: 1, passed: 1, failed: 0, passRate: 1 },
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end(JSON.stringify({ code: "NOT_FOUND" }));
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Missing server address");
+  }
+
+  const leakingModel = new MockLanguageModelV3({
+    doGenerate: async (options) => {
+      const prompt = options.prompt as unknown as Array<{ role: string }>;
+      const afterTool = prompt.some((m) => m.role === "tool");
+      const usage = {
+        inputTokens: {
+          total: 1,
+          noCache: 1,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: { total: 1, text: 1, reasoning: undefined },
+      };
+      if (afterTool) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Done. Echoed key: ${PROVIDER_KEY}`,
+            },
+          ],
+          finishReason: { unified: "stop" as const, raw: undefined },
+          usage,
+          warnings: [],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "tool-call" as const,
+            toolCallId: `call_${++callCounter}`,
+            toolName: "read_note",
+            input: JSON.stringify({ id: "1" }),
+          },
+        ],
+        finishReason: { unified: "tool-calls" as const, raw: undefined },
+        usage,
+        warnings: [],
+      };
+    },
+  });
+
+  try {
+    const out = await captureProcessOutput(() =>
+      main(["node", "mcpjam", "--format", "human", "test", suitePath, "--upload"], {
+        telemetry: telemetryDisabled,
+        localTest: {
+          cwd,
+          env: {
+            ANTHROPIC_API_KEY: PROVIDER_KEY,
+            MCPJAM_API_KEY: "sk_real_reporter",
+            MCPJAM_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
+          },
+          isTTY: false,
+          runtime: {
+            createLanguageModel: () => leakingModel as never,
+          },
+        },
+      })
+    );
+
+    assert.equal(process.exitCode, 0, out.stderr);
+    assert.equal(capturedRequests.length, 1);
+    const req = capturedRequests[0]!;
+    assert.equal(req.url, "/api/v1/projects/proj_real/eval-ingest/report");
+    assert.equal(req.authorization, "Bearer sk_real_reporter");
+    assert.equal(req.body.declaredSuiteId, "notes-smoke");
+    assert.equal(req.body.suiteName, undefined);
+    assert.ok(req.body.verdictPolicy, "expected verdictPolicy in upload payload");
+    assert.equal(
+      req.rawBody.includes(PROVIDER_KEY),
+      false,
+      "provider secret must be redacted from uploaded payload"
+    );
+    assert.match(req.rawBody, /\[REDACTED\]/);
+    assert.match(
+      out.stdout,
+      /mcpjam cloud eval iterations --run run_real_1 --project proj_real/
+    );
+    assert.match(
+      out.stdout,
+      /mcpjam cloud eval trace --run run_real_1 --iteration <iteration-id> --project proj_real/
+    );
+  } finally {
+    process.exitCode = 0;
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve()))
+    );
   }
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { assertLocalCodeGradingSupported } from "./code-grading-gate.js";
 import { iterationToEvalResult } from "../eval-result-mapping.js";
 import type { EvalResultInput } from "../eval-reporting-types.js";
@@ -104,6 +105,7 @@ import {
   addServerConfigSecrets,
   createSecretScrubber,
   scrubErrorDetails,
+  scrubEvalResultInput,
   scrubIssue,
   scrubIterationEvidence,
 } from "./secrets.js";
@@ -747,6 +749,7 @@ async function executeSuiteFile(
   const uploadContext: LocalEvalRunUploadContext = {
     suiteId: plan.loaded.resolved.suite.id,
     suiteName: plan.loaded.resolved.suite.name,
+    externalRunId: randomUUID(),
     ...(options.filePath ? { filePath: options.filePath } : {}),
     ...(resolvedMcpjam
       ? {
@@ -788,13 +791,7 @@ async function executeSuiteFile(
       })),
     },
     results: observed.outcomes.flatMap((outcome) =>
-      outcome.evalResults.map((entry) => ({
-        ...secrets.scrubDeep(entry),
-        caseTitle: entry.caseTitle,
-        ...(entry.caseId !== undefined ? { caseId: entry.caseId } : {}),
-        ...(entry.provider !== undefined ? { provider: entry.provider } : {}),
-        ...(entry.model !== undefined ? { model: entry.model } : {}),
-      }))
+      outcome.evalResults.map((entry) => scrubEvalResultInput(secrets, entry))
     ),
   };
 

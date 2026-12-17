@@ -646,7 +646,9 @@ export function registerTestCommand(
       }
       const isTTY =
         dependencies.isTTY ??
-        Boolean(process.stdin.isTTY && process.stdout.isTTY);
+        Boolean(
+          process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY
+        );
       if (
         shouldPromptForLocalUpload({
           uploadFlag: options.upload,

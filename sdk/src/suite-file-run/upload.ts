@@ -71,7 +71,7 @@ export function buildEvalIterationsCommand(runId: string, projectId?: string): s
 
 function isDeclaredSuiteNotFound(error: unknown): boolean {
   if (error instanceof EvalReportingError) {
-    return error.statusCode === 404 || error.message.includes("DECLARED_SUITE_NOT_FOUND");
+    return error.message.includes("DECLARED_SUITE_NOT_FOUND");
   }
   return error instanceof Error && error.message.includes("DECLARED_SUITE_NOT_FOUND");
 }
@@ -175,6 +175,10 @@ export function applyUploadOutcomeToReport(
           note: `Uploaded to project ${outcome.projectId} (run ${outcome.runId}).`,
           runId: outcome.runId, suiteId: outcome.suiteId, projectId: outcome.projectId,
           ...(outcome.url ? { url: outcome.url } : {}),
+          iterationsCommand: buildEvalIterationsCommand(
+            outcome.runId,
+            outcome.projectId
+          ),
           traceCommand: outcome.traceCommand,
         }
       : {

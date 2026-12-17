@@ -32,6 +32,7 @@
  */
 
 import { redactTelemetryString } from "../telemetry-redaction.js";
+import type { EvalResultInput } from "../eval-reporting-types.js";
 import type { SuiteFileRunErrorDetails } from "./errors.js";
 import type { SuiteFileIterationEvidence, SuiteFileRunIssue } from "./types.js";
 
@@ -59,15 +60,39 @@ export type SecretScrubber = {
   scrubDeep: <T>(value: T) => T;
 };
 
+function tryEncodeURIComponent(value: string): string | undefined {
+  try {
+    return encodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function tryDecodeURIComponent(value: string): string | undefined {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
 export function createSecretScrubber(): SecretScrubber {
   const values = new Set<string>();
   // Longest first, so a secret that contains another is removed whole.
   // Sorted once per new secret, not once per string scrubbed.
   let ordered: string[] | undefined;
-  const remember = (value: string) => {
+  const rememberExact = (value: string) => {
     if (value.length < MIN_CREDENTIAL_LENGTH || values.has(value)) return;
     values.add(value);
     ordered = undefined;
+  };
+  const remember = (value: string) => {
+    if (value.length < MIN_CREDENTIAL_LENGTH) return;
+    rememberExact(value);
+    const urlEncoded = tryEncodeURIComponent(value);
+    if (urlEncoded && urlEncoded !== value) rememberExact(urlEncoded);
+    const jsonEscaped = JSON.stringify(value).slice(1, -1);
+    if (jsonEscaped !== value) rememberExact(jsonEscaped);
   };
   const add = (value: unknown) => {
     if (typeof value !== "string") return;
@@ -75,7 +100,20 @@ export function createSecretScrubber(): SecretScrubber {
     remember(trimmed);
     // A bearer header value is also scrubbed without its scheme.
     const bearer = /^bearer\s+(.+)$/i.exec(trimmed);
-    if (bearer?.[1]) remember(bearer[1]);
+    if (bearer?.[1]) remember(bearer[1].trim());
+    // A Basic auth header carries a base64 `user:password` payload; scrub the
+    // payload, the decoded pair, and the password itself.
+    const basic = /^basic\s+([A-Za-z0-9+/=_-]+)$/i.exec(trimmed);
+    if (basic?.[1]) {
+      const payload = basic[1].trim();
+      remember(payload);
+      const decoded = Buffer.from(payload, "base64").toString("utf8");
+      if (decoded.includes(":")) {
+        remember(decoded);
+        const password = decoded.slice(decoded.indexOf(":") + 1);
+        if (password) remember(password);
+      }
+    }
   };
   const scrub = (text: string) => {
     let out = redactTelemetryString(text);
@@ -185,10 +223,26 @@ function addUrlSecrets(scrubber: SecretScrubber, value: unknown): void {
   } catch {
     return;
   }
-  if (url.password) scrubber.add(decodeURIComponent(url.password));
+  if (url.password) {
+    scrubber.add(url.password);
+    const decodedPassword = tryDecodeURIComponent(url.password);
+    if (decodedPassword) scrubber.add(decodedPassword);
+  }
   for (const [name, parameter] of url.searchParams) {
     if (isSensitiveName(name) || looksLikeCredential(parameter))
       scrubber.add(parameter);
+  }
+  if (url.search.length > 1) {
+    for (const pair of url.search.slice(1).split("&")) {
+      const eq = pair.indexOf("=");
+      if (eq === -1) continue;
+      const rawName = pair.slice(0, eq);
+      const rawValue = pair.slice(eq + 1);
+      const decodedName = tryDecodeURIComponent(rawName) ?? rawName;
+      if (isSensitiveName(decodedName) || looksLikeCredential(rawValue)) {
+        scrubber.add(rawValue);
+      }
+    }
   }
 }
 
@@ -203,11 +257,50 @@ function addNamedValue(
   if (isSensitiveName(name) || looksLikeCredential(trimmed)) {
     scrubber.add(trimmed);
   } else {
-    // `Bearer <token>` under an innocuous name is still a bearer.
-    const bearer = /^bearer\s+(\S+)$/i.exec(trimmed);
-    if (bearer?.[1]) scrubber.add(bearer[1]);
+    // `Bearer <token>` or `Basic <payload>` under an innocuous name is still a credential.
+    const auth = /^(?:bearer|basic)\s+(\S+)$/i.exec(trimmed);
+    if (auth) scrubber.add(trimmed);
   }
   addUrlSecrets(scrubber, trimmed);
+}
+
+/** Collect credentials passed in stdio command-line `args`. */
+function addArgSecrets(scrubber: SecretScrubber, args: unknown[]): void {
+  for (let i = 0; i < args.length; i += 1) {
+    const raw = args[i];
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    const eq = trimmed.indexOf("=");
+    if (eq > 0) {
+      const name = trimmed.slice(0, eq).replace(/^-+/, "");
+      const value = trimmed.slice(eq + 1);
+      addNamedValue(scrubber, name, value);
+      continue;
+    }
+
+    if (trimmed.startsWith("-")) {
+      const flagName = trimmed.replace(/^-+/, "");
+      const next = args[i + 1];
+      if (
+        isSensitiveName(flagName) &&
+        typeof next === "string" &&
+        next.trim().length > 0 &&
+        !next.trim().startsWith("-")
+      ) {
+        scrubber.add(next);
+        addUrlSecrets(scrubber, next);
+        i += 1;
+        continue;
+      }
+    }
+
+    if (looksLikeCredential(trimmed)) {
+      scrubber.add(trimmed);
+    }
+    addUrlSecrets(scrubber, trimmed);
+  }
 }
 
 /** Collect the credentials among request headers, by name or shape. */
@@ -237,6 +330,9 @@ export function addServerConfigSecrets(
   if (env && typeof env === "object" && !Array.isArray(env)) {
     for (const [name, value] of Object.entries(env as Record<string, unknown>))
       addNamedValue(scrubber, name, value);
+  }
+  if (Array.isArray(record.args)) {
+    addArgSecrets(scrubber, record.args);
   }
   addUrlSecrets(scrubber, record.url);
 }
@@ -328,5 +424,97 @@ export function scrubErrorDetails(
       ...problem,
       message: scrubber.scrub(problem.message),
     })),
+  };
+}
+
+/** Keys inside trace messages, spans, or metadata that carry identifiers or closed vocabularies, never observed text. */
+const IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  "id",
+  "caseId",
+  "externalCaseId",
+  "externalIterationId",
+  "toolCallId",
+  "toolName",
+  "serverId",
+  "serverName",
+  "scorerId",
+  "parentId",
+  "modelId",
+  "model",
+  "provider",
+  "role",
+  "type",
+  "category",
+  "status",
+  "verdict",
+  "name",
+  "protocol",
+  "resourceUri",
+  "widgetHtmlBlobId",
+]);
+
+function scrubObservedDeep<T>(scrubber: SecretScrubber, value: T): T {
+  if (typeof value === "string") return scrubber.scrub(value) as T;
+  if (Array.isArray(value)) {
+    return value.map((entry) => scrubObservedDeep(scrubber, entry)) as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(
+      value as Record<string, unknown>
+    )) {
+      if (IDENTITY_KEYS.has(key) && typeof entry === "string") {
+        out[key] = entry;
+      } else {
+        out[key] = scrubObservedDeep(scrubber, entry);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/**
+ * Scrub observed text inside an `EvalResultInput` prepared for upload while
+ * preserving authored/catalog identifiers (case titles, case/iteration IDs,
+ * provider/model names, tool names, span names, and closed-vocabulary statuses).
+ */
+export function scrubEvalResultInput(
+  scrubber: SecretScrubber,
+  entry: EvalResultInput
+): EvalResultInput {
+  return {
+    ...entry,
+    ...(entry.error !== undefined ? { error: scrubber.scrub(entry.error) } : {}),
+    ...(entry.errorDetails !== undefined
+      ? { errorDetails: scrubber.scrub(entry.errorDetails) }
+      : {}),
+    ...(entry.actualToolCalls !== undefined
+      ? {
+          actualToolCalls: entry.actualToolCalls.map((call) => ({
+            ...call,
+            ...(call.arguments !== undefined
+              ? { arguments: scrubber.scrubDeep(call.arguments) }
+              : {}),
+          })),
+        }
+      : {}),
+    ...(entry.trace !== undefined
+      ? { trace: scrubObservedDeep(scrubber, entry.trace) }
+      : {}),
+    ...(entry.metadata !== undefined
+      ? { metadata: scrubObservedDeep(scrubber, entry.metadata) }
+      : {}),
+    ...(entry.widgetSnapshots !== undefined
+      ? {
+          widgetSnapshots: entry.widgetSnapshots.map((snapshot) => ({
+            ...snapshot,
+            toolMetadata: scrubber.scrubDeep(snapshot.toolMetadata),
+            ...(snapshot.widgetHtml !== undefined
+              ? { widgetHtml: scrubber.scrub(snapshot.widgetHtml) }
+              : {}),
+          })),
+        }
+      : {}),
   };
 }

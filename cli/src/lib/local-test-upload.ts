@@ -1,5 +1,8 @@
 import { createInterface } from "node:readline/promises";
-import type { LocalEvalRunUploadOutcome } from "@mcpjam/sdk";
+import {
+  buildEvalIterationsCommand,
+  type LocalEvalRunUploadOutcome,
+} from "@mcpjam/sdk";
 import type { ReporterFormat } from "./reporting.js";
 
 const CI_ENV_VARS = [
@@ -82,6 +85,9 @@ export function formatPostPromptUploadOutcome(
   if (outcome.status === "uploaded") {
     const lines = [`Uploaded run: ${outcome.runId}`];
     if (outcome.url) lines.push(`Link: ${outcome.url}`);
+    lines.push(
+      `List iterations: ${buildEvalIterationsCommand(outcome.runId, outcome.projectId)}`
+    );
     lines.push(`Inspect trace: ${outcome.traceCommand}`);
     return lines;
   }

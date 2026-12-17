@@ -145,6 +145,9 @@ describe("the local report", () => {
       for (const score of iteration.scores) {
         expect(xml).toContain(`scorer ${score.scorerId}`);
       }
+      expect(html).toContain(
+        `source sha256 ${result.report.metadata.suite.sourceHash}`
+      );
       expect(html).toContain("<td>Tool execution</td>");
       expect(html).toContain("<td>Iteration error</td>");
       expect(html).not.toContain("platform:toolExecution");

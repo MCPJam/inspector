@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { EvalReportingError } from "../src/errors.js";
 import {
+  addServerConfigSecrets,
+  createSecretScrubber,
+  scrubEvalResultInput,
+} from "../src/suite-file-run/secrets.js";
+import {
+  buildEvalIterationsCommand,
   buildEvalTraceCommand,
   buildRegisterSuiteCommand,
   uploadLocalEvalRun,
@@ -120,5 +126,172 @@ describe("uploadLocalEvalRun", () => {
       expect(outcome.reason).toBe("missingCredentials");
       expect(outcome.message).toContain("mcpjam cloud login");
     }
+  });
+
+  it("treats a generic 404 without DECLARED_SUITE_NOT_FOUND as uploadFailed, not suiteNotFound", async () => {
+    const reporter = vi.fn(async () => {
+      throw new EvalReportingError(
+        "Project not found at /api/v1/projects/proj_wrong/eval-ingest/report",
+        {
+          statusCode: 404,
+          endpoint: "/api/v1/projects/proj_wrong/eval-ingest/report",
+        }
+      );
+    });
+
+    const outcome = await uploadLocalEvalRun(baseContext(), reporter);
+
+    expect(outcome.status).toBe("keptLocal");
+    if (outcome.status === "keptLocal") {
+      expect(outcome.reason).toBe("uploadFailed");
+      expect(outcome.fixCommand).toBeUndefined();
+      expect(outcome.message).toContain("upload failed");
+    }
+  });
+
+  it("reuses the same externalRunId across retried uploadLocalEvalRun calls", async () => {
+    const seenExternalRunIds: Array<string | undefined> = [];
+    const reporter = vi.fn(async (input) => {
+      seenExternalRunIds.push(input.externalRunId);
+      if (seenExternalRunIds.length === 1) {
+        throw new Error("transient network timeout");
+      }
+      return {
+        suiteId: "suite_db_1",
+        runId: "run_db_1",
+        projectId: "proj_123",
+        status: "completed" as const,
+        result: "passed" as const,
+        summary: { total: 1, passed: 1, failed: 0, passRate: 100 },
+      };
+    });
+
+    const context = baseContext({ externalRunId: "local-run-uuid-1" });
+    const first = await uploadLocalEvalRun(context, reporter);
+    const second = await uploadLocalEvalRun(context, reporter);
+
+    expect(first.status).toBe("keptLocal");
+    expect(second.status).toBe("uploaded");
+    expect(seenExternalRunIds).toEqual(["local-run-uuid-1", "local-run-uuid-1"]);
+  });
+
+  it("builds iterations command alongside trace command", () => {
+    expect(buildEvalIterationsCommand("run_1", "proj_1")).toBe(
+      "mcpjam cloud eval iterations --run run_1 --project proj_1"
+    );
+    expect(buildEvalTraceCommand("run_1", "proj_1")).toBe(
+      "mcpjam cloud eval trace --run run_1 --iteration <iteration-id> --project proj_1"
+    );
+    expect(buildRegisterSuiteCommand("suites/a.yaml", "proj_1")).toBe(
+      "mcpjam cloud eval run --file suites/a.yaml --project proj_1"
+    );
+  });
+});
+
+describe("secret scrubbing for uploaded results", () => {
+  it("redacts stdio args, percent-encoded URL tokens, JSON-escaped passwords, and Basic auth payloads", () => {
+    const scrubber = createSecretScrubber();
+    const argSecret = "arg_secret_987654321";
+    const eqArgSecret = "eq_secret_abcdef1234";
+    const urlToken = "tok+slash/plus=secret";
+    const jsonPass = 'p@ss"with\\quotes';
+    const basicPass = "basic_pass_54321";
+    const basicPayload = Buffer.from(`alice:${basicPass}`).toString("base64");
+
+    addServerConfigSecrets(scrubber, {
+      command: "node",
+      args: [
+        "server.js",
+        "--api-key",
+        argSecret,
+        `--token=${eqArgSecret}`,
+      ],
+      url: `https://svc.example.test/mcp?api_key=${encodeURIComponent(urlToken)}`,
+      env: {
+        DB_PASS: jsonPass,
+      },
+      requestInit: {
+        headers: {
+          Authorization: `Basic ${basicPayload}`,
+        },
+      },
+    });
+
+    const echoed = JSON.stringify({
+      fromArg: argSecret,
+      fromEqArg: eqArgSecret,
+      fromEncodedUrl: encodeURIComponent(urlToken),
+      fromRawUrl: urlToken,
+      fromJsonPass: jsonPass,
+      fromBasicHeader: `Basic ${basicPayload}`,
+      fromBasicDecoded: basicPass,
+    });
+
+    const scrubbed = scrubber.scrub(echoed);
+    expect(scrubbed).not.toContain(argSecret);
+    expect(scrubbed).not.toContain(eqArgSecret);
+    expect(scrubbed).not.toContain(urlToken);
+    expect(scrubbed).not.toContain(encodeURIComponent(urlToken));
+    expect(scrubbed).not.toContain(jsonPass);
+    expect(scrubbed).not.toContain(JSON.stringify(jsonPass).slice(1, -1));
+    expect(scrubbed).not.toContain(basicPayload);
+    expect(scrubbed).not.toContain(basicPass);
+  });
+
+  it("preserves tool names and identity fields even when a secret matches part of a tool name", () => {
+    const scrubber = createSecretScrubber();
+    addServerConfigSecrets(scrubber, {
+      env: {
+        POSTGRES_PASSWORD: "postgres",
+      },
+    });
+
+    const scrubbed = scrubEvalResultInput(scrubber, {
+      caseId: "postgres_smoke",
+      caseTitle: "Runs postgres_query",
+      passed: true,
+      actualToolCalls: [
+        {
+          toolName: "postgres_query",
+          arguments: { dsn: "postgresql://user:postgres@db.local/app" },
+        },
+      ],
+      trace: {
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_postgres_1",
+                toolName: "postgres_query",
+                input: { password: "postgres" },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "call_postgres_1",
+                toolName: "postgres_query",
+                output: "connected with postgres",
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(scrubbed.caseId).toBe("postgres_smoke");
+    expect(scrubbed.actualToolCalls?.[0]?.toolName).toBe("postgres_query");
+    expect(JSON.stringify(scrubbed.actualToolCalls?.[0]?.arguments)).not.toContain(
+      "postgres"
+    );
+    const traceJson = JSON.stringify(scrubbed.trace);
+    expect(traceJson).toContain('"toolName":"postgres_query"');
+    expect(traceJson).toContain('"toolCallId":"call_postgres_1"');
+    expect(traceJson).toContain("connected with [REDACTED]");
   });
 });

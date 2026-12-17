@@ -348,6 +348,7 @@ export const localEvalRunMetadataSchema = z
         suiteId: z.string().optional(),
         projectId: z.string().optional(),
         url: z.string().optional(),
+        iterationsCommand: z.string().optional(),
         traceCommand: z.string().optional(),
         reason: z.string().optional(),
         fixCommand: z.string().optional(),
@@ -802,6 +803,9 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   if (meta.upload.status === "uploaded" && meta.upload.runId) {
     lines.push(`  Upload: uploaded (run ${meta.upload.runId})`);
     if (meta.upload.url) lines.push(`  View run: ${meta.upload.url}`);
+    if (meta.upload.iterationsCommand) {
+      lines.push(`  List iterations: ${meta.upload.iterationsCommand}`);
+    }
     if (meta.upload.traceCommand) {
       lines.push(`  Inspect trace: ${meta.upload.traceCommand}`);
     }
@@ -914,7 +918,7 @@ export function renderLocalRunHtmlSection(
   return `<section class="local-run">
   <h2>Local run</h2>
   <p>Execution: <strong>local</strong>, ${escapeHtml(host)}. Graded locally (policy v${meta.verdictPolicyVersion}). SDK ${escapeHtml(meta.execution.sdkVersion)}.</p>
-  <p class="meta">Suite ${escapeHtml(meta.suite.name || meta.suite.id)} · ${uploadMeta}</p>
+  <p class="meta">Suite ${escapeHtml(meta.suite.name || meta.suite.id)} · source sha256 ${escapeHtml(meta.suite.sourceHash)} · ${uploadMeta}</p>
   ${partial}
   <p class="totals">${meta.cases.filter((entry) => entry.verdict === "passed").length}/${meta.cases.length} cases passed · ${meta.population.executedIterations}/${meta.population.configuredIterations} configured iterations executed</p>
   ${reasons}
