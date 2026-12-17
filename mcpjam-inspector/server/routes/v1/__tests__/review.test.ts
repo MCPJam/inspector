@@ -86,16 +86,16 @@ describe("review routes", () => {
   it("binds evidence and a saved acceptance to the route project and run", async () => {
     const path = `${BASE}/eval-runs/run1/review-`;
     const scope = { projectId: PROJECT, suiteId: "suite", runId: "run1" };
-    queries["reviewQueue:searchEvidence"] = () => ({ current: [], previous: [] });
-    queries["reviewQueue:decisionStatus"] = () => ({ status: "stale", nextAction: "refresh_review" });
+    mutations["reviewQueue:searchEvidence"] = () => ({ current: [], previous: [] });
+    mutations["reviewQueue:decisionStatus"] = () => ({ status: "stale", nextAction: "refresh_review" });
     expect((await request("GET", path + "evidence?suiteId=suite&sessionId=s")).status).toBe(200);
-    expect(calls(mocks.query, "reviewQueue:searchEvidence")).toEqual([{ ...scope, sessionId: "s" }]);
+    expect(calls(mocks.mutation, "reviewQueue:searchEvidence")).toEqual([{ ...scope, sessionId: "s" }]);
     const url = path + "status?suiteId=suite&findingId=f&decidedAt=";
     expect(await json(request("GET", url + "123"))).toEqual({ status: "stale", nextAction: "refresh_review" });
     for (const value of ["", "12.5", "0", "123&projectId=other"]) {
       expect((await request("GET", url + value)).status).toBe(400);
     }
-    expect(calls(mocks.query, "reviewQueue:decisionStatus")).toEqual([{ ...scope, findingId: "f", decidedAt: 123 }]);
+    expect(calls(mocks.mutation, "reviewQueue:decisionStatus")).toEqual([{ ...scope, findingId: "f", decidedAt: 123 }]);
   });
 
   it("reads the review queue of a run", async () => {

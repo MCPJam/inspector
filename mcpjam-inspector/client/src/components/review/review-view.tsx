@@ -156,29 +156,40 @@ function ReviewBody({
       : orderItems(sample);
   }, [blind, queue]);
   const linked = preview && blind && step !== "queue" ? decision : undefined;
-  const validLink =
-    linked?.suiteId && linked.findingId &&
-    (linked.decidedAt === null ||
-      (/^[1-9]\d*$/.test(linked.decidedAt) && Number.isSafeInteger(Number(linked.decidedAt))));
-  const status = useQuery(
-    decisionStatus,
-    linked && projectId && validLink
-      ? {
-          projectId,
-          suiteId: linked.suiteId,
-          runId,
-          findingId: linked.findingId,
-          ...(linked.decidedAt === null ? {} : { decidedAt: Number(linked.decidedAt) }),
-        }
-      : "skip",
-  );
+  const readStatus = useMutation(decisionStatus);
+  const [verified, setVerified] = useState(false);
+  const reveal = async () => {
+    if (preview && decision && projectId && decision.suiteId && decision.findingId) {
+      const { suiteId, findingId, decidedAt } = decision;
+      if (decidedAt === null ||
+          (/^[1-9]\d*$/.test(decidedAt) && Number.isSafeInteger(Number(decidedAt)))) {
+        const ok = await attempt(
+          "Couldn't check this decision",
+          "Open Review from the Benchmark and try again.",
+          async () => {
+            const status = await readStatus({
+              projectId, suiteId, runId, findingId,
+              ...(decidedAt === null ? {} : { decidedAt: Number(decidedAt) }),
+            });
+            setVerified(status.status !== "stale" && status.findingId === findingId);
+          },
+        );
+        if (!ok) return;
+      }
+    }
+    setStep("sort");
+  };
+  const currentDecision = linked && found?.findings.find((f) => f._id === linked.findingId);
+  const matches = verified && currentDecision && currentDecision.status !== "merged" &&
+    (linked?.decidedAt === null ||
+      (currentDecision.status === "accepted" && currentDecision.decidedAt === Number(linked?.decidedAt)));
   const allCards = useMemo(
     () => buildCards(found?.suggestions ?? [], found?.findings ?? []),
     [found],
   );
   const cards = linked
     ? allCards.filter((card) =>
-        status && status.status !== "stale" && status.findingId === linked.findingId &&
+        matches &&
         (card.findingId ?? card.decidedId) === linked.findingId)
     : allCards;
   const allNotes = notes ?? [];
@@ -320,7 +331,7 @@ function ReviewBody({
       }
     }
   };
-  if (!queue || !notes || !found || (validLink && projectId && !status)) {
+  if (!queue || !notes || !found) {
     return (
       <div
         className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
@@ -498,7 +509,7 @@ function ReviewBody({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Keep reading</AlertDialogCancel>
-              <AlertDialogAction onClick={() => setStep("sort")}>
+              <AlertDialogAction onClick={reveal}>
                 Reveal suggestions
               </AlertDialogAction>
             </AlertDialogFooter>
