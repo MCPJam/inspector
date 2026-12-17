@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { EvalSuiteRun } from "../../evals/types";
-import { RunServerGroups } from "../run-server-groups";
+import { RunServerGroups, useRunServerDetailsState } from "../run-server-groups";
 
 const mocks = vi.hoisted(() => ({
   showGroups: true,
@@ -125,6 +125,29 @@ describe("RunServerGroups", () => {
     expect(screen.getByLabelText("Servers")).toBeInTheDocument();
     // Still says which client used which servers.
     expect(screen.getAllByTestId("evaluate-run-server-group")).toHaveLength(2);
+  });
+
+  it("reports whether the run records are in and have servers", () => {
+    const target = makeRun("r1", "h-claude", ["DMS DEV"]);
+    mocks.runsLoading = true;
+    const { result, rerender } = renderHook(() =>
+      useRunServerDetailsState([target], hostNamesById),
+    );
+    expect(result.current).toBe("loading");
+
+    mocks.runsLoading = false;
+    mocks.failedRunIds = new Set(["r1"]);
+    rerender();
+    expect(result.current).toBe("unknown");
+
+    mocks.failedRunIds = new Set();
+    mocks.runsById = new Map([[target._id, { ...target, configSnapshot: { tests: [], environment: { servers: [] } } }]]);
+    rerender();
+    expect(result.current).toBe("empty");
+
+    mocks.runsById = new Map([[target._id, target]]);
+    rerender();
+    expect(result.current).toBe("ready");
   });
 
   it("draws nothing until every target has answered", () => {

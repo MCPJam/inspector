@@ -33,13 +33,12 @@ import { runServerScope, type RunServerScopeEntry } from "./run-server-scope";
 const CHIP_ROOM_PX = 320;
 const MIXED_CHIP_ROOM_PX = 200;
 
-export function RunServerGroups({
-  targets,
-  hostNamesById,
-}: {
-  targets: readonly EvalSuiteRunListItem[];
-  hostNamesById: Map<string, string | null>;
-}) {
+export type RunServerDetailsState = "loading" | "unknown" | "empty" | "ready";
+
+function useRunServerGroupModel(
+  targets: readonly EvalSuiteRunListItem[],
+  hostNamesById: Map<string, string | null>,
+) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   const showGroups = useProjectEnvironmentsEnabled();
   const {
@@ -60,7 +59,8 @@ export function RunServerGroups({
   );
   // Every target or nothing: a missing one would pass the rest off as the
   // whole launch, whether it is still loading or its read failed.
-  if (runsLoading || failedRunIds.size > 0) return null;
+  if (runsLoading) return { state: "loading" as const };
+  if (failedRunIds.size > 0) return { state: "unknown" as const };
   const runs = targets.flatMap((run) => {
     const full = runsById.get(run._id);
     return full ? [full] : [];
@@ -70,8 +70,29 @@ export function RunServerGroups({
     clientLabel: (run) => runHostLabel(run, hostNamesById),
   });
   if (entries.every((entry) => !entry.group && entry.servers.length === 0)) {
-    return null;
+    return { state: "empty" as const };
   }
+  return { state: "ready" as const, entries };
+}
+
+/** Whether the run records behind Run details have arrived, and have servers. */
+export function useRunServerDetailsState(
+  targets: readonly EvalSuiteRunListItem[],
+  hostNamesById: Map<string, string | null>,
+): RunServerDetailsState {
+  return useRunServerGroupModel(targets, hostNamesById).state;
+}
+
+export function RunServerGroups({
+  targets,
+  hostNamesById,
+}: {
+  targets: readonly EvalSuiteRunListItem[];
+  hostNamesById: Map<string, string | null>;
+}) {
+  const model = useRunServerGroupModel(targets, hostNamesById);
+  if (model.state !== "ready") return null;
+  const { entries } = model;
 
   const [entry] = entries;
   if (entries.length === 1 && !entry.group && entry.servers.length === 1) {

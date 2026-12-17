@@ -12,7 +12,10 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
 }));
 
 // It reads Convex; its own test covers it.
-vi.mock("../run-server-groups", () => ({ RunServerGroups: () => null }));
+vi.mock("../run-server-groups", () => ({
+  RunServerGroups: () => null,
+  useRunServerDetailsState: () => "loading",
+}));
 
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({ track }));
