@@ -43,7 +43,7 @@ export const hostedJourneySchema = z.strictObject({
   reviewedCapability: reviewedJourneyCapabilitySchema.optional(),
 });
 
-type JourneyEstimateArgs = Pick<
+type JourneyEstimateArgs = { journeyProjectId?: string } & Pick<
   z.infer<typeof hostedJourneySchema>,
   | "suiteId"
   | "environmentId"
@@ -65,7 +65,7 @@ const capabilitySchema = z.union([
   z.object({ available: z.literal(true), mockId: z.string(), mockVersion: z.number().int().positive() }),
   z.object({ available: z.literal(true), reference: journeyReferenceSchema }),
 ]);
-const estimateJourneyLaunch = makeFunctionReference<
+export const estimateJourneyLaunch = makeFunctionReference<
   "query",
   JourneyEstimateArgs,
   { journeyCapability?: z.infer<typeof capabilitySchema> }
@@ -77,7 +77,15 @@ export const journeyMockRunSchema = z.object({
   version: z.number().int().positive(),
 });
 
+type ApiReview = {
+  projectId: string;
+  serverId: string;
+  version: string;
+  role: "required" | "advisory";
+  threshold: number;
+};
 export type HostedJourneyLaunch = {
+  apiReview?: ApiReview;
   subject: string;
   mockVersion: number;
   reference?: z.infer<typeof journeyReferenceSchema>;
@@ -98,7 +106,7 @@ function hostedJourneyCredential(subject?: string) {
 }
 
 export function signJourneyLaunch(
-  launch: Pick<HostedJourneyLaunch, "subject" | "mockVersion" | "reference">,
+  launch: Pick<HostedJourneyLaunch, "subject" | "mockVersion" | "reference" | "apiReview">,
   args: {
     suiteId: string;
     environmentId?: string;
@@ -124,6 +132,7 @@ export function signJourneyLaunch(
           .sort(([left], [right]) => left.localeCompare(right)),
       ),
     );
+  const review = launch.apiReview;
   const requestKey = JSON.stringify([
     args.suiteId,
     args.environmentId,
@@ -134,6 +143,7 @@ export function signJourneyLaunch(
     args.scenarioSelection.runRole,
     args.idempotencyKey,
     matching,
+    ...(review ? ["api", review.projectId, review.serverId, review.version, review.role, review.threshold] : []),
   ]);
   const message = JSON.stringify([
     "mcpjam-scripted-journey-v1",
@@ -147,6 +157,7 @@ export function signJourneyLaunch(
     ...(launch.reference ? [launch.reference.serverId, launch.reference.version] : []),
   ]);
   return {
+    ...(review && { apiReview: review }),
     mockVersion: launch.mockVersion,
     ...(launch.reference && { reference: launch.reference }),
     expiresAt,
@@ -217,6 +228,7 @@ const findJourneyRetry = makeFunctionReference<
 const startJourney = makeFunctionReference<
   "mutation",
   JourneyStartArgs & {
+    source?: "api";
     replayRunId: string;
     runnerCapabilities: string[];
     runtimeVenue: "hosted";
@@ -229,6 +241,7 @@ async function replayJourneyLaunch(
   convex: ConvexHttpClient,
   subject: string,
   args: JourneyStartArgs,
+  apiReview?: ApiReview,
 ) {
   const hit = await convex.query(findJourneyRetry, {
     suiteId: args.suiteId,
@@ -239,10 +252,11 @@ async function replayJourneyLaunch(
   // The replay-only proof does not claim a current mock version.
   return convex.mutation(startJourney, {
     ...args,
+    ...(apiReview && { source: "api" as const }),
     replayRunId: hit.runId,
     runnerCapabilities: [...runnerCapabilities()],
     runtimeVenue: "hosted",
-    journeyHostedProof: signJourneyLaunch({ subject, mockVersion: 1 }, args),
+    journeyHostedProof: signJourneyLaunch({ subject, mockVersion: 1, apiReview }, args),
   });
 }
 
@@ -251,6 +265,7 @@ export async function prepareHostedJourneyLaunch(
   bearer: string,
   identity: string | undefined,
   request: z.infer<typeof hostedJourneySchema>,
+  source: "api" | "ui" = "ui",
 ) {
   const { subject } = hostedJourneyCredential(identity);
   const {
@@ -270,12 +285,19 @@ export async function prepareHostedJourneyLaunch(
     scenarioSelection,
   };
   const retryArgs = { ...estimate, idempotencyKey, matchOptionsOverride };
-  const replay = () => replayJourneyLaunch(convex, subject, retryArgs);
+  const reviewed = request.reviewedCapability;
+  if (source === "api" && !reviewed) throw unsupportedJourneyLaunch();
+  const apiReview = source === "api" && reviewed ? {
+    projectId: request.projectId,
+    ...reviewed.goalCompletion,
+    ...("reference" in reviewed ? reviewed.reference : { serverId: reviewed.mockId, version: String(reviewed.mockVersion) }),
+  } : undefined;
+  const replay = () => replayJourneyLaunch(convex, subject, retryArgs, apiReview);
   try {
     const retry = await replay();
     if (retry) return { retry };
     const readiness = await convex
-      .query(estimateJourneyLaunch, estimate)
+      .query(estimateJourneyLaunch, apiReview ? { ...estimate, journeyProjectId: apiReview.projectId } : estimate)
       .then((fresh) => {
         requireReviewedJourneyCapability(
           request.reviewedCapability,
@@ -295,6 +317,7 @@ export async function prepareHostedJourneyLaunch(
     if (!capability.success) throw missingJourneyIsolation();
     const target = capability.data;
     const journey: HostedJourneyLaunch = {
+      apiReview,
       subject,
       ...("reference" in target
         ? { reference: target.reference, mockVersion: 1 }

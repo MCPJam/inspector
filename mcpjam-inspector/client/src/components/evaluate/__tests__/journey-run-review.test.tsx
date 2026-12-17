@@ -17,12 +17,19 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/components/evals/use-eval-handlers", () => ({
   useJourneyRunLaunch: () => mocks,
 }));
+vi.mock("@/components/project-environments/use-environment-label-context", () => ({
+  useEnvironmentLabelContext: () => ({
+    hostName: (id: string) => id === "host-1" ? "Checkout client" : undefined,
+    modelName: (id: string) => id === "model-1" ? "Standard" : "Fast",
+  }),
+}));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: (projectId: string, options?: { includeAdhoc?: boolean }) => [
     { environmentId: "env-a", name: "Standalone sandbox", revision: 2 },
     { environmentId: "env-b", name: "Other environment", revision: 1 },
     ...(projectId === "project-1" && options?.includeAdhoc ? [
-      { environmentId: "composed", name: "Saved composition", revision: 3 },
+      { environmentId: "fast", origin: "adhoc", hostId: "host-1", modelId: "model-2", revision: 1 },
+      { environmentId: "composed", origin: "adhoc", hostId: "host-1", modelId: "model-1", revision: 3 },
       { environmentId: "unrelated", name: "Other composition", revision: 4 },
     ] : []),
   ],
@@ -139,11 +146,13 @@ it("explains the widget default when the case explicitly clears Benchmark checks
   expect(screen.getByText(widgetDefaultHint)).toBeVisible();
 });
 
-it("quotes and launches only the composition saved on this Benchmark", async () => {
-  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["composed"] }} />);
+it("distinguishes unnamed Benchmark targets and quotes and launches the selected one", async () => {
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["fast", "composed"] }} />);
   await userEvent.click(screen.getByRole("combobox"));
-  expect(screen.getAllByRole("option")).toHaveLength(1);
-  await userEvent.click(screen.getByRole("option", { name: "Saved composition" }));
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("option", { name: "Checkout client · Fast" })).toBeVisible();
+  await userEvent.click(screen.getByRole("option", { name: "Checkout client · Standard" }));
+  expect(screen.getByText("Checkout client · Standard · revision 3")).toBeVisible();
   const composed = { ...selection, environmentId: "composed" };
   expect(mocks.quote.mock.lastCall).toEqual([composed, 3, 0]);
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
@@ -157,6 +166,7 @@ it("shows the quote before Run and submits the same selection once", async () =>
   expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   await chooseTarget();
   expect(screen.getByText("Revision 1")).toBeVisible();
+  expect(screen.getByText("Standalone sandbox · revision 2")).toBeVisible();
   expect(screen.getByText(/Required · 80% threshold/)).toBeVisible();
   expect(screen.getByText(/12 credits/)).toBeVisible();
   expect(screen.getByText(/can write to its isolated mock/)).toBeVisible();

@@ -190,6 +190,8 @@ import {
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,
   getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
   adoptEvalJourneyOperation,
 } from "./eval-journey-operations.js";
 import {
@@ -19938,6 +19940,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,
   getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
   adoptEvalJourneyOperation,
   getEvalIterationOriginOperation,
   cancelEvalRunOperation,

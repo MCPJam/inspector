@@ -305,6 +305,8 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   get_eval_journey_revision: { command: "cloud eval journeys read" },
   save_eval_journey: { command: "cloud eval journeys save" },
   get_eval_journey_pin: { command: "cloud eval journeys pin" },
+  estimate_eval_journey: { command: "cloud eval journeys estimate" },
+  run_eval_journey: { command: "cloud eval journeys run" },
   adopt_eval_journey: { command: "cloud eval journeys adopt" },
   get_eval_iteration_origin: { command: "cloud eval origin" },
   get_eval_run_steps: { command: "cloud eval steps" },

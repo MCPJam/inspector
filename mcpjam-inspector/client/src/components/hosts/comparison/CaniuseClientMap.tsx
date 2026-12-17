@@ -43,12 +43,15 @@ export const RESULT_GROUPS = [
 export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows) {
   return RESULT_GROUPS.map((group) => ({
     ...group,
-    title:
-      group.status === "supported"
-        ? supportedResultLabel(coverage)
-        : coverage.reporting && group.status === "unsupported"
-          ? "Not reported"
-          : group.title,
+    title: coverage.messageField
+      ? getCaniuseSupportLabel(group.status, coverage.messageField)
+      : group.status === "untested"
+      ? group.title
+      : capabilityResultLabel(
+          group.status,
+          coverage.isFrameNesting ? "sandbox.doubleIframed" : undefined,
+          coverage,
+        ),
     clients: orderPublicClients(
       rows
         .filter(({ status }) => status === group.status)

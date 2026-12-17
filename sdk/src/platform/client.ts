@@ -10,6 +10,10 @@ import { widgetSessionPath } from "./widget-session-types.js";
 import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
 import type {
+  EstimateEvalJourneyBody,
+  PlatformEvalJourneyEstimate,
+  RunEvalJourneyBody,
+  PlatformEvalJourneyRun,
   AdoptEvalJourneyBody,
   PlatformEvalJourneyHead,
   PlatformEvalJourneyPin,
@@ -3176,6 +3180,22 @@ export class PlatformApiClient extends ReportClient {
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyPin> {
     return this.request("GET", evalJourneyPinPath(params), {}, options);
+  }
+
+  estimateEvalJourney(
+    params: { projectId: string; body: EstimateEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyEstimate> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body }, options);
+  }
+
+  runEvalJourney(
+    params: { projectId: string; body: RunEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
+      { body: params.body, declareLaunch: true }, options);
   }
 
   adoptEvalJourney(

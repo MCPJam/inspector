@@ -28,6 +28,7 @@ import { RESULT_STATUS } from "./constants";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { clientDisplayName } from "@/lib/client-display-name";
 import { findHostStyle, type HostThemeMode } from "@/lib/client-styles";
+import { resolveWebHostAlias } from "@/lib/host-logo";
 import {
   getScenarioHostLabel,
   getScenarioHostLogo,
@@ -359,7 +360,7 @@ export function runClientLogo(
   run: RunContextSource,
   theme?: HostThemeMode,
 ): string | undefined {
-  const style = runClientIdentity(run).hostStyle;
+  const style = resolveWebHostAlias(runClientIdentity(run).hostStyle);
   return style && findHostStyle(style)
     ? getScenarioHostLogo(style, undefined, theme)
     : undefined;
