@@ -28,7 +28,7 @@ import {
   runConcurrencyLimit,
 } from "./run-queue-model";
 import { runsUsedSeveralAccounts } from "@/lib/evals/eval-run-accounts";
-import { RunServerGroups, useRunServerDetailsState } from "./run-server-groups";
+import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds } from "../evals/helpers";
 import {
   ArrowUpRight,
@@ -251,14 +251,6 @@ export function EvaluateRunPage({
   const canCompare = comparisonRuns.length >= 1;
   const accounts = useEvalAccountSelectionEnabled() && launchAccounts(targets);
   const stacked = accounts && runsUsedSeveralAccounts(targets);
-  const servers = <RunServerGroups targets={targets} hostNamesById={hostNamesById} />;
-  // The server list inside Run details comes from the full run records.
-  // Until those answer, that popup would open empty.
-  const serverDetails = useRunServerDetailsState(targets, hostNamesById);
-  const showRunDetails = accounts
-    ? serverDetails === "ready" ||
-      (serverDetails !== "loading" && concurrencyLimit !== null)
-    : concurrencyLimit !== null;
 
   if (blindPreview && !reviewTab) {
     if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
@@ -293,11 +285,16 @@ export function EvaluateRunPage({
                 {suiteTitle || runLabel}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
-                {accounts ? (
+                {accounts && (
                   <div className={stacked ? "w-full" : "min-w-0"}>
                     <RunAccountFacts launch={accounts} />
                   </div>
-                ) : servers}
+                )}
+                <RunServerGroups
+                  targets={targets}
+                  hostNamesById={hostNamesById}
+                  accounts={accounts ? accounts.accounts : undefined}
+                />
                 {suiteTitle && <RunFact icon={CirclePlay}>{runLabel}</RunFact>}
                 {scope && (
                   <span className="contents" data-testid="evaluate-run-scope">
@@ -318,14 +315,13 @@ export function EvaluateRunPage({
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
-              {showRunDetails && (
+              {concurrencyLimit !== null && (
                 <Popover>
                   <PopoverTrigger asChild>
                     <Button variant="outline" size="sm"><Info aria-hidden />Run details</Button>
                   </PopoverTrigger>
-                  <PopoverContent align="end" className="flex flex-col items-start gap-2 text-sm" data-testid="evaluate-run-concurrency">
-                    {accounts && servers}
-                    {concurrencyLimit !== null && concurrencyLimitLine(concurrencyLimit, targets.length)}
+                  <PopoverContent align="end" className="text-sm" data-testid="evaluate-run-concurrency">
+                    {concurrencyLimitLine(concurrencyLimit, targets.length)}
                   </PopoverContent>
                 </Popover>
               )}

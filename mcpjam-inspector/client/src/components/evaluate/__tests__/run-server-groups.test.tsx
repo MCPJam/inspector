@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { EvalSuiteRun } from "../../evals/types";
-import { RunServerGroups, useRunServerDetailsState } from "../run-server-groups";
+import type { EvalRunAccount, EvalSuiteRun } from "../../evals/types";
+import { RunServerGroups } from "../run-server-groups";
 
 const mocks = vi.hoisted(() => ({
   showGroups: true,
@@ -23,6 +23,9 @@ vi.mock("@/hooks/useViews", () => ({
     serverAttachments: mocks.groups,
     isLoading: false,
   }),
+}));
+vi.mock("@/hooks/useProjects", () => ({
+  useProjectServers: () => ({ servers: [{ _id: "srv-asana", name: "Asana" }] }),
 }));
 vi.mock("../../evals/use-runs-iterations", () => ({
   useRunsIterations: () => ({
@@ -63,10 +66,20 @@ const hostNamesById = new Map<string, string | null>([
   ["h-codex", "Codex"],
 ]);
 
-function renderWith(runs: EvalSuiteRun[]) {
+const asanaAccount: EvalRunAccount = {
+  serverId: "srv-asana",
+  kind: "account",
+  name: "Work",
+};
+
+function renderWith(runs: EvalSuiteRun[], accounts?: EvalRunAccount[]) {
   mocks.runsById = new Map(runs.map((run) => [run._id, run]));
   return render(
-    <RunServerGroups targets={runs} hostNamesById={hostNamesById} />,
+    <RunServerGroups
+      targets={runs}
+      hostNamesById={hostNamesById}
+      accounts={accounts}
+    />,
   );
 }
 
@@ -109,6 +122,27 @@ describe("RunServerGroups", () => {
     expect(screen.getByLabelText("Servers: DMS DEV")).toBeInTheDocument();
   });
 
+  it("leaves out a line that only repeats the servers the accounts name", () => {
+    const { container } = renderWith(
+      [makeRun("r1", "h-claude", ["Asana"])],
+      [asanaAccount],
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps the group beside the servers the accounts name", () => {
+    renderWith([makeRun("r1", "h-claude", ["Asana"], "g-uat")], [asanaAccount]);
+    expect(screen.getByText("CTRL UAT")).toBeInTheDocument();
+  });
+
+  it("keeps a server the accounts do not name", () => {
+    renderWith(
+      [makeRun("r1", "h-claude", ["Asana", "Weather"])],
+      [asanaAccount],
+    );
+    expect(screen.getByText("Weather")).toBeInTheDocument();
+  });
+
   it("reads a group missing from the list as deleted", () => {
     renderWith([makeRun("r1", "h-claude", ["DMS DEV"], "g-gone")]);
     expect(screen.getByText("Deleted group")).toBeInTheDocument();
@@ -125,29 +159,6 @@ describe("RunServerGroups", () => {
     expect(screen.getByLabelText("Servers")).toBeInTheDocument();
     // Still says which client used which servers.
     expect(screen.getAllByTestId("evaluate-run-server-group")).toHaveLength(2);
-  });
-
-  it("reports whether the run records are in and have servers", () => {
-    const target = makeRun("r1", "h-claude", ["DMS DEV"]);
-    mocks.runsLoading = true;
-    const { result, rerender } = renderHook(() =>
-      useRunServerDetailsState([target], hostNamesById),
-    );
-    expect(result.current).toBe("loading");
-
-    mocks.runsLoading = false;
-    mocks.failedRunIds = new Set(["r1"]);
-    rerender();
-    expect(result.current).toBe("unknown");
-
-    mocks.failedRunIds = new Set();
-    mocks.runsById = new Map([[target._id, { ...target, configSnapshot: { tests: [], environment: { servers: [] } } }]]);
-    rerender();
-    expect(result.current).toBe("empty");
-
-    mocks.runsById = new Map([[target._id, target]]);
-    rerender();
-    expect(result.current).toBe("ready");
   });
 
   it("draws nothing until every target has answered", () => {

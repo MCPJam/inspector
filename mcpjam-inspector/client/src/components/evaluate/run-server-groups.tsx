@@ -22,7 +22,8 @@ import { useProjectServerAttachments } from "@/hooks/useViews";
 import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useRunsIterations } from "../evals/use-runs-iterations";
 import { runHostLabel } from "../evals/helpers";
-import type { EvalSuiteRunListItem } from "../evals/types";
+import type { EvalRunAccount, EvalSuiteRunListItem } from "../evals/types";
+import { useServerName } from "./run-account-facts";
 import { runServerScope, type RunServerScopeEntry } from "./run-server-scope";
 
 /**
@@ -33,12 +34,16 @@ import { runServerScope, type RunServerScopeEntry } from "./run-server-scope";
 const CHIP_ROOM_PX = 320;
 const MIXED_CHIP_ROOM_PX = 200;
 
-export type RunServerDetailsState = "loading" | "unknown" | "empty" | "ready";
-
-function useRunServerGroupModel(
-  targets: readonly EvalSuiteRunListItem[],
-  hostNamesById: Map<string, string | null>,
-) {
+export function RunServerGroups({
+  targets,
+  hostNamesById,
+  accounts,
+}: {
+  targets: readonly EvalSuiteRunListItem[];
+  hostNamesById: Map<string, string | null>;
+  /** Accounts the "Ran as" line names; a line repeating only their servers is left out. */
+  accounts?: readonly EvalRunAccount[];
+}) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   const showGroups = useProjectEnvironmentsEnabled();
   const {
@@ -49,6 +54,9 @@ function useRunServerGroupModel(
   const projectId = targets[0]?.projectId ?? null;
   const { serverAttachments, isLoading: groupsLoading } =
     useProjectServerAttachments({ isAuthenticated, authLoading, projectId });
+  const serverName = useServerName(
+    accounts?.length ? (projectId ?? undefined) : undefined,
+  );
 
   const groupNamesById = useMemo(
     () =>
@@ -59,8 +67,7 @@ function useRunServerGroupModel(
   );
   // Every target or nothing: a missing one would pass the rest off as the
   // whole launch, whether it is still loading or its read failed.
-  if (runsLoading) return { state: "loading" as const };
-  if (failedRunIds.size > 0) return { state: "unknown" as const };
+  if (runsLoading || failedRunIds.size > 0) return null;
   const runs = targets.flatMap((run) => {
     const full = runsById.get(run._id);
     return full ? [full] : [];
@@ -70,29 +77,19 @@ function useRunServerGroupModel(
     clientLabel: (run) => runHostLabel(run, hostNamesById),
   });
   if (entries.every((entry) => !entry.group && entry.servers.length === 0)) {
-    return { state: "empty" as const };
+    return null;
   }
-  return { state: "ready" as const, entries };
-}
-
-/** Whether the run records behind Run details have arrived, and have servers. */
-export function useRunServerDetailsState(
-  targets: readonly EvalSuiteRunListItem[],
-  hostNamesById: Map<string, string | null>,
-): RunServerDetailsState {
-  return useRunServerGroupModel(targets, hostNamesById).state;
-}
-
-export function RunServerGroups({
-  targets,
-  hostNamesById,
-}: {
-  targets: readonly EvalSuiteRunListItem[];
-  hostNamesById: Map<string, string | null>;
-}) {
-  const model = useRunServerGroupModel(targets, hostNamesById);
-  if (model.state !== "ready") return null;
-  const { entries } = model;
+  const namedServers = accounts?.map((account) => serverName(account.serverId));
+  if (
+    namedServers?.length &&
+    entries.every(
+      (entry) =>
+        !entry.group &&
+        entry.servers.every((server) => namedServers.includes(server)),
+    )
+  ) {
+    return null;
+  }
 
   const [entry] = entries;
   if (entries.length === 1 && !entry.group && entry.servers.length === 1) {

@@ -47,7 +47,7 @@ export function launchAccounts(
   };
 }
 
-function useServerName(projectId: string | undefined) {
+export function useServerName(projectId: string | undefined) {
   const { isAuthenticated } = useConvexAuth();
   const { servers } = useProjectServers({
     projectId: projectId ?? null,

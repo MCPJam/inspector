@@ -10,7 +10,7 @@ import {
 import type { ProjectRunRow } from "../../evals/project-runs-table";
 import type { EvalRunAccount, EvalSuiteRun } from "../../evals/types";
 
-const state = vi.hoisted(() => ({ flag: true, serverDetails: "loading" }));
+const state = vi.hoisted(() => ({ flag: true }));
 
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (flag: string) =>
@@ -21,8 +21,11 @@ vi.mock("convex/react", () => ({
 }));
 // The header's server groups beside the accounts read Convex themselves.
 vi.mock("../run-server-groups", () => ({
-  RunServerGroups: () => null,
-  useRunServerDetailsState: () => state.serverDetails,
+  RunServerGroups: ({ accounts }: { accounts?: EvalRunAccount[] }) => (
+    <div data-testid="run-server-groups">
+      {accounts?.map((account) => account.serverId).join(", ")}
+    </div>
+  ),
 }));
 vi.mock("@/hooks/useProjects", () => ({
   shouldQueryProjectId: () => true,
@@ -104,49 +107,37 @@ function renderPage(run: EvalSuiteRun) {
 
 beforeEach(() => {
   state.flag = true;
-  state.serverDetails = "loading";
 });
 
 describe("the run header's account facts", () => {
-  function rerenderPage(
-    view: ReturnType<typeof renderPage>,
-    run: EvalSuiteRun,
-  ) {
-    view.rerender(
-      <EvaluateRunPage
-        run={run}
-        hostNamesById={new Map()}
-        otherRuns={[]}
-        defaultCompareRunId={null}
-        onCompareWithRun={vi.fn()}
-      >
-        body
-      </EvaluateRunPage>,
+  it("keeps the server line beside the accounts, told which accounts they are", () => {
+    renderPage(makeRun());
+    expect(screen.getByTestId("evaluate-run-header")).toContainElement(
+      screen.getByTestId("run-server-groups"),
     );
-  }
-
-  it("offers Run details only once the run records have arrived", () => {
-    const run = makeRun();
-    const view = renderPage(run);
-    expect(screen.queryByRole("button", { name: "Run details" })).toBeNull();
-    state.serverDetails = "ready";
-    rerenderPage(view, run);
-    expect(screen.getByRole("button", { name: "Run details" })).toBeInTheDocument();
+    expect(screen.getByTestId("run-server-groups")).toHaveTextContent(
+      "srv-asana",
+    );
   });
 
-  it("holds the limit until the run records answer, then shows it with no servers", () => {
-    const run = makeRun({
-      configSnapshot: {
-        tests: [],
-        environment: { servers: [] },
-        executionBudgets: { maxConcurrentCases: 1 },
-      } as EvalSuiteRun["configSnapshot"],
-    });
-    const view = renderPage(run);
+  it("keeps Run details to the concurrency limit, and leaves it out without one", async () => {
+    const { unmount } = renderPage(makeRun());
     expect(screen.queryByRole("button", { name: "Run details" })).toBeNull();
-    state.serverDetails = "empty";
-    rerenderPage(view, run);
-    expect(screen.getByRole("button", { name: "Run details" })).toBeInTheDocument();
+    unmount();
+
+    renderPage(
+      makeRun({
+        configSnapshot: {
+          tests: [],
+          environment: { servers: [] },
+          executionBudgets: { maxConcurrentCases: 1 },
+        } as EvalSuiteRun["configSnapshot"],
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run details" }));
+    expect(screen.getByTestId("evaluate-run-concurrency")).toHaveTextContent(
+      /^Max concurrent cases is 1 for this Run all\.$/,
+    );
   });
 
   it("names the accounts the run used, with their server", () => {
