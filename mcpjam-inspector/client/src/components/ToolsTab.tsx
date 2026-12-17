@@ -20,6 +20,8 @@ import { ThreePanelLayout } from "./ui/three-panel-layout";
 import { ResultsPanel } from "./tools/ResultsPanel";
 import { ToolsSidebar } from "./tools/ToolsSidebar";
 import SaveRequestDialog from "./tools/SaveRequestDialog";
+import { useToolPreselect } from "./tools/use-tool-preselect";
+import { trackToolCallCompleted } from "@/lib/tool-call-telemetry";
 import {
   applyParametersToFields as applyParamsToFields,
   buildParametersFromFields,
@@ -674,6 +676,8 @@ export function ToolsTab({
     }
   }, [selectedTool, tools, restoringInputs, waitingForRestoredTaskCapabilities]);
 
+  useToolPreselect({ tools, selectedTool, onSelectTool: setSelectedTool });
+
   useEffect(() => {
     track("tools_tab_viewed", {
       location: "tools_tab",
@@ -888,6 +892,20 @@ export function ToolsTab({
       (options?.executionContext?.serverId !== undefined &&
         options.executionContext.serverId !== serverName);
     if (isStaleExecution) {
+      // executeTool already marked the call answered, so the superseded call
+      // is reported here or not at all.
+      trackToolCallCompleted({
+        source: "tools_tab",
+        toolCallId: options?.executionContext?.executionId,
+        isError:
+          "error" in response ||
+          ("status" in response &&
+            (response.status === "result_too_large" ||
+              response.status === "result_unavailable")) ||
+          ("result" in response &&
+            response.status === "completed" &&
+            response.result.isError === true),
+      });
       if ("status" in response && response.status === "task_created") {
         trackCreatedToolTask(
           response,
@@ -930,6 +948,11 @@ export function ToolsTab({
       setResponseDurationMs(durationMs);
       const callResult = response.result;
       setResult(callResult);
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: callResult.isError === true,
+        toolCallId: options?.executionContext?.executionId,
+      });
 
       // A result carrying a sign-in challenge is a refusal, not a success:
       // resetting the budget on it would let a server that alternates
@@ -955,7 +978,14 @@ export function ToolsTab({
       return;
     }
 
+    // The result never reaches the panel, which shows these two as errors, so
+    // they count as failed calls.
     if ("status" in response && response.status === "result_too_large") {
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: true,
+        toolCallId: options?.executionContext?.executionId,
+      });
       setResponseDurationMs(response.durationMs);
       setNormalizedError(null);
       const maxResultMiB = Math.floor(response.maxBytes / (1024 * 1024));
@@ -966,6 +996,11 @@ export function ToolsTab({
     }
 
     if ("status" in response && response.status === "result_unavailable") {
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: true,
+        toolCallId: options?.executionContext?.executionId,
+      });
       setNormalizedError(null);
       setError(
         "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome.",
@@ -1005,6 +1040,11 @@ export function ToolsTab({
     // Handle task creation response (MCP Tasks spec 2025-11-25)
     if ("status" in response && response.status === "task_created") {
       const { task, modelImmediateResponse } = response;
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: false,
+        toolCallId: options?.executionContext?.executionId,
+      });
 
       // A task-augmented tool that succeeds lands here, not in the `completed`
       // branch — reset the step-up counter on this success path too so a stale
@@ -1039,6 +1079,11 @@ export function ToolsTab({
     }
 
     if ("error" in response && response.error) {
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: true,
+        toolCallId: options?.executionContext?.executionId,
+      });
       setResponseDurationMs(durationMs);
       setError(response.error as string);
       // Preserve the rich describer block when the response carried one
@@ -1214,6 +1259,8 @@ export function ToolsTab({
     restoreReplaySelection(descriptor);
     setToolCallRunning(true);
     setError("");
+    // A throw inside handleExecutionResponse comes after it reported the call.
+    let responded = false;
     void executeToolApi(
       descriptor.serverName,
       descriptor.toolName,
@@ -1224,6 +1271,7 @@ export function ToolsTab({
       .then((response) => {
         if (selectionIdentityRef.current !== replayIdentity) return;
         // Carry the claimed generation so a further redirect can replace it safely.
+        responded = true;
         handleExecutionResponse(
           response,
           descriptor.toolName,
@@ -1234,6 +1282,9 @@ export function ToolsTab({
       })
       .catch((error) => {
         if (selectionIdentityRef.current !== replayIdentity) return;
+        if (!responded) {
+          trackToolCallCompleted({ source: "tools_tab", isError: true });
+        }
         setError(
           `Authorization finished, but the tool could not be replayed safely: ${
             error instanceof Error ? error.message : String(error)
@@ -1326,6 +1377,10 @@ export function ToolsTab({
     setStructuredContentValid(undefined);
     setResponseDurationMs(null);
 
+    // Once the server answers, handleExecutionResponse reports the call; a
+    // later throw in it (auth challenge, output validation) is not a second
+    // call.
+    let responded = false;
     try {
       const params = buildParameters();
       setLastToolName(selectedTool);
@@ -1361,6 +1416,7 @@ export function ToolsTab({
         taskOptions,
         allowTaskResult,
       );
+      responded = true;
       handleExecutionResponse(response, selectedTool, scopeAtCall, {
         kind: "tool",
         surface: "tools",
@@ -1383,6 +1439,9 @@ export function ToolsTab({
         source: "tools_tab_execute",
         extra: { toolName: selectedTool },
       });
+      if (!responded) {
+        trackToolCallCompleted({ source: "tools_tab", isError: true });
+      }
       if (executionGenerationRef.current === executionGeneration) {
         setError(message);
       }

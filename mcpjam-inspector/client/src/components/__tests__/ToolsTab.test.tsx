@@ -27,7 +27,17 @@ vi.mock("posthog-js/react", () => ({
     capture: vi.fn(),
   }),
 }));
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+const { mockTrack, mockValidateToolOutput } = vi.hoisted(() => ({
+  mockTrack: vi.fn(),
+  mockValidateToolOutput: vi.fn(),
+}));
+vi.mock("@/lib/analytics", () => ({ track: mockTrack }));
+// Real validation by default; one test makes it throw after the result lands.
+vi.mock("@/lib/schema-utils", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/schema-utils")>();
+  mockValidateToolOutput.mockImplementation(actual.validateToolOutput);
+  return { ...actual, validateToolOutput: mockValidateToolOutput };
+});
 
 // Mock the APIs
 const mockListTools = vi.fn();
@@ -165,9 +175,11 @@ vi.mock("../ElicitationDialog", () => ({
 
 // Mock app navigation — the task_created success branch navigates to /tasks;
 // stub it so tests don't need a router mounted.
+const mockLocation = vi.hoisted(() => ({ state: undefined as unknown }));
 const { mockNavigateApp } = vi.hoisted(() => ({ mockNavigateApp: vi.fn() }));
 vi.mock("@/lib/app-navigation", () => ({
   navigateApp: (...args: unknown[]) => mockNavigateApp(...args),
+  useCurrentLocationState: () => mockLocation.state,
 }));
 
 // Mock ResizablePanelGroup to simplify rendering
@@ -2400,6 +2412,38 @@ describe("ToolsTab", () => {
     });
   });
 
+  describe("preselect from navigation", () => {
+    it("opens the named tool's form once the list loads", async () => {
+      mockLocation.state = { preselectTool: "second-tool" };
+      try {
+        mockListTools.mockResolvedValue({
+          tools: [
+            { name: "first-tool", inputSchema: { type: "object" } },
+            { name: "second-tool", inputSchema: { type: "object" } },
+          ],
+        });
+
+        render(
+          <ToolsTab
+            serverConfig={createServerConfig()}
+            serverName="test-server"
+          />,
+        );
+
+        await waitFor(() => {
+          expect(
+            screen.getByRole("button", { name: /^run/i }),
+          ).toBeInTheDocument();
+        });
+        // The selected tool's header replaces the tool list.
+        expect(screen.getByText("second-tool")).toBeInTheDocument();
+        expect(screen.queryByText("first-tool")).not.toBeInTheDocument();
+      } finally {
+        mockLocation.state = undefined;
+      }
+    });
+  });
+
   describe("search functionality", () => {
     it("filters tools by name", async () => {
       const serverConfig = createServerConfig();
@@ -3236,6 +3280,269 @@ describe("ToolsTab", () => {
         "toolPrechecks:get",
         expect.objectContaining({ snapshot: expect.anything() })
       );
+    });
+  });
+
+  describe("tool_call_completed", () => {
+    const completedEvents = () =>
+      mockTrack.mock.calls.filter(([name]) => name === "tool_call_completed");
+
+    async function runTool(name: string) {
+      mockListTools.mockResolvedValue({
+        tools: [{ name, inputSchema: { type: "object", properties: {} } }],
+      });
+      const view = render(
+        <ToolsTab
+          serverConfig={createServerConfig()}
+          serverName="test-server"
+        />
+      );
+      await waitFor(() => {
+        expect(screen.getByText(name)).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByText(name));
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: /^run/i })
+        ).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^run/i }));
+      return view;
+    }
+
+    it("reports one event when handling the result throws after it is reported", async () => {
+      mockExecuteToolApi.mockResolvedValue({
+        status: "completed",
+        result: { content: [{ type: "text", text: "ok" }] },
+      });
+      mockValidateToolOutput.mockImplementationOnce(() => {
+        throw new Error("schema compile failed");
+      });
+
+      await runTool("ok-tool");
+
+      await waitFor(() => {
+        expect(screen.getByText("schema compile failed")).toBeInTheDocument();
+      });
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: false });
+    });
+
+    it("reports one event when a result arrives after the tab unmounts", async () => {
+      let resolveExecution!: (value: unknown) => void;
+      mockExecuteToolApi.mockReturnValue(
+        new Promise((resolve) => {
+          resolveExecution = resolve;
+        })
+      );
+
+      const { unmount } = await runTool("slow-tool");
+      await waitFor(() => {
+        expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+      });
+
+      // Unmounting supersedes the call, so its result takes the stale path.
+      unmount();
+
+      await act(async () => {
+        resolveExecution({
+          status: "completed",
+          result: { content: [{ type: "text", text: "late" }], isError: true },
+        });
+      });
+
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+    });
+
+    it("reports the call when the server creates a task", async () => {
+      mockExecuteToolApi.mockResolvedValue({
+        status: "task_created",
+        task: {
+          taskId: "task-1",
+          createdAt: Date.now(),
+          status: "working",
+          ttl: 0,
+          pollInterval: 1000,
+        },
+      });
+
+      await runTool("task-tool");
+
+      await waitFor(() => {
+        expect(mockTrackTask).toHaveBeenCalled();
+      });
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: false });
+    });
+
+    it("reports one failed event when answering the elicitation rejects", async () => {
+      mockExecuteToolApi.mockResolvedValue({
+        status: "elicitation_required",
+        executionId: "exec-elicitation-rejects",
+        requestId: "req-elicitation-rejects",
+        request: { message: "Need input" },
+        timestamp: "2026-01-01T00:00:00Z",
+      });
+      mockRespondToElicitationApi.mockRejectedValue(new Error("resume boom"));
+
+      await runTool("ask-tool");
+      fireEvent.click(await screen.findByTestId("elicitation-accept"));
+
+      await waitFor(() => {
+        expect(screen.getByText("resume boom")).toBeInTheDocument();
+      });
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+    });
+
+    it("reports one event when an expired answer is followed by the recovered result", async () => {
+      const eventSources: MockEventSource[] = [];
+      class MockEventSource {
+        onopen: ((event: Event) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        close = vi.fn();
+
+        constructor(_url: string) {
+          eventSources.push(this);
+        }
+      }
+      vi.stubGlobal("EventSource", MockEventSource);
+      mockExecuteToolApi.mockResolvedValue({
+        status: "elicitation_required",
+        executionId: "exec-expired-then-recovered",
+        requestId: "req-expired-then-recovered",
+        request: { message: "Need input" },
+        timestamp: "2026-01-01T00:00:00Z",
+      });
+      mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+      mockGetToolExecutionResultApi
+        .mockResolvedValueOnce({ status: "pending" })
+        .mockResolvedValueOnce({
+          status: "completed",
+          result: { content: [{ type: "text", text: "Recovered after expiry" }] },
+        });
+      mockRespondToElicitationApi.mockResolvedValue({
+        error: "The request ended",
+        status: 404,
+      });
+
+      await runTool("ask-tool");
+      await screen.findByTestId("elicitation-accept");
+      await waitFor(() => expect(eventSources).toHaveLength(1));
+      act(() => eventSources[0].onopen?.(new Event("open")));
+      await waitFor(() =>
+        expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+      );
+
+      fireEvent.click(screen.getByTestId("elicitation-accept"));
+      await waitFor(() => expect(completedEvents()).toHaveLength(1));
+
+      act(() =>
+        eventSources[0].onmessage?.(
+          new MessageEvent("message", {
+            data: JSON.stringify({
+              type: "tool_execution_finished",
+              executionId: "exec-expired-then-recovered",
+            }),
+          }),
+        ),
+      );
+      await waitFor(() =>
+        expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(2),
+      );
+      await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+      expect(await screen.findByText(/Recovered after expiry/)).toBeVisible();
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+    });
+
+    it.each([
+      { status: "result_too_large", maxBytes: 8 * 1024 * 1024, durationMs: 12 },
+      { status: "result_unavailable" },
+    ])(
+      "reports one failed event when the recovered result is $status",
+      async (recovered) => {
+        const eventSources: MockEventSource[] = [];
+        class MockEventSource {
+          onopen: ((event: Event) => void) | null = null;
+          onerror: ((event: Event) => void) | null = null;
+          onmessage: ((event: MessageEvent) => void) | null = null;
+          close = vi.fn();
+
+          constructor(_url: string) {
+            eventSources.push(this);
+          }
+        }
+        vi.stubGlobal("EventSource", MockEventSource);
+        mockExecuteToolApi.mockResolvedValue({
+          status: "elicitation_required",
+          executionId: `exec-${recovered.status}`,
+          requestId: `req-${recovered.status}`,
+          request: { message: "Need input" },
+          timestamp: "2026-01-01T00:00:00Z",
+        });
+        mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+        mockGetToolExecutionResultApi.mockResolvedValueOnce(recovered);
+
+        await runTool("ask-tool");
+        await screen.findByTestId("elicitation-accept");
+        await waitFor(() => expect(eventSources).toHaveLength(1));
+        act(() => eventSources[0].onopen?.(new Event("open")));
+
+        await waitFor(() => expect(completedEvents()).toHaveLength(1));
+        expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+      },
+    );
+
+    it("reports one failed event when the replay after sign-in rejects", async () => {
+      sessionStorage.clear();
+      sessionStorage.setItem(
+        "mcp-scope-step-up-replay-v1",
+        JSON.stringify({
+          version: 1,
+          phase: "ready",
+          operation: {
+            resourceUrl: "https://orders.example/mcp",
+            method: "tools/call",
+            operation: "list_orders",
+          },
+          descriptor: {
+            kind: "tool",
+            surface: "tools",
+            serverName: "test-server",
+            toolName: "list_orders",
+            parameters: {},
+          },
+          returnPath: "/",
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 60000,
+        })
+      );
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "list_orders",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      mockExecuteToolApi.mockRejectedValue(new Error("replay boom"));
+
+      render(
+        <ToolsTab
+          serverConfig={createServerConfig()}
+          serverName="test-server"
+        />
+      );
+
+      await waitFor(() => {
+        expect(document.body.textContent).toContain("replay boom");
+      });
+      expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
     });
   });
 });

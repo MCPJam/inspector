@@ -138,6 +138,46 @@ describe("useComposerOnboarding", () => {
     expect(result.current.input).toBe("Custom text");
   });
 
+  it("keeps text the user typed before the typewriter prompt arrived", () => {
+    const { result, rerender } = renderHook(
+      (props: Partial<UseComposerOnboardingOptions>) =>
+        useComposerOnboarding({ ...defaults, ...props }),
+      { initialProps: {} },
+    );
+
+    act(() => {
+      result.current.handleInputChange("my own question");
+    });
+
+    // The first-run prompt lands once tools/list answers.
+    rerender({ initialInput: "Hello world", initialInputTypewriter: true });
+    act(() => {
+      vi.advanceTimersByTime(20 * 20);
+    });
+    expect(result.current.input).toBe("my own question");
+  });
+
+  it("types the prompt when the user cleared their text before it arrived", () => {
+    const { result, rerender } = renderHook(
+      (props: Partial<UseComposerOnboardingOptions>) =>
+        useComposerOnboarding({ ...defaults, ...props }),
+      { initialProps: {} },
+    );
+
+    act(() => {
+      result.current.handleInputChange("draft");
+    });
+    act(() => {
+      result.current.handleInputChange("");
+    });
+
+    rerender({ initialInput: "Hello world", initialInputTypewriter: true });
+    act(() => {
+      vi.advanceTimersByTime(20 * 20);
+    });
+    expect(result.current.input).toBe("Hello world");
+  });
+
   // --- Guided input (post-connect) ---
 
   it("seeds input from initialInput when showPostConnectGuide is true", () => {
