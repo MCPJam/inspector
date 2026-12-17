@@ -35,7 +35,7 @@ export function resolveWebHostAlias(hostId: string | null | undefined) {
  * mark. That mark is never wrong, just anonymous, which beats an empty circle.
  */
 const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
-  [/mcpjam/i, "mcpjam"],
+  [/mcp-?jam/i, "mcpjam"],
   // BEFORE the bare /claude[ -]?code/i: "Claude Code Desktop" and "Claude
   // Code Web" are their own hosts.
   [/claude[ -]?code[ -]?desktop/i, "claude-code-desktop"],
@@ -85,7 +85,7 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/grok/i, "grokbot"],
   [/\bmuse\b/i, "muse"],
   [/slack/i, "slack"],
-  [/mistral/i, "mistral"],
+  [/mistral|\ble chat\b/i, "mistral"],
 ];
 
 /**

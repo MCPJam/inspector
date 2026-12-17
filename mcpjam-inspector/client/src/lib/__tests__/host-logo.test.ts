@@ -53,6 +53,13 @@ describe("resolveHostLogoByName", () => {
     expect(resolveHostStyleByName("Codex QA")).toBe("codex");
   });
 
+  it("places renamed Le Chat and mcp-jam clients", () => {
+    expect(resolveHostLogoByName("Le Chat QA")).toBe(getHostLogoSrc("mistral"));
+    expect(resolveHostLogoByName("mcp-jam QA")).toBe(getHostLogoSrc("mcpjam"));
+    // "Single chat" contains "le chat".
+    expect(resolveHostStyleByName("Single chat bot")).toBeNull();
+  });
+
   it("places a plain known name", () => {
     expect(resolveHostLogoByName("Claude")).toContain("claude");
   });
