@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useState } from "react";
 import { useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { Badge } from "@mcpjam/design-system/badge";
@@ -10,16 +10,13 @@ import {
 } from "./review-api";
 import { SessionReader, useTraces } from "./review-reader";
 
-export type Choices = Record<
-  string,
-  { noteId: string; decision: "included" | "kept" | "dismissed" }
->;
+export type Choices = Record<string, "included" | "kept" | "dismissed">;
 
 type Props = {
   scope: DiscoveryScope;
   noteId: string;
   choices: Choices;
-  setChoices: Dispatch<SetStateAction<Choices>>;
+  setChoices: (update: (current: Choices) => Choices) => void;
 };
 
 export function Discovery(props: Props) {
@@ -76,7 +73,7 @@ function Matches({
         <ul className="divide-y divide-border">
           {rows.map((row, index) => {
             const id = row.sessionId;
-            const choice = choices[id]?.decision;
+            const choice = choices[id];
             const expanded = open === id;
             return (
               <li key={id} className="space-y-2 py-3 text-sm">
@@ -163,13 +160,10 @@ function Matches({
                         onClick={() =>
                           setChoices((c) => ({
                             ...c,
-                            [id]: {
-                              noteId,
-                              decision:
-                                earlier || row.runId !== runId
-                                  ? "kept"
-                                  : "included",
-                            },
+                            [id]:
+                              earlier || row.runId !== runId
+                                ? "kept"
+                                : "included",
                           }))
                         }
                       >
@@ -181,7 +175,7 @@ function Matches({
                         onClick={() =>
                           setChoices((c) => ({
                             ...c,
-                            [id]: { noteId, decision: "dismissed" },
+                            [id]: "dismissed",
                           }))
                         }
                       >
