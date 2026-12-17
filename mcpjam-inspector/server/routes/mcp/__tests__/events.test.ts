@@ -625,7 +625,7 @@ describe("local events routes", () => {
     }
   });
 
-  it("delivers push events through events/stream", async () => {
+  it("delivers push events and replays from the saved cursor after termination", async () => {
     const created = await call("POST", "/subscriptions", {
       serverId: SERVER_ID,
       eventName: "comment.created",
@@ -648,6 +648,14 @@ describe("local events routes", () => {
       },
       { timeout: 5_000 },
     );
+    await fixture.terminateStreams();
+    await vi.waitFor(() => expect(fixture.openStreams()).toBe(0));
+    await fixture.emit("comment.created", { document_id: "doc_p", comment_id: "p2", text: "missed" });
+    await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+    await vi.waitFor(async () => {
+      const events = (await feed()).filter((entry) => entry.logicalSubscriptionId === id && entry.kind === "event");
+      expect(events).toContainEqual(expect.objectContaining({ data: expect.objectContaining({ comment_id: "p2" }) }));
+    });
     await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
     await vi.waitFor(() => expect(fixture.openStreams()).toBe(0), { timeout: 5_000 });
   });
