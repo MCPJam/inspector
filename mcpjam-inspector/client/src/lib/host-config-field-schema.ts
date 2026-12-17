@@ -1009,14 +1009,26 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     id: "respectToolVisibility",
     section: "agent",
     subsection: "Agent tooling",
-    label: "Respect tool visibility",
+    label: "Hide app-only tools from the model",
     path: "respectToolVisibility",
-    description: "SEP-1865 `_meta.ui.visibility` filter.",
+    description: "Hide tools marked for apps only from the model’s tool list.",
     kind: { kind: "boolean" },
     // Pre-feature rows omit the field; `hostConfigDtoToInput` coerces it
     // to `true`, but the raw DTO can still carry `undefined`. Coerce here
     // so the matrix shows the resolved value, not "—".
     read: (cfg) => cfg.respectToolVisibility ?? true,
+  },
+  {
+    id: "blockModelOnlyCalls",
+    section: "agent",
+    subsection: "Agent tooling",
+    label: "Block widgets from calling model-only tools",
+    path: "mcpProfile.apps.blockModelOnlyCalls",
+    description: "When off, widgets can run model-only tools.",
+    kind: { kind: "boolean" },
+    read: (cfg) =>
+      cfg.mcpProfile?.apps?.blockModelOnlyCalls ??
+      (isCatalogRow(cfg) ? undefined : true),
   },
   // The image rows below read `undefined` for a catalog row that stores no
   // image policy: its probe did not measure it, and the helpers' defaults

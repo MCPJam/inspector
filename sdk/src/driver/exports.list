@@ -3947,6 +3947,7 @@ widget-runtime:inlineThenMoveModes	not-applicable widget runtime
 widget-runtime:inlineThenMoveStart	not-applicable widget runtime
 widget-runtime:isVisibleToAppOnly	not-applicable widget runtime
 widget-runtime:isVisibleToModelOnly	not-applicable widget runtime
+widget-runtime:isWidgetToolBlocked	not-applicable widget runtime
 widget-runtime:listViewWebmcpTools	not-applicable widget runtime
 widget-runtime:mcpAppToolResultSchema	not-applicable widget runtime
 widget-runtime:negotiateResourceDisplayModes	not-applicable widget runtime

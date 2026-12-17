@@ -294,6 +294,7 @@ export interface CreateBrowserSessionContextParams {
   injectOpenAiCompat?: boolean;
   /** Effective capabilities pinned by the selected client profile. */
   hostCapabilities?: Record<string, unknown>;
+  blockModelOnlyCalls?: boolean;
   /** A host-side policy, separate from the widget's ui/initialize response. */
   contextDelivery?: boolean;
   /** Log prefix so each surface stays greppable. Defaults to `"evals"`. */
@@ -672,6 +673,7 @@ export async function createBrowserSessionContext(
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
+        blockModelOnlyCalls: params.blockModelOnlyCalls,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
         callTool: (sid, name, args, isCurrentView) => {
           const call = () => widgetToolCall ? widgetToolCall(sid, name, args, isCurrentView) : mcpClientManager.executeTool(sid, name, args);

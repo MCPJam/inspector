@@ -216,6 +216,7 @@ const hostConfigMcpProfileSchema = z
     profileVersion: z.number().optional(),
     apps: z
       .object({
+        blockModelOnlyCalls: z.boolean().optional(),
         mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional(),
       })
       .passthrough()
