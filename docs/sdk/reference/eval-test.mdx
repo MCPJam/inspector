@@ -161,7 +161,7 @@ const test = new EvalTest({
   name: "addition-accuracy",
   test: async (agent) => {
     const result = await agent.run("Add 2 and 3");
-    return result.hasToolCall("add");
+    return result.hasToolCall("get-sum");
   },
 });
 ```
@@ -491,7 +491,7 @@ test.getName(); // "addition-accuracy"
 ```typescript
 test: async (agent) => {
   const result = await agent.run("Add 5 and 3");
-  return result.hasToolCall("add");
+  return result.hasToolCall("get-sum");
 };
 ```
 
@@ -500,7 +500,7 @@ test: async (agent) => {
 ```typescript
 test: async (agent) => {
   const result = await agent.run("Add 10 and 20");
-  const args = result.getToolArguments("add");
+  const args = result.getToolArguments("get-sum");
   return args?.a === 10 && args?.b === 20;
 };
 ```
@@ -544,7 +544,7 @@ import { matchToolCallWithArgs } from "@mcpjam/sdk";
 
 test: async (agent) => {
   const result = await agent.run("Add 2 and 3");
-  return matchToolCallWithArgs("add", { a: 2, b: 3 }, result.getToolCalls());
+  return matchToolCallWithArgs("get-sum", { a: 2, b: 3 }, result.getToolCalls());
 };
 ```
 

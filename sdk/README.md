@@ -500,10 +500,10 @@ Returned by `runner.run()`. Contains the LLM response and tool calls.
 const result = await runner.run("Add 2 and 3");
 
 // Tool calls
-result.hasToolCall("add"); // boolean
-result.toolsCalled(); // ["add"]
-result.getToolCalls(); // [{ toolName: "add", arguments: { a: 2, b: 3 } }]
-result.getToolArguments("add"); // { a: 2, b: 3 }
+result.hasToolCall("get-sum"); // boolean
+result.toolsCalled(); // ["get-sum"]
+result.getToolCalls(); // [{ toolName: "get-sum", arguments: { a: 2, b: 3 } }]
+result.getToolArguments("get-sum"); // { a: 2, b: 3 }
 
 // Response
 result.text; // "The result is 5"
@@ -545,7 +545,7 @@ const test = new EvalTest({
   name: "addition",
   test: async (runner) => {
     const result = await runner.run("Add 2 and 3");
-    return result.hasToolCall("add");
+    return result.hasToolCall("get-sum");
   },
 });
 
@@ -585,7 +585,7 @@ suite.add(
     name: "addition",
     test: async (runner) => {
       const r = await runner.run("Add 2+3");
-      return r.hasToolCall("add");
+      return r.hasToolCall("get-sum");
     },
   })
 );

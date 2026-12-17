@@ -170,7 +170,7 @@ suite.add(new EvalTest({
   name: "addition",
   test: async (agent) => {
     const r = await agent.run("Add 2 and 3");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 }));
 
