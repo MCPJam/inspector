@@ -4864,9 +4864,10 @@ evals.post("/projects/:projectId/eval-runs", async (c) =>
 
 evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
-  const { launch, experiment, serverId, journeyReference } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  const { launch, experiment, serverId, journeyReference, reviewed } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
   return launchSingle(c, projectId, launch, {
     request: experiment,
+    reviewed,
     serverId,
     ...(journeyReference && { journeyReference }),
     register: (runId) => registerRound(c, experiment, runId),
@@ -4919,8 +4920,17 @@ async function launchSingle(
   // same swap `runEphemeralConnection` does for the synchronous routes.
   const convexAuthToken = await getConvexBearerForRequest(c);
 
+  const reviewed = experiment?.reviewed;
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
-    await resolveLaunchServers({
+    reviewed && experiment
+      ? {
+          suite: undefined,
+          environmentId: undefined,
+          environmentLaunch: undefined,
+          serverIds: [experiment.request.mockServerId],
+          serverNames: body.serverNames,
+        }
+      : await resolveLaunchServers({
       convexAuthToken,
       projectId,
       suiteId: body.suiteId,
@@ -4997,7 +5007,7 @@ async function launchSingle(
   // its dry run; this single-run path has no dry run, so it loads its own.
   // `loadSuiteHostConfig` is never hostless — a suite with no attachment and no
   // config resolves to the default MCPJam host.
-  const runHostConfig = await loadSuiteHostConfig(
+  const runHostConfig = reviewed?.hostConfig ?? await loadSuiteHostConfig(
     createConvexClient(convexAuthToken),
     body.suiteId,
     body.namedHostId ?? environmentLaunch?.hostId,
@@ -5038,7 +5048,7 @@ async function launchSingle(
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
-      body,
+      body: reviewed ? { ...body, caseIds: reviewed.caseIds, iterationOverride: reviewed.repetitions } : body,
       suiteRerun,
       environmentId,
       environmentLaunch,

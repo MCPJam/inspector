@@ -18,8 +18,7 @@ import {
   submitRound,
   confirmRoundBuild,
   preflightRoundCell,
-  readServerName,
-  readPreviewTarget,
+  readReviewedTarget,
 } from "./climb-io.js";
 import { gatedReadError, gatedWriteError } from "./gated-feature-errors.js";
 
@@ -112,7 +111,7 @@ export async function readRoundLaunch(
       "This project cannot launch rounds yet. Ask an admin to enable the experiment preview.",
     );
   }
-  let registrationHash: string | undefined;
+  let reviewed: Awaited<ReturnType<typeof readReviewedTarget>> | undefined;
   if (experiment.pair) {
     if (
       experiment.pair.control.kind === "preview" &&
@@ -123,23 +122,12 @@ export async function readRoundLaunch(
         ErrorCode.VALIDATION_ERROR,
         "Use the original server as the control.",
       );
-    const preview = target.buildId
-      ? await readPreviewTarget(c, projectId, { ...experiment, climbId }).catch(
-          (error: unknown) => {
-            throw gatedReadError(error, "Climb", "v1.climbs");
-          },
-        )
-      : undefined;
-    registrationHash = preview?.registrationHash;
-    const name =
-      preview?.name ?? (await readServerName(c, projectId, target.serverId));
-    if (!name)
-      throw new WebRouteError(
-        404,
-        ErrorCode.NOT_FOUND,
-        "Registered server not found.",
-      );
-    launch.serverNames = [name];
+    reviewed = await readReviewedTarget(c, projectId, { ...experiment, climbId }).catch(
+      (error: unknown) => {
+        throw gatedReadError(error, "Climb", "v1.climbs");
+      },
+    );
+    launch.serverNames = [reviewed.name];
   }
   if (
     typeof read.climb.serverId !== "string" ||
@@ -173,8 +161,9 @@ export async function readRoundLaunch(
     experiment: {
       ...experiment,
       climbId,
-      ...(registrationHash && { registrationHash }),
+      ...(reviewed?.registrationHash && { registrationHash: reviewed.registrationHash }),
     },
+    reviewed,
     launch,
     serverId: read.climb.serverId,
     journeyReference: journeyReference?.data,
