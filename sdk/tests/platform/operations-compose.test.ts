@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   ensureAdhocEnvironmentOperation,
+  launchSwarmRunKeyedInput,
+  launchSwarmRunOperation,
   getEnvironmentOperation,
   nameEnvironmentOperation,
   PlatformApiClient,
@@ -141,6 +143,8 @@ function makeClient(fixture: Fixture = {}) {
     const path = new URL(String(target)).pathname;
     const method = init?.method ?? "GET";
     if (path === "/api/v1/projects") return Response.json({ items: [PROJECT] });
+    if (path.endsWith("/swarm-runs") && method === "POST")
+      return Response.json({ swarmRunId: "run" });
     if (/\/hosts$/.test(path)) return Response.json({ items: HOSTS });
     if (/\/images$/.test(path)) return Response.json({ items: IMAGES });
     if (/\/servers$/.test(path) && method === "GET") {
@@ -261,7 +265,19 @@ function makeClient(fixture: Fixture = {}) {
           { status: 400 }
         );
       }
-      const body = JSON.parse(String(init?.body)) as { modelId?: string };
+      const body = JSON.parse(String(init?.body)) as {
+        modelId?: string;
+        validateSwarmModel?: boolean;
+      };
+      if (body.validateSwarmModel && body.modelId === "missing/model") {
+        return Response.json(
+          {
+            code: "VALIDATION_ERROR",
+            message: "Model missing/model is unavailable",
+          },
+          { status: 400 }
+        );
+      }
       const id = body.modelId
         ? `env-adhoc-${body.modelId.replace(/[^a-z0-9]+/gi, "-")}`
         : ADHOC_ENVIRONMENT.id;
@@ -340,11 +356,133 @@ function bodyOf(fetchMock: ReturnType<typeof vi.fn>, suffix: RegExp) {
   return call ? JSON.parse(String((call[1] as RequestInit).body)) : undefined;
 }
 
+describe("Swarm composition", () => {
+  const compose = {
+    client: HOSTS[0]!.name,
+    server: SERVERS[0]!.name,
+    models: ["a", "b"],
+  };
+  const request = { swarm: "s", compose, idempotencyKey: "retry" };
+
+  it("reuses one group and sends the same ordered IDs and key on retry", async () => {
+    const { client, fetchMock } = makeClient();
+    const input = launchSwarmRunKeyedInput.parse(request);
+    await launchSwarmRunOperation.execute(input, { client });
+    await launchSwarmRunOperation.execute(input, { client });
+    const launches = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/swarm-runs")
+    );
+    expect(launches).toHaveLength(2);
+    for (const [, init] of launches) {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        swarm: "s",
+        environmentIds: ["env-adhoc-a", "env-adhoc-b"],
+      });
+      expect(new Headers(init?.headers).get("idempotency-key")).toBe("retry");
+    }
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/server-groups") && init?.method === "POST"
+      )
+    ).toHaveLength(1);
+  });
+
+  it("lets Inspector validate an organization model without consulting the public list", async () => {
+    const { client } = makeClient();
+    const launch = vi.spyOn(client, "launchSwarmRun");
+    const ensure = vi.spyOn(client, "ensureAdhocEnvironment");
+    await launchSwarmRunOperation.execute(
+      { ...request, compose: { ...compose, models: ["custom:team:chat"] } },
+      { client }
+    );
+    expect(ensure.mock.calls[0]?.[0].body).toMatchObject({
+      modelId: "custom:team:chat",
+      validateSwarmModel: true,
+    });
+    expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it.each(
+    [["missing/model"], ["a", "missing/model"]].map((models) => ({ models }))
+  )(
+    "never launches when Inspector rejects a model in $models",
+    async ({ models }) => {
+      const { client } = makeClient();
+      const launch = vi.spyOn(client, "launchSwarmRun");
+      await expect(
+        launchSwarmRunOperation.execute(
+          { ...request, compose: { ...compose, models } },
+          { client }
+        )
+      ).rejects.toThrow(/missing\/model/);
+      expect(launch).not.toHaveBeenCalled();
+    }
+  );
+
+  it("never launches a partial set when the second ensure fails", async () => {
+    const { client } = makeClient();
+    const launch = vi.spyOn(client, "launchSwarmRun");
+    const ensure = client.ensureAdhocEnvironment.bind(client);
+    vi.spyOn(client, "ensureAdhocEnvironment")
+      .mockImplementationOnce(ensure)
+      .mockRejectedValueOnce(new Error("model unavailable"));
+    await expect(
+      launchSwarmRunOperation.execute(request, { client })
+    ).rejects.toThrow("model unavailable");
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("rejects mixed targets and excessive fan-out before composing", async () => {
+    const { client, fetchMock } = makeClient();
+    for (const extra of [
+      { environmentIds: ["saved"] },
+      { goals: [{ goalId: "g", environmentIds: ["saved"] }] },
+      {
+        compose: {
+          ...compose,
+          models: Array.from({ length: 11 }, (_, i) => String(i)),
+        },
+      },
+    ]) {
+      await expect(
+        launchSwarmRunOperation.execute({ ...request, ...extra }, { client })
+      ).rejects.toThrow(/environmentIds|10/);
+    }
+    expect(bodyOf(fetchMock, /server-groups$/)).toBeUndefined();
+    expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
+  });
+});
+
 describe("ensure_adhoc_environment", () => {
+  it("requires an intentional server choice before writing", async () => {
+    const { client, fetchMock } = makeClient();
+    await expect(
+      ensureAdhocEnvironmentOperation.execute(
+        { host: "Claude Code" },
+        { client }
+      )
+    ).rejects.toThrow(/servers.*serverGroup/);
+    expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
+  });
+
+  it("accepts plugin pins without a group", async () => {
+    const { client, fetchMock } = makeClient();
+    await ensureAdhocEnvironmentOperation.execute(
+      { host: "Claude Code", pluginVersionIds: ["pin"] },
+      { client }
+    );
+    expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
+      hostId: "host-claude",
+      pluginVersionIds: ["pin"],
+    });
+  });
+
   it("resolves host and image SELECTORS to the ids the platform stores", async () => {
     const { client, fetchMock } = makeClient();
     const result = await ensureAdhocEnvironmentOperation.execute(
       {
+        serverSelection: { mode: "none" },
         host: "Claude Code",
         computer: "heavy",
         model: "anthropic/claude-sonnet-4-5",
@@ -352,6 +490,7 @@ describe("ensure_adhoc_environment", () => {
       { client }
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
+      serverSelection: { mode: "none" },
       hostId: "host-claude",
       sandboxImageId: "img-heavy",
       modelId: "anthropic/claude-sonnet-4-5",
@@ -366,7 +505,7 @@ describe("ensure_adhoc_environment", () => {
     // status line cannot say — get-or-create answers 200 either way.
     const { client } = makeClient({ alreadyEnsured: true });
     const result = await ensureAdhocEnvironmentOperation.execute(
-      { host: "Claude Code" },
+      { host: "Claude Code", serverGroup: "group" },
       { client }
     );
     expect(result.created).toBe(false);
@@ -376,7 +515,7 @@ describe("ensure_adhoc_environment", () => {
   it("surfaces the platform's own message when ad-hoc rows are unsupported", async () => {
     const { client } = makeClient({ adhocUnavailable: true });
     const error = await ensureAdhocEnvironmentOperation
-      .execute({ host: "Claude Code" }, { client })
+      .execute({ host: "Claude Code", serverGroup: "group" }, { client })
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PlatformApiError);
     expect((error as PlatformApiError).message).toContain(
@@ -1255,12 +1394,14 @@ describe("compose secret grants", () => {
     // `--secret` flag parse). `execute` on a hand-built object would sail
     // past the very stripping this covers.
     const input = ensureAdhocEnvironmentOperation.inputSchema.parse({
+      serverSelection: { mode: "none" },
       host: "Claude Code",
       secrets: GRANT,
     });
     await ensureAdhocEnvironmentOperation.execute(input, { client });
 
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
+      serverSelection: { mode: "none" },
       hostId: "host-claude",
       secretSelection: GRANT,
     });
@@ -1308,7 +1449,7 @@ describe("compose secret grants", () => {
   it("omits the field entirely when no grant is asked for", async () => {
     const { client, fetchMock } = makeClient();
     await ensureAdhocEnvironmentOperation.execute(
-      { host: "Claude Code" },
+      { host: "Claude Code", serverGroup: "group" },
       { client }
     );
 
@@ -1342,6 +1483,7 @@ describe("compose secret grants", () => {
     // guard is that ALL of them survive one composition together.
     const { client, fetchMock } = makeClient();
     const input = ensureAdhocEnvironmentOperation.inputSchema.parse({
+      serverSelection: { mode: "none" },
       host: "Claude Code",
       computer: "heavy",
       model: "anthropic/claude-sonnet-4-5",
@@ -1351,6 +1493,7 @@ describe("compose secret grants", () => {
     await ensureAdhocEnvironmentOperation.execute(input, { client });
 
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
+      serverSelection: { mode: "none" },
       hostId: "host-claude",
       sandboxImageId: "img-heavy",
       modelId: "anthropic/claude-sonnet-4-5",

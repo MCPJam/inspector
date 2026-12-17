@@ -79,6 +79,15 @@ function AdoptionLink({
   coverage: CapabilityCoverage;
   label?: string;
 }) {
+  if (coverage.isFrameNesting) {
+    const yes = coverage.rows.filter(({ status }) => status === "supported").length;
+    const known = coverage.rows.filter(({ status }) => status !== "untested").length;
+    return (
+      <Link to={path} className="text-xs text-muted-foreground hover:underline">
+        {known ? `${yes} Yes · ${known - yes} No` : "No results"}
+      </Link>
+    );
+  }
   const { full, probed, unpublished, reporting, eventsMode, score } = coverage;
   const percentage = score === null ? "No results" : `${score}%`;
   const detail = score === null

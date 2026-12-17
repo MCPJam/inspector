@@ -107,6 +107,26 @@ describe("eval run identity", () => {
     });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it("admits a 15-second response and retries a brief 429 after the advertised wait", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(async (_url, init: RequestInit) => {
+      if (fetcher.mock.calls.length === 1)
+        return Response.json(
+          { code: "RATE_LIMITED" },
+          { status: 429, headers: { "retry-after": "1" } }
+        );
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+      return Response.json(receipt(init));
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const run = startEvalRun(options);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(15_021);
+    await expect(run).resolves.toMatchObject({ projectId: "project" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
   it("honors opt-out for analytics without skipping accounting or caching success", async () => {
     vi.stubEnv("DO_NOT_TRACK", "1");
     vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "1");
@@ -256,11 +276,36 @@ describe("eval run identity", () => {
     const rejection = expect(run).rejects.toMatchObject({
       code: "PLATFORM_UNAVAILABLE",
     });
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     await rejection;
     expect(getAuth).toHaveBeenCalledTimes(1);
     finish("late-login");
     await vi.runAllTimersAsync();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("preserves caller cancellation while the bearer is pending", async () => {
+    const controller = new AbortController();
+    const reason = new Error("caller cancelled");
+    let release!: (bearer: string) => void;
+    const getAuth = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        })
+    );
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const run = startEvalRun({
+      ...options,
+      apiKey: undefined,
+      mcpjamAuth: { getAuth },
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(getAuth).toHaveBeenCalledTimes(1));
+    controller.abort(reason);
+    await expect(run).rejects.toBe(reason);
+    release("late-bearer");
+    await Promise.resolve();
     expect(fetcher).not.toHaveBeenCalled();
   });
   it("persists one delayed token rotation after timeout and shares it with the next run", async () => {
@@ -300,7 +345,7 @@ describe("eval run identity", () => {
       const rejection = expect(first).rejects.toMatchObject({
         code: "PLATFORM_UNAVAILABLE",
       });
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       await rejection;
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(readStoredAuth(authFilePath)?.refreshToken).toBe("rotation-one");
@@ -322,6 +367,47 @@ describe("eval run identity", () => {
       expect(readStoredAuth(authFilePath)?.refreshToken).toBe("rotation-two");
       await startEvalRun({ plannedIterations: 1 });
       expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  it("retries a saved login exchange after a connection failure", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "eval-retry-refresh-"));
+    const authFilePath = join(directory, "auth.json");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFilePath);
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    const refresh = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "fresh", expires_in: 3600 })
+      );
+    const starts = vi.fn(async (_url, init: RequestInit) =>
+      Response.json(receipt(init))
+    );
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      url.endsWith("/token") ? refresh() : starts(url, init)
+    );
+    try {
+      await writeStoredAuth(
+        {
+          version: 1,
+          issuer: "https://login.example",
+          clientId: "client",
+          tokenEndpoint: "https://login.example/token",
+          accessToken: "expired",
+          refreshToken: "refresh",
+          expiresAt: Date.now() - 1,
+          apiUrl: "https://example.com/api/v1",
+        },
+        authFilePath
+      );
+      await startEvalRun({ plannedIterations: 1 });
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(starts).toHaveBeenCalledTimes(1);
+      expect(
+        new Headers(starts.mock.calls[0][1].headers).get("authorization")
+      ).toBe("Bearer fresh");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

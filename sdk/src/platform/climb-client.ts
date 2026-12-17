@@ -45,7 +45,7 @@ export abstract class ClimbClient extends ReviewClient {
     return this.request(
       "GET",
       path,
-      params.mockId ? { query: { mock: params.mockId } } : {},
+      params.mockId ? { query: { mock: params.mockId, launchVersion: "1" } } : {},
       options
     );
   }

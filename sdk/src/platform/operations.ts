@@ -1,3 +1,4 @@
+import { swarmComposeInput, validateQuickServers } from "./swarm-compose.js";
 import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
 import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
 import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
@@ -53,6 +54,7 @@ import {
   pickGoalLineage,
 } from "./goal-lineage.js";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
+import { retiredTemplateError } from "../host-config/templates/retired.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { caseCreateSourceSchema } from "../contract/case-source.js";
@@ -181,6 +183,15 @@ import {
   updateSessionNoteOperation,
 } from "./review-operations.js";
 import {
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  adoptEvalJourneyOperation,
+} from "./eval-journey-operations.js";
+import {
   createSubmitClimbRoundOperation,
   getClimbChangesOperation,
   getClimbOperation,
@@ -276,7 +287,7 @@ import {
 } from "./swarm-run-read-operations.js";
 import { getToolErrorsOperation } from "./tool-errors-operations.js";
 import {
-  launchSwarmRunOperation,
+  makeLaunchSwarmRunOperation,
   planSwarmRunOperation,
   resumeSwarmRunOperation,
   stopSwarmRunOperation,
@@ -2636,7 +2647,13 @@ export * from "./eval-run-insights-operations.js";
 export * from "./session-export-operations.js";
 export * from "./export-destination-operations.js";
 export * from "./swarm-run-read-operations.js";
-export * from "./swarm-run-launch-operations.js";
+export type * from "./swarm-run-launch-operations.js";
+export {
+  launchSwarmRunKeyedInput,
+  planSwarmRunOperation,
+  resumeSwarmRunOperation,
+  stopSwarmRunOperation,
+} from "./swarm-run-launch-operations.js";
 export * from "./swarm-run-judge-operations.js";
 export * from "./tool-errors-operations.js";
 
@@ -3190,49 +3207,19 @@ function composedCellsNote(
   }; retrying is safe — it will reuse them.)`;
 }
 
-/**
- * Turn a composed stack into runnable target cells: ensure one ad-hoc
- * environment per model choice (host-major inherit-then-explicit).
- *
- * DEFAULT IS EPHEMERAL — mint and launch without mutating the suite. Attach
- * is opt-in (`saveTargets` / `--save-targets`) because permanently appending
- * on every compose experiment accumulates toward the 10-cap.
- *
- * When attach is requested, the union `|existing ∪ newCells|` is checked
- * before the first attach, so the suite is never grown past the cap and never
- * left half-appended by it. Note what that check CANNOT be: exact before the
- * cells exist. Ad-hoc ids are content-addressed by the backend, so whether a
- * cell is new or resolves onto a row the suite already has is not knowable
- * client-side — an `existing + choices` estimate would reject re-composing a
- * stack that is already attached, which fits fine. Minting first and checking
- * the real union keeps the answer exact; the cost is ad-hoc rows that no
- * suite references, which is the standing posture for them anyway (content-
- * addressed, hidden from lists, reused on the next identical compose).
- */
-async function composeRunEnvironment(
+type RunStack = z.infer<typeof composeRunTargetInput> & { host: string };
+
+async function composeRunCells(
   client: PlatformApiClient,
   project: PlatformProject,
-  suite: PlatformEvalSuite,
-  stack: {
-    host: string;
-    serverGroup?: string;
-    server?: string;
-    servers?: string[];
-    hostServers?: boolean;
-    model?: string;
-    models?: string[];
-    modelSelection?: ModelSelection;
-    modelSelections?: ModelSelection[];
-    includeClientDefault?: boolean;
-    saveTargets?: boolean;
-    computer?: string;
-    skills?: PlatformEnvironmentSkillSelection;
-    secrets?: PlatformEnvironmentSecretSelection;
-    pluginVersionIds?: string[];
-  },
+  stack: RunStack,
   signal: AbortSignal | undefined,
-  options: { attach: boolean } = { attach: true }
-): Promise<ComposedRunEnvironment> {
+  kind: "eval" | "Swarm"
+): Promise<ComposedCell[]> {
+  const choices = expandComposeModelChoices(stack);
+  if (choices.length > 10) {
+    throw operationInputError("A run supports at most 10 environments.");
+  }
   // `hostServers` used to mean "run against the client's current server
   // list". Eval runs no longer have such a list: since the backend made eval
   // launches group-only, an environment without a server group resolves to NO
@@ -3263,10 +3250,11 @@ async function composeRunEnvironment(
   // one, as a server group.
   if (!pinnedGroup) {
     throw operationInputError(
-      "A composed eval run must say which servers to test: pass `server`/`servers` (resolved to a server group) or `serverGroup`."
+      "A composed " +
+        kind +
+        " run must say which servers to test: pass `server`/`servers` (resolved to a server group) or `serverGroup`."
     );
   }
-  const choices = expandComposeModelChoices(pinned);
   const cells: ComposedCell[] = [];
   for (const choice of choices) {
     const body = await resolveComposeStack(
@@ -3281,6 +3269,7 @@ async function composeRunEnvironment(
       },
       signal
     );
+    if (kind === "Swarm" && choice.modelId) body.validateSwarmModel = true;
     const ensured = await client.ensureAdhocEnvironment(
       { projectId: project.id, body },
       { signal }
@@ -3292,6 +3281,73 @@ async function composeRunEnvironment(
     });
   }
 
+  return cells;
+}
+
+async function swarmTargets(
+  client: PlatformApiClient,
+  project: PlatformProject,
+  input: {
+    compose?: z.infer<typeof swarmComposeInput>;
+    environmentIds?: string[];
+    goals?: { environmentIds?: string[] }[];
+  },
+  signal: AbortSignal | undefined
+) {
+  if ((input.environmentIds?.length ?? 0) > 10) {
+    throw operationInputError("A run supports at most 10 environments.");
+  }
+  const { compose } = foldComposeClientSelector(input);
+  if (!compose) return input.environmentIds;
+  if (
+    input.environmentIds !== undefined ||
+    input.goals?.some((goal) => goal.environmentIds !== undefined)
+  ) {
+    throw operationInputError(
+      "Pass either environmentIds or compose, not both."
+    );
+  }
+  const cells = await composeRunCells(
+    client,
+    project,
+    compose,
+    signal,
+    "Swarm"
+  );
+  return cells.map((cell) => cell.id);
+}
+
+export const launchSwarmRunOperation =
+  makeLaunchSwarmRunOperation(swarmTargets);
+
+/**
+ * Turn a composed stack into runnable target cells: ensure one ad-hoc
+ * environment per model choice (host-major inherit-then-explicit).
+ *
+ * DEFAULT IS EPHEMERAL — mint and launch without mutating the suite. Attach
+ * is opt-in (`saveTargets` / `--save-targets`) because permanently appending
+ * on every compose experiment accumulates toward the 10-cap.
+ *
+ * When attach is requested, the union `|existing ∪ newCells|` is checked
+ * before the first attach, so the suite is never grown past the cap and never
+ * left half-appended by it. Note what that check CANNOT be: exact before the
+ * cells exist. Ad-hoc ids are content-addressed by the backend, so whether a
+ * cell is new or resolves onto a row the suite already has is not knowable
+ * client-side — an `existing + choices` estimate would reject re-composing a
+ * stack that is already attached, which fits fine. Minting first and checking
+ * the real union keeps the answer exact; the cost is ad-hoc rows that no
+ * suite references, which is the standing posture for them anyway (content-
+ * addressed, hidden from lists, reused on the next identical compose).
+ */
+async function composeRunEnvironment(
+  client: PlatformApiClient,
+  project: PlatformProject,
+  suite: PlatformEvalSuite,
+  stack: RunStack,
+  signal: AbortSignal | undefined,
+  options: { attach: boolean } = { attach: true }
+): Promise<ComposedRunEnvironment> {
+  const cells = await composeRunCells(client, project, stack, signal, "eval");
   let attached = false;
   if (options.attach) {
     const detail = await client.getEvalSuite(
@@ -4458,6 +4514,11 @@ export type RunEvalSuiteResult = {
   caseUpsert?: PlatformEvalRunCreated["caseUpsert"];
 };
 
+type RoundLaunch = {
+  climbId: string;
+  experiment: import("./climb-types.js").PlatformExperimentLaunch;
+};
+
 export const runEvalSuiteOperation: PlatformOperation<
   RunEvalSuiteInput,
   RunEvalSuiteResult
@@ -4493,467 +4554,478 @@ export const runEvalSuiteOperation: PlatformOperation<
         ];
   }),
   inputSchema: runEvalSuiteInput,
-  async execute(
-    rawInput,
-    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }
-  ) {
-    // One selector before anything reads one: `client`/`clients` fold onto
-    // `host`/`hosts`, and both spellings of one selector is a refusal.
-    const input = foldComposeClientSelector(foldClientSelectors(rawInput));
+  execute: (input, context) => executeSuite(input, context),
+};
 
-    // ── Guards first: reject every ambiguous combination BEFORE resolving
-    // anything, so a caller who meant two different things is told so without
-    // spending a round trip — let alone a run.
-    //
-    // `rawInput` goes in beside the folded input purely so the refusals name
-    // the spelling the caller used; the fold has already erased it.
-    assertNoServerOverrideWithEnvironment(input);
-    assertRunTargetSelectorsCoherent(input, rawInput);
+async function executeSuite(
+  rawInput: RunEvalSuiteInput,
+  {
+    client,
+    signal,
+    onScopeResolved,
+    onDisclosure,
+    onDisclosureUnavailable,
+  }: PlatformOperationContext,
+  round?: RoundLaunch
+): Promise<RunEvalSuiteResult & { roundNumber?: number }> {
+  // One selector before anything reads one: `client`/`clients` fold onto
+  // `host`/`hosts`, and both spellings of one selector is a refusal.
+  const input = foldComposeClientSelector(foldClientSelectors(rawInput));
 
-    const { project } = await resolveProjectOrThrow(
-      { client, signal, onScopeResolved },
-      input.project
-    );
-    const suite = await resolveSuite(client, project, input.suite, signal);
+  // ── Guards first: reject every ambiguous combination BEFORE resolving
+  // anything, so a caller who meant two different things is told so without
+  // spending a round trip — let alone a run.
+  //
+  // `rawInput` goes in beside the folded input purely so the refusals name
+  // the spelling the caller used; the fold has already erased it.
+  assertNoServerOverrideWithEnvironment(input);
+  assertRunTargetSelectorsCoherent(input, rawInput);
 
-    // No client-side server default: the platform derives the suite's saved
-    // selection when serverIds is omitted — the exact set the run snapshot
-    // references, which a project-wide guess here could miss.
-    const overrideServers = input.servers
-      ? await resolveRunServers(client, project, input.servers, signal)
-      : undefined;
+  const { project } = await resolveProjectOrThrow(
+    { client, signal, onScopeResolved },
+    input.project
+  );
+  const suite = await resolveSuite(client, project, input.suite, signal);
 
-    // Case selectors resolve BEFORE compose, because compose WRITES. Every
-    // read that can reject the request has to happen while rejecting is still
-    // free: a mistyped case name after an ad-hoc environment had been created
-    // and attached would leave the suite edited for a run that never started,
-    // and the error would say nothing about it.
-    const caseIds = input.cases
-      ? (await resolveCases(client, project, suite, input.cases, signal)).map(
-          (testCase) => testCase.id
-        )
-      : undefined;
+  // No client-side server default: the platform derives the suite's saved
+  // selection when serverIds is omitted — the exact set the run snapshot
+  // references, which a project-wide guess here could miss.
+  const overrideServers = input.servers
+    ? await resolveRunServers(client, project, input.servers, signal)
+    : undefined;
 
-    // COMPOSE produces the targets. Every refusal that can fire without a
-    // write (wrong cases already resolved above; refreshSnapshot × N cells;
-    // multi-model on a backend that cannot launch unattached) happens first
-    // so a mistyped request does not mint rows or edit the suite.
-    const composeChoices = input.compose
-      ? expandComposeModelChoices(input.compose)
-      : [];
-    let composeAttach = false;
-    let ephemeralLaunch = false;
-    if (input.compose) {
-      const capabilities = await probeComposeCapabilities(
-        client,
-        project.id,
-        signal
-      );
-      const policy = composeLaunchPolicy({
-        choiceCount: composeChoices.length,
-        saveTargets: input.compose.saveTargets === true,
-        ephemeralOk: capabilities.ephemeralLaunch,
-        explicitModels: composeChoices.some(
-          (choice) => choice.modelId !== undefined
-        ),
-        modelOverridesOk: capabilities.modelOverrides,
-        explicitSelections: composeChoices.some(
-          (choice) => choice.selection !== undefined
-        ),
-        modelSelectionsOk: capabilities.modelSelections,
-        explicitSecrets: input.compose.secrets !== undefined,
-        secretGrantsOk: capabilities.secretGrants,
-        ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
-      });
-      composeAttach = policy.attach;
-      ephemeralLaunch = policy.ephemeralLaunch;
-    }
-    const composed = input.compose
-      ? await composeRunEnvironment(
-          client,
-          project,
-          suite,
-          input.compose,
-          signal,
-          { attach: composeAttach }
-        )
-      : undefined;
-
-    // The suite DETAIL carries both attachment axes in attach order, so the
-    // targets compute from one read. Skipped on the two paths that have no
-    // axis to read: an explicit server override is a single legacy run by
-    // construction, and a composed stack has already PRODUCED its target — for
-    // either of them the attachments are simply not consulted, so fetching
-    // them would be a round trip spent on an answer nobody reads.
-    const detail =
-      overrideServers || composed
-        ? undefined
-        : await client.getEvalSuite(
-            { projectId: project.id, suiteId: suite.id },
-            { signal }
-          );
-
-    const selectedEnvironments = await resolveSuiteEnvironmentTargets(
-      client,
-      project,
-      suite,
-      detail,
-      input.environment ? [input.environment] : (input.environments ?? []),
-      signal
-    );
-    const selectedClients = await resolveSuiteHostTargets(
-      client,
-      project,
-      suite,
-      detail,
-      input.host ? [input.host] : (input.hosts ?? []),
-      signal
-    );
-
-    // Attached environments arrive as bare IDS — the suite detail carries no
-    // names — and every place they surface is one a person reads: the
-    // TARGET_REQUIRED refusal listing what is pickable, and a fan-out receipt
-    // naming which target failed. One listing buys names for both; an id that
-    // no longer resolves degrades to itself rather than failing the run.
-    const attachedEnvironmentNames = await environmentNamesFor(
-      client,
-      project,
-      detail?.environmentIds ?? [],
-      signal
-    );
-
-    // A composed stack IS the target set: one cell → a single launch, N
-    // cells → one grouped launch under a single runGroupId. The attachment
-    // axes are not consulted; the stack produced the environments.
-    const plan: RunTargetPlan = composed
-      ? composed.environments.length > 1
-        ? {
-            kind: "group",
-            targets: composed.environments.map((environment) => ({
-              kind: "environment" as const,
-              id: environment.id,
-            })),
-          }
-        : {
-            kind: "single",
-            target: { kind: "environment", id: composed.environment.id },
-          }
-      : computeRunTargets({
-          attachedEnvironments: (detail?.environmentIds ?? []).map((id) => ({
-            id,
-            ...(attachedEnvironmentNames.get(id)
-              ? { name: attachedEnvironmentNames.get(id)! }
-              : {}),
-          })),
-          attachedHosts: (detail?.hosts ?? []).map((host) => ({
-            id: host.id,
-            name: host.name,
-          })),
-          selectedEnvironments: [
-            ...selectedEnvironments,
-            ...selectedClients.environments,
-          ],
-          selectedHosts: selectedClients.hosts,
-          ...(input.allAttached !== undefined
-            ? { allAttached: input.allAttached }
-            : {}),
-          ...(overrideServers
-            ? {
-                serverIds: overrideServers.map((server) => server.id),
-                serverNames: overrideServers.map((server) => server.name),
-              }
-            : {}),
-        });
-
-    if (plan.kind === "target-required") {
-      throw operationInputError(targetRequiredMessage(plan));
-    }
-    if (plan.kind === "group" && input.refreshSnapshot) {
-      throw operationInputError(
-        "refreshSnapshot cannot be used with a multi-target launch — it PERSISTS one host-config snapshot on the suite, and several runs racing to write it would leave the suite pinned to whichever finished last. Run one target at a time to refresh it."
-      );
-    }
-
-    // THE ONE RESOLUTION. The plan is now frozen — this is the exact target
-    // set `createEvalRun`/`createEvalRunGroup` are about to launch below — so
-    // fetching the disclosure here, keyed off that SAME frozen plan, is what
-    // makes "what was disclosed" identical to "what will run". Deliberately
-    // NOT re-resolved from `input`'s raw selectors a second time: a second
-    // resolution could race an attachment edit and disclose a different plan
-    // than the one that launches a moment later.
-    //
-    // BEST EFFORT. A disclosure fetch failure — a backend that predates the
-    // contract, a transient network error — must never block or fail a
-    // launch: this is a planning aid, not a gate. `onDisclosure` simply does
-    // not fire, and the receipt's `disclosure` field is absent.
-    let disclosure: PlatformEvalRunDisclosure | undefined;
-    const disclosureEnvironmentIds =
-      plan.kind === "single"
-        ? plan.target?.kind === "environment"
-          ? [plan.target.id]
-          : []
-        : plan.targets
-            .filter((target) => target.kind === "environment")
-            .map((target) => target.id);
-    // A SINGLE host target is disclosed for real since G4c: the backend
-    // contract takes `namedHostId`, so the frozen plan's host is forwarded
-    // and the engine/sandbox facts come from that host's own config. Before
-    // that this skipped the fetch entirely — the only query available was the
-    // selector-less suite-BASE derivation, which a host config's own model
-    // and harness can contradict, so a host-targeted run could be disclosed
-    // "emulated, no sandbox" while it actually booted a harness sandbox.
-    //
-    // A multi-target GROUP containing a host is still not derivable, and for
-    // a DIFFERENT reason than the retired one: the contract answers for ONE
-    // launch plan (its one-axis rule refuses a host alongside an environment
-    // selector), so a group spanning hosts has no single engine or model set
-    // to disclose. N pre-launch round trips to stitch a composite would be a
-    // different contract than the audit stamp records — an honest absence
-    // beats a confident wrong answer, which is the principle this whole
-    // contract is built on.
-    //
-    // (A plan with NOTHING attached is unaffected: `plan.target` is
-    // undefined there, not host-kind, and that bare-rerun case is exactly
-    // what the suite-base derivation already answers correctly for.)
-    const disclosureHostId =
-      plan.kind === "single" && plan.target?.kind === "host"
-        ? plan.target.id
-        : undefined;
-    const isMultiTargetHostLaunch =
-      plan.kind === "group" &&
-      plan.targets.some((target) => target.kind === "host");
-    let disclosureFailureReason: string | undefined;
-    if (isMultiTargetHostLaunch) {
-      disclosureFailureReason =
-        "not derivable for a multi-target launch that includes a host — the disclosure contract answers for one launch plan, and a group spanning hosts has no single engine or model set to disclose";
-    } else {
-      // BOUNDED INDEPENDENTLY of the caller's own signal/deadline. This
-      // request is awaited BEFORE the launch, so sharing the caller's signal
-      // would let a stalled disclosure fetch burn through the launch's own
-      // timeout budget — and once that deadline fires, the shared signal is
-      // already aborted for the createEvalRun(Group) call a moment later,
-      // turning a best-effort read into a failed launch.
-      // `boundedDisclosureSignal` still aborts on a genuine caller
-      // cancellation; it just cannot itself abort anything but this one
-      // fetch.
-      const disclosureBound = boundedDisclosureSignal(signal);
-      try {
-        disclosure = await client.getEvalRunDisclosure(
-          {
-            projectId: project.id,
-            suiteId: suite.id,
-            ...(caseIds && caseIds.length > 0 ? { caseIds } : {}),
-            ...(disclosureEnvironmentIds.length === 1
-              ? { environmentId: disclosureEnvironmentIds[0]! }
-              : disclosureEnvironmentIds.length > 1
-                ? { environmentIds: disclosureEnvironmentIds }
-                : {}),
-            ...(disclosureHostId ? { namedHostId: disclosureHostId } : {}),
-          },
-          { signal: disclosureBound.signal }
-        );
-      } catch (error) {
-        disclosure = undefined;
-        // A caller-initiated cancellation (the launch's OWN signal aborting,
-        // forwarded through `boundedDisclosureSignal`) is not a disclosure
-        // failure — the whole operation is being cancelled, and labeling it
-        // "the disclosure fetch timed out" would misdescribe an unrelated
-        // abort right before the launch itself fails the same way.
-        disclosureFailureReason = signal?.aborted
-          ? undefined
-          : disclosureUnavailableReason(error);
-      } finally {
-        disclosureBound.dispose();
-      }
-    }
-    // OUTSIDE the fetch's try/catch on purpose: `onDisclosure`/
-    // `onDisclosureUnavailable` are caller code we do not control, and a
-    // callback that throws must not be able to erase a disclosure that was
-    // already fetched successfully — only a FETCH failure may leave
-    // `disclosure` unset.
-    if (disclosure) {
-      invokeDisclosureCallback(() => onDisclosure?.(disclosure!));
-    } else if (disclosureFailureReason) {
-      // An absent disclosure with NO signal at all is indistinguishable from
-      // "this build has no disclosure feature" — a caller that wants to say
-      // "attempted, failed" rather than rendering nothing gets the chance to
-      // here. Still never blocks or fails the launch.
-      invokeDisclosureCallback(() =>
-        onDisclosureUnavailable?.(disclosureFailureReason!)
-      );
-    }
-
-    const knobs = runKnobBody(input, caseIds);
-    const projectInfo = toSelectedProjectInfo(project);
-    const suiteInfo = { id: suite.id, name: suite.name };
-
-    if (plan.kind === "single") {
-      const created = await createEvalRunOrReportCompose(composed, () =>
-        client.createEvalRun(
-          {
-            projectId: project.id,
-            body: {
-              suiteId: suite.id,
-              ...(plan.serverIds ? { serverIds: plan.serverIds } : {}),
-              // Paired with `serverIds` by index. A launch that re-authors the
-              // suite's saved selection persists these NAMES; without them the
-              // platform stores the raw ids and the suite reads back with an
-              // opaque id where the server name belongs.
-              ...(plan.serverNames ? { serverNames: plan.serverNames } : {}),
-              ...(plan.target?.kind === "environment"
-                ? { environmentId: plan.target.id }
-                : {}),
-              ...(plan.target?.kind === "host"
-                ? { namedHostId: plan.target.id }
-                : {}),
-              ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
-              ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
-              ...knobs,
-            },
-          },
-          { signal }
-        )
-      );
-      const servers =
-        overrideServers?.map((server) => ({
-          id: server.id,
-          name: server.name,
-        })) ??
-        (created.servers ?? []).map((server) => ({
-          id: server.id,
-          ...(server.name ? { name: server.name } : {}),
-        }));
-      const host =
-        plan.target?.kind === "host"
-          ? { id: plan.target.id, name: plan.target.name }
-          : undefined;
-      return {
-        project: projectInfo,
-        suite: suiteInfo,
-        outcome: "started",
-        startedCount: 1,
-        failedCount: 0,
-        ...(typeof input.idempotencyKey === "string"
-          ? { idempotencyKey: input.idempotencyKey }
-          : {}),
-        ...(disclosure ? { disclosure } : {}),
-        ...(composed ? { composed: composed.report } : {}),
-        targets: [
-          {
-            status: "started",
-            environment: created.environment ?? null,
-            ...(host ? { host } : {}),
-            runId: created.runId,
-            runStatus: created.status,
-            ...(created.deduped === true ? { deduped: true } : {}),
-            servers,
-            caseUpsert: created.caseUpsert,
-          },
-        ],
-        runId: created.runId,
-        status: created.status,
-        servers,
-        environment: created.environment ?? null,
-        caseUpsert: created.caseUpsert,
-      };
-    }
-
-    const group = await createEvalRunOrReportCompose(composed, () =>
-      createEvalRunGroupOrExplain(
-        client,
-        project.id,
-        {
-          suiteId: suite.id,
-          targets: plan.targets.map((target) =>
-            target.kind === "environment"
-              ? { environmentId: target.id }
-              : { namedHostId: target.id }
-          ),
-          ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
-          ...knobs,
-        },
-        signal
+  // Case selectors resolve BEFORE compose, because compose WRITES. Every
+  // read that can reject the request has to happen while rejecting is still
+  // free: a mistyped case name after an ad-hoc environment had been created
+  // and attached would leave the suite edited for a run that never started,
+  // and the error would say nothing about it.
+  const caseIds = input.cases
+    ? (await resolveCases(client, project, suite, input.cases, signal)).map(
+        (testCase) => testCase.id
       )
-    );
+    : undefined;
 
-    const nameById = new Map(
-      plan.targets.map((target) => [target.id, target.name])
+  // COMPOSE produces the targets. Every refusal that can fire without a
+  // write (wrong cases already resolved above; refreshSnapshot × N cells;
+  // multi-model on a backend that cannot launch unattached) happens first
+  // so a mistyped request does not mint rows or edit the suite.
+  const composeChoices = input.compose
+    ? expandComposeModelChoices(input.compose)
+    : [];
+  let composeAttach = false;
+  let ephemeralLaunch = false;
+  if (input.compose) {
+    const capabilities = await probeComposeCapabilities(
+      client,
+      project.id,
+      signal
     );
-    const targets: RunEvalTargetResult[] = group.targets.map((entry) => {
-      const id = entry.target.namedHostId ?? entry.target.environmentId ?? "";
-      const host = entry.target.namedHostId
-        ? {
-            id: entry.target.namedHostId,
-            name: entry.target.name ?? nameById.get(id) ?? "",
-          }
-        : undefined;
-      if (entry.status === "failed") {
-        return {
-          status: "failed",
-          ...(host ? { host } : {}),
-          // A failed target still has to say WHICH target it was. A started
-          // entry carries the pinned environment the platform echoes back;
-          // a failed one never launched, so there is no pinned revision to
-          // report — but the id and the name the caller selected by are both
-          // in hand, and without them the receipt reads "something failed".
-          ...(entry.target.environmentId
-            ? {
-                environment: {
-                  id: entry.target.environmentId,
-                  name: entry.target.name ?? nameById.get(id) ?? null,
-                  revision: null,
-                },
-              }
-            : {}),
-          error: entry.error,
-        };
-      }
-      return {
-        status: "started",
-        environment: entry.environment ?? null,
-        ...(host ? { host } : {}),
-        runId: entry.runId,
-        runStatus: entry.runStatus,
-        ...(entry.deduped === true ? { deduped: true } : {}),
-        ...(entry.servers ? { servers: entry.servers } : {}),
-        ...(entry.caseUpsert ? { caseUpsert: entry.caseUpsert } : {}),
-      };
+    const policy = composeLaunchPolicy({
+      choiceCount: composeChoices.length,
+      saveTargets: input.compose.saveTargets === true,
+      ephemeralOk: capabilities.ephemeralLaunch,
+      explicitModels: composeChoices.some(
+        (choice) => choice.modelId !== undefined
+      ),
+      modelOverridesOk: capabilities.modelOverrides,
+      explicitSelections: composeChoices.some(
+        (choice) => choice.selection !== undefined
+      ),
+      modelSelectionsOk: capabilities.modelSelections,
+      explicitSecrets: input.compose.secrets !== undefined,
+      secretGrantsOk: capabilities.secretGrants,
+      ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
     });
-    const firstStarted = targets.find(
-      (target): target is Extract<RunEvalTargetResult, { status: "started" }> =>
-        target.status === "started"
+    composeAttach = policy.attach;
+    ephemeralLaunch = policy.ephemeralLaunch;
+  }
+  const composed = input.compose
+    ? await composeRunEnvironment(
+        client,
+        project,
+        suite,
+        input.compose,
+        signal,
+        { attach: composeAttach }
+      )
+    : undefined;
+
+  // The suite DETAIL carries both attachment axes in attach order, so the
+  // targets compute from one read. Skipped on the two paths that have no
+  // axis to read: an explicit server override is a single legacy run by
+  // construction, and a composed stack has already PRODUCED its target — for
+  // either of them the attachments are simply not consulted, so fetching
+  // them would be a round trip spent on an answer nobody reads.
+  const detail =
+    overrideServers || composed
+      ? undefined
+      : await client.getEvalSuite(
+          { projectId: project.id, suiteId: suite.id },
+          { signal }
+        );
+
+  const selectedEnvironments = await resolveSuiteEnvironmentTargets(
+    client,
+    project,
+    suite,
+    detail,
+    input.environment ? [input.environment] : (input.environments ?? []),
+    signal
+  );
+  const selectedClients = await resolveSuiteHostTargets(
+    client,
+    project,
+    suite,
+    detail,
+    input.host ? [input.host] : (input.hosts ?? []),
+    signal
+  );
+
+  // Attached environments arrive as bare IDS — the suite detail carries no
+  // names — and every place they surface is one a person reads: the
+  // TARGET_REQUIRED refusal listing what is pickable, and a fan-out receipt
+  // naming which target failed. One listing buys names for both; an id that
+  // no longer resolves degrades to itself rather than failing the run.
+  const attachedEnvironmentNames = await environmentNamesFor(
+    client,
+    project,
+    detail?.environmentIds ?? [],
+    signal
+  );
+
+  // A composed stack IS the target set: one cell → a single launch, N
+  // cells → one grouped launch under a single runGroupId. The attachment
+  // axes are not consulted; the stack produced the environments.
+  const plan: RunTargetPlan = composed
+    ? composed.environments.length > 1
+      ? {
+          kind: "group",
+          targets: composed.environments.map((environment) => ({
+            kind: "environment" as const,
+            id: environment.id,
+          })),
+        }
+      : {
+          kind: "single",
+          target: { kind: "environment", id: composed.environment.id },
+        }
+    : computeRunTargets({
+        attachedEnvironments: (detail?.environmentIds ?? []).map((id) => ({
+          id,
+          ...(attachedEnvironmentNames.get(id)
+            ? { name: attachedEnvironmentNames.get(id)! }
+            : {}),
+        })),
+        attachedHosts: (detail?.hosts ?? []).map((host) => ({
+          id: host.id,
+          name: host.name,
+        })),
+        selectedEnvironments: [
+          ...selectedEnvironments,
+          ...selectedClients.environments,
+        ],
+        selectedHosts: selectedClients.hosts,
+        ...(input.allAttached !== undefined
+          ? { allAttached: input.allAttached }
+          : {}),
+        ...(overrideServers
+          ? {
+              serverIds: overrideServers.map((server) => server.id),
+              serverNames: overrideServers.map((server) => server.name),
+            }
+          : {}),
+      });
+
+  if (plan.kind === "target-required") {
+    throw operationInputError(targetRequiredMessage(plan));
+  }
+  if (plan.kind === "group" && input.refreshSnapshot) {
+    throw operationInputError(
+      "refreshSnapshot cannot be used with a multi-target launch — it PERSISTS one host-config snapshot on the suite, and several runs racing to write it would leave the suite pinned to whichever finished last. Run one target at a time to refresh it."
     );
+  }
+
+  // THE ONE RESOLUTION. The plan is now frozen — this is the exact target
+  // set `createEvalRun`/`createEvalRunGroup` are about to launch below — so
+  // fetching the disclosure here, keyed off that SAME frozen plan, is what
+  // makes "what was disclosed" identical to "what will run". Deliberately
+  // NOT re-resolved from `input`'s raw selectors a second time: a second
+  // resolution could race an attachment edit and disclose a different plan
+  // than the one that launches a moment later.
+  //
+  // BEST EFFORT. A disclosure fetch failure — a backend that predates the
+  // contract, a transient network error — must never block or fail a
+  // launch: this is a planning aid, not a gate. `onDisclosure` simply does
+  // not fire, and the receipt's `disclosure` field is absent.
+  let disclosure: PlatformEvalRunDisclosure | undefined;
+  const disclosureEnvironmentIds =
+    plan.kind === "single"
+      ? plan.target?.kind === "environment"
+        ? [plan.target.id]
+        : []
+      : plan.targets
+          .filter((target) => target.kind === "environment")
+          .map((target) => target.id);
+  // A SINGLE host target is disclosed for real since G4c: the backend
+  // contract takes `namedHostId`, so the frozen plan's host is forwarded
+  // and the engine/sandbox facts come from that host's own config. Before
+  // that this skipped the fetch entirely — the only query available was the
+  // selector-less suite-BASE derivation, which a host config's own model
+  // and harness can contradict, so a host-targeted run could be disclosed
+  // "emulated, no sandbox" while it actually booted a harness sandbox.
+  //
+  // A multi-target GROUP containing a host is still not derivable, and for
+  // a DIFFERENT reason than the retired one: the contract answers for ONE
+  // launch plan (its one-axis rule refuses a host alongside an environment
+  // selector), so a group spanning hosts has no single engine or model set
+  // to disclose. N pre-launch round trips to stitch a composite would be a
+  // different contract than the audit stamp records — an honest absence
+  // beats a confident wrong answer, which is the principle this whole
+  // contract is built on.
+  //
+  // (A plan with NOTHING attached is unaffected: `plan.target` is
+  // undefined there, not host-kind, and that bare-rerun case is exactly
+  // what the suite-base derivation already answers correctly for.)
+  const disclosureHostId =
+    plan.kind === "single" && plan.target?.kind === "host"
+      ? plan.target.id
+      : undefined;
+  const isMultiTargetHostLaunch =
+    plan.kind === "group" &&
+    plan.targets.some((target) => target.kind === "host");
+  let disclosureFailureReason: string | undefined;
+  if (isMultiTargetHostLaunch) {
+    disclosureFailureReason =
+      "not derivable for a multi-target launch that includes a host — the disclosure contract answers for one launch plan, and a group spanning hosts has no single engine or model set to disclose";
+  } else {
+    // BOUNDED INDEPENDENTLY of the caller's own signal/deadline. This
+    // request is awaited BEFORE the launch, so sharing the caller's signal
+    // would let a stalled disclosure fetch burn through the launch's own
+    // timeout budget — and once that deadline fires, the shared signal is
+    // already aborted for the createEvalRun(Group) call a moment later,
+    // turning a best-effort read into a failed launch.
+    // `boundedDisclosureSignal` still aborts on a genuine caller
+    // cancellation; it just cannot itself abort anything but this one
+    // fetch.
+    const disclosureBound = boundedDisclosureSignal(signal);
+    try {
+      disclosure = await client.getEvalRunDisclosure(
+        {
+          projectId: project.id,
+          suiteId: suite.id,
+          ...(caseIds && caseIds.length > 0 ? { caseIds } : {}),
+          ...(disclosureEnvironmentIds.length === 1
+            ? { environmentId: disclosureEnvironmentIds[0]! }
+            : disclosureEnvironmentIds.length > 1
+              ? { environmentIds: disclosureEnvironmentIds }
+              : {}),
+          ...(disclosureHostId ? { namedHostId: disclosureHostId } : {}),
+        },
+        { signal: disclosureBound.signal }
+      );
+    } catch (error) {
+      disclosure = undefined;
+      // A caller-initiated cancellation (the launch's OWN signal aborting,
+      // forwarded through `boundedDisclosureSignal`) is not a disclosure
+      // failure — the whole operation is being cancelled, and labeling it
+      // "the disclosure fetch timed out" would misdescribe an unrelated
+      // abort right before the launch itself fails the same way.
+      disclosureFailureReason = signal?.aborted
+        ? undefined
+        : disclosureUnavailableReason(error);
+    } finally {
+      disclosureBound.dispose();
+    }
+  }
+  // OUTSIDE the fetch's try/catch on purpose: `onDisclosure`/
+  // `onDisclosureUnavailable` are caller code we do not control, and a
+  // callback that throws must not be able to erase a disclosure that was
+  // already fetched successfully — only a FETCH failure may leave
+  // `disclosure` unset.
+  if (disclosure) {
+    invokeDisclosureCallback(() => onDisclosure?.(disclosure!));
+  } else if (disclosureFailureReason) {
+    // An absent disclosure with NO signal at all is indistinguishable from
+    // "this build has no disclosure feature" — a caller that wants to say
+    // "attempted, failed" rather than rendering nothing gets the chance to
+    // here. Still never blocks or fails the launch.
+    invokeDisclosureCallback(() =>
+      onDisclosureUnavailable?.(disclosureFailureReason!)
+    );
+  }
+
+  const knobs = runKnobBody(input, caseIds);
+  const projectInfo = toSelectedProjectInfo(project);
+  const suiteInfo = { id: suite.id, name: suite.name };
+
+  if (plan.kind === "single") {
+    const body = {
+      suiteId: suite.id,
+      ...(plan.serverIds ? { serverIds: plan.serverIds } : {}),
+      // Paired with `serverIds` by index. A launch that re-authors the
+      // suite's saved selection persists these NAMES; without them the
+      // platform stores the raw ids and the suite reads back with an
+      // opaque id where the server name belongs.
+      ...(plan.serverNames ? { serverNames: plan.serverNames } : {}),
+      ...(plan.target?.kind === "environment"
+        ? { environmentId: plan.target.id }
+        : {}),
+      ...(plan.target?.kind === "host" ? { namedHostId: plan.target.id } : {}),
+      ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
+      ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
+      ...knobs,
+    };
+    const created = await createEvalRunOrReportCompose(composed, () =>
+      round
+        ? client.launchClimbRound(
+            { projectId: project.id, ...round, launch: body },
+            { signal }
+          )
+        : client.createEvalRun({ projectId: project.id, body }, { signal })
+    );
+    const servers =
+      overrideServers?.map((server) => ({
+        id: server.id,
+        name: server.name,
+      })) ??
+      (created.servers ?? []).map((server) => ({
+        id: server.id,
+        ...(server.name ? { name: server.name } : {}),
+      }));
+    const host =
+      plan.target?.kind === "host"
+        ? { id: plan.target.id, name: plan.target.name }
+        : undefined;
     return {
       project: projectInfo,
       suite: suiteInfo,
-      // NOT thrown, even when every target failed. The receipt carries each
-      // target's own reason, and throwing would discard exactly the detail the
-      // caller needs — including which siblings DID start. The op throws only
-      // when the HTTP call itself fails.
-      outcome: group.outcome,
-      startedCount: group.startedCount,
-      failedCount: group.failedCount,
-      runGroupId: group.runGroupId,
+      ...("number" in created && typeof created.number === "number"
+        ? { roundNumber: created.number }
+        : {}),
+      outcome: "started",
+      startedCount: 1,
+      failedCount: 0,
       ...(typeof input.idempotencyKey === "string"
         ? { idempotencyKey: input.idempotencyKey }
         : {}),
       ...(disclosure ? { disclosure } : {}),
       ...(composed ? { composed: composed.report } : {}),
-      targets,
-      ...(firstStarted
-        ? {
-            runId: firstStarted.runId,
-            status: firstStarted.runStatus,
-            ...(firstStarted.servers ? { servers: firstStarted.servers } : {}),
-            environment: firstStarted.environment ?? null,
-            ...(firstStarted.caseUpsert
-              ? { caseUpsert: firstStarted.caseUpsert }
-              : {}),
-          }
-        : {}),
+      targets: [
+        {
+          status: "started",
+          environment: created.environment ?? null,
+          ...(host ? { host } : {}),
+          runId: created.runId,
+          runStatus: created.status,
+          ...(created.deduped === true ? { deduped: true } : {}),
+          servers,
+          caseUpsert: created.caseUpsert,
+        },
+      ],
+      runId: created.runId,
+      status: created.status,
+      servers,
+      environment: created.environment ?? null,
+      caseUpsert: created.caseUpsert,
     };
-  },
-};
+  }
+
+  if (round) throw operationInputError("A round needs exactly one target.");
+  const group = await createEvalRunOrReportCompose(composed, () =>
+    createEvalRunGroupOrExplain(
+      client,
+      project.id,
+      {
+        suiteId: suite.id,
+        targets: plan.targets.map((target) =>
+          target.kind === "environment"
+            ? { environmentId: target.id }
+            : { namedHostId: target.id }
+        ),
+        ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
+        ...knobs,
+      },
+      signal
+    )
+  );
+
+  const nameById = new Map(
+    plan.targets.map((target) => [target.id, target.name])
+  );
+  const targets: RunEvalTargetResult[] = group.targets.map((entry) => {
+    const id = entry.target.namedHostId ?? entry.target.environmentId ?? "";
+    const host = entry.target.namedHostId
+      ? {
+          id: entry.target.namedHostId,
+          name: entry.target.name ?? nameById.get(id) ?? "",
+        }
+      : undefined;
+    if (entry.status === "failed") {
+      return {
+        status: "failed",
+        ...(host ? { host } : {}),
+        // A failed target still has to say WHICH target it was. A started
+        // entry carries the pinned environment the platform echoes back;
+        // a failed one never launched, so there is no pinned revision to
+        // report — but the id and the name the caller selected by are both
+        // in hand, and without them the receipt reads "something failed".
+        ...(entry.target.environmentId
+          ? {
+              environment: {
+                id: entry.target.environmentId,
+                name: entry.target.name ?? nameById.get(id) ?? null,
+                revision: null,
+              },
+            }
+          : {}),
+        error: entry.error,
+      };
+    }
+    return {
+      status: "started",
+      environment: entry.environment ?? null,
+      ...(host ? { host } : {}),
+      runId: entry.runId,
+      runStatus: entry.runStatus,
+      ...(entry.deduped === true ? { deduped: true } : {}),
+      ...(entry.servers ? { servers: entry.servers } : {}),
+      ...(entry.caseUpsert ? { caseUpsert: entry.caseUpsert } : {}),
+    };
+  });
+  const firstStarted = targets.find(
+    (target): target is Extract<RunEvalTargetResult, { status: "started" }> =>
+      target.status === "started"
+  );
+  return {
+    project: projectInfo,
+    suite: suiteInfo,
+    // NOT thrown, even when every target failed. The receipt carries each
+    // target's own reason, and throwing would discard exactly the detail the
+    // caller needs — including which siblings DID start. The op throws only
+    // when the HTTP call itself fails.
+    outcome: group.outcome,
+    startedCount: group.startedCount,
+    failedCount: group.failedCount,
+    runGroupId: group.runGroupId,
+    ...(typeof input.idempotencyKey === "string"
+      ? { idempotencyKey: input.idempotencyKey }
+      : {}),
+    ...(disclosure ? { disclosure } : {}),
+    ...(composed ? { composed: composed.report } : {}),
+    targets,
+    ...(firstStarted
+      ? {
+          runId: firstStarted.runId,
+          status: firstStarted.runStatus,
+          ...(firstStarted.servers ? { servers: firstStarted.servers } : {}),
+          environment: firstStarted.environment ?? null,
+          ...(firstStarted.caseUpsert
+            ? { caseUpsert: firstStarted.caseUpsert }
+            : {}),
+        }
+      : {}),
+  };
+}
 
 const runEvalCaseInput = z
   .object({
@@ -7392,10 +7464,10 @@ export type GetEvalRunResult = {
   decisionSummary?: PlatformEvalRunDecisionSummary;
 };
 
-/** Registers a climb round after starting its eval run through `run_eval_suite`. */
-export const submitClimbRoundOperation = createSubmitClimbRoundOperation(
-  runEvalSuiteOperation
-);
+/** Launches a round through the isolated single-target path. */
+export const submitClimbRoundOperation = createSubmitClimbRoundOperation({
+  execute: executeSuite,
+});
 
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,
@@ -7647,6 +7719,40 @@ const evalIterationTraceInput = evalRunScopedInput.extend({
     .min(1)
     .describe("Iteration ID, as returned by list_eval_run_iterations."),
 });
+
+const evalIterationOriginInput = evalIterationTraceInput.partial({
+  project: true,
+});
+
+export const getEvalIterationOriginOperation = {
+  name: "get_eval_iteration_origin",
+  title: "Get MCPJam eval iteration origin",
+  description:
+    "Read the verified source session, persona name, and goal saved when this eval iteration's case was imported. The origin describes the original session. It may be unavailable or differ from the current case.",
+  readOnly: true,
+  permalink: noPermalink(
+    "no-addressable-resource",
+    "The origin is a historical snapshot and has no page of its own."
+  ),
+  inputSchema: evalIterationOriginInput,
+  async execute(input, { client, signal, onScopeResolved }) {
+    const { project } = await resolveProjectOrThrow(
+      { client, signal, onScopeResolved },
+      input.project
+    );
+    return client.getEvalIterationOrigin(
+      {
+        projectId: project.id,
+        runId: input.runId,
+        iterationId: input.iterationId,
+      },
+      { signal }
+    );
+  },
+} satisfies PlatformOperation<
+  z.infer<typeof evalIterationOriginInput>,
+  Awaited<ReturnType<PlatformApiClient["getEvalIterationOrigin"]>>
+>;
 
 export type GetEvalIterationTraceInput = z.infer<
   typeof evalIterationTraceInput
@@ -10334,6 +10440,40 @@ export const getClientOperation: PlatformOperation<
   },
 };
 
+function refineClientCreation(
+  value: { template?: string; config?: Record<string, unknown> },
+  ctx: z.RefinementCtx
+) {
+  const hasConfig =
+    value.config !== undefined && Object.keys(value.config).length > 0;
+  if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Provide exactly one of `template` or a non-empty `config`.",
+    });
+    return;
+  }
+  const retired = retiredTemplateError(
+    value.template ?? value.config?.hostStyle
+  );
+  if (retired) {
+    ctx.addIssue({ code: "custom", message: retired });
+    return;
+  }
+  // Mirrors the v1 route's forward-client invariant. Enforced here too so an
+  // SDK/agent caller is told by the schema rather than by a 400 the published
+  // contract never predicted.
+  const modelId = hasConfig ? value.config!.modelId : undefined;
+  if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["config", "modelId"],
+      message:
+        '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
+    });
+  }
+}
+
 const createClientInput = z
   .object({
     project: z
@@ -10370,29 +10510,7 @@ const createClientInput = z
   // Counting the branch from a NON-EMPTY config makes `{}` read as "you picked
   // neither branch", and the early return keeps the model check off a request
   // that has no config branch to pin a model on.
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    // Mirrors the v1 route's forward-client invariant. Enforced here too so an
-    // SDK/agent caller is told by the schema rather than by a 400 the published
-    // contract never predicted.
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 export type CreateClientInput = z.infer<typeof createClientInput>;
 
 export const createClientOperation: PlatformOperation<
@@ -11044,26 +11162,7 @@ const createHostInput = z
     theme: z.enum(["light", "dark"]).optional(),
     config: z.record(z.string(), z.unknown()).optional(),
   })
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 /** @deprecated Use {@link CreateClientInput}. */
 export type CreateHostInput = z.infer<typeof createHostInput>;
 
@@ -11565,7 +11664,7 @@ const createEnvironmentInput = z.object({
     .min(1)
     .optional()
     .describe(
-      "Optional standalone server group to pin. Omit to fall back to the host config's own servers."
+      "Optional standalone server group to pin. Eval and Swarm runs do not inherit the client's servers."
     ),
   modelId: z
     .string()
@@ -11691,7 +11790,7 @@ const composeStackFields = {
     .min(1)
     .optional()
     .describe(
-      "Standalone server group to pin (by ID). Omit to use the host's own servers."
+      "Standalone server group to pin (by ID). Alternatively, name servers with server or servers."
     ),
   server: z
     .string()
@@ -11739,6 +11838,12 @@ const ensureAdhocEnvironmentInput = z
       .optional()
       .describe(PROJECT_SELECTOR_DESCRIPTION),
     ...composeStackFields,
+    serverSelection: z
+      .strictObject({ mode: z.literal("none") })
+      .optional()
+      .describe(
+        "Explicitly select no servers. Swarms cannot launch without servers."
+      ),
   })
   .superRefine(refineComposeServerSelectors);
 export type EnsureAdhocEnvironmentInput = z.infer<
@@ -11995,7 +12100,7 @@ export const ensureAdhocEnvironmentOperation: PlatformOperation<
   name: "ensure_adhoc_environment",
   title: "Compose an MCPJam environment without naming it",
   description:
-    "Get or create an UNNAMED environment for a composed stack — a host plus an optional server group, model, computer image, pinned skills and granted project secrets. Deduplicated by CONTENT: the same stack always returns the same environment, and `created` is false on every call after the first. An unnamed environment is for running a combination; it does not add a permanent entry to the project's environment list. Naming one is done in the MCPJam app.",
+    "Get or create an UNNAMED environment for a composed stack — a host with servers, a server group, plugin pins or an explicit no-server selection. Optionally pin a model, computer image, skills and project secrets. Deduplicated by CONTENT: the same stack always returns the same environment, and `created` is false on every call after the first. An unnamed environment is for running a combination; it does not add a permanent entry to the project's environment list. Naming one is done in the MCPJam app.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -12004,6 +12109,7 @@ export const ensureAdhocEnvironmentOperation: PlatformOperation<
   ),
   inputSchema: ensureAdhocEnvironmentInput,
   async execute(input, { client, signal, onScopeResolved }) {
+    validateQuickServers(input);
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
       input.project
@@ -12015,6 +12121,7 @@ export const ensureAdhocEnvironmentOperation: PlatformOperation<
       signal
     );
     const body = await resolveComposeStack(client, project, stack, signal);
+    if (input.serverSelection) body.serverSelection = input.serverSelection;
     if (body.modelSelection !== undefined) {
       await assertEnvironmentModelSelectionsSupported(
         client,
@@ -13475,8 +13582,10 @@ const launchGoalRunInput = z.object({
     .max(64)
     .optional()
     .describe("Opaque id linking the sibling runs of one co-launched batch."),
+  compose: swarmComposeInput.optional(),
   environmentIds: z
     .array(z.string().trim().min(1))
+    .max(10)
     .optional()
     .describe(
       "Fan out across these project environments instead of the goal's authored targets."
@@ -13521,14 +13630,13 @@ export const launchGoalRunOperation: PlatformOperation<
       { client, signal, onScopeResolved },
       input.project
     );
+    const environmentIds = await swarmTargets(client, project, input, signal);
     const run = await client.launchGoalRun(
       {
         projectId: project.id,
         goalId,
         ...(input.swarmRunId ? { swarmRunId: input.swarmRunId } : {}),
-        ...(input.environmentIds?.length
-          ? { environmentIds: input.environmentIds }
-          : {}),
+        ...(environmentIds?.length ? { environmentIds } : {}),
         ...(input.expectedSponsored !== undefined
           ? { expectedSponsored: input.expectedSponsored }
           : {}),
@@ -13706,9 +13814,11 @@ const createGoalInput = z.object({
     .min(1)
     .optional()
     .describe("Swarm container id. Authoring provenance only."),
+  compose: swarmComposeInput.optional(),
   environmentIds: z
     .array(z.string().min(1))
     .min(1)
+    .max(10)
     .optional()
     .describe("Environments to fan out across, in order."),
   iterations: z
@@ -13761,6 +13871,7 @@ export const createGoalOperation: PlatformOperation<
       { client, signal, onScopeResolved },
       input.project
     );
+    const environmentIds = await swarmTargets(client, project, input, signal);
     const goal_ = await client.createGoal(
       {
         projectId: project.id,
@@ -13773,9 +13884,7 @@ export const createGoalOperation: PlatformOperation<
           : {}),
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.swarm !== undefined ? { swarmId: input.swarm } : {}),
-        ...(input.environmentIds !== undefined
-          ? { environmentIds: input.environmentIds }
-          : {}),
+        ...(environmentIds?.length ? { environmentIds } : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
         ...pickGoalLineage(input),
       },
@@ -19888,6 +19997,14 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  adoptEvalJourneyOperation,
+  getEvalIterationOriginOperation,
   cancelEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,

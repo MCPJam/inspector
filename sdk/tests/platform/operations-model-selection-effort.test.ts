@@ -587,7 +587,7 @@ describe("composed stacks", () => {
       client: { ...CLIENT_ROW, id: "host-1" },
     });
     await ensureAdhocEnvironmentOperation.execute(
-      { project: "Acme", host: "host-1", modelSelection: SELECTION },
+      { project: "Acme", host: "host-1", serverGroup: "group", modelSelection: SELECTION },
       context
     );
     expect(writes.at(-1)!.body).toMatchObject({

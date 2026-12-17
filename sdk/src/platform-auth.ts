@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { awaitWithSignal } from "./abort-signal.js";
+import { PlatformAuthConnectionError } from "./platform-auth-errors.js";
 import {
   readStoredAuth,
   writeStoredAuth,
@@ -107,10 +108,11 @@ export async function exchangePlatformToken(
       signal
     );
   } catch (error) {
-    throw new Error(
+    throw new PlatformAuthConnectionError(
       `${failureMessage} Could not reach ${tokenEndpoint}: ${
         error instanceof Error ? error.message : String(error)
-      }`
+      }`,
+      { cause: error }
     );
   }
 

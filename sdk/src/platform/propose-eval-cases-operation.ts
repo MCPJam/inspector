@@ -128,7 +128,7 @@ export const proposeEvalCasesOperation: PlatformOperation<
     `Turn a settled swarm run, a finished goal run, or up to ${MAX_SESSION_IDS} sessions, into proposed eval cases. Name exactly one of swarmRunId, goalRunId or sessionIds. ` +
     "A goal's case replays its replayable passing session with the fewest tool calls. With no pass, a goal that failed on every client gets a failing case from its replayable failure with the fewest tool calls. A case's expected output is the goal as the run launched it, then its judge note, and it carries the rubric's forbidden-write checks. " +
     "Returns { nextCursor?, skipped, cases }; each case's `case` saves unchanged with create_eval_cases or create_eval_suite. " +
-    "Eval judges are advisory for now, so a case with only an expected output passes whenever its run finishes. " +
+    "The destination suite determines whether the goal judge is required. " +
     `A page ends after ${DEFAULT_GOALS_PER_PAGE} goals (limit), 25 seconds or 20,000 characters; pass nextCursor back as cursor for the rest. ` +
     "Refused with CONFLICT (reason run_not_finished) while the swarm run or goal run is still going.",
   readOnly: true,

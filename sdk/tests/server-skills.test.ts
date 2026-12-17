@@ -122,6 +122,31 @@ async function makeManager(
   return { manager: manager as unknown as MCPClientManager, entry };
 }
 
+it("reports drained pages before cancellation even when the next request stalls", async () => {
+  const { manager } = await makeManager();
+  const controller = new AbortController();
+  const onPage = vi.fn();
+  vi.mocked(manager.listServerSkills)
+    .mockResolvedValueOnce({ skills: [], nextCursor: "" })
+    .mockImplementationOnce(() => {
+      controller.abort(new Error("deadline"));
+      return new Promise<never>(() => {});
+    });
+  await expect(
+    listServerSkillCatalog(manager, SERVER_ID, {
+      signal: controller.signal,
+      cacheMode: "bypass",
+      onPage,
+    })
+  ).rejects.toThrow("deadline");
+  expect(onPage).toHaveBeenCalledTimes(1);
+  expect(manager.listServerSkills).toHaveBeenLastCalledWith(
+    SERVER_ID,
+    { cursor: "" },
+    { signal: controller.signal, cacheMode: "bypass" }
+  );
+});
+
 async function refusalFrom(run: () => Promise<unknown>) {
   try {
     await run();

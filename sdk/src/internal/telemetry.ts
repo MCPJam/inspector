@@ -7,6 +7,11 @@ import {
   type SentryBuildMetadata,
   type SentryDropCounter,
 } from "./sentry-protocol.js";
+import { toolNameTags } from "./tool-name-rejection.js";
+export {
+  reportToolNameRejection,
+  toolNameRejectionTags,
+} from "./tool-name-rejection.js";
 import { rebuildSentryFacts } from "./sentry-facts.js";
 export {
   sentryEnvelopeHeaders,
@@ -49,7 +54,8 @@ const TAGS: Record<string, readonly string[]> = {
   error_origin: ["user_server", "user_config", "mcpjam", "ambiguous"],
   page_class: ["incident", "routine"],
   xaa_failure: ["authorization_rejected", "authorization_server_unknown"],
-  surface: ["mcpjam_agent", "action", "api", "desktop", "sdk"],
+  ...toolNameTags,
+  surface: ["tool_naming", "mcpjam_agent", "action", "api", "desktop", "sdk"],
   entrypoint: [
     "uploadEvalArtifact",
     "evalRunReporter.flush",
@@ -231,6 +237,15 @@ export function rebuildSentryEvent<T extends object>(
     member(source.message, options.messages ?? []) ??
     member(extra.message, options.messages ?? []);
   const message = approvedMessage ?? "telemetry_event";
+  const safeTags = tags(source.tags);
+  const naming =
+    safeTags.surface === "tool_naming"
+      ? [
+          safeTags.tool_provider,
+          safeTags.tool_harness,
+          safeTags.tool_restriction,
+        ].filter((tag): tag is string => typeof tag === "string")
+      : [];
   const breadcrumbs = Array.isArray(source.breadcrumbs)
     ? source.breadcrumbs
         .slice(-20)
@@ -273,6 +288,7 @@ export function rebuildSentryEvent<T extends object>(
     fingerprint: [
       ...(chain.values.length ? ["{{ default }}"] : []),
       chain.values.at(-1)?.type ?? message,
+      ...naming,
       ...(chain.values.length && approvedMessage ? [approvedMessage] : []),
       ...(chain.values.length && !ownedFrames.length && capturedBy
         ? [capturedBy]

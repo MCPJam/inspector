@@ -9,6 +9,18 @@ import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
 import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
+import type {
+  EstimateEvalJourneyBody,
+  PlatformEvalJourneyEstimate,
+  RunEvalJourneyBody,
+  PlatformEvalJourneyRun,
+  AdoptEvalJourneyBody,
+  PlatformEvalJourneyHead,
+  PlatformEvalJourneyPin,
+  PlatformEvalJourneyRevision,
+  PlatformSavedEvalJourney,
+  SaveEvalJourneyBody,
+} from "./eval-journeys.js";
 import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
@@ -41,6 +53,7 @@ import type {
   PlatformBrowserToolPolicy,
 } from "./types.js";
 import type { ModelSelection } from "../host-config/model-selection.js";
+import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
 import {
   DEFAULT_RATE_LIMIT_RETRIES,
@@ -78,6 +91,7 @@ import type {
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
+  PlatformEvalIterationOriginResult,
   PlatformEvalRun,
   PlatformEvalRunDecisionSummary,
   PlatformEvalRouteFacts,
@@ -749,6 +763,14 @@ export const DEFAULT_PLATFORM_USER_AGENT = `mcpjam-sdk/${readSdkVersion()}`;
 function isBrowserPage(): boolean {
   const scope = globalThis as { window?: unknown; document?: unknown };
   return scope.window !== undefined && scope.document !== undefined;
+}
+
+function evalJourneyPinPath(params: {
+  projectId: string;
+  suiteId: string;
+  caseId: string;
+}) {
+  return `/projects/${encodeURIComponent(params.projectId)}/eval-suites/${encodeURIComponent(params.suiteId)}/cases/${encodeURIComponent(params.caseId)}/journey`;
 }
 
 export class PlatformApiClient extends ReportClient {
@@ -2397,6 +2419,36 @@ export class PlatformApiClient extends ReportClient {
     );
   }
 
+  async launchClimbRound(
+    params: {
+      projectId: string;
+      climbId: string;
+      experiment: PlatformExperimentLaunch;
+      launch: Record<string, unknown>;
+    },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunCreated & { number: number }> {
+    const { projectId, climbId, ...body } = params;
+    const send = () =>
+      this.request<PlatformEvalRunCreated & { number: number }>(
+        "POST",
+        `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
+        { body, declareLaunch: true },
+        options
+      );
+    try {
+      return await send();
+    } catch (error) {
+      if (
+        options?.signal?.aborted ||
+        !(error instanceof PlatformApiError) ||
+        (error.status !== 0 && error.status < 500)
+      )
+        throw error;
+      return send();
+    }
+  }
+
   /**
    * `POST /projects/{p}/eval-runs` — validates and creates the run, then
    * detaches execution and responds 202. Poll `getEvalRun` until terminal.
@@ -3147,6 +3199,107 @@ export class PlatformApiClient extends ReportClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  listEvalJourneys(
+    params: { projectId: string; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<PlatformEvalJourneyHead>> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
+      {
+        query: { cursor: params.cursor, limit: params.limit },
+      },
+      options
+    );
+  }
+
+  getEvalJourneyRevision(
+    params: { projectId: string; revisionId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRevision> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/revisions/${encodeURIComponent(params.revisionId)}`,
+      {},
+      options
+    );
+  }
+
+  saveEvalJourney(
+    params: { projectId: string; body: SaveEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformSavedEvalJourney> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
+      { body: params.body },
+      options
+    );
+  }
+
+  getEvalJourneyPin(
+    params: { projectId: string; suiteId: string; caseId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request("GET", evalJourneyPinPath(params), {}, options);
+  }
+
+  estimateEvalJourney(
+    params: { projectId: string; body: EstimateEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyEstimate> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body },
+      options
+    );
+  }
+
+  runEvalJourney(
+    params: { projectId: string; body: RunEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRun> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
+      { body: params.body, declareLaunch: true },
+      options
+    );
+  }
+
+  adoptEvalJourney(
+    params: {
+      projectId: string;
+      suiteId: string;
+      caseId: string;
+      body: AdoptEvalJourneyBody;
+    },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request(
+      "PUT",
+      evalJourneyPinPath(params),
+      { body: params.body },
+      options
+    );
+  }
+
+  /** Verified source of the imported case used by one saved iteration. */
+  getEvalIterationOrigin(
+    params: { projectId: string; runId: string; iterationId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalIterationOriginResult> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-runs/${encodeURIComponent(
+        params.runId
+      )}/iterations/${encodeURIComponent(params.iterationId)}/origin`,
+      {},
       options
     );
   }

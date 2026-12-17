@@ -963,6 +963,7 @@ describe("MCPJam containment refusals", () => {
   it.each([
     ["platform_free_budget_exhausted", "provider/mcpjam_platform_budget"],
     ["account_suspended", "account/suspended"],
+    ["request_body_too_large", "chat/request_too_large"],
   ])(
     "preserves %s without reporting provider authentication failure",
     (code, slug) => {
@@ -1291,4 +1292,89 @@ it("classifies failed generation without blaming the user MCP server", () => {
   expect(normalized.slug).toBe("generation/invalid_output");
   expect(normalized.title).toBe("Generation failed");
   expect(normalized.origin).toBe("ambiguous");
+});
+
+it("classifies hosted egress unresolvable hostname failures as transport/enotfound", () => {
+  const dnsFailure = describeError(
+    new Error(
+      'Server URL hostname "nonexistent.invalid" could not be resolved, so it cannot be checked for a safe address.'
+    )
+  );
+  expect(dnsFailure.slug).toBe("transport/enotfound");
+  expect(dnsFailure.title).toBe("Host not found");
+  expect(dnsFailure.likelyCauses.length).toBeGreaterThan(0);
+  expect(dnsFailure.nextSteps.length).toBeGreaterThan(0);
+
+  const numericHostDnsFailure = describeError(
+    new Error(
+      'Server URL hostname "api-401.invalid" could not be resolved, so it cannot be checked for a safe address.'
+    )
+  );
+  expect(numericHostDnsFailure.slug).toBe("transport/enotfound");
+  expect(numericHostDnsFailure.rawCode).toBeUndefined();
+
+  const privateIpRefusal = describeError(
+    new Error(
+      'Server URL hostname "internal.corp" resolves to a private or internal address that the hosted inspector will not dial.'
+    )
+  );
+  expect(privateIpRefusal.slug).not.toBe("transport/enotfound");
+});
+
+it("preserves numeric rawCode 401 on auth class errors and 401 prose messages", () => {
+  const unauthorized = new Error("Unauthorized");
+  unauthorized.name = "UnauthorizedError";
+  expect(describeError(unauthorized)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  const mcpAuth = makeError("Auth failed", { statusCode: 401 });
+  mcpAuth.name = "MCPAuthError";
+  expect(describeError(mcpAuth)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  const mcpAuth403 = makeError("Forbidden", { statusCode: 403 });
+  mcpAuth403.name = "MCPAuthError";
+  expect(describeError(mcpAuth403)).toMatchObject({
+    slug: "auth/http_403",
+    rawCode: 403,
+  });
+
+  const combined401Then403 = Object.assign(
+    makeError("Authentication failed", {
+      statusCode: 403,
+      cause: makeError("Forbidden", { code: 403 }),
+    }),
+    {
+      name: "MCPAuthError",
+      streamableCause: makeError("Unauthorized", { code: 401 }),
+    }
+  );
+  expect(describeError(combined401Then403)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  const combined429Then403 = Object.assign(
+    makeError("Authentication failed", {
+      statusCode: 403,
+      cause: makeError("Forbidden", { code: 403 }),
+    }),
+    {
+      name: "MCPAuthError",
+      streamableCause: makeError("Too Many Requests", { code: 429 }),
+    }
+  );
+  expect(describeError(combined429Then403)).toMatchObject({
+    slug: "auth/http_403",
+    rawCode: 403,
+  });
+
+  expect(describeError(new Error("HTTP 401 Unauthorized"))).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
 });

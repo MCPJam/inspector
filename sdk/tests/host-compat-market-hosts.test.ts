@@ -52,7 +52,11 @@ describe("buildMarketHostProfiles", () => {
   it("attaches a capability matrix only to rendering hosts", () => {
     expect(profileFor("claude")?.capabilities).toBeDefined();
     expect(profileFor("cursor")?.capabilities?.message).toBe(false);
-    expect(profileFor("goose")?.capabilities?.serverTools).toBe(false);
+    expect(profileFor("goose")?.capabilities).toMatchObject({
+      serverTools: true,
+      hostContextChanged: true,
+      message: true,
+    });
     // Codex gained a matrix with the 2026-08-19 probe: it renders MCP Apps
     // via the same runtime as ChatGPT, so it is no longer headless.
     expect(profileFor("codex")?.capabilities).toBeDefined();
@@ -223,11 +227,11 @@ describe("evaluateMarketHosts (real catalog verdicts)", () => {
     expect(verdictFor("chatgpt", widget, clean)).toBe("works");
   });
 
-  it("Goose works clean but degrades when a widget uses an unsupported API", () => {
+  it("Goose supports widgets that use ui/message", () => {
     expect(verdictFor("goose", widget, clean)).toBe("works");
     expect(
       verdictFor("goose", widget, { widgetUsage: { message: ["w"] } })
-    ).toBe("degraded");
+    ).toBe("works");
   });
 
   it("Cursor degrades a widget that uses ui/message (Cursor lacks it)", () => {

@@ -138,6 +138,9 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   // The guest input cap refused the request before any provider work. Signing
   // in, or sending less, is the fix.
   "account/guest_input_too_large": "user_config",
+  // The hosted chat body-limit middleware refused the request before any model
+  // call. Shortening the message or trimming history is the fix.
+  "chat/request_too_large": "user_config",
   "provider/mcpjam_limit_daily": "user_config",
   "provider/mcpjam_limit_monthly": "user_config",
   "provider/mcpjam_limit_insufficient": "user_config",
@@ -1010,6 +1013,20 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ],
     "request-too-large-for-a-guest",
     "warning"
+  ),
+  "chat/request_too_large": entry(
+    "chat/request_too_large",
+    "Couldn't send because the request is too large",
+    "This chat and its tool results exceed the 5 MB chat size limit.",
+    [
+      "The latest message, attachments or earlier tool results pushed the request past the 5 MB chat size limit.",
+    ],
+    [
+      "Shorten your latest message or remove large attachments, then send again.",
+      "Edit an earlier message before a large tool result, or start a new chat.",
+    ],
+    "provider-errors",
+    "warning",
   ),
   "provider/mcpjam_limit": entry(
     "provider/mcpjam_limit",
