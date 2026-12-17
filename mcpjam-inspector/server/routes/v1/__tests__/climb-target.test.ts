@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { Context } from "hono";
+import { expect, it, vi } from "vitest";
 import { McpServer } from "@modelcontextprotocol/server";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import {
@@ -8,7 +9,8 @@ import {
   verifyRoundTarget,
   roundPair,
 } from "../climb-target.js";
-import type { ExperimentLaunch } from "../climb-launch.js";
+import { submitRound, preflightRoundCell } from "../climb-io.js";
+import { registerRound, type ExperimentLaunch } from "../climb-launch.js";
 
 const control = {
   kind: "preview" as const,
@@ -162,4 +164,29 @@ it("refuses changed schemas, missing names, another build and pagination at invo
   expect(() => invoke("search", { tools: [...tools, ...tools] })).toThrow();
   tools[0].inputSchema.type = "string";
   expect(() => invoke("search", { tools })).toThrow();
+});
+
+vi.mock("../climb-io.js", () => ({
+  submitRound: vi.fn(),
+  preflightRoundCell: vi.fn(),
+}));
+
+it("only the winning caller can recheck its own iteration with the original executor", async () => {
+  const c = new Context(new Request("https://example.test"));
+  const submit = vi.mocked(submitRound);
+  submit.mockResolvedValueOnce({ number: 2, ownsExecution: false })
+    .mockResolvedValueOnce({ number: 2, ownsExecution: true });
+  expect(await registerRound(c, request, "r")).not.toHaveProperty("preflight");
+  const receipt = await registerRound(c, request, "r");
+  if (!("preflight" in receipt)) throw new Error("Missing preflight");
+  const signal = new AbortController().signal;
+  const identity = { runId: "r", iterationId: "i" };
+  await expect(receipt.preflight({ ...identity, runId: "other" }, signal)).rejects.toThrow();
+  await expect(receipt.preflight(identity, AbortSignal.abort())).rejects.toThrow();
+  expect(preflightRoundCell).not.toHaveBeenCalled();
+  vi.mocked(preflightRoundCell).mockRejectedValue(new Error("Stopped"));
+  await expect(receipt.preflight(identity, signal)).rejects.toThrow("Stopped");
+  expect(preflightRoundCell).toHaveBeenCalledWith(c, {
+    ...identity, climbId: request.climbId, executorId: submit.mock.calls[1][1].executorId,
+  });
 });

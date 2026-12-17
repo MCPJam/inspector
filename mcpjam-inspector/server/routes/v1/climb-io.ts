@@ -125,3 +125,13 @@ export async function readPreviewTarget(
     { projectId, experiment },
   );
 }
+
+export async function preflightRoundCell(
+  c: Context,
+  args: { climbId: string; executorId: string; runId: string; iterationId: string },
+): Promise<import("../../services/evals/experiment-journey.js").ExperimentCellReceipt> {
+  return (await client(c)).query(
+    makeFunctionReference<"query">("climbRounds:preflightCell"),
+    args,
+  );
+}

@@ -17,6 +17,7 @@ import {
   readClimb,
   submitRound,
   confirmRoundBuild,
+  preflightRoundCell,
   readServerName,
   readPreviewTarget,
 } from "./climb-io.js";
@@ -201,10 +202,23 @@ export async function registerRound(
       aimKey,
       summary,
     });
-    if (!receipt.ownsExecution || !resolveRoundTarget(experiment).buildId)
-      return receipt;
+    if (!receipt.ownsExecution || !experiment.pair) return receipt;
+    const preflight = async (
+      identity: { runId: string; iterationId: string },
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      if (identity.runId !== runId) throw new Error("Experiment run changed.");
+      const cell = await preflightRoundCell(c, {
+        climbId, executorId, runId, iterationId: identity.iterationId,
+      });
+      signal.throwIfAborted();
+      return cell;
+    };
+    if (!resolveRoundTarget(experiment).buildId) return { ...receipt, preflight };
     return {
       ...receipt,
+      preflight,
       verifyCompletion: async (fresh: TargetManager) => {
         const buildId = await verifyRoundTarget(experiment, fresh);
         if (buildId)
