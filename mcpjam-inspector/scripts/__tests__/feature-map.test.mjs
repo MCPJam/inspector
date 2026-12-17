@@ -176,6 +176,26 @@ test("every alias key is a real surface id, with at least one alias", () => {
   }
 });
 
+test("the system prompt is edited on the client screen, not Prompts", () => {
+  // Only the files that name surfaces: scanning the whole client is slow.
+  const dir = mkdtempSync(join(tmpdir(), "mcpjam-feature-map-"));
+  try {
+    for (const rel of Object.values(SOURCES)) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), read(rel));
+    }
+    const map = buildFeatureMap(dir);
+    const edit = rankSurfaces(map, "where I edit the system prompt");
+    assert.equal(edit.ranked[0].id, "hosts");
+    assert.equal(edit.confident, true);
+    const prompts = rankSurfaces(map, "prompts");
+    assert.equal(prompts.ranked[0].id, "prompts");
+    assert.equal(prompts.confident, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("words split camelCase, drop stopwords and meet at a common stem", () => {
   assert.deepEqual(words("the TracingTabs thing"), ["trac", "tab"]);
   assert.deepEqual(words("traces"), words("tracing"));

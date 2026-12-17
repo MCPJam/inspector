@@ -1,5 +1,6 @@
 {
   "home": ["landing page"],
+  "hosts": ["system prompt"],
   "host-compare": ["caniuse", "capability matrix"],
   "conformance": ["spec compliance", "protocol tests"],
   "oauth-flow": ["auth debugger"],
