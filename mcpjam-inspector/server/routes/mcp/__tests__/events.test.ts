@@ -454,7 +454,7 @@ describe("local events routes", () => {
     expect(rotated.status).toBe(200);
   });
 
-  it.each(["Subscribe", "Resume"])("%s replaces a terminated webhook in place", async (action) => {
+  it.each(["Subscribe", "Resume", "ResumeThenPause"])("%s replaces a terminated webhook in place", async (action) => {
     const document_id = "restart_" + action;
     const request = {
       serverId: SERVER_ID,
@@ -477,6 +477,22 @@ describe("local events routes", () => {
       error: { code: -32012, message: "Forbidden" },
     });
     expect((await current()).observedState).toBe("terminated");
+    if (action === "ResumeThenPause") {
+      const subscribe = manager.subscribeServerEvents.bind(manager);
+      const spy = vi.spyOn(manager, "subscribeServerEvents").mockImplementationOnce(async (...args) => {
+        const result = await subscribe(...args);
+        await call("POST", `/subscriptions/${id}/state`, { desiredState: "paused" });
+        return result;
+      });
+      try {
+        await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+        await vi.waitFor(async () => expect((await current()).observedState).toBe("paused"));
+        expect(fixture.subscriptions().some((row) => row.arguments.document_id === document_id)).toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
+      return;
+    }
     const restart = action === "Subscribe"
       ? await call("POST", "/subscriptions", request)
       : await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });

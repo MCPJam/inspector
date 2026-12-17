@@ -684,8 +684,13 @@ export class LocalEventsRuntime {
       const current = this.subscriptions.get(id);
       if (!current || this.closed) return;
       if (current.record.generation !== snapshot.generation) {
-        // A user edit landed mid-step (the local CAS): drop the patch and
-        // re-evaluate against the edited record right away.
+        // Keep the edit, but give a racing pause the receiver it must unsubscribe.
+        if (current.record.desiredState === "paused" && outcome.action === "subscribed") {
+          const { slotId, callbackUrl, serverSubscriptionId } = outcome.patch;
+          if (slotId && callbackUrl && serverSubscriptionId) {
+            current.record = { ...current.record, slotId, callbackUrl, serverSubscriptionId };
+          }
+        }
         current.record = { ...current.record, nextActionAt: this.clock.now() };
       } else {
         // The patch lands on the CURRENT record — like the hosted commit on
