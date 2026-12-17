@@ -114,8 +114,14 @@ export const estimateEvalJourneySchema = z.strictObject({
   environmentId: id,
   runRole: z.literal("advisory").optional(),
 });
+const reviewedSelection = {
+  selection: estimateEvalJourneySchema.extend({ projectId: id }),
+};
 export const runEvalJourneySchema = estimateEvalJourneySchema.extend({
-  reviewedCapability: reviewedJourneyCapabilitySchema,
+  reviewedCapability: z.union([
+    reviewedJourneyCapabilitySchema.options[0].extend(reviewedSelection),
+    reviewedJourneyCapabilitySchema.options[1].extend(reviewedSelection),
+  ]),
   idempotencyKey: id.max(256),
   confirmSpend: z.literal(true),
 });

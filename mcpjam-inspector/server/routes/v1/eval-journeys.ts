@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { Hono, type Context } from "hono";
 import { makeFunctionReference } from "convex/server";
 import {
@@ -121,7 +122,13 @@ evalJourneys.post(`${journeysPath}/estimate`, async (c) => {
       journeyProjectId,
     });
     if (!quote.journeyCapability) throw unsupportedJourneyLaunch();
-    return v1Resource(c, quote);
+    return v1Resource(c, {
+      ...quote,
+      journeyCapability: {
+        ...quote.journeyCapability,
+        selection: { projectId: journeyProjectId, ...input },
+      },
+    });
   } catch (error) {
     throw asJourneyRefusal(error) ?? journeyError(error, "Journey estimate");
   }
@@ -136,6 +143,22 @@ evalJourneys.post(
       runEvalJourneySchema,
       await readJsonObjectBody(c),
     );
+    const { selection: reviewed, ...capability } = input.reviewedCapability;
+    const requested = {
+      projectId,
+      suiteId: input.suiteId,
+      caseId: input.caseId,
+      revisionId: input.revisionId,
+      environmentId: input.environmentId,
+      ...(input.runRole && { runRole: input.runRole }),
+    };
+    if (!isDeepStrictEqual(reviewed, requested)) {
+      throw new WebRouteError(
+        409,
+        ErrorCode.JOURNEY_STALE_PIN,
+        "Refresh the estimate and review the selected Journey.",
+      );
+    }
     const { runId, suiteId, status } = await startHostedEval(
       c,
       {
@@ -143,7 +166,7 @@ evalJourneys.post(
         ...selection(input),
         tests: [],
         suiteRerun: true,
-        reviewedCapability: input.reviewedCapability,
+        reviewedCapability: capability,
         idempotencyKey: input.idempotencyKey,
       },
       "api",

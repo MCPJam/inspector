@@ -235,7 +235,7 @@ const reviewedCapability = {
 const confirmed = {
   ...selected,
   idempotencyKey: "launch-once",
-  reviewedCapability,
+  reviewedCapability: { ...reviewedCapability, selection: { projectId, ...selected } },
   confirmSpend: true as const,
 };
 
@@ -252,7 +252,7 @@ it("quotes exactly the selected pin once and preserves stale selection errors", 
   const api = client();
   await expect(
     api.estimateEvalJourney({ projectId, body: selected }),
-  ).resolves.toEqual(quote);
+  ).resolves.toEqual({ ...quote, journeyCapability: confirmed.reviewedCapability });
   expect(query.mock.calls[0][1]).toEqual({
     suiteId,
     journeyProjectId: projectId,
@@ -293,6 +293,15 @@ it("rejects unreviewed, unconfirmed and widened requests before preflight", asyn
     );
     expect(res.status).toBe(400);
   }
+  expect(query).not.toHaveBeenCalled();
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+it("refuses a review from another pin before retry or spend", async () => {
+  await expect(client().runEvalJourney({
+    projectId,
+    body: { ...confirmed, revisionId: "v".repeat(32) },
+  })).rejects.toMatchObject({ status: 409, details: { reason: "JOURNEY_STALE_PIN" } });
   expect(query).not.toHaveBeenCalled();
   expect(mutation).not.toHaveBeenCalled();
 });

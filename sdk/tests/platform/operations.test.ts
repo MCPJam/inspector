@@ -2693,6 +2693,9 @@ describe("operation catalog consistency", () => {
       confirmSpend: true,
       idempotencyKey: "one",
       reviewedCapability: {
+        selection: {
+          projectId: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+        },
         available: true,
         mockId: "m",
         mockVersion: 1,
