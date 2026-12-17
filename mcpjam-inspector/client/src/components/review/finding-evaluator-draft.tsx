@@ -199,13 +199,12 @@ export function FindingEvaluatorDraft({
           </p>
           {stale ? (
             <p role="alert">
-              The Benchmark changed. Reopen the draft to use its latest
-              revision.
+              The Benchmark changed. Reopen the draft to use the latest version.
             </p>
           ) : failed ? (
             <p role="alert">
-              Couldn’t save the evaluator. Check your access and the Benchmark
-              revision before retrying.
+              Couldn’t save the evaluator. Check your access and the latest
+              Benchmark changes, then try again.
             </p>
           ) : null}
           <AlertDialogFooter>
