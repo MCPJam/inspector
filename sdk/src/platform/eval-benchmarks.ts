@@ -35,6 +35,7 @@ export const runEvalBenchmarkSchema = planEvalBenchmarkSchema.extend({
   requestKey: id.max(128),
   allowanceId: id,
   confirmSpend: z.literal(true),
+  verification: z.literal(true).optional(),
   approveNarrowing: z.literal(true).optional(),
 });
 

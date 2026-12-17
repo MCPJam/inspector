@@ -128,6 +128,7 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
     pins,
     requestKey,
     allowanceId,
+    verification,
     approveNarrowing,
     ...scope
   } = parseWithSchema(runEvalBenchmarkSchema, await readJsonObjectBody(c));
@@ -138,6 +139,7 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
     pins,
     requestKey,
     allowanceId,
+    verification,
     approveNarrowing,
   };
   try {

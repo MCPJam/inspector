@@ -18,6 +18,7 @@ export type BenchmarkReview = Pick<
   | "requestKey"
   | "allowanceId"
   | "pins"
+  | "verification"
   | "approveNarrowing"
 > & {
   request: PlanEvalBenchmarkBody & { projectId: string };
@@ -43,6 +44,7 @@ export function signBenchmark({ review, cellIndex, subject }: BenchmarkLaunch) {
     review.inputHash,
     review.requestKey,
     review.allowanceId,
+    ...(review.verification ? ["verification"] : []),
     !!review.approveNarrowing,
     cellIndex,
     expiresAt,
