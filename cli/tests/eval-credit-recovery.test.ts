@@ -394,7 +394,11 @@ test("eval status keeps the --suite resume when no approved case reruns", async 
         telemetry: telemetryDisabled,
       })
     );
-    assert.equal(JSON.parse(json.stdout.trim()).resumeNeedsInput, undefined);
+    const document = JSON.parse(json.stdout.trim());
+    assert.equal(document.resumeNeedsInput, undefined);
+    assert.deepEqual(document.resume.arguments.accounts, [
+      { serverId: "srv-1", accountId: "acct-picked" },
+    ]);
   } finally {
     process.exitCode = 0;
     await server.close();
