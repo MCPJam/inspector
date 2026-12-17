@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "@/shared/types";
+import { ComposerResolveError } from "@/components/environment-composer/resolve-stacks";
 import {
   act,
   fireEvent,
@@ -651,6 +652,28 @@ it("falls back to generic text instead of raw error.message when an error has no
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Couldn't save replacements. Try again.");
   expect(alert.textContent).not.toContain("ECONNRESET");
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it("keeps ComposerResolveError recovery guidance when target resolution fails", async () => {
+  const onDone = vi.fn();
+  mocks.resolve.mockRejectedValueOnce(
+    new ComposerResolveError(
+      "NO_SERVER_GROUP",
+      "Pick a server or group before continuing.",
+    ),
+  );
+
+  render(
+    <SwarmRerunRepairDialog projectId="project" goal={goal} onDone={onDone} />,
+  );
+
+  fireEvent.click(screen.getByText("Choose organization target"));
+  fireEvent.click(screen.getByRole("button", { name: "Save replacements" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Pick a server or group before continuing.",
+  );
   expect(onDone).not.toHaveBeenCalled();
 });
 

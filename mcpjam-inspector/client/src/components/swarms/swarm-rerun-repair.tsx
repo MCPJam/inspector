@@ -24,6 +24,7 @@ import {
   stackFromEnvironment,
   type EnvironmentComposerState,
 } from "@/components/environment-composer/environment-stack";
+import { ComposerResolveError } from "@/components/environment-composer/resolve-stacks";
 import { useComposerResolver } from "@/components/environment-composer/use-composer-resolver";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useAvailableModels } from "@/hooks/use-available-models";
@@ -468,7 +469,11 @@ export function SwarmRerunRepairDialog({
         onDone(true, formatPartialFailureNotice(savedCount, failures));
       }
     } catch (cause) {
-      setError(structuredBackendErrorMessage(cause) ?? SAVE_FAILURE_FALLBACK);
+      setError(
+        cause instanceof ComposerResolveError
+          ? cause.message
+          : (structuredBackendErrorMessage(cause) ?? SAVE_FAILURE_FALLBACK),
+      );
     } finally {
       setBusy(false);
     }
