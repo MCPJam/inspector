@@ -2060,6 +2060,51 @@ describe("Swarm run page and Overview — read from the server", () => {
     expect(screen.queryByTestId("swarm-run-window-notice")).toBeNull();
   });
 
+  it("keeps an older swarm run open while a new run moves the page cursor", async () => {
+    const [first] = overview.runs;
+    const older = withGroup(
+      { ...first!, runId: "run-older", createdAt: 1 },
+      "wave-older",
+    );
+    const newRun = withGroup(
+      { ...first!, runId: "run-new", createdAt: first!.createdAt + 1 },
+      "wave-new",
+    );
+    const movedCursor = { createdAt: 456, creationTime: 456.5 };
+    const olderPage = { ...overview, runs: [older], continueBefore: null };
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(OLDER_CURSOR) ? olderPage : undefined;
+    swarmRunOverride = (id) => swarmRunViewOf([older], id);
+    const tab = () => (
+      <SwarmsTab projectId="proj-1" isAuthenticated swarmId="wave-older" />
+    );
+    const { rerender } = render(tab());
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
+
+    overviewData = {
+      ...overview,
+      runs: [newRun, ...overview.runs],
+      continueBefore: movedCursor,
+    };
+    rerender(tab());
+
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: movedCursor },
+    });
+    expect(screen.getByTestId("swarm-run-detail")).toBeTruthy();
+    expect(screen.queryByTestId("swarm-run-detail-loading")).toBeNull();
+
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(movedCursor) ? olderPage : undefined;
+    rerender(tab());
+
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
+    expect(screen.queryByTestId("swarm-run-detail-loading")).toBeNull();
+    expect(screen.queryByTestId("swarm-run-window-notice")).toBeNull();
+  });
+
   it("names the page for the swarm the swarm run says it was launched for", async () => {
     swarmRunOverride = (id) => ({
       ...swarmRunViewOf(overview.runs, id)!,

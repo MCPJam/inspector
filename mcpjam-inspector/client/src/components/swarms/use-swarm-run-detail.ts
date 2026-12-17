@@ -39,9 +39,14 @@ export function useSwarmRunDetail(
     queryable ? (projectId as string) : null,
     view?.runs.length ? view.swarmRunId : undefined,
   );
+  // A refresh that moves the cursor keeps the last overview, which still
+  // holds this swarm run; only the search back for it waits for every page.
+  const held =
+    view != null &&
+    overview?.swarmRuns.some((run) => run.swarmRunId === view.swarmRunId);
   const wave = useMemo(
     () =>
-      view && overview && !loadingOlder
+      view && overview && (!loadingOlder || held)
         ? swarmRunWave(
             view,
             view.runs.map((run) => run.runId),
@@ -49,7 +54,7 @@ export function useSwarmRunDetail(
             view.swarmName,
           )
         : null,
-    [view, overview, loadingOlder],
+    [view, overview, loadingOlder, held],
   );
   return { view, wave };
 }
