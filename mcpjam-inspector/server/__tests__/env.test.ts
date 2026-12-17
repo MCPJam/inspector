@@ -313,14 +313,14 @@ describe("env loader", () => {
     expect(getInspectorClientRuntimeConfigScript()).toBeNull();
   });
 
-  it("exposes publicOrigin from MCPJAM_PUBLIC_ORIGIN, MCPJAM_INSPECTOR_PUBLIC_URL, or BASE_URL", () => {
+  it("exposes publicOrigin from MCPJAM_PUBLIC_ORIGIN or MCPJAM_INSPECTOR_PUBLIC_URL and ignores BASE_URL", () => {
     expect(getInspectorClientRuntimeConfig()).not.toHaveProperty(
       "publicOrigin",
     );
 
-    process.env.BASE_URL = "https://base.example.com/app/";
-    expect(getInspectorClientRuntimeConfig().publicOrigin).toBe(
-      "https://base.example.com",
+    process.env.BASE_URL = "http://127.0.0.1:6274";
+    expect(getInspectorClientRuntimeConfig()).not.toHaveProperty(
+      "publicOrigin",
     );
 
     process.env.MCPJAM_INSPECTOR_PUBLIC_URL =

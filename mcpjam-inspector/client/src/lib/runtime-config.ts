@@ -86,8 +86,8 @@ export function isPlatformAgentEnabled(): boolean {
 }
 
 /**
- * The deployment's configured public origin (`MCPJAM_PUBLIC_ORIGIN`,
- * `MCPJAM_INSPECTOR_PUBLIC_URL`, or `BASE_URL`), when set on the server.
+ * The deployment's configured public origin (`MCPJAM_PUBLIC_ORIGIN` or
+ * `MCPJAM_INSPECTOR_PUBLIC_URL`), when set on the server.
  */
 export function getRuntimePublicOrigin(): string | undefined {
   return getNonEmptyString(getRuntimeConfig()?.publicOrigin);

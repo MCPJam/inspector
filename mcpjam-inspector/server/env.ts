@@ -27,7 +27,7 @@ export interface InspectorClientRuntimeConfig {
   sandboxOrigin?: string;
   /** Present only under `MCPJAM_PLATFORM_AGENT=off`: the browser then hides the agent. */
   platformAgentDisabled?: boolean;
-  /** Explicit public origin (`MCPJAM_PUBLIC_ORIGIN`, `MCPJAM_INSPECTOR_PUBLIC_URL`, or `BASE_URL`). */
+  /** Explicit public origin (`MCPJAM_PUBLIC_ORIGIN` or `MCPJAM_INSPECTOR_PUBLIC_URL`). */
   publicOrigin?: string;
 }
 
@@ -148,8 +148,7 @@ function normalizeHttpOrigin(url: string | undefined): string | undefined {
 function getRuntimePublicOrigin(): string | undefined {
   const raw =
     getNonEmptyEnv("MCPJAM_PUBLIC_ORIGIN") ??
-    getNonEmptyEnv("MCPJAM_INSPECTOR_PUBLIC_URL") ??
-    getNonEmptyEnv("BASE_URL");
+    getNonEmptyEnv("MCPJAM_INSPECTOR_PUBLIC_URL");
   return normalizeHttpOrigin(raw);
 }
 
