@@ -12,10 +12,18 @@ import type {
   OpenAiAppsCapabilities,
 } from "@/lib/client-styles";
 
+export const MESSAGE_CONTENT_TYPES = [
+  ["text", "Text"],
+  ["image", "Image"],
+  ["audio", "Audio"],
+  ["resource", "Embedded resource"],
+  ["resourceLink", "Resource link"],
+] as const;
+
 /** Boolean MCP Apps spec-bridge dimensions (excludes the two non-boolean fields). */
 export type McpAppsDimensionKey = Exclude<
   keyof McpAppsCapabilities,
-  "availableDisplayModes" | "widgetDisplayModeRequests" | "toolResult"
+  "availableDisplayModes" | "widgetDisplayModeRequests" | "toolResult" | "messageContent"
 >;
 
 /** Per-dimension matrix metadata. Description is shown on row hover. */

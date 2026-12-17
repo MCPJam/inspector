@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
 } from "@mcpjam/design-system/dropdown-menu";
 import { ROUTE_CHECK_LABELS } from "@/components/evals/eval-add-catalog";
+import { ROLE_LEGEND } from "@/components/evals/suite-scorer-table-model";
 import type { SimpleCaseTool } from "../simple-case/simple-case-model";
 import { SpineDragProvider, useSpineDrag } from "./spine-drag";
 
@@ -91,7 +92,7 @@ export function RouteCheckRow({
       <div className="absolute right-2 top-2 flex items-center gap-2">
         {kind === "noTools" && (
           <span className="rounded-full bg-muted px-1.5 text-[11px] font-medium leading-[18px] text-secondary-foreground dark:text-muted-foreground">
-            Required
+            {ROLE_LEGEND.required.label}
           </span>
         )}
         <DropdownMenu>
@@ -110,7 +111,9 @@ export function RouteCheckRow({
             {kind === "exactOrder" && (
               <DropdownMenuItem disabled className="items-start">
                 <div>
-                  <div className="text-xs font-medium">Required check</div>
+                  <div className="text-xs font-medium">
+                    {ROLE_LEGEND.required.label}
+                  </div>
                   <div className="text-xs font-normal">
                     Calls must follow this order, with no extra calls. Edit
                     arguments in each tool’s check.

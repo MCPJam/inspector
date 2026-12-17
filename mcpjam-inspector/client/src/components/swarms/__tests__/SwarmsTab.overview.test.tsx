@@ -21,6 +21,7 @@ import type {
   SwarmRunLaunch,
   SwarmRunView,
 } from "@/lib/swarm-run-view";
+import { setFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { swarmWaveRunStateChipClass } from "../swarm-overview-panel";
 import { describeSwarmIdentity } from "../swarm-run-header";
 import {
@@ -1234,10 +1235,32 @@ describe("Overview — empty and loading states", () => {
     expect(screen.queryByTestId("swarms-empty-hero")).toBeNull();
   });
 
-  it("falls back to the empty state — not a blank tab — when the query THROWS", async () => {
+  it("does not claim there were never runs when the plan hides older ones", async () => {
+    overviewData = { ...overviewData!, runs: [], swarmRuns: [] };
+    setFreeHistoryAccessState({ organizationId: "org-1", isLimited: true });
+    try {
+      renderTab();
+      const empty = await screen.findByTestId("swarm-overview-no-runs");
+      expect(empty).toHaveTextContent("No runs in the last 7 days");
+      expect(empty).not.toHaveTextContent("No runs yet");
+    } finally {
+      setFreeHistoryAccessState({ organizationId: null, isLimited: false });
+    }
+  });
+
+  it("reports a failed query as an error and recovers on retry", async () => {
     overviewThrows = true;
     renderTab();
-    expect(await screen.findByTestId("swarm-overview-no-runs")).toBeTruthy();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load your swarm runs",
+    );
+    expect(screen.queryByTestId("swarm-overview-no-runs")).toBeNull();
+
+    overviewThrows = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("swarm-overview-error")).toBeNull(),
+    );
   });
 
   it("renders a loading shell — not a crash — while the query is undefined", async () => {

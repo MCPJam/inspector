@@ -27,6 +27,15 @@ function renderCapability(slug: string, search = "") {
 }
 
 describe("CaniuseCapabilityPage", () => {
+  it("groups frame nesting observations for widget clients without offering emulation", () => {
+    renderCapability("double-iframed");
+    for (const [name, count] of [["Yes", 16], ["No", 3], ["No result", 2]] as const) {
+      const group = screen.getByRole("region", { name });
+      expect(within(group).getAllByRole("listitem")).toHaveLength(count);
+    }
+    expect(screen.queryByRole("link", { name: "Test this capability" })).toBeNull();
+  });
+
   it("shows the Client map and catalog dates on old reference links", () => {
     renderCapability("sampling", "?view=reference");
     expect(screen.getByRole("heading", { name: "Sampling" })).toBeVisible();
@@ -95,7 +104,9 @@ describe("CaniuseCapabilityPage", () => {
       "true",
     );
     expect(screen.getByRole("region", { name: "Client map" })).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(screen.getByRole("dialog")).toHaveClass("light");
     const download = await screen.findByRole("button", { name: "Download image" });
     await vi.waitFor(() => expect(download).toBeEnabled());
 
@@ -104,7 +115,10 @@ describe("CaniuseCapabilityPage", () => {
       const href = screen.getByRole<HTMLAnchorElement>("link", { name }).href;
       expect(new URL(href).searchParams.get("url")).toBe(url);
     }
-    expect(screen.getByRole("img", { name: /Protocol versions · 2026-07-28/ })).toBeVisible();
+    const card = screen.getByRole("img", { name: /Protocol versions · 2026-07-28/ });
+    expect(card).toBeVisible();
+    expect(card).toHaveClass("dark", "caniuse-artwork");
+    localStorage.removeItem("caniuse-theme");
   });
 
   it("uses the protocol version from a matrix link to scope the Client map", () => {
@@ -147,11 +161,15 @@ describe("CaniuseCapabilityPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows Tasks without claiming any published results", () => {
+  it("shows GitHub Copilot Desktop in the supported Tasks group", () => {
     renderCapability("mcp-tasks");
-    expect(
-      screen.getByRole("heading", { name: "Tasks" }),
-    ).toBeInTheDocument();
+    const group = screen.getByRole("region", { name: "Supported" });
+    expect(within(group).getByRole("img", { name: /GitHub Copilot Desktop/ })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Probe runs" })).toBeNull();
+  });
+
+  it("shares an extension without results without implying a failed test", () => {
+    renderCapability("client-credentials");
     expect(
       screen.getByText("No published client results yet."),
     ).toBeInTheDocument();

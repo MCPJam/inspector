@@ -197,6 +197,15 @@ import {
   updateSessionNoteOperation,
 } from "./review-operations.js";
 import {
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  adoptEvalJourneyOperation,
+} from "./eval-journey-operations.js";
+import {
   createSubmitClimbRoundOperation,
   getClimbChangesOperation,
   getClimbOperation,
@@ -13901,7 +13910,7 @@ const updateGoalInput = goalSelectorInput.extend({
     .boolean()
     .optional()
     .describe(
-      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Replacing iterations/maxTurns without this field clears it; send its current value to preserve it. Use a test account."
+      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Replacing iterations/maxTurns without this field keeps its current value; send false with iterations and maxTurns to turn it off. Use a test account."
     ),
   judge: goalJudgeInput
     .nullable()
@@ -15786,7 +15795,7 @@ const updateJourneyInput = journeySelectorInput.extend({
     .boolean()
     .optional()
     .describe(
-      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Replacing sessionsPerTarget/maxTurns without this field clears it; send its current value to preserve it. Use a test account."
+      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Replacing sessionsPerTarget/maxTurns without this field keeps its current value; send false with sessionsPerTarget and maxTurns to turn it off. Use a test account."
     ),
 });
 
@@ -16065,7 +16074,7 @@ const updateSwarmInput = swarmSelectorInput.extend({
     .boolean()
     .optional()
     .describe(
-      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Replacing iterations/maxTurns without this field clears it; send its current value to preserve it. Use a test account."
+      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Replacing iterations/maxTurns without this field keeps its current value; send false with iterations and maxTurns to turn it off. Use a test account."
     ),
 });
 
@@ -16079,7 +16088,7 @@ export const updateSwarmOperation: PlatformOperation<
   name: "update_swarm",
   title: "Update an MCPJam swarm container",
   description:
-    "Edit a swarm container. iterations (deprecated alias: sessionsPerTarget, not both) and maxTurns must be sent together — they are one config object upstream.",
+    "Edit a swarm container. iterations (deprecated alias: sessionsPerTarget, not both) and maxTurns must be sent together — they are one config object upstream; setupWrites requires that pair.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -19989,6 +19998,13 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  adoptEvalJourneyOperation,
   getEvalIterationOriginOperation,
   cancelEvalRunOperation,
   waiveEvalGateOperation,

@@ -326,7 +326,10 @@ swarms.post("/projects/:projectId/swarms", async (c) => {
       } as never,
     )) as SwarmRow;
   } catch (error) {
-    throw translateConvexWriteError(error, { resource: "Swarm" });
+    throw translateConvexWriteError(error, {
+      resource: "Swarm",
+      preserveNotFoundMessage: true,
+    });
   }
 
   return v1Resource(c, toSwarmDto(row), 201);
@@ -369,7 +372,10 @@ swarms.patch("/projects/:projectId/swarms/:swarmId", async (c) => {
       } as never,
     )) as SwarmRow;
   } catch (error) {
-    throw translateConvexWriteError(error, { resource: "Swarm" });
+    throw translateConvexWriteError(error, {
+      resource: "Swarm",
+      preserveNotFoundMessage: true,
+    });
   }
 
   return v1Resource(c, toSwarmDto(row));

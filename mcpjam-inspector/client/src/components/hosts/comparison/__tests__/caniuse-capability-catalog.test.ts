@@ -23,12 +23,61 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("shows measured message declarations independently of emulation defaults", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    for (const [key, label] of [
+      ["text", "Text"], ["image", "Image"], ["audio", "Audio"],
+      ["resource", "Embedded resource"], ["resourceLink", "Resource link"],
+    ]) {
+      const field = hostConfigField(`appsCap.messageContent.${key}`);
+      expect(field.label).toBe(`ui/message (${label})`);
+      const slug = getCaniuseCapabilityForField(field)?.slug;
+      expect(getCaniuseCapabilityBySlug(slug)?.field).toBe(field);
+      const result = (id: string) => getCaniuseSupportLabel(
+        getCaniuseSupportLevel(field, subjects[`preset:${id}`].config), field.id
+      );
+      expect(result("chatgpt")).toBe(key === "audio" ? "Undeclared" : "Declared");
+      expect(result("claude")).toBe(key === "text" ? "Declared" : "Undeclared");
+      expect(result("cursor")).toBe("Undeclared");
+      expect(result("grokbot")).toBe("Unverified");
+    }
+  });
+
+  it("keeps frame nesting results separate from iframe origin and missing data", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const field = hostConfigField("sandbox.doubleIframed");
+    expect(getCaniuseCapabilityBySlug("double-iframed")?.field).toBe(field);
+    for (const [id, result] of [
+      ["chatgpt", "Yes"],
+      ["goose", "Yes"],
+      ["mcpjam", "Yes"],
+      ["chatgpt-desktop", "No"],
+      ["codex", "No"],
+      ["github-copilot", "No"],
+      ["grokbot", "Not yet tested"],
+      ["mistral", "Not yet tested"],
+    ]) {
+      const level = getCaniuseSupportLevel(field, subjects[`preset:${id}`].config);
+      expect(getCaniuseSupportLabel(level, field.id), id).toBe(result);
+    }
+  });
+
+  it("reports all three storage APIs on GitHub Copilot Desktop", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const { config } = subjects["preset:github-copilot"];
+    for (const api of ["localStorage", "sessionStorage", "indexedDB"]) {
+      const field = hostConfigField(`sandbox.browserStorage.${api}`);
+      expect(getCaniuseSupportLevel(field, config)).toBe("supported");
+    }
+  });
+
   it("shows verified Goose widget behavior in the public fallback", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const { config } = subjects["preset:goose"];
     for (const id of [
       "appsCap.serverTools",
       "appsCap.hostContextChanged",
+      "appsCap.message",
       "sandbox.sameOriginAppIframe",
       "toolResult.structuredContent",
       "toolResult.content.text",

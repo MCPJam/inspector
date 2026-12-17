@@ -2,6 +2,7 @@ import { Button } from "@mcpjam/design-system/button";
 import type { Predicate } from "@mcpjam/sdk/predicates";
 import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { ROLE_LEGEND } from "../suite-scorer-table-model";
 import { EvaluatorKindBadge } from "./evaluator-kind-badge";
 import { EvaluatorPresetIcon } from "./evaluator-preset-icon";
 import { useEvaluatorLibraryEnabled } from "./evaluator-library-flag";
@@ -191,7 +192,7 @@ export function EvaluatorStageRows<Row extends { id: string }>({
                         </Button>
                       ) : null}
                       <span className="rounded-sm border border-border/60 px-1.5 py-px text-[10px] uppercase tracking-[0.06em] text-muted-foreground">
-                        Advisory
+                        {ROLE_LEGEND.advisory.label}
                       </span>
                     </span>
                   </li>

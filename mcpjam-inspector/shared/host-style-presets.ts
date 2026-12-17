@@ -301,6 +301,16 @@ export const HOST_STYLE_CAPABILITIES = {
     mcpAppsCapabilities: {
       ...MCP_APPS_NO_CLAIMS_SURFACE,
       ...{
+        toolCancelled: true,
+        resourcePrefersBorder: true,
+        cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+        cspResourceDomains: {
+          script: true,
+          stylesheet: true,
+          image: true,
+          font: true,
+          media: true,
+        },
         hostContextChanged: true,
         resourceTeardown: true,
         toolInfo: true,
