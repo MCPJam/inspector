@@ -1,4 +1,4 @@
-import { journeyStepFields } from "../services/evals/journey-dispatch.js";
+import { journeyScopeCheck, journeyStepFields } from "../services/evals/journey-dispatch.js";
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
 import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
@@ -4267,6 +4267,8 @@ async function processOneStep(ctx: StepContext): Promise<{
   // model's turn. Marked HERE, at the handover, not once a response comes
   // back: a provider that rejects the request outright still failed as the
   // model, while a throw in the preparation above genuinely is ours.
+  const checkScope = journeyScopeCheck(extraBodyFields);
+  if (checkScope) await checkScope();
   onModelHandover?.();
   let admissionAttempts = 0;
   res = await withModelStepAdmissionRetry(

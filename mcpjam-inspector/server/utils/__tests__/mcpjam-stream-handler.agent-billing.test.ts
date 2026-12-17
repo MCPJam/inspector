@@ -153,6 +153,16 @@ describe("Ask MCPJam billing claim on the wire", () => {
     expect((await runTurn()).body).not.toHaveProperty("evalAttempt");
   });
 
+  it("does not fetch after a bounded Experiment loses scope", async () => {
+    const recheck = vi.fn(async () => { throw new Error("Target changed"); });
+    await runTurn(journeyFields({
+      runId: "run", iterationId: "iteration", planHash: "plan", inputHash: "input",
+      cellIndex: 0, requestKey: "request", phase: "fixed", turn: 0, step: 0,
+    }, { maxOutputTokens: 512, maxSteps: 1 }, recheck));
+    expect(recheck).toHaveBeenCalledOnce();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it("refuses a turn the backend did not confirm as platform-paid", async () => {
     // The failure this guards: a backend that predates `billingFeature`
     // ignores it as an unknown body field, bills the customer's org, and
