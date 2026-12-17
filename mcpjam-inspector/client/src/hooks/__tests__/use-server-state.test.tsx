@@ -2267,22 +2267,22 @@ describe("useServerState OAuth callback failures", () => {
       [
         "an error, keeping only its code",
         "error=access_denied&error_description=Call+555-0100+to+restore+access",
-        "The response had no `state`, so MCPJam can't confirm it belongs to this sign-in. Error code: access_denied. Reconnect to try again.",
+        "MCPJam couldn't confirm that this response belongs to your sign-in (access_denied). Reconnect to try again.",
       ],
       [
         "an error whose code is a sentence",
         "error=Call+555-0100",
-        "The response had no `state`, so MCPJam can't confirm it belongs to this sign-in. Reconnect to try again.",
+        "MCPJam couldn't confirm that this response belongs to your sign-in. Reconnect to try again.",
       ],
       [
         "a code, which is never redeemed",
         "code=stateless-code",
-        "The response had no `state`, so MCPJam can't confirm it belongs to this sign-in. Reconnect to try again.",
+        "MCPJam couldn't confirm that this response belongs to your sign-in. Reconnect to try again.",
       ],
       [
         "an empty state",
         "code=stateless-code&state=",
-        "The response had no `state`, so MCPJam can't confirm it belongs to this sign-in. Reconnect to try again.",
+        "MCPJam couldn't confirm that this response belongs to your sign-in. Reconnect to try again.",
       ],
       [
         "nothing but the marker, after a reload",
@@ -2579,7 +2579,7 @@ describe("useServerState OAuth callback failures", () => {
       act(() => elapseSignInTimeout());
 
       expect(appState.servers["demo-server"].lastError).toContain(
-        "The response had no `state`"
+        "couldn't confirm that this response"
       );
     });
 

@@ -21,7 +21,6 @@ export function describeUnconfirmedCallback(
     errorDescription === OAUTH_CALLBACK_EXPIRED_DESCRIPTION
   )
     return OAUTH_CALLBACK_EXPIRED_DESCRIPTION;
-  const detail =
-    error && ERROR_CODE.test(error) ? ` Error code: ${error}.` : "";
-  return `The response had no \`state\`, so MCPJam can't confirm it belongs to this sign-in.${detail} Reconnect to try again.`;
+  const detail = error && ERROR_CODE.test(error) ? ` (${error})` : "";
+  return `MCPJam couldn't confirm that this response belongs to your sign-in${detail}. Reconnect to try again.`;
 }

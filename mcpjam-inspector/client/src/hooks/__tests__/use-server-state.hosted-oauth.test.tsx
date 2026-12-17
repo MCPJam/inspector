@@ -800,7 +800,7 @@ describe("useServerState hosted OAuth callback guards", () => {
         expect.objectContaining({
           type: "CONNECT_FAILURE",
           name: "asana",
-          error: expect.stringContaining("The response had no `state`"),
+          error: expect.stringContaining("couldn't confirm that this response"),
         }),
       ),
     );
