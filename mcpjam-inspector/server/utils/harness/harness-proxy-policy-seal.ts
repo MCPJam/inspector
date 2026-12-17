@@ -96,6 +96,7 @@ interface SealedPolicyEnvelope {
   vn?: "legacy-first";
   /** Interactive Playground chat session id for owned-chat-query elicitation. */
   cs?: string;
+  pf?: true;
   /** The Convex-minted proxy token, verbatim. */
   t: string;
   /** The serverId this envelope was sealed for. */
@@ -127,6 +128,7 @@ export interface SealedHarnessProxyPolicy {
   toolCallTimeoutMs?: number;
   /** Interactive Playground chat session id when hosted form elicitation is allowed. */
   chatSessionId?: string;
+  playgroundForms?: true;
 }
 
 export class HarnessProxyPolicySealTooLargeError extends Error {
@@ -207,6 +209,7 @@ export function sealHarnessProxyToken(args: {
   toolCallTimeoutMs?: number;
   swarmMcpTraffic?: SwarmMcpTrafficScope;
   chatSessionId?: string;
+  playgroundForms?: true;
 }): string {
   const secret = readSecret();
   const deniedCount = Object.keys(args.policy.denied).length;
@@ -235,6 +238,7 @@ export function sealHarnessProxyToken(args: {
     ...sealedProfile(args.profile),
     ...(args.toolCallTimeoutMs !== undefined ? { tc: args.toolCallTimeoutMs } : {}),
     ...(args.chatSessionId ? { cs: args.chatSessionId } : {}),
+    ...(args.playgroundForms ? { pf: true as const } : {}),
     t: args.token,
     s: args.serverId,
     exp: Math.floor(args.expiresAtMs / 1000),
@@ -300,6 +304,7 @@ export function sealHarnessSessionEnvelope(args: {
   /** The backend-frozen Eval decision, carried so capture-on cannot be lost. */
   harnessEvidence?: HarnessEvidenceDecision;
   chatSessionId?: string;
+  playgroundForms?: true;
 }): string {
   const secret = readSecret();
   const deniedCount = Object.keys(args.policy.denied).length;
@@ -345,6 +350,7 @@ export function sealHarnessSessionEnvelope(args: {
     s: args.serverId,
     p: args.policy,
     ...(args.chatSessionId ? { cs: args.chatSessionId } : {}),
+    ...(args.playgroundForms ? { pf: true as const } : {}),
   };
   return encryptEnvelope(secret, envelope, (plaintext) =>
     createHmac("sha256", deriveIvKey(secret))
@@ -487,6 +493,7 @@ export function unsealHarnessProxyToken(
   if (envelope.cs !== undefined && (typeof envelope.cs !== "string" || !envelope.cs || envelope.cs.length > 256)) {
     return null;
   }
+  if (envelope.pf !== undefined && (envelope.pf !== true || !envelope.cs)) return null;
   if (envelope.tc !== undefined && !isRequestTimeoutMs(envelope.tc)) return null;
   return {
     token: envelope.t,
@@ -501,6 +508,7 @@ export function unsealHarnessProxyToken(
     ...(hasCorrelationKey ? { correlationKey: envelope.ck } : {}),
     ...(harnessEvidence ? { harnessEvidence } : {}),
     ...(envelope.cs ? { chatSessionId: envelope.cs } : {}),
+    ...(envelope.pf ? { playgroundForms: true as const } : {}),
     serverId: envelope.s,
     policy,
     ...(profile?.success

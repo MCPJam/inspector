@@ -5,6 +5,7 @@ import {
   sendFeedbackOperation,
   closeTunnelOperation,
   createEvalSuiteOperation,
+  createClientOperation,
   createHostOperation,
   cancelEvalRunOperation,
   listEvalCheckReposOperation,
@@ -2671,6 +2672,44 @@ describe("operation catalog consistency", () => {
     list_conformance_runs: {},
     get_conformance_report: { run: "r" },
     get_conformance_check: { run: "r", check: "c" },
+    list_eval_journeys: { project: "p" },
+    get_eval_journey_revision: { project: "p", revisionId: "rev" },
+    save_eval_journey: {
+      project: "p",
+      journeyId: "g",
+      expectedHeadRevision: 0,
+      idempotencyKey: "save-journey",
+      caseDefinition: {
+        title: "c",
+        steps: [{ id: "s1", kind: "prompt", prompt: "q" }],
+      },
+    },
+    get_eval_journey_pin: { project: "p", suiteId: "s", caseId: "c" },
+    estimate_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+    },
+    run_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+      confirmSpend: true,
+      idempotencyKey: "one",
+      reviewedCapability: {
+        selection: {
+          projectId: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+        },
+        available: true,
+        mockId: "m",
+        mockVersion: 1,
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
+    adopt_eval_journey: {
+      project: "p",
+      suiteId: "s",
+      caseId: "c",
+      revisionId: "rev",
+      previous: null,
+      expectedCaseRevisionNumber: 1,
+    },
     list_eval_suites: {},
     list_eval_suite_runs: { suite: "s" },
     list_eval_suite_revisions: { suite: "s" },
@@ -3038,7 +3077,7 @@ describe("operation catalog consistency", () => {
     ).toBe(false);
   });
 
-  it("marks every operation read-only except the run/call/tunnel writes", () => {
+  it("marks catalog reads and writes accurately", () => {
     const writes = new Set([
       // Creates a durable run that dials a third party's server, and — with
       // the opt-in — spends the organization's credits.
@@ -3072,6 +3111,10 @@ describe("operation catalog consistency", () => {
       // plugin package declares, written into it. Neither calls a tool.
       "set_directory_submission_evals",
       "import_directory_submission_test_cases",
+      // Saving advances the Journey head, and adoption sets the case's pin.
+      "save_eval_journey",
+      "adopt_eval_journey",
+      "run_eval_journey",
       "run_eval_suite",
       "run_eval_case",
       "cancel_eval_run",
@@ -3273,7 +3316,9 @@ describe("operation catalog consistency", () => {
       "send_feedback",
     ]);
     for (const operation of ALL_OPERATIONS) {
-      expect(operation.readOnly).toBe(!writes.has(operation.name));
+      expect(operation.readOnly, operation.name).toBe(
+        !writes.has(operation.name)
+      );
     }
     expect(
       [...writes].filter(
@@ -3474,6 +3519,21 @@ describe("getProjectServerOperation", () => {
 });
 
 describe("createHostOperation input", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "refuses %s in both current and legacy creation requests",
+    (id) => {
+      for (const op of [createClientOperation, createHostOperation]) {
+        for (const source of [
+          { template: id },
+          { config: { hostStyle: id, modelId: "gpt-4o-mini" } },
+        ]) {
+          const input = { name: "New client", ...source };
+          expect(() => op.inputSchema.parse(input)).toThrow(/ChatGPT Work/);
+        }
+      }
+    }
+  );
+
   const CONFIG = { hostStyle: "claude", systemPrompt: "" } as const;
 
   it("requires a pinned model on the config branch", () => {

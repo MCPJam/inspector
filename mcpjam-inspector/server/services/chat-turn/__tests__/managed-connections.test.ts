@@ -6,29 +6,37 @@ import {
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
-import { HOSTED_HARNESS_INPUT_VERSION } from "../../../../shared/hosted-elicitation";
+import {
+  HOSTED_ELICITATION_VERSION,
+  HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
+} from "../../../../shared/hosted-elicitation";
 import { setRequestLocal } from "../../../middleware/request-local.js";
 const m = vi.hoisted(() => ({ order: [] as string[], authorize: vi.fn(), refused: {} as Record<string, unknown>, capture: vi.fn(async (..._args: unknown[]) => {}), hostedCallback: vi.fn() }));
-const gate = vi.hoisted(() => ({ elicitation: true }));
+const gate = vi.hoisted(() => ({
+  elicitation: true,
+  capabilities: undefined as Record<string, unknown> | undefined,
+}));
 vi.mock("../../../config.js", async (original) => ({
   ...(await original<typeof import("../../../config.js")>()),
   HOSTED_MODE: true,
 }));
-vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => ({
-  ...(await original<
-    typeof import("../../../routes/web/hosted-elicitation.js")
-  >()),
-  resolveElicitationGate: () => ({
-    effectiveClientCapabilities: undefined,
-    enabled: gate.elicitation,
-  }),
-  HostedElicitationBridge: class {
-    callback = m.hostedCallback;
-    async dispose() {
-      m.order.push("withdraw elicitations");
-    }
-  },
-}));
+vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => {
+  const actual = await original<typeof import("../../../routes/web/hosted-elicitation.js")>();
+  return {
+    ...actual,
+    resolveElicitationGate: (args: Parameters<typeof actual.resolveElicitationGate>[0]) =>
+      args.clientVersion !== undefined
+        ? actual.resolveElicitationGate({ ...args, serviceCredentialAvailable: true })
+        : { effectiveClientCapabilities: gate.capabilities, enabled: gate.elicitation },
+    HostedElicitationBridge: class {
+      callback = m.hostedCallback;
+      async dispose() {
+        m.order.push("withdraw elicitations");
+      }
+    },
+  };
+});
 vi.mock("../../../routes/web/auth.js", async (original) => ({
   ...(await original<typeof import("../../../routes/web/auth.js")>()),
   createAuthorizedManager: m.authorize.mockImplementation(async () => ({
@@ -75,6 +83,7 @@ const setup = {
   modelDefinition: { id: "openai/gpt-5-mini", provider: "openai" },
   turnMode: "interactive",
   isHostAuthoritative: false,
+  executionTarget: { kind: "adhoc", projectId: "project-1" },
   effectiveServerIds: ["server-1"],
   effectiveServerNames: ["Server"],
   resolvedExecution: {},
@@ -189,6 +198,12 @@ describe("managed connection ownership", () => {
       rail: "hosted" as const,
     },
     {
+      harness: "opencode" as const,
+      expected: false,
+      resolved: false,
+      rail: "hosted" as const,
+    },
+    {
       harness: "cursor" as const,
       expected: false,
       resolved: false,
@@ -270,42 +285,123 @@ describe("managed connection ownership", () => {
     },
   );
 
-  it("installs owned input and MRTR collector for hosted Claude Code even without native forwarding", async () => {
+  it.each([
+    { harness: "claude-code", native: true, proxy: true, collector: true },
+    { harness: "codex", native: true, proxy: false, collector: true },
+    { harness: "opencode", native: false, proxy: false, collector: true },
+    { harness: "opencode", noOptIn: true, collector: false },
+    { harness: "opencode", surface: "share_link", collector: false },
+    { harness: "opencode", noHost: true, collector: false },
+    { harness: "opencode", urlOnly: true, collector: false },
+    { harness: "opencode", guest: true, collector: false },
+  ] as const)("gates the Playground forms change: %o", async (test) => {
     vi.stubEnv("HARNESS_NATIVE_FORWARDING", "false");
+    gate.capabilities = { elicitation: "urlOnly" in test ? { url: {} } : { form: {} } };
     m.authorize.mockClear();
     const resources = new TurnResources((error) => {
       throw error;
     });
     const app = new Hono();
     app.post("/", async (c) => {
+      if ("guest" in test) c.set("guestId", "guest");
       const prepared = await prepareManagedConnections({
         c,
-        rawBody: { hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION },
+        rawBody: {
+          hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+          ...("noOptIn" in test ? {} : { hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION }),
+        },
         bearerToken: "bearer",
         rpcCollector: createHostedRpcLogCollector({}),
         resources,
         setup: {
           ...setup,
           turnRail: "hosted",
-          hostId: "host",
+          hostId: "noHost" in test ? undefined : "host",
+          surface: "surface" in test ? test.surface : undefined,
           isHostAuthoritative: false,
-          resolvedExecution: { ...setup.resolvedExecution, harness: "claude-code" },
+          resolvedExecution: { ...setup.resolvedExecution, harness: test.harness },
         },
         onOAuthServerUrls: () => {},
       });
-      return c.json({ ownedInput: prepared.harnessOwnedInput });
+      return c.json({ ownedInput: prepared.harnessOwnedInput, proxy: prepared.playgroundProxyForms });
     });
-    const response = await app.request("/", { method: "POST" });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ownedInput: true });
-    const authorizeOptions = m.authorize.mock.calls.at(-1)?.[7] as
-      | { mrtrInputCollectorForServer?: (serverId: string, orgId?: string) => unknown }
-      | undefined;
-    expect(
-      authorizeOptions?.mrtrInputCollectorForServer?.("srv-1", "ordinary-org"),
-    ).toBeTypeOf("function");
-    await resources.dispose();
+    try {
+      const response = await app.request("/", { method: "POST" });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        ownedInput: "native" in test && test.native,
+        proxy: "proxy" in test && test.proxy,
+      });
+      const authorizeOptions = m.authorize.mock.calls.at(-1)?.[7] as
+        | { mrtrInputCollectorForServer?: (serverId: string, orgId?: string) => unknown }
+        | undefined;
+      expect(typeof authorizeOptions?.mrtrInputCollectorForServer?.("server-1", "ordinary-org")).toBe(
+        test.collector ? "function" : "undefined",
+      );
+    } finally {
+      gate.capabilities = undefined;
+      await resources.dispose();
+    }
   });
+
+  it.each([
+    { harness: "claude-code", paneSupportsForm: true },
+    { harness: "claude-code", paneSupportsForm: false },
+    { harness: "opencode", paneSupportsForm: true },
+    { harness: "opencode", paneSupportsForm: false },
+  ] as const)(
+    "uses the saved $harness pane's form capabilities ($paneSupportsForm), not the shared client",
+    async ({ harness, paneSupportsForm }) => {
+      const forms = { elicitation: { form: {} } };
+      const resources = new TurnResources((error) => {
+        throw error;
+      });
+      const app = new Hono();
+      app.post("/", async (c) => {
+        const prepared = await prepareManagedConnections({
+          c,
+          rawBody: {
+            hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+            hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
+          },
+          bearerToken: "bearer",
+          rpcCollector: createHostedRpcLogCollector({}),
+          resources,
+          setup: {
+            ...setup,
+            hostedBody: {
+              ...setup.hostedBody,
+              hostedElicitationVersion: HOSTED_ELICITATION_VERSION,
+              clientCapabilities: paneSupportsForm ? {} : forms,
+            },
+            hostId: "saved-host",
+            executionTarget: { kind: "host", hostId: "saved-host" },
+            hostRuntimeConfig: {
+              hostId: "saved-host",
+              clientCapabilities: paneSupportsForm ? forms : undefined,
+            },
+            resolvedExecution: { ...setup.resolvedExecution, harness },
+          },
+          onOAuthServerUrls: () => {},
+        });
+        return c.json({ proxy: prepared.playgroundProxyForms });
+      });
+      try {
+        const response = await app.request("/", { method: "POST" });
+        expect(await response.json()).toEqual({
+          proxy: paneSupportsForm && harness === "claude-code",
+        });
+        const authorizeOptions = m.authorize.mock.calls.at(-1)?.[7] as
+          | { mrtrInputCollectorForServer?: (serverId: string, orgId?: string) => unknown }
+          | undefined;
+        expect(typeof authorizeOptions?.mrtrInputCollectorForServer?.("server-1", "ordinary-org")).toBe(
+          paneSupportsForm ? "function" : "undefined",
+        );
+      } finally {
+        await resources.dispose();
+      }
+    },
+  );
 
   it.each([true, false])(
     "resolves the bearer again for a 401 refresh, an exchanged token's too: %s",

@@ -2623,6 +2623,7 @@ contract:recordedAppTraceSchema	not-applicable undocumented
 contract:recordedToolCallSchema	app-internal
 contract:referenceWindowShare	app-internal
 contract:renderGoalJudgeTemplate	not-applicable undocumented
+contract:resolveCaseAcceptancePolicy	app-internal
 contract:resolveEvalGradingIterations	not-applicable undocumented
 contract:resolveEvalGradingValidityPolicy	not-applicable undocumented
 contract:resolveEvaluatorDefinition	not-applicable undocumented
@@ -2997,6 +2998,7 @@ host-config/templates:DEFAULT_HOST_STYLE_V2	app-internal
 host-config/templates:DEFAULT_HOST_TEMPLATE_ID	app-internal
 host-config/templates:DEFAULT_REQUEST_TIMEOUT_MS	not-applicable undocumented
 host-config/templates:DEFAULT_TEMPLATE_MODEL_ID	app-internal
+host-config/templates:GITHUB_COPILOT_FONT_CSS	app-internal
 host-config/templates:GOOSE_FONT_CSS	app-internal
 host-config/templates:GOOSE_PLATFORM	app-internal
 host-config/templates:HOST_TEMPLATES	app-internal
@@ -3012,6 +3014,7 @@ host-config/templates:getMcpJamStyleVariables	app-internal
 host-config/templates:getMistralStyleVariables	app-internal
 host-config/templates:getSlackStyleVariables	app-internal
 host-config/templates:getVscodeStyleVariables	app-internal
+host-config/templates:retiredTemplateError	app-internal
 host-config/templates:seedFromHostTemplate	app-internal
 host-config/templates:seedHostTemplate	app-internal
 host-config:EVENT_DELIVERY_MODES	not-applicable undocumented
@@ -3433,6 +3436,8 @@ platform:SESSION_EXPORT_MAX_WAIT_SECONDS	app-internal
 platform:SHOW_SERVERS_DOCTOR_CONCURRENCY	not-applicable undocumented
 platform:SWARM_FUNDING_CHANGED_CODE	not-applicable undocumented
 platform:addSessionNoteOperation	app-internal
+platform:adoptEvalJourneyOperation	app-internal
+platform:adoptEvalJourneySchema	app-internal
 platform:archiveEnvironmentOperation	not-applicable undocumented
 platform:archiveGoalOperation	app-internal
 platform:archiveJourneyOperation	not-applicable undocumented
@@ -3527,6 +3532,8 @@ platform:duplicateClientOperation	app-internal
 platform:duplicateHostOperation	not-applicable undocumented
 platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
+platform:estimateEvalJourneyOperation	app-internal
+platform:estimateEvalJourneySchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
@@ -3565,6 +3572,8 @@ platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
 platform:getEvalIterationOriginOperation	app-internal
 platform:getEvalIterationTraceOperation	app-internal
+platform:getEvalJourneyPinOperation	app-internal
+platform:getEvalJourneyRevisionOperation	app-internal
 platform:getEvalRunDisclosureOperation	app-internal
 platform:getEvalRunGateOperation	app-internal
 platform:getEvalRunOperation	app-internal
@@ -3649,6 +3658,7 @@ platform:listEnvironmentsOperation	app-internal
 platform:listEvalCasesOperation	app-internal
 platform:listEvalCheckReposOperation	app-internal
 platform:listEvalGithubReposOperation	app-internal
+platform:listEvalJourneysOperation	app-internal
 platform:listEvalRunIterationsOperation	app-internal
 platform:listEvalSuiteRevisionsOperation	app-internal
 platform:listEvalSuiteRunsOperation	app-internal
@@ -3753,14 +3763,19 @@ platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
 platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
+platform:reviewedJourneyCapabilitySchema	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
 platform:rotateStudyLinkOperation	app-internal
 platform:rotateUserTestingLinkOperation	not-applicable undocumented
 platform:runEvalCaseOperation	app-internal
+platform:runEvalJourneyOperation	app-internal
+platform:runEvalJourneySchema	app-internal
 platform:runEvalSuiteOperation	app-internal
 platform:runOperationWithPermalinks	app-internal
 platform:saveDirectorySubmissionTestPlanOperation	app-internal
+platform:saveEvalJourneyOperation	app-internal
+platform:saveEvalJourneySchema	app-internal
 platform:savePublishingPackRevisionOperation	app-internal
 platform:searchRegistryDirectoryOperation	app-internal
 platform:searchSessionsOperation	app-internal

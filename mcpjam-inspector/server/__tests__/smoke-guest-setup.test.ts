@@ -56,7 +56,7 @@ it("mints once and saves the cookie jar and local-access marker for every worker
   });
   expect(client.post).toHaveBeenCalledExactlyOnceWith(
     "/api/web/guest-session",
-    { data: {} },
+    { data: {}, maxRedirects: 0 },
   );
   expect(client.storageState).toHaveBeenCalledExactlyOnceWith({
     path: "/tmp/smoke-guest.json",
@@ -83,7 +83,40 @@ it("disposes the request context if setup loses its connection", async () => {
   expect(client.dispose).toHaveBeenCalledOnce();
 });
 
-it("leaves deployed target authentication unchanged", async () => {
+it("creates one real staging guest without a local access marker", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  const extraHTTPHeaders = { "X-Test-Header": "test" };
+  const use = { ...config.projects[0].use, baseURL, extraHTTPHeaders };
+  const staging = { ...config, projects: [{ ...config.projects[0], use }] };
+  const cleanup = await smokeGuestSetup(staging);
+  expect(newContext).toHaveBeenCalledExactlyOnceWith({
+    baseURL,
+    extraHTTPHeaders: { ...extraHTTPHeaders, Origin: baseURL },
+    storageState: undefined,
+  });
+  expect(client.post).toHaveBeenCalledExactlyOnceWith(
+    "/api/web/guest-session",
+    { data: {}, maxRedirects: 0 },
+  );
+  expect(client.storageState).toHaveBeenCalledOnce();
+  await cleanup?.();
+  expect(rm).toHaveBeenCalledOnce();
+});
+
+it("fails staging immediately if the guest quota is exhausted", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  const use = { ...config.projects[0].use, baseURL };
+  client.post.mockResolvedValue({ ok: () => false, status: () => 429 });
+  await expect(
+    smokeGuestSetup({ ...config, projects: [{ ...config.projects[0], use }] }),
+  ).rejects.toThrow("HTTP 429");
+  expect(client.post).toHaveBeenCalledOnce();
+  expect(client.storageState).not.toHaveBeenCalled();
+});
+
+it("leaves other deployed target authentication unchanged", async () => {
   vi.stubEnv("PLAYWRIGHT_BASE_URL", "https://staging.example.test");
   await smokeGuestSetup(config);
   expect(newContext).not.toHaveBeenCalled();

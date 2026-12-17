@@ -4,6 +4,7 @@ import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.j
 import type { HeldWebTurn } from "../services/web-clients/run-web-client-turn.js";
 import type { WebTurnVideo } from "../services/evals/web-turn-video.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
+import type { ClaudeEvidence } from "./harness/claude-evidence.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
 import { WIDGET_TOOL_VERBS } from "../services/widget-tool-verbs.js";
@@ -1003,6 +1004,7 @@ function applyToolRefresh(
 export interface MCPJamHandlerOptions
   extends hostedContextCompaction.HostedContextCompactionOptions {
   turnAuthorization?: TurnAuthorization;
+  claudeEvidence?: ClaudeEvidence;
   /**
    * The route's stage timing. A harness turn adds its stages and first text,
    * and sends its closing event to the timing's `harnessTurnEvent` sink.
@@ -1459,6 +1461,7 @@ export interface MCPJamHandlerOptions
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
   onHarnessElicitation?: HarnessElicitationHandler;
   harnessOwnedInput?: boolean;
+  playgroundProxyForms?: boolean;
   harnessOwnedTasks?: boolean;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;

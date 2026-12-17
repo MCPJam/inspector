@@ -424,6 +424,16 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "getEvalIterationTrace",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin":
     "getEvalIterationOrigin",
+  "get /projects/{projectId}/eval-journeys": "listEvalJourneys",
+  "post /projects/{projectId}/eval-journeys/estimate": "estimateEvalJourney",
+  "post /projects/{projectId}/eval-journeys/run": "runEvalJourney",
+  "post /projects/{projectId}/eval-journeys": "saveEvalJourney",
+  "get /projects/{projectId}/eval-journeys/revisions/{revisionId}":
+    "getEvalJourneyRevision",
+  "get /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey":
+    "getEvalJourneyPin",
+  "put /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey":
+    "adoptEvalJourney",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/steps":
     "getEvalRunSteps",
 

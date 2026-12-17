@@ -1,11 +1,24 @@
 import { isDeepStrictEqual } from "node:util";
-import { liveSkillTarget, previewTrace, type PreviewSkillTarget } from "./experiment-skill-evidence.js";
+import {
+  readClimbServerInstructionLabel,
+  type ClimbServerInstructionLabel,
+} from "./climb-server-instruction-label.js";
+import { liveSkillTarget, previewTrace, type ManualSkills, type PreviewSkillTarget } from "./experiment-skill-evidence.js";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
   readFrozenCodeGrading,
   type FrozenCodeGrading,
 } from "./sandbox-phases/frozen-config.js";
 import { codeEvaluatorRunRefusalError } from "./sandbox-phases/run-refusal.js";
+import {
+  asJourneyRefusal,
+  journeyMockRunSchema,
+  journeyReferenceSchema,
+  missingJourneyIsolation,
+  signJourneyLaunch,
+  type HostedJourneyLaunch,
+  type ScriptedJourneySelection,
+} from "./scripted-journey-launch.js";
 import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
@@ -123,6 +136,7 @@ export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperiment
 export type RoundLaunch = {
   request: ExperimentLaunch;
   serverId: string;
+  journeyReference?: import("./journey-reference-server.js").JourneyReferencePin;
   register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean }>;
 };
 
@@ -131,6 +145,7 @@ export type SuiteRunRecorder = {
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
   experiment?: ExperimentLaunch & { serverId: string; number: number; parentMockVersion?: number };
+  climbServerInstructionLabel?: ClimbServerInstructionLabel;
   previewSkillTarget?: PreviewSkillTarget;
   codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
@@ -166,6 +181,7 @@ export type SuiteRunRecorder = {
     requireRuntimeStartAck?: boolean;
   }): Promise<string | undefined>;
   finishIteration(args: {
+    incompleteSkillListing?: boolean;
     iterationId?: string;
     passed: boolean;
     toolsCalled: Array<{
@@ -263,6 +279,7 @@ function isSuiteRunEnvironmentSnapshot(
 
 export const createSuiteRunRecorder = ({
   liveSkillsEnabled,
+  recordClimbEvidence,
   convexClient,
   suiteId,
   runId,
@@ -271,6 +288,7 @@ export const createSuiteRunRecorder = ({
   suiteId: string;
   runId: string;
   liveSkillsEnabled?: true;
+  recordClimbEvidence?: boolean;
 }): SuiteRunRecorder => {
   let runDeleted = false; // Track if run was deleted
   let runtimeAttempt:
@@ -472,6 +490,8 @@ export const createSuiteRunRecorder = ({
           if (requireRuntimeStartAck || liveSkillsEnabled) {
             const acknowledgement = await runtimeStartWrite;
             if (!acknowledgement.ok) throw acknowledgement.error;
+          } else if (recordClimbEvidence) {
+            await runtimeStartWrite;
           } else {
             trackRuntimeWrite(runtimeStartWrite);
           }
@@ -689,6 +709,8 @@ export type EvalRunProvenance =
 
 export const startSuiteRunWithRecorder = async ({
   experiment,
+  manualSkills,
+  manualStartClient,
   convexClient,
   suiteId,
   notes,
@@ -705,6 +727,8 @@ export const startSuiteRunWithRecorder = async ({
   toolSnapshotDebug,
   iterationOverride,
   caseIds,
+  scenarioSelection,
+  journey,
   matchOptionsOverride,
   namedHostId,
   runGroupId,
@@ -732,6 +756,8 @@ export const startSuiteRunWithRecorder = async ({
 }: EvalRunProvenance & {
   convexClient: ConvexHttpClient;
   experiment?: RoundLaunch;
+  manualSkills?: ManualSkills;
+  manualStartClient?: ConvexHttpClient;
   suiteId: string;
   notes?: string;
   passCriteria?: {
@@ -781,6 +807,8 @@ export const startSuiteRunWithRecorder = async ({
    * unchanged. Used by single-case runs from the public API / CLI.
    */
   caseIds?: string[];
+  scenarioSelection?: ScriptedJourneySelection;
+  journey?: HostedJourneyLaunch;
   /**
    * One-off match-option override for this run only. Convex
    * `precreateIterationsForRun` resolves it on top of suite default +
@@ -932,6 +960,13 @@ export const startSuiteRunWithRecorder = async ({
       toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),
+      ...(scenarioSelection && journey && {
+        scenarioSelection,
+        journeyHostedProof: signJourneyLaunch(journey, {
+          suiteId, environmentId, caseIds, iterationOverride, scenarioSelection, idempotencyKey, matchOptionsOverride,
+          expectedEnvironmentRevision, expectedEnvironmentHostConfigId, expectedEnvironmentServerIds,
+        }),
+      }),
       matchOptionsOverride,
       ...(namedHostId ? { namedHostId } : {}),
       ...(runGroupId ? { runGroupId } : {}),
@@ -955,6 +990,7 @@ export const startSuiteRunWithRecorder = async ({
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(sourceHash ? { sourceHash } : {}),
       ...(skillsOverride ? { skillsOverride } : {}),
+      ...(manualSkills ? { manualSkills } : {}),
       ...(evalServerSkillObservationId ? { evalServerSkillObservationId } : {}),
       ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
       ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
@@ -975,11 +1011,15 @@ export const startSuiteRunWithRecorder = async ({
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
+    // Journey and manual skill admission require the member's interactive
+    // credential, even if the worker's delegated bearer has already renewed.
+    const startClient = journey?.admissionClient ??
+      (manualSkills && manualStartClient ? manualStartClient : convexClient);
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
           ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
-          : convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
+          : startClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
       // A backend that predates run accounts rejects the argument outright.
@@ -992,6 +1032,8 @@ export const startSuiteRunWithRecorder = async ({
       return start(older);
     });
   } catch (error) {
+    const journeyRefusal = journey && asJourneyRefusal(error);
+    if (journeyRefusal) throw journeyRefusal;
     // The eval-iteration cap is checked fail-fast inside startTestSuiteRun
     // (before any run row is created), so an out-of-quota launch rejects here
     // with the billing ConvexError and NO pending run group is stranded.
@@ -1088,7 +1130,8 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const recorder = createSuiteRunRecorder({
-    liveSkillsEnabled: experiment?.request.liveSkillsEnabled,
+    liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
+    recordClimbEvidence: Boolean(experiment),
     convexClient,
     suiteId,
     runId,
@@ -1103,6 +1146,12 @@ export const startSuiteRunWithRecorder = async ({
     deduped = !ownsExecution;
     recorder.experiment = { ...experiment.request, serverId: origin.serverId, number,
       parentMockVersion: origin.parentMockVersion };
+    if (ownsExecution) {
+      recorder.climbServerInstructionLabel = await readClimbServerInstructionLabel(
+        convexClient,
+        recorder.experiment,
+      );
+    }
   }
   recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 
@@ -1114,7 +1163,21 @@ export const startSuiteRunWithRecorder = async ({
     // conflict server-side; the mutation it wraps still exists and is what
     // older inspector builds call.
     if (deduped !== true) {
-      if (recorder.experiment?.liveSkillsEnabled) {
+      if (journey?.reference) {
+        const reference = journeyReferenceSchema.safeParse(response.journeyReference);
+        if (!reference.success || !isDeepStrictEqual(reference.data, journey.reference))
+          throw missingJourneyIsolation();
+      } else if (journey) {
+        const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
+        if (!scope.success || scope.data.version !== journey.mockVersion) throw missingJourneyIsolation();
+        journey.binding.run = scope.data;
+      }
+      if (manualSkills) {
+        if (origin || experiment || !isDeepStrictEqual(response.manualSkills, manualSkills)) {
+          throw new Error("The writer did not confirm the selected skill server.");
+        }
+        recorder.previewSkillTarget = { ...liveSkillTarget(manualSkills, response), manual: true };
+      } else if (recorder.experiment?.liveSkillsEnabled) {
         recorder.previewSkillTarget = liveSkillTarget(recorder.experiment, response);
       }
       await convexClient.action("testSuites:startSuiteRunIterations" as any, {
@@ -1174,7 +1237,7 @@ export const startSuiteRunWithRecorder = async ({
     if (refusal) {
       throw refusal;
     }
-    if (recorder.experiment?.liveSkillsEnabled && error instanceof WebRouteError) throw error;
+    if ((manualSkills || recorder.experiment?.liveSkillsEnabled) && error instanceof WebRouteError) throw error;
     // `cause` is logged above and recorded on the run; the response carries
     // only the run id (MJ-020, MJ-021).
     throw new WebRouteError(
@@ -1248,6 +1311,10 @@ export const startSuiteRunWithRecorder = async ({
   const config = {
     tests: testCases.flatMap((tc: any) => {
       const savedDecisions = {
+        ...(response.useResolvedMatchOptions === true && {
+          useResolvedMatchOptions: true,
+        }),
+        ...(tc.acceptancePolicy && { acceptancePolicy: tc.acceptancePolicy }),
         ...(tc.inputAnswers !== undefined && {
           inputAnswers: inputAnswersSchema.parse(tc.inputAnswers),
         }),
