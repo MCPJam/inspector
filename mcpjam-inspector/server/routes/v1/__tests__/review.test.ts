@@ -272,6 +272,22 @@ describe("review routes", () => {
   });
 });
 
+it("explains changed targets without creating another Experiment", async () => {
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => {
+    throw new ConvexError({ code: "EVAL_PAIR_NEW_EXPERIMENT", message: "internal" });
+  };
+  const response = await request("POST", `${BASE}/benchmark-approvals`, {
+    suiteId: "suite", repetitions: 1, planHash: "a".repeat(64), inputHash: "b".repeat(64),
+  });
+  expect(response.status).toBe(409);
+  expect(await json(response)).toEqual({
+    code: "CONFLICT",
+    message: "Start a new Experiment on the original Benchmark to use different targets. The same spending limit applies.",
+    details: { code: "EVAL_PAIR_NEW_EXPERIMENT" },
+  });
+  expect(mocks.mutation).toHaveBeenCalledTimes(1);
+});
+
 it("lets an agent request but never decide a Benchmark allowance", async () => {
   const path = `${BASE}/benchmark-approvals`;
   const planHash = "a".repeat(64);
