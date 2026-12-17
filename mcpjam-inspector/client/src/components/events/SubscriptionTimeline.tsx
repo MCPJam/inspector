@@ -125,7 +125,7 @@ function emptyMessage(
   if (status === "connecting" || status === "idle") return "Loading events…";
   if (subscription.desiredState === "paused")
     return "No events in the loaded history. Resume to receive events.";
-  return "No events for this subscription in the loaded inbox history.";
+  return "No events for this subscription in the loaded history.";
 }
 
 export function SubscriptionTimeline({
@@ -171,8 +171,8 @@ export function SubscriptionTimeline({
         <p className="flex items-center gap-2 text-muted-foreground">
           <History className="size-3.5 shrink-0" />
           {hasGaps
-            ? "Some entries are no longer in the inbox history."
-            : `Showing ${events.length} ${events.length === 1 ? "event" : "events"} from the loaded inbox history.`}
+            ? "Some entries are no longer available."
+            : `Showing ${events.length} ${events.length === 1 ? "event" : "events"} from the loaded history.`}
         </p>
       )}
     </section>
