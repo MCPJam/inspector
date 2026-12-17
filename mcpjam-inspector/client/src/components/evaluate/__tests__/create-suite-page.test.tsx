@@ -675,6 +675,101 @@ describe("CreateSuitePage", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("shows a shaped Convex error toast and stops submitting when creating the server group fails", async () => {
+    attachmentsRef.current = [];
+    projectServersRef.current = [{ _id: "srv-a", name: "checkout-server" }];
+    createServerAttachmentMock.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(serverAttachments:createServerAttachment)] [Request ID: 0123456789abcdef] Server Error",
+      ),
+    );
+
+    render(
+      <CreateSuitePage
+        onCancel={onCancel}
+        onSubmit={onSubmit}
+        hostsEnabled
+        projectId="proj-1"
+        initialName="checkout-server"
+        initialServerId="srv-a"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("create-suite-servers-servers-picker"),
+      ).toHaveTextContent("checkout-server");
+    });
+
+    fireEvent.click(screen.getByTestId("create-suite-continue"));
+
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith(
+        "Something went wrong (ref 0123456789abcdef)",
+      );
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("create-suite-continue")).not.toBeDisabled();
+  });
+
+  it("reuses the created server group on retry without creating a second group", async () => {
+    attachmentsRef.current = [];
+    projectServersRef.current = [{ _id: "srv-a", name: "checkout-server" }];
+    createServerAttachmentMock.mockResolvedValue({ _id: "att-minted" });
+    resolveMock.mockImplementation(
+      async ({ state }: { state: EnvironmentComposerState }) => ({
+        environmentIds: ["env-1"],
+        environments: [
+          {
+            environmentId: "env-1",
+            hostId: "host-1",
+            serverAttachmentId: state.stack.serverAttachmentId,
+          },
+        ],
+        createdIds: ["env-1"],
+        reusedIds: [],
+        skipped: [],
+      }),
+    );
+    onSubmit
+      .mockRejectedValueOnce(new Error("Temporary failure"))
+      .mockResolvedValueOnce(undefined);
+
+    render(
+      <CreateSuitePage
+        onCancel={onCancel}
+        onSubmit={onSubmit}
+        hostsEnabled
+        projectId="proj-1"
+        initialName="checkout-server"
+        initialServerId="srv-a"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("create-suite-servers-servers-picker"),
+      ).toHaveTextContent("checkout-server");
+    });
+
+    fireEvent.click(screen.getByTestId("create-suite-continue"));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    expect(createServerAttachmentMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("create-suite-continue"));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+    });
+    expect(createServerAttachmentMock).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serverAttachmentId: "att-minted",
+      }),
+    );
+  });
+
   it("shows an inline client error when all clients are removed and clears it on re-add", async () => {
     render(
       <CreateSuitePage
@@ -695,11 +790,18 @@ describe("CreateSuitePage", () => {
       "role",
       "alert",
     );
+    expect(screen.getByTestId("create-suite-add-client")).toHaveAttribute(
+      "aria-describedby",
+      "create-suite-clients-error",
+    );
     expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId("create-suite-add-client"));
     fireEvent.click(screen.getByTestId("client-row-host-1"));
     expect(screen.queryByText("Choose a client.")).toBeNull();
+    expect(
+      screen.getByTestId("create-suite-add-client"),
+    ).not.toHaveAttribute("aria-describedby");
   });
 
   it("prefills the suite name from an empty-hero server card", () => {

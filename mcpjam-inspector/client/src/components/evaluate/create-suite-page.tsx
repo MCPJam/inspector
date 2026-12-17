@@ -10,6 +10,7 @@ import { Loader2 } from "lucide-react";
 import { useConvexAuth, useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import {
@@ -58,6 +59,7 @@ import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useAvailableModels } from "@/hooks/use-available-models";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { RequiredMark } from "@/components/shared/required-mark";
+import { convexErrMessage } from "@/lib/convex-error";
 import { toast } from "@/lib/toast";
 import { EvalTargetMatrix } from "./eval-target-matrix";
 import type { HostAttachmentDraft } from "../evals/client-attachments-editor";
@@ -470,9 +472,10 @@ export function CreateSuitePage({
           attachmentId = created._id;
         } catch (err) {
           toast.error(
-            err instanceof Error
-              ? err.message
-              : `Couldn't attach ${pendingServer.name}. Try again, or pick a server from the menu.`,
+            convexErrMessage(
+              err,
+              `Couldn't attach ${pendingServer.name}. Try again, or pick a server from the menu.`,
+            ),
           );
           setIsSaving(false);
           return;
@@ -640,15 +643,9 @@ export function CreateSuitePage({
                 placeholder={numberedDefault}
                 disabled={isSaving}
               />
-              {fieldErrors.name ? (
-                <p
-                  id="create-suite-name-error"
-                  role="alert"
-                  className="text-xs text-destructive"
-                >
-                  {fieldErrors.name}
-                </p>
-              ) : null}
+              <FieldError id="create-suite-name-error" className="text-xs">
+                {fieldErrors.name}
+              </FieldError>
             </div>
 
             {hostsEnabled && projectId ? (
@@ -684,15 +681,12 @@ export function CreateSuitePage({
                         : undefined
                     }
                   />
-                  {fieldErrors.servers ? (
-                    <p
-                      id="create-suite-servers-error"
-                      role="alert"
-                      className="text-xs text-destructive"
-                    >
-                      {fieldErrors.servers}
-                    </p>
-                  ) : null}
+                  <FieldError
+                    id="create-suite-servers-error"
+                    className="text-xs"
+                  >
+                    {fieldErrors.servers}
+                  </FieldError>
                 </div>
 
                 {composeMode ? (
@@ -707,6 +701,7 @@ export function CreateSuitePage({
                     scopeOffered={
                       capabilities?.allSharedLibrarySkillScope === true
                     }
+                    pendingServerId={pendingServer?._id ?? null}
                     onEdit={editSkills}
                   />
                 ) : null}
@@ -729,16 +724,18 @@ export function CreateSuitePage({
                         target.stack.hostIds.filter((id) => id !== hostId),
                       )
                     }
+                    addClientDescribedBy={
+                      fieldErrors.clients
+                        ? "create-suite-clients-error"
+                        : undefined
+                    }
                   />
-                  {fieldErrors.clients ? (
-                    <p
-                      id="create-suite-clients-error"
-                      role="alert"
-                      className="text-xs text-destructive"
-                    >
-                      {fieldErrors.clients}
-                    </p>
-                  ) : null}
+                  <FieldError
+                    id="create-suite-clients-error"
+                    className="text-xs"
+                  >
+                    {fieldErrors.clients}
+                  </FieldError>
                 </div>
               </>
             ) : null}

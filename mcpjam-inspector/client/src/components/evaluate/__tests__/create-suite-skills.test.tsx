@@ -8,11 +8,16 @@ import type { EnvironmentComposerState } from "@/components/environment-composer
 
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
+  createServerAttachment: vi.fn(),
+  serverAttachments: [
+    { _id: "group", name: "Support", serverIds: ["crm"] },
+  ] as Array<{ _id: string; name: string; serverIds: string[] }>,
+  projectServers: [] as Array<{ _id: string; name: string }>,
   capabilities: { allSharedLibrarySkillScope: true } as Record<string, boolean>,
 }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
-  useMutation: () => vi.fn(),
+  useMutation: () => mocks.createServerAttachment,
 }));
 vi.mock("@/components/environment-composer/use-eval-compose-capable", () => ({
   useEvalComposeCapable: () => ({ capable: true, pending: false }),
@@ -28,12 +33,12 @@ vi.mock("@/hooks/useProjectEnvironments", () => ({
 }));
 vi.mock("@/hooks/useViews", () => ({
   useProjectServerAttachments: () => ({
-    serverAttachments: [{ _id: "group", name: "Support", serverIds: ["crm"] }],
+    serverAttachments: mocks.serverAttachments,
     isLoading: false,
     isBootstrapping: false,
   }),
   useProjectServers: () => ({
-    servers: [],
+    servers: mocks.projectServers,
     isLoading: false,
     isBootstrapping: false,
   }),
@@ -113,6 +118,11 @@ const submittedStack = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.serverAttachments = [
+    { _id: "group", name: "Support", serverIds: ["crm"] },
+  ];
+  mocks.projectServers = [];
+  mocks.createServerAttachment.mockResolvedValue({ _id: "att-minted" });
   mocks.capabilities = { allSharedLibrarySkillScope: true };
   mocks.resolve.mockResolvedValue({
     environmentIds: ["env-1"],
@@ -160,5 +170,38 @@ describe("Create suite Skills field", () => {
     fireEvent.click(screen.getByTestId("suite-clients-skills"));
     await screen.findByLabelText("triage");
     expect(screen.queryByLabelText("All shared Library skills")).toBeNull();
+  });
+
+  it("shows a preselected bare server's skills before Continue and carries them into the setup", async () => {
+    mocks.serverAttachments = [];
+    mocks.projectServers = [{ _id: "crm", name: "Acme CRM" }];
+    render(
+      <CreateSuitePage
+        onCancel={vi.fn()}
+        onSubmit={vi.fn(async () => {})}
+        hostsEnabled
+        projectId="project"
+        initialName="Acme CRM"
+        initialServerId="crm"
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("suite-clients-skills"));
+    fireEvent.click(await screen.findByLabelText("acme-crm/lookup"));
+    expect(screen.getByTestId("suite-clients-skills")).toHaveTextContent(
+      "1 skill",
+    );
+
+    const stack = await submittedStack();
+    expect(mocks.createServerAttachment).toHaveBeenCalledWith({
+      projectId: "project",
+      name: "Acme CRM",
+      serverIds: ["crm"],
+    });
+    expect(stack.serverAttachmentId).toBe("att-minted");
+    expect(stack.serverSkillSelection).toEqual({
+      mode: "explicit",
+      serverSkillIds: ["lookup"],
+    });
   });
 });
