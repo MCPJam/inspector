@@ -295,27 +295,25 @@ function ProjectJourneyPinDialog({
                 <p role="status">Checking Journey…</p>
               )}
               {(readError || error) && (
-                <div role="alert">
-                  <ErrorCard
-                    error={
-                      readError
-                        ? convexErrMessage(
-                            readError,
-                            "Couldn’t load this Benchmark. Reopen it to try again.",
-                          )
-                        : error
-                    }
-                    density="card"
-                    action={{
-                      label: "Choose another Benchmark",
-                      onClick: () => {
-                        setSuiteId("");
-                        resetReview();
-                        setReviewingRun(false);
-                      },
-                    }}
-                  />
-                </div>
+                <ErrorCard
+                  error={
+                    readError
+                      ? convexErrMessage(
+                          readError,
+                          "Couldn’t load this Benchmark. Reopen it to try again.",
+                        )
+                      : error
+                  }
+                  density="card"
+                  action={{
+                    label: "Choose another Benchmark",
+                    onClick: () => {
+                      setSuiteId("");
+                      resetReview();
+                      setReviewingRun(false);
+                    },
+                  }}
+                />
               )}
               {ready && (
                 <div className="space-y-2 text-sm">
