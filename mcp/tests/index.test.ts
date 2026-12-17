@@ -488,7 +488,15 @@ describe("tools listed per caller", () => {
       if (visible) {
         expect(manifest.result.skill.uri).toBe(uri);
         expect(manifest.result.cacheScope).toBe("private");
-        expect(file.result.contents[0].text).toContain(tool);
+        const guideText = file.result.contents[0].text;
+        expect(guideText).toContain(tool);
+        if (guide === "resume-benchmark-review") {
+          expect(guideText).toContain("current support, not verification history");
+        }
+        if (guide === "run-a-benchmark") {
+          expect(guideText).toContain("verificationOf: originalRequestId");
+          expect(guideText).toContain("same approved spending limit");
+        }
       } else {
         expect(manifest.error.code).toBe(-32602);
         expect(file.error.code).toBe(-32602);
