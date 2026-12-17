@@ -570,3 +570,20 @@ describe("describeSwarmAttemptFailure declined card", () => {
     expect(result.title).toBe("Update your declined card");
   });
 });
+
+describe("describeSwarmAttemptFailure MCP queue wait", () => {
+  it("names MCPJam's queue, not a provider or credit limit", () => {
+    const stored = humanizeSwarmAttemptError(
+      'Failed to connect to MCP server "srv_1" using Streamable HTTP. Streamable HTTP error: Version negotiation probe failed: The request was not sent because the MCP server wait exceeded the request budget.',
+    );
+    const result = describeSwarmAttemptFailure(
+      stored.message,
+      stored.code,
+      "OpenAI",
+    );
+    expect(result.slug).toBe("swarm/attempt_failed");
+    expect(result.oneLine).toBe(stored.message);
+    expect(result.oneLine).toMatch(/MCPJam's request queue/);
+    expect(result.oneLine).not.toMatch(/srv_1/);
+  });
+});
