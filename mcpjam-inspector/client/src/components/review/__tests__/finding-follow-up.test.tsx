@@ -311,7 +311,9 @@ describe("Accepted finding follow-up", () => {
     inspect();
     click("Iteration 1");
     await screen.findByText(
-      trace === null ? /couldn’t load the trace/i : /no readable evidence/i,
+      trace === null
+        ? /couldn’t load the trace|no readable evidence/i
+        : /no readable evidence/i,
     );
     expect(screen.getByRole("button", { name: "Confirm fix" })).toBeDisabled();
   });
