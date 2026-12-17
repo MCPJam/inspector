@@ -385,6 +385,10 @@ function previousRowsFor(
   return [...previousIterations];
 }
 
+function isExperimentRun(runs: readonly EvalSuiteRunListItem[], id?: string | null) {
+  return runs.some((run) => run._id === id && run.experimentOrigin !== undefined);
+}
+
 /**
  * The previous completed launch of this suite — the whole group, not one
  * client/model pairing.
@@ -399,6 +403,7 @@ export function previousLaunchRuns(
   previousRunId?: string | null,
 ): EvalSuiteRunListItem[] | null {
   if (selectedRuns.length === 0) return null;
+  if (isExperimentRun(suiteRuns, previousRunId)) previousRunId = null;
   suiteRuns = suiteRuns.filter((run) => run.experimentOrigin === undefined);
   const currentIds = new Set(selectedRuns.map((run) => run._id));
   const newest = [...selectedRuns].sort((a, b) =>
@@ -458,9 +463,7 @@ export function previousHeroIterations({
   if (!allIterations || selectedRuns.length === 0) return null;
 
   const launch = previousLaunchRuns(selectedRuns, suiteRuns, previousRunId);
-  if (!launch && suiteRuns.some(
-    (run) => run._id === previousRunId && run.experimentOrigin !== undefined,
-  )) return null;
+  if (!launch && isExperimentRun(suiteRuns, previousRunId)) return null;
   const previousRuns = new Map(launch?.map((run) => [run._id, run]));
   const wanted = selectedPairings && new Set(
     selectedPairings.map(({ run, targetKey, modelId }) => {
