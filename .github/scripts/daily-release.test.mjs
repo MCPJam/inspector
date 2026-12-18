@@ -103,7 +103,7 @@ function fixture({ tip = sha, tests = [green], staging = [green], jobs = smoke, 
       return jobs;
     },
   };
-  return { github, context, sha, attempt: 1, requestId: 42, ready: true, calls, artifacts, runs };
+  return { github, context, sha, checkoutSha: tip, attempt: 1, requestId: 42, ready: true, calls, artifacts, runs };
 }
 
 test("a scheduled start requests the existing verified production path on the checked tip", async () => {
@@ -163,6 +163,7 @@ test("a red evening can recover the next morning with either check finishing las
     assert.equal(hold.requestId, schedule.id);
     assert.equal(hold.sha, undefined);
     input.context = completion({ path });
+    input.checkoutSha = sha;
     input.github.rest.repos.getBranch = async () => ({ data: { commit: { sha } } });
     input.runs["main-tests.yml"] = [green];
     const checked = await checkDaily(input);
@@ -175,6 +176,15 @@ test("a red evening can recover the next morning with either check finishing las
     await assert.rejects(startDaily(input), /No matching/);
     assert.equal(input.calls.length, 1);
   }
+});
+
+test("moving main before planning leaves the request pending without installing dependencies", async () => {
+  const input = { ...fixture(), checkoutSha: "b".repeat(40) };
+  const result = await checkDaily(input);
+  assert.equal(result.requestId, 42);
+  assert.equal(result.sha, undefined);
+  assert.match(result.reason, /new push/);
+  await assert.rejects(checkDaily({ ...input, attempt: 2 }), /Main moved/);
 });
 
 test("a hidden smoke failure wakes the investigation without dispatching", async () => {
@@ -248,7 +258,8 @@ test("the workflow isolates dispatch, pins scheduled preparation and waits for s
   assert.match(prepare, /queue: max/);
   assert.match(prepare, /event_name == 'schedule' && github.run_attempt == '1'.*steps.check.outputs.request != ''\s+with:\s+name: pending-daily-release/);
   assert.doesNotMatch(prepare, /waitForMain|attempts: scheduled|download-artifact/);
-  assert.match(prepare, /ref: .*steps.check.outputs.sha[\s\S]*git rev-parse HEAD.*!= "\$EXPECTED_SHA"[\s\S]*exit 1[\s\S]*npm ci/);
+  assert.match(prepare, /ref: refs\/heads\/main[\s\S]*checkoutSha: .*"rev-parse", "HEAD"[\s\S]*if: steps.check.outputs.sha != ''\s+run: \|\s+npm ci/);
+  assert.doesNotMatch(daily, /ref: .*\$\{\{/);
   assert.match(start, /actions: write/);
   assert.match(start, /event_name == 'schedule'.*event_name == 'workflow_run'[\s\S]*run_attempt == '1'.*outputs.request != ''/);
   assert.match(start, /ready: process.env.READY === "true"/);

@@ -89,11 +89,11 @@ async function pendingRequest(github, context) {
   const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
     ...context.repo, run_id: run.id, name: "pending-daily-release",
   });
-  const marker = artifacts.artifacts.find(a => a.name === "pending-daily-release" && !a.expired);
+  const marker = artifacts.artifacts.find(a => a.name === "pending-daily-release" && a.expired === false);
   return marker ? { ...run, markerId: marker.id } : null;
 }
 
-export async function checkDaily({ github, context, attempt }) {
+export async function checkDaily({ github, context, attempt, checkoutSha }) {
   const manual = context.eventName === "workflow_dispatch" || attempt !== 1;
   let request;
   if (!manual && context.eventName === "schedule") {
@@ -112,6 +112,11 @@ export async function checkDaily({ github, context, attempt }) {
   const { sha, holds } = await checkMain(github, context.repo);
   if (!manual && context.eventName === "workflow_run" && context.payload.workflow_run.head_sha !== sha) return {};
   const result = { requestId: request?.id };
+  // Install dependencies only from a trusted main checkout that passed both workflows.
+  if (checkoutSha !== sha) {
+    if (manual) throw new Error("Main moved during the readiness check.");
+    return { ...result, reason: "Waiting for green main after a new push." };
+  }
   if (holds.length) {
     const reason = "Waiting for green main · " + sha.slice(0, 9) + " · " + holds.join(" · ");
     if (manual) throw new Error(reason);

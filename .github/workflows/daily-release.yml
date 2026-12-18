@@ -42,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - name: Check the current main commit
         id: check
@@ -49,7 +50,11 @@ jobs:
         with:
           script: |
             const { checkDaily } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/daily-release.mjs`);
-            const result = await checkDaily({ github, context, attempt: Number(process.env.GITHUB_RUN_ATTEMPT) });
+            const { execFileSync } = require("node:child_process");
+            const result = await checkDaily({
+              github, context, attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+              checkoutSha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+            });
             if (result.requestId) core.setOutput("request", result.requestId);
             if (result.notify) core.setOutput("notify", "true");
             if (result.retire) core.setOutput("retire", "true");
@@ -69,20 +74,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-      - uses: actions/checkout@v7
-        if: steps.check.outputs.sha != ''
-        with:
-          ref: ${{ steps.check.outputs.sha }}
-          persist-credentials: false
-      - name: Confirm this checkout passed the checks
-        if: steps.check.outputs.sha != ''
-        env:
-          EXPECTED_SHA: ${{ steps.check.outputs.sha }}
-        run: |
-          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]; then
-            echo "::error::Checkout does not match the verified main commit."
-            exit 1
-          fi
       - uses: actions/setup-node@v7
         if: steps.check.outputs.sha != ''
         with:
@@ -130,6 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - uses: actions/github-script@v9
         id: start
