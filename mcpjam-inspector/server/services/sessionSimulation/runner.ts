@@ -59,6 +59,7 @@ import { hostedCatalogModelDefinitions } from "../hosted-model-catalog.js";
 // when the scenario modelId isn't in SUPPORTED_MODELS, which is the common
 // case for org-BYOK scenarios (Ollama, custom: providers, OpenRouter ids).
 import { logger } from "../../utils/logger.js";
+import { getPromptIndex } from "../../utils/live-chat-trace-stream.js";
 import type { MCPJamHandlerOptions } from "../../utils/mcpjam-stream-handler.js";
 import {
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
@@ -162,6 +163,7 @@ import {
   isScreenshotOnlyComputerAction,
   markInternalComputerScreenshotSpans,
 } from "../../utils/computer-use-tool.js";
+import { TurnClientActions, type ClientActionSnapshot } from "./client-action-snapshot.js";
 import type { BrowserArtifactOutbox } from "../browser-artifact-outbox.js";
 import { finalizeWithBrowserArtifacts } from "../browser-artifact-finalize.js";
 import {
@@ -891,18 +893,23 @@ export async function runSyntheticHostSession(
     sessionRowEnsured = true;
   };
 
+  let turnActions = new TurnClientActions();
+  function drainClientActions() {
+    const actions = clientDriver?.takeReceipts();
+    if (!actions?.length) return;
+    const snapshot = turnActions.append(actions);
+    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, snapshot);
+    return snapshot;
+  }
+
   const updateLastPersistedTurnAppEvidence = async (
-    clientActions: NonNullable<PersistedTurnTrace["clientActions"]>,
+    snapshot: ClientActionSnapshot | undefined,
     refusedAppTool?: RefusedAppTool,
   ): Promise<void> => {
-    if (
-      !lastPersistedTurnTrace ||
-      !lastPersistedTurnTraceReceipt ||
-      (clientActions.length === 0 && !refusedAppTool)
-    ) return;
+    if (lastPersistedTurnTrace?.promptIndex !== lastPromptIndex || !lastPersistedTurnTraceReceipt) return;
     const updatedTrace: PersistedTurnTrace = {
       ...lastPersistedTurnTrace,
-      clientActions: [...(lastPersistedTurnTrace.clientActions ?? []), ...clientActions],
+      ...snapshot,
     };
     if (refusedAppTool) {
       const offsetMs = lastPersistedTurnTrace.endedAt - lastPersistedTurnTrace.startedAt;
@@ -1375,9 +1382,8 @@ export async function runSyntheticHostSession(
     let personaToolObservations = "";
     const activeBrowser = browser;
     const saveClickEvidence = async (refusal?: RefusedAppTool) => {
-      const actions = clientDriver?.takeReceipts() ?? [];
-      if (actions.length) browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
-      await updateLastPersistedTurnAppEvidence(actions, refusal);
+      const snapshot = drainClientActions();
+      if (snapshot || refusal) await updateLastPersistedTurnAppEvidence(snapshot, refusal);
     };
     const approvalBlocked = (turn: number): SessionResult => {
       logger.info("[sessionSimulation.runner] session ended: a call needed an approver", {
@@ -1555,8 +1561,12 @@ export async function runSyntheticHostSession(
       // widget surface — a widget kept mounted by the previous turn must not
       // be advertised/targeted before this turn's own MCP App tool runs
       // (same per-turn hygiene as the eval runners).
-      lastPromptIndex = turn;
-      browser.setActivePromptIndex(turn);
+      const startPrompt = () => {
+        lastPromptIndex = getPromptIndex(messageHistory);
+        turnActions = new TurnClientActions();
+        browser!.setActivePromptIndex(lastPromptIndex);
+      };
+      startPrompt();
       if (!clickMessages) await browser.dismissCarriedWidget();
       const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
         hostTools: builtInTools,
@@ -1810,10 +1820,7 @@ export async function runSyntheticHostSession(
         }
         const screenshotToolCallIds = [...internalComputerScreenshotToolCallIds];
         internalComputerScreenshotToolCallIds.clear();
-        const clientActions = clientDriver?.takeReceipts();
-        if (clientActions?.length) {
-          browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
-        }
+        drainClientActions();
         if (!turn.turnTrace) return turn;
         return {
           ...turn,
@@ -1827,7 +1834,7 @@ export async function runSyntheticHostSession(
                   ),
                 }
               : {}),
-            ...(clientActions?.length ? { clientActions } : {}),
+            ...turnActions.snapshot,
             ...(sessionSkills.skillsAtTurn
               ? { skillsAtTurn: sessionSkills.skillsAtTurn }
               : {}),
@@ -1860,16 +1867,15 @@ export async function runSyntheticHostSession(
         if (requireToolApproval) {
           await Promise.allSettled(pendingWidgetCalls);
         }
-        const actions = clientDriver?.takeReceipts();
-        if (!actions?.length) return;
-        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
+        const snapshot = drainClientActions();
+        if (!snapshot) return;
         const { turnTrace } = latestTurn;
         if (turnTrace) {
           latestTurn = {
             ...latestTurn,
             turnTrace: {
               ...turnTrace,
-              clientActions: [...(turnTrace.clientActions ?? []), ...actions],
+              ...snapshot,
             },
           };
         }
@@ -1979,6 +1985,7 @@ export async function runSyntheticHostSession(
           recursiveFollowUpAdmission = true;
           try {
             internalComputerScreenshotToolCallIds.clear();
+            startPrompt();
             latestTurn = await runDecoratedAssistantTurn(messageHistory);
           } finally {
             recursiveFollowUpAdmission = false;
@@ -2036,7 +2043,7 @@ export async function runSyntheticHostSession(
         // trace still has evidence. Without one, discard as before.
         if (browserArtifacts) {
           try {
-            browserArtifacts.take(browser, turn);
+            browserArtifacts.take(browser, lastPromptIndex);
           } catch {
             browser.drainNewArtifacts();
           }
@@ -2168,7 +2175,7 @@ export async function runSyntheticHostSession(
           browser,
           manager,
           connectedServerIds: selectedServerIds,
-          promptIndex: turn,
+          promptIndex: lastPromptIndex,
         });
       }
 
@@ -2182,7 +2189,7 @@ export async function runSyntheticHostSession(
       // breaking the thing it observes.
       if (browserArtifacts) {
         try {
-          browserArtifacts.take(browser, turn);
+          browserArtifacts.take(browser, lastPromptIndex);
           await browserArtifacts.flush();
         } catch (err) {
           logger.warn(
@@ -2332,7 +2339,7 @@ export async function runSyntheticHostSession(
     widgetToolCallPolicy = undefined;
     turnDeadline?.dispose();
     sessionDeadline.dispose();
-    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
+    drainClientActions();
     // Tear down the browser harness (and its headless Chromium, if launched)
     // before the manager: the harness's widget bridge dispatches tools/call
     // through the manager, so it must die first.

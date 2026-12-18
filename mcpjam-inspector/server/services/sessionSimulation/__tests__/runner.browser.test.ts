@@ -1139,7 +1139,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps questions asked during the last click without starting another assistant turn", async () => {
+  it.each([false, true])("keeps last-click questions on their own prompt (traceless second prompt: %s)", async (traceless) => {
     const context = buildFakeBrowserContext({ computerUse: true });
     const control = { toolCallId: "app-call", role: "button", name: "Save" };
     let clientDriver: PersonaClientDriver | undefined;
@@ -1166,8 +1166,16 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         usage: { inputTokens: 7, outputTokens: 2, totalTokens: 9 },
       },
     }));
+    if (traceless) {
+      context.drainFollowUps.mockResolvedValueOnce(["edit the form"]);
+      runAssistantTurnMock.mockImplementationOnce(async opts => ({
+        messages: [...opts.messages, { role: "assistant", content: "updated" }],
+        turnResult: { state: "finished", dispatch: "not-started" },
+        assistantMessages: [], toolCalls: [], toolResults: [],
+      }));
+    }
     const enqueueClientActions = vi.fn();
-    expect(await runSyntheticHostSession({
+    const session = await runSyntheticHostSession({
       ...args,
       enablePersonaAppClicks: true,
       managerFactory: async (driver) => {
@@ -1186,7 +1194,16 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         return '{"action":"decline"}';
       },
       browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
-    })).toMatchObject({ outcome: "succeeded" });
+    });
+    expect(session, JSON.stringify(session)).toMatchObject({ outcome: "succeeded" });
+    if (traceless) {
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+      expect(enqueueClientActions).toHaveBeenCalledWith(1, {
+        clientActions: [expect.objectContaining({ kind: "question", outcome: "declined" })],
+      });
+      expect(persistChatSessionToConvexMock.mock.calls.filter(([arg]) => arg.turnTrace)).toHaveLength(1);
+      return;
+    }
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
     expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(2);
     const initialTrace = persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace!;
@@ -1202,9 +1219,9 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         expect.objectContaining({ kind: "question", outcome: "declined" }),
       ],
     });
-    expect(enqueueClientActions).toHaveBeenCalledWith(0, [
-      expect.objectContaining({ kind: "question", outcome: "declined" }),
-    ]);
+    expect(enqueueClientActions).toHaveBeenCalledWith(0, {
+      clientActions: updatedTrace.clientActions,
+    });
     expect(initialTrace.clientActions).toBeUndefined();
   });
 
@@ -1287,10 +1304,10 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       turnTraceExpectedPreviousUpdateId: "initial-trace-update",
       turnTrace: { clientActions: [expect.objectContaining({ kind: "question" })] },
     });
-    expect(enqueueClientActions).toHaveBeenNthCalledWith(1, 0, [
-      expect.objectContaining({ kind: "question" }),
-    ]);
-    expect(enqueueClientActions).toHaveBeenNthCalledWith(2, 0, []);
+    expect(enqueueClientActions).toHaveBeenNthCalledWith(1, 0, {
+      clientActions: [expect.objectContaining({ kind: "question" })],
+    });
+    expect(enqueueClientActions).toHaveBeenCalledTimes(1);
   });
 
   it("rejects an empty persona message without calling the assistant", async () => {
@@ -2993,6 +3010,133 @@ describe("runSyntheticHostSession — execution budgets", () => {
       turnRetries: "default",
     } as const,
   });
+
+  it("keeps each App follow-up's decisions on its own trace and outbox prompt", async () => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    browser.drainFollowUps.mockResolvedValueOnce(["second", "third"]);
+    createBrowserSessionContextMock.mockReturnValue(browser);
+    const adapter = baseAdapter();
+    const run = runAssistantTurnMock.getMockImplementation()!;
+    const enqueueClientActions = vi.fn();
+    await runSyntheticHostSession({
+      ...adapter,
+      maxTurns: 3,
+      nextPersonaClientAction: async () => '{"action":"approve"}',
+      browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
+      managerFactory: async (driver) => {
+        if (!driver) throw new Error("Expected persona driver");
+        for (const promptIndex of [0, 1, 2]) {
+          runAssistantTurnMock.mockImplementationOnce(async (options) => {
+            if (promptIndex !== 1) {
+              await driver.approve("lookup", "server-1", `call-${promptIndex}`);
+            }
+            return {
+              ...(await run(options)),
+              turnTrace: { ...TURN_TRACE, promptIndex, turnId: `turn-${promptIndex}` },
+            };
+          });
+        }
+        return adapter.managerFactory();
+      },
+    });
+    const traces = persistChatSessionToConvexMock.mock.calls.map(([args]) => args.turnTrace);
+    expect(traces[1].clientActions).toBeUndefined();
+    for (const index of [0, 2]) {
+      expect(traces[index].clientActions).toMatchObject([{ invocationId: `call-${index}` }]);
+      expect(enqueueClientActions).toHaveBeenCalledWith(index, {
+        clientActions: traces[index].clientActions,
+      });
+    }
+  });
+
+  it.each([70, 270])(
+    "allows %i approvals and sends the earliest records to both stores",
+    async (count) => {
+      const adapter = baseAdapter();
+      const run = runAssistantTurnMock.getMockImplementation()!;
+      const enqueueClientActions = vi.fn();
+      const ids = Array.from({ length: count }, (_, i) => `call-${i}`);
+      const decisions: boolean[] = [];
+      const choose = vi.fn().mockResolvedValue('{"action":"approve"}');
+      await runSyntheticHostSession({
+        ...adapter,
+        nextPersonaClientAction: choose,
+        browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
+        managerFactory: async (driver) => {
+          if (!driver) throw new Error("Expected persona driver");
+          runAssistantTurnMock.mockImplementationOnce(async (options) => {
+            for (const id of ids) {
+              decisions.push(await driver.approve("lookup", "server-1", id));
+            }
+            decisions.push(await driver.approve("lookup", "server-1", ids[0]));
+            return run(options);
+          });
+          return adapter.managerFactory();
+        },
+      });
+      expect(choose).toHaveBeenCalledTimes(ids.length);
+      expect(decisions).toEqual([...ids.map(() => true), false]);
+      const trace = persistChatSessionToConvexMock.mock.calls[0][0].turnTrace;
+      expect(trace).toMatchObject({
+        clientActions: ids.slice(0, 256).map((invocationId, order) => ({
+          invocationId,
+          order,
+          kind: "approval",
+          outcome: "approved",
+        })),
+      });
+      const omitted = count > 256 ? count - 256 : undefined;
+      expect(trace.clientActionsOmitted).toBe(omitted);
+      expect(enqueueClientActions).toHaveBeenCalledWith(0, {
+        clientActions: trace.clientActions,
+        ...(omitted && { clientActionsOmitted: omitted }),
+      });
+    },
+  );
+
+  it.each(["turn", "session"])(
+    "answers questions until the %s deadline",
+    async (clock) => {
+      vi.useFakeTimers();
+      try {
+        const adapter = baseAdapter();
+        const choose = vi.fn(async () => {
+          await vi.advanceTimersByTimeAsync(10);
+          return '{"action":"accept","content":{}}';
+        });
+        const replies: string[] = [];
+        const run = runAssistantTurnMock.getMockImplementation()!;
+        const result = await runSyntheticHostSession({
+          ...adapter,
+          budgets: {
+            ...adapter.budgets,
+            turnTimeoutMs: clock === "turn" ? 255 : 500,
+            unitTimeoutMs: clock === "session" ? 255 : 500,
+          },
+          nextPersonaClientAction: choose,
+          managerFactory: async (driver) => {
+            if (!driver) throw new Error("Expected persona driver");
+            runAssistantTurnMock.mockImplementationOnce(async (options) => {
+              for (let i = 0; i < 30; i++) {
+                const reply = await driver.answer({
+                  message: "Continue?",
+                  schema: { type: "object" },
+                });
+                replies.push(reply.action);
+                if (reply.action !== "accept") break;
+              }
+              return run(options);
+            });
+            return adapter.managerFactory();
+          },
+        });
+        expect(replies).toEqual([...Array(25).fill("accept"), "decline"]);
+        expect(result.errorReason).toBe(`${clock}_timeout`);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   /** A turn that never returns on its own — only its signal ends it. */
   const hangUntilAborted = () =>

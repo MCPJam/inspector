@@ -44,8 +44,6 @@ const approvalSchema = z
   .object({ action: z.enum(["approve", "deny"]) })
   .strict();
 const validateContent = createStrictElicitationContentValidator();
-const maxPersonaRepliesPerSession = 20;
-const maxReceiptCount = 64;
 const replyTimeoutMs = 30_000;
 
 function unwrapPersonaJson(response: string): string {
@@ -204,7 +202,6 @@ export function createPersonaClientDriver(options: {
   present?: (action: ScriptedClientAction, signal: AbortSignal) => Promise<void>;
 }) {
   let order = 0;
-  let dispatched = 0;
   const seenApprovals = new Set<string>();
   const personaDenials = new Set<string>();
   const receipts: ClientActionReceipt[] = [];
@@ -245,7 +242,7 @@ export function createPersonaClientDriver(options: {
     ) => { value: T; outcome: ClientActionReceipt["outcome"] } | undefined;
   }): Promise<T> {
     const turnSignal = options.turnSignal();
-    if (!turnSignal || order >= maxReceiptCount) return args.fallback;
+    if (!turnSignal) return args.fallback;
     const receipt: ClientActionReceipt = {
       id: crypto.randomUUID(),
       order: order++,
@@ -271,7 +268,6 @@ export function createPersonaClientDriver(options: {
         receipt.outcome = "unsupported";
         return args.fallback;
       }
-      if (dispatched >= maxPersonaRepliesPerSession) return args.fallback;
       const signal = AbortSignal.any([
         turnSignal,
         AbortSignal.timeout(replyTimeoutMs),
@@ -280,7 +276,6 @@ export function createPersonaClientDriver(options: {
       let onAbort: (() => void) | undefined;
       try {
         signal.throwIfAborted();
-        dispatched++;
         const cancelled = new Promise<never>((_, reject) => {
           onAbort = () => reject(signal.reason);
           signal.addEventListener("abort", onAbort, { once: true });
@@ -415,11 +410,7 @@ export function createPersonaClientDriver(options: {
       signal?: AbortSignal,
       input: unknown = {},
     ): Promise<boolean> {
-      if (
-        !invocationId ||
-        seenApprovals.has(invocationId) ||
-        seenApprovals.size >= maxReceiptCount
-      ) {
+      if (!invocationId || seenApprovals.has(invocationId)) {
         return Promise.resolve(false);
       }
       seenApprovals.add(invocationId);
