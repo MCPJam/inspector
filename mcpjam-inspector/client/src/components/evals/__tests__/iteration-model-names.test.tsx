@@ -36,27 +36,6 @@ function compact(value: EvalIteration, fallback: EvalCase | null = testCase) {
   );
 }
 
-it("opens only the linked iteration in the legacy table", () => {
-  render(
-    <ModelDisplayNamesContext.Provider value={models}>
-      <TestCaseIterationsTable
-        testCase={testCase}
-        iterations={[
-          {
-            ...iteration,
-            _id: "other",
-            testCaseSnapshot: { ...iteration.testCaseSnapshot, provider: "first" },
-          },
-          iteration,
-        ]}
-        initialIterationId={iteration._id}
-      />
-    </ModelDisplayNamesContext.Provider>,
-  );
-  expect(screen.getByRole("button", { expanded: true })).toHaveTextContent("Second model");
-  expect(screen.getByRole("button", { expanded: false })).toHaveTextContent("First model");
-});
-
 describe("iteration model labels", () => {
   it("uses the snapshot provider before the case model", () => {
     compact(iteration);

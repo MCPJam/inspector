@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import {
+  isBenchmarkOrigin,
   previewResultOrigin,
   withPreviewResultOrigin,
 } from "../authoring/preview-result-navigation";
@@ -88,9 +89,10 @@ export function RunResultPage({
   onEditJudge?: () => void;
   onCrumbsChange?: (crumbs: RunResultCrumbs | null) => void;
 }) {
-  const enabled = useRunResultPagesEnabled();
+  const resultPagesEnabled = useRunResultPagesEnabled();
   const { caseKey, iterationId } = resultPage;
   const runRef = useResultRunRef(suiteId, runId);
+  const enabled = isBenchmarkOrigin(runRef.origin) || resultPagesEnabled;
   const { search } = useCurrentLocationParts();
   const surface = iterationId ? "iteration_page" : "case_page";
 
