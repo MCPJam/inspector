@@ -57,6 +57,9 @@ export function EventSourceProvider({
 
 export function useEventSource() {
   const source = useContext(SourceContext);
-  if (!source) throw new Error("Missing Playground event source");
+  if (!source)
+    throw new Error(
+      "Wrap the Playground in EventSourceProvider before calling useEventSource.",
+    );
   return source;
 }

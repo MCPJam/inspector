@@ -98,7 +98,7 @@ export async function readCatalog(
       error:
         error instanceof Error
           ? error.message
-          : "Could not load events. Reconnect this server and retry.",
+          : "Couldn’t load events. Reconnect this server and try again.",
     };
   }
 }
