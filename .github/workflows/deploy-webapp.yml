@@ -97,6 +97,17 @@ jobs:
       RAILWAY_INSPECTOR_SERVICE: ${{ vars.RAILWAY_INSPECTOR_SERVICE }}
       RAILWAY_PRODUCTION_ENVIRONMENT: ${{ vars.RAILWAY_PRODUCTION_ENVIRONMENT }}
     steps:
+      # Use the gate from this workflow, never from a rollback target.
+      - uses: actions/checkout@v7
+        if: ${{ inputs.require_staging_green == true || inputs.require_staging_green == 'true' }}
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/staging-gate.mjs
+          sparse-checkout-cone-mode: false
+      - if: ${{ inputs.require_staging_green == true || inputs.require_staging_green == 'true' }}
+        run: cp .github/scripts/staging-gate.mjs "$RUNNER_TEMP/staging-gate.mjs"
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
@@ -189,14 +200,19 @@ jobs:
             let pages = 0;
             for await (const { data: runs } of iterator) {
               matchingRun = runs.find(
-                (run) => run.head_sha === headSha && run.conclusion === "success"
+                (run) => run.head_sha === headSha && run.event === "push" &&
+                  run.head_branch === "main" && run.head_repository?.full_name === `${owner}/${repo}`
               );
               if (matchingRun || ++pages >= 5) break;
             }
 
-            if (!matchingRun) {
+            const { selectStagingRun } = await import(`${process.env.RUNNER_TEMP}/staging-gate.mjs`);
+            const { green, ownFailure } = await selectStagingRun(
+              github, context.repo, matchingRun ? [matchingRun] : [], headSha
+            );
+            if (!green) {
               core.setFailed(
-                `No successful ${workflowId} run found for ${headSha}. Deploy that SHA to staging first, or re-run with require_staging_green=false if you are rolling back to a SHA that predates the staging workflow.`
+                `No verified staging run for ${headSha}: ${ownFailure || matchingRun?.html_url || "missing"}. Deploy that SHA to staging first.`
               );
               return;
             }

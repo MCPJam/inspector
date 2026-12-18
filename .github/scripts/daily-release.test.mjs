@@ -53,13 +53,13 @@ const context = {
   eventName: "schedule", ref: "refs/heads/main", repo: { owner: "MCPJam", repo: "inspector" },
 };
 const since = "2026-12-16T00:50:00Z";
-const green = { head_sha: sha, id: 7, status: "completed", conclusion: "success", html_url: "run" };
-const smoke = ["deploy", "smoke / smoke", "smoke / e2e"].map((name) => ({ name, conclusion: "success" }));
+const green = { head_sha: sha, run_attempt: 1, id: 7, status: "completed", conclusion: "success", html_url: "run" };
+const smoke = ["deploy", "smoke / smoke", "smoke / e2e"].map((name) => ({ name, head_sha: sha, run_attempt: 1, conclusion: "success" }));
 
 test("verified webapp releases require successful jobs, not just a green staging parent", async () => {
   const workflow = readFileSync(new URL("../workflows/release.yml", import.meta.url), "utf8");
   const gate = workflow.split("\n  staging:")[1].split("\n  preflight:")[0];
-  assert.match(gate, /await selectStagingRun\(github, context.repo, runs, headSha\)/);
+  assert.match(gate, /await selectStagingRun\(github, context.repo, runs, headSha, versionParent\)/);
   const { selectStagingRun } = await import("./staging-gate.mjs");
   for (const conclusion of ["failure", "cancelled", "skipped", null, "missing"]) {
     const jobs = smoke.slice(0, 2);
@@ -74,17 +74,13 @@ test("verified webapp releases require successful jobs, not just a green staging
   }
 });
 
-test("a fully smoked eligible run still counts after a different run fails", async () => {
+test("only the checked SHA or its proven version parent counts", async () => {
   const { selectStagingRun } = await import("./staging-gate.mjs");
   const { github } = fixture();
-  github.paginate = async (_, params) => {
-    assert.equal(params.filter, "latest");
-    return params.run_id === 7 ? smoke : smoke.slice(0, 2);
-  };
   const runs = [{ ...green, id: 8, head_sha: "later" }, green];
-  for (const head of [sha, "version", "earlier"]) {
-    assert.equal((await selectStagingRun(github, context.repo, runs, head)).green, green);
-  }
+  assert.equal((await selectStagingRun(github, context.repo, runs, sha)).green, green);
+  assert.equal((await selectStagingRun(github, context.repo, runs, "version", sha)).green, green);
+  assert.equal((await selectStagingRun(github, context.repo, runs, "earlier")).green, undefined);
   const failed = { ...green, conclusion: "failure" };
   assert.match((await selectStagingRun(github, context.repo, [failed], sha)).ownFailure, /run/);
 });
@@ -135,6 +131,9 @@ test("refuses manual or fork events, a moving tip, stale results and overlapping
     fixture({ tests: [{ ...green, status: "in_progress", conclusion: null }, green] }),
     fixture({ tests: [{ ...green, conclusion: "failure" }] }),
     fixture({ staging: [] }),
+    fixture({ jobs: [...smoke, smoke[0]] }),
+    fixture({ jobs: smoke.map(j => ({ ...j, run_attempt: 2 })) }),
+    ...smoke.map(job => fixture({ jobs: smoke.map(j => j === job ? { ...j, head_sha: "old" } : j) })),
     fixture({ jobs: smoke.slice(0, 2) }),
     fixture({ jobs: smoke.map(j => j.name.endsWith("e2e") ? { ...j, conclusion: "failure" } : j) }),
     fixture({ starts: [{ status: "queued", html_url: "other" }] }),
