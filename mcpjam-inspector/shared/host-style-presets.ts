@@ -328,6 +328,15 @@ export const HOST_STYLE_CAPABILITIES = {
         safeAreaInsets: true,
         availableDisplayModes: ["inline", "fullscreen"],
         widgetDisplayModeRequests: "accept",
+        serverResourcesList: true,
+        contextDelivery: true,
+        messageContent: {
+          text: true,
+          image: false,
+          audio: false,
+          resource: false,
+          resourceLink: false,
+        },
         toolResult: {
           structuredContent: true,
           content: {

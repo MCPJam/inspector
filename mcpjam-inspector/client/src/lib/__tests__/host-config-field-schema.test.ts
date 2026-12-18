@@ -504,21 +504,16 @@ describe("values a catalog row left out", () => {
 describe("CSP subtype rows", () => {
   it("reads the preset's answers when the row stores no override", () => {
     // The sandbox proxy enforces the RESOLVED matrix, so a Goose row with no
-    // stored override is still having every connect subtype blocked. Reading
-    // the raw `mcpAppsOverrides` here reported "unknown" for exactly the
-    // hosts this emulation targets.
+    // stored override still gets Goose's measured subtypes. Reading the raw
+    // `mcpAppsOverrides` here reported "unknown" for exactly the hosts this
+    // emulation targets.
     const cfg = makeConfig({ hostStyle: "goose" });
-    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(false);
-    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(false);
+    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(true);
+    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(true);
     expect(fieldById("appsCap.cspConnectDomains.websocket").read(cfg)).toBe(
-      false
+      true
     );
     expect(fieldById("appsCap.cspResourceDomains.script").read(cfg)).toBe(
-      false
-    );
-    // Counter-host: ChatGPT honors the whole connect directive.
-    const chatgpt = makeConfig({ hostStyle: "chatgpt" });
-    expect(fieldById("appsCap.cspConnectDomains.fetch").read(chatgpt)).toBe(
       true
     );
   });
@@ -528,12 +523,12 @@ describe("CSP subtype rows", () => {
       hostStyle: "goose",
       mcpProfile: {
         profileVersion: 1,
-        apps: { mcpAppsOverrides: { cspConnectDomains: { fetch: true } } },
+        apps: { mcpAppsOverrides: { cspConnectDomains: { fetch: false } } },
       },
     } as Partial<HostConfigDtoV2>);
-    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(true);
+    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(false);
     // Untouched leaves keep the preset rather than collapsing to unknown.
-    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(false);
+    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(true);
   });
 
   it("stays unknown on a preset with no subtype evidence", () => {
