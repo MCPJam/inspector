@@ -4834,14 +4834,11 @@ export const runEvalSuiteWithAiSdk = async ({
                 }),
             )
             .map((test) => {
-              const { modelDefinition } = resolveEvalCaseModelDefinition({
-                hostConfig: suiteHostConfig,
-                caseModel: buildModelDefinition(test, {
-                  projectEnvironmentId,
-                  orgModelConfig,
-                  modelApiKeys,
-                }),
-              });
+              const caseModel = buildModelDefinition(test, { projectEnvironmentId, orgModelConfig, modelApiKeys });
+              // A caller-built model runs as built, so the attempt names it.
+              const { modelDefinition } = createModel
+                ? { modelDefinition: caseModel }
+                : resolveEvalCaseModelDefinition({ hostConfig: suiteHostConfig, caseModel });
               const provider = modelDefinition.provider;
               const model = getCanonicalModelId(
                 String(modelDefinition.id),
@@ -5117,6 +5114,11 @@ export const runEvalSuiteWithAiSdk = async ({
           return new Promise<never>(() => {});
         }),
         createRunTimeout(),
+        // A stop on the run signal (a caller's cancel) ends the run even while
+        // no case is listening to it yet.
+        whenAborted(abortController.signal).then((): never => {
+          throw abortController.signal.reason;
+        }),
       ]);
       // allSettled and the lifecycle rejection can resolve in the same turn.
       // A stop already recorded on the run signal wins either race ordering.

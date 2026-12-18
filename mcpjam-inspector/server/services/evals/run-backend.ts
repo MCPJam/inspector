@@ -37,7 +37,12 @@ export type EvalRunBackend = {
     runId: string;
     error: string;
   }): Promise<void>;
-  /** Records a quick run's iteration, which no backend pre-created. */
+  /**
+   * Records a quick run's iteration, which no backend pre-created. A quick run
+   * has no recorder, and finishes its row through Convex
+   * (`finalizeEvalIteration`), so only the Convex backend can serve one. A
+   * backend without Convex rows refuses this, as the local run does.
+   */
   startQuickRunIteration(
     args: Record<string, unknown>,
   ): Promise<{ iterationId?: unknown } | null | undefined>;
