@@ -129,7 +129,7 @@ function DiscoveryDialog({
                 "."
               : manual
                 ? "Review the goal before saving. No search or credits required."
-                : "Search public documentation for goals. Only the product, domain and focus go to web search."}
+                : "Enter a public product, domain and optional focus for web search."}
           </DialogDescription>
         </DialogHeader>
         {!scope ? (
@@ -208,7 +208,7 @@ function DiscoveryDialog({
             {review.outcome !== "manual" && review.outcome !== "complete" && (
               <p role="status">
                 {review.outcome === "partial"
-                  ? "Some pages couldn’t be reviewed."
+                  ? "Results are partial. Check Sources or add a goal manually."
                   : review.outcome === "searching"
                     ? "Searching public pages…"
                     : "Search didn’t finish. Add a goal manually."}
