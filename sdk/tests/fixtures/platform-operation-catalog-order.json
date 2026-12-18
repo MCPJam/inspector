@@ -30,6 +30,7 @@
   "end_mock_sign_in",
   "get_mock_forwarding_policy",
   "set_mock_forwarding_policy",
+  "get_eval_coverage",
   "plan_eval_benchmark",
   "run_eval_benchmark",
   "pin_eval_benchmark_journey",

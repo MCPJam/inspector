@@ -1,3 +1,4 @@
+import { evalCoverageQuerySchema, type ProjectCoverageRow } from "./eval-coverage.js";
 import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
 import type {
   ChatApprovalDecision,
@@ -3146,6 +3147,20 @@ export class PlatformApiClient extends ReportClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  getEvalCoverage(
+    params: { projectId: string; benchmarkIds?: string[]; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<ProjectCoverageRow>> {
+    const { projectId, ...input } = params;
+    const { benchmarkIds, ...page } = evalCoverageQuerySchema.parse(input);
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/eval-coverage`,
+      { query: { ...pageQuery(page), benchmarkIds: benchmarkIds?.length ? benchmarkIds.join(",") : undefined } },
       options
     );
   }
