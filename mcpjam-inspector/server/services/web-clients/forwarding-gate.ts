@@ -4,7 +4,7 @@ import {
   type RpcMessage,
   type RpcRequest,
 } from "./forwarding-wire.js";
-import type { TurnWindow, TurnWindowStore } from "./turn-windows.js";
+import type { TurnWindow } from "./turn-windows.js";
 
 const SOURCE = "web-clients.forwarding";
 
@@ -35,9 +35,9 @@ export function toolUseIdOf(
 
 /** Undefined when the call may go; otherwise the reason it may not. */
 export async function decide(
-  turns: TurnWindowStore,
+  stillOpen: () => boolean,
   connectorId: string,
-  window: TurnWindow | undefined,
+  window: Pick<TurnWindow, "turnId" | "approve"> | undefined,
   call: RpcRequest,
   userId: string | undefined,
 ): Promise<string | undefined> {
@@ -66,7 +66,5 @@ export async function decide(
   }
   if (!decision.allow) return decision.reason.trim() || GATE_COPY.denied;
   // The turn may have ended while the approval was pending.
-  return turns.active(connectorId)?.turnId === window.turnId
-    ? undefined
-    : GATE_COPY.noTurn;
+  return stillOpen() ? undefined : GATE_COPY.noTurn;
 }
