@@ -8,11 +8,10 @@ const DEFAULT_SANDBOX_CASES = 4;
 export function sandboxCaseLimiter(
   args: IterationHost & {
     maxConcurrentCases?: number;
-    harnessRuntimeVenue: "local" | "hosted";
   },
 ) {
   if (!args.runId || args.maxConcurrentCases !== undefined) return;
-  if (args.harnessRuntimeVenue !== "local" && bootsIterationBox(args)) {
+  if (bootsIterationBox(args)) {
     return createConcurrencyLimiter(DEFAULT_SANDBOX_CASES);
   }
 }

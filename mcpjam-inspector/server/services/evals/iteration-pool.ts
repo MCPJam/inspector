@@ -40,6 +40,7 @@ export function configuredIterationConcurrency(
 
 export type IterationHost = {
   harness: string | undefined;
+  harnessRuntimeVenue?: "local" | "hosted";
   suiteHostConfig: Record<string, unknown> | null | undefined;
   environment: unknown;
   runId: string | null;
@@ -47,7 +48,11 @@ export type IterationHost = {
 };
 
 export function bootsIterationBox(args: IterationHost): boolean {
-  if (args.runId && args.codeGrading && hasIterationPhases(args.codeGrading)) return true;
+  // Even a local harness can use a hosted advisory grader.
+  if (args.runId && args.codeGrading && hasIterationPhases(args.codeGrading)) {
+    return true;
+  }
+  if (args.harnessRuntimeVenue === "local") return false;
   const host = args.suiteHostConfig ?? {};
   return needsEphemeralEvalSandbox({
     pinnedEnvironmentId: (
@@ -66,7 +71,6 @@ export function iterationConcurrencyFor(
   args: IterationHost & {
     hosted: boolean;
     streaming: boolean;
-    harnessRuntimeVenue?: "local" | "hosted";
     env?: NodeJS.ProcessEnv;
   },
 ): number {

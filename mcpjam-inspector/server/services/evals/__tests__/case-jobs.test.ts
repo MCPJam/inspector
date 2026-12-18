@@ -25,6 +25,22 @@ describe("sandbox case default", () => {
     expect(sandboxCaseLimiter({ ...suite, harness: undefined })).toBeUndefined();
   });
 
+  it("counts the advisory grading box even when the harness itself is local", () => {
+    expect(
+      sandboxCaseLimiter({
+        ...suite,
+        harnessRuntimeVenue: "local",
+        codeGrading: {
+          scripts: {},
+          codeEvaluators: [
+            { id: "report", fileName: "report.sh", script: "true", role: "advisory" },
+          ],
+          grading: {},
+        },
+      }),
+    ).toBeDefined();
+  });
+
   it.each([undefined, 2, 6])(
     "limits phase-only cases per run only when blank (%s)",
     async (maxConcurrentCases) => {
