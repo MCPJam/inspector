@@ -568,17 +568,47 @@ it("rejects supplied labels, implicit clears and caller overrides before mutatio
   expect(mutation).not.toHaveBeenCalled();
 });
 
-it("does not retry a refused mapping against another account", async () => {
-  mutation.mockRejectedValueOnce(
-    new ConvexError({ code: "FORBIDDEN", message: "Not authorized." }),
-  );
-  await expect(
-    client().setEvalPersonaAccount({
-      ...accountScope,
-      serverId,
-      connectionId: choice.connectionId,
-    }),
-  ).rejects.toMatchObject({ status: 404 });
-  expect(mutation).toHaveBeenCalledTimes(1);
-  expect(query).not.toHaveBeenCalled();
-});
+it.each([
+  {
+    refusal: {
+      kind: "forbidden",
+      refusal: "membership",
+      message: "Access denied.",
+    },
+    status: 403,
+  },
+  {
+    refusal: {
+      kind: "forbidden",
+      action: "suite.edit",
+      message: "Insufficient permissions.",
+    },
+    status: 403,
+  },
+  {
+    refusal: {
+      code: "PERSONA_ACCOUNT_UNAVAILABLE",
+      message: "The test account is unavailable or changed.",
+    },
+    status: 400,
+  },
+])(
+  "returns $status on a refused read or write without fallback",
+  async ({ refusal, status }) => {
+    const api = client();
+    query.mockRejectedValueOnce(new ConvexError(refusal));
+    mutation.mockRejectedValueOnce(new ConvexError(refusal));
+    await expect(
+      api.getEvalPersonaAccounts(accountScope),
+    ).rejects.toMatchObject({ status });
+    await expect(
+      api.setEvalPersonaAccount({
+        ...accountScope,
+        serverId,
+        connectionId: choice.connectionId,
+      }),
+    ).rejects.toMatchObject({ status });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(mutation).toHaveBeenCalledTimes(1);
+  },
+);
