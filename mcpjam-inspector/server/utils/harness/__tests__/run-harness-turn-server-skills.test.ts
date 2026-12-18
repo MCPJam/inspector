@@ -42,6 +42,7 @@ vi.mock("@ai-sdk/harness/agent", () => ({
     createSession = vi.fn(async () => ({
       sessionId: "session-1",
       stop: vi.fn(async () => ({})),
+      detach: vi.fn(async () => {}),
       destroy: vi.fn(async () => {}),
     }));
     stream = vi.fn(async () => ({
