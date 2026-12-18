@@ -222,6 +222,29 @@ describe("POST /guest-session", () => {
     expect(responses[0].headers.get("set-cookie")).toContain(
       "cookie-set-by-convex",
     );
+
+    vi.stubEnv("GUEST_SESSION_HASH_PEPPER", "");
+    vi.stubEnv("MCPJAM_EDGE_SECRET", "");
+    vi.stubEnv("MCPJAM_EDGE_SECRET_PREVIOUS", "");
+    upstream.mockImplementation(async (_, init) => {
+      const headers = new Headers(init?.headers);
+      const attempt = headers.get("x-mcpjam-staging-attempt");
+      if (
+        !attempt ||
+        headers.get("x-inspector-service-token") !== "test-inspector-service"
+      )
+        return new Response(null, { status: 403 });
+      return Response.json(
+        { token: "test", expiresAt: Date.now() + 60000 },
+        { headers: { "x-mcpjam-staging-attempt": attempt } },
+      );
+    });
+    expect((await post(proof("12"))).status).toBe(200);
+    const withoutIp = new Headers(upstream.mock.lastCall?.[1]?.headers);
+    expect(withoutIp.has("x-mcpjam-guest-ip-hash")).toBe(false);
+    expect(upstream.mock.lastCall?.[1]?.redirect).toBe("error");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "");
+    expect((await post(proof("13"))).status).toBe(503);
   });
 
   it("returns 429 with Retry-After and RATE_LIMITED when the upstream refuses creation (per-IP cap)", async () => {

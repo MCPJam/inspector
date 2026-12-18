@@ -5,6 +5,7 @@ import {
   type GuestSessionFailureReason,
 } from "@/shared/guest-session-failure";
 import { guestIpForwardHeaders } from "./guest-spend-ip.js";
+import { serviceCredentialHeaders } from "../services/service-credential.js";
 import { getFetchErrorCause, isFetchTimeout } from "./fetch-error-cause.js";
 import { logger } from "./logger.js";
 import {
@@ -158,8 +159,11 @@ function buildForwardedHeaders(
   // should receive this deployment's service token.
   if (authority.kind === "backend") {
     Object.assign(headers, guestIpForwardHeaders(context?.ipHash));
-    if (context?.stagingAttempt)
+    if (context?.stagingAttempt) {
+      // The backend authenticates the attempt even when no IP hash is available.
+      Object.assign(headers, serviceCredentialHeaders());
       headers["x-mcpjam-staging-attempt"] = context.stagingAttempt;
+    }
   }
   return headers;
 }
@@ -282,6 +286,7 @@ export async function fetchGuestSession(
     method: "POST",
     headers: buildForwardedHeaders(authority, context),
     body: buildRequestBody(context),
+    ...(context?.stagingAttempt ? { redirect: "error" } : {}),
     signal: AbortSignal.timeout(timeoutMs),
   };
 

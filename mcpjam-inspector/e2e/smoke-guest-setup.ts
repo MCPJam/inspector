@@ -2,6 +2,7 @@ import { request, type FullConfig } from "@playwright/test";
 import { chmod, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sanitizeGuestSessionFailureDetails } from "../shared/guest-session-failure";
 
 /** Inherited by workers when they reload the config in their own process. */
 export function smokeGuestStorageFile(pid = process.pid) {
@@ -56,10 +57,20 @@ export default async function smokeGuestSetup(config: FullConfig) {
       data: {},
       maxRedirects: 0,
     });
-    if (!response.ok())
+    if (!response.ok()) {
+      let cause = "";
+      if (proof && response.status() === 503) {
+        const body = await response.json().catch(() => null);
+        const details = sanitizeGuestSessionFailureDetails(body?.details);
+        if (details) {
+          cause = `; ${details.reason}`;
+          if (details.upstreamStatus) cause += ` ${details.upstreamStatus}`;
+        }
+      }
       throw new Error(
-        `Smoke guest setup was refused (HTTP ${response.status()}).`,
+        `Smoke guest setup was refused (HTTP ${response.status()}${cause}).`,
       );
+    }
     if (
       proof &&
       response.headers()["x-mcpjam-staging-attempt"] !==
