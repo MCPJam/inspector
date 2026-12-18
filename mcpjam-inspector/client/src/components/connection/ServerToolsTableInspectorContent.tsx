@@ -266,7 +266,13 @@ export function ServerToolsTableInspectorContent({
                 data-testid="tool-details-scroll"
                 className="min-h-0 flex-1 overflow-y-auto pr-1"
               >
-                <SchemaSummary schema={selectedTool.inputSchema} />
+                <div className="space-y-6">
+                  <SchemaSummary schema={selectedTool.inputSchema} />
+                  <SchemaSummary
+                    schema={selectedTool.outputSchema}
+                    kind="output"
+                  />
+                </div>
               </TabsContent>
 
               <TabsContent

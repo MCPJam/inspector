@@ -53,6 +53,11 @@ describe("ServerToolsTableInspectorContent", () => {
       />,
     );
 
+    const inputHeading = screen.getByRole("heading", { name: "Input schema" });
+    expect(inputHeading).toHaveTextContent(/^Input schema$/);
+    expect(inputHeading.nextElementSibling?.textContent?.trim()).not.toBe(
+      "object",
+    );
     expect(screen.getByText("Path to inspect.")).toBeInTheDocument();
     expect(screen.getByText("integer | null")).toBeInTheDocument();
     expect(screen.getByText("Yes")).toBeInTheDocument();
@@ -63,6 +68,41 @@ describe("ServerToolsTableInspectorContent", () => {
       '"additionalProperties": false',
     );
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"$defs"');
+  });
+
+  it("shows the output schema as JSON under the input schema", () => {
+    render(
+      <ServerToolsTableInspectorContent
+        toolsData={makeToolsData([
+          makeTool("lookup", {
+            inputSchema: {
+              type: "object",
+              properties: { q: { type: "string" } },
+            },
+            outputSchema: {
+              type: "object",
+              properties: {
+                matches: { type: "array", items: { type: "string" } },
+              },
+              required: ["matches"],
+            },
+          }),
+        ])}
+      />,
+    );
+
+    const input = screen.getByRole("heading", { name: "Input schema" });
+    const output = screen.getByRole("heading", { name: "Output schema" });
+    expect(
+      input.compareDocumentPosition(output) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getAllByRole("columnheader", { name: "Parameter" }),
+    ).toHaveLength(1);
+    expect(screen.queryByText("Raw output schema")).not.toBeInTheDocument();
+    expect(screen.getByTestId("raw-output-schema")).toHaveTextContent(
+      '"matches"',
+    );
   });
 
   it("labels only root-level required fields in composed schemas", async () => {
@@ -232,12 +272,18 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(
       screen.getByText("No input schema was provided."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input schema" }),
+    ).toBeInTheDocument();
 
     rerender(
       <ServerToolsTableInspectorContent
         toolsData={makeToolsData([makeTool("plain_tool")])}
       />,
     );
+    expect(
+      screen.getByText("No output schema was provided."),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Annotations" }));
     expect(
       screen.getByText("No annotations were provided for this tool."),
