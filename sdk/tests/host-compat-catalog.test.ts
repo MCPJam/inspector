@@ -292,7 +292,7 @@ describe("buildHostProfilesFromCatalog", () => {
 
   it("carries each host's explicit sandbox permission allowlist", () => {
     const profiles = buildMarketHostProfiles();
-    // Claude denied both declared permissions on 2026-12-17.
+    // Claude denied both declared permissions.
     expect(
       profiles.find((p) => p.id === "claude")?.sandboxPermissionAllow
     ).toEqual({});

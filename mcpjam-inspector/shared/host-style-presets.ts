@@ -135,14 +135,14 @@ export const MCP_APPS_SLACK_SURFACE: ResolvedMcpAppsCapabilities = {
 };
 
 /**
- * Gemini, from its first capture and the 2026-12-17 run. Mirrors the
+ * Gemini, from its first capture and run 2E88-130J. Mirrors the
  * catalog's `gemini` row and the SDK's `MCP_APPS_GEMINI`.
  *
  * The host enforces CSP against the widget's declaration while advertising no
  * `sandbox` capability at all, which is why `sandboxPermissions` is false
  * beside true CSP values. `updateModelContext` and `downloadFile` are absent
  * from `hostCapabilities` — a positive signal, not an unasked question.
- * `serverTools` was advertised on 2026-12-17.
+ * `serverTools` is advertised.
  */
 export const MCP_APPS_GEMINI_SURFACE: ResolvedMcpAppsCapabilities = {
   availableDisplayModes: ["inline", "fullscreen", "pip"],

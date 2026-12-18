@@ -183,7 +183,7 @@ const CLAUDE_HOST_STYLE_VARIABLES: Record<string, string> = {
     "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
 };
 
-// Claude web and Claude Code Desktop on 2026-12-17 (runs 8ARR-KAM0 and
+// Claude web and Claude Code Desktop (runs 8ARR-KAM0 and
 // TNWX-C66B): 21 neutral greys in place of the warm ones above. Only those
 // two templates use them; the rest keep the older greys until re-probed.
 const CLAUDE_NEUTRAL_HOST_STYLE_VARIABLES: Record<string, string> = {
@@ -787,7 +787,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
                 "form-action": ["'self'"],
               },
             },
-            // 2026-12-17: the declared microphone and clipboard write both
+            // The declared microphone and clipboard write both
             // came back `declared-denied`.
             permissions: {
               mode: "custom",
@@ -820,7 +820,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
-          // Run 8ARR-KAM0, 2026-12-17: a widget call to a model-only tool
+          // Run 8ARR-KAM0: a widget call to a model-only tool
           // was refused (-32600).
           blockModelOnlyCalls: true,
           mcpAppsOverrides: {
@@ -834,11 +834,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
-            // The widget listed all 17 server resources (2026-12-17).
+            // The widget listed all 17 server resources.
             serverResourcesList: true,
             logging: true,
             updateModelContext: true,
-            // The model saw neither context update on its next turn (2026-12-17).
+            // The model saw neither context update on its next turn.
             contextDelivery: false,
             message: true,
             // Declared permissions are denied; see sandbox.permissions.
@@ -879,7 +879,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             resourcePrefersBorder: true,
             downloadFile: true,
             requestTeardown: false,
-            // 2026-12-17: asked for fullscreen, the widget got inline. A request
+            // Asked for fullscreen, the widget got inline. A request
             // made after the user picks a mode was not tried.
             widgetDisplayModeRequests: "decline",
           },
@@ -1263,7 +1263,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           [MCP_UI_EXTENSION_ID]: { mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE] },
         },
       };
-      // From `ui/initialize`; `downloadFile` is advertised since 2026-12-17.
+      // From `ui/initialize`; `downloadFile` is advertised.
       base.hostCapabilitiesOverride = {
         openLinks: {},
         downloadFile: {},
@@ -1338,7 +1338,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
-          // Run TNWX-C66B, 2026-12-17: a widget call to a model-only tool
+          // Run TNWX-C66B: a widget call to a model-only tool
           // was refused (-32600).
           blockModelOnlyCalls: true,
           mcpAppsOverrides: {
@@ -1349,11 +1349,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
-            // The widget listed all 17 server resources (2026-12-17).
+            // The widget listed all 17 server resources.
             serverResourcesList: true,
             logging: true,
             updateModelContext: true,
-            // The model saw neither context update on its next turn (2026-12-17).
+            // The model saw neither context update on its next turn.
             contextDelivery: false,
             message: true,
             // Declared permissions are denied; see sandbox.permissions.
@@ -1375,7 +1375,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               font: true,
               media: true,
             },
-            // 2026-12-17: all five content kinds reached the widget unchanged.
+            // All five content kinds reached the widget unchanged.
             toolResult: {
               structuredContent: true,
               content: {
@@ -1386,9 +1386,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
                 resourceLink: true,
               },
             },
-            // Correction: advertised in `hostCapabilities` on 2026-12-17.
+            // Correction: advertised in `hostCapabilities`.
             downloadFile: true,
-            // Asked for fullscreen, the widget got inline (2026-12-17).
+            // Asked for fullscreen, the widget got inline.
             widgetDisplayModeRequests: "decline",
           },
         },
@@ -1972,11 +1972,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           uiInitialize: {
             hostInfo: { name: "Le Chat", version: "1.0.0" },
           },
-          // Run B5VH-PEQZ, 2026-12-17: a widget call to a model-only tool
+          // Run B5VH-PEQZ: a widget call to a model-only tool
           // was refused (-32603, "not callable by MCP apps").
           blockModelOnlyCalls: true,
           mcpAppsOverrides: {
-            // Correction: sent on 2026-12-17, all four 0. 2026-09-02 omitted it.
+            // Correction: sent, all four 0. The earlier probe omitted it.
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: true,
@@ -1987,14 +1987,14 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
-            // The widget's resources/list failed: -32603 (2026-12-17).
+            // The widget's resources/list failed: -32603.
             serverResourcesList: false,
             logging: true,
             updateModelContext: true,
             // The model saw both context updates on its next turn.
             contextDelivery: true,
             message: true,
-            // ui/initialize advertises text and image (2026-12-17).
+            // ui/initialize advertises text and image.
             messageContent: {
               text: true,
               image: true,
@@ -2042,7 +2042,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             csp: {
               mode: "declared",
             },
-            // 2026-12-17: declared microphone and clipboard write worked while
+            // Declared microphone and clipboard write worked while
             // the undeclared camera and geolocation were denied.
             permissions: {
               mode: "custom",
@@ -2102,7 +2102,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       base.progressiveToolDiscovery = true;
 
       // Goose accepted text ui/message in MZTT-MB84. Delivery mode is unknown.
-      // serverResources and logging: advertised on 2026-12-17.
+      // serverResources and logging: advertised.
       base.hostCapabilitiesOverride = {
         openLinks: {},
         serverTools: {},
@@ -2143,11 +2143,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           uiInitialize: {
             hostInfo: { name: "MCP-UI Host", version: "1.0.0" },
           },
-          // Run AJMB-SK5W, 2026-12-17: a widget call to a model-only tool
+          // Run AJMB-SK5W: a widget call to a model-only tool
           // was refused (-32602).
           blockModelOnlyCalls: true,
           mcpAppsOverrides: {
-            // Sent on 2026-12-17, all four 0.
+            // Sent, all four 0.
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
@@ -2157,7 +2157,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             toolInfo: true,
             openLinks: true,
             serverTools: true,
-            // Correction: both advertised in `hostCapabilities` on 2026-12-17.
+            // Correction: both advertised in `hostCapabilities`.
             serverResources: true,
             // The widget's resources/list got an answer with no resource list.
             serverResourcesList: false,
@@ -2165,7 +2165,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             // Not advertised, so `contextDelivery` stays unwritten.
             updateModelContext: false,
             message: true,
-            // ui/initialize advertises text only (2026-12-17).
+            // ui/initialize advertises text only.
             messageContent: {
               text: true,
               image: false,
@@ -2174,9 +2174,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               resourceLink: false,
             },
             sandboxPermissions: false,
-            // Correction: in the 2026-12-17 paired run all ten loaded only once
+            // Correction: in the paired run all ten loaded only once
             // declared (`paired-transition`). The old false values were from
-            // 2026-08-18, before paired runs.
+            // a run before paired runs existed.
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -2629,7 +2629,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             },
             // Clipboard write is granted when declared (`paired-transition`);
             // it has not been stable across captures, so re-check it on every
-            // probe. On 2026-12-17 (26.1215) microphone worked too (`prompt`);
+            // probe. In run 7481-N422 (26.1215) microphone worked too (`prompt`);
             // that run's control was too old to show whether Codex read the
             // declaration.
             permissions: {
@@ -2648,7 +2648,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             // real origin of its own.
             sameOriginAppIframe: true,
           },
-          // Run 7481-N422, 2026-12-17: a widget call to a model-only tool
+          // Run 7481-N422: a widget call to a model-only tool
           // reached the server.
           blockModelOnlyCalls: false,
           mcpAppsOverrides: {
@@ -2661,7 +2661,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
-            // The widget's resources/list came back empty (2026-12-17).
+            // The widget's resources/list came back empty.
             serverResourcesList: false,
             logging: true,
             updateModelContext: true,
@@ -3430,7 +3430,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             // while `self.origin` is `https://www.gstatic.com`.
             sameOriginAppIframe: true,
           },
-          // 2026-12-17: a widget call to a model-only tool was refused with a
+          // A widget call to a model-only tool was refused with a
           // generic -32603 and never reached the server.
           blockModelOnlyCalls: true,
           mcpAppsOverrides: {
@@ -3440,7 +3440,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             serverResources: true,
             // The widget's resources/list failed: -32601 Method not found.
             serverResourcesList: false,
-            // Correction: advertised in `hostCapabilities` on 2026-12-17.
+            // Correction: advertised in `hostCapabilities`.
             serverTools: true,
             // Absent from `hostCapabilities`, a positive signal rather than a
             // probe gap, so `contextDelivery` stays unwritten.
@@ -3450,7 +3450,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             toolInfo: true,
             // Paired CSP probe: every connect and resource subtype and the
             // frame directive honored the declaration. The host enforces all of
-            // this while advertising no sandbox. The 2026-12-17 run read websocket
+            // this while advertising no sandbox. Run 2E88-130J read websocket
             // `declared-blocked` beside passing fetch and xhr; one directive
             // cannot split, so connect stays as first measured until a re-run.
             cspConnectDomains: { fetch: true, xhr: true, websocket: true },
@@ -3462,10 +3462,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               media: true,
             },
             cspFrameDomains: true,
-            // Correction: `base-uri` honored the declaration on 2026-12-17
+            // Correction: `base-uri` honored the declaration in run 2E88-130J
             // (`paired-transition`); the first capture read `declared-blocked`.
             cspBaseUriDomains: true,
-            // On 2026-12-17 all five content kinds reached the widget unchanged.
+            // All five content kinds reached the widget unchanged.
             toolResult: {
               structuredContent: true,
               content: {

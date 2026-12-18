@@ -16,7 +16,7 @@
  * `--text-white-default`) — the only ones outside the MCP Apps key list — so
  * the surface is 15 keys, down from 19.
  *
- * On 2026-12-17 (run B5VH-PEQZ in dark, plus a light capture the same day) it
+ * In run B5VH-PEQZ (dark) and a light capture taken that day, it
  * sent 70 keys, all from the spec list: the 15 colors plus fonts, radii,
  * shadows, rings and the info, danger, success and warning backgrounds and
  * borders. A single string is a value both themes share.

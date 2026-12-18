@@ -120,7 +120,7 @@ export const MCP_APPS_MISTRAL: McpAppsCapabilities = frozen({
   resourcePrefersBorder: false,
   downloadFile: false,
   requestTeardown: false,
-  // Correction: sent on 2026-12-17, all four 0. 2026-09-02 omitted it.
+  // Correction: sent, all four 0. The earlier probe omitted it.
   safeAreaInsets: true,
 });
 
@@ -156,13 +156,13 @@ export const MCP_APPS_GOOSE: McpAppsCapabilities = frozen({
   toolInfo: true,
   openLinks: true,
   serverTools: true,
-  // Advertised on 2026-12-17.
+  // Advertised.
   serverResources: true,
   logging: true,
   updateModelContext: false,
   message: true,
   sandboxPermissions: false,
-  // 2026-12-17 paired run: every origin loaded only once declared.
+  // Paired run: every origin loaded only once declared.
   cspFrameDomains: true,
   cspBaseUriDomains: true,
   cspConnectDomains: { fetch: true, xhr: true, websocket: true },
@@ -176,7 +176,7 @@ export const MCP_APPS_GOOSE: McpAppsCapabilities = frozen({
   resourcePrefersBorder: true,
   downloadFile: false,
   requestTeardown: false,
-  // Measured 2026-12-17: sent, all four 0.
+  // Measured: sent, all four 0.
   safeAreaInsets: true,
   widgetDisplayModeRequests: "accept",
 });
@@ -239,11 +239,11 @@ export const MCP_APPS_SLACK: McpAppsCapabilities = frozen({
  *
  * The notable shape here: the host enforces CSP against the widget's
  * declaration (every connect and resource subtype, the frame directive and,
- * from 2026-12-17, `base-uri` honored it) while advertising NO `sandbox`
+ * since run 2E88-130J, `base-uri`) honored it while advertising NO `sandbox`
  * capability at all, which is why `sandboxPermissions` is false beside true
  * CSP values. `updateModelContext` and `downloadFile` are absent from
  * `hostCapabilities`, which is a positive signal rather than an unasked
- * question. `serverTools` was advertised on 2026-12-17.
+ * question. `serverTools` is advertised.
  */
 export const MCP_APPS_GEMINI: McpAppsCapabilities = frozen({
   availableDisplayModes: ["inline", "fullscreen", "pip"],

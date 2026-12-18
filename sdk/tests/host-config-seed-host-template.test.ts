@@ -637,7 +637,7 @@ describe("seedHostTemplate", () => {
     const config = seedHostTemplate("goose", { theme: "dark" });
     const apps = config.mcpProfile?.apps;
 
-    // serverResources and logging were advertised on 2026-12-17.
+    // serverResources and logging were advertised.
     expect(config.hostCapabilitiesOverride).toEqual({
       openLinks: {},
       serverTools: {},
@@ -673,7 +673,7 @@ describe("seedHostTemplate", () => {
         resourceLink: false,
       },
       sandboxPermissions: false,
-      // All ten loaded only once declared in the 2026-12-17 paired run.
+      // All ten loaded only once declared in paired run AJMB-SK5W.
       cspFrameDomains: true,
       cspBaseUriDomains: true,
       cspConnectDomains: { fetch: true, xhr: true, websocket: true },

@@ -102,7 +102,7 @@ describe("buildMarketHostProfiles", () => {
   });
 
   it("keeps Goose CSP findings faithful to the raw probe", () => {
-    // The 2026-12-17 paired run: every origin loaded only once declared.
+    // Paired run AJMB-SK5W: every origin loaded only once declared.
     expect(profileFor("goose")?.capabilities).toMatchObject({
       cspConnectDomains: { fetch: true, xhr: true, websocket: true },
       cspResourceDomains: {
@@ -119,7 +119,7 @@ describe("buildMarketHostProfiles", () => {
   });
 
   it("carries each host's advertised protocol versions (or none)", () => {
-    // Goose opened with server/discover at 2026-07-28 on 2026-12-17.
+    // Goose opened with server/discover at 2026-07-28.
     expect(profileFor("goose")?.supportedProtocolVersions).toEqual([
       "2025-03-26",
       "2026-07-28",
