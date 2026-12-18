@@ -4,6 +4,7 @@
  * arguments, their order, and where a failing observer is reported.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as receipts from "../src/eval-reporting-receipt.js";
 import { EvalSuite } from "../src/EvalSuite.js";
 import { EvalTest } from "../src/EvalTest.js";
 import type { HostExecutor } from "../src/HostExecutor.js";
@@ -102,6 +103,54 @@ describe("EvalTest observer calls", () => {
       [2, 3],
       [3, 3],
     ]);
+  });
+
+  it("reports progress for iterations a run cancelled before it started", async () => {
+    const calls: Array<[number, number]> = [];
+    const result = await evalCase("c_cancelled").run(executor(), {
+      iterations: 3,
+      signal: AbortSignal.abort(new Error("cancelled")),
+      onProgress: (completed, total) => calls.push([completed, total]),
+    });
+    expect(result.iterationDetails.map((row) => row.status)).toEqual([
+      "cancelled",
+      "cancelled",
+      "cancelled",
+    ]);
+    expect(calls).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+
+  it("calls onFailure before the upload and the summary table", async () => {
+    const calls: string[] = [];
+    vi.spyOn(receipts, "captureEvalReporting").mockImplementation(
+      async (input) => {
+        calls.push("upload");
+        return {
+          receipt: {
+            schemaVersion: 1,
+            state: "persisted",
+            acceptedIterations: input.results.length,
+            acknowledgedIterations: input.results.length,
+            pendingIterations: 0,
+          },
+        };
+      }
+    );
+    vi.spyOn(console, "log").mockImplementation(() => {
+      calls.push("summary");
+    });
+    await evalCase("c_order", [1]).run(executor(), {
+      iterations: 1,
+      summary: "table",
+      mcpjam: { apiKey: "sk_test" },
+      onFailure: () => calls.push("failure"),
+    });
+    expect(calls).toEqual(["failure", "upload", "summary"]);
+    vi.restoreAllMocks();
   });
 
   it("sets no observer errors when no observer was given", async () => {
