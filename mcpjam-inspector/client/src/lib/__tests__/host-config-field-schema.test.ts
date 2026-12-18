@@ -512,6 +512,16 @@ describe("sandbox permission rows", () => {
       },
     } as Partial<HostConfigDtoV2>);
     expect(fieldById("sandboxPerm.microphone").read(declared)).toBe(true);
+    // The resolver applies the same default to a block with no `mode`.
+    const noMode = makeConfig({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: { sandbox: { permissions: { allow: { clipboardWrite: true } } } },
+      },
+    } as Partial<HostConfigDtoV2>);
+    expect(fieldById("sandboxPerm.microphone").read(noMode)).toBe(true);
+    // No block at all is an unprobed host, not a grant.
+    expect(fieldById("sandboxPerm.microphone").read(makeConfig())).toBe(false);
     const custom = makeConfig({
       mcpProfile: {
         profileVersion: 1,
