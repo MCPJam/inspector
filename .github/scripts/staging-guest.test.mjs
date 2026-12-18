@@ -12,35 +12,38 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { parse } from "yaml";
 
-test("only a direct staging push job can sign the browser setup", () => {
+test("staging maps the environment signer by name only for protected smoke", () => {
   const read = (name) =>
     readFileSync(
       new URL("../workflows/" + name + ".yml", import.meta.url),
       "utf8",
     );
-  const staging = read("deploy-staging");
-  const shared = read("post-deploy-smoke");
-  const { jobs, permissions } = parse(staging);
-  const browser = jobs["staging-browser"];
-  assert.deepEqual(permissions, { contents: "read" });
-  assert.equal(browser.name, "smoke / e2e");
-  assert.equal(browser.needs, "smoke");
-  assert.equal(browser.environment, "staging-smoke");
-  assert.equal(
-    browser.if,
-    "github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main' && github.event_name == 'push'",
+  const caller = read("deploy-staging").split("  smoke:\n")[1];
+  assert.ok(caller.includes("uses: ./.github/workflows/post-deploy-smoke.yml"));
+  assert.ok(
+    caller.includes(
+      "STAGING_GUEST_SIGNING_KEY: ${{ secrets.STAGING_GUEST_SIGNING_KEY }}",
+    ),
   );
-  assert.equal(jobs.smoke.with.run_e2e, "${{ github.event_name != 'push' }}");
-  assert.equal(staging.match(/STAGING_GUEST_SIGNING_KEY/g)?.length, 1);
-  const signer = browser.steps.find((step) => step.env?.SIGNER);
-  assert.equal(signer.env.SIGNER, "${{ secrets.STAGING_GUEST_SIGNING_KEY }}");
-  const smoke = browser.steps.find((step) => step.env?.PLAYWRIGHT_BASE_URL);
-  assert.equal(smoke.env.PLAYWRIGHT_BASE_URL, "https://staging.mcpjam.com");
-  assert.match(smoke.run, /test -n "\$STAGING_GUEST_PROOF"/);
-  assert.doesNotMatch(shared, /staging-smoke|STAGING_GUEST_SIGNING_KEY/);
-  assert.ok(parse(shared).jobs["other-e2e"].if.includes("inputs.run_e2e"));
+  assert.doesNotMatch(caller, /secrets: inherit/);
+  assert.doesNotMatch(read("deploy-webapp"), /STAGING_GUEST_SIGNING_KEY/);
+  const shared = read("post-deploy-smoke");
+  assert.match(
+    shared.split("  workflow_dispatch:")[0],
+    /STAGING_GUEST_SIGNING_KEY:\s+required: false/,
+  );
+  const [browser, unsigned] = shared.split("  e2e:\n")[1].split("  other-e2e:");
+  assert.ok(browser.includes("environment: staging-smoke"));
+  assert.ok(
+    browser.includes(
+      "github.workflow_ref == 'MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main' && github.event_name == 'push' && inputs.run_e2e",
+    ),
+  );
+  assert.ok(
+    browser.includes("SIGNER: ${{ secrets.STAGING_GUEST_SIGNING_KEY }}"),
+  );
+  assert.doesNotMatch(unsigned, /environment:/);
 });
 
 test("the staging upload verifies the main push setup proof for its own build", async (t) => {
@@ -75,14 +78,14 @@ test("the staging upload verifies the main push setup proof for its own build", 
   });
   assert.throws(
     () =>
-      run("deploy-staging", "Sign one staging guest", {
+      run("post-deploy-smoke", "Sign one staging guest", {
         GITHUB_ENV,
         SIGNER: "",
       }),
     /Missing staging signing input/,
   );
   assert.throws(() => readFileSync(GITHUB_ENV), { code: "ENOENT" });
-  run("deploy-staging", "Sign one staging guest", {
+  run("post-deploy-smoke", "Sign one staging guest", {
     GITHUB_ENV,
     GITHUB_RUN_ID: "11",
     GITHUB_RUN_ATTEMPT: "2",

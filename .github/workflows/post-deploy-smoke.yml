@@ -1,7 +1,8 @@
 name: Post-Deploy Smoke
 
-# Staging pushes call only the HTTP checks here. Their signed browser job
-# runs directly in deploy-staging.yml.
+# Shared by deploy-staging.yml and deploy-webapp.yml. Every input defaults to
+# staging's previous behavior, so the staging caller stays a bare `uses:` and
+# only the production caller has to say what it wants.
 #
 # Boolean inputs are compared against BOTH `true` and `'true'`: a
 # `workflow_call` caller passes a real boolean, while a manual dispatch of the
@@ -34,6 +35,9 @@ on:
       CF_ACCESS_CLIENT_ID:
         required: false
       CF_ACCESS_CLIENT_SECRET:
+        required: false
+      # Production omits this. Only the main push job enters staging-smoke.
+      STAGING_GUEST_SIGNING_KEY:
         required: false
   workflow_dispatch:
     inputs:
@@ -136,23 +140,25 @@ jobs:
             echo "- Checked: \`/health\`, \`/api/mcp/health\`, \`/api/apps/health\`, unauthenticated \`/api/web/tools/list\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  other-e2e:
+  e2e:
     needs: smoke
-    permissions:
-      contents: read
-    if: inputs.run_e2e == true || inputs.run_e2e == 'true'
+    if: github.workflow_ref == 'MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main' && github.event_name == 'push' && inputs.run_e2e
+    environment: staging-smoke
     runs-on: ubuntu-latest
+    # Non-gating during the initial soak. deploy-staging.yml calls this workflow
+    # and release.yml polls deploy-staging.yml success as the release gate, so a
+    # hard failure here would gate releases. Remove once the suite is promoted.
     continue-on-error: true
     # Pinned to the same Playwright version as the `@playwright/test` dependency,
     # matching the `Tests` workflow. The image ships Chromium plus every system
     # library, so we skip `playwright install --with-deps` — that apt-driven step
     # was costing 15+ min of variable, sometimes-stalling wall-clock time.
     # When bumping @playwright/test, bump this tag in lockstep.
-    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    container: &browser mcr.microsoft.com/playwright:v1.63.0-noble
     # Drives a deployed URL; never launches Electron, so skip its binary download.
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-    steps:
+    steps: &browser-steps
       - name: Checkout code
         uses: actions/checkout@v7
 
@@ -169,6 +175,26 @@ jobs:
       - name: Build SDK exports for the smoke tests
         run: npm run build:js -w @mcpjam/sdk
 
+      - name: Sign one staging guest setup
+        if: github.workflow_ref == 'MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main' && github.event_name == 'push'
+        env:
+          SIGNER: ${{ secrets.STAGING_GUEST_SIGNING_KEY }}
+          TARGET: ${{ needs.smoke.outputs.base_url }}
+        run: |
+          test "$TARGET" = https://staging.mcpjam.com
+          node --input-type=module <<'NODE'
+          import { createPrivateKey, sign } from "node:crypto";
+          import { appendFileSync } from "node:fs";
+          const { SIGNER, GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_ENV } = process.env;
+          if (!SIGNER) throw Error("Missing staging signing input");
+          const key = createPrivateKey({ key: Buffer.from(SIGNER, "base64"), type: "pkcs8", format: "der" });
+          const payload = `${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}:${Date.now()}`;
+          const signature = sign(null, Buffer.from(`staging-guest:${GITHUB_SHA}:${payload}`), key).toString("base64url");
+          const proof = payload + ":" + signature;
+          console.log("::add-mask::" + proof);
+          appendFileSync(GITHUB_ENV, "STAGING_GUEST_PROOF=" + proof + "\n");
+          NODE
+
       - name: Run Playwright smoke against the deployed target
         # PLAYWRIGHT_BASE_URL makes the config skip the local webServer and drive
         # the deployed URL, so no inspector build is needed here. Sourced from the
@@ -177,7 +203,11 @@ jobs:
           PLAYWRIGHT_BASE_URL: ${{ needs.smoke.outputs.base_url }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: npm run test:e2e -w @mcpjam/inspector
+        run: |
+          if [ "$GITHUB_WORKFLOW_REF" = "MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            test -n "$STAGING_GUEST_PROOF"
+          fi
+          npm run test:e2e -w @mcpjam/inspector
 
       - name: Upload Playwright report
         if: failure()
@@ -189,3 +219,16 @@ jobs:
             mcpjam-inspector/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # Manual and production checks never enter the signing environment.
+  other-e2e:
+    needs: smoke
+    permissions:
+      contents: read
+    if: (github.workflow_ref != 'MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main' || github.event_name != 'push') && (inputs.run_e2e == true || inputs.run_e2e == 'true')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container: *browser
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps: *browser-steps
