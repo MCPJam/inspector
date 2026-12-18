@@ -17,7 +17,7 @@ import {
   runIterationSetupOrThrow,
 } from "./evals/sandbox-phases/iteration-hooks.js";
 import { buildGradingInput } from "./evals/sandbox-phases/grading-input.js";
-import { localRunUnsupportedCodeGrading } from "./evals/sandbox-phases/frozen-config.js";
+import { hasIterationPhases, localRunUnsupportedCodeGrading } from "./evals/sandbox-phases/frozen-config.js";
 import {
   runPhaseContext,
   runRunCleanupOnce,
@@ -109,7 +109,6 @@ import { webTurnStepsFor } from "./evals/web-turn-steps";
 import { createWebTurnVideos } from "./evals/web-turn-video";
 import { vendorVideoMeta } from "./evals/vendor-video-meta";
 import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
-import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import { UNCERTAIN_WRITES_KEY, type UncertainWrite } from "@/shared/eval-uncertain-writes";
@@ -395,6 +394,7 @@ import type { RunAssistantTurnAuthContext } from "../utils/assistant-turn.js";
 import {
   createConcurrencyLimiter,
   MAX_CONCURRENT_RENDER_CHECKS,
+  sandboxCaseLimiter,
 } from "./evals/run-concurrency.js";
 import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
@@ -3738,9 +3738,10 @@ const executeTestCase = async (params: {
       };
       outcomes.push(
         await runSingleIteration(
-          (iterationSignal, iterationDeadlineAt, onIterationStarted) =>
+          (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
             runLocalIteration({
               ...modelFreeParams,
+              sandboxWait,
               // The ITERATION's signal, not the run's: this is what makes the
               // budget abort this trial's own work instead of merely ending
               // the wait for it.
@@ -4292,6 +4293,7 @@ const executeTestCase = async (params: {
   return runIterationPool(
     test.runs,
     iterationConcurrencyFor({
+      codeGrading: recorder?.codeGrading,
       hosted: HOSTED_MODE,
       streaming,
       harness: harnessOfHostConfig(suiteHostConfig),
@@ -4680,7 +4682,8 @@ export const runEvalSuiteWithAiSdk = async ({
     // Note: Iterations are now pre-created in startSuiteRunWithRecorder
     // This code is no longer needed as precreateIterationsForRun is called there
 
-    // Check if run has been cancelled before starting (only for suite runs)
+    // Scope retries to the authorized run, never to caller-supplied config.
+    let sandboxOrganizationId: string | undefined;
     if (runId !== null) {
       const currentRun = await convexClient.query(
         "testSuites:getTestSuiteRun" as any,
@@ -4689,6 +4692,9 @@ export const runEvalSuiteWithAiSdk = async ({
         },
       );
 
+      if (typeof currentRun?.organizationId === "string") {
+        sandboxOrganizationId = currentRun.organizationId;
+      }
       if (currentRun?.status === "cancelled") {
         if (recorder) {
           await recorder.finalize({
@@ -4834,7 +4840,9 @@ export const runEvalSuiteWithAiSdk = async ({
         resolvedSetupAudit,
       } = setup;
       return runTestCase({
-        ...(runId ? { admission: caseAdmission(caseLane) } : {}),
+        ...(runId
+          ? { admission: caseAdmission(caseLane, sandboxOrganizationId) }
+          : {}),
         test,
         managerSetupMs: setup.managerSetupMs,
         budgets,
@@ -4939,21 +4947,29 @@ export const runEvalSuiteWithAiSdk = async ({
       }));
     };
     // A web client's account runs one turn per server at a time (a second
-    // is refused as turn_running), so its cases take turns. Otherwise cases
-    // that boot boxes wait for one of the run's box slots before their first
-    // iteration (and its clock) starts; see `run-sandbox-slots.ts`.
-    const sandboxSlots = caseConcurrencyForRun({
+    // is refused as turn_running), so its cases take turns.
+    const harness = harnessOfHostConfig(suiteHostConfig);
+    const caseLimit = isWebClientRuntimeId(harness)
+      ? createConcurrencyLimiter(1)
+      : undefined;
+    const sandboxLimit = sandboxCaseLimiter({
+      runId,
+      maxConcurrentCases: budgets.maxConcurrentCases,
+      harness,
+      harnessRuntimeVenue,
       suiteHostConfig,
       environment: config.environment,
-      runId,
+      codeGrading: recorder?.codeGrading,
     });
-    const caseLimit = isWebClientRuntimeId(
-      harnessOfHostConfig(suiteHostConfig),
-    )
-      ? createConcurrencyLimiter(1)
-      : sandboxSlots
-        ? createConcurrencyLimiter(sandboxSlots)
-        : undefined;
+    const startCase = (test: EvalTestCase) =>
+      sandboxLimit
+        ? sandboxLimit(() => runOne(test), abortController.signal)
+        : runOne(test);
+    // Pinned turns never boot an agent box, but their phases can use one.
+    const startRenderCheck =
+      recorder?.codeGrading && hasIterationPhases(recorder.codeGrading)
+        ? startCase
+        : runOne;
     runPhases = runPhaseContext({
       config: recorder?.codeGrading,
       runId,
@@ -4977,10 +4993,10 @@ export const runEvalSuiteWithAiSdk = async ({
         promptTurns: resolveEvalTestCase(test).promptTurns,
         steps: test.steps,
       })
-        ? renderCheckLimit(() => runOne(test), abortController.signal)
+        ? renderCheckLimit(() => startRenderCheck(test), abortController.signal)
         : caseLimit
-          ? caseLimit(() => runOne(test), abortController.signal)
-          : runOne(test),
+          ? caseLimit(() => startCase(test), abortController.signal)
+          : startCase(test),
     );
 
     // Poll the run status: user cancellation, or a `timed_out` status set
@@ -5738,7 +5754,7 @@ const runLocalIteration = async ({
     await releaseEvalSandbox({ sandboxRowId: box.value.sandboxRowId }).catch(() => {});
   };
   // EFTW-90: the run's frozen iteration setup, grading and cleanup.
-  const phases = iterationPhaseContext({ config: recorder?.codeGrading, runId, iterationId, caseId: test.testCaseId ?? testCaseId, bearer: () => bearerNow(convexAuthToken), deadlineAt: iterationDeadlineAt, ...(abortSignal ? { signal: abortSignal } : {}) });
+  const phases = iterationPhaseContext({ sandboxWait, config: recorder?.codeGrading, runId, iterationId, caseId: test.testCaseId ?? testCaseId, bearer: () => bearerNow(convexAuthToken), deadlineAt: iterationDeadlineAt, ...(abortSignal ? { signal: abortSignal } : {}) });
   const localAgentSandboxId = () => (evalSandbox?.ok ? evalSandbox.value.sandboxId : undefined);
   // D7: `prepared` (and its `allTools`) is declared inside the try below, so
   // it is out of scope in the catch's own `buildIterationFinishParams` call.
@@ -7293,6 +7309,7 @@ const runHostedIterationWithBrowser = async (
   let gradingFiles: Awaited<ReturnType<typeof collectDeclaredGradingFiles>>;
   // EFTW-90: the run's frozen iteration setup, grading and cleanup.
   const phases = iterationPhaseContext({
+    sandboxWait,
     config: recorder?.codeGrading,
     runId,
     iterationId,
