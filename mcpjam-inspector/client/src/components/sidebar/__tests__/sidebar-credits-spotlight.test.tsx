@@ -147,6 +147,7 @@ describe("resolveCreditSpotlightModel", () => {
     for (const model of scenarios) {
       expect(model.headline).not.toMatch(/mcpjam credits/i);
       expect(model.body).not.toMatch(/api key|byok/i);
+      expect(model.body).not.toContain("(Owner)");
     }
   });
 

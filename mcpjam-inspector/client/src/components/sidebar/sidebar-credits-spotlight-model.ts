@@ -96,9 +96,7 @@ export function resolveCreditSpotlightModel(
   } = input;
   const isEmpty = creditState === "empty";
   const orgName = organizationName?.trim() || "your organization";
-  const ownerLabel = primaryOwnerName
-    ? `${primaryOwnerName} (Owner)`
-    : "an organization owner";
+  const ownerLabel = primaryOwnerName?.trim() || "an organization owner";
 
   if (isGuest) {
     return {
