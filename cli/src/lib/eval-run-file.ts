@@ -317,7 +317,7 @@ function refuseUnsupportedHostedSemantics(loaded: {
   }
 }
 
-function refuseRepetitions(loaded: {
+export function refuseRepetitions(loaded: {
   resolved: {
     defaults: { iterations: number };
     cases: ResolvedEvalSuiteFileCase[];

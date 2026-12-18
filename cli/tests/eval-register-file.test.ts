@@ -449,4 +449,48 @@ describe("cloud eval run --file --register-only", () => {
     assert.equal(withWait.result.exitCode, 2);
     assert.match(withWait.stderr, /--register-only cannot be combined with launch-only flags: --wait/);
   });
+
+  test("refuses iterations above the case API cap before writing the suite", async () => {
+    const fake = await startFakeRegisterServer();
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "mcpjam-register-cap-"));
+    const suitePath = path.join(tmpDir, "suite.yaml");
+    try {
+      await writeFile(
+        suitePath,
+        buildStdioSuiteYaml([
+          { id: "echo-hello", title: "Echo hello", prompt: "Echo hello" },
+        ]).replace("iterations: 1", "iterations: 11"),
+        "utf8"
+      );
+
+      const out = await captureProcessOutput(() =>
+        main([
+          "node",
+          "mcpjam",
+          "cloud",
+          "eval",
+          "run",
+          "--file",
+          suitePath,
+          "--project",
+          "proj_local_stdio",
+          "--register-only",
+          "--api-key",
+          "sk_test_register_only",
+          "--api-url",
+          fake.baseUrl,
+        ])
+      );
+
+      assert.equal(out.result.exitCode, 2);
+      assert.match(out.stderr, /REPETITIONS_CAP/);
+      assert.equal(
+        fake.requests.some((req) => req.url.endsWith("/eval-suites/from-file")),
+        false
+      );
+    } finally {
+      await fake.close();
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

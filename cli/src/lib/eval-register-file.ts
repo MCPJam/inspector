@@ -13,6 +13,7 @@ import {
 } from "./eval-run-file-code-grading.js";
 import {
   looksLikeCreateEvalApiJson,
+  refuseRepetitions,
   sha256HexOfBuffer,
   suiteFileLoadError,
   syncFileOwnedCases,
@@ -158,6 +159,7 @@ export async function executeEvalRegisterFromFile(
   if (!loaded.ok) {
     throw suiteFileLoadError(params.label, loaded);
   }
+  refuseRepetitions(loaded);
 
   const sourceHash = sha256HexOfBuffer(params.source.buffer);
   const authored = loaded.authored;
