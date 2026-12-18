@@ -82,6 +82,7 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
     }) {
       const instance = {
         onFollowUp: options.onFollowUp,
+        getModelContexts: () => [{ content: [{ type: "text", text: "context marker" }] }],
         getMountedWidgetId: vi.fn().mockReturnValue(null),
         viewTools: {
           list: vi.fn().mockResolvedValue(null),
@@ -147,6 +148,24 @@ beforeEach(() => {
     followUps: [],
     elapsedMs: 1,
   });
+});
+
+it.each([undefined, true, false])("gates eval context at the next turn with delivery %s", async (contextDelivery) => {
+  const ctx = await createBrowserSessionContext({
+    model: CLAUDE_MODEL,
+    enableComputerUse: true,
+    mcpClientManager: new MCPClientManager(),
+    hostCapabilities: { updateModelContext: {} },
+    contextDelivery,
+  });
+  try {
+    const options = vi.mocked(McpAppBrowserHarness).mock.calls[0][0];
+    expect(options.hostCapabilities).toEqual({ updateModelContext: {} });
+    if (contextDelivery === false) expect(ctx.getModelContext()).toBeUndefined();
+    else expect(JSON.stringify(ctx.getModelContext())).toContain("context marker");
+  } finally {
+    await ctx.dispose();
+  }
 });
 
 it("forwards profile capabilities and reads through the session manager", async () => {

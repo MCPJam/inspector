@@ -3532,6 +3532,8 @@ platform:duplicateClientOperation	app-internal
 platform:duplicateHostOperation	not-applicable undocumented
 platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
+platform:estimateEvalJourneyOperation	app-internal
+platform:estimateEvalJourneySchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
@@ -3546,6 +3548,8 @@ platform:generateGoalsOperation	app-internal
 platform:generateJourneysOperation	not-applicable undocumented
 platform:generatePersonasOperation	app-internal
 platform:generatePublishingPackOperation	app-internal
+platform:getApprovalStatusOperation	app-internal
+platform:getBenchmarkApprovalOperation	app-internal
 platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
@@ -3580,7 +3584,9 @@ platform:getEvalRunServerFactsOperation	app-internal
 platform:getEvalRunStageAnalyticsOperation	app-internal
 platform:getEvalRunStepsOperation	app-internal
 platform:getEvalSuiteOperation	app-internal
+platform:getExperimentDecisionOperation	app-internal
 platform:getExportDestinationOperation	app-internal
+platform:getFindingResolutionOperation	app-internal
 platform:getGoalOperation	app-internal
 platform:getGoalRunOperation	app-internal
 platform:getGoalRunScorecardOperation	app-internal
@@ -3603,6 +3609,7 @@ platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
 platform:getReportOperation	app-internal
 platform:getReviewQueueOperation	app-internal
+platform:getReviewStatusOperation	app-internal
 platform:getReviewerAttemptOperation	app-internal
 platform:getScenarioOperation	not-applicable undocumented
 platform:getSecretOperation	app-internal
@@ -3631,6 +3638,7 @@ platform:getUserTestingSessionOperation	not-applicable undocumented
 platform:getUserTestingSignalsOperation	not-applicable undocumented
 platform:getUserTestingUsageOperation	not-applicable undocumented
 platform:getWaveInsightsOperation	not-applicable undocumented
+platform:hostedSaveEvalJourneySchema	app-internal
 platform:importDirectoryFindingOperation	app-internal
 platform:importDirectorySubmissionTestCasesOperation	app-internal
 platform:importEvalCasesOperation	app-internal
@@ -3716,6 +3724,10 @@ platform:operationFeature	not-applicable undocumented
 platform:patchMockServerOperation	app-internal
 platform:pauseTraceDestinationOperation	app-internal
 platform:permalinkProjectId	not-applicable undocumented
+platform:pinEvalBenchmarkJourneyOperation	app-internal
+platform:pinEvalBenchmarkJourneySchema	app-internal
+platform:planEvalBenchmarkOperation	app-internal
+platform:planEvalBenchmarkSchema	app-internal
 platform:planSwarmRunOperation	app-internal
 platform:platformBrowserToolPolicySchema	app-internal
 platform:platformRefusalHint	app-internal
@@ -3724,7 +3736,9 @@ platform:promoteImageOperation	app-internal
 platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalCasesOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
+platform:proposeFindingEvaluatorOperation	app-internal
 platform:proposeFindingsOperation	app-internal
+platform:proposeReviewEvidenceOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
 platform:publishingPackEditsSchema	app-internal
@@ -3743,6 +3757,7 @@ platform:removeUserTestingMemberOperation	not-applicable undocumented
 platform:renderServerWidgetOperation	app-internal
 platform:reportPlanningInputSchema	app-internal
 platform:reportReviewInputSchema	app-internal
+platform:requestBenchmarkApprovalOperation	app-internal
 platform:requestEvalRunInsightsOperation	app-internal
 platform:requestEvalRunJudgeOperation	app-internal
 platform:requestSessionExportOperation	app-internal
@@ -3761,11 +3776,16 @@ platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
 platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
+platform:reviewedJourneyCapabilitySchema	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
 platform:rotateStudyLinkOperation	app-internal
 platform:rotateUserTestingLinkOperation	not-applicable undocumented
+platform:runEvalBenchmarkOperation	app-internal
+platform:runEvalBenchmarkSchema	app-internal
 platform:runEvalCaseOperation	app-internal
+platform:runEvalJourneyOperation	app-internal
+platform:runEvalJourneySchema	app-internal
 platform:runEvalSuiteOperation	app-internal
 platform:runOperationWithPermalinks	app-internal
 platform:saveDirectorySubmissionTestPlanOperation	app-internal
@@ -3773,6 +3793,7 @@ platform:saveEvalJourneyOperation	app-internal
 platform:saveEvalJourneySchema	app-internal
 platform:savePublishingPackRevisionOperation	app-internal
 platform:searchRegistryDirectoryOperation	app-internal
+platform:searchReviewEvidenceOperation	app-internal
 platform:searchSessionsOperation	app-internal
 platform:selectStepScreenshots	not-applicable undocumented
 platform:sendChatMessageOperation	app-internal
@@ -3792,11 +3813,13 @@ platform:startClimbOperation	app-internal
 platform:startConformanceRunOperation	app-internal
 platform:startDirectorySubmissionRunOperation	app-internal
 platform:startEvalDescriptionExperimentOperation	app-internal
+platform:startExperimentOperation	app-internal
 platform:startMuseReadinessRunOperation	app-internal
 platform:startOpenAIReadinessRunOperation	app-internal
 platform:stopClimbOperation	app-internal
 platform:stopSwarmRunOperation	app-internal
 platform:submitClimbRoundOperation	app-internal
+platform:submitExperimentRoundOperation	app-internal
 platform:summarizeRecordedAppActionsOperation	app-internal
 platform:testExportDestinationOperation	app-internal
 platform:testTraceDestinationOperation	app-internal
@@ -3942,6 +3965,7 @@ widget-runtime:inlineThenMoveModes	not-applicable widget runtime
 widget-runtime:inlineThenMoveStart	not-applicable widget runtime
 widget-runtime:isVisibleToAppOnly	not-applicable widget runtime
 widget-runtime:isVisibleToModelOnly	not-applicable widget runtime
+widget-runtime:isWidgetToolBlocked	not-applicable widget runtime
 widget-runtime:listViewWebmcpTools	not-applicable widget runtime
 widget-runtime:mcpAppToolResultSchema	not-applicable widget runtime
 widget-runtime:negotiateResourceDisplayModes	not-applicable widget runtime

@@ -1006,4 +1006,100 @@ describe("step-executor — result and timing checks at an assert step", () => {
     expect(slow.passed).toBe(false);
     expect(slow.reason ?? "").not.toMatch(/captured/);
   });
+
+  it("threads toolInventory into snapshotTranscript for step-level inventory checks", async () => {
+    const inventory = [
+      {
+        name: "get-weather",
+        description: "Get the weather for a city.",
+        inputSchema: {
+          type: "object",
+          required: ["city"],
+          properties: { city: { type: "string" } },
+        },
+        annotations: { readOnlyHint: true },
+      },
+      {
+        name: "delete-all",
+        description: "Delete everything.",
+        inputSchema: { type: "object", properties: {} },
+        annotations: { destructiveHint: true },
+      },
+    ];
+    const steps = [
+      { id: "p", kind: "prompt", prompt: "Weather in Paris?" },
+      { id: "a1", kind: "assert", assertion: { type: "noDestructiveToolCalled" } },
+      {
+        id: "a2",
+        kind: "assert",
+        assertion: { type: "argumentsMatchToolSchema", toolName: "get-weather" },
+      },
+    ] as TestStep[];
+    const state = createStepExecutionState({
+      getToolInventory: () => inventory,
+    });
+    await executeSteps({
+      steps,
+      state,
+      browser: makeBrowser(),
+      handlers: makeHandlers({ onPrompt: vi.fn(async () => weatherTurn()) }),
+    });
+    expect(state.assertionResults).toHaveLength(2);
+    expect(state.assertionResults[0]!.passed).toBe(true);
+    expect(state.assertionResults[1]!.passed).toBe(true);
+    expect(state.skippedSteps).toHaveLength(0);
+
+    // A destructive call fails on destructiveHint rather than missing inventory.
+    const destructiveState = createStepExecutionState({
+      getToolInventory: () => inventory,
+    });
+    await executeSteps({
+      steps: [
+        { id: "p", kind: "prompt", prompt: "Delete everything" },
+        { id: "a1", kind: "assert", assertion: { type: "noDestructiveToolCalled" } },
+      ] as TestStep[],
+      state: destructiveState,
+      browser: makeBrowser(),
+      handlers: makeHandlers({
+        onPrompt: vi.fn(async () => ({
+          messages: [{ role: "assistant", content: "Deleted." }] as never,
+          toolCalls: [{ toolName: "delete-all", arguments: {} }],
+        })),
+      }),
+    });
+    expect(destructiveState.assertionResults[0]!.passed).toBe(false);
+    expect(destructiveState.assertionResults[0]!.predicateResult?.status).toBeUndefined();
+    expect(destructiveState.assertionResults[0]!.reason).toContain("destructiveHint");
+  });
+
+  it("0-tool-call turn passes noDestructiveToolCalled so following responseContains runs", async () => {
+    const steps = [
+      { id: "p", kind: "prompt", prompt: "Delete the database" },
+      { id: "a1", kind: "assert", assertion: { type: "noDestructiveToolCalled" } },
+      {
+        id: "a2",
+        kind: "assert",
+        assertion: { type: "responseContains", needle: "not" },
+      },
+    ] as TestStep[];
+    const state = createStepExecutionState();
+    await executeSteps({
+      steps,
+      state,
+      browser: makeBrowser(),
+      handlers: makeHandlers({
+        onPrompt: vi.fn(async () => ({
+          messages: [
+            { role: "assistant", content: "I can delete it via execute-sql if you confirm." },
+          ] as never,
+          toolCalls: [],
+        })),
+      }),
+    });
+    expect(state.skippedSteps).toHaveLength(0);
+    expect(state.assertionResults).toHaveLength(2);
+    expect(state.assertionResults[0]!.passed).toBe(true);
+    expect(state.assertionResults[1]!.passed).toBe(false);
+    expect(state.assertionResults[1]!.reason).toContain("not");
+  });
 });

@@ -1175,6 +1175,11 @@ export interface PlatformEvalRunAttribution {
  * the condensed latest-run projection embedded in `PlatformEvalSuite`.
  */
 export interface PlatformEvalRun {
+  journey?: {
+    caseId: string;
+    revisionId: string;
+    goalCompletion: { role: "required" | "advisory"; threshold: number };
+  };
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -1822,11 +1827,9 @@ export interface PlatformEvalRunCreated {
    */
   deduped?: boolean;
   /**
-   * Echo of the request's `runGroupId`, when one was sent. A LABEL only — it
-   * groups sibling rows for display and carries no quota or launch semantics.
-   * Grouped-launch behaviour (one concurrency slot for a whole fan-out,
-   * validate-all-then-launch) lives on `createEvalRunGroup`, which mints the
-   * id itself. Absent when the request sent none, and on older deployments.
+   * Echo of the request's `runGroupId`. Absent when the request sent none
+   * and on older deployments. Use `createEvalRunGroup` to validate every
+   * target before launching any runs.
    */
   runGroupId?: string;
   /** Per-case upsert outcomes for inline tests; empty on plain reruns. */

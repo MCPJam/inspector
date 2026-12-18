@@ -138,6 +138,7 @@ export function EvalTargetMatrix({
   onRemoveClient,
   singleClient = false,
   renderModels,
+  addClientDescribedBy,
 }: {
   hostIds: readonly string[];
   hosts: readonly TargetMatrixHost[];
@@ -167,6 +168,7 @@ export function EvalTargetMatrix({
     edit?: EvalModelEdit,
   ) => void;
   onRemoveClient: (hostId: string) => void;
+  addClientDescribedBy?: string;
 }) {
   const reduceMotion = useReducedMotion();
   const readHarnessByHost = useHostHarnessTargets(hostIds);
@@ -327,6 +329,7 @@ export function EvalTargetMatrix({
                   label="Add client"
                   add
                   disabled={disabled || hostIds.length >= maxTargets}
+                  triggerDescribedBy={addClientDescribedBy}
                   onSelect={(hostId) => onHostsChange([...hostIds, hostId])}
                 />
               </td>
@@ -351,6 +354,7 @@ function ClientPicker({
   currentHostId = null,
   add = false,
   disabled,
+  triggerDescribedBy,
   onSelect,
 }: {
   hosts: readonly TargetMatrixHost[];
@@ -360,6 +364,7 @@ function ClientPicker({
   disabled: boolean;
   inModal?: boolean;
   projectId: string;
+  triggerDescribedBy?: string;
   onSelect: (hostId: string) => void;
 }) {
   const host = hosts.find((host) => host.hostId === currentHostId);
@@ -382,6 +387,7 @@ function ClientPicker({
           variant="ghost"
           size="sm"
           disabled={disabled}
+          aria-describedby={triggerDescribedBy}
           data-testid={add ? "create-suite-add-client" : undefined}
           className="h-auto min-h-8 w-full justify-start gap-2 px-2 text-left font-normal whitespace-normal"
         >

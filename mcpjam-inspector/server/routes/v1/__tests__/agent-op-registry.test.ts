@@ -2305,10 +2305,35 @@ describe("tier derives from operation.risk", () => {
       reason:
         "v1 ships MCP/CLI/UI first; the Slack/Discord bot follows once volume is seen",
     },
+    request_benchmark_approval: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.request_benchmark_approval,
+    },
+    run_eval_benchmark: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.run_eval_benchmark,
+    },
+    pin_eval_benchmark_journey: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.pin_eval_benchmark_journey,
+    },
+    propose_review_evidence: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.propose_review_evidence,
+    },
+    start_experiment: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.start_experiment,
+    },
+    submit_experiment_round: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.submit_experiment_round,
+    },
     save_eval_journey: {
       tier: "excluded",
       reason: "The Evals Preview authoring rollout covers the dedicated API and tools.",
     },
+    run_eval_journey: { tier: "excluded", reason: "Spend requires explicit Preview review." },
     adopt_eval_journey: {
       tier: "excluded",
       reason: "The Benchmark pin changes through the explicit Preview authoring flow or dedicated tools.",
