@@ -97,7 +97,7 @@ function api() {
 
 function accountFor(
   plan: PlatformBenchmarkPlan,
-  { selection, revision, environmentRevision }: Props,
+  { selection, revision, environmentRevision }: ReviewTarget,
 ) {
   const { caseId, revisionId, environmentId } = selection;
   const [entry] = plan.cases;
@@ -143,20 +143,22 @@ function accountFor(
   return cell.testAccount;
 }
 
-export function TestAccountReview(props: Props) {
+type ReviewTarget = Pick<Props, "selection" | "revision" | "environmentRevision">;
+
+export function useTestAccountReview(target: ReviewTarget | null) {
   const { data: plan, error } = useSoftQuery<PlatformBenchmarkPlan>(
     "testSuites:planBenchmark",
-    requestFor(props.selection),
+    target ? requestFor(target.selection) : "skip",
   );
-  const account = plan && accountFor(plan, props);
-  if (!plan && !error) return <p role="status">Checking the test account…</p>;
-  if (error || !plan || !account)
-    return (
-      <p role="alert">
-        Can’t verify a disposable test account. Check the saved account and
-        environment.
-      </p>
-    );
+  if (!target || error || !plan) return null;
+  const account = accountFor(plan, target);
+  return account ? { ...target, plan, account } : null;
+}
+
+type ReviewedProps = Props & { plan: PlatformBenchmarkPlan; account: string };
+
+export function TestAccountReview(props: ReviewedProps) {
+  const { plan, account } = props;
   return (
     <Approval
       key={JSON.stringify([
@@ -167,15 +169,11 @@ export function TestAccountReview(props: Props) {
         props.benchmark,
       ])}
       {...props}
-      plan={plan}
-      account={account}
     />
   );
 }
 
-function Approval(
-  props: Props & { plan: PlatformBenchmarkPlan; account: string },
-) {
+function Approval(props: ReviewedProps) {
   const {
     selection,
     plan,
