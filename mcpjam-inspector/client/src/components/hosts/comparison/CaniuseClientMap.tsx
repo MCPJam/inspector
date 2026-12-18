@@ -43,12 +43,15 @@ export const RESULT_GROUPS = [
 export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows) {
   return RESULT_GROUPS.map((group) => ({
     ...group,
-    title:
-      group.status === "supported"
-        ? supportedResultLabel(coverage)
-        : coverage.reporting && group.status === "unsupported"
-          ? "Not reported"
-          : group.title,
+    title: coverage.messageField
+      ? getCaniuseSupportLabel(group.status, coverage.messageField)
+      : group.status === "untested"
+      ? coverage.isContextDelivery ? "Not yet tested" : group.title
+      : capabilityResultLabel(
+          group.status,
+          coverage.isFrameNesting ? "sandbox.doubleIframed" : undefined,
+          coverage,
+        ),
     clients: orderPublicClients(
       rows
         .filter(({ status }) => status === group.status)
@@ -84,6 +87,7 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
         .map(({ status, title, tint, clients }) => (
           <section
             key={status}
+            data-status={status}
             aria-label={title}
             className={cn(
               "caniuse-map-group grid items-start gap-2.5 rounded-lg border border-border/75 p-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4",

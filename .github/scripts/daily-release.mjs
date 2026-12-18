@@ -40,21 +40,7 @@ export async function checkMain(github, repo) {
   if (staging?.conclusion === "success") {
     holds.push(...await stagingHolds(github, repo, staging));
   }
-  const superseded = staging?.status === "completed" &&
-    ["cancelled", "skipped", "stale", "timed_out"].includes(staging.conclusion);
-  return { sha, holds, superseded };
-}
-
-export async function waitForMain({ check, onHold, sleep, attempts }) {
-  for (let i = 0; i < attempts; i++) {
-    const { sha, holds, superseded } = await check();
-    if (!holds.length) return sha;
-    const reason = sha.slice(0, 9) + " · " + holds.join(" · ");
-    if (superseded) throw new Error("Daily release blocked on " + reason);
-    if (!i) await onHold(reason);
-    if (i === attempts - 1) throw new Error("Daily release blocked on " + reason);
-    await sleep();
-  }
+  return { sha, holds };
 }
 
 export async function releaseInFlight(github, repo, since) {
@@ -62,21 +48,108 @@ export async function releaseInFlight(github, repo, since) {
     const { data } = await github.rest.actions.listWorkflowRuns({ ...repo, workflow_id, per_page: 100 });
     const runs = data.workflow_runs;
     // A person may have taken over while we waited for a fix. Do not start a second release.
-    const url = activeRunUrl(runs) ?? runs.find((run) => run.created_at >= since)?.html_url;
+    const url = activeRunUrl(runs) ?? runs.find((run) =>
+      since && (run.created_at >= since || run.updated_at >= since)
+    )?.html_url;
     if (url) return url;
   }
   return null;
 }
 
-export async function startDaily({ github, context, sha, since }) {
-  if (context.eventName !== "schedule" || context.ref !== "refs/heads/main" ||
-      context.repo.owner !== "MCPJam" || context.repo.repo !== "inspector" || !/^[a-f0-9]{40}$/.test(sha)) {
-    throw new Error("Only the scheduled Inspector main run may start a release.");
+const daily = ".github/workflows/daily-release.yml";
+
+function trustedCompletion(context) {
+  const run = context.payload?.workflow_run;
+  return context.eventName === "workflow_run" && run?.event === "push" &&
+    run.head_repository?.full_name === "MCPJam/inspector" && run.head_branch === "main" &&
+    [".github/workflows/main-tests.yml", ".github/workflows/deploy-staging.yml"].includes(run.path) &&
+    ["success", "failure"].includes(run.conclusion);
+}
+
+// Only the latest actual schedule can leave work pending. Never download or
+// execute an artifact. Its presence on that run is the single-use claim.
+async function pendingRequest(github, context) {
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    ...context.repo, workflow_id: "daily-release.yml", event: "schedule", branch: "main", per_page: 1,
+  });
+  const run = data.workflow_runs[0];
+  if (!run || run.path !== daily || run.event !== "schedule" || run.head_branch !== "main" ||
+      run.run_attempt !== 1 || !run.created_at) return null;
+  if (context.eventName === "schedule") {
+    if (run.id !== context.runId) throw new Error("The scheduled release was superseded.");
+  } else {
+    // A plan or notification can fail after the schedule records its request.
+    // The marker must still exist and every check will run again before dispatch.
+    if (!trustedCompletion(context) || run.status !== "completed" ||
+        !["success", "failure"].includes(run.conclusion)) return null;
   }
-  const current = await checkMain(github, context.repo);
-  if (current.sha !== sha || current.holds.length) throw new Error("Main changed or checks are no longer green.");
-  const other = await releaseInFlight(github, context.repo, since);
-  if (other) throw new Error("Another release took over: " + other);
+  const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
+    ...context.repo, run_id: run.id, name: "pending-daily-release",
+  });
+  const marker = artifacts.artifacts.find(a => a.name === "pending-daily-release" && a.expired === false);
+  return marker ? { ...run, markerId: marker.id } : null;
+}
+
+export async function checkDaily({ github, context, attempt, checkoutSha }) {
+  const manual = context.eventName === "workflow_dispatch" || attempt !== 1;
+  let request;
+  if (!manual && context.eventName === "schedule") {
+    const { data } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId });
+    request = data;
+  } else if (!manual) {
+    request = await pendingRequest(github, context);
+  }
+  if (!manual && !request) return {};
+  const other = await releaseInFlight(github, context.repo, request?.created_at);
+  if (other) {
+    const reason = "Following existing release " + other;
+    return request?.markerId && context.payload.workflow_run.conclusion === "success"
+      ? { reason, requestId: request.id, retire: true } : { reason };
+  }
+  const { sha, holds } = await checkMain(github, context.repo);
+  if (!manual && context.eventName === "workflow_run" && context.payload.workflow_run.head_sha !== sha) return {};
+  const result = { requestId: request?.id };
+  // Install dependencies only from a trusted main checkout that passed both workflows.
+  if (checkoutSha !== sha) {
+    if (manual) throw new Error("Main moved during the readiness check.");
+    return { ...result, reason: "Waiting for green main after a new push." };
+  }
+  if (holds.length) {
+    const reason = "Waiting for green main · " + sha.slice(0, 9) + " · " + holds.join(" · ");
+    if (manual) throw new Error(reason);
+    // A successful staging workflow can still have a failed browser smoke job.
+    const notify = holds.some(hold => /failure|cancelled|timed_out|skipped/.test(hold));
+    return { ...result, reason, notify };
+  }
+  if (!manual && context.eventName === "workflow_run" &&
+      context.payload.workflow_run.conclusion !== "success") return {};
+  return { ...result, sha };
+}
+
+export async function startDaily({ github, context, attempt, requestId, sha, ready }) {
+  if (attempt !== 1 || context.ref !== "refs/heads/main" ||
+      context.repo.owner !== "MCPJam" || context.repo.repo !== "inspector" ||
+      !(context.eventName === "schedule" ||
+        (trustedCompletion(context) && context.payload.workflow_run.conclusion === "success"))) {
+    throw new Error("Only a scheduled request on Inspector main may start a release.");
+  }
+  const request = await pendingRequest(github, context);
+  if (!request || request.id !== requestId) throw new Error("No matching pending daily release.");
+  if (sha) {
+    if (!/^[a-f0-9]{40}$/.test(sha) ||
+        (context.eventName === "workflow_run" && context.payload.workflow_run.head_sha !== sha)) {
+      throw new Error("Missing or stale checked commit.");
+    }
+    const current = await checkMain(github, context.repo);
+    if (current.sha !== sha || current.holds.length) return "Waiting for green main after a change to checks or commit.";
+  }
+  const other = await releaseInFlight(github, context.repo, request.created_at);
+  if (!sha && !other) throw new Error("Cannot close an unchecked daily release.");
+  // Close empty plans and manual takeovers too. Claim before dispatch so a
+  // lost response cannot turn the next completion into another start.
+  await github.rest.actions.deleteArtifact({ ...context.repo, artifact_id: request.markerId });
+  if (other) return "Following existing release " + other;
+  if (!ready) return undefined;
   await github.rest.actions.createWorkflowDispatch({
     ...context.repo, workflow_id: "prepare-release.yml", ref: "main",
     inputs: {
@@ -88,4 +161,5 @@ export async function startDaily({ github, context, sha, since }) {
       python_ignore_deferred: "false",
     },
   });
+  return "Requested a verified start.";
 }

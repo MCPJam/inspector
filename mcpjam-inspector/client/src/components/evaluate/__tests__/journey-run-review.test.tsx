@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { EvalSuite } from "@/components/evals/types";
+import type { TestStep } from "@/shared/steps";
+import type { ComponentProps } from "react";
+import type { Predicate } from "@/shared/eval-matching";
 import { journeyRunSelection, saveJourneyRunAttempt } from "@/lib/evals/journey-run-selection";
 import { JourneyRunReview } from "../journey-run-review";
 
@@ -17,7 +20,7 @@ vi.mock("@/components/evals/use-eval-handlers", () => ({
 vi.mock("@/components/project-environments/use-environment-label-context", () => ({
   useEnvironmentLabelContext: () => ({
     hostName: (id: string) => id === "host-1" ? "Checkout client" : undefined,
-    modelName: (id: string) => id === "model-1" ? "Test model" : undefined,
+    modelName: (id: string) => id === "model-1" ? "Standard" : "Fast",
   }),
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
@@ -25,6 +28,7 @@ vi.mock("@/hooks/useProjectEnvironments", () => ({
     { environmentId: "env-a", name: "Standalone sandbox", revision: 2 },
     { environmentId: "env-b", name: "Other environment", revision: 1 },
     ...(projectId === "project-1" && options?.includeAdhoc ? [
+      { environmentId: "fast", origin: "adhoc", hostId: "host-1", modelId: "model-2", revision: 1 },
       { environmentId: "composed", origin: "adhoc", hostId: "host-1", modelId: "model-1", revision: 3 },
       { environmentId: "unrelated", name: "Other composition", revision: 4 },
     ] : []),
@@ -53,6 +57,7 @@ const props = {
   revisionId: "r1",
   revision: 1,
   pinned: true,
+  steps: [{ id: "prompt", kind: "prompt", prompt: "Find a hotel" }] satisfies TestStep[],
   onBack: vi.fn(),
   onStartingChange: vi.fn(),
 };
@@ -87,12 +92,67 @@ beforeEach(() => {
   );
 });
 
-it("quotes and launches only the composition saved on this Benchmark", async () => {
-  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["composed"] }} />);
+const toolSteps: TestStep[] = [{
+  id: "tool",
+  kind: "toolCall",
+  serverId: "hotels",
+  serverName: "Hotels",
+  toolName: "search",
+  arguments: { location: "Paris" },
+}];
+const widgetDefaultHint = "Without Journey or Benchmark checks, this Journey must display a widget to pass.";
+
+it("explains the widget default only while reviewing a pinned tool-only Journey", async () => {
+  const view = render(<JourneyRunReview {...props} steps={toolSteps} />);
+  await chooseTarget();
+  expect(screen.getByText(widgetDefaultHint)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  view.rerender(<JourneyRunReview {...props} steps={toolSteps} pinned={false} />);
+  expect(screen.queryByText(widgetDefaultHint)).toBeNull();
+});
+
+it.each([
+  ["prompted", props.steps],
+  ["mixed tool and prompt", [...toolSteps, ...props.steps]],
+  ["no tool call", [{ id: "assert", kind: "assert", assertion: { type: "widgetRendered" } }] satisfies TestStep[]],
+])("does not show the widget default for a %s Journey", async (_label, steps) => {
+  render(<JourneyRunReview {...props} steps={steps} />);
+  await chooseTarget();
+  expect(screen.queryByText(widgetDefaultHint)).toBeNull();
+});
+
+const noToolErrors: Predicate = { type: "noToolErrors" };
+it.each<{
+  name: string;
+  defaults?: Predicate[];
+  caseChecks?: ComponentProps<typeof JourneyRunReview>["caseChecks"];
+}>([
+  { name: "case", caseChecks: { predicates: { mode: "replace", list: [noToolErrors] } } },
+  { name: "Benchmark", defaults: [noToolErrors] },
+  { name: "legacy case", caseChecks: { successPredicates: [noToolErrors] } },
+])("does not claim the widget default with effective $name noToolErrors checks", async ({ defaults, caseChecks }) => {
+  render(<JourneyRunReview {...props} steps={toolSteps}
+    suite={{ ...suite, defaultPredicates: defaults }} caseChecks={caseChecks} />);
+  await chooseTarget();
+  expect(screen.queryByText(widgetDefaultHint)).toBeNull();
+  expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+});
+
+it("explains the widget default when the case explicitly clears Benchmark checks", async () => {
+  render(<JourneyRunReview {...props} steps={toolSteps}
+    suite={{ ...suite, defaultPredicates: [noToolErrors] }}
+    caseChecks={{ predicates: { mode: "replace", list: [] } }} />);
+  await chooseTarget();
+  expect(screen.getByText(widgetDefaultHint)).toBeVisible();
+});
+
+it("distinguishes unnamed Benchmark targets and quotes and launches the selected one", async () => {
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["fast", "composed"] }} />);
   await userEvent.click(screen.getByRole("combobox"));
-  expect(screen.getAllByRole("option")).toHaveLength(1);
-  await userEvent.click(screen.getByRole("option", { name: "Checkout client · Test model" }));
-  expect(screen.getByText("Checkout client · Test model · revision 3")).toBeVisible();
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("option", { name: "Checkout client · Fast" })).toBeVisible();
+  await userEvent.click(screen.getByRole("option", { name: "Checkout client · Standard" }));
+  expect(screen.getByText("Checkout client · Standard · revision 3")).toBeVisible();
   const composed = { ...selection, environmentId: "composed" };
   expect(mocks.quote.mock.lastCall).toEqual([composed, 3, 0]);
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
@@ -263,10 +323,10 @@ it("requires a fresh estimate and explicit Run with the same key after a lookup 
 
 it.each([
   ["JOURNEY_ACCESS_DENIED", "access"],
-  ["JOURNEY_STALE_PIN", "case changed"],
+  ["JOURNEY_STALE_PIN", "Benchmark changed"],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
   ["JOURNEY_ISOLATION_BUSY", /^This environment is busy\. Wait for the other run to finish or choose another environment\.$/],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", /^Couldn’t set up isolation for this environment\. Choose another environment or try again later\.$/],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /built-in runner.*standalone mock without authentication or the Journey reference server/],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "doesn’t support"],
   ["IDEMPOTENCY_CONFLICT", "run history"],
 ] as const)("explains %s and unlocks the selector after a refused launch", async (code, hint) => {
@@ -279,7 +339,7 @@ it.each([
   expect(screen.queryByRole("button", { name: "Check for run" })).toBeNull();
   expect(screen.getByRole("combobox")).toBeEnabled();
   expect(sessionStorage.getItem(attemptScope)).toBeNull();
-  expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
+  expect(mocks.quote.mock.lastCall).toEqual([code === "JOURNEY_ISOLATION_UNAVAILABLE" ? null : selection, 2, 1]);
   expect(mocks.start).toHaveBeenCalledTimes(1);
 });
 
@@ -368,6 +428,58 @@ it("keeps an unknown launch recoverable until a lookup miss and explicit reset",
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
   expect(mocks.start).toHaveBeenLastCalledWith(other, expect.any(String), quote.estimate.journeyCapability);
   expect(mocks.start.mock.calls[1][1]).not.toBe(key);
+});
+
+it.each([
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /standalone mock without authentication or the Journey reference server/, false],
+  ["JOURNEY_ISOLATION_BUSY", /Wait for the other run/, true],
+] as const)("explains %s before launch and offers refresh only for a busy target", async (code, hint, canRetry) => {
+  mocks.quote.mockImplementation((current) => current
+    ? { status: "error", estimate: null, error: "Private detail", journeyRefusal: code }
+    : { status: "idle", estimate: null, error: null });
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  expect(screen.getByRole("alert")).toHaveTextContent(hint);
+  expect(screen.queryByText(/Private detail|disposable preview/)).toBeNull();
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  const refresh = screen.queryByRole("button", { name: "Refresh estimate" });
+  if (canRetry) expect(refresh).toBeEnabled();
+  else expect(refresh).toBeNull();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it.each(["estimate", "launch"])("links the %s refusal to Environment and clears it on a supported selection", async (phase) => {
+  const code = "JOURNEY_ISOLATION_UNAVAILABLE";
+  if (phase === "estimate") {
+    mocks.quote.mockImplementation((current) => current?.environmentId === "env-a"
+      ? { status: "error", estimate: null, error: "Private detail", journeyRefusal: code }
+      : current ? quote : { status: "idle", estimate: null, error: null });
+  } else {
+    mocks.start.mockRejectedValueOnce(Object.assign(new Error("Private detail"), { code }));
+  }
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["env-a", "env-b"] }} />);
+  const environment = screen.getByRole("combobox", { name: "Environment" });
+  const run = () => screen.getByRole("button", { name: "Run" });
+  await userEvent.click(environment);
+  await userEvent.click(screen.getByRole("option", { name: "Standalone sandbox" }));
+  if (phase === "launch") await userEvent.click(run());
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveAttribute("data-slot", "field-error");
+  expect(environment).toHaveAttribute("aria-invalid", "true");
+  expect(environment).toHaveAttribute("aria-describedby", alert.id);
+  expect(environment).toHaveAccessibleDescription(/MCPJam can’t isolate this Journey here/);
+  expect(screen.queryByText(/Private detail|12 credits|Estimated usage/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh estimate" })).toBeNull();
+  expect(run()).toBeDisabled();
+
+  await userEvent.click(environment);
+  await userEvent.click(screen.getByRole("option", { name: "Other environment" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(environment).not.toHaveAttribute("aria-invalid");
+  expect(environment).not.toHaveAttribute("aria-describedby");
+  expect(screen.getByText(/12 credits/)).toBeVisible();
+  expect(run()).toBeEnabled();
 });
 
 it("disables Run when required goal grading is unavailable", async () => {

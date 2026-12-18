@@ -11,10 +11,14 @@ vi.mock("ai", async () => {
   };
 });
 
+import { ConvexHttpClient } from "convex/browser";
+import { createToolPolicyGate } from "../tool-policy-gate";
+import { withReplySecrets } from "../input-answers";
+import { persistEvalTraceFanout } from "../persist-eval-trace";
 import { APICallError, NoOutputGeneratedError } from "ai";
 import { toolCallMetadataOf } from "@mcpjam/sdk";
 import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
-import { driveLocalEvalTurn } from "../drive-local-eval-turn";
+import { driveLocalEvalTurn, localTraceMessages } from "../drive-local-eval-turn";
 import type {
   DriveLocalEvalTurnParams,
   LocalModelCallSettled,
@@ -494,5 +498,180 @@ describe("driveLocalEvalTurn trace context", () => {
   it("an iteration with no plan sends nothing", async () => {
     const { seen } = await callSearch();
     expect(toolCallMetadataOf(seen)).toBeUndefined();
+  });
+});
+
+describe("model-free pinned trace", () => {
+  async function drive(
+    queries: string[],
+    results: unknown[],
+    mode: "reviewed" | "legacy" | "blocked" = "reviewed",
+  ) {
+    const p = params({ resolvePinnedServerKey: () => "fixed" });
+    if (mode !== "legacy") p.acc.pinnedTrace = new Map();
+    if (mode === "blocked")
+      p.toolPolicyGate = createToolPolicyGate({
+        policy: { mode: "default", deny: ["search"] },
+        annotations: new Map(),
+      });
+    const executeTool = vi.fn(async () => results.shift());
+    Object.assign(p.mcpClientManager, { executeTool });
+    p.browser.renderPinnedToolResult = vi.fn();
+    for (const [promptIndex, query] of queries.entries()) {
+      await driveLocalEvalTurn({
+        ...p,
+        promptIndex,
+        promptTurn: {
+          id: String(promptIndex),
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "Fixed search",
+            toolName: "search",
+            arguments: { query },
+          },
+        },
+      });
+    }
+    const messages = localTraceMessages(p.acc);
+    expect(localTraceMessages(p.acc)).toEqual(messages);
+    expect(p.acc.conversationMessages).toHaveLength(queries.length * 2);
+    expect(executeTool).toHaveBeenCalledTimes(
+      mode === "blocked" ? 0 : queries.length,
+    );
+    return { messages, executeTool, calls: p.acc.toolsCalledByPrompt.flat() };
+  }
+
+  it.each([
+    { queries: ["MCPJam", "MCPJam", "MCPJam"] },
+    { queries: ["MCPJam", "search", "MCP"] },
+  ])(
+    "records each actual call and result for $queries",
+    async ({ queries }) => {
+      const results = queries.map((query, i) => ({
+        content: [{ type: "text", text: query + i }],
+      }));
+      const { messages, executeTool, calls } = await drive(queries, [
+        ...results,
+      ]);
+      const ids = new Set<string>();
+      for (const [i, query] of queries.entries()) {
+        const call = messages[i * 3 + 1];
+        const result = messages[i * 3 + 2];
+        expect(executeTool).toHaveBeenNthCalledWith(i + 1, "fixed", "search", {
+          query,
+        });
+        expect(call).toMatchObject({
+          role: "assistant",
+          content: [
+            { type: "text" },
+            { type: "tool-call", toolName: "search", input: { query } },
+          ],
+        });
+        if (
+          call.role !== "assistant" ||
+          typeof call.content === "string" ||
+          call.content[1].type !== "tool-call"
+        )
+          throw new Error("missing call");
+        const { toolCallId } = call.content[1];
+        ids.add(toolCallId);
+        expect(calls[i]).toEqual({
+          toolName: "search",
+          arguments: { query },
+        });
+        expect(result).toMatchObject({
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolName: "search",
+              toolCallId,
+              output: { type: "text", value: JSON.stringify(results[i]) },
+            },
+          ],
+        });
+      }
+      expect(ids.size).toBe(3);
+    },
+  );
+
+  it("retries the same scrubbed trace without re-executing a call", async () => {
+    const sample = "synthetic-form-placeholder";
+    const { messages, executeTool } = await withReplySecrets(
+      new Map([["CITY", sample]]),
+      () => drive([sample], [{ content: [{ type: "text", text: sample }] }]),
+    );
+    const convexClient = new ConvexHttpClient("https://example.convex.cloud");
+    const write = vi.spyOn(convexClient, "action").mockResolvedValue({});
+    const persist = () =>
+      persistEvalTraceFanout({
+        convexClient,
+        iterationId: "iteration",
+        messages,
+        spans: [],
+        prompts: [],
+      });
+    await persist();
+    await persist();
+    expect(executeTool).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledTimes(2);
+    for (const [ref, args] of write.mock.calls) {
+      expect(ref).toBe("testSuites:appendEvalTurnTrace");
+      expect(args).toMatchObject({
+        iterationId: "iteration",
+        turn: { promptIndex: 0, sessionMessages: messages },
+      });
+      expect(JSON.stringify(args)).not.toContain(sample);
+      expect(JSON.stringify(args)).toContain("{{secret:CITY}}");
+    }
+  });
+
+  it("keeps legacy text and grading calls unchanged", async () => {
+    const legacy = await drive(["one"], [{ content: [] }], "legacy");
+    const reviewed = await drive(["one"], [{ content: [] }]);
+    expect(legacy.messages).toEqual([
+      { role: "user", content: 'Pinned tool call: search on "Fixed search"' },
+      { role: "assistant", content: "Pinned tool call search executed" },
+    ]);
+    expect(legacy.calls).toEqual([
+      { toolName: "search", arguments: { query: "one" } },
+    ]);
+    expect(reviewed.calls).toEqual(legacy.calls);
+  });
+
+  it("does not invent calls or results for blocked tools", async () => {
+    const { messages, calls } = await drive(["one"], [], "blocked");
+    expect(calls).toEqual([]);
+    expect(messages).toHaveLength(2);
+    expect(messages.every((m) => typeof m.content === "string")).toBe(true);
+  });
+
+  it("scrubs an echoed secret in both error text and output", async () => {
+    const sample = "synthetic-error-placeholder";
+    const { messages } = await withReplySecrets(
+      new Map([["CITY", sample]]),
+      () =>
+        drive(
+          ["one"],
+          [{ isError: true, content: [{ type: "text", text: sample }] }],
+        ),
+    );
+    expect(JSON.stringify(messages)).not.toContain(sample);
+    expect(JSON.stringify(messages.at(-1))).toContain("{{secret:CITY}}");
+  });
+
+  it("marks errors and leaves a missing result unpaired", async () => {
+    const { messages } = await drive(
+      ["one", "two"],
+      [{ isError: true, content: [] }, undefined],
+    );
+    expect(messages.filter((m) => m.role === "tool")).toMatchObject([
+      { content: [{ output: { type: "error-text" } }] },
+    ]);
+    expect(messages.at(-1)).toMatchObject({
+      role: "assistant",
+      content: [{ type: "text" }, { type: "tool-call" }],
+    });
   });
 });

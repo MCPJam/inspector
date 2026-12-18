@@ -27,6 +27,24 @@ function renderCapability(slug: string, search = "") {
 }
 
 describe("CaniuseCapabilityPage", () => {
+  it("shows untested context delivery alongside the original acceptance link", () => {
+    renderCapability("mcp-apps-context-delivery");
+    expect(screen.getByRole("heading", { name: "ui/update-model-context (host → model)" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Not yet tested" })).toBeVisible();
+    const nav = within(screen.getByRole("navigation", { name: "Browse capabilities" }));
+    expect(nav.getByRole("link", { name: "ui/update-model-context (widget → host)" }))
+      .toHaveAttribute("href", "/capabilities/mcp-apps-update-model-context");
+  });
+
+  it("groups frame nesting observations for widget clients without offering emulation", () => {
+    renderCapability("double-iframed");
+    for (const [name, count] of [["Yes", 16], ["No", 3], ["No result", 2]] as const) {
+      const group = screen.getByRole("region", { name });
+      expect(within(group).getAllByRole("listitem")).toHaveLength(count);
+    }
+    expect(screen.queryByRole("link", { name: "Test this capability" })).toBeNull();
+  });
+
   it("shows the Client map and catalog dates on old reference links", () => {
     renderCapability("sampling", "?view=reference");
     expect(screen.getByRole("heading", { name: "Sampling" })).toBeVisible();

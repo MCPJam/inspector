@@ -59,6 +59,19 @@ describe("host-styles registry", () => {
     expect(COPILOT_HOST_STYLE.mcp.compatRuntime?.openaiApps).toBe(true);
   });
 
+  it("registers GitHub Copilot Desktop apart from the CLI and Microsoft 365", () => {
+    const desktop = findHostStyle("github-copilot");
+    expect(desktop?.chatUi.label).toBe("GitHub Copilot Desktop");
+    expect(desktop?.mcp.platform).toBe("desktop");
+    expect(desktop?.mcp.protocolOverride).toBe(UIType.MCP_APPS);
+    expect(desktop?.mcp.compatRuntime?.openaiApps).toBeUndefined();
+    expect(desktop).not.toBe(findHostStyle("copilot-cli"));
+    expect(desktop).not.toBe(COPILOT_HOST_STYLE);
+    expect(
+      desktop?.mcp.resolveStyleVariables("dark"),
+    ).toHaveProperty("--color-background-primary");
+  });
+
   it("returns undefined for unknown ids", () => {
     expect(findHostStyle("does-not-exist")).toBeUndefined();
     expect(findHostStyle(null)).toBeUndefined();
@@ -235,10 +248,12 @@ describe("host-styles registry", () => {
     expect(css).toContain("font-style:normal;font-weight:700");
   });
 
-  it("enables verified Goose tool calls and text messaging", () => {
+  it("enables verified Goose tool calls, resources, logging and text messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},
       serverTools: {},
+      serverResources: {},
+      logging: {},
       message: { text: {} },
     });
   });

@@ -59,27 +59,53 @@ it("warns which case data will be replaced before writing an explicitly selected
   const row = { _id: "case", testSuiteId: benchmark._id, title: "Mobile case", revisionNumber: 8 };
   useQueries.mockImplementation(({ result }) => {
     if (!result) return {};
-    return { result: getFunctionName(result.query) === "testSuites:getTestSuitesOverview" ? [{ suite: benchmark }] : [row] };
+    return { result: getFunctionName(result.query) === "testSuites:getTestSuitesOverview" ? [{ suite: benchmark }] : getFunctionName(result.query) === "testSuites:getJourneyPin" ? null : [row] };
   });
   query.mockResolvedValue(row);
-  save.mockResolvedValue({ ...row, evalScenarioRevisionId: original._id });
+  save.mockResolvedValue(row._id);
   const revision = { ...original, content: { ...original.content, caseDefinition: { ...original.content.caseDefinition, rubric: [] } } };
   render(<ScenarioEditor projectId="project" goal={goal} revision={revision} persona={persona} onBack={vi.fn()} onSaved={vi.fn()} />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Pin to Benchmark" }));
+  await user.click(screen.getByRole("button", { name: "Choose Benchmark" }));
   await user.click(screen.getByRole("combobox", { name: "Benchmark" }));
   await user.click(await screen.findByRole("option", { name: benchmark.name }));
-  await user.click(screen.getByRole("combobox", { name: "Case" }));
+  await user.click(screen.getByRole("button", { name: "Use a standalone test instead" }));
+  await user.click(screen.getByRole("combobox", { name: "Standalone test" }));
   await user.click(await screen.findByRole("option", { name: row.title }));
-  await user.click(screen.getByRole("button", { name: "Review case" }));
-  expect(await screen.findByText(/Pinning replaces the case title/)).toHaveTextContent(
+  await user.click(screen.getByRole("button", { name: "Review test" }));
+  expect(await screen.findByText(/This replaces the title/)).toHaveTextContent(
     "title, query, expected output, steps, input answers, tool approvals, intent, scenario, and negative test setting",
   );
   expect(getFunctionName(query.mock.calls[0][0])).toBe("testSuites:getTestCase");
   expect(query.mock.calls[0][1]).toEqual({ testCaseId: row._id, includeRevisionNumber: true });
   expect(save).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Pin revision" }));
-  expect(save).toHaveBeenCalledWith({ testCaseId: row._id, adoptJourney: { revisionId: revision._id, previous: null, expectedCaseRevisionNumber: 8 } });
+  await user.click(screen.getByRole("button", { name: "Replace test" }));
+  expect(save).toHaveBeenCalledWith({ projectId: "project", suiteId: benchmark._id, revisionId: revision._id, target: {testCaseId: row._id, previous: null, expectedCaseRevisionNumber: 8 } });
+});
+
+it.each(["prompt", "tool-only"])("adds a saved %s Journey with a single confirmed write", async (kind) => {
+  const onCaseSelected = vi.fn();
+  const benchmark = { _id: "benchmark", projectId: "project", name: "First Benchmark" };
+  useQueries.mockImplementation(({ result }) => !result ? {} : { result: getFunctionName(result.query) === "testSuites:getTestSuitesOverview" ? [{ suite: benchmark }] : getFunctionName(result.query) === "testSuites:getJourneyPin" ? null : [] });
+  save.mockResolvedValue("new-case");
+  const steps: Revision["content"]["caseDefinition"]["steps"] = kind === "prompt"
+    ? original.content.caseDefinition.steps
+    : [
+      { id: "t1", kind: "toolCall", serverId: "stable-server", serverName: "Hotels", toolName: "search", arguments: { location: "Paris", limit: 0 } },
+      { id: "t2", kind: "toolCall", serverId: "stable-server", serverName: "Hotels", toolName: "search", arguments: { location: "Rome", exact: true } },
+    ];
+  const revision = { ...original, content: { ...original.content, caseDefinition: { ...original.content.caseDefinition, steps, rubric: [] } } };
+  render(<ScenarioEditor projectId="project" goal={goal} revision={revision} persona={persona} benchmarkId={benchmark._id} onBack={vi.fn()} onSaved={vi.fn()} onCaseSelected={onCaseSelected} />);
+  const user = userEvent.setup();
+  expect(screen.getByRole("heading", { name: "Scripted steps" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Choose Benchmark" }));
+  expect(screen.getByRole("combobox", { name: "Benchmark" })).toHaveTextContent(benchmark.name);
+  expect(screen.queryByRole("combobox", { name: "Case" })).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", {name:"Add Journey"}));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith({projectId:"project",suiteId:benchmark._id,revisionId:revision._id});
+  expect(onCaseSelected).toHaveBeenLastCalledWith(benchmark._id,"new-case");
 });
 
 it("opens a saved tool call without dirtying its binding and blocks invalid arguments", async () => {
@@ -88,7 +114,7 @@ it("opens a saved tool call without dirtying its binding and blocks invalid argu
   save.mockResolvedValue({ revisionId: "r2" });
   render(<ScenarioEditor projectId="project" goal={goal} revision={revision} persona={persona} onBack={vi.fn()} onSaved={vi.fn()} />);
   const saveButton = screen.getByRole("button", { name: "Save journey" });
-  const pinButton = screen.getByRole("button", { name: "Pin to Benchmark" });
+  const pinButton = screen.getByRole("button", { name: "Choose Benchmark" });
   const runButton = screen.getByRole("button", { name: "Run journey" });
   expect(saveButton).toBeDisabled();
   expect(pinButton).toBeEnabled();

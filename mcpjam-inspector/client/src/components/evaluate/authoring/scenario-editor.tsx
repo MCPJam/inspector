@@ -30,6 +30,10 @@ export function ScenarioEditor({
   persona,
   onBack,
   onSaved,
+  benchmarkId,
+  caseId,
+  onResult,
+  onCaseSelected,
 }: {
   projectId: string;
   goal: Goal;
@@ -37,6 +41,10 @@ export function ScenarioEditor({
   persona: Persona | undefined;
   onBack: () => void;
   onSaved: (revisionId: string) => void;
+  benchmarkId?: string;
+  caseId?: string;
+  onResult?: (suiteId: string, runId: string) => void;
+  onCaseSelected?: (suiteId: string, caseId?: string) => void;
 }) {
   const save = useMutation(authoringApi.save);
   const { url } = useConvex();
@@ -93,7 +101,7 @@ export function ScenarioEditor({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" size="sm" onClick={back} disabled={saving}>
           <ArrowLeft />
-          Back to goals
+          Back to Preview
         </Button>
         <div className="flex items-center gap-3">
           {savedRevision && (
@@ -149,7 +157,7 @@ export function ScenarioEditor({
                   .replaceAll("scenario", "journey");
                 setError(
                   message.startsWith("Journey changed.")
-                    ? "Journey changed. Copy your draft, then use Back to goals to reopen the latest revision."
+                    ? "Journey changed. Copy your draft, then use Back to Preview to reopen the latest revision."
                     : message,
                 );
               } finally {
@@ -212,9 +220,9 @@ export function ScenarioEditor({
         </div>
         <section className="space-y-3">
           <div>
-            <h2 className="text-sm font-semibold">Scripted prompts</h2>
+            <h2 className="text-sm font-semibold">Scripted steps</h2>
             <p className="text-xs text-muted-foreground">
-              Each prompt is a message from the persona, in order.
+              Prompts and tool calls run in this order.
             </p>
           </div>
           <CheckDraftBoundary onValidityChange={setInvalidDraft}>
@@ -242,8 +250,8 @@ export function ScenarioEditor({
               rows={4}
             />
             <p className="text-xs text-muted-foreground">
-              Stored with this revision. Simulation and launching are not
-              available in this preview.
+              Stored with this revision. Scripted Journeys can run after pinning.
+              Simulated conversations cannot run in this preview.
             </p>
             {content.continueSimulation && (
               <p className="text-xs text-muted-foreground">
@@ -268,7 +276,7 @@ export function ScenarioEditor({
           {!savedRevision || dirty || invalidDraft
             ? "Save the revision before pinning or running it."
             : runnableRevision
-              ? "Pin this revision to a Benchmark case before running it."
+              ? "Add this revision to a Benchmark before running it."
               : "Run requires a scripted Journey with goal grading and no simulation or rubric."}
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -279,6 +287,10 @@ export function ScenarioEditor({
                 projectId={projectId}
                 revision={runnableRevision}
                 disabled={dirty || invalidDraft || saving}
+                initialSuiteId={benchmarkId}
+                initialCaseId={caseId}
+                onResult={onResult}
+                onCaseSelected={onCaseSelected}
               />
               <JourneyPinDialog
                 key={`run-${runnableRevision._id}`}
@@ -286,6 +298,10 @@ export function ScenarioEditor({
                 revision={runnableRevision}
                 disabled={dirty || invalidDraft || saving}
                 intent="run"
+                initialSuiteId={benchmarkId}
+                initialCaseId={caseId}
+                onResult={onResult}
+                onCaseSelected={onCaseSelected}
               />
             </>
           ) : (

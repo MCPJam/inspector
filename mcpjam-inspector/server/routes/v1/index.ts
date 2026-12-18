@@ -35,6 +35,8 @@ import resources from "./resources.js";
 import serverSkills from "./server-skills.js";
 import exporter from "./export.js";
 import evals from "./evals.js";
+import evalCoverage from "./eval-coverage.js";
+import evalJourneys from "./eval-journeys.js";
 import clients from "./clients.js";
 import harness from "./harness.js";
 import builtInTools from "./built-in-tools.js";
@@ -227,6 +229,8 @@ v1.route("/", resources);
 v1.route("/", serverSkills);
 v1.route("/", exporter);
 v1.route("/", evals);
+v1.route("/", evalCoverage);
+v1.route("/", evalJourneys);
 v1.route("/", readiness);
 // Evaluation report PDFs (guest-DENIED: a report belongs to a project member).
 v1.route("/", reportExport);

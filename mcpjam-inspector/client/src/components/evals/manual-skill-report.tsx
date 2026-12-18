@@ -1,4 +1,5 @@
 import { useSoftQuery } from "@/hooks/use-soft-query";
+import { useState } from "react";
 
 type Skill = {
   uri: string;
@@ -27,7 +28,9 @@ function observedCatalogs(report: Report) {
     report.turns.map(({ skills }) =>
       JSON.stringify(
         skills
-          .map(({ uri, manifestDigest }) => JSON.stringify([uri, manifestDigest]))
+          .map(({ uri, manifestDigest }) =>
+            JSON.stringify([uri, manifestDigest]),
+          )
           .sort(),
       ),
     ),
@@ -55,7 +58,65 @@ export function compareManifests(base: Report, current: Report) {
     : "Skill revisions changed";
 }
 
-function Observations({ report }: { report: Report }) {
+function SavedFiles({
+  runId,
+  serverId,
+  turn,
+}: {
+  runId: string;
+  serverId: string;
+  turn: Report["turns"][number];
+}) {
+  const [open, setOpen] = useState(false);
+  const { iterationId, turnIndex } = turn;
+  const { data, error } = useSoftQuery<{
+    skills: { uri: string; files: { uri: string; digest: string }[] }[];
+    reads: { skillUri: string; uri: string; status: string; digest?: string }[];
+  } | null>(
+    "serverSkills:getEvalSkillEvidence",
+    open ? { runId, iterationId, serverId, turnIndex } : "skip",
+  );
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer">Saved files and reads</summary>
+      {error || data === null ? (
+        <p>Couldn’t load saved files. Reload the page to try again.</p>
+      ) : !data ? (
+        <p>Loading saved files…</p>
+      ) : (
+        data.skills.map((skill) => (
+          <div key={skill.uri} className="break-all py-1">
+            <p className="font-medium">{skill.uri}</p>
+            {skill.files.map((file) => {
+              const reads = data.reads.filter(
+                (read) => read.skillUri === skill.uri && read.uri === file.uri,
+              );
+              return (
+                <div key={file.uri} className="pl-3">
+                  <p>
+                    {file.uri} ·{" "}
+                    {reads.length
+                      ? reads.map((read) => read.status).join(", ")
+                      : "No recorded read"}
+                  </p>
+                  <code className="text-muted-foreground">{file.digest}</code>
+                </div>
+              );
+            })}
+          </div>
+        ))
+      )}
+    </details>
+  );
+}
+
+function Observations({
+  report,
+  journeyRunId,
+}: {
+  report: Report;
+  journeyRunId?: string;
+}) {
   return (
     <>
       {!report.turns.length && <p>No listing recorded.</p>}
@@ -87,6 +148,14 @@ function Observations({ report }: { report: Report }) {
               </span>
             </p>
           ))}
+          {journeyRunId && turn.skills.length > 0 && (
+            <SavedFiles
+              key={journeyRunId}
+              runId={journeyRunId}
+              serverId={report.serverId}
+              turn={turn}
+            />
+          )}
         </div>
       ))}
       {report.truncated && <p>Only part of the saved evidence is shown.</p>}
@@ -97,9 +166,11 @@ function Observations({ report }: { report: Report }) {
 export function ManualSkillReport({
   runId,
   baseRunId,
+  journey,
 }: {
   runId: string;
   baseRunId?: string;
+  journey?: boolean;
 }) {
   const query = "serverSkills:manualSkillReport";
   const current = useSoftQuery<Report | null>(query, { runId });
@@ -134,7 +205,10 @@ export function ManualSkillReport({
         ))}
       {baseRunId && <p className="mt-2 text-muted-foreground">Selected run</p>}
       {current.data ? (
-        <Observations report={current.data} />
+        <Observations
+          report={current.data}
+          journeyRunId={journey ? runId : undefined}
+        />
       ) : (
         <p>No evidence available.</p>
       )}

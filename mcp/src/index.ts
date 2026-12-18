@@ -72,6 +72,7 @@ const MCP_CORS_HEADERS: Record<string, string> = {
     "mcp-method",
     "mcp-name",
     "mcp-session-id",
+    "mcpjam-organization-id",
     "last-event-id",
   ].join(", "),
   "access-control-expose-headers": "mcp-session-id, WWW-Authenticate",

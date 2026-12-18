@@ -5,18 +5,22 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { ClimbFromRunButton } from "./ClimbFromRunButton";
 
 type JourneySourceEligibility =
-  | { eligible: true }
+  | { eligible: true; serverId?: string }
   | { eligible: false; code: string; message: string }
   | null;
 
 export function JourneyClimbFromRunAction({
   projectId,
   runId,
+  findingId,
   completed,
   referenceServerId,
+  inPreview,
 }: {
+  inPreview?: boolean;
   projectId: string | undefined;
   runId: string;
+  findingId?: string;
   completed: boolean;
   referenceServerId: string | undefined;
 }) {
@@ -27,6 +31,10 @@ export function JourneyClimbFromRunAction({
     import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true";
   const preview = useEvalsPreview(enabled ? projectId : undefined);
   const gatedProjectId = enabled && preview === true ? projectId : undefined;
+  const launch = useSoftQuery<boolean>(
+    "climbs:experimentLaunchEnabled",
+    inPreview && gatedProjectId ? { projectId: gatedProjectId } : "skip",
+  );
   const { data, error } = useSoftQuery<JourneySourceEligibility>(
     "climbs:journeySourceEligibility",
     gatedProjectId && completed
@@ -34,13 +42,17 @@ export function JourneyClimbFromRunAction({
       : "skip",
   );
   if (!gatedProjectId || (completed && !error && data === null)) return null;
-  if (completed && !error && data?.eligible === true && referenceServerId) {
+  if (inPreview && (launch.error || launch.data !== true)) return null;
+  const serverId = data?.eligible === true ? data.serverId ?? referenceServerId : undefined;
+  if (completed && !error && serverId && (!referenceServerId || referenceServerId === serverId)) {
     return (
       <ClimbFromRunButton
-        key={`${gatedProjectId}:${runId}:${referenceServerId}`}
+        findingId={findingId}
+        previewSource={inPreview ? "Journey" : undefined}
+        key={`${gatedProjectId}:${runId}:${serverId}`}
         projectId={gatedProjectId}
         runId={runId}
-        serverOptions={[{ id: referenceServerId, name: "Journey reference server" }]}
+        serverOptions={[{ id: serverId, name: referenceServerId ? "Journey reference server" : "Benchmark server" }]}
       />
     );
   }

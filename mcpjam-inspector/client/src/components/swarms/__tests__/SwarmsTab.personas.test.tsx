@@ -1,6 +1,7 @@
 /**
  * Personas configuration, roster navigation and conversation review.
  */
+import { ConvexError } from "convex/values";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -129,6 +130,7 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+import { toast } from "@/lib/toast";
 import { SwarmsTab } from "../SwarmsTab";
 import { openPersonasTab } from "./swarms-tab-test-helpers";
 
@@ -253,6 +255,32 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(notes).toHaveValue("Review disputed payouts");
   });
 
+  it.each([
+    { label: "Name", field: "name", max: 120, shown: "120", over: "121" },
+    { label: "Role", field: "role", max: 120, shown: "120", over: "121" },
+    { label: "Use cases and context", field: "notes", max: 2_000, shown: "2,000", over: "2,001" },
+  ])("blocks $field past its limit and saves it at the limit", async ({ label, field, max, shown, over }) => {
+    renderPersonasTab();
+    const input = await screen.findByLabelText(label);
+    fireEvent.change(input, { target: { value: "x".repeat(max + 1) } });
+    expect(input).toHaveAccessibleDescription(
+      `Shorten this to ${shown} characters or fewer. It has ${over} now.`,
+    );
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    fireEvent.submit(screen.getByRole("form", { name: "Persona profile" }));
+    expect(updatePersonaMutation).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "x".repeat(max) } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(updatePersonaMutation).toHaveBeenCalledWith({
+        personaRefId: "persona-1",
+        [field]: "x".repeat(max),
+      }),
+    );
+  });
+
   it("uses the selected persona as the toolbar label and updates the roster after deletion", async () => {
     const user = userEvent.setup();
     const second = {
@@ -306,6 +334,11 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Delete persona" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(deletePersonaMutation).not.toHaveBeenCalled();
+    // jsdom has no layout, so this pins the class: `break-words` would not do,
+    // because it leaves the dialog's grid column as wide as an unbroken name.
+    expect(within(dialog).getByText(/and its goals will be hidden/)).toHaveClass(
+      "[overflow-wrap:anywhere]",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Delete persona" }));
     await user.click(await switcher(third.name));
     expect(within(await screen.findByRole("menu")).getByText("2 personas")).toBeVisible();
@@ -474,5 +507,68 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.click(edit());
     await user.keyboard("{Escape}");
     expect(edit()).toHaveFocus();
+  });
+
+  it("formats create-persona errors for ConvexError and plain server errors", async () => {
+    personaRows.current = [];
+    const user = userEvent.setup();
+    renderPersonasTab();
+
+    createPersonaMutation.mockRejectedValueOnce(
+      new ConvexError("This project has reached its persona limit"),
+    );
+    await user.click(await screen.findByRole("button", { name: "New persona" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "This project has reached its persona limit",
+      );
+    });
+
+    vi.mocked(toast.error).mockClear();
+    createPersonaMutation.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:createPersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "New persona" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+    const message = String(vi.mocked(toast.error).mock.calls[0]?.[0] ?? "");
+    expect(message).not.toContain("[CONVEX");
+    expect(message).not.toContain("Called by client");
+    expect(message).not.toMatch(/\b[45]\d{2}\b/);
+  });
+
+  it("formats avatar-update errors for ConvexError and plain server errors", async () => {
+    const user = userEvent.setup();
+    renderPersonasTab();
+
+    await user.click(await screen.findByRole("button", { name: "Edit persona look" }));
+
+    updatePersonaMutation.mockRejectedValueOnce(
+      new ConvexError("You don't have permission to edit this persona."),
+    );
+    await user.click(screen.getByRole("button", { name: "Next form" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "You don't have permission to edit this persona.",
+      );
+    });
+
+    vi.mocked(toast.error).mockClear();
+    updatePersonaMutation.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:updatePersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Next form" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+    const message = String(vi.mocked(toast.error).mock.calls[0]?.[0] ?? "");
+    expect(message).not.toContain("[CONVEX");
+    expect(message).not.toContain("Called by client");
+    expect(message).not.toMatch(/\b[45]\d{2}\b/);
   });
 });

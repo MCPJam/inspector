@@ -22,6 +22,10 @@
 /** A command path (`"eval runs"`), or a documented reason for having none. */
 export type CliBinding = { command: string } | { excluded: string };
 
+const hostedPreview = {
+  excluded: "This Preview workflow is limited to hosted MCP and has no CLI command.",
+};
+
 const gatedEnvironmentManagement = {
   excluded:
     "Project environment management is gated by organization and has no standalone public CLI commands.",
@@ -80,6 +84,21 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   get_climb: { command: "cloud climbs get" },
   get_climb_changes: { command: "cloud climbs changes" },
   list_climbs: { command: "cloud climbs list" },
+  request_benchmark_approval: hostedPreview,
+  get_benchmark_approval: hostedPreview,
+  get_eval_coverage: hostedPreview,
+  plan_eval_benchmark: hostedPreview,
+  run_eval_benchmark: hostedPreview,
+  pin_eval_benchmark_journey: hostedPreview,
+  search_review_evidence: hostedPreview,
+  propose_review_evidence: hostedPreview,
+  get_review_status: hostedPreview,
+  get_approval_status: hostedPreview,
+  get_experiment_decision: hostedPreview,
+  propose_finding_evaluator: hostedPreview,
+  get_finding_resolution: hostedPreview,
+  start_experiment: hostedPreview,
+  submit_experiment_round: hostedPreview,
   submit_climb_round: { command: "cloud climbs round" },
   stop_climb: { command: "cloud climbs stop" },
   // ── Evaluation reports (beta) ───────────────────────────────────────────
@@ -301,6 +320,13 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   },
   list_eval_run_iterations: { command: "cloud eval iterations" },
   get_eval_iteration_trace: { command: "cloud eval trace" },
+  list_eval_journeys: { command: "cloud eval journeys list" },
+  get_eval_journey_revision: { command: "cloud eval journeys read" },
+  save_eval_journey: { command: "cloud eval journeys save" },
+  get_eval_journey_pin: { command: "cloud eval journeys pin" },
+  estimate_eval_journey: { command: "cloud eval journeys estimate" },
+  run_eval_journey: { command: "cloud eval journeys run" },
+  adopt_eval_journey: { command: "cloud eval journeys adopt" },
   get_eval_iteration_origin: { command: "cloud eval origin" },
   get_eval_run_steps: { command: "cloud eval steps" },
   list_eval_cases: { command: "cloud eval cases list" },

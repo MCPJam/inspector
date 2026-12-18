@@ -1,3 +1,4 @@
+import { firstPromptGate, needsFirstPromptGate } from "./first-prompt.js";
 import type { PersistChatOutcome } from "../chat-ingestion.js";
 import { createHash, randomBytes } from "node:crypto";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
@@ -50,7 +51,8 @@ import {
   type NativeResultPresentation,
 } from "./forwarding/native-transcript.js";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
+  supportsProxyPlaygroundForms,
   harnessConnectionFingerprint,
   enhancedConnectionProfiles,
 } from "./harness-connection-profile.js";
@@ -465,6 +467,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   evidenceScope?: { iterationId: string; turnId: string };
   /** Interactive Playground chat session id for hosted proxy form elicitation. */
   chatSessionId?: string;
+  playgroundForms?: true;
 }) {
   const {
     manager,
@@ -495,6 +498,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
       caseToolScope: args.caseToolScope,
       toolCallTimeoutForServer: args.toolCallTimeoutForServer,
       refuseUnattendedTools: args.refuseUnattendedTools,
+      playgroundForms: args.playgroundForms,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
@@ -535,7 +539,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         serverId: id,
         authHeader,
       });
-      const profile = harnessConnectionProfile(manager, id);
+      const profile = harnessProxyConnectionProfile(manager, id, args.playgroundForms);
       const policy = forwardingToolPolicy(toolPolicy?.[id]);
       inputs.push({
         name: id,
@@ -552,6 +556,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
           policy,
           profile,
           ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
+          ...(args.playgroundForms && supportsProxyPlaygroundForms(profile) ? { playgroundForms: true } : {}),
           swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
           expiresAtMs:
             args.toolPolicySealExpiresAtMs ??
@@ -935,7 +940,7 @@ export async function runHarnessTurn(
     projectId,
     mcpClientManager,
     selectedServers,
-    abortSignal,
+    abortSignal: callerSignal,
     onConversationComplete,
     onStreamComplete,
     onStreamWriterReady,
@@ -1100,6 +1105,13 @@ export async function runHarnessTurn(
   // multi-turn session: persisted traces rehydrate sorted by promptIndex, so
   // every turn claiming 0 mislabels/merges them in the Trace tab.
   const promptIndex = getPromptIndex(messages);
+  // Native Eval turns carry only the latest user message, even on resume.
+  const gate = streamSink === "none" && promptIndex === 0 &&
+    ((sourceType === "eval" && !options.evalRequireResume) || sourceType === "swarm") &&
+    selectedServers && needsFirstPromptGate(harness, selectedServers.length)
+      ? firstPromptGate(harnessAdapter.displayName, selectedServers, options.firstPersonaMessage, options.harnessServerNames, options.harnessDeadlineAt)
+      : undefined;
+  const abortSignal = gate ? AbortSignal.any([gate.signal, ...(callerSignal ? [callerSignal] : [])]) : callerSignal;
   let aborted = false;
   let runSucceeded = false;
   // The turn failed with an error, not a Stop. Kept apart from the pause
@@ -1416,6 +1428,7 @@ export async function runHarnessTurn(
     const caseApproval = evalCaseApprovalForTurn();
     onStreamWriterReady?.(writer);
     options.turnAuthorization?.start(turnId, writer);
+    if (gate?.failure) return;
     if (effectiveAbortSignal.aborted) {
       aborted = true;
       return;
@@ -1922,7 +1935,7 @@ export async function runHarnessTurn(
           : {}),
         ...(sourceType === "direct" && !evalIterationId && !journeyRunId && !scenarioId &&
           !options.harnessApiInput && streamSink === "ui" && chatSessionId
-          ? { chatSessionId }
+          ? { chatSessionId, ...(options.playgroundProxyForms ? { playgroundForms: true } : {}) }
           : {}),
       });
       const forwardingRuntime = qualifiedForwardingRuntime(harnessAdapter);
@@ -3343,6 +3356,7 @@ export async function runHarnessTurn(
         harnessAdapter.mcpDelivery === "harness" &&
         harnessAdapter.mcpNativeDelivery === "session-config"
           ? harnessAdapter.createHarness({
+              ...(gate ? { waitForTools: true } : {}),
               startupTimeoutMs,
               sandboxHomeDir,
               warmAgent: warmAgentPilot,
@@ -3361,6 +3375,7 @@ export async function runHarnessTurn(
               ...org.runtimeField(),
             })
           : harnessAdapter.createHarness({
+              ...(gate ? { waitForTools: true } : {}),
               ...(harnessAdapter.id === "opencode" && sourceType === "eval"
                 ? { openCodeEval: { resumeSessionId: nativeResumeId } } : {}),
               startupTimeoutMs,
@@ -3393,11 +3408,16 @@ export async function runHarnessTurn(
               { retainUntil: warmRetention.retainUntil, onAttach: turnEvent.warmAttach },
             )
         : buildRuntime();
-      if (elicitationServerIds.size > 0 && onHarnessElicitation) {
+      if (gate || (elicitationServerIds.size > 0 && onHarnessElicitation)) {
         harnessRuntime = withHarnessElicitation(harnessRuntime, {
           keyToServerId: harnessKeyToServerId,
           allowedServerIds: elicitationServerIds,
-          handle: onHarnessElicitation,
+          handle: onHarnessElicitation ?? (async () => ({ action: "cancel" })),
+          inventory: gate && (async rows => {
+            const prompt = await gate.accept(rows, harnessKeyToServerId, effectiveAbortSignal, !nativeMcpDelivery);
+            modelInvoked = !!prompt;
+            return prompt;
+          }),
           signal: effectiveAbortSignal,
         });
       }
@@ -3541,8 +3561,11 @@ export async function runHarnessTurn(
                 const identity = hostExecutedMcp.toolRegistry.get(name);
                 if (!identity || ownHostTools[name] !== hostExecutedMcp.tools[name] ||
                     !selectedServers?.includes(identity.serverId)) return false;
+                const tool = hostExecutedMcp.tools[name] as import("@mcpjam/sdk").ConnectionToolMetadata;
                 return savedApprovalDriver({
                   ...identity,
+                  toolName: tool._mcpToolName ?? identity.toolName,
+                  connectionForInput: tool._connectionForInput,
                   input,
                   invocationId: execution.toolCallId,
                   signal: execution.abortSignal ?? effectiveAbortSignal,
@@ -4004,7 +4027,7 @@ export async function runHarnessTurn(
         const toolResultContinuations = savedForm
           ? await projectApiFormResult(savedForm, hostExecutedMcp, hostExecutedRawResults, effectiveAbortSignal)
           : undefined;
-        modelInvoked = true;
+        modelInvoked = !gate;
         const res = resumeFromApproval || resumeFromForm
           ? await agent.continueStream({
               session,
@@ -5495,6 +5518,7 @@ export async function runHarnessTurn(
       if (!sessionEstablished && boxSkillsWritten) {
         reportBoxSkillsWritten(boxSkillsWritten);
       }
+      if (gate?.failure) return;
       const unconfirmedCheckpoint = err instanceof ApiFormCommitUnconfirmedError;
       const livenessFailed = isLivenessFailure();
       if (!unconfirmedCheckpoint && !livenessFailed && (effectiveAbortSignal.aborted || isAbortError(err))) {
@@ -6001,6 +6025,13 @@ export async function runHarnessTurn(
   try {
     await executeEngine({ writer: noopWriter });
   } finally {
+    gate?.dispose();
+    if (gate?.failure && !callerSignal?.aborted) {
+      aborted = false;
+      turnErrored = true;
+      const { message, code } = gate.failure;
+      onEngineError?.({ message, rawText: message, code, promptIndex, phase: "setup" });
+    }
     // onFinishEngine runs the broker teardown for this path too (see above).
     await onFinishEngine().finally(closeTurnEvent);
     stopListeningAfterPark();

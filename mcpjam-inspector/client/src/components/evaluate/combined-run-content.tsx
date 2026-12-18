@@ -178,7 +178,7 @@ export function CombinedRunContent({
     suiteRuns,
     allIterations,
     previousRunId,
-    matchSelectedPairings: isFiltered,
+    selectedPairings: isFiltered ? targets : undefined,
   });
   const previousLaunch = previousLaunchRuns(
     selectedRuns,
@@ -392,7 +392,7 @@ export function CombinedRunContent({
               />
             </div>
           ) : null}
-          <div className="border-t border-border/40">
+          <div className="min-w-0">
             <RunResultsMatrix
               onEditCase={onEditCase}
               onEditEvaluator={onEditEvaluator}
@@ -431,7 +431,7 @@ function SelectedRunFindings({
   iterations: readonly EvalIteration[];
   onOpenIteration: Parameters<typeof SingleRunContent>[0]["onOpenIteration"];
 }) {
-  const generation = useServerQuality(run, { autoRequest: false });
+  const generation = useServerQuality(run);
   const openEvidence = (iterationId: string) => {
     const iteration = iterations.find(
       (row) => row._id === iterationId && row.suiteRunId === run._id,
@@ -459,7 +459,7 @@ function SelectedRunFindings({
         error: generation.error,
         unavailable: generation.unavailable,
         canRequest: generation.canRequest,
-        requestInsight: generation.requestServerQuality,
+        requestInsight: generation.requestFindings,
       }}
       {...(onOpenIteration ? { onOpenIteration: openEvidence } : {})}
     />
