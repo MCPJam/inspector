@@ -803,7 +803,11 @@ export function ShareUsageThreadDetail({
           {belowHeader}
           {canceledStatus}
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
-            {!canceled && (
+            {canceled ? (
+              <p className="text-sm text-muted-foreground">
+                No messages to display for this canceled session.
+              </p>
+            ) : (
               <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
             )}
             {/* This branch omits the disabled promote button and its hover

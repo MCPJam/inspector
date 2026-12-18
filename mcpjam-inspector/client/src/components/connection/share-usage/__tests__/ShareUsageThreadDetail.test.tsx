@@ -1957,6 +1957,11 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
       render(<ShareUsageThreadDetail threadId="thread-1" />);
 
       expect(await screen.findByText("Canceled · Not graded")).toBeVisible();
+      const emptyState = screen.queryByText(
+        "No messages to display for this canceled session.",
+      );
+      if (hasTranscript) expect(emptyState).toBeNull();
+      else expect(emptyState).toBeVisible();
       expect(screen.queryByTestId("swarm-session-attempt-failure")).toBeNull();
       expect(screen.queryByTestId("swarm-session-not-run-reason")).toBeNull();
       expect(screen.queryByRole("button", { name: "Grade" })).toBeNull();
