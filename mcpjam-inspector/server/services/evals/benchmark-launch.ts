@@ -1,4 +1,5 @@
 import { verifyPreview } from "../../routes/v1/climb-target.js";
+import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { canonicalDigest } from "@mcpjam/sdk/contract";
 import { createHmac } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -95,7 +96,13 @@ export async function observeJourneySkills(
       target: journeySkillBinding(benchmark),
     },
   });
-  if (!isDeepStrictEqual(observed, approved)) throw unsupportedJourneyLaunch();
+  if (!isDeepStrictEqual(observed, approved)) {
+    throw new WebRouteError(
+      409,
+      ErrorCode.CONFLICT,
+      "The server skills changed after approval. Request a new Benchmark plan.",
+    );
+  }
   return observed;
 }
 

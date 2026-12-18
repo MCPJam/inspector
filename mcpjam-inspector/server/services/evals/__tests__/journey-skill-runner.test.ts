@@ -274,7 +274,11 @@ async function replay(
       };
       await expect(
         observeJourneySkills(stale, manager, environmentId, {}),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "CONFLICT",
+        message: expect.stringContaining("Request a new Benchmark plan"),
+      });
       expect(query).not.toHaveBeenCalled();
       expect(mutation).not.toHaveBeenCalled();
       expect(engine).not.toHaveBeenCalled();
