@@ -1,11 +1,7 @@
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import type { SwarmSessionVerdict } from "@mcpjam/sdk/contract";
 import { useEffect, useMemo, useState } from "react";
-import { useConvexAuth } from "convex/react";
-import {
-  useHostSnapshotForHost,
-  useHostSnapshotForSession,
-} from "@/hooks/use-host-snapshot";
+import { useLiveSessionHost } from "./use-live-session-host";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
 import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -363,7 +359,7 @@ export function SwarmLiveStreamPane({
   stream,
   convexSession,
   attempt,
-  fallbackTrace,
+  fallbackTrace: liveTrace,
   runStatus,
   onOpenCompleted,
   fillHeight = false,
@@ -381,7 +377,7 @@ export function SwarmLiveStreamPane({
   fallbackTrace: TraceEnvelope | null;
   runStatus: string;
   /** Open the full ShareUsageThreadDetail for a completed Convex session. */
-  onOpenCompleted: (session: JourneySessionRow) => void;
+  onOpenCompleted?: (session: JourneySessionRow) => void;
   /** Fill the parent's height instead of capping the trace viewport. */
   fillHeight?: boolean;
   /**
@@ -407,13 +403,20 @@ export function SwarmLiveStreamPane({
   // Completed / late-open sessions: SSE buffer is gone — load the persisted
   // transcript blob the same way ShareUsageThreadDetail does.
   const persisted = usePersistedSessionTrace(convexSession?.id ?? null);
-  const { isAuthenticated } = useConvexAuth();
-  const sessionHost = useHostSnapshotForSession(convexSession?.id ?? null);
-  const targetHost = useHostSnapshotForHost(
-    convexSession ? null : (selection?.hostId ?? null),
-    isAuthenticated,
+  // The stream can close before the saved transcript is available.
+  const selectedId = selection?.chatSessionId;
+  const [lastLive, setLastLive] = useState({ id: selectedId, trace: liveTrace });
+  const waitingForSaved = !persisted.trace && !persisted.error && !liveTrace?.messages?.length;
+  const fallbackTrace = waitingForSaved && lastLive.id === selectedId
+    ? lastLive.trace ?? liveTrace
+    : liveTrace;
+  if (lastLive.id !== selectedId || lastLive.trace !== fallbackTrace) {
+    setLastLive({ id: selectedId, trace: fallbackTrace });
+  }
+  const resolvedHost = useLiveSessionHost(
+    selection,
+    convexSession?.id ?? null,
   );
-  const resolvedHost = convexSession ? sessionHost : targetHost;
 
   // The live SSE trace wins for the transcript — it is ahead of the persisted
   // blob while the run is going. But its browser artifacts are only the LIVE
@@ -492,7 +495,7 @@ export function SwarmLiveStreamPane({
         )}
         data-testid="swarm-live-pane-empty"
       >
-        Select a cell to watch the live stream
+        Select a session to view its stream
       </div>
     );
   }
@@ -586,7 +589,7 @@ export function SwarmLiveStreamPane({
           ) : null}
           {isStreaming || persisted.loading ? (
             <Loader2
-              className="size-3 animate-spin text-muted-foreground"
+              className="size-3 animate-spin motion-reduce:animate-none text-muted-foreground"
               aria-hidden
             />
           ) : (
@@ -773,7 +776,7 @@ export function SwarmLiveStreamPane({
         )}
       </div>
 
-      {isTerminal && convexSession ? (
+      {isTerminal && convexSession && onOpenCompleted ? (
         <button
           type="button"
           className="self-start text-[11px] font-medium text-primary hover:underline"
