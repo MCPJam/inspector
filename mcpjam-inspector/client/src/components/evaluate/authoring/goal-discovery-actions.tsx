@@ -208,7 +208,7 @@ function DiscoveryDialog({
             {review.outcome !== "manual" && review.outcome !== "complete" && (
               <p role="status">
                 {review.outcome === "partial"
-                  ? "Some pages couldn’t be reviewed."
+                  ? "Results are partial. Check Sources or add a goal manually."
                   : review.outcome === "searching"
                     ? "Searching public pages…"
                     : "Search didn’t finish. Add a goal manually."}
