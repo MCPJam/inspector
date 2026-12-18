@@ -37,6 +37,9 @@ export function AddPlaygroundEvent({
   onClose: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const hasEvents = runtime.catalogs.some(
+    (server) => !server.error && server.catalog?.events.length,
+  );
   const connectedServers = Object.entries(runtime.servers)
     .filter(([, server]) => server.connectionStatus === "connected")
     .map(([name]) => name)
@@ -80,12 +83,14 @@ export function AddPlaygroundEvent({
           />
         ) : (
           <>
-            <Input
-              aria-label="Search event types"
-              placeholder="Search event types or servers…"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+            {hasEvents && (
+              <Input
+                aria-label="Search event types"
+                placeholder="Search event types or servers…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            )}
             {runtime.loading ? (
               <p className="text-sm text-muted-foreground">Loading events…</p>
             ) : runtime.catalogs.length === 0 ? (

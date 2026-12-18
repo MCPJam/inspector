@@ -1114,6 +1114,7 @@ export function buildIterationFinishParams(args: {
 
 export type FinalizeEvalIterationParams = {
   incompleteSkillListing?: boolean;
+  incompleteToolListing?: boolean;
   convexClient: ConvexHttpClient;
   /** Native Suite attempt epoch; absent for quick, web and non-native runs. */
   attemptId?: string;
@@ -1345,7 +1346,7 @@ export async function finalizeEvalIteration(
   const iterationStatus = status;
   // The TASK verdict, independent of the lifecycle above: `completed` +
   // `failed` is a run that worked and a case that did not.
-  const result = params.incompleteSkillListing
+  const result = params.incompleteSkillListing || params.incompleteToolListing
     ? "pending"
     : passed ? "passed" : "failed";
 

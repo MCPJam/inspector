@@ -14,7 +14,12 @@ import {
   startEvalRun,
   executorProviders,
   type EvalIdentityOptions,
+  type EvalRunContext,
 } from "./eval-run-start.js";
+import type {
+  McpjamAuthContext,
+  McpjamGetAuth,
+} from "./mcpjam-model-lease.js";
 import {
   assertEvalCaptureWithinLimit,
   DEFAULT_MAX_CAPTURED_BYTES,
@@ -106,6 +111,7 @@ import {
 } from "./eval-reporting-receipt.js";
 import {
   actualToolCallsFromPrompts,
+  derivePromptErrors,
   iterationsToEvalResultInputs,
   iterationTraceFromPrompts,
   traceMessagesFromPrompts,
@@ -119,6 +125,33 @@ import {
 import { resolveServerReplayConfigs } from "./server-replay-configs.js";
 import { buildHostSnapshotMetadata } from "./host-config/internal.js";
 import { canonicalizeCheckRole } from "./predicates/policy.js";
+
+const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
+
+function toMcpjamFallbackAuth(
+  connection: EvalRunContext["connection"]
+):
+  | (McpjamAuthContext & {
+      project?: string;
+      explicit?: boolean;
+      apiKey?: string;
+    })
+  | undefined {
+  const auth = connection.auth;
+  if (!auth) return undefined;
+  let getAuth = fallbackAuthGetters.get(auth);
+  if (!getAuth) {
+    getAuth = () => auth.getAuth();
+    fallbackAuthGetters.set(auth, getAuth);
+  }
+  return {
+    getAuth,
+    ...(auth.headers ? { headers: auth.headers } : {}),
+    ...(connection.project ? { project: connection.project } : {}),
+    ...(connection.explicit ? { explicit: true } : {}),
+    ...(connection.apiKey ? { apiKey: connection.apiKey } : {}),
+  };
+}
 
 function snapshotEvaluator<T extends AnyEvaluator>(evaluator: T): T {
   return {
@@ -526,9 +559,12 @@ export interface IterationResult {
    * What happened to this iteration's EXECUTION, independent of `passed`.
    *
    * Always set on a terminal iteration: `completed` once the iteration ran and
-   * was graded (including when it graded FAILED — that is the server's verdict,
-   * not an execution failure), `timed_out` when the iteration budget expired,
-   * and `failed` when it threw and retries were exhausted.
+   * was graded with no execution error (including when it graded FAILED — that
+   * is the server's verdict, not an execution failure), `timed_out` when the
+   * iteration budget expired, and `failed` when it threw and retries were
+   * exhausted or a prompt recorded an execution error (`iterationError`). With
+   * `failOnToolError: false`, a prompt error can produce `passed: true` with
+   * `status: "failed"` because `platform:iterationError` is advisory.
    *
    * Optional only because `IterationResult` is also constructed by callers
    * outside this file; consumers that need a status use
@@ -997,6 +1033,9 @@ export class EvalTest {
           options.mcpjam?.failOnToolError
         );
         this.lastEvaluationConfig = evaluationConfig;
+        const mcpjamFallbackAuth = runContext
+          ? toMcpjamFallbackAuth(runContext.connection)
+          : undefined;
 
         const runSingleIteration = async (
           iterationIndex: number
@@ -1036,9 +1075,11 @@ export class EvalTest {
                 // when multiple iterations run concurrently
                 budget = wrapBillableExecutor(
                   wrapAgentWithAbortSignal(
-                    // Leases are minted on the server this run started on.
+                    // Leases are minted on the server this run started on;
+                    // `createModelFromString` decides when the run's credential applies.
                     agent.withOptions({
                       mcpjamBaseUrl: runContext.connection.baseUrl,
+                      ...(mcpjamFallbackAuth ? { mcpjamFallbackAuth } : {}),
                     }),
                     abortController.signal
                   ),
@@ -1095,15 +1136,17 @@ export class EvalTest {
                 const predicates = this.effectiveAssertions.map(
                   (value) => value.rule
                 );
+                const iterationError = timeoutTriggered
+                  ? passed
+                    ? undefined
+                    : timeoutError.message
+                  : derivePromptErrors(promptResults);
                 const graded = await this.scoreIteration({
                   iterationIndex,
                   promptResults,
                   tokens: promptMetrics.tokens,
                   legacy: { kind: "returned", passed },
-                  iterationError:
-                    timeoutTriggered && !passed
-                      ? timeoutError.message
-                      : undefined,
+                  iterationError,
                   reportedEvidence,
                   evaluationConfig,
                   options,
@@ -1140,19 +1183,20 @@ export class EvalTest {
                   passed: graded.passed,
                   // The iteration RAN. `graded.passed === false` is the server
                   // under test failing its task, which is not an execution
-                  // failure — only the timeout stopped execution short. Bound to
-                  // the same condition that stamps the timeout error, so a test
-                  // that finished DESPITE a fired abort is not retroactively
-                  // reclassified as stopped.
+                  // failure — only a timeout or prompt-level execution error
+                  // (`iterationError`) marks execution as stopped/failed. Bound
+                  // to the same condition that stamps the timeout error, so a
+                  // test that finished DESPITE a fired abort is not
+                  // retroactively reclassified as stopped.
                   status: controller.signal.aborted
                     ? "cancelled"
                     : timeoutTriggered && !passed
                       ? "timed_out"
-                      : "completed",
+                      : iterationError
+                        ? "failed"
+                        : "completed",
                   ...promptMetrics,
-                  ...(timeoutTriggered && !passed
-                    ? { error: timeoutError.message }
-                    : {}),
+                  ...(iterationError ? { error: iterationError } : {}),
                   retryCount: attempt,
                   ...(reportedEvidence.length ? { reportedEvidence } : {}),
                   hostSnapshot: iterationHostSnapshot,

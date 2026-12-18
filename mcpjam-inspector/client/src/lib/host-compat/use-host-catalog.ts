@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { track } from "@/lib/analytics";
+import { handleCaniuseDegradation } from "./caniuse-analytics";
 import {
   fetchHostCompatCatalog,
   type HostCompatCatalog,
@@ -49,6 +50,10 @@ const LOADING_STATE: HostCatalogState = {
   source: null,
 };
 
+function trackCaniuseDegradation(): void {
+  track("host_catalog_degraded", { location: "host_catalog" });
+}
+
 function reportHostCatalogDegradation(
   details:
     | {
@@ -63,6 +68,7 @@ function reportHostCatalogDegradation(
 ): void {
   console.warn("[host-catalog] client catalog degraded", details);
   try {
+    if (handleCaniuseDegradation(trackCaniuseDegradation)) return;
     track("host_catalog_degraded", { location: "host_catalog", ...details });
   } catch {
     // Telemetry must not affect catalog loading.

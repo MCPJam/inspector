@@ -20,7 +20,11 @@ export function CapabilityPanel({ catalog }: { catalog: EventsListResponse }) {
     <div className="space-y-2" data-testid="events-capability">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-xs text-muted-foreground">
-          {support.declared ? "Events declared" : "MCP Events capability missing"}
+          {support.declared
+            ? "Events declared"
+            : support.handshakeObserved
+              ? "MCP Events capability missing"
+              : "Events support unknown"}
         </span>
         {support.declared && support.listChanged ? (
           <span className="text-[11px] text-muted-foreground">
