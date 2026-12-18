@@ -163,6 +163,11 @@
       "count": 1
     }
   },
+  "src/platform/browser-agent-contract.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
   "src/platform/climb-operations.ts": {
     "prettier/prettier": {
       "count": 127
