@@ -4,7 +4,7 @@ import type {
   RequestedModelSelection,
 } from "@mcpjam/sdk/browser";
 import type { CaseSource } from "@mcpjam/sdk/contract";
-import type { PlatformJudgeResults } from "@mcpjam/sdk/platform";
+import type { PlatformEvalRun, PlatformJudgeResults } from "@mcpjam/sdk/platform";
 import type {
   EvalSuiteFileCaseImport,
   SuiteGatePolicyV1,
@@ -1260,6 +1260,7 @@ export type EvalSuiteRun = {
    * from "no accounts".
    */
   accountsAtRun?: EvalRunAccount[];
+  fixtureCleanup?: PlatformEvalRun["fixtureCleanup"];
   /** Whose accounts the run used: who clicked Run, the schedule's or the key's owner. */
   ranAsName?: string;
   replayedFromRunId?: string;

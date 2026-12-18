@@ -91,6 +91,7 @@ export function useJourneyRunLaunch(projectId: string, onResult?: (suiteId: stri
   const open = (suiteId: string, runId: string) =>
     onResult ? onResult(suiteId, runId) : navigate(buildEvaluatePath({ type: "run-detail", suiteId, runId }));
   return {
+    open,
     async start(selection: JourneyRunSelection, idempotencyKey: string, capability: JourneyCapability) {
       const runId = await runPinnedJourney(projectId, selection, idempotencyKey, capability);
       open(selection.suiteId, runId);

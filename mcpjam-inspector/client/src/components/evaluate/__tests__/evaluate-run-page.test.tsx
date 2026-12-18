@@ -60,6 +60,31 @@ function makeRun(
 const hostNamesById = new Map<string, string | null>([["host-1", "Claude"]]);
 
 describe("EvaluateRunPage", () => {
+  it("shows cleanup independently of the failed Journey without offering a retry", () => {
+    const page = (fixtureCleanup?: EvalSuiteRun["fixtureCleanup"]) => (
+      <EvaluateRunPage
+        run={makeRun({ _id: "run", fixtureCleanup })}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+      >
+        Journey failed
+      </EvaluateRunPage>
+    );
+    const { rerender } = render(page());
+    expect(screen.queryByText("Cleanup:")).toBeNull();
+    const receipt = { reference: "reset", startedAt: 100, ageMs: 20 };
+    rerender(page({ ...receipt, phase: "verifying" }));
+    expect(screen.getByText("Checking reset…")).toBeVisible();
+    rerender(page({ ...receipt, phase: "verified" }));
+    expect(screen.getByText("Reset verified")).toBeVisible();
+    expect(screen.getByText("Journey failed")).toBeVisible();
+    rerender(page({ ...receipt, phase: "quarantined", reason: "timeout" }));
+    expect(screen.getByText(/Account quarantined/)).toHaveTextContent("timed out");
+    expect(screen.queryByRole("button", { name: /repair|retry/i })).toBeNull();
+  });
+
   it("cancels only the pinned run and routes its Climb action through Journey eligibility", async () => {
     const onCancelRun = vi.fn();
     const run = makeRun({

@@ -363,6 +363,7 @@ function BenchmarkDetail({
                           revision={revision}
                           disabled={isCiOwnedSuite(suite)}
                           intent="run"
+                          benchmarkRun
                           initialSuiteId={suite._id}
                           initialCaseId={row._id}
                           onResult={(suiteId, runId) =>
