@@ -3062,6 +3062,10 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Versioned experiments use the dedicated hosted control and candidate workflow.",
   submit_experiment_round:
     "Round spending requires explicit authorization and matching versioned targets.",
+  get_eval_persona_accounts:
+    "Test account choices are limited to authorized Evals Preview launchers on hosted surfaces.",
+  set_eval_persona_account:
+    "Changing test account mappings requires a confirmed selection in Evals Preview.",
   list_eval_journeys:
     "Saved Journey discovery is available in Evals Preview and its REST, SDK, MCP and CLI tools.",
   get_eval_journey_revision:

@@ -48,6 +48,8 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   "compare_eval_run",
   "list_eval_run_iterations",
   "get_eval_iteration_trace",
+  "get_eval_persona_accounts",
+  "set_eval_persona_account",
   "list_eval_journeys",
   "get_eval_journey_revision",
   "save_eval_journey",

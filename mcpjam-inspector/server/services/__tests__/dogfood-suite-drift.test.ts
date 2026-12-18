@@ -132,6 +132,7 @@ describe("the dogfood eval suites", () => {
       "get_eval_coverage",
       "get_eval_journey_pin",
       "get_eval_journey_revision",
+      "get_eval_persona_accounts",
       "get_experiment_decision",
       "get_finding_resolution",
       "get_review_status",

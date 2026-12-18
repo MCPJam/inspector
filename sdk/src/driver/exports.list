@@ -3545,6 +3545,8 @@ platform:estimateEvalJourneySchema	app-internal
 platform:evalCoverageQuerySchema	app-internal
 platform:evalCoverageRowSchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
+platform:evalPersonaAccountChange	app-internal
+platform:evalPersonaAccountsSchema	app-internal
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
 platform:exportDirectorySubmissionOperation	app-internal
@@ -3587,6 +3589,7 @@ platform:getEvalIterationOriginOperation	app-internal
 platform:getEvalIterationTraceOperation	app-internal
 platform:getEvalJourneyPinOperation	app-internal
 platform:getEvalJourneyRevisionOperation	app-internal
+platform:getEvalPersonaAccountsOperation	app-internal
 platform:getEvalRunDisclosureOperation	app-internal
 platform:getEvalRunGateOperation	app-internal
 platform:getEvalRunOperation	app-internal
@@ -3812,6 +3815,7 @@ platform:sendChatMessageOperation	app-internal
 platform:sendFeedbackOperation	app-internal
 platform:setClientServersOperation	app-internal
 platform:setDirectorySubmissionEvalsOperation	app-internal
+platform:setEvalPersonaAccountOperation	app-internal
 platform:setEvalSuiteEnvironmentsOperation	app-internal
 platform:setEvalSuiteScheduleOperation	app-internal
 platform:setHostServersOperation	not-applicable undocumented

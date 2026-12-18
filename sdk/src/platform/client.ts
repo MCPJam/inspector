@@ -12,6 +12,11 @@ import { widgetSessionPath } from "./widget-session-types.js";
 import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
 import type {
+  EvalPersonaAccountScope,
+  EvalPersonaAccountChange,
+  PlatformEvalPersonaAccounts,
+} from "./eval-persona-accounts.js";
+import type {
   EstimateEvalJourneyBody,
   PlatformEvalJourneyEstimate,
   RunEvalJourneyBody,
@@ -767,6 +772,11 @@ export const DEFAULT_PLATFORM_USER_AGENT = `mcpjam-sdk/${readSdkVersion()}`;
 function isBrowserPage(): boolean {
   const scope = globalThis as { window?: unknown; document?: unknown };
   return scope.window !== undefined && scope.document !== undefined;
+}
+
+function personaAccountsPath(params: EvalPersonaAccountScope) {
+  const { projectId, suiteId, environmentId, personaId } = params;
+  return `/projects/${encodeURIComponent(projectId)}/eval-suites/${encodeURIComponent(suiteId)}/environments/${encodeURIComponent(environmentId)}/personas/${encodeURIComponent(personaId)}/accounts`;
 }
 
 function evalJourneyPinPath(params: { projectId: string; suiteId: string; caseId: string }) {
@@ -3149,6 +3159,23 @@ export class PlatformApiClient extends ReportClient {
       { query: { cursor: params.cursor, limit: params.limit } },
       options
     );
+  }
+
+  getEvalPersonaAccounts(
+    params: EvalPersonaAccountScope,
+    options?: RequestOptions
+  ): Promise<PlatformEvalPersonaAccounts> {
+    return this.request("GET", personaAccountsPath(params), {}, options);
+  }
+
+  setEvalPersonaAccount(
+    params: EvalPersonaAccountScope & EvalPersonaAccountChange,
+    options?: RequestOptions
+  ): Promise<{ updated: true }> {
+    const { serverId, connectionId } = params;
+    return this.request("PUT", personaAccountsPath(params), {
+      body: { serverId, connectionId },
+    }, options);
   }
 
   getEvalCoverage(

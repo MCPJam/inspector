@@ -414,6 +414,8 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   compare_eval_run: null,
   list_eval_run_iterations: null,
   get_eval_iteration_trace: null,
+  get_eval_persona_accounts: "evals-preview",
+  set_eval_persona_account: "evals-preview",
   list_eval_journeys: "evals-preview",
   get_eval_journey_revision: "evals-preview",
   save_eval_journey: "evals-preview",
@@ -550,6 +552,8 @@ const scopedPreviewRequirements: Readonly<
   Record<string, readonly PlatformFeatureKey[]>
 > = {
   get_eval_coverage: [],
+  get_eval_persona_accounts: ["eval-account-selection"],
+  set_eval_persona_account: ["eval-account-selection"],
 };
 
 export function isScopedPreviewOperation(name: string): boolean {
