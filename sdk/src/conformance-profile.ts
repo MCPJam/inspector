@@ -44,6 +44,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { readSdkVersion } from "./sdk-version.js";
+import type { ConformanceRulingId } from "./conformance-rulings.js";
 import { MCP_CHECK_IDS, type MCPCheckId } from "./mcp-conformance/types.js";
 import {
   MCP_TASKS_CHECK_IDS,
@@ -73,6 +74,13 @@ export interface ConformanceProfile {
    * irrelevant to membership but is canonicalized for the digest.
    */
   scored: readonly string[];
+  /**
+   * Spec rulings this version leaves open. An answer a scored check marks with
+   * one of these ({@link ProfileCheckLike.awaitingRuling}) is graded by today's
+   * reading but left out of the score, like a check outside the manifest.
+   * Recording a ruling removes it here in a new version.
+   */
+  openRulings?: readonly ConformanceRulingId[];
 }
 
 /**
@@ -147,10 +155,15 @@ export interface ConformanceProfile {
  * v2026-12-10.1 adds the S124 mismatched Mcp-Param header check.
  * v2026-12-13.1 scores every shipped check: the 17 the earlier versions left
  * pending now count too, so no protocol check runs unscored.
+ * v2026-12-17.1 scores the same checks but leaves two kinds of answer unscored
+ * while their spec rulings are open (see `conformance-rulings.ts`): a header
+ * mismatch refused with HTTP 400 and -32022 (PVH-A1), and a log or progress
+ * message tagged with the subscription before its acknowledgement (SUB-A1).
+ * Each answer is still graded and shown; it no longer moves the score.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-13.1",
+  version: "2026-12-17.1",
   scored: [
     "server-initialize",
     "ping",
@@ -238,6 +251,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "progress-token-from-active-request",
     "protocol-version-header-invalid-rejected",
   ] satisfies MCPCheckId[],
+  openRulings: ["PVH-A1", "SUB-A1"],
 };
 
 /**
@@ -345,13 +359,17 @@ export function conformanceProfile(
  *
  * Ids are sorted so the digest states MEMBERSHIP, not authoring order — a
  * re-ordered manifest is the same requirement set and must not read as a
- * different one.
+ * different one. Open rulings are part of the manifest: closing one changes
+ * which answers count.
  */
 function computeManifestDigest(profile: ConformanceProfile): string {
+  const openRulings = [...(profile.openRulings ?? [])].sort();
   const canonical = JSON.stringify({
     id: profile.id,
     version: profile.version,
     scored: [...profile.scored].sort(),
+    // Only when present, so a profile with no open ruling keeps its digest.
+    ...(openRulings.length > 0 ? { openRulings } : {}),
   });
   return bytesToHex(sha256(utf8ToBytes(canonical)));
 }
@@ -412,15 +430,42 @@ export interface ConformanceProfileStamp {
    * alone. Empty array ⇒ every reported check was scored.
    */
   pendingCheckIds: string[];
+  /**
+   * Check id → the open spec ruling that left its answer unscored. Every id
+   * here is also in `pendingCheckIds`, so a reader that ignores this field
+   * still partitions the result correctly. Absent when no answer awaited one.
+   */
+  awaitingRuling?: Record<string, string>;
 }
 
 /** The minimum a check must expose to be partitioned against a profile. */
 export interface ProfileCheckLike {
   id: string;
+  /**
+   * Set by a check when the server's answer falls where an open spec ruling
+   * decides the verdict. See `conformance-rulings.ts`.
+   */
+  awaitingRuling?: string;
 }
 
 /**
- * Which of `checks` this profile scores, and which are pending.
+ * The open ruling that leaves this check's answer unscored under `profile`,
+ * if any. A ruling the profile does not list as open leaves it scored.
+ */
+function openRulingOf(
+  check: ProfileCheckLike,
+  profile: ConformanceProfile
+): string | undefined {
+  const ruling = check.awaitingRuling;
+  return ruling !== undefined &&
+    profile.openRulings?.some((open) => open === ruling)
+    ? ruling
+    : undefined;
+}
+
+/**
+ * Which of `checks` this profile scores, and which are pending: outside the
+ * manifest, or answered where one of its open rulings decides the verdict.
  *
  * Used at WRITE time (the runner, which holds the manifest). Read-time callers
  * use {@link partitionByStamp}, which needs only the serialized result.
@@ -433,7 +478,9 @@ export function partitionByProfile<T extends ProfileCheckLike>(
   const scored: T[] = [];
   const pending: T[] = [];
   for (const check of checks) {
-    (manifest.has(check.id) ? scored : pending).push(check);
+    const counts =
+      manifest.has(check.id) && openRulingOf(check, profile) === undefined;
+    (counts ? scored : pending).push(check);
   }
   return { scored, pending };
 }
@@ -473,6 +520,11 @@ export function buildConformanceProfileStamp(input: {
   schemaDigest?: string;
 }): ConformanceProfileStamp {
   const { pending } = partitionByProfile(input.checks, input.profile);
+  const awaitingRuling: Record<string, string> = {};
+  for (const check of pending) {
+    const ruling = openRulingOf(check, input.profile);
+    if (ruling !== undefined) awaitingRuling[check.id] = ruling;
+  }
   return {
     profileId: input.profile.id,
     profileVersion: input.profile.version,
@@ -490,6 +542,7 @@ export function buildConformanceProfileStamp(input: {
     // Sorted so two runs over the same server produce byte-identical stamps —
     // a diff of two JSON reports should show only what actually differed.
     pendingCheckIds: pending.map((check) => check.id).sort(),
+    ...(Object.keys(awaitingRuling).length > 0 ? { awaitingRuling } : {}),
   };
 }
 

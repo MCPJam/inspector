@@ -13,6 +13,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { conformanceRuling } from "../../src/conformance-rulings.js";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
 import { verdict } from "../mcp-conformance/missing-meta-fake-server.js";
 import {
@@ -101,9 +102,13 @@ afterEach(async () => {
 describe("modern-subscription-ack-precedes-notifications replays the Lean-checked table", () => {
   it("is the table for this check, awaiting ruling SUB-A1", () => {
     expect(table.check).toBe(ID);
-    expect(table.awaitingRuling).toMatchObject({
-      id: "SUB-A1",
-      currentReading: "changes-only",
+    // The SDK's open ruling names the same readings the Lean model does.
+    const ruling = conformanceRuling("SUB-A1");
+    expect(ruling.checkId).toBe(ID);
+    expect(table.awaitingRuling).toEqual({
+      id: ruling.id,
+      currentReading: ruling.currentReading,
+      alternative: ruling.alternative,
     });
     expect(
       table.fixtures
@@ -113,7 +118,7 @@ describe("modern-subscription-ack-precedes-notifications replays the Lean-checke
   });
 
   it.each(table.fixtures)(
-    "$id: the SDK reaches the verdict Lean checked",
+    "$id: the SDK reaches the verdict Lean checked, unscored only if contested",
     async (fixture) => {
       const serverUrl = await serve(handlerFor(fixture.mode));
       const result = await new MCPConformanceTest({
@@ -125,8 +130,14 @@ describe("modern-subscription-ack-precedes-notifications replays the Lean-checke
         // keeps a silent stream's wait inside the test timeout.
         checkTimeout: 3_000,
       }).run();
-      expect(verdict(result.checks.find((entry) => entry.id === ID))).toBe(
-        fixture.expected
+      const check = result.checks.find((entry) => entry.id === ID);
+      expect(verdict(check)).toBe(fixture.expected);
+      // Exactly the answers a ruling would change are marked and unscored.
+      expect(check?.awaitingRuling).toBe(
+        fixture.contested ? "SUB-A1" : undefined
+      );
+      expect(result.profile?.pendingCheckIds.includes(ID)).toBe(
+        fixture.contested
       );
     },
     15_000
