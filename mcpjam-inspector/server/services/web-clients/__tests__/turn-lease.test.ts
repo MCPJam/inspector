@@ -3,6 +3,7 @@ import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk.js";
 import { ScriptedClient } from "../../../test/support/web-clients/scripted-client.js";
 import { lateCallAfterClick } from "../../../test/support/web-clients/late-call.js";
 import { isChromiumInstalled } from "../../../utils/browser-rendering-setup.js";
+import { logger } from "../../../utils/logger.js";
 import { leaseJournal, type LeaseRequest } from "../front-desk.js";
 import {
   grantError,
@@ -206,9 +207,10 @@ it("refuses a grant with its own kind, naming the run that holds the set and for
   expect(heldFor(0, 3 * 60 * 60_000)).toBe("3 hours");
   expect(heldFor(0, 60_000)).toBe("1 minute");
 });
-it("prevents dispatch when renewal fails", async () => {
+it("prevents dispatch when renewal fails, and says why", async () => {
   vi.useFakeTimers({ now: 0 });
-  const { desk, input, answer } = await granted();
+  const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+  const { desk, input, answer, leaseId } = await granted();
   desk.renew = async () => {
     throw new Error("lost");
   };
@@ -222,7 +224,19 @@ it("prevents dispatch when renewal fails", async () => {
   await vi.advanceTimersByTimeAsync(500);
   expect(lease.signal.aborted).toBe(true);
   expect(lease.assertActive).toThrow();
-  await lease.release();
+  expect(warn).toHaveBeenCalledWith(
+    "[web-clients] the lease could not be renewed",
+    { leaseId, message: "lost" },
+  );
+  desk.release = async () => {
+    throw new Error("backend unreachable");
+  };
+  expect(await lease.release()).toBe("unknown");
+  expect(warn).toHaveBeenLastCalledWith(
+    "[web-clients] lease release could not be confirmed",
+    { leaseId, message: "backend unreachable" },
+  );
+  warn.mockRestore();
 });
 it("settles a stop before dispatch as not sent", async () => {
   const { journal, desk, sends, leaseId } = await granted();

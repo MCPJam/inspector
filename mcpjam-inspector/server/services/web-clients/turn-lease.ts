@@ -163,6 +163,11 @@ export function startTurnLease(
       message: "The session grant did not match this turn.",
     });
   }
+  const warn = (what: string, error: unknown) =>
+    logger.warn(`[web-clients] ${what}`, {
+      leaseId,
+      message: error instanceof Error ? error.message : String(error),
+    });
   /** Stops renewing: the lease ended, or this process lets go of it. */
   function stop() {
     closed = true;
@@ -198,8 +203,9 @@ export function startTurnLease(
             expiresAt = next.expiresAt;
             schedule();
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             clearTimeout(timer);
+            warn("the lease could not be renewed", error);
             expire();
           });
       },
@@ -241,8 +247,8 @@ export function startTurnLease(
       stop();
       try {
         return await desk.release(leaseId);
-      } catch {
-        logger.warn("[web-clients] lease release could not be confirmed");
+      } catch (error) {
+        warn("lease release could not be confirmed", error);
         return "unknown" as const;
       }
     },
