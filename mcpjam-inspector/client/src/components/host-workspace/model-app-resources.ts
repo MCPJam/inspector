@@ -73,6 +73,7 @@ export function withModelAppResources(
     serverId,
     (operation, active) => api.resource(handle, operation, active),
     signal,
+    handle.resourceListingEnabled ?? (handle.resourcesEnabled === true),
   );
 }
 
@@ -86,10 +87,11 @@ export function withBoundAppResources(
     active: AbortSignal,
   ) => Promise<Record<string, unknown>>,
   signal: AbortSignal,
+  listingEnabled = enabled,
 ): WidgetHost {
-  const requireSource = (target: string) => {
+  const requireSource = (target: string, allowed = enabled) => {
     signal.throwIfAborted();
-    if (!enabled || target !== serverId)
+    if (!allowed || target !== serverId)
       throw new Error("App resource unavailable");
   };
   return {
@@ -107,13 +109,14 @@ export function withBoundAppResources(
             }
           : {}),
       }),
-      resolveEffectiveMcpAppsCapabilities: (args) => ({
-        ...host.resolvers.resolveEffectiveMcpAppsCapabilities(args),
-        serverResources:
-          enabled === true &&
-          base.resolvers.resolveEffectiveMcpAppsCapabilities(args)
-            .serverResources,
-      }),
+      resolveEffectiveMcpAppsCapabilities: (args) => {
+        const policy = base.resolvers.resolveEffectiveMcpAppsCapabilities(args);
+        return {
+          ...host.resolvers.resolveEffectiveMcpAppsCapabilities(args),
+          serverResourcesList: listingEnabled && policy.serverResourcesList,
+          serverResources: enabled && policy.serverResources,
+        };
+      },
     },
     services: {
       ...host.services,
@@ -140,7 +143,7 @@ export function withBoundAppResources(
         );
       },
       listResources: async (target, cursor) => {
-        requireSource(target);
+        requireSource(target, listingEnabled);
         return listing.parse(
           await resource(
             {

@@ -9,17 +9,15 @@ import {
   rolloutActorId,
   rolloutPersonProperties,
 } from "../../shared/strict-server-analytics.js";
-import {
-  CLIENT_FEATURE_FLAG_KEYS,
-  pickClientFeatureFlags,
-  type ClientFeatureFlagValues,
-} from "../../shared/client-feature-flags.js";
+import type { ClientFeatureFlagValues } from "../../shared/client-feature-flags.js";
 import type { RequestLogContext } from "./log-events.js";
 import { resolveEnvironment } from "./log-events.js";
 import { HOSTED_MODE } from "../config.js";
 import { requestAllowsAnalytics } from "./analytics-consent.js";
 import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry.js";
 import {
+  ACTOR_CLIENT_FEATURE_FLAG_KEYS,
+  pickActorClientFeatureFlags,
   resolveFeatureFlagSource,
   rolloutAnswerWithoutPostHog,
 } from "./feature-flag-source.js";
@@ -330,14 +328,14 @@ export async function evaluateClientFeatureFlags(
 ): Promise<ClientFeatureFlagValues> {
   if (!rolloutActorId(distinctId)) return {};
   const source = resolveFeatureFlagSource();
-  if (source.kind === "file") return pickClientFeatureFlags(source.answers);
+  if (source.kind === "file") return pickActorClientFeatureFlags(source.answers);
   if (source.kind === "off") return {};
   try {
     const values = await getClient(true)?.getAllFlags(distinctId, {
-      flagKeys: [...CLIENT_FEATURE_FLAG_KEYS],
+      flagKeys: [...ACTOR_CLIENT_FEATURE_FLAG_KEYS],
       personProperties: rolloutPersonProperties(personProperties, trustedEmail),
     });
-    return pickClientFeatureFlags(values);
+    return pickActorClientFeatureFlags(values);
   } catch {
     return {};
   }

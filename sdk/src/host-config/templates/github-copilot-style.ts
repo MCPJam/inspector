@@ -1,4 +1,5 @@
-// Desktop 1.7.0 on macOS. Only the dark palette was captured.
+// Desktop 1.8.0 on macOS. The host sends both halves of each `light-dark()`
+// pair; the shadow values are not pairs and were only captured in dark.
 export function getGithubCopilotStyleVariables(): Record<string, string> {
   return {
     "--color-background-primary": "light-dark(#fff, #101112)",
@@ -77,3 +78,27 @@ export function getGithubCopilotStyleVariables(): Record<string, string> {
       "0 0 0 1px #424446, 0 6px 12px -3px #03040566, 0 6px 18px 0 #03040566",
   };
 }
+
+// Copilot Desktop 1.8.0 on macOS (9T0M-Y6ZG). The captured URLs only
+// work during the host session. Prefer installed faces, then the pinned
+// upstream WOFF2 files if the widget's font policy permits them.
+const MONASPACE_BASE =
+  "https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon";
+const EXTENDED_RANGE =
+  "U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF";
+const NEON_FACES = [
+  ["Regular", 400, "normal"],
+  ["Italic", 400, "italic"],
+  ["Medium", 500, "normal"],
+  ["SemiBold", 600, "normal"],
+  ["Bold", 700, "normal"],
+] as const;
+
+export const GITHUB_COPILOT_FONT_CSS = ["", EXTENDED_RANGE]
+  .flatMap((range) =>
+    NEON_FACES.map(([name, weight, style]) => {
+      const face = `MonaspaceNeon-${name}`;
+      return `@font-face{font-family:"Monaspace Neon";font-style:${style};font-weight:${weight};font-display:swap;src:local("${face}"),url("${MONASPACE_BASE}/${face}.woff2") format("woff2")${range ? `;unicode-range:${range}` : ""}}`;
+    })
+  )
+  .join("\n");

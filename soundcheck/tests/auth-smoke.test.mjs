@@ -134,3 +134,101 @@ test("verified promotion reaches the fixed workflow once", async () => {
   assert.match((await first.json()).message, /deploy-mcp-prod.yml dispatched/);
   assert.equal((await submit("promote")).status, 409);
 });
+
+test("recovery verifies each target and consumes each operator message once", async () => {
+  const endpoint = origin + "/api/release/bot";
+  const headers = {
+    authorization: "Bearer " + botToken,
+    "content-type": "application/json"
+  };
+  const get = async (query) => fetch(endpoint + "?" + query, { headers });
+  const post = async (body) =>
+    (
+      await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body)
+      })
+    ).status;
+  const ts = Math.floor(Date.now() / 1000) - 2 + ".000002";
+  const cancel = {
+    action: "cancel",
+    workflow: "main_tests",
+    runId: 124,
+    attempt: 1,
+    ts
+  };
+  assert.equal(
+    (await get("action=timings&workflow=webapp&unknown=1")).status,
+    400
+  );
+  assert.equal(
+    (await (await get("action=timings&workflow=webapp")).json()).status,
+    "insufficient_data"
+  );
+  assert.equal(
+    (await (await get("action=blockers&workflow=main_tests&runId=123")).json())
+      .run.canRerun,
+    true
+  );
+  assert.equal(await post({ ...cancel, ts: undefined }), 400);
+  assert.equal(await post({ ...cancel, ts: "1000000000.000000" }), 403);
+  assert.equal(await post({ ...cancel, attempt: 2 }), 409);
+  assert.equal(await post(cancel), 200);
+  assert.equal(await post(cancel), 409);
+  const deploy = {
+    action: "deploy",
+    workflow: "webapp",
+    expectedSha: "a".repeat(40),
+    ts: ts.slice(0, -1) + "3"
+  };
+  assert.equal(await post({ ...deploy, expectedSha: "b".repeat(40) }), 409);
+  assert.equal(await post(deploy), 200);
+  assert.equal(await post(deploy), 409);
+  const rerun = {
+    action: "rerun",
+    workflow: "main_tests",
+    runId: 123,
+    attempt: 1
+  };
+  assert.equal(await post(rerun), 200);
+  assert.equal(await post(rerun), 409);
+});
+
+test("resume requires exact operator intent and rechecks before failed jobs only", async () => {
+  const submit = async (scenario, overrides = {}) => {
+    const response = await fetch(origin + "/api/release/bot", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + botToken,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        confirmedReply:
+          scenario === 2 ? "Retry the failed release" : "Go ahead",
+        action: "resume",
+        workflow: "release",
+        runId: 501,
+        attempt: 1,
+        proposalTimestamp: seconds + ".7" + String(scenario).padStart(5, "0"),
+        expectedSha: "a".repeat(40),
+        ts: seconds + ".8" + String(scenario).padStart(5, "0"),
+        ...overrides
+      })
+    });
+    return response.status;
+  };
+  const seconds = Math.floor(Date.now() / 1000) - 5;
+  assert.equal(await submit(4, { skipVerification: true }), 400);
+  assert.equal(await submit(4, { ts: "1000000000.000000" }), 403);
+  assert.equal(await submit(4, { workflow: "backend" }), 400);
+  assert.equal(await submit(4, { expectedSha: "main" }), 400);
+  assert.equal(await submit(4, { ts: undefined }), 400);
+  assert.equal(await submit(1), 409, "backend dispatch outcome unknown");
+  assert.equal(
+    await submit(2),
+    409,
+    "unreviewed backend recovery stays read-only"
+  );
+  assert.equal(await submit(4), 409, "unreviewed npm recovery stays read-only");
+});

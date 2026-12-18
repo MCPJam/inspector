@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const DISCOVERY_MS = 5_000;
 const AUTHORIZATION_URL = "https://auth.example/authorize";
+const captureHeaders = vi.fn();
 
 interface FakeRunnerDeps {
   createInteractiveAuthorizationSession: () => Promise<{
@@ -18,9 +19,11 @@ vi.mock("@mcpjam/sdk", async (importOriginal) => {
   // asks for user authorization like the real runner does.
   class SlowDiscoveryOAuthConformanceTest {
     constructor(
-      _config: unknown,
+      config: { customHeaders?: Record<string, string> },
       private readonly deps: FakeRunnerDeps,
-    ) {}
+    ) {
+      captureHeaders(config.customHeaders);
+    }
 
     async run() {
       await new Promise((resolve) => setTimeout(resolve, DISCOVERY_MS));
@@ -41,10 +44,51 @@ import { clearAllSessions, getSession } from "../../../services/conformance-oaut
 describe("startOAuthConformance", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    captureHeaders.mockClear();
   });
   afterEach(() => {
     clearAllSessions();
     vi.useRealTimers();
+  });
+
+  const defaults = { "X-Color": "blue" };
+  const explicit = [{ key: "X-Shape", value: "circle" }];
+  const selected = { "X-Shape": "circle" };
+  it.each([
+    { serverUrl: undefined, expected: defaults },
+    { serverUrl: "https://MCP.example:443/other", expected: defaults },
+    { serverUrl: "https://other.example", expected: undefined },
+    { serverUrl: "http://mcp.example", expected: undefined },
+    { serverUrl: "https://mcp.example:8443", expected: undefined },
+    { serverUrl: "invalid", expected: undefined },
+    {
+      serverUrl: "https://other.example",
+      customHeaders: [],
+      expected: undefined,
+    },
+    {
+      serverUrl: "https://other.example",
+      customHeaders: explicit,
+      expected: selected,
+    },
+    {
+      serverUrl: "https://mcp.example",
+      customHeaders: explicit,
+      expected: selected,
+    },
+  ])("selects headers for $serverUrl with $customHeaders", async (profile) => {
+    const started = startOAuthConformance({
+      defaultServerUrl: "https://mcp.example/mcp",
+      defaultCustomHeaders: defaults,
+      redirectUrl: "https://inspector.example/oauth/callback/debug",
+      oauthProfile: {
+        serverUrl: profile.serverUrl,
+        customHeaders: profile.customHeaders,
+      },
+    });
+    await vi.advanceTimersByTimeAsync(DISCOVERY_MS + 1);
+    await started;
+    expect(captureHeaders).toHaveBeenCalledWith(profile.expected);
   });
 
   it("returns the authorization URL even when discovery takes several seconds", async () => {

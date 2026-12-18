@@ -11,6 +11,11 @@ import {
   isContextLengthExceededCode,
 } from "@/lib/context-length-exceeded";
 import {
+  describeRequestBodyTooLarge,
+  extractLimitBytesFromDetails,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
+import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
@@ -30,12 +35,20 @@ import {
   orgKeysRefusalCodeOf,
 } from "@/lib/org-keys-refusal";
 import { cn } from "@/lib/utils";
+import { trackBillingErrorAction } from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction, BillingErrorCode } from "@/shared/billing-error-event";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 
 interface ErrorBoxProps {
   message: string;
   errorDetails?: string;
   onResetChat?: () => void;
+  /** Restore the rejected last user turn into the composer and drop it from
+   * history so the user can shorten or remove attachments without wiping chat. */
+  onEditLastMessage?: () => void;
+  /** Whether prior conversation/tool history already exceeds the request cap,
+   * so editing only the latest message would fail again. */
+  requestTooLargeHistoryExceeded?: boolean;
   // New props for enhanced error display
   code?: string;
   statusCode?: number;
@@ -45,6 +58,9 @@ interface ErrorBoxProps {
   canTopUp?: boolean;
   onTopUp?: () => void;
   creditActionLabel?: string;
+  /** What the `onTopUp` button offers, for `billing_error_action`. Unset, the
+   * free allowance banner buys credits and the free-tier banner upgrades. */
+  creditAction?: BillingErrorAction;
   /** When top-up is the relevant fix but the current user lacks permission
    * to buy credits, render an "ask org admin" hint instead of the button. */
   askAdminToTopUp?: boolean;
@@ -73,6 +89,9 @@ interface ErrorBoxProps {
    * organization admin.
    */
   onManageOrgProviders?: () => void;
+  /** True inside a User Testing scenario chat, where `billing_error_shown` is
+   * skipped and the tester is not the paying organization. */
+  isScenarioSession?: boolean;
   /**
    * Claude web or ChatGPT web on this computer, after the site signed out:
    * opens the sign-in window and sends the last message again.
@@ -94,6 +113,8 @@ export function ErrorBox({
   message,
   errorDetails,
   onResetChat,
+  onEditLastMessage,
+  requestTooLargeHistoryExceeded,
   code,
   statusCode: _statusCode,
   isRetryable,
@@ -102,12 +123,14 @@ export function ErrorBox({
   canTopUp,
   onTopUp,
   creditActionLabel = "Buy credits to keep chatting",
+  creditAction,
   askAdminToTopUp,
   walletLocked,
   limitKind,
   retryAfterMs,
   onChangeProtocolVersion,
   onManageOrgProviders,
+  isScenarioSession,
   onSignInAndSend,
 }: ErrorBoxProps) {
   // Only a mounted `ModelSelector` acts on the providers-tab nonce. Hosted
@@ -119,6 +142,15 @@ export function ErrorBox({
   const errorDetailsJson = parseErrorDetails(errorDetails);
 
   const refusalCode = code ?? errorDetailsJson?.code;
+  // The billing banners' buttons report the person's next step, then act.
+  const reported =
+    (errorCode: BillingErrorCode, action: BillingErrorAction, run?: () => void) =>
+    () => {
+      if (!isScenarioSession) {
+        trackBillingErrorAction({ errorCode, action, activity: "chat" });
+      }
+      run?.();
+    };
   if (refusalCode === "account_suspended") {
     return <div role="alert" className="rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
       Account suspended. <a className="underline" href="mailto:founders@mcpjam.com">Contact support</a> to request a review.
@@ -130,8 +162,8 @@ export function ErrorBox({
       <p>MCPJam&apos;s shared free allowance is currently unavailable.</p>
       {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}
       <div className="flex gap-2">
-        <Button variant="outline" onClick={() => useModelPickerIntentStore.getState().requestOpenProvidersTab()}>Use your own API key</Button>
-        {canTopUp && onTopUp && <Button variant="outline" onClick={onTopUp}>{creditActionLabel}</Button>}
+        <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => useModelPickerIntentStore.getState().requestOpenProvidersTab())}>Use your own API key</Button>
+        {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction ?? "buy_credits", onTopUp)}>{creditActionLabel}</Button>}
       </div>
     </div>;
   }
@@ -148,12 +180,12 @@ export function ErrorBox({
         </p>
         <div className="flex flex-wrap gap-2">
           {canTopUp && onTopUp && (
-            <Button variant="outline" onClick={onTopUp}>
+            <Button variant="outline" onClick={reported("free_tier_model_restricted", creditAction ?? "upgrade", onTopUp)}>
               Compare plans
             </Button>
           )}
           {onManageOrgProviders && (
-            <Button variant="outline" onClick={onManageOrgProviders}>
+            <Button variant="outline" onClick={reported("free_tier_model_restricted", "use_own_key", onManageOrgProviders)}>
               {MANAGE_AI_PROVIDERS}
             </Button>
           )}
@@ -299,6 +331,64 @@ export function ErrorBox({
             ) : null}
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (
+    isRequestBodyTooLargeError({
+      code: refusalCode,
+      message,
+      statusCode: _statusCode,
+    })
+  ) {
+    const described = describeRequestBodyTooLarge({
+      historyExceedsLimit: requestTooLargeHistoryExceeded,
+      limitBytes: extractLimitBytesFromDetails(errorDetails),
+    });
+    return (
+      <div
+        role="alert"
+        data-testid="chat-error-request-too-large"
+        className="flex flex-col gap-3 rounded border border-warning bg-warning/20 p-4 text-warning-foreground"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert className="h-6 w-6 flex-shrink-0 text-warning" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium leading-6">{described.title}</p>
+            <p className="text-sm leading-6 opacity-90">{described.oneLine}</p>
+            {described.nextSteps.length > 0 ? (
+              <ul className="mt-1 list-disc pl-5 text-xs leading-5 opacity-90">
+                {described.nextSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+          <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+            {!requestTooLargeHistoryExceeded && onEditLastMessage ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onEditLastMessage}
+              >
+                Edit message
+              </Button>
+            ) : null}
+            {onResetChat ? (
+              <Button type="button" variant="outline" onClick={onResetChat}>
+                Start new chat
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {errorDetails ? (
+          <ErrorDetailsPanel
+            details={errorDetails}
+            detailsJson={errorDetailsJson}
+            tone="warning"
+          />
+        ) : null}
       </div>
     );
   }

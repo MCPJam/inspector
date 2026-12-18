@@ -537,11 +537,8 @@ export function useServerDetailController({
       else selectTab("configuration");
       return;
     }
-    // A server that needs OAuth and has no tokens can only connect through
-    // the interactive flow.
     void handleConnect({
-      allowInteractiveOAuthFlow:
-        server.useOAuth === true && !server.oauthTokens,
+      allowInteractiveOAuthFlow: true,
     });
   };
 

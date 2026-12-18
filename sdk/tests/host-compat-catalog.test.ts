@@ -64,6 +64,17 @@ const envelopeFor = (catalog: HostCompatCatalog, extra?: object) => ({
 });
 
 describe("bundledHostCompatCatalog", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "does not offer %s even from an old catalog",
+    (id) => {
+      const catalog = { hostsById: { [id]: minimalHost(id) } };
+      expect(getCatalogHosts(catalog)).toEqual([]);
+      expect(getCatalogTemplate(catalog, id)).toBeUndefined();
+      expect(buildHostProfilesFromCatalog(catalog)).toEqual([]);
+      expect(bundledHostCompatCatalog().hostsById[id]).toBeUndefined();
+    }
+  );
+
   it("is deep-frozen and stable across calls", () => {
     const catalog = bundledHostCompatCatalog();
     expect(catalog).toBe(bundledHostCompatCatalog());
@@ -128,6 +139,19 @@ describe("bundledHostCompatCatalog", () => {
     expect(template).not.toHaveProperty("compatibilityEvidence");
   });
 
+  it("preserves both frame observations and accepts catalogs without them", () => {
+    const catalog = hostCompatCatalogSchema.parse({
+      hostsById: {
+        nested: { ...minimalHost("nested"), doubleIframed: true },
+        direct: { ...minimalHost("direct"), doubleIframed: false },
+        unknown: minimalHost("unknown"),
+      },
+    });
+    expect(catalog.hostsById.nested.doubleIframed).toBe(true);
+    expect(catalog.hostsById.direct.doubleIframed).toBe(false);
+    expect(catalog.hostsById.unknown.doubleIframed).toBeUndefined();
+  });
+
   // Catalog metadata and the creation config share one object, and callers
   // save that config straight back through `hosts:updateHost` — whose Convex
   // validator rejects unknown fields. `styleVariablesByTheme` shipped without
@@ -145,6 +169,7 @@ describe("bundledHostCompatCatalog", () => {
       "imageSupport",
       "compatibilityEvidence",
       "styleVariablesByTheme",
+      "doubleIframed",
     ] as const;
 
     for (const host of getCatalogHosts(catalog)) {
@@ -267,9 +292,13 @@ describe("buildHostProfilesFromCatalog", () => {
 
   it("carries each host's explicit sandbox permission allowlist", () => {
     const profiles = buildMarketHostProfiles();
+    // Claude denied both declared permissions.
     expect(
       profiles.find((p) => p.id === "claude")?.sandboxPermissionAllow
-    ).toEqual({ clipboardWrite: true });
+    ).toEqual({});
+    expect(
+      profiles.find((p) => p.id === "mistral")?.sandboxPermissionAllow
+    ).toEqual({ clipboardWrite: true, microphone: true });
     expect(
       profiles.find((p) => p.id === "goose")?.sandboxPermissionAllow
     ).toEqual({});
@@ -405,6 +434,30 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
       expect(parsed.data.version).toBe(7);
       expect(parsed.data.source).toBe("live");
     }
+  });
+
+  it("preserves widget listing separately from declared reads", () => {
+    const catalog = {
+      hostsById: {
+        claude: {
+          ...minimalHost("claude"),
+          mcpProfile: {
+            profileVersion: 1,
+            apps: {
+              mcpAppsOverrides: {
+                serverResources: false,
+                serverResourcesList: true,
+              },
+            },
+          },
+        },
+      },
+    };
+    const parsed = hostCompatCatalogSchema.parse(catalog);
+    expect(parsed.hostsById.claude.mcpProfile?.apps?.mcpAppsOverrides).toEqual({
+      serverResources: false,
+      serverResourcesList: true,
+    });
   });
 
   it("preserves partial CSP findings from live catalogs", () => {

@@ -21,6 +21,7 @@ import type {
   SwarmRunLaunch,
   SwarmRunView,
 } from "@/lib/swarm-run-view";
+import { setFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { swarmWaveRunStateChipClass } from "../swarm-overview-panel";
 import { describeSwarmIdentity } from "../swarm-run-header";
 import {
@@ -62,6 +63,7 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
 }));
 
 const NOW = Date.now();
+const OLDER_CURSOR = { createdAt: 123, creationTime: 123.5 };
 
 const persona = {
   _id: "persona-1",
@@ -278,6 +280,10 @@ const mutationCalls: Array<{ name: string; args: unknown }> = [];
 let mutationResult: (name: string, args: unknown) => unknown = () => ({});
 
 let overviewData: OverviewFixture | undefined = overview;
+/** What the overview answers for an older page (`before` set). */
+let olderOverviewData: OverviewFixture | undefined;
+/** When set, the older page for `before`; undefined holds it loading. */
+let olderOverviewFor: ((before: unknown) => OverviewFixture | undefined) | undefined;
 /** The swarm run's launch, when a test gives it one. */
 let launchData: SwarmRunLaunch | null = null;
 /** The project's swarms, which name the swarm a swarm run was launched for. */
@@ -290,7 +296,8 @@ let overviewThrows = false;
 let waveSignalsData: SwarmWaveSignals | undefined;
 let usageBreakdown: UsageBreakdown | undefined;
 
-vi.mock("convex/react", () => ({
+vi.mock("convex/react", () => {
+  const mock = {
   // The repair dialog's read of the launch plan: each goal of the swarm run,
   // nothing to repair.
   useConvex: () => ({
@@ -316,9 +323,23 @@ vi.mock("convex/react", () => ({
         return personasData;
       case "hosts:listHosts":
         return [{ hostId: "host-1", name: "Host One" }];
+      case "journeys:getJourney": {
+        const { journeyRefId } = args as { journeyRefId: string };
+        return { name: `Planned ${journeyRefId}`, goal: "Verify the tool", personaRefId: "p1" };
+      }
       case "journeyRuns:getSwarmOverview":
         if (overviewThrows) {
           throw new Error("Could not find public function getSwarmOverview");
+        }
+        const { before } = args as { before?: unknown };
+        if (before !== undefined) {
+          const older = olderOverviewFor ? olderOverviewFor(before) : olderOverviewData;
+          return (
+            older && {
+              swarmRuns: overviewSwarmRuns(older.runs),
+              ...older,
+            }
+          );
         }
         return (
           overviewData && {
@@ -382,7 +403,21 @@ vi.mock("convex/react", () => ({
       isLoading: false,
     };
   },
-}));
+  };
+  return {
+    ...mock,
+    useQueries: (requests: Record<string, { query: string | FunctionReference<"query">; args: unknown }>) =>
+      Object.fromEntries(
+        Object.entries(requests).map(([key, { query, args }]) => {
+          try {
+            return [key, mock.useQuery(query, args)];
+          } catch (error) {
+            return [key, error];
+          }
+        }),
+      ),
+  };
+});
 
 const launchJourneyRunMock = vi.fn();
 const launchSwarmRunMock = vi.fn();
@@ -419,6 +454,7 @@ vi.mock("@/lib/toast", () => ({
 }));
 
 import { SwarmsTab } from "../SwarmsTab";
+import { SwarmOverviewPanel } from "../swarm-overview-workspace";
 import { toast } from "@/lib/toast";
 import {
   LaunchJourneyRunError,
@@ -450,6 +486,8 @@ beforeEach(() => {
   queryCalls.length = 0;
   paginatedCalls.length = 0;
   overviewData = overview;
+  olderOverviewData = undefined;
+  olderOverviewFor = undefined;
   launchData = null;
   swarmRunOverride = undefined;
   personasData = [persona];
@@ -834,6 +872,132 @@ describe("Overview — history and report", () => {
     expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(3);
   });
 
+  it("loads older swarm runs into Run history from the page cursor", async () => {
+    const [first] = overview.runs;
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewData = {
+      ...overview,
+      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      continueBefore: null,
+    };
+    renderTab();
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Load older runs" }));
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+    expect(waveRow("wave-older")).toBeTruthy();
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: OLDER_CURSOR },
+    });
+    expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull();
+  });
+
+  it("pages back to a selected older run when the overview mounts again", async () => {
+    const [first] = overview.runs;
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewData = {
+      ...overview,
+      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      continueBefore: null,
+    };
+    render(
+      <SwarmOverviewPanel
+        projectId="proj-1"
+        personas={[persona]}
+        selectedId="wave-older"
+        onSelectRun={vi.fn()}
+        onNewSwarm={vi.fn()}
+        onOpenSwarm={vi.fn()}
+      />,
+    );
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+    expect(waveRow("wave-older")).toBeTruthy();
+  });
+
+  it("stops loading older runs when the history shrinks to one page", async () => {
+    const [first] = overview.runs;
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewData = {
+      ...overview,
+      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      continueBefore: null,
+    };
+    const { rerender } = renderTab();
+    fireEvent.click(await screen.findByRole("button", { name: "Load older runs" }));
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+
+    overviewData = { ...overview, continueBefore: null };
+    rerender(<SwarmsTab projectId="proj-1" isAuthenticated swarmId={null} />);
+
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull();
+  });
+
+  it("keeps a selected row that a new run pushes onto the next page", async () => {
+    const [first] = overview.runs;
+    const boundary = withGroup(
+      { ...first!, runId: "run-boundary", createdAt: 2 },
+      "wave-boundary",
+    );
+    const olderRun = withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older");
+    const newRun = withGroup(
+      { ...first!, runId: "run-new", createdAt: first!.createdAt + 1 },
+      "wave-new",
+    );
+    const movedCursor = { createdAt: 456, creationTime: 456.5 };
+    const older = (runs: SwarmOverviewRun[]): OverviewFixture => ({
+      ...overview,
+      runs,
+      continueBefore: null,
+    });
+    overviewData = {
+      ...overview,
+      runs: [...overview.runs, boundary],
+      continueBefore: OLDER_CURSOR,
+    };
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(OLDER_CURSOR) ? older([olderRun]) : undefined;
+    const panel = () => (
+      <SwarmOverviewPanel
+        projectId="proj-1"
+        personas={[persona]}
+        selectedId="wave-boundary"
+        onSelectRun={vi.fn()}
+        onNewSwarm={vi.fn()}
+        onOpenSwarm={vi.fn()}
+      />
+    );
+    const { rerender } = render(panel());
+    fireEvent.click(await screen.findByRole("button", { name: "Load older runs" }));
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(5);
+    expect(waveRow("wave-boundary")).toHaveAttribute("aria-pressed", "true");
+
+    overviewData = {
+      ...overview,
+      runs: [newRun, ...overview.runs],
+      continueBefore: movedCursor,
+    };
+    rerender(panel());
+
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: movedCursor },
+    });
+    expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(5);
+    expect(document.querySelector('[data-wave-id="wave-new"]')).toBeNull();
+    expect(waveRow("wave-boundary")).toHaveAttribute("aria-pressed", "true");
+
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(movedCursor)
+        ? older([boundary, olderRun])
+        : undefined;
+    rerender(panel());
+
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(6);
+    expect(waveRow("wave-new")).toBeTruthy();
+    expect(waveRow("wave-boundary")).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("places a saved descriptive name beside the report's server and date", async () => {
     const [first, ...otherRuns] = overview.runs;
     overviewData = {
@@ -952,6 +1116,12 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
       expect(screen.queryByText("Name")).toBeNull();
       expect(screen.queryByText(swarmName)).toBeNull();
     }
+  });
+
+  it("renders a known wave from a backend that answers without swarmRuns", async () => {
+    overviewData = { ...overview, swarmRuns: undefined };
+    renderTab("run-2b");
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
   });
 
   it("does not render the retired launch-outcome strip", async () => {
@@ -1086,9 +1256,9 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     const live = await screen.findByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     // Terminal attempts, not just successes: 1 + 3 + 1 of 20.
-    expect(live.textContent).toMatch(/5 of 20 sessions/);
+    expect(within(live).getByText("5 of 20 sessions finished")).toBeVisible();
     expect(
       screen
         .getByTestId("swarm-run-detail-live-progress")
@@ -1114,6 +1284,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     expect(await screen.findByTestId("new-swarm-running-step")).toBeTruthy();
+    expect(screen.getByTestId("swarm-running-hero")).toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-running-stream")).toBeTruthy();
     expect(screen.queryByTestId("swarm-findings-tab")).toBeNull();
     expect(
@@ -1173,7 +1344,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     const live = await screen.findByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     expect(live.textContent).not.toMatch(/Finishing up/);
     // No fan-out to report, so the count is omitted rather than reading 0 of 0.
     expect(live.textContent).not.toMatch(/sessions/);
@@ -1190,6 +1361,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Run" }));
     expect(window.location.search).toBe("?tab=run");
     expect(await screen.findByTestId("new-swarm-running-step")).toBeTruthy();
+    expect(screen.queryByTestId("swarm-running-hero")).toBeNull();
     expect(screen.getByTestId("new-swarm-running-stream")).toBeTruthy();
   });
 
@@ -1234,10 +1406,32 @@ describe("Overview — empty and loading states", () => {
     expect(screen.queryByTestId("swarms-empty-hero")).toBeNull();
   });
 
-  it("falls back to the empty state — not a blank tab — when the query THROWS", async () => {
+  it("does not claim there were never runs when the plan hides older ones", async () => {
+    overviewData = { ...overviewData!, runs: [], swarmRuns: [] };
+    setFreeHistoryAccessState({ organizationId: "org-1", isLimited: true });
+    try {
+      renderTab();
+      const empty = await screen.findByTestId("swarm-overview-no-runs");
+      expect(empty).toHaveTextContent("No runs in the last 7 days");
+      expect(empty).not.toHaveTextContent("No runs yet");
+    } finally {
+      setFreeHistoryAccessState({ organizationId: null, isLimited: false });
+    }
+  });
+
+  it("reports a failed query as an error and recovers on retry", async () => {
     overviewThrows = true;
     renderTab();
-    expect(await screen.findByTestId("swarm-overview-no-runs")).toBeTruthy();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load your swarm runs",
+    );
+    expect(screen.queryByTestId("swarm-overview-no-runs")).toBeNull();
+
+    overviewThrows = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("swarm-overview-error")).toBeNull(),
+    );
   });
 
   it("renders a loading shell — not a crash — while the query is undefined", async () => {
@@ -1829,12 +2023,45 @@ describe("Swarm run page and Overview — read from the server", () => {
     expect(screen.queryByTestId("swarm-run-detail-missing")).toBeNull();
     // Still launching, so there is a launch to stop.
     const live = screen.getByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(live.textContent).toMatch(/Starting swarm/i);
+    expect(within(live).getByTestId("swarm-running-hero")).toBeInTheDocument();
+    const first = screen.getByRole("region", { name: "Planned journey-1" });
+    const second = screen.getByRole("region", { name: "Planned journey-2" });
+    expect(within(first).getByTestId("swarm-pending-launch-row")).toHaveTextContent("Starting");
+    expect(within(second).getByTestId("swarm-pending-launch-row")).toHaveTextContent("Queued");
     expect(
       screen.getByTestId("swarm-run-detail-stop").hasAttribute("disabled"),
     ).toBe(false);
     expect(screen.queryByTestId("swarm-launch-notice")).toBeNull();
   });
+
+  it.each([false, true])(
+    "shows the history notice for a run outside the overview window (unstarted goal: %s)",
+    async (hasUnstartedGoal) => {
+      const launch = stoppedLaunch({
+        state: hasUnstartedGoal ? "partial" : "launched",
+        canResume: false,
+      });
+      if (!hasUnstartedGoal) {
+        launch.goals = launch.goals.filter(({ status }) => status === "started");
+      }
+      overviewData = { ...overview, runs: [] };
+      swarmRunOverride = (id) => swarmRunViewOf(overview.runs, id, {
+        launch,
+        state: hasUnstartedGoal ? "issues" : "complete",
+      });
+      window.history.replaceState({}, "", "/swarms/sr_wave?tab=run");
+      renderTab("sr_wave");
+
+      expect(await screen.findByTestId("swarm-run-window-notice")).toBeVisible();
+      expect(screen.queryByText(/Waiting for client targets/)).toBeNull();
+      if (hasUnstartedGoal) {
+        expect(screen.getByRole("region", { name: "Planned journey-3" })).toBeVisible();
+      } else {
+        expect(screen.queryByTestId("new-swarm-running-step")).toBeNull();
+      }
+    },
+  );
 
   it("still opens a swarm run by the id of one of its goal runs", async () => {
     // A link from before swarm run ids names a goal run; the server answers
@@ -1857,6 +2084,70 @@ describe("Swarm run page and Overview — read from the server", () => {
     expect(screen.getByTestId("swarm-run-detail-title").textContent).toBe(
       "Linear",
     );
+  });
+
+  it("pages the overview back to an older swarm run it opens", async () => {
+    const [first] = overview.runs;
+    const older = withGroup(
+      { ...first!, runId: "run-older", createdAt: 1 },
+      "wave-older",
+    );
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewData = { ...overview, runs: [older], continueBefore: null };
+    swarmRunOverride = (id) => swarmRunViewOf([older], id);
+    renderTab("wave-older");
+
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: OLDER_CURSOR },
+    });
+    expect(screen.queryByTestId("swarm-run-window-notice")).toBeNull();
+  });
+
+  it("keeps an older swarm run open while a new run moves the page cursor", async () => {
+    const [first] = overview.runs;
+    const older = withGroup(
+      { ...first!, runId: "run-older", createdAt: 1 },
+      "wave-older",
+    );
+    const newRun = withGroup(
+      { ...first!, runId: "run-new", createdAt: first!.createdAt + 1 },
+      "wave-new",
+    );
+    const movedCursor = { createdAt: 456, creationTime: 456.5 };
+    const olderPage = { ...overview, runs: [older], continueBefore: null };
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(OLDER_CURSOR) ? olderPage : undefined;
+    swarmRunOverride = (id) => swarmRunViewOf([older], id);
+    const tab = () => (
+      <SwarmsTab projectId="proj-1" isAuthenticated swarmId="wave-older" />
+    );
+    const { rerender } = render(tab());
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
+
+    overviewData = {
+      ...overview,
+      runs: [newRun, ...overview.runs],
+      continueBefore: movedCursor,
+    };
+    rerender(tab());
+
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: movedCursor },
+    });
+    expect(screen.getByTestId("swarm-run-detail")).toBeTruthy();
+    expect(screen.queryByTestId("swarm-run-detail-loading")).toBeNull();
+
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(movedCursor) ? olderPage : undefined;
+    rerender(tab());
+
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
+    expect(screen.queryByTestId("swarm-run-detail-loading")).toBeNull();
+    expect(screen.queryByTestId("swarm-run-window-notice")).toBeNull();
   });
 
   it("names the page for the swarm the swarm run says it was launched for", async () => {
@@ -2093,7 +2384,7 @@ describe("Swarm run page — Resume launch", () => {
 
     expect(screen.queryByTestId("swarm-launch-notice")).toBeNull();
     expect(screen.getByTestId("swarm-run-detail-live").textContent).toMatch(
-      /still running/i,
+      /Starting swarm/i,
     );
   });
 
@@ -2104,7 +2395,7 @@ describe("Swarm run page — Resume launch", () => {
     await screen.findByTestId("swarm-run-detail");
 
     const live = screen.getByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     expect(notice().textContent).toContain("1 of 3 goals did not start");
     expect(resumeButton()).toBeTruthy();
     // The strip is the work in flight, so it comes first.

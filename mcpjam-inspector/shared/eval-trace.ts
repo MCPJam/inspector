@@ -1,3 +1,4 @@
+import { swarmApprovalEvidence, type SwarmApprovalEvidence } from "./swarm-approval-evidence";
 import type { PluginWorkspaceRecording } from "./plugin-workspace-recording";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
@@ -70,6 +71,13 @@ export type EvalTraceSpan = {
   responseTimestamp?: string;
   /** Time to first streamed chunk, ms. OTel `gen_ai.response.time_to_first_chunk` (seconds — export as ttfcMs/1000). Undefined on non-streaming paths; advisory only. */
   ttfcMs?: number;
+  /** Compatibility renames for the tools offered on this model call. */
+  toolRenames?: Array<{
+    originalName: string;
+    modelName: string;
+    registeredName?: string;
+    reasons?: string[];
+  }>;
   // ── MCP error metadata (tool spans) ──
   /**
    * The JSON-RPC code a failed `tools/call` raised (negative integer), the
@@ -115,7 +123,7 @@ export type EvalTraceSpan = {
   clientDenial?: "refused";
   /** Inspector recorded a client refusal at the approval gate. */
   clientRefused?: true;
-} & McpCallSpanFields &
+} & SwarmApprovalEvidence & McpCallSpanFields &
   ToolSkillSpanField;
 
 /**
@@ -620,6 +628,12 @@ export const evalTraceSpanZ = z.object({
   responseId: z.string().optional(),
   responseTimestamp: z.string().optional(),
   ttfcMs: z.number().optional(),
+  toolRenames: z.array(z.object({
+    originalName: z.string(),
+    modelName: z.string(),
+    registeredName: z.string().optional(),
+    reasons: z.array(z.string()).optional(),
+  })).optional(),
   // MCP server-contract metadata (tool spans).
   mcpErrorCode: z.number().optional(),
   // Kept so the timeline can leave out a resumed call's row; a malformed one
@@ -634,6 +648,7 @@ export const evalTraceSpanZ = z.object({
     .optional()
     .catch(undefined),
   clientDenial: z.literal("refused").optional().catch(undefined),
+  ...swarmApprovalEvidence.shape,
   clientRefused: z.literal(true).optional().catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z

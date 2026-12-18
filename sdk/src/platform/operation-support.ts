@@ -56,13 +56,27 @@ export type EvalRunScopedInput = z.infer<typeof evalRunScopedInput>;
 export async function resolveProjectOrThrow(
   context: Pick<
     PlatformOperationContext,
-    "client" | "signal" | "onScopeResolved"
+    "client" | "signal" | "onScopeResolved" | "previewOrganizationId"
   >,
   selector: string | undefined
 ): Promise<{ project: PlatformProject; sortedProjects: PlatformProject[] }> {
   const { client, signal, onScopeResolved } = context;
   const page = await client.listProjects({}, { signal });
-  const resolution = resolveProject(page.items, selector);
+  let projects = page.items;
+  const { previewOrganizationId } = context;
+  if (previewOrganizationId !== undefined) {
+    // An exact ID must not fall back to a same-named project in another org.
+    const exact = projects.find((project) => project.id === selector?.trim());
+    if (exact && exact.organizationId !== previewOrganizationId) {
+      throw projectResolutionError(
+        "Project not found in the selected organization."
+      );
+    }
+    projects = projects.filter(
+      (project) => project.organizationId === previewOrganizationId
+    );
+  }
+  const resolution = resolveProject(projects, selector);
   if (!resolution.ok) {
     throw projectResolutionError(resolution.message);
   }

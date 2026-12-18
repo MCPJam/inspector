@@ -218,6 +218,7 @@ import { registerXaaClientMetadataRoute } from "./routes/xaa-client-metadata";
 import { registerXaaConfidentialCimdRoute } from "./routes/xaa-confidential-cimd";
 import { registerSyntheticWebMcpPageRoutes } from "./routes/synthetic-webmcp-page.js";
 import { registerPreviewIdentityRoute } from "./routes/preview-identity";
+import { stagingBuild } from "./utils/staging-guest.js";
 import { createXaaWebRouter } from "./routes/web/xaa";
 import workosAuthkitRoutes from "./routes/workos-authkit";
 import { resolveWorkosApiBaseUrl } from "./services/workos-api-base.js";
@@ -241,6 +242,7 @@ import {
 } from "./config";
 import {
   DEFAULT_DOCUMENT_TITLE_TAG,
+  CANIUSE_THEME_SCRIPT,
   getCaniuseMetaTagsHtml,
   getCaniuseTitleTag,
 } from "./utils/caniuse-meta-tags";
@@ -802,6 +804,7 @@ registerPreviewIdentityRoute(app);
 // Health check
 app.get("/health", (c) => {
   return c.json({
+    ...(stagingBuild.sha ? { stagingSha: stagingBuild.sha } : {}),
     status: "ok",
     timestamp: new Date().toISOString(),
     hasActiveClient: inspectorCommandBus.hasActiveClient(),
@@ -841,8 +844,9 @@ app.post("/api/shutdown", (c) => {
   return c.json({ ok: true });
 });
 
-// API endpoint to get MCP CLI config (for development mode)
+// CLI settings may contain credentials. Keep them out of the public HTML.
 app.get("/api/mcp-cli-config", (c) => {
+  c.header("Cache-Control", "no-store");
   const mcpConfig = getMCPConfigFromEnv();
   return c.json({ config: mcpConfig });
 });
@@ -893,11 +897,9 @@ if (process.env.NODE_ENV === "production") {
       if (CANIUSE_LANDING_HOSTS.has(landingHost)) {
         htmlContent = htmlContent.replace(
           DEFAULT_DOCUMENT_TITLE_TAG,
-          getCaniuseTitleTag(),
-        );
-        htmlContent = htmlContent.replace(
-          "</head>",
-          `${getCaniuseMetaTagsHtml()}</head>`,
+          getCaniuseTitleTag() +
+            getCaniuseMetaTagsHtml() +
+            withScriptNonce(CANIUSE_THEME_SCRIPT, documentScriptNonce(c)),
         );
       }
 
@@ -926,18 +928,6 @@ if (process.env.NODE_ENV === "production") {
       const scriptNonce = documentScriptNonce(c);
 
       htmlContent = injectDocumentConfigScripts(htmlContent, c, scriptNonce);
-
-      // Inject MCP server config if provided via CLI
-      const mcpConfig = getMCPConfigFromEnv();
-      if (mcpConfig) {
-        const configScript = withScriptNonce(
-          `<script>window.MCP_CLI_CONFIG = ${JSON.stringify(
-            mcpConfig,
-          )};</script>`,
-          scriptNonce,
-        );
-        htmlContent = htmlContent.replace("</head>", `${configScript}</head>`);
-      }
 
       // Guest bootstrap blob: mint a guest bearer server-side and inject it so
       // a cold guest boots with a token already in hand (no render-blocking

@@ -62,6 +62,7 @@ import {
 } from "./mcp-client-manager/skills-integrity.js";
 import {
   listAllServerSkills,
+  type ListAllServerSkillsParams,
   type SkillListingCacheAttributes,
 } from "./operations.js";
 import {
@@ -459,12 +460,9 @@ function toSummary(
 export async function listServerSkillCatalog(
   manager: MCPClientManager,
   serverId: string,
-  options: { signal?: AbortSignal } = {}
+  options: Omit<ListAllServerSkillsParams, "serverId"> = {}
 ): Promise<ServerSkillListing> {
-  const drained = await listAllServerSkills(manager, {
-    serverId,
-    signal: options.signal,
-  });
+  const drained = await listAllServerSkills(manager, { ...options, serverId });
   const skills: ServerSkillSummary[] = [];
   const rejected: ServerSkillListing["rejected"] = [];
   const duplicates = new Set(drained.duplicateUris);
@@ -505,18 +503,28 @@ export async function listServerSkillCatalog(
  */
 export type ServerSkillFileReader = (uri: string) => Promise<unknown>;
 
-/** Reads a resource and returns its text, or throws a structured refusal. */
+interface SkillReadOptions {
+  read?: ServerSkillFileReader;
+  /** Recheck the live resource without reading or populating either cache. */
+  cacheMode?: "bypass";
+}
+
 async function readResourceText(
   manager: MCPClientManager,
   serverId: string,
   uri: string,
-  maxBytes: number,
-  read?: ServerSkillFileReader
+  digest: string | undefined,
+  { read, cacheMode }: SkillReadOptions
 ): Promise<string> {
+  if (!cacheMode) {
+    const hit = cachedVerifiedText(manager, serverId, uri, digest);
+    if (hit !== undefined) return hit;
+  }
   // The digest cache missed; the MCP cache may still hold older bytes for this URI.
+  const policy = cacheMode ?? "refresh";
   const result = (await (read
     ? read(uri)
-    : manager.readResource(serverId, { uri }, { cacheMode: "refresh" }))) as {
+    : manager.readResource(serverId, { uri }, { cacheMode: policy }))) as {
     contents?: Array<{ text?: string; blob?: string; mimeType?: string }>;
   };
   const first = result.contents?.[0];
@@ -537,10 +545,10 @@ async function readResourceText(
     });
   }
   const bytes = new TextEncoder().encode(first.text).byteLength;
-  if (bytes > maxBytes) {
+  if (bytes > MAX_SERVER_SKILL_READ_BYTES) {
     throw new ServerSkillRefusalError({
       kind: "too_large",
-      message: `"${uri}" is ${bytes} bytes, over the ${maxBytes}-byte limit.`,
+      message: `"${uri}" is ${bytes} bytes, over the ${MAX_SERVER_SKILL_READ_BYTES}-byte limit.`,
       resourceUri: uri,
     });
   }
@@ -559,12 +567,10 @@ async function readResourceText(
  */
 export async function getVerifiedServerSkill(
   manager: MCPClientManager,
-  args: {
+  args: SkillReadOptions & {
     serverId: string;
     uri: string;
     entry?: SkillEntry;
-    /** Reads SKILL.md; `manager.readResource` when absent. */
-    read?: ServerSkillFileReader;
   }
 ): Promise<VerifiedServerSkill> {
   const { serverId, uri } = args;
@@ -639,15 +645,13 @@ export async function getVerifiedServerSkill(
   const listedDigest = manifest.resources.find(
     (resource) => resource.uri === entry.uri
   )?.digest;
-  const markdown =
-    cachedVerifiedText(manager, serverId, entry.uri, listedDigest) ??
-    (await readResourceText(
-      manager,
-      serverId,
-      entry.uri,
-      MAX_SERVER_SKILL_READ_BYTES,
-      args.read
-    ));
+  const markdown = await readResourceText(
+    manager,
+    serverId,
+    entry.uri,
+    listedDigest,
+    args
+  );
 
   let verified;
   try {
@@ -655,7 +659,7 @@ export async function getVerifiedServerSkill(
   } catch (error) {
     throw new ServerSkillRefusalError(toRefusal(error, entry.uri));
   }
-  if (listedDigest !== undefined) {
+  if (listedDigest !== undefined && !args.cacheMode) {
     rememberVerifiedText(manager, serverId, entry.uri, listedDigest, markdown);
   }
 
@@ -682,22 +686,14 @@ export async function getVerifiedServerSkill(
  */
 export async function readVerifiedServerSkillFile(
   manager: MCPClientManager,
-  args: {
+  args: SkillReadOptions & {
     serverId: string;
     entry: Pick<SkillEntry, "uri" | "resources">;
     resourceUri: string;
   }
 ): Promise<{ uri: string; text: string; digest: string }> {
-  // Normalize BEFORE the allowlist check, rather than trusting the caller to
-  // have passed a manifest that `getVerifiedServerSkill` already validated.
-  //
-  // Every caller in this repo does pass one, so this changes no behaviour
-  // today — it removes the requirement to. Containment (an entry may not point
-  // outside its own skill directory) is what stops a manifest authorizing a
-  // read of `skill://other-skill/secrets.env`, and a check that holds only
-  // while callers remember it is the "second way in" this module exists to
-  // prevent. That argument got sharper when this became a public SDK export:
-  // the CLI and the MCP worker now call it directly.
+  // Public callers can supply a manifest directly. Check containment before
+  // looking up the resource or consulting the cache.
   const manifest = normalizeManifest(args.entry.uri, args.entry.resources);
   if (!manifest.ok) {
     throw new ServerSkillRefusalError({
@@ -720,14 +716,13 @@ export async function readVerifiedServerSkillFile(
     });
   }
 
-  const text =
-    cachedVerifiedText(manager, args.serverId, args.resourceUri, listed.digest) ??
-    (await readResourceText(
-      manager,
-      args.serverId,
-      args.resourceUri,
-      MAX_SERVER_SKILL_READ_BYTES
-    ));
+  const text = await readResourceText(
+    manager,
+    args.serverId,
+    args.resourceUri,
+    listed.digest,
+    args
+  );
   const bytes = new TextEncoder().encode(text);
   // Size before digest, same order and same reasoning as `verifySkillMarkdown`:
   // a truncated read and a tampered file are different diagnoses, and only the
@@ -760,13 +755,15 @@ export async function readVerifiedServerSkillFile(
     });
   }
 
-  rememberVerifiedText(
-    manager,
-    args.serverId,
-    args.resourceUri,
-    listed.digest,
-    text
-  );
+  if (!args.cacheMode) {
+    rememberVerifiedText(
+      manager,
+      args.serverId,
+      args.resourceUri,
+      listed.digest,
+      text
+    );
+  }
   return { uri: args.resourceUri, text, digest: listed.digest };
 }
 

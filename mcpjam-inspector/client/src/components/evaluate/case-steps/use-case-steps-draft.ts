@@ -11,6 +11,7 @@ import { track } from "@/lib/analytics";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useSuiteCapabilities } from "@/hooks/use-suite-capabilities";
 import { mintCaseId, type SessionCaseSource } from "@mcpjam/sdk/contract";
 import {
@@ -77,10 +78,11 @@ export function useCaseStepsDraft({
   source?: SessionCaseSource;
 }) {
   const canQuery = useActorCanQuery();
-  const suite = useQuery(
-    "testSuites:getTestSuite" as never,
-    canQuery ? ({ suiteId } as never) : "skip",
-  ) as EvalSuite | null | undefined;
+  const suiteQuery = useSoftQuery<EvalSuite | null>(
+    "testSuites:getTestSuite",
+    canQuery ? { suiteId } : "skip",
+  );
+  const suite = suiteQuery.error ? null : suiteQuery.data;
   const testCases = useQuery(
     "testSuites:listTestCases" as never,
     canQuery ? ({ suiteId } as never) : "skip",

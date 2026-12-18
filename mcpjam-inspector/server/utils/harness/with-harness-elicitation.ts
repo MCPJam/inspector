@@ -38,6 +38,7 @@ export function withHarnessElicitation<T extends HarnessV1>(
     allowedServerIds: ReadonlySet<string>;
     handle: HarnessElicitationHandler;
     signal: AbortSignal;
+    inventory?: (servers: unknown) => Promise<string | boolean | null>;
   },
 ): T {
   const inputHost = createHarnessInputHost({ ...args, modes: ["form"] });
@@ -82,6 +83,19 @@ export function withHarnessElicitation<T extends HarnessV1>(
               args.signal.addEventListener("abort", abort, { once: true });
               const emit: typeof options.emit = (part) => {
                 const raw = part.type === "raw" ? part.rawValue : undefined;
+                if (args.inventory && raw && typeof raw === "object" && "type" in raw &&
+                    raw.type === "mcpjam:inventory" && "servers" in raw) {
+                  const toolCallId = raw.type;
+                  const work = args.inventory(raw.servers).then(async output => {
+                    const state = await ready;
+                    if ("error" in state) throw state.error;
+                    args.signal.throwIfAborted();
+                    await state.control.submitToolResult({ toolCallId, output });
+                  });
+                  pending.add(work);
+                  void work.then(() => pending.delete(work), error => { pending.delete(work); fail(error); });
+                  return;
+                }
                 if (
                   !raw ||
                   typeof raw !== "object" ||

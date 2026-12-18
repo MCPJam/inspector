@@ -44,6 +44,7 @@ import type { EvalServerAttachment } from "@/components/evals/types";
 import { deriveServerGroupName } from "./server-group-name";
 import {
   findSoloGroup,
+  groupDeletedServerReason,
   listGroupsForTab,
   resolvePickerSelection,
   resolveServerConnection,
@@ -109,6 +110,12 @@ export type ServerPickerProps = {
    * label does NOT vary — one vocabulary is what BB-142 was for.
    */
   variant?: "pill" | "field";
+  /**
+   * Bare project server preselected before a solo `serverAttachments` row
+   * exists for it. Shown in the trigger and marked current on the Servers tab;
+   * the caller mints the row on submit so Cancel writes nothing.
+   */
+  pendingServer?: { id: string; name: string } | null;
 };
 
 export function ServerPicker({
@@ -125,6 +132,7 @@ export function ServerPicker({
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   variant = "pill",
+  pendingServer = null,
 }: ServerPickerProps) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   /**
@@ -442,6 +450,7 @@ export function ServerPicker({
         id: group._id,
         name: group.name,
         serverNames: group.resolvedServerNames ?? [],
+        disabledReason: groupDeletedServerReason(group),
         deleteDisabledReason: group.inUse
           ? "In use by a test suite."
           : undefined,
@@ -549,6 +558,10 @@ export function ServerPicker({
       // `onChange`, and a mint against a list we have not been handed writes
       // the duplicate the backend then rejects on its name.
       if (writing.current || creating || !attachmentsKnown) return;
+      if (!value && pendingServer?.id === serverId) {
+        setOpen(false);
+        return;
+      }
 
       // Taken before the branch, not inside the mint: reporting a selection
       // while a create is in flight is the same defect from the other side —
@@ -594,7 +607,9 @@ export function ServerPicker({
       createServerAttachment,
       creating,
       onChange,
+      pendingServer?.id,
       project,
+      value,
     ],
   );
 
@@ -725,7 +740,7 @@ export function ServerPicker({
     async (groupId: string) => {
       if (writing.current || creating) return;
       const group = attachments.find((row) => row._id === groupId);
-      if (!group) return;
+      if (!group || groupDeletedServerReason(group)) return;
       writing.current = true;
       const isCurrent = sinceNow();
       try {
@@ -744,7 +759,10 @@ export function ServerPicker({
     ? resolved.label
     : !attachmentsKnown && value
       ? "Loading…"
-      : emptyTriggerLabel;
+      : pendingServer
+        ? pendingServer.name
+        : emptyTriggerLabel;
+  const hasDisplaySelection = Boolean(resolved || pendingServer);
 
   // Bound once: the trigger's class groups and the wrapper below all ask the
   // same question, and four copies of it can drift apart.
@@ -783,7 +801,7 @@ export function ServerPicker({
                 : "h-8 max-w-[260px] shrink-0 rounded-full px-2.5",
               field
                 ? "border-input bg-transparent hover:bg-muted/30"
-                : resolved
+                : hasDisplaySelection
                   ? "border-border/60 bg-muted/40 hover:bg-muted/60"
                   : "border-dashed border-border/60 bg-muted/30 hover:bg-muted/45",
               disabled && "cursor-not-allowed opacity-50",
@@ -801,7 +819,7 @@ export function ServerPicker({
                 field
                   ? cn(
                       "text-left text-sm",
-                      !resolved && "text-muted-foreground",
+                      !hasDisplaySelection && "text-muted-foreground",
                     )
                   : "text-xs font-medium",
               )}
@@ -854,7 +872,9 @@ export function ServerPicker({
           servers={serverRows}
           groups={groupRows}
           selectedServerId={
-            selection?.kind === "server" ? selection.serverId : null
+            selection?.kind === "server"
+              ? selection.serverId
+              : (pendingServer?.id ?? null)
           }
           selectedGroupId={
             selection && selection.kind !== "dangling"

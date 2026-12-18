@@ -3,6 +3,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 const reportBoundaryError = vi.hoisted(() => vi.fn());
 const capabilityPage = vi.hoisted(() => vi.fn());
 const posthogInit = vi.hoisted(() => vi.fn());
+const loadedSdk = () => ({
+  __loaded: true,
+  has_opted_out_capturing: () => false,
+});
 
 // Analytics starts after the page renders. A test that ends first would leave
 // its imports to load the next test's mocks.
@@ -13,7 +17,7 @@ beforeEach(() => {
   vi.resetModules();
   reportBoundaryError.mockReset();
   capabilityPage.mockReset();
-  posthogInit.mockReset();
+  posthogInit.mockReset().mockImplementation(loadedSdk);
   document.body.innerHTML = '<div id="root"></div>';
   vi.doMock("../lib/sentry", () => ({ initSentry: vi.fn() }));
   vi.doMock("../lib/error-reporting", () => ({
@@ -39,6 +43,36 @@ beforeEach(() => {
     },
   }));
 });
+
+it.each(["permitted", "opted-out", "failed"])(
+  "settles early catalog telemetry when PostHog is %s",
+  async (outcome) => {
+    const capture = vi.fn();
+    const { handleCaniuseDegradation } =
+      await import("../lib/host-compat/caniuse-analytics");
+    vi.doMock("../lib/PosthogUtils", () => ({
+      getPostHogKey: vi.fn(),
+      getPostHogOptions: vi.fn(),
+      isPostHogDisabled: false,
+    }));
+    const init = vi.fn(() => {
+      handleCaniuseDegradation(capture);
+      if (outcome === "failed") throw new Error("init failed");
+      return {
+        __loaded: true,
+        has_opted_out_capturing: () => outcome === "opted-out",
+      };
+    });
+    vi.doMock("posthog-js", () => ({ default: { init } }));
+    window.history.replaceState({}, "", "/capabilities/elicitation");
+    await act(async () => {
+      await import("../caniuse-bootstrap");
+      await vi.waitFor(() => expect(init).toHaveBeenCalledOnce());
+    });
+    expect(capture).toHaveBeenCalledTimes(outcome === "permitted" ? 1 : 0);
+    expect(await screen.findByText("Capability page")).toBeTruthy();
+  },
+);
 
 it("renders the capability page with its slug", async () => {
   window.history.replaceState({}, "", "/capabilities/elicitation");
@@ -71,7 +105,10 @@ it("reports a crashing page and shows the error fallback", async () => {
 
 it("clears stale consent before PostHog starts and offers the consent controls", async () => {
   const order: string[] = [];
-  posthogInit.mockImplementation(() => order.push("init"));
+  posthogInit.mockImplementation(() => {
+    order.push("init");
+    return loadedSdk();
+  });
   vi.doMock("../lib/PosthogUtils", () => ({
     getPostHogKey: () => "phc_test",
     getPostHogOptions: () => ({}),
