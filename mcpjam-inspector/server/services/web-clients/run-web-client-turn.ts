@@ -15,7 +15,7 @@
  * then it goes on there (`web-chat-threads.ts`). A new Playground chat or
  * eval iteration is a new thread, so it never inherits another's chat.
  */
-import { grantError, startTurnLease, type GrantFailure, type TurnLease } from "./turn-lease.js";
+import { grantError, startTurnLease, turnLeaseDeadline, type GrantFailure, type TurnLease } from "./turn-lease.js";
 import type { LeaseRequest } from "./front-desk.js";
 import { webTurnApprover } from "./turn-approval.js";
 export { webTurnApprover } from "./turn-approval.js";
@@ -344,10 +344,12 @@ export async function runWebClientTurn(
     const waitUntil = Date.now() + (input.connectorWaitMs ?? CONNECTOR_WAIT_MS);
     if (desk) {
       input.signal?.throwIfAborted();
+      // The wait bounds only the retries below; the lease itself must last
+      // the whole turn, and an eval's steps on its held page after it.
       const request: LeaseRequest = {
         ...desk.identity, version: 1, target: input.runtimeId,
         projectId: input.projectId, webAccountId: account.webAccountId,
-        turnId, runId: input.runId, deadlineAt: waitUntil,
+        turnId, runId: input.runId, deadlineAt: turnLeaseDeadline(startedAt),
         ...(input.ownerId ? { ownerId: input.ownerId } : {}),
         accountAffinity: "required", isolation: "fresh_chat",
         servers: [...serverOfConnector.values()].map((serverId) => {

@@ -4,7 +4,7 @@ import { ScriptedClient } from "../../../test/support/web-clients/scripted-clien
 import { lateCallAfterClick } from "../../../test/support/web-clients/late-call.js";
 import { isChromiumInstalled } from "../../../utils/browser-rendering-setup.js";
 import { leaseJournal, type LeaseRequest } from "../front-desk.js";
-import { startTurnLease } from "../turn-lease.js";
+import { startTurnLease, turnLeaseDeadline } from "../turn-lease.js";
 
 function request(...servers: string[]): LeaseRequest {
   return {
@@ -55,6 +55,54 @@ it("renews while an eval retains the turn and stops at release", async () => {
   expect(await lease.release()).toBe("released");
   await vi.advanceTimersByTimeAsync(2000);
   expect(renew).toHaveBeenCalledTimes(3);
+});
+/** Advances the desk's clock and the turn's timers together, in renewal-sized steps. */
+async function elapse(clock: { advance(ms: number): void }, ms: number) {
+  for (let spent = 0; spent < ms; spent += 500) {
+    clock.advance(500);
+    await vi.advanceTimersByTimeAsync(500);
+  }
+}
+it("renews past the 10-minute connector wait while an eval holds the finished turn for steps", async () => {
+  vi.useFakeTimers({ now: 0 });
+  const fixture = fixtureDesk();
+  const input = { ...request("echo"), deadlineAt: turnLeaseDeadline(0) };
+  const answer = await fixture.desk.request(input);
+  if (answer.outcome !== "granted") throw new Error("Expected grant");
+  const lease = startTurnLease(
+    fixture.desk,
+    input,
+    answer,
+    new Map([["conn-echo", "echo"]]),
+  );
+  lease.start();
+  // The turn has replied; its page, and so its lease, stay open for the steps.
+  await elapse(fixture.clock, 15 * 60_000);
+  expect(lease.signal.aborted).toBe(false);
+  expect(lease.assertActive).not.toThrow();
+  expect(fixture.holds.get("conn-echo")?.status).toBe("active");
+  expect(await lease.release()).toBe("released");
+});
+it("lets no renewal outlast the deadline the lease was granted with", async () => {
+  vi.useFakeTimers({ now: 0 });
+  const fixture = fixtureDesk();
+  // The wait for a connector is no deadline for the lease: it ends with it.
+  const input = { ...request("echo"), deadlineAt: 10 * 60_000 };
+  const answer = await fixture.desk.request(input);
+  if (answer.outcome !== "granted") throw new Error("Expected grant");
+  const lease = startTurnLease(
+    fixture.desk,
+    input,
+    answer,
+    new Map([["conn-echo", "echo"]]),
+  );
+  lease.start();
+  await elapse(fixture.clock, 9 * 60_000);
+  expect(lease.signal.aborted).toBe(false);
+  await elapse(fixture.clock, 2 * 60_000);
+  expect(lease.signal.aborted).toBe(true);
+  expect(lease.assertActive).toThrow("The session lease expired");
+  await lease.release();
 });
 it("prevents dispatch when renewal fails", async () => {
   vi.useFakeTimers({ now: 0 });

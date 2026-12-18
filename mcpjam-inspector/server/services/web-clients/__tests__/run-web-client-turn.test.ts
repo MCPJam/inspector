@@ -34,6 +34,7 @@ import {
   type TurnWindowStore,
 } from "../turn-windows";
 import { runWebClientTurn, webTurnApprover, type WebTurnApproval } from "../run-web-client-turn";
+import { turnLeaseDeadline } from "../turn-lease";
 import {
   setWebClientEnvironment,
   type WebClientEnvironment,
@@ -154,6 +155,8 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
       version: 1,
       servers: [{ serverId: "orders", approval: ALLOW }],
+      // The lease lasts the turn and any steps held after it, not the wait.
+      deadlineAt: turnLeaseDeadline(result.startedAt),
     }));
     expect(result).toMatchObject({
       ok: false,

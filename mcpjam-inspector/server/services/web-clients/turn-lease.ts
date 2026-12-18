@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { EXECUTION_BUDGET_CEILINGS } from "@mcpjam/sdk/contract";
 import { RealUiError } from "../../utils/harness/real-ui/page-module.js";
 import { logger } from "../../utils/logger.js";
 import {
@@ -10,6 +11,22 @@ import {
 
 export type TurnLease = ReturnType<typeof startTurnLease>;
 export type GrantFailure = Exclude<LeaseAnswer, { outcome: "granted" }>;
+
+/**
+ * The longest a turn keeps its lease, an eval's held steps included: no eval
+ * iteration or swarm session may run longer, so the turn and the steps it
+ * keeps its page open for end inside it. Renewal keeps the lease only while
+ * the turn runs; this bounds one that is never released.
+ */
+export const TURN_LEASE_MAX_MS = Math.max(
+  EXECUTION_BUDGET_CEILINGS.evals.unitTimeoutMs,
+  EXECUTION_BUDGET_CEILINGS.swarms.unitTimeoutMs,
+);
+
+/** The lease's deadline for a turn that started at `startedAt`. */
+export function turnLeaseDeadline(startedAt: number): number {
+  return startedAt + TURN_LEASE_MAX_MS;
+}
 
 export function grantError(answer: GrantFailure) {
   const message =

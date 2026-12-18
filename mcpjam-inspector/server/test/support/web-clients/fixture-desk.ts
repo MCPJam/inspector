@@ -6,10 +6,17 @@ import type {
 import { fixtureHolds } from "./fixture-holds.js";
 import { FixtureClock } from "./scripted-client.js";
 
+/** How long a fixture lease lives past its grant or last renewal. */
+export const FIXTURE_LEASE_TTL_MS = 1000;
+
 export function fixtureDesk() {
   const { gate, holds, ledger, rows } = fixtureHolds();
   const clock = new FixtureClock();
   const leases = new Map<string, Lease>();
+  // As the backend does, no grant or renewal outlasts the request's deadline.
+  const deadlines = new Map<string, number>();
+  const expiry = (id: string, now: number) =>
+    Math.min(deadlines.get(id) ?? now, now + FIXTURE_LEASE_TTL_MS);
   const sends = new Map<string, SendRow>();
   const key = (leaseId: string, sendKey: string) =>
     JSON.stringify([leaseId, sendKey]);
@@ -45,15 +52,18 @@ export function fixtureDesk() {
         ...server,
         connectorId: "conn-" + server.serverId,
       }));
+      const openedAt = clock.now().getTime();
+      if (input.deadlineAt <= openedAt)
+        return { outcome: "unsupported", reason: "deadline_passed" };
       if (requested.some((h) => holds.has(h.connectorId)))
         return { outcome: "wait", reason: "connector_busy" };
       const leaseId = "lease-" + ++next;
-      const openedAt = clock.now().getTime();
+      deadlines.set(leaseId, input.deadlineAt);
       const lease = {
         leaseId,
         webAccountId: input.webAccountId,
         generation: 1,
-        expiresAt: openedAt + 1000,
+        expiresAt: expiry(leaseId, openedAt),
         holds: requested,
       };
       leases.set(leaseId, lease);
@@ -70,9 +80,9 @@ export function fixtureDesk() {
     },
     async renew(id) {
       const lease = leases.get(id);
-      if (!lease || lease.expiresAt <= clock.now().getTime())
-        throw new Error("Expired");
-      lease.expiresAt = clock.now().getTime() + 1000;
+      const now = clock.now().getTime();
+      if (!lease || lease.expiresAt <= now) throw new Error("Expired");
+      lease.expiresAt = expiry(id, now);
       return { expiresAt: lease.expiresAt };
     },
     async release(id) {
