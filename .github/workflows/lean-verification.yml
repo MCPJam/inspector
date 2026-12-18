@@ -62,5 +62,5 @@ jobs:
       - name: Check every proof and the axiom audit
         run: lake build
 
-      - name: Check the fixture table is current
-        run: lake exe export-fixtures --check fixtures/s237.json
+      - name: Check every fixture table is current
+        run: lake exe export-fixtures --check

@@ -1,13 +1,13 @@
 /**
- * The adapter between a fixture table that Lean checked
- * (`sdk/verification/fixtures/*.json`, written by `lake exe export-fixtures`)
- * and the SDK. It only translates: a fixture into the fake server's options,
- * and a run into the evidence the table records. It never grades, so a
- * disagreement can only come from the SDK or from the table.
+ * The adapter between S237's Lean-checked fixture table
+ * (`sdk/verification/fixtures/s237.json`) and the SDK. It only translates: a
+ * fixture into the fake server's options, and a run into the evidence the
+ * table records. It never grades, so a disagreement can only come from the
+ * SDK or from the table.
  */
 
-import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { loadFixtureTable, tableHeader, Verdict } from "./lean-table.js";
 import type { MCPCheckResult } from "../../src/mcp-conformance/index.js";
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -48,23 +48,15 @@ const Fixture = z.object({
     noTools: z.boolean(),
     protocolVersion: z.string(),
   }),
-  expected: z.enum(["passed", "failed", "could-not-run", "not-applicable"]),
+  expected: Verdict,
   probes: z.number().int().nonnegative(),
   probedMethod: z.string().nullable(),
   httpStatus: z.number().int().nullable(),
   jsonRpcCode: z.number().int().nullable(),
 });
 
-const FixtureTable = z.object({
-  generatedBy: z.string(),
-  check: z.string(),
-  rule: z.object({
-    repo: z.string(),
-    commit: z.string(),
-    path: z.string(),
-    lines: z.string(),
-    excerptSha256: z.string(),
-  }),
+const S237Table = z.object({
+  ...tableHeader,
   probe: ProbeShape,
   fixtures: z.array(Fixture).min(1),
 });
@@ -72,11 +64,8 @@ const FixtureTable = z.object({
 export type LeanFixture = z.infer<typeof Fixture>;
 export type LeanProbeShape = z.infer<typeof ProbeShape>;
 
-/** Read and validate a table from `sdk/verification/fixtures/`. */
-export function loadFixtureTable(file: string): z.infer<typeof FixtureTable> {
-  const url = new URL(`../../verification/fixtures/${file}`, import.meta.url);
-  return FixtureTable.parse(JSON.parse(readFileSync(url, "utf8")));
-}
+/** S237's table, validated. */
+export const loadS237Table = () => loadFixtureTable("s237.json", S237Table);
 
 /** The fake server's options for one fixture. */
 export function toFakeServerOptions(fixture: LeanFixture): FakeServerOptions {

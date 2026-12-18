@@ -1,0 +1,80 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "tasks-get-status-valid",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2025-11-25/basic/utilities/tasks.mdx",
+      "lines": "402-407",
+      "excerptSha256": "9ad5397e53226bddb14c5979d6d51c42b5c98cbedc4f76a0f663d90d8eec23d5"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-tasks",
+      "commit": "09781e83a0ff0367b7df591ceb21ad9562d0e229",
+      "path": "specification/2026-07-28/tasks.md",
+      "lines": "298-298",
+      "excerptSha256": "db57f953833f1643dea34a00ea014453ecea88da3021318e1c1e41674b9c26b4"
+    }
+  ],
+  "gap": "No check grades status transitions or terminal states.",
+  "awaitingRuling": {
+    "id": "TASK-A1"
+  },
+  "fixtures": [
+    {
+      "id": "works-then-completes",
+      "phases": ["working", "completed"],
+      "misbehave": null,
+      "syncTool": false,
+      "expected": "passed",
+      "validLifecycle2025": true
+    },
+    {
+      "id": "asks-for-input-first",
+      "phases": ["input_required", "working", "completed"],
+      "misbehave": null,
+      "syncTool": false,
+      "expected": "passed",
+      "validLifecycle2025": false
+    },
+    {
+      "id": "unknown-status",
+      "phases": ["working", "completed"],
+      "misbehave": {
+        "status": "paused"
+      },
+      "syncTool": false,
+      "expected": "failed",
+      "validLifecycle2025": true
+    },
+    {
+      "id": "no-status",
+      "phases": ["working", "completed"],
+      "misbehave": {
+        "omitTaskFields": ["status"]
+      },
+      "syncTool": false,
+      "expected": "failed",
+      "validLifecycle2025": true
+    },
+    {
+      "id": "numeric-status",
+      "phases": ["working", "completed"],
+      "misbehave": {
+        "statusNumber": 42
+      },
+      "syncTool": false,
+      "expected": "failed",
+      "validLifecycle2025": true
+    },
+    {
+      "id": "plain-result-no-task",
+      "phases": ["working", "completed"],
+      "misbehave": null,
+      "syncTool": true,
+      "expected": "not-applicable",
+      "validLifecycle2025": true
+    }
+  ]
+}

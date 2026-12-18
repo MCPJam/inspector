@@ -19,19 +19,19 @@ import {
 } from "../mcp-conformance/missing-meta-fake-server.js";
 import {
   evidenceOf,
-  loadFixtureTable,
+  loadS237Table,
   probeShape,
   runEvidence,
   toFakeServerOptions,
-} from "./lean-fixtures.js";
+} from "./s237-adapter.js";
 
 const ID: MCPCheckId = "modern-missing-protocol-version-rejected";
-const table = loadFixtureTable("s237.json");
+const table = loadS237Table();
 
 describe("S237 replays the Lean-checked fixture table", () => {
   it("is the table for this check, pinned to the rule's source", () => {
     expect(table.check).toBe(ID);
-    expect(table.rule).toMatchObject({
+    expect(table.rules[0]).toMatchObject({
       path: "docs/specification/2026-07-28/basic/index.mdx",
       lines: "381-383",
     });

@@ -1,0 +1,143 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "modern-protocol-version-header-mismatch",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/basic/transports/streamable-http.mdx",
+      "lines": "257-261",
+      "excerptSha256": "07d5a50c7da9dc10f59df1b42873b7e9c53deb0f7b16e72b0b7a2759458371d0"
+    },
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/basic/transports/streamable-http.mdx",
+      "lines": "263-267",
+      "excerptSha256": "17ef77f7b9dd0f890514b21ba678e2ddcd0e45b88c81d2eb3634577559ad338a"
+    }
+  ],
+  "awaitingRuling": {
+    "id": "PVH-A1",
+    "currentReading": "mismatch-first",
+    "alternative": "either-code"
+  },
+  "fixtures": [
+    {
+      "id": "rejects-400-header-mismatch",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32020
+      },
+      "expected": "passed",
+      "contested": false,
+      "ifEitherCode": "passed"
+    },
+    {
+      "id": "rejects-400-unsupported-version",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32022
+      },
+      "expected": "failed",
+      "contested": true,
+      "ifEitherCode": "passed"
+    },
+    {
+      "id": "header-mismatch-over-http-200",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "serverError",
+        "status": 200,
+        "code": -32020
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifEitherCode": "failed"
+    },
+    {
+      "id": "rejects-400-invalid-request",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32600
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifEitherCode": "failed"
+    },
+    {
+      "id": "rejects-400-invalid-params",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32602
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifEitherCode": "failed"
+    },
+    {
+      "id": "serves-the-request",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "served",
+        "status": 200
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifEitherCode": "failed"
+    },
+    {
+      "id": "bare-400",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "bare400",
+        "status": 400
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifEitherCode": "failed"
+    },
+    {
+      "id": "login-wall-401",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "inFront",
+        "status": 401
+      },
+      "expected": "could-not-run",
+      "contested": false,
+      "ifEitherCode": "could-not-run"
+    },
+    {
+      "id": "gateway-502",
+      "protocolVersion": "2026-07-28",
+      "answer": {
+        "kind": "inFront",
+        "status": 502
+      },
+      "expected": "could-not-run",
+      "contested": false,
+      "ifEitherCode": "could-not-run"
+    },
+    {
+      "id": "revision-2025-11-25",
+      "protocolVersion": "2025-11-25",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32020
+      },
+      "expected": "not-applicable",
+      "contested": false,
+      "ifEitherCode": "not-applicable"
+    }
+  ]
+}

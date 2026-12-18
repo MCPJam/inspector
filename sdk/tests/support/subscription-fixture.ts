@@ -222,6 +222,12 @@ export function createSubscriptionFixtureHandler(
 export type MisbehavingSubscriptionMode =
   /** Emits a notification BEFORE the acknowledgement. */
   | "notification-before-ack"
+  /** Emits a notification and never acknowledges. */
+  | "no-ack"
+  /** Opens the stream and sends nothing on it. */
+  | "silent"
+  /** Emits a tagged log message, then the acknowledgement and a notification. */
+  | "log-before-ack"
   /** Emits a notification type the subscription never requested. */
   | "unrequested-type"
   | "log-on-stream"
@@ -391,11 +397,16 @@ export function createMisbehavingSubscriptionHandler(
     const frames =
       mode === "notification-before-ack"
         ? [notification, ack]
-        : [ack, notification];
+        : mode === "no-ack"
+          ? [notification]
+          : mode === "silent"
+            ? []
+            : [ack, notification];
 
     let extra: WireMessage | undefined;
     switch (mode) {
       case "log-on-stream":
+      case "log-before-ack":
         extra = {
           jsonrpc: "2.0",
           method: "notifications/message",
@@ -437,7 +448,8 @@ export function createMisbehavingSubscriptionHandler(
         break;
     }
     const tail = extra ? tagged(extra, subscriptionId, tag) : undefined;
-    if (tail) frames.push(tail);
+    if (tail && mode === "log-before-ack") frames.unshift(tail);
+    else if (tail) frames.push(tail);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
