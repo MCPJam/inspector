@@ -296,7 +296,7 @@ function refuseEmptyEnabledSet(loaded: {
   }
 }
 
-function refuseUnsupportedHostedSemantics(loaded: {
+export function refuseUnsupportedHostedSemantics(loaded: {
   authored: {
     defaults: {
       toolPolicy?: unknown;

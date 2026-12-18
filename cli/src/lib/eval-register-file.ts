@@ -14,6 +14,7 @@ import {
 import {
   looksLikeCreateEvalApiJson,
   refuseRepetitions,
+  refuseUnsupportedHostedSemantics,
   sha256HexOfBuffer,
   suiteFileLoadError,
   syncFileOwnedCases,
@@ -109,9 +110,10 @@ function quoteShellArg(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-function buildNextUploadCommand(filePath?: string): string {
+function buildNextUploadCommand(filePath?: string, projectId?: string): string {
   const target = filePath ? quoteShellArg(filePath) : "<suite-file>";
-  return `mcpjam test ${target} --upload`;
+  const projectFlag = projectId ? ` --project ${quoteShellArg(projectId)}` : "";
+  return `mcpjam test ${target}${projectFlag} --upload`;
 }
 
 /**
@@ -160,6 +162,7 @@ export async function executeEvalRegisterFromFile(
     throw suiteFileLoadError(params.label, loaded);
   }
   refuseRepetitions(loaded);
+  refuseUnsupportedHostedSemantics(loaded);
 
   const sourceHash = sha256HexOfBuffer(params.source.buffer);
   const authored = loaded.authored;
@@ -262,7 +265,10 @@ export async function executeEvalRegisterFromFile(
       updated: syncedCases.updated,
       deleted: syncedCases.deleted,
     },
-    nextCommand: buildNextUploadCommand(params.filePath),
+    nextCommand: buildNextUploadCommand(
+      params.filePath,
+      params.projectSelector ? project.id : undefined
+    ),
   };
 }
 

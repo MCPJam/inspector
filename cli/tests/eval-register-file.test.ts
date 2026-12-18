@@ -268,8 +268,6 @@ defaults:
   passThreshold: 1
   validity:
     minEligibleTrials: 1
-  toolPolicy:
-    mode: readOnly
 cases:
 ${renderedCases}
 `;
@@ -332,7 +330,10 @@ describe("cloud eval run --file --register-only", () => {
       assert.equal(firstRun.result.exitCode, 0, firstRun.stderr);
       assert.match(firstRun.stdout, /Registered suite Local Stdio Suite \(suite_doc_1, suite\.id=local-stdio-suite\)/);
       assert.match(firstRun.stdout, /1 case \(1 created, 0 updated, 0 deleted\)/);
-      assert.match(firstRun.stdout, new RegExp(`Next: mcpjam test .*suite\\.yaml --upload`));
+      assert.match(
+        firstRun.stdout,
+        /Next: mcpjam test .*suite\.yaml --project proj_local_stdio --upload/
+      );
       assert.doesNotMatch(firstRun.stderr, /idempotency key/i);
       assert.doesNotMatch(firstRun.stdout + firstRun.stderr, /disclosure/i);
 
@@ -410,7 +411,10 @@ describe("cloud eval run --file --register-only", () => {
         updated: 1,
         deleted: 0,
       });
-      assert.match(parsed.nextCommand, /^mcpjam test .*suite\.yaml --upload$/);
+      assert.match(
+        parsed.nextCommand,
+        /^mcpjam test .*suite\.yaml --project proj_local_stdio --upload$/
+      );
     } finally {
       await fake.close();
       await rm(tmpDir, { recursive: true, force: true });
@@ -488,6 +492,81 @@ describe("cloud eval run --file --register-only", () => {
         fake.requests.some((req) => req.url.endsWith("/eval-suites/from-file")),
         false
       );
+    } finally {
+      await fake.close();
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses defaults.toolPolicy before writing the suite and omits --project from Next when not passed", async () => {
+    const fake = await startFakeRegisterServer();
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "mcpjam-register-policy-"));
+    const suitePath = path.join(tmpDir, "suite.yaml");
+    try {
+      await writeFile(
+        suitePath,
+        buildStdioSuiteYaml([
+          { id: "echo-hello", title: "Echo hello", prompt: "Echo hello" },
+        ]).replace("cases:", "  toolPolicy:\n    mode: readOnly\ncases:"),
+        "utf8"
+      );
+
+      const refused = await captureProcessOutput(() =>
+        main([
+          "node",
+          "mcpjam",
+          "cloud",
+          "eval",
+          "run",
+          "--file",
+          suitePath,
+          "--project",
+          "proj_local_stdio",
+          "--register-only",
+          "--api-key",
+          "sk_test_register_only",
+          "--api-url",
+          fake.baseUrl,
+        ])
+      );
+
+      assert.equal(refused.result.exitCode, 2);
+      assert.match(refused.stderr, /TOOL_POLICY_UNSUPPORTED/);
+      assert.equal(
+        fake.requests.some((req) => req.url.endsWith("/eval-suites/from-file")),
+        false
+      );
+
+      await writeFile(
+        suitePath,
+        buildStdioSuiteYaml([
+          { id: "echo-hello", title: "Echo hello", prompt: "Echo hello" },
+        ]),
+        "utf8"
+      );
+
+      const noProject = await captureProcessOutput(() =>
+        main([
+          "node",
+          "mcpjam",
+          "--format",
+          "json",
+          "cloud",
+          "eval",
+          "run",
+          "--file",
+          suitePath,
+          "--register-only",
+          "--api-key",
+          "sk_test_register_only",
+          "--api-url",
+          fake.baseUrl,
+        ])
+      );
+
+      assert.equal(noProject.result.exitCode, 0, noProject.stderr);
+      const parsed = JSON.parse(noProject.stdout) as { nextCommand: string };
+      assert.match(parsed.nextCommand, /^mcpjam test .*suite\.yaml --upload$/);
     } finally {
       await fake.close();
       await rm(tmpDir, { recursive: true, force: true });
