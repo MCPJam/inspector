@@ -216,10 +216,8 @@ export async function startHostedEval(
         {
           runBearer,
           pluginComputerRuntime: false,
-          ...(benchmark?.review.request.skillScope && {
-            advertiseSkillsExtension: true,
-            lazyConnect: !!benchmark.preview,
-          }),
+          ...(benchmark?.review.request.skillScope &&
+            { advertiseSkillsExtension: true, lazyConnect: !!benchmark.preview }),
           ...(mockPin && { mockPin, journeyBinding: journey?.binding ?? benchmark?.binding }),
           ...(journey?.reference && { journeyReferencePin: journey.reference }),
           // Resolve inside the connection to preserve failure ordering.
@@ -266,7 +264,8 @@ export async function startHostedEval(
         connection ??= current;
         return current.manager;
       }, personalAccounts) : undefined;
-      const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
+      const initial = connection ?? await open();
+      const { manager, body, convexAuthToken: requestBearer } = initial;
       const runBearer = await hostedRunBearer(c, body.projectId, requestBearer);
       const convexAuthToken: RunBearer = runBearer ?? requestBearer;
       const binding = benchmark?.binding ?? journey?.binding;
@@ -277,7 +276,7 @@ export async function startHostedEval(
       };
       let prepared: PreparedEvalRun;
       try {
-        await verifyBenchmarkPreview(benchmark, manager, () => open(undefined, runBearer));
+        await verifyBenchmarkPreview(benchmark, initial, () => open(undefined, runBearer));
         prepared = await prepareEvalRun(manager, {
           ...body,
           journey, benchmark,

@@ -16,6 +16,8 @@ import {
   withSkillsExtensionCapability,
 } from "@mcpjam/sdk";
 import { startSkillsFixture } from "../../../../../sdk/tests/support/skills-fixture.js";
+import { previewCatalogHash } from "../../../routes/v1/climb-target.js";
+import { registerLazyPreviewTests } from "./lazy-preview-cases.js";
 import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { prepareChatV2 } from "../../../utils/chat-v2-orchestration.js";
 import { resolveTurnSkills } from "../../environments/turn-skills.js";
@@ -75,7 +77,9 @@ export function registerJourneySkillTests(
 ) {
   const { serverId, environmentId, runId, iterationId, pins, target, prompts, launch, dispatch } = ordersJourney();
   async function fixture() {
+    const tools = [{ name: "lookup", inputSchema: { type: "object" as const }, annotations: { readOnlyHint: true as const } }];
     const server = await startSkillsFixture({
+      tools,
       skills: [
         {
           root: "fixture/order-lookup",
@@ -146,8 +150,8 @@ export function registerJourneySkillTests(
       preview: {
         kind: "preview",
         serverId,
-        buildId: "build",
-        catalogHash: "a".repeat(64),
+        buildId: "1.0.0",
+        catalogHash: previewCatalogHash(tools),
       },
     };
     const observedJourneySkills = await observeJourneySkills(
@@ -166,9 +170,10 @@ export function registerJourneySkillTests(
         observedJourneySkills,
         accountsAtRun: [{ serverId, connectionIds }],
       });
-    return { begin, manager, benchmark, query, start, skillScope };
+    return { begin, manager, benchmark, query, start, skillScope, url: server.url };
   }
   describe("Journey skill execution", () => {
+    registerLazyPreviewTests(fixture);
     beforeEach(() => {
       vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
       vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-service");
@@ -215,7 +220,7 @@ export function registerJourneySkillTests(
         if (mode === "moved") config.url += "/moved";
         else config.requestInit = { headers: { "X-API-Key": "synthetic" } };
         await expect(
-          verifyBenchmarkPreview(benchmark, manager, async () => ({ manager })),
+          verifyBenchmarkPreview(benchmark, { manager }, async () => ({ manager })),
         ).rejects.toThrow();
         expect(list).not.toHaveBeenCalled();
       },

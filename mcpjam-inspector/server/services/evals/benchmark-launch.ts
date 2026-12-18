@@ -2,9 +2,9 @@ import { verifyPreview } from "../../routes/v1/climb-target.js";
 import { canonicalDigest } from "@mcpjam/sdk/contract";
 import { createHmac } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import type { MCPClientManager, MCPServerConfig } from "@mcpjam/sdk";
 import {
-  assertBenchmarkSkillTarget,
+  connectBenchmarkSkillTarget,
   type BenchmarkSkillScope,
 } from "./benchmark-skill-scope.js";
 import { observeBenchmarkSkillScope } from "./preview-skill-turn.js";
@@ -138,30 +138,37 @@ export function signBenchmark(
   };
 }
 
+type PreviewConnection = {
+  manager: MCPClientManager;
+  authorizedServerConfigs?: Record<string, MCPServerConfig>;
+};
+
 export async function verifyBenchmarkPreview(
   benchmark: BenchmarkLaunch | undefined,
-  manager: MCPClientManager,
-  open: () => Promise<{
-    manager: MCPClientManager;
-  }>,
+  initial: PreviewConnection,
+  open: () => Promise<PreviewConnection>,
 ) {
   if (benchmark?.preview) {
     const preview = benchmark.preview;
-    const verify = async (connection: MCPClientManager) => {
+    const verify = async ({
+      manager,
+      authorizedServerConfigs,
+    }: PreviewConnection) => {
       if (benchmark.review.request.skillScope) {
-        assertBenchmarkSkillTarget(
-          connection,
+        await connectBenchmarkSkillTarget(
+          manager,
           preview.serverId,
           journeySkillBinding(benchmark),
+          authorizedServerConfigs,
         );
       }
-      await verifyPreview(preview, connection);
+      await verifyPreview(preview, manager);
     };
-    await verify(manager);
+    await verify(initial);
     benchmark.verifyCompletion = async () => {
       const fresh = await open();
       try {
-        await verify(fresh.manager);
+        await verify(fresh);
       } finally {
         await fresh.manager.disconnectAllServers();
       }
