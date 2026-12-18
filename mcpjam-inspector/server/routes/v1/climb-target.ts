@@ -103,6 +103,18 @@ export async function verifyRoundTarget(
 ) {
   const { serverId, buildId, catalogHash } = resolveRoundTarget(request);
   if (!buildId) return;
+  if (!catalogHash) refuse();
+  return verifyPreview({ serverId, buildId, catalogHash }, manager);
+}
+
+export async function verifyPreview(
+  {
+    serverId,
+    buildId,
+    catalogHash,
+  }: { serverId: string; buildId: string; catalogHash: string },
+  manager: TargetManager,
+) {
   function verify(
     id: string,
     version: string | undefined,

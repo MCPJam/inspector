@@ -1,3 +1,4 @@
+import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
 import type {
   ChatApprovalDecision,
   ChatMessageInput,
@@ -3187,6 +3188,30 @@ export class PlatformApiClient extends ReportClient {
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyEstimate> {
     return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body }, options);
+  }
+
+  planEvalBenchmark(
+    params: { projectId: string; body: PlanEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkPlan> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/plan`,
+      { body: params.body }, options);
+  }
+
+  runEvalBenchmark(
+    params: { projectId: string; body: RunEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/run`,
+      { body: params.body, declareLaunch: true }, options);
+  }
+
+  pinEvalBenchmarkJourney(
+    params: { projectId: string; body: PinEvalBenchmarkJourneyBody },
+    options?: RequestOptions
+  ): Promise<{caseId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/pin`,
       { body: params.body }, options);
   }
 
