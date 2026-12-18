@@ -157,7 +157,7 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "swarmJudge:requestSwarmSessionJudge":
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
   "billing:sendOwnerCreditRequest":
-    "Only a signed-in workspace member can email owners about credits or upgrades. The backend rejects delegated credentials.",
+    "Only a signed-in member can email owners to request credits or an upgrade; scoped credentials cannot send these requests",
   "billing:createOrganizationCheckoutSession":
     "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
   "billing/planChange:previewOrganizationPlanChange":

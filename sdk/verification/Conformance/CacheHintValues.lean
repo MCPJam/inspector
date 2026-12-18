@@ -15,11 +15,10 @@ lines 43–44
 line 60
 > Servers **MUST** provide a `ttlMs` value that is `>= 0`.
 
-**Reading CACHE-A1, recorded for Marcelo.** Only line 60 is a MUST. The
+**Ruling CACHE-A1 (Marcelo, 18 Dec): keep.** Only line 60 is a MUST. The
 check also fails a `ttlMs` that is not an integer and a `cacheScope` outside
-the two values, on the strength of the field definitions in lines 43–44. The
-recommendation is to keep that reading, so this model grades by it and
-marks no fixture contested.
+the two values, on the strength of the field definitions in lines 43–44, and
+this model grades by that reading.
 
 A missing field is not graded here (`modern-cache-hint-coverage` does that),
 and a result whose `resultType` is not complete is excused from hints.

@@ -1,0 +1,96 @@
+{
+  "checks": [
+    {
+      "checkId": "modern-cache-hint-values-valid",
+      "advice": false,
+      "model": "sdk/verification/Conformance/CacheHintValues.lean",
+      "table": "sdk/verification/fixtures/cache-hint-values.json",
+      "tableSha256": "4516a2d9f48aff6671caf4473696217f91ca60efbfae8a7104d3d0cd438e096f",
+      "fixtures": 9,
+      "contested": 0,
+      "rules": [
+        "core-2026-07-28/server/utilities/caching:4fb096e6",
+        "core-2026-07-28/server/utilities/caching:bd96fb77"
+      ]
+    },
+    {
+      "checkId": "modern-missing-protocol-version-rejected",
+      "advice": false,
+      "model": "sdk/verification/Conformance/S237.lean",
+      "table": "sdk/verification/fixtures/s237.json",
+      "tableSha256": "6caf5723156be6d725b0ebaadafd81aaa2b1cf987784da3447ceeed99dc7da39",
+      "fixtures": 16,
+      "contested": 0,
+      "rules": [
+        "core-2026-07-28/basic/index:263eff54",
+        "core-2026-07-28/basic/index:28942425"
+      ]
+    },
+    {
+      "checkId": "modern-protocol-version-header-mismatch",
+      "advice": false,
+      "model": "sdk/verification/Conformance/HeaderMismatch.lean",
+      "table": "sdk/verification/fixtures/header-mismatch.json",
+      "tableSha256": "09e80c594c9b8ee956badc1bb634b54cdcfe05dc392d78d652608c4900227e37",
+      "fixtures": 10,
+      "contested": 1,
+      "rules": [
+        "core-2026-07-28/basic/transports/streamable-http:164df305",
+        "core-2026-07-28/basic/transports/streamable-http:202b5ecc",
+        "core-2026-07-28/basic/transports/streamable-http:43fe2eaf"
+      ]
+    },
+    {
+      "checkId": "modern-subscription-ack-precedes-notifications",
+      "advice": false,
+      "model": "sdk/verification/Conformance/SubscriptionAck.lean",
+      "table": "sdk/verification/fixtures/subscription-ack.json",
+      "tableSha256": "50d8a4a1a778370a715f7c4d7efc9281ae6a2792bc84e373c5bf0fd9021404f3",
+      "fixtures": 9,
+      "contested": 1,
+      "rules": [
+        "core-2026-07-28/basic/patterns/subscriptions:ba33b0e1",
+        "core-2026-07-28/basic/patterns/subscriptions:f96346d7"
+      ]
+    },
+    {
+      "checkId": "post-response-content-type",
+      "advice": false,
+      "model": "sdk/verification/Conformance/PostResponseContentType.lean",
+      "table": "sdk/verification/fixtures/post-response-content-type.json",
+      "tableSha256": "89478a6f9caeb208ee2063a1c0a5578b02570fc0c7186be50ef7e1fa339b21e2",
+      "fixtures": 15,
+      "contested": 0,
+      "rules": [
+        "core-2025-11-25/basic/transports:12f2a9d2",
+        "core-2025-11-25/basic/transports:8dd52ba1"
+      ]
+    },
+    {
+      "checkId": "readiness-tool-order-deterministic",
+      "advice": true,
+      "model": "sdk/verification/Conformance/ToolOrder.lean",
+      "table": "sdk/verification/fixtures/tool-order.json",
+      "tableSha256": "431b5bc3242a648d660c3b03a352f98e20d50ffbaf4bff4adadc01f5bb533287",
+      "fixtures": 7,
+      "contested": 0,
+      "rules": [
+        "core-2026-07-28/server/tools:965d8cf2"
+      ]
+    },
+    {
+      "checkId": "tasks-get-status-valid",
+      "advice": false,
+      "model": "sdk/verification/Conformance/TaskLifecycle.lean",
+      "table": "sdk/verification/fixtures/task-lifecycle.json",
+      "tableSha256": "706f846486c4ea212aa3d1b1da283f044db103c26656f4a6b4c0718d449f7927",
+      "fixtures": 6,
+      "contested": 0,
+      "rules": [
+        "core-2025-11-25/basic/utilities/tasks:242bcafa",
+        "core-2025-11-25/basic/utilities/tasks:667861b0",
+        "core-2025-11-25/basic/utilities/tasks:7738c13e"
+      ]
+    }
+  ]
+}

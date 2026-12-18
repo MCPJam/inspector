@@ -1,8 +1,8 @@
 /**
  * `modern-subscription-ack-precedes-notifications` against the fixture table
- * Lean checked (`sdk/verification/Conformance/SubscriptionAck.lean`). The rule
- * is awaiting a ruling (SUB-A1): `expected` is the verdict under the reading
- * the SDK uses today, and `contested` marks what a ruling would change. Each
+ * Lean checked (`sdk/verification/Conformance/SubscriptionAck.lean`).
+ * `expected` is the verdict under ruling SUB-A1 (18 Dec: strict), and
+ * `contested` marks the fixture the two readings grade differently. Each
  * fixture names a handler from `tests/support/subscription-fixture.ts`, served
  * on a real port so the listen stream behaves as it would on the wire.
  */
@@ -46,16 +46,17 @@ const Fixture = z.object({
   mode: Mode,
   expected: Verdict,
   contested: z.boolean(),
-  ifStrict: Verdict,
+  ifChangesOnly: Verdict,
 });
 
 const table = loadFixtureTable(
   "subscription-ack.json",
   z.object({
     ...tableHeader,
-    awaitingRuling: z.object({
+    ruling: z.object({
       id: z.string(),
-      currentReading: z.string(),
+      decidedOn: z.string(),
+      reading: z.string(),
       alternative: z.string(),
     }),
     fixtures: z.array(Fixture).min(1),
@@ -100,15 +101,16 @@ afterEach(async () => {
 });
 
 describe("modern-subscription-ack-precedes-notifications replays the Lean-checked table", () => {
-  it("is the table for this check, awaiting ruling SUB-A1", () => {
+  it("is the table for this check, graded by ruling SUB-A1 (strict)", () => {
     expect(table.check).toBe(ID);
-    // The SDK's open ruling names the same readings the Lean model does.
+    // The SDK records the same decision the Lean model grades by.
     const ruling = conformanceRuling("SUB-A1");
     expect(ruling.checkId).toBe(ID);
-    expect(table.awaitingRuling).toEqual({
+    expect(table.ruling).toEqual({
       id: ruling.id,
-      currentReading: ruling.currentReading,
-      alternative: ruling.alternative,
+      decidedOn: ruling.decision?.decidedOn,
+      reading: ruling.decision?.reading,
+      alternative: ruling.currentReading,
     });
     expect(
       table.fixtures
@@ -118,7 +120,7 @@ describe("modern-subscription-ack-precedes-notifications replays the Lean-checke
   });
 
   it.each(table.fixtures)(
-    "$id: the SDK reaches the verdict Lean checked, unscored only if contested",
+    "$id: the SDK reaches the verdict Lean checked, and scores it",
     async (fixture) => {
       const serverUrl = await serve(handlerFor(fixture.mode));
       const result = await new MCPConformanceTest({
@@ -132,13 +134,9 @@ describe("modern-subscription-ack-precedes-notifications replays the Lean-checke
       }).run();
       const check = result.checks.find((entry) => entry.id === ID);
       expect(verdict(check)).toBe(fixture.expected);
-      // Exactly the answers a ruling would change are marked and unscored.
-      expect(check?.awaitingRuling).toBe(
-        fixture.contested ? "SUB-A1" : undefined
-      );
-      expect(result.profile?.pendingCheckIds.includes(ID)).toBe(
-        fixture.contested
-      );
+      // The ruling is made, so no answer awaits it and every one is scored.
+      expect(check?.awaitingRuling).toBeUndefined();
+      expect(result.profile?.pendingCheckIds).not.toContain(ID);
     },
     15_000
   );
