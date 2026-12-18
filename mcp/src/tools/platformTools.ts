@@ -307,6 +307,7 @@ import {
   describeOperationError,
   errorStructuredContent,
   MCP_RESULT_PROJECTIONS,
+  MODEL_TEXT_CAP,
   operationAnnotations,
   operationDescription,
   toolError,
@@ -1085,13 +1086,22 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
         },
       }
     );
-    return toolSuccess(
-      withPermalinkEnvelope(
-        transformPayload ? transformPayload(result) : result,
-        permalinks
-      ),
+    const payload = withPermalinkEnvelope(
+      transformPayload ? transformPayload(result) : result,
       permalinks
     );
+    const response = toolSuccess(payload, permalinks);
+    if (
+      operation.name === getEvalCoverageOperation.name &&
+      response.content[0]!.text.length > MODEL_TEXT_CAP
+    ) {
+      const pageNote =
+        "This page is clipped. Before following nextCursor, retry with the same cursor " +
+        "(omit it on the first page), the same Benchmarks and limit: 1. " +
+        "If one row still clips, read structuredContent for the full row.";
+      response.content = toolSuccess({ pageNote, ...payload }).content;
+    }
+    return response;
   } catch (error) {
     return toolError(
       describeOperationError(error),
