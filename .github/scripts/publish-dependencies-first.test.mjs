@@ -28,6 +28,7 @@ test("publishes dependency only after an explicit missing-version response", () 
     "@mcpjam/evaluators",
     "--access",
     "public",
+    "--fetch-retries=0",
   ]);
 });
 test("waits for the registry to serve a just-published version", () => {
@@ -61,7 +62,27 @@ test("waits for the registry to serve a just-published version", () => {
     /does not serve it yet/
   );
 });
-test("checks the last visibility interval without publishing twice", () => {
+test("49911534473: SDK becomes visible during the last wait; rerun skips publication", () => {
+  let elapsed = 0;
+  let publishes = 0;
+  const run = ([command, spec, field], timeout) => {
+    if (command === "publish") {
+      publishes++;
+      return { status: 0 };
+    }
+    assert.deepEqual([command, spec, field], ["view", "@mcpjam/sdk@12.5.0", "version"]);
+    assert.equal(timeout, 30_000);
+    return elapsed >= 478_000 ? { status: 0, stdout: '"12.5.0"' } : missing;
+  };
+  const release = () => publishFirst("@mcpjam/sdk", "12.5.0", run,
+    (ms) => { elapsed += ms; }, { attempts: 49, now: () => elapsed });
+  assert.equal(release(), "published");
+  assert.equal(release(), "already-published");
+  assert.equal(publishes, 1);
+  assert.equal(elapsed, 480_000);
+});
+
+test("the default budget includes an exact read after the final wait", () => {
   let elapsed = 0;
   let publishes = 0;
   const run = ([command]) => {
@@ -72,11 +93,56 @@ test("checks the last visibility interval without publishing twice", () => {
     return elapsed >= 900_000 ? { status: 0, stdout: '"12.5.0"' } : missing;
   };
   assert.equal(
-    publishFirst("@mcpjam/sdk", "12.5.0", run, (ms) => { elapsed += ms; }),
+    publishFirst("@mcpjam/sdk", "12.5.0", run, (ms) => { elapsed += ms; }, {
+      now: () => elapsed,
+    }),
     "published"
   );
   assert.equal(publishes, 1);
   assert.equal(elapsed, 900_000);
+});
+
+test("slow reads consume the poll budget and the final read has a deadline", () => {
+  let elapsed = 0;
+  let publishes = 0;
+  const reads = [];
+  const run = ([command], timeout) => {
+    if (command === "publish") {
+      publishes++;
+      return { status: 0 };
+    }
+    if (!publishes) return missing;
+    reads.push(elapsed);
+    assert.ok(timeout > 0 && timeout <= 30_000);
+    elapsed += timeout;
+    return missing;
+  };
+  assert.throws(() => publishFirst("@mcpjam/sdk", "12.5.0", run,
+    (ms) => { elapsed += ms; }, { now: () => elapsed }), /does not serve/);
+  assert.equal(reads.at(-1), 880_000);
+  assert.ok(elapsed <= 930_000);
+  assert.equal(publishes, 1);
+});
+
+test("ambiguous reads before or after publication stop immediately", () => {
+  for (const response of [
+    { status: 0, stdout: '"12.5.1"' },
+    { status: 0, stdout: "invalid" },
+    { status: 1, stdout: '{"error":{"code":"E503"}}' },
+    { ...missing, status: null, signal: "SIGKILL" },
+    { ...missing, error: new Error("timeout") },
+  ]) {
+    for (const afterPublish of [false, true]) {
+      const commands = [];
+      const run = ([command]) => {
+        commands.push(command);
+        if (command === "publish") return { status: 0 };
+        return afterPublish && commands.length === 1 ? missing : response;
+      };
+      assert.throws(() => publishFirst("@mcpjam/sdk", "12.5.0", run, noSleep));
+      assert.deepEqual(commands, afterPublish ? ["view", "publish", "view"] : ["view"]);
+    }
+  }
 });
 
 test("reruns skip a version already published", () => {

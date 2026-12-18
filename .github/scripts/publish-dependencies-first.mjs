@@ -2,6 +2,16 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
+const READ_TIMEOUT_MS = 30_000;
+
+function runNpm(args, timeout = 5 * 60_000) {
+  return spawnSync("npm", args, {
+    encoding: "utf8",
+    timeout,
+    killSignal: "SIGKILL",
+  });
+}
+
 /**
  * Changesets publishes concurrently, so a package can reach npm, and become
  * `latest`, before the workspace dependency it needs, and installing it fails
@@ -11,30 +21,35 @@ import { pathToFileURL } from "node:url";
 export function publishFirst(
   name,
   version,
-  run = (args) => spawnSync("npm", args, { encoding: "utf8" }),
+  run = runNpm,
   sleep = (ms) =>
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
-  { attempts = 91, intervalMs = 10_000 } = {}
+  { attempts = 91, intervalMs = 10_000, now = () => performance.now() } = {}
 ) {
-  const lookup = () => run(["view", `${name}@${version}`, "version", "--json"]);
-  const first = lookup();
-  if (first.status === 0) {
-    if (JSON.parse(first.stdout) !== version)
-      throw new Error(`Unexpected ${name} registry version`);
-    return "already-published";
-  }
-  let code;
-  try {
-    code = JSON.parse(first.stdout).error?.code;
-  } catch {
-    /* Fail closed below. */
-  }
-  if (code !== "E404")
+  const visible = (timeout) => {
+    const result = run(
+      ["view", `${name}@${version}`, "version", "--json", "--prefer-online"],
+      timeout
+    );
+    if (!result.error && !result.signal && result.status !== null) {
+      const response = JSON.parse(result.stdout);
+      if (result.status === 0 && response === version) return true;
+      if (result.status === 1 && response?.error?.code === "E404") return false;
+    }
     throw new Error(
       `Could not verify ${name} registry state; refusing dependent publication`
     );
-  const result = run(["publish", "--workspace", name, "--access", "public"]);
-  if (result.status !== 0)
+  };
+  if (visible(READ_TIMEOUT_MS)) return "already-published";
+  const result = run([
+    "publish",
+    "--workspace",
+    name,
+    "--access",
+    "public",
+    "--fetch-retries=0",
+  ]);
+  if (result.error || result.signal || result.status !== 0)
     throw new Error(
       `${name} publication failed; dependent publication must stop`
     );
@@ -44,13 +59,17 @@ export function publishFirst(
   // fails the release after every other package has already shipped. Return
   // only once the registry serves the version we just wrote.
   //
-  // SDK 12.5.0 outlasted the eight-minute poll. Allow the same 15 minutes
-  // of backoff as shipped, with a read after the final interval.
+  // Charge reads against the 15-minute wait, reserving one bounded final read.
+  const lastPoll = now() + (attempts - 1) * intervalMs;
+  const deadline = lastPoll + READ_TIMEOUT_MS;
   for (let i = 0; i < attempts; i++) {
-    if (i > 0) sleep(intervalMs);
-    const check = lookup();
-    if (check.status === 0 && JSON.parse(check.stdout) === version)
+    const remaining = Math.floor(deadline - now());
+    if (remaining <= 0) break;
+    if (visible(Math.min(READ_TIMEOUT_MS, remaining)) && now() <= deadline)
       return "published";
+    const wait = Math.min(intervalMs, lastPoll - now());
+    if (wait <= 0 || i === attempts - 1) break;
+    sleep(wait);
   }
   throw new Error(
     `Published ${name}@${version} but the registry does not serve it yet; dependent publication must stop`
