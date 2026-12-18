@@ -53,6 +53,8 @@ export interface SidebarCreditsSpotlightProps {
   meterLabel: string;
   remaining: number;
   total: number;
+  topUpRemaining?: number;
+  resetAt?: number;
   resetText: string | null;
   model: CreditSpotlightModel;
   ownerRecipients: UpgradeRequestRecipient[];
@@ -93,6 +95,8 @@ export function SidebarCreditsSpotlight({
   meterLabel,
   remaining,
   total,
+  topUpRemaining = 0,
+  resetAt,
   resetText,
   model,
   ownerRecipients,
@@ -113,15 +117,26 @@ export function SidebarCreditsSpotlight({
   const [sentOwnerName, setSentOwnerName] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const sendOwnerCreditRequest = useMutation(sendOwnerCreditRequestRef);
+  const isReactiveExhaustionActive = useMCPJamLimitDialogStore(
+    (state) =>
+      (state.isOpen || state.hasPendingLimit) &&
+      !state.shortfall &&
+      (!organizationId ||
+        !state.organizationId ||
+        state.organizationId === organizationId),
+  );
 
-  const isEligible = eligible && dismissedKey !== storageKey;
+  const isEligible =
+    eligible &&
+    dismissedKey !== storageKey &&
+    !(model.creditState === "empty" && isReactiveExhaustionActive);
 
   const handleShown = useCallback(() => {
     writeSeen(storageKey);
     if (model.creditState === "empty") {
       useMCPJamLimitDialogStore
         .getState()
-        .dismissProactiveOutOfCredits(organizationId);
+        .dismissProactiveOutOfCredits(organizationId, resetAt);
     }
     track("plan_limit_credit_spotlight_shown", {
       location: "sidebar_credits_spotlight",
@@ -137,6 +152,7 @@ export function SidebarCreditsSpotlight({
     model.creditState,
     model.persona,
     organizationId,
+    resetAt,
     plan,
     hasPurchaseHistory,
     autoTopupStatus,
@@ -148,7 +164,7 @@ export function SidebarCreditsSpotlight({
     if (model.creditState === "empty") {
       useMCPJamLimitDialogStore
         .getState()
-        .dismissProactiveOutOfCredits(organizationId);
+        .dismissProactiveOutOfCredits(organizationId, resetAt);
     }
     track("plan_limit_credit_spotlight_dismissed", {
       location: "sidebar_credits_spotlight",
@@ -157,7 +173,14 @@ export function SidebarCreditsSpotlight({
       credit_state: model.creditState,
       plan: plan ?? (model.persona === "guest" ? "guest" : "unknown"),
     });
-  }, [storageKey, model.creditState, model.persona, organizationId, plan]);
+  }, [
+    storageKey,
+    model.creditState,
+    model.persona,
+    organizationId,
+    resetAt,
+    plan,
+  ]);
 
   const handleOwnerEmailRequest = async (
     requestKind: "credits" | "upgrade",
@@ -236,13 +259,13 @@ export function SidebarCreditsSpotlight({
     }
     if (didCopy) {
       setCopied(true);
+      track("plan_limit_owner_request_copied", {
+        location: "sidebar_credits_spotlight",
+        organization_id: organizationId ?? undefined,
+        request_kind: requestKind,
+        credit_state: model.creditState,
+      });
     }
-    track("plan_limit_owner_request_copied", {
-      location: "sidebar_credits_spotlight",
-      organization_id: organizationId ?? undefined,
-      request_kind: requestKind,
-      credit_state: model.creditState,
-    });
   };
 
   const runAction = (
@@ -382,6 +405,22 @@ export function SidebarCreditsSpotlight({
           />
           {resetText ? (
             <span className="text-xs text-muted-foreground">{resetText}</span>
+          ) : null}
+          {topUpRemaining > 0 ? (
+            <div
+              className="flex items-baseline justify-between gap-3 pt-1"
+              data-testid="sidebar-credits-spotlight-topup"
+            >
+              <span className="text-xs font-medium text-popover-foreground">
+                Top-up credits
+              </span>
+              <span className="shrink-0 whitespace-nowrap tabular-nums">
+                <span className="text-sm font-semibold text-popover-foreground">
+                  {topUpRemaining.toLocaleString()}
+                </span>
+                <span className="text-xs text-muted-foreground"> left</span>
+              </span>
+            </div>
           ) : null}
         </div>
 

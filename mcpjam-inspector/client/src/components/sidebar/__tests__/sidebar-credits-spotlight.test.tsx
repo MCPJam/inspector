@@ -365,4 +365,207 @@ describe("SidebarCreditsSpotlight", () => {
       }),
     );
   });
+
+  it("distinguishes payment under review from declined card", () => {
+    const underReview = resolveCreditSpotlightModel({
+      creditState: "low",
+      isGuest: false,
+      plan: "pro",
+      canManageBilling: true,
+      canBuyCredits: true,
+      hasPurchaseHistory: true,
+      autoTopupStatus: "needs_attention",
+      autoTopupPaymentIssue: "needs_review",
+      resetText: "Renews in 8d",
+      primaryOwnerName: null,
+    });
+    expect(underReview.headline).toBe("Auto-reload payment under review");
+    expect(underReview.body).not.toMatch(/declined/i);
+    expect(underReview.primaryCta).toEqual({
+      label: "Contact support",
+      action: "contact_support",
+    });
+  });
+
+  it("shows available top-up credits alongside the monthly meter", () => {
+    const model = resolveCreditSpotlightModel({
+      creditState: "low",
+      isGuest: false,
+      plan: "pro",
+      canManageBilling: true,
+      canBuyCredits: true,
+      hasPurchaseHistory: true,
+      autoTopupStatus: "not_active",
+      resetText: "Renews in 12d",
+      primaryOwnerName: null,
+    });
+
+    render(
+      <SidebarCreditsSpotlight
+        eligible
+        storageKey="mcpjam:credits-spotlight-seen:org_topup:100:low"
+        organizationId="org_topup"
+        organizationName="Acme"
+        plan="pro"
+        hasPurchaseHistory
+        meterLabel="Monthly credits"
+        remaining={0}
+        total={5000}
+        topUpRemaining={200}
+        resetText="Renews in 12d"
+        model={model}
+        ownerRecipients={[]}
+        anchor={<button type="button">Credits</button>}
+        onExplorePlans={vi.fn()}
+        onBuyCredits={vi.fn()}
+        onOpenBilling={vi.fn()}
+      />,
+    );
+
+    const topUpRow = screen.getByTestId("sidebar-credits-spotlight-topup");
+    expect(topUpRow).toHaveTextContent("Top-up credits");
+    expect(topUpRow).toHaveTextContent("200");
+  });
+
+  it("does not track plan_limit_owner_request_copied when clipboard write rejects", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const model = resolveCreditSpotlightModel({
+      creditState: "low",
+      isGuest: false,
+      plan: "pro",
+      organizationName: "Acme",
+      canManageBilling: false,
+      canBuyCredits: false,
+      hasPurchaseHistory: false,
+      resetText: "Renews in 12d",
+      primaryOwnerName: "Maya Chen",
+    });
+
+    render(
+      <SidebarCreditsSpotlight
+        eligible
+        storageKey="mcpjam:credits-spotlight-seen:org_clip:100:low"
+        organizationId="org_clip"
+        organizationName="Acme"
+        plan="pro"
+        hasPurchaseHistory={false}
+        meterLabel="Monthly credits"
+        remaining={200}
+        total={5000}
+        resetText="Renews in 12d"
+        model={model}
+        ownerRecipients={[{ email: "maya@acme.test", name: "Maya Chen" }]}
+        anchor={<button type="button">Credits</button>}
+        onExplorePlans={vi.fn()}
+        onBuyCredits={vi.fn()}
+        onOpenBilling={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      screen.queryByRole("button", { name: "Copied" }),
+    ).not.toBeInTheDocument();
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      "plan_limit_owner_request_copied",
+      expect.anything(),
+    );
+  });
+
+  it("keeps reactive exhaustion suppressed across reloads and skips empty spotlight when reactive modal is open", () => {
+    const futureReset = Date.now() + 60 * 60 * 1000;
+    const model = resolveCreditSpotlightModel({
+      creditState: "empty",
+      isGuest: false,
+      plan: "pro",
+      canManageBilling: true,
+      canBuyCredits: true,
+      hasPurchaseHistory: false,
+      resetText: "Renews in 1d",
+      primaryOwnerName: null,
+    });
+
+    const { unmount } = render(
+      <SidebarCreditsSpotlight
+        eligible
+        storageKey="mcpjam:credits-spotlight-seen:org_reload:100:empty"
+        organizationId="org_reload"
+        organizationName="Acme"
+        plan="pro"
+        hasPurchaseHistory={false}
+        meterLabel="Monthly credits"
+        remaining={0}
+        total={5000}
+        resetAt={futureReset}
+        resetText="Renews in 1d"
+        model={model}
+        ownerRecipients={[]}
+        anchor={<button type="button">Credits</button>}
+        onExplorePlans={vi.fn()}
+        onBuyCredits={vi.fn()}
+        onOpenBilling={vi.fn()}
+      />,
+    );
+    unmount();
+
+    // Simulate reload: in-memory Zustand state resets while localStorage persists.
+    useMCPJamLimitDialogStore.setState({
+      isOpen: false,
+      hasPendingLimit: false,
+      outOfCreditsDismissed: false,
+      outOfCreditsDismissedOrganizationId: null,
+      authStatus: "signedIn",
+      notifiedKeys: new Set(),
+      staleWaveKeys: new Set(),
+      shortfall: null,
+    });
+
+    // Ordinary exhaustion refusal stays suppressed for the same cycle.
+    useMCPJamLimitDialogStore.getState().notifyLimitHit({
+      organizationId: "org_reload",
+      runId: "run_after_reload",
+    });
+    expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
+
+    // User-initiated dialog is NOT suppressed.
+    useMCPJamLimitDialogStore.getState().notifyLimitHit({
+      organizationId: "org_reload",
+      userInitiated: true,
+    });
+    expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
+
+    // If a reactive exhaustion modal is already open first, the empty spotlight does not open alongside it.
+    render(
+      <SidebarCreditsSpotlight
+        eligible
+        storageKey="mcpjam:credits-spotlight-seen:org_reload:200:empty"
+        organizationId="org_reload"
+        organizationName="Acme"
+        plan="pro"
+        hasPurchaseHistory={false}
+        meterLabel="Monthly credits"
+        remaining={0}
+        total={5000}
+        resetAt={futureReset}
+        resetText="Renews in 1d"
+        model={model}
+        ownerRecipients={[]}
+        anchor={<button type="button">Credits</button>}
+        onExplorePlans={vi.fn()}
+        onBuyCredits={vi.fn()}
+        onOpenBilling={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByTestId("sidebar-credits-spotlight"),
+    ).not.toBeInTheDocument();
+  });
 });

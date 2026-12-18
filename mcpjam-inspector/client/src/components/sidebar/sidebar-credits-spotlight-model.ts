@@ -56,6 +56,7 @@ export interface ResolveCreditSpotlightInput {
   canBuyCredits: boolean;
   hasPurchaseHistory: boolean;
   autoTopupStatus?: AutoTopupView["status"];
+  autoTopupPaymentIssue?: AutoTopupView["paymentIssue"];
   resetText: string | null;
   primaryOwnerName: string | null;
 }
@@ -89,6 +90,7 @@ export function resolveCreditSpotlightModel(
     canBuyCredits,
     hasPurchaseHistory,
     autoTopupStatus,
+    autoTopupPaymentIssue,
     resetText,
     primaryOwnerName,
   } = input;
@@ -115,14 +117,42 @@ export function resolveCreditSpotlightModel(
   }
 
   if ((canManageBilling || canBuyCredits) && autoTopupStatus === "needs_attention") {
+    if (autoTopupPaymentIssue === "payment_failed" || !autoTopupPaymentIssue) {
+      return {
+        persona: "declined_card",
+        creditState,
+        headline: "Auto-reload is paused",
+        body: isEmpty
+          ? "Your saved card was declined, so auto-reload is paused and your balance reached 0. Update your card to resume."
+          : "Your saved card was declined, so auto-reload could not refill credits. Update your card to turn auto-reload back on.",
+        primaryCta: { label: "Update card", action: "update_card" },
+        secondaryCta: null,
+        tertiaryLink: null,
+        ownerRequestKind: null,
+        primaryOwnerName: null,
+      };
+    }
+
+    if (autoTopupPaymentIssue === "balance_still_low") {
+      return {
+        persona: "declined_card",
+        creditState,
+        headline: "Auto-reload is paused",
+        body: "Your last refill settled an earlier balance and credits are still low. Review usage in Billing before turning auto-reload back on.",
+        primaryCta: { label: "View usage", action: "view_usage" },
+        secondaryCta: null,
+        tertiaryLink: null,
+        ownerRequestKind: null,
+        primaryOwnerName: null,
+      };
+    }
+
     return {
       persona: "declined_card",
       creditState,
-      headline: "Auto-reload is paused",
-      body: isEmpty
-        ? "Your saved card was declined, so auto-reload is paused and your balance reached 0. Update your card to resume."
-        : "Your saved card was declined, so auto-reload could not refill credits. Update your card to turn auto-reload back on.",
-      primaryCta: { label: "Update card", action: "update_card" },
+      headline: "Auto-reload payment under review",
+      body: "Your last auto-reload payment needs review before refills can resume. Contact support instead of retrying the payment.",
+      primaryCta: { label: "Contact support", action: "contact_support" },
       secondaryCta: null,
       tertiaryLink: null,
       ownerRequestKind: null,

@@ -207,6 +207,7 @@ export function SidebarCredits({
     ownerRecipients[0]?.email?.split("@")[0] ||
     null;
   const creditState = isEmptyOnCredits ? "empty" : "low";
+  const spotlightResetAt = resolveCreditSpotlightResetAt(balance);
   const spotlightModel = resolveCreditSpotlightModel({
     creditState,
     isGuest,
@@ -217,13 +218,14 @@ export function SidebarCredits({
     canBuyCredits,
     hasPurchaseHistory: balance?.hasPurchaseHistory ?? false,
     autoTopupStatus: autoTopupView?.status,
+    autoTopupPaymentIssue: autoTopupView?.paymentIssue,
     resetText,
     primaryOwnerName,
   });
   const spotlightScopeKey = isGuest ? "guest" : (organizationId ?? "org");
   const spotlightStorageKey = creditSpotlightStorageKey(
     spotlightScopeKey,
-    resolveCreditSpotlightResetAt(balance),
+    spotlightResetAt,
     creditState,
   );
 
@@ -289,6 +291,8 @@ export function SidebarCredits({
               }
               remaining={creditMeter.remaining}
               total={creditMeter.total}
+              topUpRemaining={topUpRemaining}
+              resetAt={spotlightResetAt}
               resetText={isGuest ? null : resetText}
               model={spotlightModel}
               ownerRecipients={ownerRecipients}
