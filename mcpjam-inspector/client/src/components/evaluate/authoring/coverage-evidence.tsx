@@ -113,26 +113,33 @@ export function BenchmarkEvidence({
             <div>
               {iterations.map(
                 ({ runId, iterationId, caseId, passed, observedAt }, index) => (
-                  <a
-                    key={iterationId}
-                    className="block py-1 underline"
-                    href={scopeNavigationTarget(
-                      buildEvaluatePath({
-                        type: "run-detail",
-                        suiteId: benchmarkId,
-                        runId,
-                        resultPage: { caseKey: caseId, iterationId },
-                      }),
+                  <div key={iterationId}>
+                    <a
+                      className="block py-1 underline"
+                      href={scopeNavigationTarget(
+                        buildEvaluatePath({
+                          type: "run-detail",
+                          suiteId: benchmarkId,
+                          runId,
+                          resultPage: { caseKey: caseId, iterationId },
+                        }),
+                      )}
+                    >
+                      Iteration {index + 1}:{" "}
+                      {passed === undefined
+                        ? "No grade"
+                        : passed
+                          ? "Met"
+                          : "Not met"}{" "}
+                      ({date.format(observedAt)})
+                    </a>
+                    {passed === undefined && (
+                      <p className="text-muted-foreground">
+                        No goal grade for this iteration. Open the run to see
+                        its checks.
+                      </p>
                     )}
-                  >
-                    Iteration {index + 1}:{" "}
-                    {passed === undefined
-                      ? "No grade"
-                      : passed
-                        ? "Met"
-                        : "Not met"}{" "}
-                    ({date.format(observedAt)})
-                  </a>
+                  </div>
                 ),
               )}
             </div>

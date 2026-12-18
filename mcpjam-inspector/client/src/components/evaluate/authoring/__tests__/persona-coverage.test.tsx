@@ -254,6 +254,48 @@ it("groups only explicit references and keeps evidence and Benchmark grades sepa
   ).toContain("/runs/North/cases/case1/iterations/it1");
   expect(screen.getAllByText("1 Journey")).toHaveLength(1);
 });
+it("explains an ungraded iteration only in Details and links to its checks", () => {
+  coverage.mockReturnValue([
+    {
+      goalId: "g1",
+      projectGoalId: "g1",
+      ui: [],
+      api: [],
+      mcp: [],
+      results: [
+        {
+          benchmarkId: "b1",
+          benchmarkName: "North",
+          status: "noGrade",
+          met: 0,
+          graded: 0,
+          iterations: [
+            {
+              runId: "run1",
+              caseId: "case1",
+              iterationId: "it1",
+              observedAt: 1720000000000,
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  render(panel(undefined, "Exhausted", [head], people, [goals[0]], ["b1"]));
+  expect(screen.getByText("No grade")).toBeVisible();
+  const message = screen.getByText(
+    "No goal grade for this iteration. Open the run to see its checks.",
+  );
+  expect(message).not.toBeVisible();
+  fireEvent.click(screen.getByText("Details"));
+  expect(message).toBeVisible();
+  expect(
+    screen
+      .getByRole("link", { name: /Iteration 1: No grade/ })
+      .getAttribute("href"),
+  ).toContain("/runs/run1/cases/case1/iterations/it1");
+  expect(screen.queryByText(/\d+\/\d+ met/)).toBeNull();
+});
 it.each([0, 1, 2, 8])(
   "aligns %i selected Benchmarks with the evidence columns",
   (count) => {
