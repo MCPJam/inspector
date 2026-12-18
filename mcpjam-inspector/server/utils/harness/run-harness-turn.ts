@@ -1107,7 +1107,7 @@ export async function runHarnessTurn(
   const promptIndex = getPromptIndex(messages);
   // Native Eval turns carry only the latest user message, even on resume.
   const gate = streamSink === "none" && promptIndex === 0 &&
-    sourceType === "eval" && !options.evalRequireResume &&
+    ((sourceType === "eval" && !options.evalRequireResume) || sourceType === "swarm") &&
     selectedServers && needsFirstPromptGate(harness, selectedServers.length)
       ? firstPromptGate(harnessAdapter.displayName, selectedServers, options.firstPersonaMessage, options.harnessServerNames, options.harnessDeadlineAt)
       : undefined;
