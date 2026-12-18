@@ -10,7 +10,7 @@ import type { EvalIteration, EvalSuiteRun } from "../types";
 // it — the mount is what these specs care about.
 vi.mock(
   "@/components/shared/actionable-insights/use-insights-envelope",
-  () => ({ useInsightsEnvelope: () => undefined }),
+  () => ({ useInsightsEnvelope: vi.fn() }),
 );
 
 vi.mock("../use-run-insights", () => ({
@@ -28,21 +28,6 @@ vi.mock("../use-run-import-eligibility", () => ({
   })),
 }));
 
-vi.mock("../use-server-quality", () => ({
-  useServerQuality: vi.fn(() => ({
-    result: null,
-    pending: false,
-    requested: false,
-    failedGeneration: false,
-    error: null,
-    requestServerQuality: vi.fn(),
-    unavailable: true,
-  })),
-}));
-
-// Stub the goal-completion judge hook so the rail stays empty in view tests
-// that aren't about the judge panel. Matches the `unavailable: true` shape
-// used for useServerQuality above so callers see no rendered card.
 vi.mock("../use-groundedness", () => ({
   useGroundedness: vi.fn(() => ({
     result: null,
@@ -74,11 +59,15 @@ vi.mock("../use-goal-completion", () => ({
 
 import { useRunInsights } from "../use-run-insights";
 import { useRunImportEligibility } from "../use-run-import-eligibility";
-import { useServerQuality } from "../use-server-quality";
+import { useInsightsEnvelope } from "@/components/shared/actionable-insights/use-insights-envelope";
 import { RunDetailView, RunIterationsSidebar } from "../run-detail-view";
 
+const { legacyRequest } = vi.hoisted(() => ({ legacyRequest: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useMutation: () => vi.fn().mockResolvedValue(undefined),
+  useMutation: (name: string) =>
+    name === "serverQuality:requestServerQuality"
+      ? legacyRequest
+      : vi.fn().mockResolvedValue(undefined),
   useQuery: () => undefined,
   useAction: () => vi.fn().mockResolvedValue(undefined),
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),
@@ -170,6 +159,8 @@ function defaultRunInsightsReturn() {
 
 describe("RunDetailView", () => {
   beforeEach(() => {
+    legacyRequest.mockReset().mockResolvedValue(undefined);
+    vi.mocked(useInsightsEnvelope).mockReset();
     vi.mocked(useRunInsights).mockReturnValue(defaultRunInsightsReturn());
     vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
       matches: false,
@@ -870,29 +861,11 @@ describe("RunDetailView", () => {
     });
   });
 
-  /**
-   * A findings analysis completes the run's analysis without writing the
-   * legacy per-tool result the triage card reads. Showing the card there
-   * left "Waiting for analysis…" on screen forever.
-   */
-  describe("server quality triage card", () => {
-    function renderWithQuality(
-      run: EvalSuiteRun,
-      result: Record<string, unknown> | null,
-      pending = false,
-    ) {
-      vi.mocked(useServerQuality).mockReturnValue({
-        result,
-        pending,
-        requested: false,
-        failedGeneration: false,
-        error: null,
-        requestServerQuality: vi.fn(),
-        unavailable: false,
-      } as unknown as ReturnType<typeof useServerQuality>);
+  describe("saved server quality reports", () => {
+    function renderRun(overrides: Partial<EvalSuiteRun>) {
       return render(
         <RunDetailView
-          selectedRunDetails={run}
+          selectedRunDetails={makeRun(overrides)}
           caseGroupsForSelectedRun={[makeIteration()]}
           source="ui"
           runDetailSortBy="test"
@@ -904,50 +877,70 @@ describe("RunDetailView", () => {
       );
     }
 
-    it("is hidden when a findings analysis completed the run", () => {
-      renderWithQuality(makeRun({ serverQualityStatus: "completed" }), null);
-      expect(screen.queryByText("Waiting for analysis…")).toBeNull();
-    });
-
-    it("still shows a run whose analysis has not been requested yet", () => {
-      renderWithQuality(makeRun(), null);
-      expect(screen.getAllByText("Waiting for analysis…").length).toBeGreaterThan(
-        0,
-      );
-    });
-
-    const placeholder = {
-      summary:
-        "Server quality analysis was cancelled. Open the run again to generate when you are ready.",
+    const report = {
+      summary: "The search tool could handle errors better.",
       generatedAt: 1,
-      modelUsed: "n/a",
+      modelUsed: "openai/gpt-5.4-mini",
       toolInsights: [],
       workflowInsights: [],
     };
 
-    it("is hidden over cancel's placeholder once a findings analysis completed", () => {
-      renderWithQuality(
-        makeRun({ serverQualityStatus: "completed" }),
-        placeholder,
-      );
-      expect(screen.queryByText(/was cancelled/)).toBeNull();
-    });
+    it.each([undefined, "pending", "failed", "completed"] as const)(
+      "never requests or retries legacy analysis for status %s",
+      (serverQualityStatus) => {
+        renderRun({ serverQualityStatus });
+        expect(legacyRequest).not.toHaveBeenCalled();
+        expect(screen.queryByText("Server quality")).toBeNull();
+        expect(screen.queryByText("Waiting for analysis…")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      },
+    );
 
-    it("shows a real legacy result", () => {
-      renderWithQuality(makeRun({ serverQualityStatus: "completed" }), {
-        ...placeholder,
-        summary: "The search tool could handle errors better.",
-        modelUsed: "openai/gpt-5.4-mini",
+    it("ignores a cancellation placeholder after Findings completes", () => {
+      renderRun({
+        serverQualityStatus: "completed",
+        serverQuality: { ...report, modelUsed: "n/a" },
       });
-      expect(
-        screen.getAllByText(/The search tool could handle errors better/)
-          .length,
-      ).toBeGreaterThan(0);
+      expect(screen.queryByText(report.summary)).toBeNull();
     });
 
-    it("shows a pending analysis", () => {
-      renderWithQuality(makeRun({ serverQualityStatus: "pending" }), null, true);
-      expect(screen.getAllByText("Analyzing…").length).toBeGreaterThan(0);
+    it("still shows saved reports without a generation prompt", () => {
+      renderRun({ serverQualityStatus: "completed", serverQuality: report });
+      expect(screen.getAllByText(report.summary).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Run the analysis again/i)).toBeNull();
+      expect(legacyRequest).not.toHaveBeenCalled();
+    });
+
+    it("keeps a current Findings failure visible without a legacy retry", () => {
+      vi.mocked(useInsightsEnvelope).mockReturnValue({
+        schemaVersion: 1,
+        scope: { kind: "eval_run", id: "run-1" },
+        status: "failed",
+        reasonCode: "no_verified_reports",
+        retryable: false,
+        error: { code: "no_verified_reports", message: "No verified reports" },
+        generatedAt: null,
+        updatedAt: 1,
+        summary: null,
+        coverage: {
+          unit: "iterations",
+          analyzed: 0,
+          total: 1,
+          truncated: false,
+          lowConfidence: true,
+        },
+        findings: [],
+        truncation: {
+          truncated: false,
+          omittedFindings: 0,
+          omittedEvidence: 0,
+          contractTruncated: false,
+        },
+      });
+      renderRun({ serverQualityStatus: "failed" });
+      expect(screen.getAllByText(/No verified reports/).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(legacyRequest).not.toHaveBeenCalled();
     });
   });
 });
