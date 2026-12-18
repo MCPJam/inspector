@@ -88,15 +88,35 @@ export async function hostedDesk(
   );
   if (!enabled) return;
   if (!organizationId) throw new Error("Missing organization for this turn.");
-  let bound: { leaseId: string; generation: number } | undefined;
+  const identity = { organizationId, actorUserId, attemptId: randomUUID() };
+  let bound:
+    | {
+        leaseId: string;
+        generation: number;
+        turnId: string;
+        released?: "closed" | "resetting";
+      }
+    | undefined;
   function ref(leaseId: string) {
     if (!bound || leaseId !== bound.leaseId)
       throw new Error("The lease does not belong to this turn.");
-    return bound;
+    return { leaseId, generation: bound.generation };
   }
-  return {
-    identity: { organizationId, actorUserId, attemptId: randomUUID() },
+  const desk: FrontDesk = {
+    identity,
     async request(request) {
+      if (bound?.released) {
+        const { leaseId, turnId, released } = bound;
+        // A new lease has an empty journal. Never let a retry forget a send.
+        const prior = await desk.journal.read({ leaseId, sendKey: turnId });
+        if (
+          prior &&
+          (prior.leaseId !== leaseId ||
+            prior.sendKey !== turnId ||
+            prior.state !== "not_sent")
+        )
+          return { outcome: "ended", leaseId, status: released };
+      }
       const result = answer.parse(
         await service.apply({ action: "requestLease", request }),
       );
@@ -104,10 +124,11 @@ export async function hostedDesk(
         const { leaseId, generation } = result.lease;
         if (
           bound &&
+          !bound.released &&
           (bound.leaseId !== leaseId || bound.generation !== generation)
         )
           throw new Error("The turn changed leases.");
-        bound = { leaseId, generation };
+        bound = { leaseId, generation, turnId: request.turnId };
       }
       return result;
     },
@@ -128,8 +149,13 @@ export async function hostedDesk(
       if (
         result.ok &&
         (result.status === "closed" || result.status === "resetting")
-      )
+      ) {
+        if (bound?.leaseId === leaseId && !bound.released) {
+          bound.released = result.status;
+          identity.attemptId = randomUUID();
+        }
         return "released";
+      }
       if (!result.ok && result.reason === "unsettled_send") return "sending";
       if (!result.ok && result.reason === "open_call") return "forwarded";
       throw new Error("The lease release could not be confirmed.");
@@ -176,4 +202,5 @@ export async function hostedDesk(
       },
     },
   };
+  return desk;
 }
