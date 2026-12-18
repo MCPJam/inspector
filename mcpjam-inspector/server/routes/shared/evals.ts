@@ -1,3 +1,4 @@
+import { observeJourneySkills } from "../../services/evals/benchmark-launch.js";
 import { checkSkillConnection, checkSkillRunner, type ManualSkills } from "../../services/evals/experiment-skill-evidence.js";
 import { scriptedJourneySelectionSchema, unsupportedJourneyLaunch, type HostedJourneyLaunch } from "../../services/evals/scripted-journey-launch.js";
 import type {
@@ -2963,6 +2964,9 @@ export async function prepareEvalRun(
       await checkSkillConnection(selected, serverId, true);
     }
   }
+  const observedJourneySkills = request.benchmark?.review.request.skillScope
+    ? await observeJourneySkills(request.benchmark, clientManager, environmentId, launchHostConfig)
+    : undefined;
   const launchVenue = localAvailable ? "local" as const : "hosted" as const;
   const launchLocalHarness = localAvailable
     ? localHarnessIdOf(harnessOfHostConfig(launchHostConfig))
@@ -3021,6 +3025,7 @@ export async function prepareEvalRun(
     scenarioSelection,
     journey,
     benchmark: request.benchmark,
+    observedJourneySkills,
     matchOptionsOverride,
     namedHostId,
     runGroupId,

@@ -216,6 +216,10 @@ export async function startHostedEval(
         {
           runBearer,
           pluginComputerRuntime: false,
+          ...(benchmark?.review.request.skillScope && {
+            advertiseSkillsExtension: true,
+            lazyConnect: !!benchmark.preview,
+          }),
           ...(mockPin && { mockPin, journeyBinding: journey?.binding ?? benchmark?.binding }),
           ...(journey?.reference && { journeyReferencePin: journey.reference }),
           // Resolve inside the connection to preserve failure ordering.

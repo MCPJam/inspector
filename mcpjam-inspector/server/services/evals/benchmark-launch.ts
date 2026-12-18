@@ -1,9 +1,14 @@
-import {
-  verifyPreview,
-  type TargetManager,
-} from "../../routes/v1/climb-target.js";
+import { verifyPreview } from "../../routes/v1/climb-target.js";
 import { canonicalDigest } from "@mcpjam/sdk/contract";
 import { createHmac } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import type { MCPClientManager } from "@mcpjam/sdk";
+import {
+  assertBenchmarkSkillTarget,
+  type BenchmarkSkillScope,
+} from "./benchmark-skill-scope.js";
+import { observeBenchmarkSkillScope } from "./preview-skill-turn.js";
+import { checkSkillRunner } from "./experiment-skill-evidence.js";
 import type { ConvexHttpClient } from "convex/browser";
 import type {
   PlanEvalBenchmarkBody,
@@ -22,7 +27,10 @@ export type BenchmarkReview = Pick<
   | "verification"
   | "approveNarrowing"
 > & {
-  request: PlanEvalBenchmarkBody & { projectId: string };
+  request: PlanEvalBenchmarkBody & {
+    projectId: string;
+    skillScope?: BenchmarkSkillScope;
+  };
 };
 export type BenchmarkLaunch = {
   review: BenchmarkReview;
@@ -30,14 +38,80 @@ export type BenchmarkLaunch = {
   subject: string;
   preview?: NonNullable<PlanEvalBenchmarkBody["approvedPreview"]>["control"];
   verifyCompletion?: () => Promise<void>;
+  authorizeDiscovery?: () => Promise<void>;
+  skillEndpointDigest?: string;
   mock?: { mockServerId: string; mockVersion: number };
   binding: import("../mock/registry.js").MockRunBinding;
   admissionClient: ConvexHttpClient;
 };
+
+export function journeySkillBinding(benchmark: BenchmarkLaunch) {
+  const serverId = benchmark.review.request.skillScope?.serverId;
+  if (
+    serverId &&
+    benchmark.mock?.mockServerId === serverId &&
+    !benchmark.preview
+  )
+    return { mockVersion: benchmark.mock.mockVersion };
+  if (
+    serverId &&
+    benchmark.preview?.serverId === serverId &&
+    !benchmark.mock &&
+    benchmark.skillEndpointDigest
+  )
+    return { endpointDigest: benchmark.skillEndpointDigest };
+  throw unsupportedJourneyLaunch();
+}
+
+export async function observeJourneySkills(
+  benchmark: BenchmarkLaunch,
+  manager: MCPClientManager,
+  environmentId: string | undefined,
+  host: unknown,
+) {
+  const approved = benchmark.review.request.skillScope;
+  const serverId = benchmark.mock?.mockServerId ?? benchmark.preview?.serverId;
+  const authorize = benchmark.authorizeDiscovery;
+  if (
+    !approved ||
+    !serverId ||
+    serverId !== approved.serverId ||
+    !environmentId ||
+    environmentId !== approved.environmentId ||
+    !authorize
+  )
+    throw unsupportedJourneyLaunch();
+  checkSkillRunner(host);
+  const observed = await observeBenchmarkSkillScope({
+    target: {
+      serverId,
+      serverName: serverId,
+      excludedUris: approved.excludedUris,
+    },
+    manager,
+    access: {
+      environmentId,
+      authorize,
+      target: journeySkillBinding(benchmark),
+    },
+  });
+  if (!isDeepStrictEqual(observed, approved)) throw unsupportedJourneyLaunch();
+  return observed;
+}
+
 export function signBenchmark(
   { review, cellIndex, subject }: BenchmarkLaunch,
-  discovery?: { toolSnapshot: unknown; toolSnapshotDebug: unknown },
+  discovery?: {
+    toolSnapshot: unknown;
+    toolSnapshotDebug: unknown;
+    skillScope?: BenchmarkSkillScope;
+  },
 ) {
+  if (
+    discovery &&
+    !isDeepStrictEqual(discovery.skillScope, review.request.skillScope)
+  )
+    throw unsupportedJourneyLaunch();
   const discoveryHash = discovery && canonicalDigest(discovery);
   const secret = getServiceCredential();
   if (!secret) throw unsupportedJourneyLaunch();
@@ -66,18 +140,28 @@ export function signBenchmark(
 
 export async function verifyBenchmarkPreview(
   benchmark: BenchmarkLaunch | undefined,
-  manager: TargetManager,
+  manager: MCPClientManager,
   open: () => Promise<{
-    manager: TargetManager & { disconnectAllServers(): Promise<unknown> };
+    manager: MCPClientManager;
   }>,
 ) {
   if (benchmark?.preview) {
     const preview = benchmark.preview;
-    await verifyPreview(preview, manager);
+    const verify = async (connection: MCPClientManager) => {
+      if (benchmark.review.request.skillScope) {
+        assertBenchmarkSkillTarget(
+          connection,
+          preview.serverId,
+          journeySkillBinding(benchmark),
+        );
+      }
+      await verifyPreview(preview, connection);
+    };
+    await verify(manager);
     benchmark.verifyCompletion = async () => {
       const fresh = await open();
       try {
-        await verifyPreview(preview, fresh.manager);
+        await verify(fresh.manager);
       } finally {
         await fresh.manager.disconnectAllServers();
       }

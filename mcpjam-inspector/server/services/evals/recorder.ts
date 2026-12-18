@@ -150,6 +150,7 @@ export type RoundLaunch = {
 export type SuiteRunRecorder = {
   reviewedBenchmarkCell?: true;
   benchmarkJourney?: BenchmarkLaunch & { dispatchClient: ConvexHttpClient };
+  journeySkillTarget?: PreviewSkillTarget;
   armExecution?: { ownsExecution: boolean; preflight?: ArmPreflight };
   runId: string;
   suiteId: string;
@@ -740,6 +741,7 @@ export const startSuiteRunWithRecorder = async ({
   caseIds,
   scenarioSelection,
   benchmark,
+  observedJourneySkills,
   journey,
   matchOptionsOverride,
   namedHostId,
@@ -821,6 +823,7 @@ export const startSuiteRunWithRecorder = async ({
   caseIds?: string[];
   scenarioSelection?: ScriptedJourneySelection;
   benchmark?: BenchmarkLaunch;
+  observedJourneySkills?: import("./benchmark-skill-scope.js").BenchmarkSkillScope;
   journey?: HostedJourneyLaunch;
   /**
    * One-off match-option override for this run only. Convex
@@ -962,6 +965,10 @@ export const startSuiteRunWithRecorder = async ({
       toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
       toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
     };
+    if (observedJourneySkills && (!benchmark || !scenarioSelection || manualSkills || experiment ||
+      environmentId !== observedJourneySkills.environmentId ||
+      !isDeepStrictEqual(accountsAtRun, [{ serverId: observedJourneySkills.serverId, connectionIds: [] }])))
+      throw missingJourneyIsolation();
     const mutationArgs = {
       suiteId,
       notes,
@@ -976,7 +983,10 @@ export const startSuiteRunWithRecorder = async ({
       ...discovery,
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),
-      ...(benchmark && { benchmarkProof: signBenchmark(benchmark, discovery), scenarioSelection }),
+      ...(benchmark && { benchmarkProof: signBenchmark(benchmark, {
+        ...discovery,
+        ...(observedJourneySkills && { skillScope: observedJourneySkills }),
+      }), scenarioSelection }),
       ...(scenarioSelection && journey && {
         scenarioSelection,
         journeyHostedProof: signJourneyLaunch(journey, {
@@ -1042,7 +1052,7 @@ export const startSuiteRunWithRecorder = async ({
       // A backend that predates run accounts rejects the argument outright.
       // Every run carries it, so start without it there rather than fail
       // every launch; that backend has nowhere to keep it anyway.
-      if (experiment || evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
+      if (observedJourneySkills || experiment || evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
         throw error;
       }
       const { accountsAtRun: _unsupported, ...older } = mutationArgs;
@@ -1148,7 +1158,7 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const recorder = createSuiteRunRecorder({
-    liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
+    liveSkillsEnabled: manualSkills || observedJourneySkills ? true : experiment?.request.liveSkillsEnabled,
     recordClimbEvidence: Boolean(experiment),
     convexClient,
     suiteId,
@@ -1227,7 +1237,9 @@ export const startSuiteRunWithRecorder = async ({
         if (!scope.success || scope.data.version !== journey.mockVersion) throw missingJourneyIsolation();
         journey.binding.run = scope.data;
       }
-      if (manualSkills) {
+      if (observedJourneySkills) {
+        recorder.journeySkillTarget = liveSkillTarget(observedJourneySkills, response);
+      } else if (manualSkills) {
         if (origin || experiment || !isDeepStrictEqual(response.manualSkills, manualSkills)) {
           throw new Error("The writer did not confirm the selected skill server.");
         }
