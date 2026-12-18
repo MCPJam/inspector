@@ -149,7 +149,7 @@ describe("reviewed Benchmark skills", () => {
             name: "orders/order-lookup",
             ...(name === "readSkillFile" && { path: file }),
           },
-          { toolCallId: "call", messages: [] },
+          { toolCallId: "call", messages: [], context: undefined },
         );
       };
       expect(a.enhancedSystemPrompt).not.toContain("Alpha");
