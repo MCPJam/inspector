@@ -10,6 +10,8 @@ import {
   beginCaniuseCatalogAnalytics,
   settleCaniuseCatalogAnalytics,
 } from "./lib/host-compat/caniuse-analytics";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import { initSentry } from "./lib/sentry";
 import { reportCaught } from "./lib/error-reporting";
 import { ErrorBoundary } from "./components/ui/error-boundary";
@@ -53,7 +55,9 @@ beginCaniuseCatalogAnalytics();
 appRoot.render(
   <StrictMode>
     <ErrorBoundary name="caniuse">
-      <RouterProvider router={router} />
+      <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+        <RouterProvider router={router} />
+      </ClientPageServicesProvider>
     </ErrorBoundary>
   </StrictMode>,
 );

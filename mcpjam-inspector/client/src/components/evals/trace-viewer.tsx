@@ -29,6 +29,7 @@ import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import type { HostSnapshot } from "@/lib/host-snapshot";
 import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { DisplayMode } from "@/stores/ui-playground-store";
@@ -476,6 +477,7 @@ export function TraceViewer({
   // activeHost-only capability scope and ambient presentation (PR #2169).
   const shouldInstallTraceScope =
     hostSnapshot === undefined && activeHost !== undefined;
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
   const [viewMode, setViewMode] = useState<
     "timeline" | "chat" | "raw" | "tools" | "browser" | "steps"
@@ -1211,6 +1213,7 @@ export function TraceViewer({
                   <ActiveHostCapsResolverScope
                     activeHost={activeHost ?? null}
                     hostStyle={DEFAULT_TRACE_HOST_STYLE_FALLBACK}
+                    servers={appServers}
                   >
                     {threadEl}
                   </ActiveHostCapsResolverScope>
@@ -1285,6 +1288,7 @@ export function TraceViewer({
     <HostStyledShell
       hostSnapshot={hostSnapshot}
       activeHost={activeHost ?? null}
+      servers={appServers}
       className={cn(flexFillChrome && "flex min-h-0 min-w-0 flex-1 flex-col")}
     >
       {labelled}

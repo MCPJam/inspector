@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { track } from "@/lib/analytics";
+import {
+  useClientPageServices,
+  type TelemetrySink,
+} from "@/components/client-workspace/client-page-services";
 import { handleCaniuseDegradation } from "./caniuse-analytics";
 import {
   fetchHostCompatCatalog,
@@ -50,11 +53,12 @@ const LOADING_STATE: HostCatalogState = {
   source: null,
 };
 
-function trackCaniuseDegradation(): void {
-  track("host_catalog_degraded", { location: "host_catalog" });
-}
-
+/**
+ * Reports through the page's telemetry sink, so a surface that provides none
+ * records nothing.
+ */
 function reportHostCatalogDegradation(
+  telemetry: TelemetrySink,
   details:
     | {
         status: "fallback";
@@ -68,8 +72,13 @@ function reportHostCatalogDegradation(
 ): void {
   console.warn("[host-catalog] client catalog degraded", details);
   try {
-    if (handleCaniuseDegradation(trackCaniuseDegradation)) return;
-    track("host_catalog_degraded", { location: "host_catalog", ...details });
+    const captureForCaniuse = () =>
+      telemetry("host_catalog_degraded", { location: "host_catalog" });
+    if (handleCaniuseDegradation(captureForCaniuse)) return;
+    telemetry("host_catalog_degraded", {
+      location: "host_catalog",
+      ...details,
+    });
   } catch {
     // Telemetry must not affect catalog loading.
   }
@@ -82,13 +91,15 @@ let inflight: Promise<HostCatalogState> | null = null;
 // next test case (the `.then` below unconditionally wrote `cached`).
 let generation = 0;
 
-async function loadHostCatalog(): Promise<HostCatalogState> {
+async function loadHostCatalog(
+  telemetry: TelemetrySink,
+): Promise<HostCatalogState> {
   const result = await fetchHostCompatCatalog({
     baseUrl: "/api/v1",
     timeoutMs: 8_000,
   }).catch(() => ({ ok: false as const, reason: "network" as const }));
   if (!result.ok) {
-    reportHostCatalogDegradation({
+    reportHostCatalogDegradation(telemetry, {
       status: "error",
       reason: result.reason,
     });
@@ -100,7 +111,7 @@ async function loadHostCatalog(): Promise<HostCatalogState> {
     };
   }
   if (result.source === "bundled") {
-    reportHostCatalogDegradation({
+    reportHostCatalogDegradation(telemetry, {
       status: "fallback",
       source: result.source,
       version: result.version,
@@ -123,6 +134,7 @@ export function resetHostCatalogForTests(): void {
 
 export function useHostCatalog(): HostCatalogState {
   const supplied = useContext(HostCatalogContext);
+  const { telemetry } = useClientPageServices();
   const [state, setState] = useState<HostCatalogState>(cached ?? LOADING_STATE);
 
   useEffect(() => {
@@ -141,7 +153,9 @@ export function useHostCatalog(): HostCatalogState {
     // reset (test isolation) — `mounted` alone only blocks post-unmount writes.
     const effectGeneration = generation;
     if (!inflight) {
-      inflight = loadHostCatalog().then((resolved) => {
+      // One fetch per page load, reported through the sink of whichever
+      // consumer starts it; the Inspector's roots give every page the same.
+      inflight = loadHostCatalog(telemetry).then((resolved) => {
         if (effectGeneration === generation) {
           cached =
             resolved.status === "loading"
@@ -164,7 +178,7 @@ export function useHostCatalog(): HostCatalogState {
     return () => {
       mounted = false;
     };
-  }, [supplied]);
+  }, [supplied, telemetry]);
 
   return supplied ?? state;
 }
