@@ -52,7 +52,8 @@ it.each(["duplicate", "query timeout", "admission timeout"])(
       expect(mutation).not.toHaveBeenCalled();
       return;
     }
-    const [ref, args] = mutation.mock.calls.at(-1)!;
+    const [ref, args, options] = mutation.mock.calls.at(-1)!;
+    expect(options).toEqual({ skipQueue: true });
     expect(getFunctionName(ref)).toBe("testSuites:updateTestSuiteRun");
     expect(args).toEqual({
       runId: "run",
@@ -165,6 +166,8 @@ it.each([false, true])(
           requestInit: { headers: { Authorization: "user" } },
         }),
       ).toThrow();
+      const host = { clientInfo: { name: "reviewed", version: "1" }, mcpProtocolVersion: "2025-11-25" };
+      expect(fixture.bind({ url, ...host })).toMatchObject(host);
       await manager.connectToServer(
         "server",
         fixture.bind({ url, requestInit: { headers: {} } }),

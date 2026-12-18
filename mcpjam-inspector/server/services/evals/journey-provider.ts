@@ -66,6 +66,9 @@ export function hostedFixture(pin: FixturePin) {
         unavailable();
       return {
         url,
+        clientInfo: config.clientInfo,
+        version: config.version,
+        mcpProtocolVersion: config.mcpProtocolVersion,
         preferSSE: false,
         disableSseFallback: true,
         baseFetch: async (input, init) => {
