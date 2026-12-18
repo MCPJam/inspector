@@ -567,5 +567,25 @@ describe("SidebarCreditsSpotlight", () => {
     expect(
       screen.queryByTestId("sidebar-credits-spotlight"),
     ).not.toBeInTheDocument();
+
+    // If credits are restored while the app was closed, observeBalance(org, false)
+    // clears the persisted dismissal so running out again opens the dialog.
+    useMCPJamLimitDialogStore.setState({
+      isOpen: false,
+      hasPendingLimit: false,
+      outOfCreditsDismissed: false,
+      outOfCreditsDismissedOrganizationId: null,
+      balanceOutByOrganization: {},
+      authStatus: "signedIn",
+      notifiedKeys: new Set(),
+      staleWaveKeys: new Set(),
+      shortfall: null,
+    });
+    useMCPJamLimitDialogStore.getState().observeBalance("org_reload", false);
+    useMCPJamLimitDialogStore.getState().notifyLimitHit({
+      organizationId: "org_reload",
+      runId: "run_after_teammate_topup",
+    });
+    expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
   });
 });

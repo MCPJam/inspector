@@ -653,6 +653,9 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
       }),
     observeBalance: (organizationId, out) =>
       set((state) => {
+        if (!out) {
+          clearProactiveEmptyUntil(organizationId ?? null);
+        }
         const key = organizationId ?? "";
         const wasOut = state.balanceOutByOrganization[key];
         if (wasOut === out) return state;
