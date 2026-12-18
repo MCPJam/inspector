@@ -1,4 +1,6 @@
+import { ConvexError } from "convex/values";
 import { expect, it, vi } from "vitest";
+import { logger } from "../../../utils/logger.js";
 import {
   createBackendConnectorResolver,
   createBackendToolCallLedger,
@@ -37,6 +39,30 @@ it("does not request a grant on a disabled project", async () => {
     ...actor,
   });
   expect(service.apply).not.toHaveBeenCalled();
+});
+
+it("runs without the front desk where the backend refuses its read, and says so once", async () => {
+  const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+  const service = stub();
+  // A backend from before the front desk knows no such read.
+  service.read.mockRejectedValue(
+    new ConvexError({ code: "INVALID_WEB_CLIENT_REQUEST" }),
+  );
+  for (let turn = 0; turn < 2; turn++)
+    expect(
+      await hostedDesk(service, "project", actor, serviceCalls(service)),
+    ).toBeUndefined();
+  expect(service.apply).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("front desk"), {
+    code: "INVALID_WEB_CLIENT_REQUEST",
+  });
+  // A read that failed without an answer still stops the turn.
+  service.read.mockRejectedValueOnce(new Error("fetch failed"));
+  await expect(
+    hostedDesk(service, "project", actor, serviceCalls(service)),
+  ).rejects.toThrow("fetch failed");
+  warn.mockRestore();
 });
 
 it("keeps the granted generation on each journal, renewal and release command", async () => {
