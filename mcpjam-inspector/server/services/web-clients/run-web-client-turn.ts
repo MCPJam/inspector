@@ -15,7 +15,15 @@
  * then it goes on there (`web-chat-threads.ts`). A new Playground chat or
  * eval iteration is a new thread, so it never inherits another's chat.
  */
-import { grantError, startTurnLease, turnLeaseDeadline, type GrantFailure, type TurnLease } from "./turn-lease.js";
+import {
+  grantError,
+  keptTurnLease,
+  turnLeaseDeadline,
+  type GrantFailure,
+  type KeptLease,
+  type ReleaseOutcome,
+  type TurnLease,
+} from "./turn-lease.js";
 import type { LeaseRequest } from "./front-desk.js";
 import { webTurnApprover } from "./turn-approval.js";
 export { webTurnApprover } from "./turn-approval.js";
@@ -113,6 +121,11 @@ export type WebClientTurnInput = {
   environment: WebClientEnvironment;
   connectorAuth?: WebConnectorAuth;
   signal?: AbortSignal;
+  /**
+   * The turn's lease across its tries, from recovery: the try goes on under
+   * it and leaves its release to recovery, after the last try.
+   */
+  keptLease?: KeptLease;
   /** Process defaults unless a test or a durable store supplies its own. */
   turnWindows?: TurnWindowStore;
   ledger?: ToolCallLedger;
@@ -205,7 +218,7 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 type TurnRelease = {
-  releasePending?: "sending" | "forwarded" | "unknown";
+  releasePending?: Exclude<ReleaseOutcome, "released">;
   grantFailure?: GrantFailure;
 };
 
@@ -291,6 +304,10 @@ export async function runWebClientTurn(
   const serverOfConnector = new Map<string, string>();
   const opened: string[] = [];
   const desk = env.turnGate?.frontDesk;
+  // A try under recovery goes on under the turn's one lease, which recovery
+  // releases after the last try; a turn run on its own keeps its own.
+  const leases = input.keptLease ?? (desk && keptTurnLease(desk, turnLeaseDeadline(startedAt)));
+  const ownLeases = input.keptLease ? undefined : leases;
   let lease: TurnLease | undefined;
   let released = false;
   const release: TurnRelease = {};
@@ -300,7 +317,7 @@ export async function runWebClientTurn(
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
   const wireCalls = async (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) => {
-    const entries = lease ? await lease.calls() : desk ? [] : ledger.forTurn(turnId);
+    const entries = lease ? await lease.calls() : leases ? [] : ledger.forTurn(turnId);
     for (const entry of entries) {
       if (entry.state !== "refused" || !entry.denial) continue;
       const toolCallId = entry.toolUseId ?? entry.id;
@@ -342,14 +359,14 @@ export async function runWebClientTurn(
     // One deadline for both waits, so a busy local profile never adds its own
     // wait to a busy connector's.
     const waitUntil = Date.now() + (input.connectorWaitMs ?? CONNECTOR_WAIT_MS);
-    if (desk) {
+    if (leases) {
       input.signal?.throwIfAborted();
       // The wait bounds only the retries below; the lease itself must last
       // the whole turn, and an eval's steps on its held page after it.
       const request: LeaseRequest = {
-        ...desk.identity, version: 1, target: input.runtimeId,
+        ...leases.desk.identity, version: 1, target: input.runtimeId,
         projectId: input.projectId, webAccountId: account.webAccountId,
-        turnId, runId: input.runId, deadlineAt: turnLeaseDeadline(startedAt),
+        turnId, runId: input.runId, deadlineAt: leases.deadlineAt,
         ...(input.ownerId ? { ownerId: input.ownerId } : {}),
         accountAffinity: "required", isolation: "fresh_chat",
         servers: [...serverOfConnector.values()].map((serverId) => {
@@ -358,7 +375,7 @@ export async function runWebClientTurn(
           return { serverId, approval: { ...input.approval, ...(policy ? { policy } : {}) } };
         }),
       };
-      let answer = await desk.request(request);
+      let answer = await leases.desk.request(request);
       while (
         answer.outcome === "wait" && answer.holding?.status !== "held" &&
         (answer.reason === "connector_busy" || answer.reason === "account_busy" || answer.reason === "runner_busy")
@@ -370,7 +387,7 @@ export async function runWebClientTurn(
         await pause(delay, input.signal);
         input.signal?.throwIfAborted();
         if (Date.now() >= waitUntil) break;
-        answer = await desk.request(request);
+        answer = await leases.desk.request(request);
       }
       if (answer.outcome !== "granted") {
         release.grantFailure = answer;
@@ -378,8 +395,7 @@ export async function runWebClientTurn(
           throw needsSignIn("signed_out", "sign_in_check", "Sign in to the account to resume the run.");
         throw grantError(answer);
       }
-      lease = startTurnLease(desk, request, answer, serverOfConnector);
-      lease.start();
+      lease = leases.take(request, answer, serverOfConnector);
       input.signal?.throwIfAborted();
     } else {
       await openWindows(
@@ -616,9 +632,9 @@ export async function runWebClientTurn(
    * It never throws: the turn's own result or error stands.
    */
   async function closeWindows() {
-    if (lease && !released) {
+    if (ownLeases && !released) {
       released = true;
-      const outcome = await lease.release();
+      const outcome = await ownLeases.release();
       if (outcome !== "released") release.releasePending = outcome;
     }
     for (const connectorId of opened) {

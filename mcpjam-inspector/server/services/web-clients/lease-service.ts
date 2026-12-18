@@ -102,6 +102,12 @@ export async function hostedDesk(
       throw new Error("The lease does not belong to this turn.");
     return { leaseId, generation: bound.generation };
   }
+  /** The bound lease is over, so a later try asks for a new one. */
+  function ended(leaseId: string, status: "closed" | "resetting") {
+    if (bound?.leaseId !== leaseId || bound.released) return;
+    bound.released = status;
+    identity.attemptId = randomUUID();
+  }
   const desk: FrontDesk = {
     identity,
     async request(request) {
@@ -150,10 +156,7 @@ export async function hostedDesk(
         result.ok &&
         (result.status === "closed" || result.status === "resetting")
       ) {
-        if (bound?.leaseId === leaseId && !bound.released) {
-          bound.released = result.status;
-          identity.attemptId = randomUUID();
-        }
+        ended(leaseId, result.status);
         return "released";
       }
       if (!result.ok && result.reason === "unsettled_send") return "sending";
@@ -199,6 +202,8 @@ export async function hostedDesk(
           result.entry.state !== change.state
         )
           throw new Error("The send settlement could not be confirmed.");
+        // The front desk closes a lease whose send it settles not_sent.
+        if (change.state === "not_sent") ended(leaseId, "closed");
       },
     },
   };

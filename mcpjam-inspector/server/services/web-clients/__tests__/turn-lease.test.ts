@@ -4,7 +4,11 @@ import { ScriptedClient } from "../../../test/support/web-clients/scripted-clien
 import { lateCallAfterClick } from "../../../test/support/web-clients/late-call.js";
 import { isChromiumInstalled } from "../../../utils/browser-rendering-setup.js";
 import { leaseJournal, type LeaseRequest } from "../front-desk.js";
-import { startTurnLease, turnLeaseDeadline } from "../turn-lease.js";
+import {
+  keptTurnLease,
+  startTurnLease,
+  turnLeaseDeadline,
+} from "../turn-lease.js";
 
 function request(...servers: string[]): LeaseRequest {
   return {
@@ -103,6 +107,58 @@ it("lets no renewal outlast the deadline the lease was granted with", async () =
   expect(lease.signal.aborted).toBe(true);
   expect(lease.assertActive).toThrow("The session lease expired");
   await lease.release();
+});
+it("goes on under one lease across a turn's tries, renewing between them, and releases it once", async () => {
+  vi.useFakeTimers({ now: 0 });
+  const fixture = fixtureDesk();
+  const kept = keptTurnLease(fixture.desk, turnLeaseDeadline(0));
+  const input = { ...request("echo"), deadlineAt: kept.deadlineAt };
+  const connectors = new Map([["conn-echo", "echo"]]);
+  const first = await fixture.desk.request(input);
+  if (first.outcome !== "granted") throw new Error("Expected grant");
+  const lease = kept.take(input, first, connectors);
+  await lease.journal.claim("turn", { state: "sending", at: new Date(0).toISOString() });
+  await lease.journal.write("turn", { state: "sent", at: new Date(0).toISOString(), conversationUrl: "chat" });
+  // Recovery reconnects a browser, or waits for a person, between tries.
+  await elapse(fixture.clock, 5 * 60_000);
+  const again = await fixture.desk.request(input);
+  if (again.outcome !== "granted") throw new Error("Expected the same lease");
+  expect(kept.take(input, again, connectors)).toBe(lease);
+  // The retry reads the send the first try confirmed, so it never sends again.
+  expect(await lease.journal.read("turn")).toMatchObject({ state: "sent", conversationUrl: "chat" });
+  const release = vi.spyOn(fixture.desk, "release");
+  expect(await kept.release()).toBe("released");
+  expect(await kept.release()).toBe("released");
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(fixture.holds.size).toBe(0);
+});
+it("takes a new lease for the try after a stop before the click ended the last", async () => {
+  vi.useFakeTimers({ now: 0 });
+  const fixture = fixtureDesk();
+  const kept = keptTurnLease(fixture.desk, turnLeaseDeadline(0));
+  const connectors = new Map([["conn-echo", "echo"]]);
+  const ask = () => ({
+    ...request("echo"),
+    ...fixture.desk.identity,
+    deadlineAt: kept.deadlineAt,
+  });
+  const firstInput = ask();
+  const first = await fixture.desk.request(firstInput);
+  if (first.outcome !== "granted") throw new Error("Expected grant");
+  const lease = kept.take(firstInput, first, connectors);
+  await lease.journal.claim("turn", { state: "sending", at: new Date(0).toISOString() });
+  await lease.journal.notSent?.("turn");
+  const renew = vi.spyOn(fixture.desk, "renew");
+  await elapse(fixture.clock, 2000);
+  // The ended lease renews no more, and the next try asks with a new attempt.
+  expect(renew).not.toHaveBeenCalled();
+  const secondInput = ask();
+  expect(secondInput.attemptId).not.toBe(firstInput.attemptId);
+  const second = await fixture.desk.request(secondInput);
+  if (second.outcome !== "granted") throw new Error("Expected a new grant");
+  expect(second.lease.leaseId).not.toBe(first.lease.leaseId);
+  expect(kept.take(secondInput, second, connectors)).not.toBe(lease);
+  expect(await kept.release()).toBe("released");
 });
 it("prevents dispatch when renewal fails", async () => {
   vi.useFakeTimers({ now: 0 });

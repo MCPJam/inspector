@@ -167,6 +167,68 @@ it("keeps the granted generation on each journal, renewal and release command", 
   await expect(desk.renew(ref.leaseId)).rejects.toThrow();
 });
 
+it("asks for a new lease, under a new attempt id, after a stop before the click ended the last", async () => {
+  const service = stub();
+  service.read.mockResolvedValueOnce(context);
+  const desk = await hostedDesk(
+    service,
+    "project",
+    actor,
+    serviceCalls(service),
+  );
+  if (!desk) throw new Error("Expected a desk");
+  const request = {
+    ...desk.identity,
+    ...account,
+    version: 1 as const,
+    projectId: "project",
+    turnId: "turn",
+    runId: "run",
+    target: "claude-web",
+    isolation: "fresh_chat" as const,
+    accountAffinity: "required" as const,
+    deadlineAt: 1000,
+    servers: [{ serverId: hold.serverId, approval: hold.approval }],
+  };
+  service.apply.mockResolvedValueOnce({
+    outcome: "granted",
+    lease: { ...ref, ...account, expiresAt: 2000, holds: [hold] },
+  });
+  await desk.request(request);
+  service.apply.mockResolvedValueOnce({
+    ok: true,
+    entry: { ...ref, sendKey: "turn", at: 100, state: "not_sent" },
+  });
+  await leaseJournal(desk.journal, ref.leaseId, () => {}).notSent?.("turn");
+  // The front desk closed that lease; another try needs a grant of its own.
+  expect(desk.identity.attemptId).not.toBe(request.attemptId);
+  service.read.mockResolvedValueOnce({
+    ...ref,
+    sendKey: "turn",
+    at: 100,
+    state: "not_sent",
+  });
+  service.apply.mockResolvedValueOnce({
+    outcome: "granted",
+    lease: {
+      ...account,
+      leaseId: "second",
+      generation: 1,
+      expiresAt: 4000,
+      holds: [hold],
+    },
+  });
+  const retry = { ...request, ...desk.identity };
+  expect(await desk.request(retry)).toMatchObject({
+    outcome: "granted",
+    lease: { leaseId: "second" },
+  });
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "requestLease",
+    request: retry,
+  });
+});
+
 it("uses the connector read for the hold, and rejects receipts from another lease", async () => {
   const service = stub();
   const connector = {

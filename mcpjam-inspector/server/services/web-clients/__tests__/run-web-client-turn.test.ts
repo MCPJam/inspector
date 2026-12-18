@@ -34,6 +34,8 @@ import {
   type TurnWindowStore,
 } from "../turn-windows";
 import { runWebClientTurn, webTurnApprover, type WebTurnApproval } from "../run-web-client-turn";
+import { createInMemoryWebReconnectBackend } from "../recovery/in-memory-backend";
+import { runRecoverableWebTurn } from "../recovery/turn-recovery";
 import { turnLeaseDeadline } from "../turn-lease";
 import {
   setWebClientEnvironment,
@@ -164,6 +166,57 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     });
     expect(env.turnGate.open).not.toHaveBeenCalled();
     expect(openBrowser).not.toHaveBeenCalled();
+  });
+
+  it("resumes a confirmed send on recovery's retry under the same lease, and releases it once after the last try", async () => {
+    const fixture = fixtureDesk({ realTime: true });
+    const page = createFixtureWebPageModule(vendor.url);
+    let crashed = false;
+    const env: WebClientEnvironment = {
+      ...environment(),
+      pageModule: {
+        ...page,
+        async replySignals(driver, since) {
+          // The browser dies once, after the send was confirmed.
+          if (!crashed) {
+            crashed = true;
+            throw new RealUiError({ kind: "driver", step: "reply", message: "The browser closed." });
+          }
+          return page.replySignals(driver, since);
+        },
+      },
+      turnGate: { frontDesk: fixture.desk, open: vi.fn(), close: vi.fn() },
+    };
+    const request = vi.spyOn(fixture.desk, "request");
+    const release = vi.spyOn(fixture.desk, "release");
+    const backend = createInMemoryWebReconnectBackend([
+      { webAccountId: "account-1", projectId: "project-1", vendor: "claude", status: "ready", profileVersion: 1 },
+    ]);
+    const result = await runRecoverableWebTurn(
+      {
+        runtimeId: "claude-web",
+        projectId: "project-1",
+        serverIds: ["orders"],
+        prompt: "say hello",
+        runId: "run-1",
+        approval: ALLOW,
+        environment: env,
+        turnWindows: windows,
+        ledger,
+        stepTimeoutMs: 10_000,
+        replyTimeoutMs: 20_000,
+      },
+      { backendFor: () => backend, ledger },
+    );
+    expect(result).toMatchObject({ ok: true, page: { resumed: true } });
+    expect(result).not.toHaveProperty("releasePending");
+    expect(vendor.sends).toEqual(["say hello"]);
+    // Both tries asked as one attempt and went on under its one lease.
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(new Set(request.mock.calls.map(([lease]) => lease.attemptId)).size).toBe(1);
+    expect([...fixture.sends.values()]).toMatchObject([{ state: "sent", settledBy: "ack" }]);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(fixture.holds.size).toBe(0);
   });
 
   it("reports an unsettled send without closing the shared connector", async () => {
