@@ -81,9 +81,9 @@ describe("EvaluateRunPage", () => {
     expect(screen.getByText("Reset verified")).toBeVisible();
     expect(screen.getByText("Journey failed")).toBeVisible();
     for (const [failure, message] of [
-      [{ reason: "timeout" }, "timed out"],
+      [{ reason: "timeout" }, "the account reset timed out"],
       [{ reason: "readback" }, "couldn’t verify the reset"],
-      [{ failedAssertions: ["recovery_deadline"] }, "timed out"],
+      [{ failedAssertions: ["recovery_deadline"] }, "the account reset timed out"],
       [{ failedAssertions: ["first_unfinished"] }, "first task"],
       [{ failedAssertions: ["second_unfinished"] }, "second task"],
       [{}, "couldn’t verify the reset"],
@@ -92,7 +92,7 @@ describe("EvaluateRunPage", () => {
       const notice = screen.getByText(/This account is paused because/);
       expect(notice).toHaveTextContent(message);
       expect(notice).toHaveTextContent(
-        "Ask the project owner to verify the reset before using this account again.",
+        "Ask the project owner to verify that both tasks are back in their original unfinished state before using this account again.",
       );
       expect(screen.queryByRole("button", { name: /repair|retry|replay/i })).toBeNull();
     }
