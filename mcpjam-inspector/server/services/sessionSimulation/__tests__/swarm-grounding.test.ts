@@ -26,6 +26,11 @@ import {
 import type { SetupRecord } from "../../../../shared/swarm-grounding";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { UnauthorizedError } from "@modelcontextprotocol/client";
+import { McpAdmissionError } from "../../../utils/mcp-backpressure";
+import {
+  notifyQueueWaitEnter,
+  notifyQueueWaitExit,
+} from "../../../utils/run-supervisor/pausable-deadline";
 const tool = (name: string, annotations?: Record<string, unknown>) => ({
   serverId: "s",
   name,
@@ -651,5 +656,273 @@ describe("which setup step failed", () => {
     expect(error.partial.reason).toBe("model_failed");
     expect(error.fromTargetServer).toBe(false);
     expect(setupFailureMessage(error.partial)).not.toMatch(/MCP server/);
+  });
+
+  it("classifies queue errors without blaming the user's MCP server, sets fromTargetServer=false, warns on partial writes, and preserves real server errors", async () => {
+    const queueFullErr = await run(async (_host, hooks) => {
+      hooks?.onConnecting?.();
+      throw new McpAdmissionError("mcp_admission_queue_full");
+    });
+    expect(queueFullErr.partial.reason).toBe("queue_full");
+    expect(queueFullErr.fromTargetServer).toBe(false);
+    const fullWithRpm = setupFailureMessage(queueFullErr.partial, undefined, 30);
+    expect(fullWithRpm).toContain("30 requests/min limit");
+    expect(fullWithRpm).not.toContain("Check the server's connection");
+    expect(fullWithRpm).not.toContain("didn't reach your MCP server");
+    expect(setupFailureMessage(queueFullErr.partial)).toContain(
+      "request queue was full",
+    );
+    expect(
+      setupFailureMessage(
+        { ...queueFullErr.partial, writeCallsDispatched: 1 },
+        undefined,
+        30,
+      ),
+    ).toContain("Some test data may already have been created");
+
+    const wrappedWaitErr = await run(async (_host, hooks) => {
+      hooks?.onConnecting?.();
+      throw new Error(
+        "Streamable HTTP error: The request was not sent because the MCP server wait exceeded the request budget.",
+      );
+    });
+    expect(wrappedWaitErr.partial.reason).toBe("queue_wait_exhausted");
+    expect(wrappedWaitErr.fromTargetServer).toBe(false);
+    const waitWithRpm = setupFailureMessage(
+      wrappedWaitErr.partial,
+      undefined,
+      30,
+    );
+    expect(waitWithRpm).toContain("30 requests/min limit");
+    expect(waitWithRpm).not.toContain("Check the server's connection");
+    expect(waitWithRpm).not.toContain("before reaching your MCP server");
+    expect(
+      setupFailureMessage(
+        { ...wrappedWaitErr.partial, writeCallsDispatched: 2 },
+        undefined,
+        30,
+      ),
+    ).toContain("Some test data may already have been created");
+
+    const unavailableErr = await run(async (_host, hooks) => {
+      hooks?.onConnecting?.();
+      throw new McpAdmissionError("mcp_admission_unavailable");
+    });
+    expect(unavailableErr.partial.reason).toBe("queue_unavailable");
+    expect(unavailableErr.fromTargetServer).toBe(false);
+    const unavailMsg = setupFailureMessage(unavailableErr.partial);
+    expect(unavailMsg).toContain("request-queuing service didn't respond");
+    expect(unavailMsg).not.toContain("wasn't contacted");
+    expect(
+      setupFailureMessage({
+        ...unavailableErr.partial,
+        writeCallsDispatched: 1,
+      }),
+    ).toContain("Some test data may already have been created");
+
+    const realServerErr = await run(async (_host, hooks) => {
+      hooks?.onConnecting?.();
+      throw new Error("connect ECONNREFUSED 127.0.0.1:19999");
+    });
+    expect(realServerErr.partial.reason).toBe("transport_failed");
+    expect(realServerErr.fromTargetServer).toBe(true);
+    expect(setupFailureMessage(realServerErr.partial)).toBe(
+      "Setup couldn't reach the MCP server, so this target's conversations didn't run. Check the server's connection, then run it again.",
+    );
+  });
+
+  it("classifies a queue error during a setup write tool call as a queue error, not write_errored", async () => {
+    const createItemExecute = vi
+      .fn()
+      .mockResolvedValueOnce(result("swarm-r-one", "id-1"))
+      .mockRejectedValueOnce(
+        new McpAdmissionError("mcp_admission_wait_exhausted"),
+      );
+    vi.mocked(prepareChatV2).mockResolvedValue({
+      allTools: {
+        create_item: {
+          inputSchema: {} as never,
+          execute: createItemExecute,
+        },
+      },
+      enhancedSystemPrompt: "sys",
+      resolvedTemperature: undefined,
+    } as never);
+    // Simulate AI SDK catching a thrown tool error and letting the LLM finish its turn.
+    vi.mocked(drainAssistantTurn).mockImplementationOnce(async (opts) => {
+      await opts.tools.create_item.execute!(
+        { name: "one" },
+        { toolCallId: "c1", messages: [], context: {} },
+      );
+      await opts.tools.create_item
+        .execute!(
+          { name: "two" },
+          { toolCallId: "c2", messages: [], context: {} },
+        )
+        .catch(() => ({ isError: true }));
+      return {
+        history: [
+          {
+            role: "assistant",
+            content: '{"ready":false,"created":[],"missing":[]}',
+          },
+        ],
+      } as never;
+    });
+
+    const err = await run(async () => ({
+      manager: {
+        listTools: async () => ({
+          tools: [
+            {
+              name: "create_item",
+              inputSchema: { type: "object" },
+              annotations: write,
+            },
+          ],
+        }),
+      } as never,
+      connectedServerIds: ["s"],
+      dispose: async () => {},
+    }));
+
+    expect(err).toBeInstanceOf(SwarmSetupError);
+    expect(err.partial.reason).toBe("queue_wait_exhausted");
+    expect(err.fromTargetServer).toBe(false);
+    // First write succeeded (1), second write was stopped by MCPJam's queue before sending (not counted).
+    expect(err.partial.writeCallsDispatched).toBe(1);
+    expect(setupFailureMessage(err.partial, undefined, 30)).toContain(
+      "Some test data may already have been created",
+    );
+
+    // mcp_admission_unavailable can occur after the request was sent (report failure), so it keeps writeCallsDispatched counted.
+    const unavailSetup = setup();
+    const unavailGate = createSetupToolGate({
+      tools: {
+        create_project: {
+          inputSchema: {} as never,
+          execute: vi.fn(async () => {
+            throw new McpAdmissionError("mcp_admission_unavailable");
+          }),
+        },
+        list_projects: {
+          inputSchema: {} as never,
+          execute: vi.fn(async () => {
+            throw new McpAdmissionError("mcp_admission_wait_exhausted");
+          }),
+        },
+      },
+      catalog: [
+        tool("create_project", write),
+        tool("list_projects", { readOnlyHint: true }),
+      ],
+      setup: unavailSetup,
+      results: new Map(),
+      signal: new AbortController().signal,
+      onQueueError: vi.fn(),
+    });
+    await expect(
+      unavailGate.create_project.execute!(
+        {},
+        { toolCallId: "u1", messages: [], context: {} },
+      ),
+    ).rejects.toThrow();
+    expect(unavailSetup.writeCallsDispatched).toBe(1);
+    expect(unavailSetup.toolCalls[0]?.dispatched).toBe(true);
+
+    // A queue error on a read tool call does not trigger onQueueError (matches judgeReadiness).
+    const readQueueErrors: unknown[] = [];
+    const readGate = createSetupToolGate({
+      tools: {
+        list_projects: {
+          inputSchema: {} as never,
+          execute: vi.fn(async () => {
+            throw new McpAdmissionError("mcp_admission_wait_exhausted");
+          }),
+        },
+      },
+      catalog: [tool("list_projects", { readOnlyHint: true })],
+      setup: setup(),
+      results: new Map(),
+      signal: new AbortController().signal,
+      onQueueError: (e) => readQueueErrors.push(e),
+    });
+    await expect(
+      readGate.list_projects.execute!(
+        {},
+        { toolCallId: "r1", messages: [], context: {} },
+      ),
+    ).rejects.toThrow();
+    expect(readQueueErrors).toHaveLength(0);
+  });
+
+  it("succeeds after a long queue wait (>90s), still times out a slow server at 90s, and stops at 15 min total", async () => {
+    vi.useFakeTimers();
+    try {
+      // 1. Long wait in queue (3 min > 90s), then normal setup completes.
+      vi.mocked(prepareChatV2).mockResolvedValue({
+        allTools: {},
+        enhancedSystemPrompt: "sys",
+        resolvedTemperature: undefined,
+      } as never);
+      vi.mocked(drainAssistantTurn).mockResolvedValueOnce({
+        history: [
+          {
+            role: "assistant",
+            content: '{"ready":true,"created":[],"missing":[]}',
+          },
+        ],
+      } as never);
+      const longQueuePromise = runSwarmSetupTurn({
+        runId: "r",
+        projectId: "p",
+        target: { hostId: "h", targetId: "t" } as never,
+        persona: {} as never,
+        modelDefinition: {} as never,
+        managerFactory: async () => {
+          notifyQueueWaitEnter();
+          await new Promise((r) => setTimeout(r, 3 * 60_000));
+          notifyQueueWaitExit();
+          return {
+            manager: {
+              listTools: async () => ({
+                tools: [{ name: "create_item", inputSchema: { type: "object" }, annotations: write }],
+              }),
+            } as never,
+            connectedServerIds: ["s"],
+            dispose: async () => {},
+          };
+        },
+        convexHttpUrl: "https://test",
+        authHeader: "Bearer token",
+        signal: new AbortController().signal,
+      });
+      await vi.advanceTimersByTimeAsync(3 * 60_000 + 50);
+      const ok = await longQueuePromise;
+      expect(ok.status).toBe("completed");
+
+      // 2. Truly slow server (not in queue) still stops at 90s with reason "timeout".
+      const slowServerPromise = run(
+        async () => new Promise(() => {}),
+      );
+      await vi.advanceTimersByTimeAsync(90_000);
+      const slowErr = await slowServerPromise;
+      expect(slowErr.partial.reason).toBe("timeout");
+
+      // 3. Queue wait exceeding 15 minutes stops with reason "queue_wait_exhausted".
+      const totalCapPromise = run(async () => {
+        notifyQueueWaitEnter();
+        try {
+          return await new Promise(() => {});
+        } finally {
+          notifyQueueWaitExit();
+        }
+      });
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      const capErr = await totalCapPromise;
+      expect(capErr.partial.reason).toBe("queue_wait_exhausted");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

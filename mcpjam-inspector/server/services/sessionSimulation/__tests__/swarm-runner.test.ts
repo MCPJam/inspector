@@ -2643,6 +2643,154 @@ describe("target setup before claims", () => {
     // The sibling target still ran.
     expect(runSyntheticHostSessionMock).toHaveBeenCalledTimes(2);
   });
+
+  it("reports queue_wait_exhausted with the request-limit message when runTimeoutMs expires during a setup slot wait, and skips it on Stop Run", async () => {
+    const { withSetupSlot } = await import("../setup-concurrency");
+
+    // Case 1: runTimeoutMs expires while waiting for the single setup slot at 10 req/min.
+    let releaseHolder!: () => void;
+    const holderReady = new Promise<void>((resolve) => {
+      void withSetupSlot(
+        {
+          swarmRunId: "swarm-slot-timeout",
+          serverIds: ["server-1"],
+          requestsPerMinute: 10,
+          signal: new AbortController().signal,
+        },
+        () => {
+          resolve();
+          return new Promise<void>((r) => {
+            releaseHolder = r;
+          });
+        },
+      );
+    });
+    await holderReady;
+
+    let mints = 0;
+    const getBearer = async () => `token-${++mints}`;
+
+    const callOrder: string[] = [];
+    reportAttemptMock.mockImplementation(async (_url, _bearer, args: any) => {
+      callOrder.push(`report:${args.sessionIdx}:${args.errorCode}`);
+      return { ok: true, applied: true };
+    });
+    finalizePendingAttemptsMock.mockImplementation(
+      async (_url, _bearer, args: any) => {
+        callOrder.push(`finalize:${args.errorCode}`);
+      },
+    );
+
+    try {
+      await startJourneyRun(
+        baseOpts({
+          hosts: [{ ...HOST, targetId: "waiting" }],
+          setupWrites: true,
+          sessionsPerTarget: 2,
+          budgets: { runTimeoutMs: 200 },
+          getBearer,
+          swarmMcpTraffic: {
+            swarmRunId: "swarm-slot-timeout",
+            requestsPerMinute: 10,
+          },
+        }),
+      );
+    } finally {
+      releaseHolder();
+    }
+
+    // Slot was never acquired: no setup turn ran or retried.
+    expect(setupTurnMock).not.toHaveBeenCalled();
+    // Both the grounding report and the target-cleanup attempt reports must
+    // re-resolve a fresh bearer rather than reusing the pre-wait token-1.
+    expect(reportTargetGroundingMock.mock.calls[0]?.[1]).not.toBe("token-1");
+    for (const call of reportAttemptMock.mock.calls) {
+      expect(call[1]).not.toBe("token-1");
+    }
+    const terminals = reportAttemptMock.mock.calls
+      .map((c) => c[2] as any)
+      .filter((a) => a.targetId === "waiting" && a.status !== "running");
+    expect(terminals).toHaveLength(2);
+    for (const terminal of terminals) {
+      expect(terminal).toMatchObject({
+        status: "failed",
+        errorCode: "prerequisites_unavailable",
+      });
+      expect(terminal.errorMessage).toContain("10 requests/min");
+      expect(terminal.errorMessage).toContain("MCPJam's request queue");
+      expect(terminal.errorMessage).not.toContain("Run exceeded its");
+    }
+    // Terminal setup reports landed BEFORE the run-level run_timeout sweep so
+    // the backend's pending-only finalizer cannot replace their message.
+    const finalizeIdx = callOrder.indexOf("finalize:run_timeout");
+    expect(finalizeIdx).toBeGreaterThan(-1);
+    expect(callOrder.indexOf("report:0:prerequisites_unavailable")).toBeLessThan(
+      finalizeIdx,
+    );
+    expect(callOrder.indexOf("report:1:prerequisites_unavailable")).toBeLessThan(
+      finalizeIdx,
+    );
+
+    // Case 2: Stop Run during the same slot wait must NOT report the request-limit message.
+    reportAttemptMock.mockReset().mockResolvedValue({ ok: true, applied: true });
+    reportTargetGroundingMock.mockReset().mockResolvedValue({});
+    finalizePendingAttemptsMock.mockReset().mockResolvedValue(undefined);
+    setupTurnMock.mockReset();
+
+    let releaseHolder2!: () => void;
+    const holderReady2 = new Promise<void>((resolve) => {
+      void withSetupSlot(
+        {
+          swarmRunId: "swarm-slot-stop",
+          serverIds: ["server-1"],
+          requestsPerMinute: 10,
+          signal: new AbortController().signal,
+        },
+        () => {
+          resolve();
+          return new Promise<void>((r) => {
+            releaseHolder2 = r;
+          });
+        },
+      );
+    });
+    await holderReady2;
+
+    const stopController = new AbortController();
+    setTimeout(() => stopController.abort(new Error("stop run")), 50);
+
+    try {
+      await startJourneyRun(
+        baseOpts({
+          hosts: [{ ...HOST, targetId: "waiting" }],
+          setupWrites: true,
+          sessionsPerTarget: 2,
+          budgets: { runTimeoutMs: 10_000 },
+          abortSignal: stopController.signal,
+          swarmMcpTraffic: {
+            swarmRunId: "swarm-slot-stop",
+            requestsPerMinute: 10,
+          },
+        }),
+      );
+    } finally {
+      releaseHolder2();
+    }
+
+    expect(setupTurnMock).not.toHaveBeenCalled();
+    expect(reportTargetGroundingMock).not.toHaveBeenCalled();
+    expect(reportAttemptMock).not.toHaveBeenCalled();
+    expect(finalizePendingAttemptsMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ errorCode: "runner_shutdown" }),
+    );
+    const stopFinalizeMsg =
+      (finalizePendingAttemptsMock.mock.calls[0]?.[2] as any)?.errorMessage ??
+      "";
+    expect(stopFinalizeMsg).not.toContain("10 requests/min");
+    expect(stopFinalizeMsg).not.toContain("MCPJam's request queue");
+  });
 });
 
 describe("swarm durable cancellation response", () => {

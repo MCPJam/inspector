@@ -632,6 +632,7 @@ async function createAndStartJourneyRun(
       ...(frozenBudgets.budgets ? { budgets: frozenBudgets.budgets } : {}),
       ...(created.sessions?.length ? { sessionFunding: created.sessions } : {}),
       setupWrites: snapshot.setupWrites,
+      ...(input.swarmMcpTraffic ? { swarmMcpTraffic: input.swarmMcpTraffic } : {}),
       goal: snapshot.goal,
       // Whether this run is rubric-graded at all. The runner only needs
       // the yes/no — the criteria themselves come back from the claim, so
@@ -711,7 +712,7 @@ async function createAndStartJourneyRun(
           // live config's.
           host.clientCapabilities,
           {
-            accessScope: "project_member",
+            accessScope: "project_member", refreshBearer: getRunBearer,
             swarmMcpTraffic: input.swarmMcpTraffic,
             ...(hooks?.clientDriver
               ? {

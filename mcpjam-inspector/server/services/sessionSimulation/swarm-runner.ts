@@ -366,6 +366,7 @@ export type JourneyManagerFactory = (
 
 export interface StartJourneyRunOptions {
   setupWrites?: boolean;
+  swarmMcpTraffic?: { swarmRunId: string; requestsPerMinute?: number };
   goal?: string;
   runId: string;
   projectId: string;
@@ -1239,8 +1240,12 @@ async function runJourneyFanOut(
           managerFactory,
           convexHttpUrl,
           bearer,
+          getBearer,
           signal: targetSignal,
           sponsored: targetSponsored,
+          swarmMcpTraffic: opts.swarmMcpTraffic,
+          isRunTimeout: () =>
+            runDeadline.firedClock() === "run" && !abortSignal?.aborted,
         });
       }
 
@@ -2315,7 +2320,12 @@ async function runJourneyFanOut(
       // a misleading terminal on a cancelled run. Leave them `pending` and let
       // `finalizeRun` (or the spend-cap path) classify them — the same
       // reasoning as the `stopScheduling()` early return in the session loop.
-      if (targetSignal.aborted) {
+      const slotWaitExhaustedOnRunTimeout =
+        err instanceof SwarmSetupError &&
+        err.partial.reason === "queue_wait_exhausted" &&
+        runDeadline.firedClock() === "run" &&
+        !abortSignal?.aborted;
+      if (targetSignal.aborted && !slotWaitExhaustedOnRunTimeout) {
         logEvent("target.worker_aborted", {
           runId,
           hostId,
@@ -2386,14 +2396,12 @@ async function runJourneyFanOut(
       // claim; an idempotent re-claim with the same chatSessionId) and every
       // never-claimed pending, reporting each `failed`.
       //
-      // `bearer` is undefined only when the failure WAS the initial mint, so
-      // try once more — a transient mint failure should not also cost us the
-      // cleanup. If that fails too there is no credential to write with; say so
-      // rather than throwing out of the catch, which would take the worker (and
-      // with it the other targets and the run-level finalize) down. The
-      // stale-run cron is the backstop for what stays pending.
+      // Always re-resolve before cleanup: `bearer` may have expired during a
+      // long setup or slot wait. Fall back to the prior `bearer` on a transient
+      // mint error; if neither is available, log rather than throwing out of
+      // the catch (which would take down the worker and run-level finalize).
       const cleanupBearer =
-        bearer ?? (await getBearer().catch(() => undefined));
+        (await getBearer().catch(() => undefined)) ?? bearer;
       if (!cleanupBearer) {
         logger.error(
           "[swarm.runner] no credential to finalize this target's attempts; leaving them for the stale-run sweep",
@@ -2430,7 +2438,11 @@ async function runJourneyFanOut(
         webAccountFailure ??
         signInMessage ??
         (err instanceof SwarmSetupError && !signInFailure
-          ? setupFailureMessage(err.partial, err.platformFailure)
+          ? setupFailureMessage(
+              err.partial,
+              err.platformFailure,
+              opts.swarmMcpTraffic?.requestsPerMinute,
+            )
           : undefined);
       const failureCode = webAccountFailure
         ? "web_account_unavailable"

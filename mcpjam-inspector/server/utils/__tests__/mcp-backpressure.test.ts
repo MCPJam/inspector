@@ -574,4 +574,89 @@ describe("MCP request admission", () => {
     expect(c.admit).not.toHaveBeenCalled();
     expect(upstream).toHaveBeenCalledTimes(1);
   });
+
+  it("pauses a setup pausable deadline while waiting in the real backpressure queue, and aborts on Stop Run", async () => {
+    vi.useFakeTimers();
+    try {
+      const { runWithQueueWaitObserver, withPausableDeadline } = await import(
+        "../run-supervisor/pausable-deadline"
+      );
+
+      // 1. Wait 120s (> 90s active budget) in real createMcpBackpressureFetch, then succeed.
+      let checks = 0;
+      const c = coordinator();
+      vi.mocked(c.admit).mockImplementation(async () => {
+        checks++;
+        if (checks <= 4) {
+          return {
+            allowed: false,
+            retryAfterMs: 30_000,
+            reason: "rate_limited",
+          };
+        }
+        return { allowed: true, retryAfterMs: 0, reason: "ready" };
+      });
+      const upstream = vi.fn(async () => new Response("ok"));
+      const bpFetch = createMcpBackpressureFetch({
+        key: "pausable-real-queue",
+        fetch: upstream,
+        coordinator: c,
+        swarm: { queueBudgetMs: 180_000 },
+        jitter: () => 0,
+      });
+
+      const deadline = withPausableDeadline(undefined, {
+        activeMs: 90_000,
+        totalMs: 15 * 60_000,
+        label: "setup",
+      });
+      try {
+        const resPromise = runWithQueueWaitObserver(deadline, () =>
+          bpFetch(url, post),
+        );
+        await vi.advanceTimersByTimeAsync(120_000 + 1_000);
+        const res = await resPromise;
+        expect(res.ok).toBe(true);
+        expect(deadline.signal.aborted).toBe(false);
+        expect(upstream).toHaveBeenCalledTimes(1);
+      } finally {
+        deadline.dispose();
+      }
+
+      // 2. Stop Run (parent abort) interrupts real createMcpBackpressureFetch immediately.
+      const stopRun = new AbortController();
+      const c2 = coordinator();
+      vi.mocked(c2.admit).mockResolvedValue({
+        allowed: false,
+        retryAfterMs: 60_000,
+        reason: "rate_limited",
+      });
+      const bpFetch2 = createMcpBackpressureFetch({
+        key: "pausable-real-abort",
+        fetch: vi.fn(async () => new Response("ok")),
+        coordinator: c2,
+        swarm: { queueBudgetMs: 180_000 },
+        jitter: () => 0,
+      });
+      const stopDeadline = withPausableDeadline(stopRun.signal, {
+        activeMs: 90_000,
+        totalMs: 15 * 60_000,
+        label: "setup",
+      });
+      try {
+        const stoppedPromise = runWithQueueWaitObserver(stopDeadline, () =>
+          bpFetch2(url, post),
+        );
+        await vi.advanceTimersByTimeAsync(100);
+        stopRun.abort(new DOMException("Run stopped", "AbortError"));
+        await expect(stoppedPromise).rejects.toMatchObject({
+          name: "AbortError",
+        });
+      } finally {
+        stopDeadline.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
