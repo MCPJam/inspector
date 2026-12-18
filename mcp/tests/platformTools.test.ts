@@ -178,6 +178,7 @@ const PLAIN_TOOLS = [
   "refresh_mock_server",
   "get_mock_forwarding_policy",
   "set_mock_forwarding_policy",
+  "get_eval_coverage",
   "plan_eval_benchmark",
   "run_eval_benchmark",
   "pin_eval_benchmark_journey",
@@ -577,8 +578,6 @@ describe("platform tool registration", () => {
     expect(released).not.toContain("list_directory_submissions");
     expect(released).not.toContain("get_eval_iteration_origin");
     const journeys = [
-      "get_eval_persona_accounts",
-      "set_eval_persona_account",
       "list_eval_journeys",
       "get_eval_journey_revision",
       "save_eval_journey",
@@ -700,6 +699,7 @@ describe("platform tool registration", () => {
       "end_mock_sign_in",
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
+      "get_eval_coverage",
       "plan_eval_benchmark",
       "run_eval_benchmark",
       "pin_eval_benchmark_journey",

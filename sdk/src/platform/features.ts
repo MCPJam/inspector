@@ -239,6 +239,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   end_mock_sign_in: "mock-servers",
   get_mock_forwarding_policy: "mock-servers",
   set_mock_forwarding_policy: "mock-servers",
+  get_eval_coverage: "evals-preview",
   plan_eval_benchmark: "evals-preview",
   run_eval_benchmark: "evals-preview",
   pin_eval_benchmark_journey: "evals-preview",
@@ -546,6 +547,19 @@ export function operationFeature(name: string): OperationFeature | undefined {
  */
 export type FeatureAvailability = Readonly<Record<string, boolean | undefined>>;
 
+// New hosted operations require one selected membership even for a single flag.
+const scopedPreviewRequirements: Readonly<
+  Record<string, readonly PlatformFeatureKey[]>
+> = {
+  get_eval_coverage: [],
+  get_eval_persona_accounts: ["eval-account-selection"],
+  set_eval_persona_account: ["eval-account-selection"],
+};
+
+export function isScopedPreviewOperation(name: string): boolean {
+  return Object.hasOwn(scopedPreviewRequirements, name);
+}
+
 // Compound gates must be satisfied by one organization, not the union.
 const previewRequirements: Readonly<
   Record<string, readonly PlatformFeatureKey[]>
@@ -586,13 +600,24 @@ export interface PlatformFeatureReport {
  */
 export function featureAvailabilityFromReport(
   report: Pick<PlatformFeatureReport, "enabled"> &
-    Partial<Pick<PlatformFeatureReport, "organizations">>
+    Partial<Pick<PlatformFeatureReport, "organizations">>,
+  organizationId?: string
 ): FeatureAvailability {
   const known: ReadonlySet<string> = new Set(PLATFORM_FEATURE_KEYS);
   const features: Record<string, boolean> = Object.fromEntries(
     report.enabled.filter((key) => known.has(key)).map((key) => [key, true])
   );
   if (features["evals-preview"]) {
+    const rows = report.organizations ?? [];
+    const selected = organizationId === undefined
+      ? rows
+      : rows.filter((row) => row.organizationId === organizationId);
+    const target = selected.length === 1 ? selected[0] : undefined;
+    if (target?.organizationId && target.enabled.includes("evals-preview")) {
+      for (const [name, required] of Object.entries(scopedPreviewRequirements)) {
+        if (required.every((key) => target.enabled.includes(key))) features[name] = true;
+      }
+    }
     for (const [name, required] of Object.entries(previewRequirements)) {
       if (
         report.organizations?.some(
@@ -620,7 +645,7 @@ export function isOperationAvailable(
   if (feature === null) return true;
   if (!featureOn(features, feature)) return false;
   return (
-    !Object.hasOwn(previewRequirements, name) ||
+    (!isScopedPreviewOperation(name) && !Object.hasOwn(previewRequirements, name)) ||
     (Object.hasOwn(features, name) && features[name] === true)
   );
 }

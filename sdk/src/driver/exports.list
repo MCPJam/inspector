@@ -3542,6 +3542,8 @@ platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
 platform:estimateEvalJourneyOperation	app-internal
 platform:estimateEvalJourneySchema	app-internal
+platform:evalCoverageQuerySchema	app-internal
+platform:evalCoverageRowSchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:evalPersonaAccountChange	app-internal
 platform:evalPersonaAccountsSchema	app-internal
@@ -3580,6 +3582,7 @@ platform:getDirectorySubmissionToolTestsOperation	app-internal
 platform:getEnvironmentCapabilitiesOperation	not-applicable undocumented
 platform:getEnvironmentOperation	app-internal
 platform:getEvalCaseOperation	app-internal
+platform:getEvalCoverageOperation	app-internal
 platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
 platform:getEvalIterationOriginOperation	app-internal
@@ -3659,6 +3662,7 @@ platform:isFeatureUnavailable	not-applicable undocumented
 platform:isOperationAvailable	not-applicable undocumented
 platform:isPlatformApiError	app-internal
 platform:isPlatformResourceType	not-applicable undocumented
+platform:isScopedPreviewOperation	app-internal
 platform:launchGoalRunOperation	app-internal
 platform:launchJourneyRunOperation	not-applicable undocumented
 platform:launchSwarmRunKeyedInput	app-internal

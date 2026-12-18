@@ -36,6 +36,7 @@ import serverSkills from "./server-skills.js";
 import exporter from "./export.js";
 import evals from "./evals.js";
 import evalPersonaAccounts from "./eval-persona-accounts.js";
+import evalCoverage from "./eval-coverage.js";
 import evalJourneys from "./eval-journeys.js";
 import clients from "./clients.js";
 import harness from "./harness.js";
@@ -230,6 +231,7 @@ v1.route("/", serverSkills);
 v1.route("/", exporter);
 v1.route("/", evals);
 v1.route("/", evalPersonaAccounts);
+v1.route("/", evalCoverage);
 v1.route("/", evalJourneys);
 v1.route("/", readiness);
 // Evaluation report PDFs (guest-DENIED: a report belongs to a project member).

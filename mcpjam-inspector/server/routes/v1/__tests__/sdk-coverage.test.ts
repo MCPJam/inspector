@@ -438,6 +438,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "getEvalPersonaAccounts",
   "put /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts":
     "setEvalPersonaAccount",
+  "get /projects/{projectId}/eval-coverage": "getEvalCoverage",
   "get /projects/{projectId}/eval-journeys": "listEvalJourneys",
   "post /projects/{projectId}/eval-journeys/estimate": "estimateEvalJourney",
   "post /projects/{projectId}/eval-journeys/run": "runEvalJourney",

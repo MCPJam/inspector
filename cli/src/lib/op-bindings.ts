@@ -86,6 +86,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_climbs: { command: "cloud climbs list" },
   request_benchmark_approval: hostedPreview,
   get_benchmark_approval: hostedPreview,
+  get_eval_coverage: hostedPreview,
   plan_eval_benchmark: hostedPreview,
   run_eval_benchmark: hostedPreview,
   pin_eval_benchmark_journey: hostedPreview,

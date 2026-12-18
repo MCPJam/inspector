@@ -2570,6 +2570,7 @@ describe("operation catalog consistency", () => {
     end_mock_sign_in: { mock: "m", signIn: "s" },
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
+    get_eval_coverage: { project: "p" },
     plan_eval_benchmark: { project: "p", suiteId: "s", repetitions: 1 },
     run_eval_benchmark: {
       project: "p", suiteId: "s", repetitions: 1, planHash: "a".repeat(64),
