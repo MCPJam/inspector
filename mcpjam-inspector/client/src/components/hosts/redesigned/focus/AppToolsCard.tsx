@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Switch } from "@mcpjam/design-system/switch";
 import {
   Tooltip,
@@ -16,16 +17,37 @@ type DraftChange = (updater: (prev: Draft) => Draft) => void;
 type AppToolsKey = "mcpApps" | "webmcp";
 
 /**
- * Write one leaf of `mcpProfile.apps.appTools`. Absent means on, so only
- * `false` is stored, unless the client already recorded a measured `true`.
- * Collapses back to absence so switching off and on mints no new config row.
+ * Remembers that the client recorded a measured `true`. Switching off leaves
+ * only `false` in the draft, so the `true` has to come back from here when the
+ * switch goes on again. Mount the card keyed by client so it never carries
+ * over to another one.
  */
-export function withAppTools(prev: Draft, key: AppToolsKey, on: boolean): Draft {
+function useMeasuredTrue(stored: boolean | undefined): boolean {
+  const [measuredTrue, setMeasuredTrue] = useState(stored === true);
+  useEffect(() => {
+    if (stored === true) setMeasuredTrue(true);
+  }, [stored]);
+  return measuredTrue;
+}
+
+/**
+ * Write one leaf of `mcpProfile.apps.appTools`. Absent means on, so only
+ * `false` is stored; switching back on restores a measured `true` when the
+ * client had one (`measuredTrue`) and otherwise collapses to absence, so
+ * switching off and on mints no new config row.
+ */
+export function withAppTools(
+  prev: Draft,
+  key: AppToolsKey,
+  on: boolean,
+  measuredTrue = false,
+): Draft {
   const base: HostConfigMcpProfileV1 = prev.mcpProfile ?? { profileVersion: 1 };
   const apps = { ...(base.apps ?? {}) };
   const appTools = { ...(apps.appTools ?? {}) };
   if (!on) appTools[key] = false;
-  else if (appTools[key] !== true) delete appTools[key];
+  else if (appTools[key] === true || measuredTrue) appTools[key] = true;
+  else delete appTools[key];
   if (Object.keys(appTools).length > 0) apps.appTools = appTools;
   else delete apps.appTools;
   const updated: HostConfigMcpProfileV1 = {
@@ -38,12 +60,17 @@ export function withAppTools(prev: Draft, key: AppToolsKey, on: boolean): Draft 
   };
 }
 
-/** Write `mcpProfile.webmcp` with the same absent-means-on rule. */
-export function withWebmcp(prev: Draft, on: boolean): Draft {
+/** Write `mcpProfile.webmcp` with the same rules as {@link withAppTools}. */
+export function withWebmcp(
+  prev: Draft,
+  on: boolean,
+  measuredTrue = false,
+): Draft {
   const base: HostConfigMcpProfileV1 = prev.mcpProfile ?? { profileVersion: 1 };
   const updated: HostConfigMcpProfileV1 = { ...base };
   if (!on) updated.webmcp = false;
-  else if (updated.webmcp !== true) delete updated.webmcp;
+  else if (updated.webmcp === true || measuredTrue) updated.webmcp = true;
+  else delete updated.webmcp;
   return {
     ...prev,
     mcpProfile: isMcpProfileEmpty(updated) ? undefined : updated,
@@ -90,8 +117,10 @@ export function CapabilitySwitchRow({
 }
 
 /**
- * Whether the model can call tools an MCP App's view offers. Each row shows
- * only once a client other than MCPJam has been measured for it.
+ * Whether the model can call tools an MCP App's view offers. A row shows once
+ * a client other than MCPJam has been measured for it, or when this client
+ * already stores a value: a switch someone set another way (the API, a
+ * duplicated client) must stay visible so it can be undone.
  */
 export function AppToolsCard({
   draft,
@@ -100,10 +129,14 @@ export function AppToolsCard({
   draft: Draft;
   onDraftChange: DraftChange;
 }) {
-  const showMcpApps = useCatalogFieldHasData("appTools.mcpApps");
-  const showWebmcp = useCatalogFieldHasData("appTools.webmcp");
-  if (!showMcpApps && !showWebmcp) return null;
   const stored = draft.mcpProfile?.apps?.appTools;
+  const mcpAppsMeasured = useCatalogFieldHasData("appTools.mcpApps");
+  const webmcpMeasured = useCatalogFieldHasData("appTools.webmcp");
+  const mcpAppsTrue = useMeasuredTrue(stored?.mcpApps);
+  const webmcpTrue = useMeasuredTrue(stored?.webmcp);
+  const showMcpApps = mcpAppsMeasured || stored?.mcpApps !== undefined;
+  const showWebmcp = webmcpMeasured || stored?.webmcp !== undefined;
+  if (!showMcpApps && !showWebmcp) return null;
   return (
     <section
       data-testid="app-tools-card"
@@ -120,7 +153,9 @@ export function AppToolsCard({
           label="App tools (MCP Apps)"
           stored={stored?.mcpApps}
           onChange={(on) =>
-            onDraftChange((prev) => withAppTools(prev, "mcpApps", on))
+            onDraftChange((prev) =>
+              withAppTools(prev, "mcpApps", on, mcpAppsTrue),
+            )
           }
         />
       ) : null}
@@ -129,7 +164,9 @@ export function AppToolsCard({
           label="App tools (WebMCP)"
           stored={stored?.webmcp}
           onChange={(on) =>
-            onDraftChange((prev) => withAppTools(prev, "webmcp", on))
+            onDraftChange((prev) =>
+              withAppTools(prev, "webmcp", on, webmcpTrue),
+            )
           }
         />
       ) : null}
@@ -138,8 +175,8 @@ export function AppToolsCard({
 }
 
 /**
- * Whether the model can use a web page's own WebMCP tools. Shows only once a
- * client other than MCPJam has been measured for it.
+ * Whether the model can use a web page's own WebMCP tools. Shows under the
+ * same rule as {@link AppToolsCard}'s rows.
  */
 export function WebmcpCard({
   draft,
@@ -148,8 +185,10 @@ export function WebmcpCard({
   draft: Draft;
   onDraftChange: DraftChange;
 }) {
-  const show = useCatalogFieldHasData("webmcp");
-  if (!show) return null;
+  const stored = draft.mcpProfile?.webmcp;
+  const measured = useCatalogFieldHasData("webmcp");
+  const measuredTrue = useMeasuredTrue(stored);
+  if (!measured && stored === undefined) return null;
   return (
     <section
       data-testid="webmcp-card"
@@ -163,8 +202,10 @@ export function WebmcpCard({
       </div>
       <CapabilitySwitchRow
         label="WebMCP"
-        stored={draft.mcpProfile?.webmcp}
-        onChange={(on) => onDraftChange((prev) => withWebmcp(prev, on))}
+        stored={stored}
+        onChange={(on) =>
+          onDraftChange((prev) => withWebmcp(prev, on, measuredTrue))
+        }
       />
     </section>
   );

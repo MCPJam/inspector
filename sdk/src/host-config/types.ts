@@ -430,6 +430,12 @@ export type HostConfigMcpProfileV1 = {
   // Whether the client drives MRTR retry rounds at all. WHICH elicitation
   // modes it fulfills stays in `clientCapabilities.elicitation`.
   mrtrSupport?: MrtrSupport;
+  // Whether the chat model may use a web page's own WebMCP tools (the
+  // Browser's page tools and the `browser_webmcp_*` verbs). Not an MCP
+  // capability: WebMCP is a browser API. Absent -> on, as MCPJam does today;
+  // only an explicit `false` turns it off. An explicit `true` is a measured
+  // fact, kept distinct from "not yet tested" (absent).
+  webmcp?: boolean;
   // Whether cancelling an in-flight tool call reaches the server, or only ends
   // the turn locally while the server runs it to completion.
   //
@@ -446,12 +452,6 @@ export type HostConfigMcpProfileV1 = {
   // `modern` even though its mechanism is `notifications/cancelled`. What is
   // modeled is whether the host cancels on that era's connections, not which
   // message it sends.
-  // Whether the chat model may use a web page's own WebMCP tools (the
-  // Browser's page tools and the `browser_webmcp_*` verbs). Not an MCP
-  // capability: WebMCP is a browser API. Absent -> on, as MCPJam does today;
-  // only an explicit `false` turns it off. An explicit `true` is a measured
-  // fact, kept distinct from "not yet tested" (absent).
-  webmcp?: boolean;
   toolCallCancellation?: {
     /** Every 2025 revision. */
     legacy?: boolean;

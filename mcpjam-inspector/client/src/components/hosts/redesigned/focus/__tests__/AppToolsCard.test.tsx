@@ -85,4 +85,63 @@ describe("App tools and WebMCP toggles", () => {
     await user.click(webmcp());
     expect(draftRef.current.mcpProfile).toBeUndefined();
   });
+
+  it("show a row this client already stores, with no catalog data", async () => {
+    // Set another way (the API, a duplicated client): the switch must stay
+    // visible so the stored `false` can be undone.
+    const user = userEvent.setup();
+    const { draftRef } = renderCards({
+      mcpProfile: {
+        profileVersion: 1,
+        webmcp: false,
+        apps: { appTools: { mcpApps: false } },
+      },
+    });
+    const appTools = screen.getByRole("switch", {
+      name: "App tools (MCP Apps)",
+    });
+    const webmcp = screen.getByRole("switch", { name: "WebMCP" });
+    expect(appTools).not.toBeChecked();
+    expect(webmcp).not.toBeChecked();
+    // The unstored sibling row has no data and no value: still hidden.
+    expect(
+      screen.queryByRole("switch", { name: "App tools (WebMCP)" }),
+    ).toBeNull();
+
+    await user.click(appTools);
+    await user.click(webmcp);
+    expect(draftRef.current.mcpProfile).toBeUndefined();
+  });
+
+  it("put a measured true back after off then on", async () => {
+    measured.add("appTools.mcpApps");
+    measured.add("webmcp");
+    const user = userEvent.setup();
+    const { draftRef } = renderCards({
+      mcpProfile: {
+        profileVersion: 1,
+        webmcp: true,
+        apps: { appTools: { mcpApps: true } },
+      },
+    });
+    const appTools = () =>
+      screen.getByRole("switch", { name: "App tools (MCP Apps)" });
+    const webmcp = () => screen.getByRole("switch", { name: "WebMCP" });
+
+    await user.click(appTools());
+    await user.click(webmcp());
+    expect(draftRef.current.mcpProfile).toEqual({
+      profileVersion: 1,
+      webmcp: false,
+      apps: { appTools: { mcpApps: false } },
+    });
+
+    await user.click(appTools());
+    await user.click(webmcp());
+    expect(draftRef.current.mcpProfile).toEqual({
+      profileVersion: 1,
+      webmcp: true,
+      apps: { appTools: { mcpApps: true } },
+    });
+  });
 });

@@ -108,7 +108,12 @@ export function BrowserTab({
         )}
       </FocusBlock>
       <fieldset disabled={readOnly} className="contents">
-        <WebmcpCard draft={draft} onDraftChange={onDraftChange} />
+        <WebmcpCard
+          // Keyed by client: the card remembers a measured `true`.
+          key={hostId}
+          draft={draft}
+          onDraftChange={onDraftChange}
+        />
       </fieldset>
       {showPersonalSettings && projectId && (
         <FocusBlock

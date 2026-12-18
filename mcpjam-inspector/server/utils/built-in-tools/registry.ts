@@ -88,7 +88,6 @@ import {
 } from "./mcpjam.js";
 import {
   buildBrowserTools,
-  withoutLegacyWebmcpVerbs,
   type BrowserPageToolsSnapshot,
   type BrowserToolsResult,
   BROWSER_BUILT_IN_TOOL_ID,
@@ -898,7 +897,6 @@ export function resolveHostTools(
           },
         );
       }
-      const webmcpOn = ctx.browserWebmcp !== false;
       const browser = buildBrowserTools({
         authHeader,
         projectId: ctx.localBrowserGuestId
@@ -971,22 +969,20 @@ export function resolveHostTools(
           : {}),
         // ABSENT ⇒ no `webmcp_*` tools, whatever the flag says. A turn only
         // gets them when its route decided to read the page and got an answer.
-        ...(ctx.browserPageTools && webmcpOn
-          ? { pageTools: ctx.browserPageTools }
-          : {}),
-        ...(ctx.browserDynamicPageTools && webmcpOn
+        ...(ctx.browserPageTools ? { pageTools: ctx.browserPageTools } : {}),
+        ...(ctx.browserDynamicPageTools
           ? { dynamicPageTools: true as const }
           : {}),
         ...(ctx.browserRetireInvokeVerb !== undefined
           ? { retireInvokeVerb: ctx.browserRetireInvokeVerb }
           : {}),
         ...(ctx.browserProvider ? { provider: ctx.browserProvider } : {}),
+        // The builder owns what "off" means: no page tools, no legacy verbs,
+        // and no observation note naming either.
+        ...(ctx.browserWebmcp === false ? { webmcp: false as const } : {}),
       });
       if (browser) {
-        Object.assign(
-          out,
-          webmcpOn ? browser.tools : withoutLegacyWebmcpVerbs(browser.tools),
-        );
+        Object.assign(out, browser.tools);
         if (browser.pageTools || browser.pageToolNotices) {
           ctx.onBrowserPageTools?.({
             minted: browser.pageTools ?? [],
