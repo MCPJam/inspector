@@ -1,4 +1,4 @@
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import {
@@ -14,22 +14,14 @@ import {
   asJourneyRefusal,
   unsupportedJourneyLaunch,
 } from "../../services/evals/scripted-journey-launch.js";
-import { HOSTED_MODE } from "../../config.js";
 import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
-import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { parseWithSchema, WebRouteError } from "../web/errors.js";
 import { startHostedEval } from "../web/evals.js";
 import { readJsonObjectBody } from "./adapter.js";
-import { createConvexClient } from "./convex-client.js";
-import { requireConvexIdShape } from "./convex-id-param.js";
+import { benchmarkAccess, planBenchmark } from "./benchmark-plan.js";
 import { translateConvexWriteError } from "./convex-errors.js";
 import { v1Error, v1Resource } from "./envelope.js";
 
-const plan = makeFunctionReference<
-  "query",
-  BenchmarkReview["request"],
-  PlatformBenchmarkPlan
->("testSuites:planBenchmark");
 const pin = makeFunctionReference<
   "mutation",
   PinEvalBenchmarkJourneyBody & { projectId: string; publicApi: true },
@@ -44,30 +36,6 @@ const next = makeFunctionReference<
   }
 >("testSuites:nextBenchmarkCell");
 
-async function access(c: Context) {
-  const subject = c.get("workosUserId");
-  if (
-    !HOSTED_MODE ||
-    !subject ||
-    !["workos_agent", "workos_api_key", "authkit_jwt"].includes(
-      c.get("authMethod") ?? "",
-    )
-  )
-    throw unsupportedJourneyLaunch();
-  const projectId = requireConvexIdShape(
-    c.req.param("projectId"),
-    "projectId",
-    { scope: "v1.eval-benchmarks", notFoundMessage: "Project not found." },
-  );
-  const bearer = await getConvexBearerForRequest(c);
-  return {
-    bearer,
-    subject,
-    projectId,
-    convex: createConvexClient(bearer),
-  };
-}
-
 function refusal(error: unknown) {
   if (error instanceof WebRouteError) return error;
   return (
@@ -81,19 +49,19 @@ function refusal(error: unknown) {
 const benchmarks = new Hono();
 const base = "/projects/:projectId/eval-benchmarks";
 benchmarks.post(`${base}/plan`, async (c) => {
-  const { projectId, convex } = await access(c);
+  const access = await benchmarkAccess(c);
   const body = parseWithSchema(
     planEvalBenchmarkSchema,
     await readJsonObjectBody(c),
   );
   try {
-    return v1Resource(c, await convex.query(plan, { projectId, ...body }));
+    return v1Resource(c, await planBenchmark(c, access, body));
   } catch (error) {
     throw refusal(error);
   }
 });
 benchmarks.post(`${base}/pin`, async (c) => {
-  const { projectId, convex } = await access(c);
+  const { projectId, convex } = await benchmarkAccess(c);
   const body = parseWithSchema(
     pinEvalBenchmarkJourneySchema,
     await readJsonObjectBody(c),
@@ -111,7 +79,7 @@ benchmarks.post(`${base}/pin`, async (c) => {
   }
 });
 benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
-  const { projectId, convex, subject, bearer } = await access(c);
+  const { projectId, convex, subject, bearer } = await benchmarkAccess(c);
   const {
     confirmSpend: _,
     planHash,

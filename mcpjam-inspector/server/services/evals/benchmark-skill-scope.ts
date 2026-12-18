@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { canonicalDigest } from "@mcpjam/sdk/contract";
+import type { PlatformBenchmarkPlan } from "@mcpjam/sdk/platform";
 import {
   mockSignInAddressOf,
   mockTransportOf,
@@ -20,20 +21,7 @@ export interface BenchmarkSkillAccess {
   authorize: () => Promise<void>;
 }
 
-export interface BenchmarkSkillScope {
-  version: 1;
-  environmentId: string;
-  serverId: string;
-  accountRef: string;
-  excludedUris: string[];
-  discovery: "complete";
-  skills: Array<{
-    uri: string;
-    manifestDigest: string;
-    metadataDigest: string;
-    files: Array<{ uri: string; digest: string; size?: number }>;
-  }>;
-}
+export type BenchmarkSkillScope = NonNullable<PlatformBenchmarkPlan["skillScope"]>;
 
 export class BenchmarkSkillRefusal extends Error {
   constructor(

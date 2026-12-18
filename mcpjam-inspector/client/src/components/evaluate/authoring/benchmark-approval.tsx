@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
+import type { PlatformBenchmarkPlan } from "@mcpjam/sdk/platform";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
@@ -18,6 +19,11 @@ import {
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { buildProjectPath } from "@/lib/project-route";
 import { NEW_EXPERIMENT_REQUIRED } from "@/shared/benchmark-approval";
+import { PreflightNotice } from "../preflight-notice";
+import {
+  BenchmarkSkillReview,
+  skillScopeWarning,
+} from "./benchmark-skill-review";
 
 type Reference = { projectId: string; requestId: string };
 type RequestDetails = Reference & {
@@ -28,6 +34,7 @@ type RequestDetails = Reference & {
   };
   canWithdraw?: boolean;
   stale?: boolean;
+  skillScope?: PlatformBenchmarkPlan["skillScope"];
   targets?: {
     control: { kind: string; serverId: string; mockVersion?: number };
     candidate: { mockVersion?: number };
@@ -142,6 +149,9 @@ function Decision({ plan }: { plan: RequestDetails }) {
   const [saving, setSaving] = useState(false);
   const [decisionError, setDecisionError] = useState<string>();
   const excluded = plan.cells.filter((cell) => cell.reason).length;
+  const skillWarning = skillScopeWarning(plan.skillScope);
+  const staleSkills =
+    plan.skillScope !== undefined && (plan.stale || plan.status === "stale");
   const pair = Boolean(plan.targets || plan.inventory?.length);
   const remaining = plan.remainingMicros ?? plan.verification?.remainingMicros;
   const unavailable =
@@ -197,7 +207,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
         </h1>
         <p className="break-words font-medium">{plan.name}</p>
         <p className="text-sm text-muted-foreground">
-          {plan.stale ? (
+          {plan.stale || staleSkills ? (
             "These inputs no longer match the reviewed plan. Request a new plan before running."
           ) : (
             <>
@@ -306,7 +316,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
         </section>
       )}
       {decisionError && <p role="alert">{decisionError}</p>}
-      {!plan.stale && (
+      {!plan.stale && !staleSkills && (
         <div className="overflow-hidden rounded-lg border">
           <Table>
             <TableHeader>
@@ -364,6 +374,11 @@ function Decision({ plan }: { plan: RequestDetails }) {
           </Table>
         </div>
       )}
+      {skillWarning ? (
+        <PreflightNotice>{skillWarning}</PreflightNotice>
+      ) : plan.skillScope ? (
+        <BenchmarkSkillReview scope={plan.skillScope} stale={staleSkills} />
+      ) : null}
       <details className="text-sm text-muted-foreground">
         <summary className="cursor-pointer">Plan identifiers</summary>
         <p className="break-all">Plan: {plan.planHash}</p>
@@ -397,7 +412,13 @@ function Decision({ plan }: { plan: RequestDetails }) {
               Decline
             </Button>
             <Button
-              disabled={saving || unavailable || (plan.requiresNarrowing && !narrow)}
+              disabled={
+                saving ||
+                unavailable ||
+                staleSkills ||
+                !!skillWarning ||
+                (plan.requiresNarrowing && !narrow)
+              }
               onClick={() => submit(true)}
             >
               {plan.verification
