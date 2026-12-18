@@ -220,7 +220,7 @@ export function PersonaCoverage(props: Props) {
             }}
             actions={{
               openEditor,
-              newGoal,
+              newGoal: !profile && props.headerActions ? () => null : newGoal,
               edit: (persona, goal) => setForm({ persona, goal }),
               profileLink: (persona) => (
                 <Link

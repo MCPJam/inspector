@@ -435,12 +435,15 @@ it("opens goal discovery from Coverage without starting a search", () => {
   expect(screen.getByRole("button", { name: "Search public pages" })).toBeDisabled();
 });
 
-it("offers one manual entry alongside Explore on Coverage", () => {
-  renderWorkspace("?tab=coverage");
-  expect(screen.getByRole("button", { name: "Add goal" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Explore goals" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "New goal" })).toBeNull();
-});
+it.each(["goal", "persona"])(
+  "offers one manual entry alongside Explore on Coverage by %s",
+  (by) => {
+    renderWorkspace("?tab=coverage&by=" + by);
+    expect(screen.getByRole("button", { name: "Add goal" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Explore goals" })).toBeVisible();
+    expect(screen.queryAllByRole("button", { name: "New goal" })).toHaveLength(0);
+  },
+);
 
 it("does not confirm an edited goal with its original wording", () => {
   const item = { id: "s1", goal: "Export events", matches: [], sources: [] };
