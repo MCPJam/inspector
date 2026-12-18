@@ -13,6 +13,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { CoinStackIcon } from "@/components/ui/coin-stack-icon";
+import { isAutoTopupCardConfigured } from "@/lib/auto-topup-stripe";
 import { useAutoTopup } from "@/hooks/useAutoTopup";
 import {
   canManageOrgCredits,
@@ -219,6 +220,10 @@ export function SidebarCredits({
     hasPurchaseHistory: balance?.hasPurchaseHistory ?? false,
     autoTopupStatus: autoTopupView?.status,
     autoTopupPaymentIssue: autoTopupView?.paymentIssue,
+    autoTopupAvailable:
+      autoTopupView?.activationAllowed === true &&
+      autoTopupView.eligible &&
+      isAutoTopupCardConfigured(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? ""),
     resetText,
     primaryOwnerName,
   });

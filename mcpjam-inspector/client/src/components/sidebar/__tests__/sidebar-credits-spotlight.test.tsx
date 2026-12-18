@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarCreditsSpotlight } from "@/components/sidebar/sidebar-credits-spotlight";
@@ -179,6 +179,7 @@ describe("resolveCreditSpotlightModel", () => {
       canManageBilling: true,
       canBuyCredits: true,
       hasPurchaseHistory: false,
+      autoTopupAvailable: true,
       autoTopupStatus: "not_configured",
       resetText: "Renews in 12d",
       primaryOwnerName: null,
@@ -195,6 +196,7 @@ describe("resolveCreditSpotlightModel", () => {
       canManageBilling: true,
       canBuyCredits: true,
       hasPurchaseHistory: true,
+      autoTopupAvailable: true,
       autoTopupStatus: "not_configured",
       resetText: "Renews in 12d",
       primaryOwnerName: null,
@@ -212,11 +214,45 @@ describe("resolveCreditSpotlightModel", () => {
       canManageBilling: true,
       canBuyCredits: true,
       hasPurchaseHistory: true,
+      autoTopupAvailable: true,
       autoTopupStatus: "enrolled",
       resetText: "Renews in 12d",
       primaryOwnerName: null,
     });
     expect(repeatEnrolled.tertiaryLink).toBeNull();
+  });
+
+  it.each([
+    ["pro", true],
+    ["pro", false],
+    ["team", true],
+  ] as const)("checks auto-reload availability for %s (owner %s)", (plan, canManageBilling) => {
+    const input = {
+      creditState: "low",
+      isGuest: false,
+      plan,
+      canManageBilling,
+      canBuyCredits: true,
+      hasPurchaseHistory: true,
+      resetText: null,
+      primaryOwnerName: null,
+    } as const;
+    for (const [autoTopupStatus, autoTopupAvailable, expected] of [
+      ["not_configured", true, true],
+      ["not_configured", false, false],
+      ["payment_pending", true, false],
+      ["enrolled", true, false],
+      [undefined, false, false],
+    ] as const) {
+      const model = resolveCreditSpotlightModel({
+        ...input,
+        autoTopupStatus,
+        autoTopupAvailable,
+      });
+      const actions = [model.primaryCta, model.secondaryCta, model.tertiaryLink];
+      expect(actions.some((cta) => cta?.action === "auto_reload")).toBe(expected);
+      if (!expected) expect(model.body).not.toMatch(/auto-reload/i);
+    }
   });
 
   it("shows only Update card when auto-reload card is declined", () => {
@@ -543,8 +579,8 @@ describe("SidebarCreditsSpotlight", () => {
     });
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
 
-    // If a reactive exhaustion modal is already open first, the empty spotlight does not open alongside it.
-    render(
+    // The dialog already showed this warning, even after the user closes it.
+    const second = render(
       <SidebarCreditsSpotlight
         eligible
         storageKey="mcpjam:credits-spotlight-seen:org_reload:200:empty"
@@ -565,9 +601,10 @@ describe("SidebarCreditsSpotlight", () => {
         onOpenBilling={vi.fn()}
       />,
     );
-    expect(
-      screen.queryByTestId("sidebar-credits-spotlight"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-body")).not.toBeInTheDocument();
+    act(() => useMCPJamLimitDialogStore.getState().dismiss());
+    expect(screen.queryByTestId("spotlight-body")).not.toBeInTheDocument();
+    second.unmount();
 
     // If credits are restored while the app was closed, observeBalance(org, false)
     // clears the persisted dismissal so running out again opens the dialog.

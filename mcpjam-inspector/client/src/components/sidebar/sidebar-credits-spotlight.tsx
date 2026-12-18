@@ -117,19 +117,28 @@ export function SidebarCreditsSpotlight({
   const [sentOwnerName, setSentOwnerName] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const sendOwnerCreditRequest = useMutation(sendOwnerCreditRequestRef);
-  const isReactiveExhaustionActive = useMCPJamLimitDialogStore(
-    (state) =>
-      (state.isOpen || state.hasPendingLimit) &&
-      !state.shortfall &&
-      (!organizationId ||
-        !state.organizationId ||
-        state.organizationId === organizationId),
-  );
+  const reactiveWarning = useMCPJamLimitDialogStore((state) => {
+    if (model.creditState !== "empty") return null;
+    const notice = state.isOpen ? state : state.pendingInput;
+    if (!notice || notice.shortfall) return null;
+    if (
+      organizationId &&
+      notice.organizationId &&
+      notice.organizationId !== organizationId
+    ) {
+      return null;
+    }
+    return state.isOpen ? "shown" : "pending";
+  });
+
+  // Remember a visible dialog for this cycle, even after it closes. A pending
+  // dialog only blocks the spotlight while we wait to see if it opens.
+  if (reactiveWarning === "shown" && dismissedKey !== storageKey) {
+    setDismissedKey(storageKey);
+  }
 
   const isEligible =
-    eligible &&
-    dismissedKey !== storageKey &&
-    !(model.creditState === "empty" && isReactiveExhaustionActive);
+    eligible && dismissedKey !== storageKey && reactiveWarning === null;
 
   const handleShown = useCallback(() => {
     writeSeen(storageKey);

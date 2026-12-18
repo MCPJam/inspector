@@ -55,6 +55,7 @@ export interface ResolveCreditSpotlightInput {
   canManageBilling?: boolean;
   canBuyCredits: boolean;
   hasPurchaseHistory: boolean;
+  autoTopupAvailable?: boolean;
   autoTopupStatus?: AutoTopupView["status"];
   autoTopupPaymentIssue?: AutoTopupView["paymentIssue"];
   resetText: string | null;
@@ -220,11 +221,17 @@ export function resolveCreditSpotlightModel(
     };
   }
 
-  const autoReloadOn = autoTopupStatus === "enrolled";
+  const canOfferAutoReload =
+    canBuyCredits &&
+    input.autoTopupAvailable === true &&
+    (autoTopupStatus === "not_configured" ||
+      autoTopupStatus === "not_active" ||
+      autoTopupStatus === "awaiting_card" ||
+      autoTopupStatus === "paused");
 
   if (plan === "pro") {
     if (!canManageBilling) {
-      const showAutoReload = hasPurchaseHistory && !autoReloadOn && canBuyCredits;
+      const showAutoReload = hasPurchaseHistory && canOfferAutoReload;
       return {
         persona: showAutoReload ? "pro_owner_repeat" : "pro_owner_first",
         creditState,
@@ -246,8 +253,7 @@ export function resolveCreditSpotlightModel(
       };
     }
 
-    const showRepeatThreeCtas =
-      hasPurchaseHistory && !autoReloadOn && canBuyCredits;
+    const showRepeatThreeCtas = hasPurchaseHistory && canOfferAutoReload;
     if (showRepeatThreeCtas) {
       return {
         persona: "pro_owner_repeat",
@@ -289,7 +295,7 @@ export function resolveCreditSpotlightModel(
   }
 
   // Team owner / admin
-  if (!autoReloadOn && canBuyCredits) {
+  if (canOfferAutoReload) {
     return {
       persona: "team_owner",
       creditState,
