@@ -33,11 +33,11 @@ function importedCases(review: Record<string, unknown>): PublishingPackCase[] {
 
 export async function inspectPublishingPlugin(bytes: Uint8Array, serverUrl?: string): Promise<PublishingPackPlugin> {
   const { parsed, files, hashes } = await readPublishingArchive(bytes);
-  const { manifestPath, overlayPath, layout } = parsed.interpretation;
+  const { manifestPath, overlayPath } = parsed.interpretation;
   const identity = readDocument(files, manifestPath);
   const manifest = overlayPath ? readDocument(files, overlayPath) : identity;
   const ext = openai(manifest);
-  const ui = record(layout === "agent-plugins" && !overlayPath ? ext.interface : manifest.interface);
+  const ui = record(ext.interface ?? manifest.interface ?? identity.interface);
   const publication = record(ext.publication);
   const listing: Partial<PublishingPackListing> = { displayName: text(ui.displayName) || parsed.manifest.name };
   for (const [key, mapped] of Object.entries(listingFields)) {
@@ -58,6 +58,11 @@ export async function inspectPublishingPlugin(bytes: Uint8Array, serverUrl?: str
     review = record(openai(record(entry)).review);
   }
   return { name: parsed.manifest.name, version: parsed.manifest.version || "", bundleHash: parsed.bundleHash,
+    ...(typeof ui.category === "string" && { category: ui.category }),
+    ...(Array.isArray(ui.capabilities) && { capabilities: strings(ui.capabilities) }),
+    ...(ui.defaultPrompt !== undefined && {
+      starterPrompts: typeof ui.defaultPrompt === "string" ? [ui.defaultPrompt] : strings(ui.defaultPrompt),
+    }),
     listing, cases: importedCases(review), files: hashes, servers };
 }
 
@@ -105,14 +110,15 @@ export function fillPublishingManifest(files: PackFiles, draft: PublishingPackDr
   const ext = openai(target);
   const l = draft.listing;
   const change = (key: string) => fresh || draft.editedFields.includes(key);
-  const ui = record(portable && !overlayPath ? ext.interface : target.interface);
+  const namespaced = (portable && !overlayPath) || ext.interface !== undefined;
+  const ui = record(ext.interface ?? target.interface ?? doc.interface);
   if (change("version")) doc.version = l.version;
   if (change("description")) doc.description = l.description;
   for (const [key, mapped] of Object.entries(listingFields)) {
     const value = l[key as keyof typeof listingFields];
     if (change(key) && (value || !fresh)) ui[mapped] = value;
   }
-  if (portable && !overlayPath) ext.interface = ui;
+  if (namespaced) ext.interface = ui;
   else target.interface = ui;
 
   const review = record(ext.review);

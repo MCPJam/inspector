@@ -15,12 +15,24 @@ import {
   type OpenAICheckStamp,
 } from "./helpers.js";
 
+// ISO 3166-1 alpha-2. A shape check alone also accepts unassigned codes.
+const COUNTRIES = new Set(
+  `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
+  CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR
+  GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP
+  KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ
+  NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW
+  SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ
+  UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(/\s+/)
+);
+
 const FIELDS: Record<string, readonly string[]> = {
   "openai.submission.listing-fields": [
     "listing.displayName",
     "listing.shortDescription",
     "listing.description",
     "listing.category",
+    "listing.developer",
   ],
   "openai.submission.urls": [
     "listing.website",
@@ -47,12 +59,16 @@ export function gradeOpenAISubmissionAnswers(
   stamp: OpenAICheckStamp,
   options: {
     hasPublishedVersion?: boolean;
+    needsSignIn?: boolean;
     countries?: unknown;
     annotatedTools?: string[];
     frameDomains?: string[];
   } = {}
 ): OpenAIReadinessFinding[] {
   const present = new Set(answers.map((answer) => answer.key));
+  const hasText = (key: string) => answers.some(
+    (answer) => answer.key === key && typeof answer.value === "string" && answer.value.trim()
+  );
   const issues = validateDirectoryAnswers(CHATGPT_PLUGIN_FLOW, answers, {
     on: "review",
   });
@@ -64,7 +80,7 @@ export function gradeOpenAISubmissionAnswers(
     ) {
       return Array.isArray(options.countries) &&
         options.countries.every(
-          (country) => typeof country === "string" && /^[A-Z]{2}$/.test(country)
+          (country) => typeof country === "string" && COUNTRIES.has(country)
         )
         ? satisfied(
             {
@@ -77,7 +93,7 @@ export function gradeOpenAISubmissionAnswers(
         : violated(
             finding,
             stamp,
-            "Use a list of uppercase country codes for package availability."
+            "Use assigned uppercase country codes such as US or GB for package availability."
           );
     }
     const unused =
@@ -103,10 +119,21 @@ export function gradeOpenAISubmissionAnswers(
         "This is a first submission, so there is no previous version to describe."
       );
     }
+    if (finding.id === "openai.submission.release-notes" &&
+        present.has("reviewer.releaseNotes") && !hasText("reviewer.releaseNotes")) {
+      return violated(finding, stamp, "Summarize what changed in this update for the reviewer.");
+    }
+    const demo = finding.id === "openai.submission.demo-access";
+    const hasLogin = hasText("reviewer.loginUrl");
+    if (demo && options.needsSignIn && !hasLogin) {
+      return violated(finding, stamp, "Provide a dedicated test account and sign-in instructions in OpenAI Review details.");
+    }
     const keys =
-      finding.id === "openai.submission.release-notes"
-        ? ["reviewer.releaseNotes"]
-        : FIELDS[finding.id];
+      demo && options.needsSignIn === false
+        ? ["reviewer.demoRecordingUrl"]
+        : finding.id === "openai.submission.release-notes"
+          ? ["reviewer.releaseNotes"]
+          : FIELDS[finding.id];
     if (!keys) {
       if (finding.id === "openai.submission.domain-token") {
         const token = answers.find(
@@ -154,6 +181,9 @@ export function gradeOpenAISubmissionAnswers(
         "Package values were not imported into this rehearsal, so these fields cannot be graded from the saved answers.",
         { missingInput: "package fields", fields: unknown }
       );
+    }
+    if (demo && options.needsSignIn === undefined && !hasLogin) {
+      return notEvaluated(finding, stamp, "Confirm whether reviewers need to sign in. If so, enter test credentials in OpenAI Review details.");
     }
     return satisfied(finding, stamp, { fields: keys });
   });

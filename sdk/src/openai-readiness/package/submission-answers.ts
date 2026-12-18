@@ -25,6 +25,7 @@ export function openAIPackageSubmissionAnswers(
     ["listing.shortDescription", presentation?.shortDescription],
     ["listing.description", presentation?.longDescription],
     ["listing.category", presentation?.category],
+    ["listing.developer", presentation?.developerName],
     ["listing.website", presentation?.websiteURL],
     ["listing.privacyPolicy", presentation?.privacyPolicyURL],
     ["listing.support", presentation?.supportURL],
@@ -74,7 +75,7 @@ export function openAIPackageCountries(
   evidence: OpenAIPluginPackageEvidence | undefined
 ): unknown {
   const extension = record(
-    record(evidence?.manifest?.raw?.extensions)?.["com.openai"]
+    record((evidence?.manifest?.resolvedManifest ?? evidence?.manifest?.raw)?.extensions)?.["com.openai"]
   );
   return record(extension?.publication)?.countries;
 }

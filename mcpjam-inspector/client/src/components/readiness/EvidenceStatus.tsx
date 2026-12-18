@@ -64,6 +64,9 @@ export function evidenceNote(
       return `${changed || "An answer it read"} changed after this run. Run checks again to update it.`;
     }
     case "blocked":
+      if (reason && entry.finding.details?.ungatheredEvidence === "reviewerAccount") {
+        return `${reason}.`;
+      }
       return reason
         ? `Blocked because ${reason}. Run checks again once that is fixed.`
         : "Blocked because a check it depends on did not finish in this run. Run checks again to retry both.";

@@ -18,6 +18,42 @@ async function toZip(files: Record<string, string>) {
 }
 
 describe("publishing pack artifacts", () => {
+  it("preserves the portable fallback listing when writing a namespaced edit", async () => {
+    const files = samplePackageFiles();
+    const doc = JSON.parse(files["plugin.json"]);
+    doc.interface = doc.extensions["com.openai"].interface;
+    delete doc.extensions["com.openai"].interface;
+    files["plugin.json"] = JSON.stringify(doc);
+    const original = await toZip(files);
+    const plugin = await inspectPublishingPlugin(original);
+    const draft = editPublishingDraft(generatePublishingDraft({ ...source, plugin }), {
+      listing: { description: "Revised description" },
+    });
+    const artifact = await buildPublishingArtifacts(draft, { sourcePluginZip: original });
+    expect(await inspectPublishingPlugin(artifact.pluginZip!)).toMatchObject({
+      category: "Productivity", listing: { publisher: "Sample Publisher", description: "Revised description" },
+    });
+  });
+  it("reads and edits the effective namespaced Codex listing", async () => {
+    const original = await toZip({
+      ".codex-plugin/plugin.json": JSON.stringify({
+        name: "notes", version: "1.0.0", description: "Notes",
+        interface: { category: "Other" },
+        extensions: { "com.openai": { interface: {
+          category: "Productivity", capabilities: ["Search"], defaultPrompt: "Find notes",
+        } } },
+      }),
+    });
+    const plugin = await inspectPublishingPlugin(original);
+    expect(plugin).toMatchObject({
+      category: "Productivity", capabilities: ["Search"], starterPrompts: ["Find notes"],
+    });
+    const edited = editPublishingDraft(generatePublishingDraft({ ...source, plugin }), {
+      listing: { description: "New notes description" },
+    });
+    const artifact = await buildPublishingArtifacts(edited, { sourcePluginZip: original });
+    expect((await inspectPublishingPlugin(artifact.pluginZip!)).listing.description).toBe("New notes description");
+  });
   it("builds the two native manifests from an authenticated URL and checks the exact archived bytes", async () => {
     const a = await buildPublishingArtifacts(draft());
     expect(a.pluginZip).toBeDefined();
@@ -41,6 +77,11 @@ describe("publishing pack artifacts", () => {
     files["plugin.json"] = JSON.stringify(raw);
     const original = await toZip(files);
     const plugin = await inspectPublishingPlugin(original, SAMPLE_SERVER_URL);
+    expect(plugin).toMatchObject({
+      category: "Productivity",
+      capabilities: ["Search notes", "Read notes", "Summarize notes"],
+      starterPrompts: raw.extensions["com.openai"].interface.defaultPrompt,
+    });
     const prior = generatePublishingDraft({ ...source, plugin });
     const unchanged = await buildPublishingArtifacts(prior, { sourcePluginZip: original });
     expect(unchanged.pluginZip).toEqual(original);

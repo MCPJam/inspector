@@ -290,9 +290,17 @@ export function Application({
               </Button>
             </div>
             {step.id !== "listing" && <p className="text-sm text-muted-foreground">{step.intro}</p>}
+            {chat && step.id === "reviewer" && (
+              <p className="text-sm text-muted-foreground">
+                For initial MCP review, provide five positive and three negative cases and a video walkthrough.
+                Complete editable fields in Review details. If sign-in is required, enter a dedicated test
+                account and sign-in steps there, never in the ZIP.
+              </p>
+            )}
             <div className="grid items-start gap-4 @[54rem]:grid-cols-2">
               {step.fields.map((field) => {
                 if (/\.(identity|expected|fixtures)/.test(field.key)) return null;
+                if (chat && step.id === "reviewer" && !portalInput(field)) return null;
                 if (!portalInput(field))
                   return (
                     <p key={field.key} className="text-sm">
@@ -352,11 +360,29 @@ export function Application({
       {review && (
         <section className="space-y-3 rounded-xl border p-5">
           <h2 className="text-lg font-semibold">{directory} portal</h2>
-          <p className="text-sm text-muted-foreground">
-            {chat
-              ? "Upload the plugin ZIP, confirm policies and submit in ChatGPT."
-              : "Review your application, confirm compliance and submit in Claude."}
-          </p>
+          {chat ? (
+            <div className="space-y-2 text-sm text-muted-foreground">
+              <p>
+                <strong>First submission.</strong> Use a verified identity and an organization owner
+                account or Apps Management Write permission. Include your MCP server in the first ZIP.
+                You can’t add it to a skills-only plugin later.
+              </p>
+              <p>
+                <strong>Review.</strong> Connect one server, verify the domain and wait for required
+                scans. Resolve setup and validation errors, confirm policies and submit. Only one review
+                can be active. After approval, select Publish plugin.
+              </p>
+              <p>
+                <strong>After publication.</strong> Upload a new versioned ZIP for metadata, assets or
+                skills. For hosted tool changes, deploy and wait for OpenAI’s daily scan or select
+                Rescan in MCPs. Eligible changes go live independently. Appeals pause automatic updates.
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Review your application, confirm compliance and submit in Claude.
+            </p>
+          )}
           <Button asChild>
             <a href={flow.submissionUrl} target="_blank" rel="noreferrer">
               Open {directory} portal

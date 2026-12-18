@@ -123,7 +123,10 @@ export function sampleManifest(
 export const SAMPLE_MCP_JSON = JSON.stringify({
   $schema: MCP_SCHEMA_URL,
   mcpServers: {
-    [SAMPLE_PLUGIN_NAME]: { type: "streamable-http", url: SAMPLE_SERVER_URL },
+    [SAMPLE_PLUGIN_NAME]: {
+      type: "streamable-http", url: SAMPLE_SERVER_URL,
+      extensions: { "com.openai": { auth: { type: "none" } } },
+    },
   },
 });
 

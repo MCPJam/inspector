@@ -87,7 +87,7 @@ describe("OpenAiReview", () => {
     // Numbered as the portal numbers them, with MCPJam's mark where one has findings.
     expect(steps.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "1Countries and translations",
-      "2Reviewer credentials, has findings",
+      "2Reviewer credentials",
       "3Test cases",
       "4Negative test cases",
       "5Supporting content",
@@ -120,15 +120,15 @@ describe("OpenAiReview", () => {
   });
 
   it("reviewer credentials: the portal's fields and errors, the password through the reviewer path", async () => {
-    const current = renderDrawer();
+    const current = renderDrawer({ ...IMPORTED, "reviewer.username": "demo" });
     await userEvent.click(stepButton(/Reviewer credentials/));
     expect(
       screen.getByText(
         "Test credentials must work immediately with no additional setup required. Logging in must provide immediate access to a demo account.",
       ),
     ).toBeVisible();
-    expect(screen.getByText("Error: Login URL is required.")).toBeVisible();
-    expect(screen.getByText("Error: Password is required.")).toBeVisible();
+    expect(screen.getByText(/Error: Add login url/i)).toBeVisible();
+    expect(screen.getByText(/Error: Add password/i)).toBeVisible();
     await userEvent.type(screen.getByRole("textbox", { name: /Login URL/ }), "h");
     expect(current.setAnswer).toHaveBeenCalledWith("reviewer.loginUrl", "h");
 

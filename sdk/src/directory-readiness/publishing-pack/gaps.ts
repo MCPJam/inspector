@@ -29,6 +29,7 @@ export function publishingPackGaps(draft: PublishingPackDraft): PublishingPackGa
   }
   if (server.tools.length === 0) missing("server.tools", "No tools were discovered with this connection.", "Connect the server and repeat tool discovery.");
   if (draft.directory === "openai") {
+    if (!draft.plugin?.category?.trim()) missing("listing.category", "No listing category found.", "Set the category in your source package and import the updated ZIP.");
     if (!listing.iconPath) missing("listing.icon", "No plugin icon selected.", "Choose the icon to include in the plugin ZIP.");
     if (!listing.countries.length && !draft.editedFields.includes("countries") && !draft.plugin?.listing.countries) {
       missing("publication.countries", "Country availability has not been confirmed.", "Choose the countries or explicitly confirm worldwide availability.");

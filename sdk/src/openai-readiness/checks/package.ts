@@ -22,6 +22,7 @@
  */
 
 import { openaiPolicySource } from "../manifest.js";
+import { checkPublicPackage } from "./public-package.js";
 import {
   groupPortalIssues,
   openaiPortalIssue,
@@ -283,6 +284,9 @@ export function runOpenAIPackageChecks(
   // What the reader could not look at becomes its own coverage statement
   // rather than disappearing into a passing archive finding.
   if (shape.hasUploadedPackage && evidence.package) {
+    if (shape.hasMcpServer && evidence.package.manifest?.raw) {
+      findings.push(checkPublicPackage(evidence.package.manifest, evidence.package.assets, stamp));
+    }
     for (const gap of evidence.package.gaps) {
       findings.push(
         notEvaluated(

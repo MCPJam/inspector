@@ -10,6 +10,8 @@
 import { CODEX_MANIFEST_PATH, LEGACY_MCP_CONFIG_PATH, resolveManifestSource } from "../../plugin-bundle/layout.js";
 import { PLUGIN_MANIFEST_SCHEMAS } from "../../plugin-bundle/manifest.js";
 import { MCP_CONFIG_PATH } from "../../plugin-bundle/parse.js";
+import { resolveContainedPath } from "../../plugin-bundle/paths.js";
+import { selectPluginMcpServerMap } from "../../plugin-bundle/mcp-config.js";
 import { portalPluginNameRefusals } from "../../plugin-bundle/plugin-name.js";
 import type { PluginManifestLocation } from "../../plugin-bundle/plugin-root.js";
 import { PluginIssueCollector } from "../../plugin-bundle/validation.js";
@@ -43,13 +45,11 @@ function readStringField(
   return typeof value === "string" ? value : undefined;
 }
 
-/** Server names from a `.mcp.json`-shaped document, in either spelling. */
-function readServerNames(document: unknown): string[] {
-  if (typeof document !== "object" || document === null) return [];
-  const container = document as Record<string, unknown>;
-  const map = container.mcpServers ?? container.servers;
-  if (typeof map !== "object" || map === null || Array.isArray(map)) return [];
-  return Object.keys(map as Record<string, unknown>);
+function serverFile(declared: unknown) {
+  if (declared === undefined) return LEGACY_MCP_CONFIG_PATH;
+  if (typeof declared !== "string") return undefined;
+  const resolved = resolveContainedPath("", declared);
+  return resolved.ok ? resolved.path : undefined;
 }
 
 export async function readPluginManifest(
@@ -147,17 +147,13 @@ export async function readPluginManifest(
     const configPath =
       located.layout === "agent-plugins"
         ? MCP_CONFIG_PATH
-        : LEGACY_MCP_CONFIG_PATH;
+        : serverFile(parsed?.mcpServers);
     let mcpConfig: OpenAIPackageManifest["mcpConfig"];
-    const serverNames = new Set(readServerNames(parsed));
-    if (files.has(configPath)) {
+    if (configPath && files.has(configPath)) {
       const config = await read(configPath);
       if (config.bytes) {
         try {
           const document: unknown = JSON.parse(decoder.decode(config.bytes));
-          for (const serverName of readServerNames(document)) {
-            serverNames.add(serverName);
-          }
           if (isRecord(document)) mcpConfig = { path: configPath, document };
         } catch {
           // A malformed configuration is not a manifest problem; it surfaces as
@@ -172,6 +168,9 @@ export async function readPluginManifest(
       }
     }
 
+    const inline = located.layout !== "agent-plugins" && isRecord(parsed?.mcpServers)
+      ? parsed.mcpServers : undefined;
+    const selected = selectPluginMcpServerMap(mcpConfig?.document ?? inline);
     let resolvedManifest: Record<string, unknown> | undefined;
     if (parsed && located.layout === "agent-plugins" && files.has(CODEX_MANIFEST_PATH)) {
       const { bytes: overlayBytes } = await read(CODEX_MANIFEST_PATH);
@@ -198,7 +197,7 @@ export async function readPluginManifest(
       name,
       version,
       description: readStringField(parsed, "description"),
-      mcpServerNames: [...serverNames].sort(),
+      mcpServerNames: selected.ok ? selected.servers.map(s => s.key).sort() : [],
       ...(mcpConfig ? { mcpConfig } : {}),
     };
   }

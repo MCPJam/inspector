@@ -454,6 +454,7 @@
       "checks": [
         "openai.package.archive",
         "openai.package.manifest",
+        "openai.package.public-submission",
         "openai.package.skills",
         "openai.package.assets",
         "openai.package.exclusions",
@@ -498,6 +499,7 @@
         "listing.displayName",
         "listing.shortDescription",
         "listing.description",
+        "listing.developer",
         "listing.category"
       ],
       "checks": [

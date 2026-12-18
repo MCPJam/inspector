@@ -186,7 +186,7 @@ describe("a submission run's reviewer account", () => {
     expect(authorizeServerMock).toHaveBeenCalledTimes(1);
     expect(workerOptions().reviewer).toEqual({
       missing:
-        "No reviewer account is connected for this submission. Rehearse the reviewer sign-in, then run again.",
+        "No reviewer account is connected. If your server requires sign-in, rehearse with a test account and run checks again. Otherwise, skip this check.",
     });
   });
 

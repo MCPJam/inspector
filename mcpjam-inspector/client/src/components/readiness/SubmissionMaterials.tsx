@@ -81,6 +81,9 @@ export function packageValue(plugin: PublishingPackPlugin | undefined, key: stri
     "listing.shortDescription": listing.subtitle,
     "listing.description": listing.description,
     "listing.developer": listing.publisher,
+    "listing.category": plugin.category,
+    "listing.capabilities": plugin.capabilities?.join(", "),
+    "listing.starterPrompts": plugin.starterPrompts?.join("\n"),
     "listing.website": listing.websiteUrl,
     "listing.support": listing.supportUrl,
     "listing.privacyPolicy": listing.privacyUrl,
@@ -102,6 +105,7 @@ export function packageValue(plugin: PublishingPackPlugin | undefined, key: stri
 
 export function portalInput(field: DirectoryFlowField) {
   if (reviewerOnly(field)) return false;
+  if (["reviewer.loginUrl", "reviewer.tenant", "reviewer.signInSteps"].includes(field.key)) return false;
   return ![
     "submit.attestations",
     "submit.developerIdentity",
@@ -151,7 +155,9 @@ export function SubmissionMaterials({
     const lines = [
       "# " + flow.title,
       flow.submissionUrl,
-      "Draft answers. Enter reviewer credentials separately.",
+      chat
+        ? "Check ZIP-managed fields after upload. Enter test credentials in OpenAI only if sign-in is required."
+        : "Draft answers. Enter reviewer credentials separately.",
     ];
     if (pack.plugin) lines.push("Source ZIP: " + pack.plugin.version + " · " + pack.plugin.bundleHash);
     for (const { step, index, rows } of sections) {
@@ -188,8 +194,9 @@ export function SubmissionMaterials({
             Download Markdown
           </Button>
           <p className="text-sm text-muted-foreground">
-            Keep these draft answers beside the {chat ? "ChatGPT" : "Claude"} portal and paste each value
-            as you go. Enter reviewer credentials separately.
+            {chat
+              ? "Compare these answers with the imported ZIP. Edit ZIP-managed fields in the package and upload it again."
+              : "Keep these draft answers beside the Claude portal and paste each value as you go. Enter reviewer credentials separately."}
           </p>
         </div>
       </div>
