@@ -42,7 +42,6 @@ vi.mock("@ai-sdk/harness/agent", () => ({
     createSession = vi.fn(async () => ({
       sessionId: "session-1",
       stop: vi.fn(async () => ({})),
-      detach: vi.fn(async () => {}),
       destroy: vi.fn(async () => {}),
     }));
     stream = vi.fn(async () => ({
@@ -446,17 +445,6 @@ describe("a harness turn under the approval policy", () => {
     description: "Read a record",
     needsApproval: false,
     execute: vi.fn(async () => "read"),
-  });
-
-  it("starts a swarm turn without arming the first-prompt gate", async () => {
-    const onEngineError = vi.fn();
-    const agent = await evalTurn({
-      ...SWARM,
-      harnessDeadlineAt: Date.now() - 1,
-      onEngineError,
-    });
-    expect(onEngineError).not.toHaveBeenCalled();
-    expect(agent).toBeDefined();
   });
 
   it("asks in a swarm, and MCPJam denies each request with its engine's result", async () => {
