@@ -24,6 +24,21 @@ const result = (noteCount: number) =>
   );
 
 describe("ResultStep", () => {
+  it("offers experiments only for accepted server findings with a decision", () => {
+    const action = vi.fn((id: string) => <button>{id}</button>);
+    render(<ResultStep
+      cards={[
+        accepted,
+        { ...accepted, id: "two", decidedId: "server" },
+        { ...accepted, id: "three", decidedId: "other", fixIn: "client" },
+        { ...accepted, id: "four", decidedId: "ignored", status: "dismissed" },
+      ]}
+      projectId="project" suiteId="suite" runId="run" noteCount={0}
+      onBackToSort={() => {}} findingAction={action}
+    />);
+    expect(action).toHaveBeenCalledExactlyOnceWith("server");
+  });
+
   it("says how many notes stay on their sessions", () => {
     result(2);
     expect(screen.getByText("2 notes stay on their sessions.")).toBeTruthy();

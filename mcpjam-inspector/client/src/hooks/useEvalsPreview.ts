@@ -27,3 +27,16 @@ export function useEvalsPreviewStatus(
   if (error) return { enabled: false, error };
   return { enabled: isMember === undefined || data === undefined ? undefined : data === true };
 }
+
+/** The sidebar and old Climb links must agree on the destination. */
+export function usePreviewNavigation(
+  projectId: string | null | undefined,
+  evalsBillingDenied?: boolean,
+  evalsBillingPending?: boolean,
+) {
+  const built = import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true";
+  const enabled = useEvalsPreview(built ? projectId : null);
+  const preview = built && enabled;
+  const experiments = preview && (evalsBillingPending ? undefined : !evalsBillingDenied);
+  return { preview, experiments };
+}

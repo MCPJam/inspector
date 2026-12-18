@@ -42,6 +42,7 @@ vi.mock("@ai-sdk/harness/agent", () => ({
     createSession = vi.fn(async () => ({
       sessionId: "session-1",
       stop: vi.fn(async () => ({})),
+      detach: vi.fn(async () => {}),
       destroy: vi.fn(async () => {}),
     }));
     stream = vi.fn(async () => ({
@@ -119,7 +120,7 @@ vi.mock("../host-executed-mcp-tools.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../host-executed-mcp-tools.js")>()),
   projectSelectedMcpServersAsHostTools: vi.fn(async () => ({
     tools: {},
-    keyToServerId: {},
+    keyToServerId: { srv_docs: "srv_docs" },
     toolRegistry: new Map(),
   })),
 }));
@@ -257,6 +258,7 @@ async function sendCommand(agent: Record<string, unknown>, emitRejection = false
   const session = await harness.doStart({} as never);
   const forwarded: HarnessV1StreamPart[] = [];
   const control = (await session.doPromptTurn({
+    prompt: "Run the command",
     emit: (part: HarnessV1StreamPart) => forwarded.push(part),
   } as never)) as HarnessV1PromptControl;
   runtime.emit!({
@@ -297,6 +299,18 @@ afterEach(() => {
 });
 
 describe("a harness turn with a server skill", () => {
+  it("checks the resume checkpoint instead of expiring a follow-up", async () => {
+    const onEngineError = vi.fn();
+    await evalTurn({
+      evalRequireResume: true,
+      harnessDeadlineAt: Date.now() - 1,
+      onEngineError,
+    });
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining("checkpoint"),
+    }));
+  });
+
   it("hands the runtime MCPJam's skill tools, which never ask", async () => {
     const agent = await evalTurn();
     const tools = agent.tools as Record<string, Record<string, unknown>>;
@@ -432,6 +446,17 @@ describe("a harness turn under the approval policy", () => {
     description: "Read a record",
     needsApproval: false,
     execute: vi.fn(async () => "read"),
+  });
+
+  it("starts a swarm turn without arming the first-prompt gate", async () => {
+    const onEngineError = vi.fn();
+    const agent = await evalTurn({
+      ...SWARM,
+      harnessDeadlineAt: Date.now() - 1,
+      onEngineError,
+    });
+    expect(onEngineError).not.toHaveBeenCalled();
+    expect(agent).toBeDefined();
   });
 
   it("asks in a swarm, and MCPJam denies each request with its engine's result", async () => {

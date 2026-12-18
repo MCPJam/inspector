@@ -15,6 +15,7 @@ import {
   type GuestSessionRequestBody,
 } from "../../utils/guest-session-source.js";
 import { getSpendClientIp } from "../../utils/client-ip.js";
+import { verifiedStagingAttempt } from "../../utils/staging-guest.js";
 import { hashGuestSpendIp } from "../../utils/guest-spend-ip.js";
 import {
   applyScopedCookieWrites,
@@ -95,7 +96,12 @@ guestSession.post("/", async (c) => {
       429
     );
   }
-  const rateLimitKey = ip ?? "local-dev";
+  const proof = c.req.header("x-mcpjam-staging-proof");
+  const stagingAttempt = proof && verifiedStagingAttempt(proof);
+  if (proof !== undefined && (!stagingAttempt || usesScopedSessionCookies(c))) {
+    return c.body(null, 403);
+  }
+  const rateLimitKey = stagingAttempt ? "staging-smoke" : (ip ?? "local-dev");
 
   // Check rate limit (shared singleton — see guest-session-shared.ts). The
   // client records every 429 as a refusal until Retry-After, so name when this
@@ -157,6 +163,7 @@ guestSession.post("/", async (c) => {
   } else {
     const context: GuestSessionFetchContext = {
       ...base,
+      ...(stagingAttempt ? { stagingAttempt } : {}),
       cookie: extractGuestSessionCookie(c.req.header("cookie")),
       body,
     };
@@ -167,6 +174,7 @@ guestSession.post("/", async (c) => {
   }
 
   if (result.kind === "session") {
+    if (stagingAttempt) c.header("x-mcpjam-staging-attempt", stagingAttempt);
     return c.json(result.session);
   }
 

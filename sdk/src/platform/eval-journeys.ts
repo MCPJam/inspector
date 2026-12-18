@@ -37,6 +37,42 @@ export const saveEvalJourneySchema = z.strictObject({
   goalCompletion: goalCompletionSchema.optional(),
 });
 
+// The CLI still consumes the scripted-only schema above.
+export const hostedSaveEvalJourneySchema = saveEvalJourneySchema
+  .extend({
+    caseDefinition: saveEvalJourneySchema.shape.caseDefinition.extend({
+      steps: stepsSchema,
+    }),
+    simulation: z
+      .strictObject({
+        userPlan: z
+          .string()
+          .max(8000)
+          .describe("Use an empty string for the saved goal alone."),
+        personaModel: id.describe("Hosted model for the simulated user."),
+        maxTurns: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .describe("Maximum generated turns after the fixed prompts."),
+      })
+      .optional(),
+  })
+  .refine(
+    ({ caseDefinition: { steps }, simulation }) =>
+      simulation
+        ? steps.every(
+            (step) => step.kind === "prompt" && !step.recordedToolCalls?.length
+          )
+        : steps.length > 0,
+    {
+      path: ["caseDefinition", "steps"],
+      message:
+        "Provide scripted steps or use simulation with zero or more fixed text prompts.",
+    }
+  );
+
 export const adoptEvalJourneySchema = z.strictObject({
   revisionId: id.describe("Exact saved Journey revision ID to pin."),
   previous: id
@@ -49,7 +85,7 @@ export const adoptEvalJourneySchema = z.strictObject({
   ),
 });
 
-export type SaveEvalJourneyBody = z.infer<typeof saveEvalJourneySchema>;
+export type SaveEvalJourneyBody = z.infer<typeof hostedSaveEvalJourneySchema>;
 export type AdoptEvalJourneyBody = z.infer<typeof adoptEvalJourneySchema>;
 
 export interface PlatformSavedEvalJourney {
@@ -75,6 +111,7 @@ export interface PlatformEvalJourneyRevision extends PlatformSavedEvalJourney {
     role: string;
   };
   goalCompletion?: SaveEvalJourneyBody["goalCompletion"];
+  simulation?: SaveEvalJourneyBody["simulation"];
   caseDefinition?: SaveEvalJourneyBody["caseDefinition"];
 }
 
@@ -82,4 +119,59 @@ export interface PlatformEvalJourneyPin {
   caseId: string;
   revisionId: string | null;
   caseRevisionNumber: number;
+}
+
+const reviewedGrading = {
+  available: z.literal(true),
+  goalCompletion: z.strictObject({
+    role: z.enum(["required", "advisory"]),
+    threshold: z.number().min(0).max(1),
+  }),
+};
+
+export const reviewedJourneyCapabilitySchema = z.union([
+  z.strictObject({
+    ...reviewedGrading,
+    mockId: z.string().min(1),
+    mockVersion: z.number().int().positive(),
+  }),
+  z.strictObject({
+    ...reviewedGrading,
+    reference: z.strictObject({
+      serverId: z.string().min(1),
+      version: z.string().min(1),
+    }),
+  }),
+]);
+
+export const estimateEvalJourneySchema = z.strictObject({
+  suiteId: id,
+  caseId: id,
+  revisionId: id,
+  environmentId: id,
+  runRole: z.literal("advisory").optional(),
+});
+const reviewedSelection = {
+  selection: estimateEvalJourneySchema.extend({ projectId: id }),
+};
+export const runEvalJourneySchema = estimateEvalJourneySchema.extend({
+  reviewedCapability: z.union([
+    reviewedJourneyCapabilitySchema.options[0].extend(reviewedSelection),
+    reviewedJourneyCapabilitySchema.options[1].extend(reviewedSelection),
+  ]),
+  idempotencyKey: id.max(256),
+  confirmSpend: z.literal(true),
+});
+export type EstimateEvalJourneyBody = z.infer<typeof estimateEvalJourneySchema>;
+export type RunEvalJourneyBody = z.infer<typeof runEvalJourneySchema>;
+export interface PlatformEvalJourneyEstimate {
+  credits: number | null;
+  lowerBoundCredits: number;
+  coverage: "full" | "partial" | "none";
+  journeyCapability: RunEvalJourneyBody["reviewedCapability"];
+}
+export interface PlatformEvalJourneyRun {
+  suiteId: string;
+  runId: string;
+  status: string;
 }

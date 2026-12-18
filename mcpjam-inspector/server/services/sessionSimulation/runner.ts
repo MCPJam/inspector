@@ -58,6 +58,9 @@ import { hostedCatalogModelDefinitions } from "../hosted-model-catalog.js";
 // when the scenario modelId isn't in SUPPORTED_MODELS, which is the common
 // case for org-BYOK scenarios (Ollama, custom: providers, OpenRouter ids).
 import { logger } from "../../utils/logger.js";
+import { getPromptIndex } from "../../utils/live-chat-trace-stream.js";
+import type { swarmPreferenceBinding } from "./swarm-preferences.js";
+import { preferenceSpans } from "./preference-evidence.js";
 import type { MCPJamHandlerOptions } from "../../utils/mcpjam-stream-handler.js";
 import {
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
@@ -161,6 +164,7 @@ import {
   isScreenshotOnlyComputerAction,
   markInternalComputerScreenshotSpans,
 } from "../../utils/computer-use-tool.js";
+import { TurnClientActions, type ClientActionSnapshot } from "./client-action-snapshot.js";
 import type { BrowserArtifactOutbox } from "../browser-artifact-outbox.js";
 import { finalizeWithBrowserArtifacts } from "../browser-artifact-finalize.js";
 import {
@@ -354,6 +358,7 @@ export interface SyntheticHostRuntime {
   clientWorkspaceHost?: NonNullable<RunAppCatalogHost> & { hostContext?: unknown };
   /** Capabilities resolved from the immutable client snapshot. */
   hostCapabilities?: Record<string, unknown>;
+  blockModelOnlyCalls?: boolean;
   modelDefinition: ModelDefinition;
   /**
    * The saved selection behind `modelDefinition`, already checked with
@@ -549,6 +554,7 @@ export interface SyntheticHostSessionAdapter {
   enablePersonaAppClicks?: boolean;
   /** The Swarm target's approval presentation passed rollout admission. */
   personaApprovalPresentationAdmitted?: true;
+  preferenceBinding?: typeof swarmPreferenceBinding;
   /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>,
@@ -722,6 +728,9 @@ export async function runSyntheticHostSession(
   const lastTranscript: Array<{ role: "user" | "assistant"; content: string }> = [];
   const clientDriver = nextPersonaClientAction
     ? createPersonaClientDriver({
+        ...(persist.sourceType === "swarm" && presentClientDecisions && requireToolApproval && {
+          preferenceBinding: adapter.preferenceBinding?.(() => manager, () => selectedServerIds),
+        }),
         choose: (request, signal) => nextPersonaClientAction(lastTranscript, request, signal),
         turnSignal: () => turnDeadline?.signal,
         ...(presentClientDecisions && {
@@ -735,6 +744,8 @@ export async function runSyntheticHostSession(
   const nativeSwarmAppActions = Boolean(
     harness && persist.sourceType === "swarm",
   );
+  // A widget can request an effectful call on either simulation path.
+  const gateWidgetCalls = nativeSwarmAppActions || requireToolApproval;
   let widgetToolCallPolicy:
     | ReturnType<typeof createPersonaWidgetToolCallPolicy>
     | undefined;
@@ -885,18 +896,27 @@ export async function runSyntheticHostSession(
     sessionRowEnsured = true;
   };
 
+  let turnActions = new TurnClientActions();
+  const projectPreferences = (trace: PersistedTurnTrace) =>
+    trace.promptIndex === lastPromptIndex && clientDriver && adapter.preferenceBinding
+      ? { ...trace, spans: preferenceSpans(trace.spans, clientDriver.preferenceEvidence) }
+      : trace;
+  function drainClientActions() {
+    const actions = clientDriver?.takeReceipts();
+    if (!actions?.length) return;
+    const snapshot = turnActions.append(actions);
+    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, snapshot);
+    return snapshot;
+  }
+
   const updateLastPersistedTurnAppEvidence = async (
-    clientActions: NonNullable<PersistedTurnTrace["clientActions"]>,
+    snapshot: ClientActionSnapshot | undefined,
     refusedAppTool?: RefusedAppTool,
   ): Promise<void> => {
-    if (
-      !lastPersistedTurnTrace ||
-      !lastPersistedTurnTraceReceipt ||
-      (clientActions.length === 0 && !refusedAppTool)
-    ) return;
+    if (lastPersistedTurnTrace?.promptIndex !== lastPromptIndex || !lastPersistedTurnTraceReceipt) return;
     const updatedTrace: PersistedTurnTrace = {
-      ...lastPersistedTurnTrace,
-      clientActions: [...(lastPersistedTurnTrace.clientActions ?? []), ...clientActions],
+      ...projectPreferences(lastPersistedTurnTrace),
+      ...snapshot,
     };
     if (refusedAppTool) {
       const offsetMs = lastPersistedTurnTrace.endedAt - lastPersistedTurnTrace.startedAt;
@@ -1298,19 +1318,20 @@ export async function runSyntheticHostSession(
         nativeSwarmAppActions && (harness === "codex" || harness === "copilot-cli"),
       mcpClientManager: manager,
       ...(manager &&
-        (clientDriver || nativeSwarmAppActions)
+        (clientDriver || gateWidgetCalls)
         ? {
-            callWidgetTool: async (serverId, toolName, args, isCurrentView) => {
+            callWidgetTool: async (serverId, toolName, args, isCurrentView, widgetId) => {
               const signal = turnDeadline?.signal;
               const dispatch = () =>
                 manager!.executeTool(serverId, toolName, args, { signal });
-              const call = nativeSwarmAppActions
+              const call = gateWidgetCalls
                 ? widgetToolCallPolicy?.(
                     serverId,
                     toolName,
                     args,
                     dispatch,
                     isCurrentView,
+                    widgetId,
                   ) ?? Promise.resolve(widgetToolApprovalDenied())
                 : clientDriver
                   ? clientDriver.withInvocation(
@@ -1329,6 +1350,7 @@ export async function runSyntheticHostSession(
         : {}),
       logScope: "sessionSimulation",
       hostCapabilities: runtime.hostCapabilities,
+      blockModelOnlyCalls: runtime.blockModelOnlyCalls,
       // Live view: a frame per action, at CAPTURE time. Only wired when this
       // surface has a stream to put it on and the flag is on — absent, the
       // context does no thumbnail work at all.
@@ -1363,9 +1385,13 @@ export async function runSyntheticHostSession(
     let personaToolObservations = "";
     const activeBrowser = browser;
     const saveClickEvidence = async (refusal?: RefusedAppTool) => {
-      const actions = clientDriver?.takeReceipts() ?? [];
-      if (actions.length) browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
-      await updateLastPersistedTurnAppEvidence(actions, refusal);
+      const snapshot = drainClientActions();
+      const saved = lastPersistedTurnTrace?.spans.find(span => span.appApprovalReuses || span.appApprovalReusesOmitted);
+      const evidence = clientDriver?.preferenceEvidence;
+      if (refusal || snapshot || (evidence && (evidence.apps.length > (saved?.appApprovalReuses?.length ?? 0) ||
+          evidence.appsOmitted > (saved?.appApprovalReusesOmitted ?? 0)))) {
+        await updateLastPersistedTurnAppEvidence(snapshot, refusal);
+      }
     };
     const approvalBlocked = (turn: number): SessionResult => {
       logger.info("[sessionSimulation.runner] session ended: a call needed an approver", {
@@ -1527,8 +1553,13 @@ export async function runSyntheticHostSession(
       // widget surface — a widget kept mounted by the previous turn must not
       // be advertised/targeted before this turn's own MCP App tool runs
       // (same per-turn hygiene as the eval runners).
-      lastPromptIndex = turn;
-      browser.setActivePromptIndex(turn);
+      const startPrompt = () => {
+        lastPromptIndex = getPromptIndex(messageHistory);
+        turnActions = new TurnClientActions();
+        clientDriver?.resetPreferenceEvidence();
+        browser!.setActivePromptIndex(lastPromptIndex);
+      };
+      startPrompt();
       if (!clickMessages) await browser.dismissCarriedWidget();
       const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
         hostTools: builtInTools,
@@ -1538,11 +1569,12 @@ export async function runSyntheticHostSession(
       });
       // Arm once the first input is accepted. Later inputs can click the
       // previous turn's App inside inputs.next(), under the new deadline.
-      if (nativeSwarmAppActions && manager && !widgetToolCallPolicy) {
+      if (gateWidgetCalls && manager && !widgetToolCallPolicy) {
         widgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
           manager,
           selectedServerIds,
           driver: clientDriver,
+          blockModelOnlyCalls: runtime.blockModelOnlyCalls,
           requireToolApproval,
           onApprovalUnanswered: (tool) => {
             refusedAppTool ??= tool;
@@ -1564,8 +1596,8 @@ export async function runSyntheticHostSession(
           return await withAdmissionRetry(
             () => withNativeMcpApprovalDriver(
           harness && presentClientDecisions && clientDriver
-            ? async ({ serverId, toolName, invocationId, signal, input }) =>
-                await clientDriver.approve(toolName, serverId, invocationId, signal, input) ||
+            ? async ({ serverId, toolName, invocationId, signal, input, ...route }) =>
+                await clientDriver.approve(toolName, serverId, invocationId, signal, input, route) ||
                 (clientDriver.deniedByPersona(invocationId) ? "denied" as const : false)
             : undefined,
           () => drainAssistantTurn({
@@ -1784,24 +1816,22 @@ export async function runSyntheticHostSession(
         }
         const screenshotToolCallIds = [...internalComputerScreenshotToolCallIds];
         internalComputerScreenshotToolCallIds.clear();
-        const clientActions = clientDriver?.takeReceipts();
-        if (clientActions?.length) {
-          browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
-        }
+        drainClientActions();
         if (!turn.turnTrace) return turn;
+        const projected = projectPreferences(turn.turnTrace);
         return {
           ...turn,
           turnTrace: {
-            ...turn.turnTrace,
+            ...projected,
             ...(screenshotToolCallIds.length > 0
               ? {
                   spans: markInternalComputerScreenshotSpans(
-                    turn.turnTrace.spans,
+                    projected.spans,
                     new Set(screenshotToolCallIds),
                   ),
                 }
               : {}),
-            ...(clientActions?.length ? { clientActions } : {}),
+            ...turnActions.snapshot,
             ...(sessionSkills.skillsAtTurn
               ? { skillsAtTurn: sessionSkills.skillsAtTurn }
               : {}),
@@ -1830,19 +1860,17 @@ export async function runSyntheticHostSession(
         content: extractAssistantText(updatedHistory),
       });
       const settleAppActions = async () => {
-        if (nativeSwarmAppActions && requireToolApproval) {
+        if (requireToolApproval) {
           await Promise.allSettled(pendingWidgetCalls);
         }
-        const actions = clientDriver?.takeReceipts();
-        if (!actions?.length) return;
-        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
+        const snapshot = drainClientActions();
         const { turnTrace } = latestTurn;
         if (turnTrace) {
           latestTurn = {
             ...latestTurn,
             turnTrace: {
-              ...turnTrace,
-              clientActions: [...(turnTrace.clientActions ?? []), ...actions],
+              ...projectPreferences(turnTrace),
+              ...snapshot,
             },
           };
         }
@@ -1952,6 +1980,7 @@ export async function runSyntheticHostSession(
           recursiveFollowUpAdmission = true;
           try {
             internalComputerScreenshotToolCallIds.clear();
+            startPrompt();
             latestTurn = await runDecoratedAssistantTurn(messageHistory);
           } finally {
             recursiveFollowUpAdmission = false;
@@ -2009,7 +2038,7 @@ export async function runSyntheticHostSession(
         // trace still has evidence. Without one, discard as before.
         if (browserArtifacts) {
           try {
-            browserArtifacts.take(browser, turn);
+            browserArtifacts.take(browser, lastPromptIndex);
           } catch {
             browser.drainNewArtifacts();
           }
@@ -2141,7 +2170,7 @@ export async function runSyntheticHostSession(
           browser,
           manager,
           connectedServerIds: selectedServerIds,
-          promptIndex: turn,
+          promptIndex: lastPromptIndex,
         });
       }
 
@@ -2155,7 +2184,7 @@ export async function runSyntheticHostSession(
       // breaking the thing it observes.
       if (browserArtifacts) {
         try {
-          browserArtifacts.take(browser, turn);
+          browserArtifacts.take(browser, lastPromptIndex);
           await browserArtifacts.flush();
         } catch (err) {
           logger.warn(
@@ -2305,7 +2334,7 @@ export async function runSyntheticHostSession(
     widgetToolCallPolicy = undefined;
     turnDeadline?.dispose();
     sessionDeadline.dispose();
-    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
+    drainClientActions();
     // Tear down the browser harness (and its headless Chromium, if launched)
     // before the manager: the harness's widget bridge dispatches tools/call
     // through the manager, so it must die first.
@@ -3087,6 +3116,9 @@ export async function drainAssistantTurn(
       rt.runtime.kind === "hosted" &&
       requiresNativeHarnessTurnResult(rt.runtime.harness),
   });
+  if (lastEngineError?.code === "server_not_connected") {
+    throw Object.assign(new Error(lastEngineError.message), { details: { reason: lastEngineError.code } });
+  }
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
       const chatHarnessSessionCommit = assertChatHarnessSessionCommit(

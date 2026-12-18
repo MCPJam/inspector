@@ -11,6 +11,7 @@ import {
   writeClientStreamChunk,
 } from "../mcpjam-stream-handler";
 import { handleHostedOrgChatModel } from "../org-model-stream-handler";
+import { resolveChatSelection } from "../selection-rail";
 import * as hostedContextCompaction from "../context-compaction/hosted-runtime.js";
 import { buildPageTools } from "../chat-v2-orchestration";
 import { serializeToolsForConvex } from "../mcpjam-tool-helpers";
@@ -289,6 +290,49 @@ describe("mcpjam-stream-handler", () => {
       expect(body).toMatchObject({ model: nativeModelId, modelSelection, providerKey, reasoningEffort: "high" });
       expect(body).not.toHaveProperty("nativeModelId");
     }
+  });
+
+  it.each([
+    ["acme", "custom:acme", true],
+    ["acme", "custom:other", false],
+    ["other", "custom:other", false],
+  ] as const)("Playground custom connection %s resolved to %s: streams=%s", async (slug, providerKey, streams) => {
+    const modelId = "custom:acme:alpha";
+    const connectionRef = { kind: "orgProvider", id: `conn-${slug}` } as const;
+    const modelSelection = {
+      modelId: "custom:acme/alpha",
+      nativeModelId: modelId,
+      source: "org",
+      connectionRef,
+      fallback: { provider: "none", model: "none" },
+    } as const;
+    const selected = resolveChatSelection({
+      raw: modelSelection,
+      model: {
+        id: modelId, provider: "custom", customProviderName: slug,
+        orgProvider: { id: connectionRef.id, providerKey: `custom:${slug}` },
+      },
+      hostWins: false,
+      allowLocal: false,
+    });
+    expect(selected).toMatchObject({ ok: true, selection: modelSelection });
+    const response = handleHostedOrgChatModel({
+      projectId: "project-1", modelId, providerKey, modelSelection,
+      messages: [{ role: "user", content: "go" }],
+      systemPrompt: "", tools: {}, heartbeatIntervalMs: 0,
+      mcpClientManager: new MCPClientManager(),
+    });
+    if (!streams) {
+      await expect(response).rejects.toThrow("modelSelection does not match the stream model or source");
+      expect(global.fetch).not.toHaveBeenCalled();
+      return;
+    }
+    await response;
+    await lastExecution;
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = vi.mocked(global.fetch).mock.calls[0];
+    expect(String(url)).toBe("https://test-convex.example.com/stream/org");
+    expect(JSON.parse(String(init!.body))).toMatchObject({ model: modelId, providerKey, modelSelection });
   });
 
   it("hosted aliases keep the selection authoritative over extra fields", async () => {

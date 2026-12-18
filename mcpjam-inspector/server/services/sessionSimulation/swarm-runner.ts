@@ -5,6 +5,7 @@ import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
 import {
   DEFAULT_BROWSER_HOST_CAPABILITIES,
   resolveBrowserHostCapabilities,
+  resolveBrowserWidgetSettings,
 } from "../../utils/browser-host-capabilities.js";
 import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
@@ -53,6 +54,7 @@ import {
 } from "../../utils/model-selection-settings.js";
 import type { ModelSelection } from "@mcpjam/sdk";
 import type { ModelDefinition } from "@/shared/types";
+import { swarmPreferenceBinding } from "./swarm-preferences.js";
 import {
   captureAndPersistWidgetSnapshotsForSession,
   runSyntheticHostSession,
@@ -352,7 +354,7 @@ export type JourneyManagerFactory = (
   host: PinnedHostExecutionSpec,
   hooks?: {
     /** Called once the factory starts waiting on the host's MCP servers. */
-    onConnecting?: () => void;
+    onConnecting?: (labels: string[]) => void;
     clientDriver?: Parameters<SimulationManagerFactory>[0];
   },
 ) => Promise<{
@@ -1652,7 +1654,7 @@ async function runJourneyFanOut(
             maxTurns,
             runtime: {
               clientWorkspaceHost: target,
-              hostCapabilities: resolveBrowserHostCapabilities(target),
+              ...resolveBrowserWidgetSettings(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
               systemPrompt: target.systemPrompt,
@@ -1743,6 +1745,7 @@ async function runJourneyFanOut(
             ...(personaClientActions
               ? {
                   enablePersonaAppClicks: true,
+                  preferenceBinding: swarmPreferenceBinding,
                   ...(requiresPersonaApprovals && !harnessTargetBlockedReason
                     ? { personaApprovalPresentationAdmitted: true }
                     : {}),

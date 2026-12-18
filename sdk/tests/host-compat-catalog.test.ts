@@ -292,9 +292,13 @@ describe("buildHostProfilesFromCatalog", () => {
 
   it("carries each host's explicit sandbox permission allowlist", () => {
     const profiles = buildMarketHostProfiles();
+    // Claude denied both declared permissions.
     expect(
       profiles.find((p) => p.id === "claude")?.sandboxPermissionAllow
-    ).toEqual({ clipboardWrite: true });
+    ).toEqual({});
+    expect(
+      profiles.find((p) => p.id === "mistral")?.sandboxPermissionAllow
+    ).toEqual({ clipboardWrite: true, microphone: true });
     expect(
       profiles.find((p) => p.id === "goose")?.sandboxPermissionAllow
     ).toEqual({});
@@ -430,6 +434,30 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
       expect(parsed.data.version).toBe(7);
       expect(parsed.data.source).toBe("live");
     }
+  });
+
+  it("preserves widget listing separately from declared reads", () => {
+    const catalog = {
+      hostsById: {
+        claude: {
+          ...minimalHost("claude"),
+          mcpProfile: {
+            profileVersion: 1,
+            apps: {
+              mcpAppsOverrides: {
+                serverResources: false,
+                serverResourcesList: true,
+              },
+            },
+          },
+        },
+      },
+    };
+    const parsed = hostCompatCatalogSchema.parse(catalog);
+    expect(parsed.hostsById.claude.mcpProfile?.apps?.mcpAppsOverrides).toEqual({
+      serverResources: false,
+      serverResourcesList: true,
+    });
   });
 
   it("preserves partial CSP findings from live catalogs", () => {
