@@ -31,10 +31,9 @@
       "advice": false,
       "model": "sdk/verification/Conformance/HeaderMismatch.lean",
       "table": "sdk/verification/fixtures/header-mismatch.json",
-      "tableSha256": "fa3fca3abb3c6c86f8c8061c3ddf38c407c5fa73fde498ac3d148c373eee2c68",
+      "tableSha256": "09e80c594c9b8ee956badc1bb634b54cdcfe05dc392d78d652608c4900227e37",
       "fixtures": 10,
       "contested": 1,
-      "awaitingRuling": "PVH-A1",
       "rules": [
         "core-2026-07-28/basic/transports/streamable-http:164df305",
         "core-2026-07-28/basic/transports/streamable-http:202b5ecc",
@@ -46,10 +45,9 @@
       "advice": false,
       "model": "sdk/verification/Conformance/SubscriptionAck.lean",
       "table": "sdk/verification/fixtures/subscription-ack.json",
-      "tableSha256": "ac2df4f42f1033c41de907d671ab55ac386aa7ec4d06845c7af00a462892c5b3",
+      "tableSha256": "50d8a4a1a778370a715f7c4d7efc9281ae6a2792bc84e373c5bf0fd9021404f3",
       "fixtures": 9,
       "contested": 1,
-      "awaitingRuling": "SUB-A1",
       "rules": [
         "core-2026-07-28/basic/patterns/subscriptions:ba33b0e1",
         "core-2026-07-28/basic/patterns/subscriptions:f96346d7"
@@ -85,10 +83,9 @@
       "advice": false,
       "model": "sdk/verification/Conformance/TaskLifecycle.lean",
       "table": "sdk/verification/fixtures/task-lifecycle.json",
-      "tableSha256": "cf6c7b21c7939e57c37dec416b71e2399d8fce36b4409ae01ad5de76c27603cd",
+      "tableSha256": "706f846486c4ea212aa3d1b1da283f044db103c26656f4a6b4c0718d449f7927",
       "fixtures": 6,
       "contested": 0,
-      "awaitingRuling": "TASK-A1",
       "rules": [
         "core-2025-11-25/basic/utilities/tasks:242bcafa",
         "core-2025-11-25/basic/utilities/tasks:667861b0",

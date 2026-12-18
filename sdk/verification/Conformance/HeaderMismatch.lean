@@ -19,14 +19,14 @@ lines 263–267
 > not to support), it **MUST** respond with `400 Bad Request` and an
 > `UnsupportedProtocolVersionError` listing its supported versions.
 
-**Open question PVH-A1, awaiting Marcelo's ruling.** The probe sends a
+**Ruling PVH-A1 (Marcelo, 18 Dec): either code.** The probe sends a
 2026-07-28 envelope with an `MCP-Protocol-Version: 2025-11-25` header. A
 server that implements only 2026-07-28 meets both sentences at once, and the
 spec (including "Server Validation", lines 586 on) does not say which error
-wins. The check today passes only `-32020` (`Reading.mismatchFirst`); the
-alternative passes `-32022` too (`Reading.eitherCode`).
-`contested_iff_readings_differ` pins down exactly which fixtures a ruling
-would change, so recording one changes `current` and nothing else here.
+wins, so HTTP 400 with `-32020` or `-32022` passes (`Reading.eitherCode`).
+Before the ruling the check passed only `-32020` (`Reading.mismatchFirst`);
+`contested_iff_readings_differ` still names the one fixture the two readings
+grade differently.
 -/
 
 namespace Conformance.HeaderMismatch
@@ -41,8 +41,8 @@ inductive Reading where
   | eitherCode
   deriving DecidableEq, Repr
 
-/-- The reading the SDK grades by today, until Marcelo rules on PVH-A1. -/
-def current : Reading := .mismatchFirst
+/-- The reading the SDK grades by: Marcelo's ruling on PVH-A1, 18 Dec. -/
+def current : Reading := .eitherCode
 
 def Reading.wire : Reading → String
   | .mismatchFirst => "mismatch-first"
@@ -90,7 +90,7 @@ structure Fixture where
   answer : Answer
   /-- The verdict under the current reading, written down by hand. -/
   expected : Verdict
-  /-- Written down by hand: a ruling on PVH-A1 would change this fixture. -/
+  /-- Written down by hand: the two readings PVH-A1 chose between grade it differently. -/
   contested : Bool := false
   deriving Repr
 
@@ -105,7 +105,7 @@ def fixtures : List Fixture := [
   { id := "rejects-400-header-mismatch", answer := .serverError 400 headerMismatch,
     expected := .passed },
   { id := "rejects-400-unsupported-version", answer := .serverError 400 unsupportedVersion,
-    expected := .failed, contested := true },
+    expected := .passed, contested := true },
   { id := "header-mismatch-over-http-200", answer := .serverError 200 headerMismatch,
     expected := .failed },
   { id := "rejects-400-invalid-request", answer := .serverError 400 (-32600),
@@ -155,16 +155,17 @@ def Fixture.json (f : Fixture) : String :=
     ("answer", f.answer.json),
     ("expected", jsonString f.expected.wire),
     ("contested", jsonBool f.contested),
-    ("ifEitherCode", jsonString (f.verdictUnder .eitherCode).wire)
+    ("ifMismatchFirst", jsonString (f.verdictUnder .mismatchFirst).wire)
   ]
 
 def table : RuleTable :=
   { file := "header-mismatch.json",
     json := tableJson "modern-protocol-version-header-mismatch" sources
-      [("awaitingRuling", jsonObject 2 [
+      [("ruling", jsonObject 2 [
         ("id", jsonString "PVH-A1"),
-        ("currentReading", jsonString current.wire),
-        ("alternative", jsonString Reading.eitherCode.wire)
+        ("decidedOn", jsonString "2026-12-18"),
+        ("reading", jsonString current.wire),
+        ("alternative", jsonString Reading.mismatchFirst.wire)
       ])]
       (fixtures.map Fixture.json) }
 
