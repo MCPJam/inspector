@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ScenarioEditor } from "../scenario-editor";
+import { EvalsAuthoring } from "../evals-authoring";
 import { journeySources, readJourneySources, type Revision } from "../authoring-api";
 
 const { save, query, useQueries } = vi.hoisted(() => ({ save: vi.fn(), query: vi.fn(), useQueries: vi.fn() }));
@@ -15,6 +16,7 @@ vi.mock("@/components/ui/sidebar", async (original) => ({
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function render(element: React.ReactElement) {
@@ -23,7 +25,20 @@ function render(element: React.ReactElement) {
   });
   return { ...mount(<RouterProvider router={router} />), router };
 }
+vi.mock("@/hooks/useEvalsPreview", () => ({
+  useEvalsPreviewStatus: () => ({ enabled: true }),
+}));
+vi.mock("@/lib/feature-flags", () => ({ useFeatureFlagEnabled: () => false }));
 vi.mock("convex/react", () => ({
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+    switch (getFunctionName(ref)) {
+      case "users:getCurrentUser": return { _id: "member" };
+      case "journeys:listJourneysByProject": return [goal];
+      case "personas:listPersonas": return [persona];
+      default: return [];
+    }
+  },
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
   useMutation: () => save,
   useConvex: () => ({ query, url: "https://example.convex.cloud" }),
   useQueries,
@@ -152,6 +167,54 @@ it("does not replace the destination after the editor unmounts mid-save", async 
   await act(async () => pending.resolve({ revisionId: "r2" }));
   expect(router.state.location.pathname).toBe("/other");
   expect(navigation).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the pin dialog open as Benchmark and case selections update the editor URL", async () => {
+  vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
+  const user = userEvent.setup();
+  const suite = { _id: "travel", projectId: "project", name: "Travel" };
+  useQueries.mockImplementation(({ result }) => {
+    if (!result) return {};
+    switch (getFunctionName(result.query)) {
+      case "testSuites:getEvalScenarioRevision":
+        return { result: {
+          ...original,
+          content: {
+            ...original.content,
+            caseDefinition: { ...original.content.caseDefinition, rubric: [] },
+          },
+        } };
+      case "testSuites:getTestSuitesOverview": return { result: [{ suite }] };
+      case "testSuites:getJourneyPin": return { result: null };
+      default: return { result: [] };
+    }
+  });
+  save.mockResolvedValue("new-case");
+  const { router } = render(<EvalsAuthoring projectId="project" />);
+  await user.click(screen.getByRole("button", { name: "Choose Benchmark" }));
+  await user.click(screen.getByRole("combobox", { name: "Benchmark" }));
+  await user.click(await screen.findByRole("option", { name: suite.name }));
+  expect(router.state.location.search).toContain("benchmark=travel");
+  expect(screen.getByRole("combobox", { name: "Benchmark" })).toHaveTextContent(suite.name);
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Add Journey" }));
+  await waitFor(() => expect(router.state.location.search).toContain("case=new-case"));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(save).toHaveBeenCalledOnce();
+  await user.keyboard("{Escape}");
+  const name = screen.getByLabelText("Journey name");
+  await user.type(name, " draft");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const previous = "/evaluate/preview?goal=goal-1&revision=r1&benchmark=other";
+  await act(async () => { await router.navigate(previous); });
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(name).toHaveValue("Hotel search draft");
+  expect(router.state.location.search).toContain("benchmark=travel");
+  confirm.mockReturnValue(true);
+  await act(async () => { await router.navigate(previous); });
+  expect(router.state.location.search).toContain("benchmark=other");
+  expect(screen.getByLabelText("Journey name")).toHaveValue("Hotel search");
 });
 
 it("warns which case data will be replaced before writing an explicitly selected pin", async () => {
