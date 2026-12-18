@@ -377,9 +377,11 @@ describe("caniuse capability catalog", () => {
     expect(ids).not.toContain("connectionDefaults.requestTimeout");
   });
 
-  it("keeps client compare aligned with caniuse except for protocol version", () => {
+  it("keeps client compare aligned except for protocol version and public evidence", () => {
     const expectedIds = [
-      ...PUBLIC_CAN_I_USE_FIELDS.map((field) => field.id),
+      ...PUBLIC_CAN_I_USE_FIELDS.filter(
+        (field) => field.kind.kind !== "model-visibility",
+      ).map((field) => field.id),
       "mcpProtocolVersion"
     ].sort();
     const compareIds = CLIENT_COMPARE_FIELDS.map((field) => field.id).sort();

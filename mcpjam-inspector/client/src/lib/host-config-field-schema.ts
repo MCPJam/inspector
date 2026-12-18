@@ -15,6 +15,7 @@ import type { McpUiStyleVariableKey } from "@modelcontextprotocol/ext-apps/app-b
 import type {
   ExtensionKey,
   ExtensionProbeResult,
+  HostCompatCatalogHost,
 } from "@mcpjam/sdk/host-compat";
 import {
   getMcpToolResultImageRenderPlacement,
@@ -156,6 +157,7 @@ export type HostConfigFieldKind =
    * from the catalog. Absent reads as untested, never as unsupported.
    */
   | { kind: "extension-probe"; extension: ExtensionKey }
+  | { kind: "model-visibility"; part: "content" | "structuredContent" | "resultMeta" | "emptyField" }
   /** Object/Record. Matrix shows `N keys ›` summary; click to expand. */
   | { kind: "object"; itemNoun?: string };
 
@@ -972,6 +974,26 @@ const AUTH_CHALLENGE_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
   },
 ];
 
+const MODEL_VISIBILITY_FIELDS = [
+  ["content", "Model visibility for content", "Which plain or App tool content reached the model, including images and resources."],
+  ["structuredContent", "Model visibility for structuredContent", "Which structured results reached the model. The MCP Apps delivery row covers the separate widget path."],
+  ["resultMeta", "Model visibility for result _meta", "Whether the result-level metadata marker reached the model. Tool declaration metadata is measured separately."],
+  ["emptyField", "Model visibility with one field empty", "What the model received when content was empty or structuredContent was absent."],
+] as const;
+
+const modelVisibilityFields: HostConfigFieldDef[] = MODEL_VISIBILITY_FIELDS.map(
+  ([part, label, description]) => ({
+    id: `modelVisibility.${part}`,
+    section: "agent",
+    subsection: "Model visibility",
+    label,
+    path: "modelVisibility",
+    description,
+    kind: { kind: "model-visibility", part },
+    read: (cfg) => (cfg as HostConfigDtoWithCatalogFacts).modelVisibility,
+  }),
+);
+
 export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
   // ============================================================
   // Agent · Agent tooling
@@ -1498,6 +1520,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     kind: { kind: "object", itemNoun: "feature" },
     read: (cfg) => mcpProfile(cfg)?.apps?.sandbox?.allowFeatures,
   },
+  ...modelVisibilityFields,
 ];
 
 // ============================================================
@@ -1658,6 +1681,7 @@ export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
   };
   /** MCP extension probe results, at most one per extension. */
   extensionProbeResults?: ExtensionProbeResult[];
+  modelVisibility?: HostCompatCatalogHost["modelVisibility"];
 };
 
 export interface HostComparisonSubject {

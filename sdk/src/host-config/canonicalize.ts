@@ -309,6 +309,7 @@ function canonicalizeModelVisibleMcpToolResults(
     record,
     new Set([
       "structuredContent",
+      "directCall",
       "directContent",
       "embeddedResources",
       "linkedResources",
@@ -319,6 +320,15 @@ function canonicalizeModelVisibleMcpToolResults(
   const structuredContent = readModelVisibleStructuredContent(
     record.structuredContent
   );
+  const directCall = record.directCall;
+  if (
+    directCall !== undefined &&
+    directCall !== "opencode" &&
+    directCall !== "pi" &&
+    directCall !== "claude-code"
+  ) {
+    throw new Error("hostConfigV2: invalid modelVisibleMcpToolResults.directCall");
+  }
   const directContent = canonicalizeBooleanLeaves(
     record.directContent,
     DIRECT_CONTENT_VISIBILITY_KEYS,
@@ -334,11 +344,12 @@ function canonicalizeModelVisibleMcpToolResults(
   );
   // Key order is part of the hash (JSON.stringify of this object), so the
   // backend's canonicalizer must emit the same order.
-  const out = {
+  const out: ModelVisibleMcpToolResults = {
     ...(directContent !== undefined ? { directContent } : {}),
     ...(embeddedResources !== undefined ? { embeddedResources } : {}),
     ...(linkedResources !== undefined ? { linkedResources } : {}),
     ...(structuredContent !== undefined ? { structuredContent } : {}),
+    ...(directCall !== undefined ? { directCall } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
 }

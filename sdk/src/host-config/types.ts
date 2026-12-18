@@ -1126,6 +1126,7 @@ export type McpToolResultBlobVisibility = {
 export type ModelVisibleStructuredContent = "fallback" | "preferred" | "both";
 
 export type ModelVisibleMcpToolResults = {
+  directCall?: "opencode" | "pi" | "claude-code";
   structuredContent?: ModelVisibleStructuredContent;
   directContent?: {
     text?: boolean;

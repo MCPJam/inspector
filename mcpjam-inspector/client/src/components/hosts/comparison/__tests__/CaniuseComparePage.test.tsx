@@ -141,6 +141,18 @@ describe("CaniuseComparePage", () => {
     }
   });
 
+  it("shows model visibility evidence without a client adoption score", () => {
+    render(
+      <MemoryRouter initialEntries={["/compare?q=model%20visibility"]}>
+        <CaniuseComparePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Agent / Model visibility")).toBeInTheDocument();
+    expect(screen.getAllByText("Not applicable")).toHaveLength(4);
+    expect(screen.queryByText("No results", { exact: true })).toBeNull();
+    expect(screen.getAllByText(/Reply evidence only/).length).toBeGreaterThan(0);
+  });
+
   it("lists one Skills over MCP and one Events row, none of them advertised", () => {
     render(
       <MemoryRouter initialEntries={["/compare"]}>

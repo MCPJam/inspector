@@ -82,18 +82,17 @@ function selectedParts() {
 }
 
 describe("BehaviorTab tool results sent to the model", () => {
-  it("selects all three parts for a client with no rule", () => {
+  it("displays both content fields and keeps metadata out of the controls", () => {
     renderTab(imageFlags);
-    expect(selectedParts()).toEqual(["content", "structuredContent", "_meta"]);
+    expect(selectedParts()).toEqual(["content", "structuredContent"]);
+    expect(screen.queryByRole("button", { name: "_meta" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use default formatting" })).toBeNull();
     expect(
-      screen.getByText(
-        "The model gets content, structuredContent and _meta as one escaped JSON string.",
-      ),
+      screen.getByText("Uses Inspector's default tool-result formatting."),
     ).toBeInTheDocument();
   });
 
   it.each([
-    ["_meta", "both", ["content", "structuredContent"], /each once/],
     [
       "content",
       "preferred",
@@ -117,21 +116,23 @@ describe("BehaviorTab tool results sent to the model", () => {
     },
   );
 
-  it("selecting _meta selects all three and removes only the rule", async () => {
+  it("resetting an override restores measured direct-call formatting and keeps image flags", async () => {
     const { lastPolicy } = renderTab({
       ...imageFlags,
+      directCall: "opencode",
       structuredContent: "preferred",
     });
     expect(selectedParts()).toEqual(["structuredContent"]);
-    await toggle("_meta");
-    expect(selectedParts()).toEqual(["content", "structuredContent", "_meta"]);
-    expect(lastPolicy()).toEqual(imageFlags);
-    expect(lastPolicy()).not.toHaveProperty("structuredContent");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Use measured behavior" }));
+    expect(selectedParts()).toEqual(["content"]);
+    expect(lastPolicy()).toEqual({ ...imageFlags, directCall: "opencode" });
   });
 
   it("going back to the default clears a policy that held only the rule", async () => {
     const { lastPolicy, drafts } = renderTab({ structuredContent: "both" });
-    await toggle("_meta");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Use default formatting" }));
     expect(drafts.length).toBeGreaterThan(0);
     expect(lastPolicy()).toBeUndefined();
   });

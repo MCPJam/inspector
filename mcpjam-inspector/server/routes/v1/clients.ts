@@ -40,7 +40,7 @@
  * compatibility catalog; the last two are the MCP-protocol client. None of them
  * are renamed here, and nothing inside the opaque config blob is touched.
  */
-import { hostConfigForCaller } from "./host-config-compat.js";
+import { hostConfigForCaller, keepHiddenToolResultRules } from "./host-config-compat.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -946,21 +946,27 @@ async function updateClientHandler(c: Context) {
 
   try {
     if (body.config !== undefined) {
-      assertConfigReplacementAllowed(
-        await readHostDetail(token, projectId, clientId, "scope"),
-        body.config,
-      );
+      const current = await readHostDetail(token, projectId, clientId, "scope");
+      assertConfigReplacementAllowed(current, body.config);
+      const input = normalizeConfigForWrite(keepHiddenToolResultRules(c, current.config, body.config));
       await convexClient.mutation(
         "hosts:updateHost" as any,
         {
           hostId: clientId,
           projectId,
           ...(body.name === undefined ? {} : { name: body.name }),
-          input: normalizeConfigForWrite(body.config),
+          input,
           ...tokens,
         } as any,
       );
     } else {
+      const set = body.set && "modelVisibleMcpToolResults" in body.set
+        ? keepHiddenToolResultRules(
+            c,
+            (await readHostDetail(token, projectId, clientId, "scope")).config,
+            body.set,
+          )
+        : body.set;
       // Rename-only and partial edits both go through the partial mutation: it
       // owns the "no effective change writes nothing" rule, which a rename
       // through `updateHost` would violate by bumping `updatedAt`.
@@ -970,7 +976,7 @@ async function updateClientHandler(c: Context) {
           hostId: clientId,
           projectId,
           ...(body.name === undefined ? {} : { name: body.name }),
-          ...(body.set === undefined ? {} : { set: setForWrite(body.set) }),
+          ...(set === undefined ? {} : { set: setForWrite(set) }),
           ...tokens,
         } as any,
       );
@@ -997,11 +1003,11 @@ async function updateHostAliasHandler(c: Context) {
   const updateArgs: Record<string, unknown> = { hostId, projectId };
   if (body.name !== undefined) updateArgs.name = body.name;
   if (body.config !== undefined) {
-    assertConfigReplacementAllowed(
-      await readHostDetail(token, projectId, hostId, "scope"),
-      body.config,
-    );
-    updateArgs.input = normalizeConfigForWrite(body.config);
+    const current = await readHostDetail(token, projectId, hostId, "scope");
+    assertConfigReplacementAllowed(current, body.config);
+    const next = keepHiddenToolResultRules(c, current.config, body.config);
+    updateArgs.input = normalizeConfigForWrite(next);
+    if (next !== body.config) updateArgs.expectedHostConfigId = current.hostConfigId;
   }
   const convexClient = createConvexClient(token);
   try {
