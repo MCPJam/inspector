@@ -105,6 +105,8 @@ export interface EvalIterationVerdictInput {
    * where the runner could not see them, so the decision checks fail closed.
    */
   clientDecisions?: IterationTranscript["clientDecisions"];
+  /** What App views added to model requests. None recorded reads as absent. */
+  viewContext?: Readonly<NonNullable<IterationTranscript["viewContext"]>>;
 
   // ── gates ──
   iterationError: string | undefined;
@@ -192,7 +194,7 @@ export function buildEvalIterationVerdict(
   );
   const casePredicateResults = input.effectivePredicates?.length
     ? evaluateWithPinnedResults(
-        withClientDecisions(buildIterationTranscript({
+        withClientRecords(buildIterationTranscript({
           trace: input.trace as TranscriptArgs["trace"],
           // `evaluation.toolsCalled` already includes widget calls (merged into
           // the matcher input by the caller).
@@ -218,7 +220,7 @@ export function buildEvalIterationVerdict(
           ...(caseToolInventory !== undefined
             ? { toolInventory: caseToolInventory }
             : {}),
-        }), input.clientDecisions),
+        }), input.clientDecisions, input.viewContext),
         input.effectivePredicates,
         input.pinnedCalls,
       )
@@ -313,9 +315,14 @@ function projectPinnedCallsToCaseIndices(
   return projected.length > 0 ? projected : undefined;
 }
 
-function withClientDecisions(
+function withClientRecords(
   transcript: IterationTranscript,
   clientDecisions: IterationTranscript["clientDecisions"],
+  viewContext: EvalIterationVerdictInput["viewContext"],
 ): IterationTranscript {
-  return clientDecisions ? { ...transcript, clientDecisions } : transcript;
+  return {
+    ...transcript,
+    ...(clientDecisions ? { clientDecisions } : {}),
+    ...(viewContext?.length ? { viewContext: [...viewContext] } : {}),
+  };
 }

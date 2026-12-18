@@ -121,7 +121,7 @@ describe("vendor page steps", () => {
     expect(assertion).toEqual({ ok: false, code: "unsupported_on_vendor_page", reason: expect.stringContaining("Use a role or text locator") });
   });
 
-  it("fails a view tool check without reading the page until this build can run one", async () => {
+  it("can't run a view tool check on the vendor's page, without reading it", async () => {
     const driver = fakeDriver();
     const { runner, recorded } = steps(driver);
     const outcome = await runner.evaluateWidgetAssertion("create_view", {
@@ -130,7 +130,11 @@ describe("vendor page steps", () => {
       viewToolName: "read_view",
       fields: { label: "Client" },
     });
-    expect(outcome).toEqual({ ok: false, reason: "MCPJam can't run view tool checks yet." });
+    expect(outcome).toEqual({
+      ok: false,
+      code: "unsupported_on_vendor_page",
+      reason: "View tool checks can't run on the vendor's page, where MCPJam can't call the App's tools. Choose a client without a harness for this case.",
+    });
     expect(recorded).toEqual([]);
   });
 

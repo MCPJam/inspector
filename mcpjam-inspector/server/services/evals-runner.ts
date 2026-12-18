@@ -337,6 +337,7 @@ import {
   buildIterationFinishParams,
   buildStageMetadata,
 } from "./evals/finalize-iteration.js";
+import { appEvidenceOf } from "./evals/app-evidence.js";
 import type { GradingEngineMode } from "./evals/grading-mode.js";
 import type {
   StageAuthoredCase,
@@ -6434,6 +6435,7 @@ const runLocalIteration = async ({
       accountRouting,
       pinnedCalls: stepState.pinnedCalls,
       clientDecisions: stepState.clientDecisionLog?.decisions,
+      viewContext: browser.viewContext,
       promptTurns,
       toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
       isNegativeTest: test.isNegativeTest,
@@ -6542,6 +6544,7 @@ const runLocalIteration = async ({
     }, iterationMetadataBase)) ?? test.codeGradingNotRun;
     const finishParams = buildIterationFinishParams({
       iterationId,
+      appEvidence: appEvidenceOf(browser.viewContext, stepState.clientDecisionLog?.questions),
       ...(codeGrading ? { codeGrading } : {}),
       platformGates,
       // The layer that failed, when this driver could tell — the local twin of
@@ -6883,6 +6886,8 @@ const runLocalIteration = async ({
     // success path.
     const failParams = buildIterationFinishParams({
       iterationId,
+      // The steps' questions are out of reach here; the context sent so far is not.
+      appEvidence: appEvidenceOf(browser.viewContext),
       ...(failGrading ? { codeGrading: failGrading } : {}),
       // The same platform rows a finished iteration declares, so this case's
       // evaluation config does not change between iterations of one run.
@@ -8619,6 +8624,7 @@ const runHostedIterationWithBrowser = async (
     accountRouting,
     pinnedCalls: stepState.pinnedCalls,
     clientDecisions: stepState.clientDecisionLog?.decisions,
+    viewContext: browser.viewContext,
     promptTurns: benchmark
       ? journeyVerdictTurns(promptTurns, prefix.length, traceMessagePromptIndices)
       : promptTurns,
@@ -8713,6 +8719,7 @@ const runHostedIterationWithBrowser = async (
   ) ?? test.codeGradingNotRun;
   const finishParams = buildIterationFinishParams({
     iterationId,
+    appEvidence: appEvidenceOf(browser.viewContext, stepState.clientDecisionLog?.questions),
     platformGates,
     ...(codeGrading ? { codeGrading } : {}),
     ...(runId !== null ? { runId: String(runId) } : {}),

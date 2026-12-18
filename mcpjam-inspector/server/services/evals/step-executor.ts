@@ -29,6 +29,7 @@ import type { ModelMessage } from "ai";
 import type {
   TranscriptToolDeclaration,
   TranscriptToolInventoryEntry,
+  TranscriptViewContext,
 } from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
@@ -148,6 +149,8 @@ export interface StepExecutionState {
   spans: EvalTraceSpan[];
   /** Render observations the browser session collected (live reference). */
   widgetRenderObservations: readonly RunnerWidgetRenderObservation[];
+  /** What App views added to model requests so far (live reference). */
+  viewContext?: readonly TranscriptViewContext[];
   /** One entry per `assert` step. */
   assertionResults: StepAssertionResult[];
   /** Fail-closed interaction failures (any ⇒ iteration fails). */
@@ -426,9 +429,12 @@ function snapshotTranscript(
     turnCount: state.messages.filter((m) => m.role === "user").length,
     ...scope,
   });
-  return state.clientDecisionLog
-    ? { ...transcript, clientDecisions: [...state.clientDecisionLog.decisions] }
-    : transcript;
+  return {
+    ...transcript,
+    ...(state.clientDecisionLog ? { clientDecisions: [...state.clientDecisionLog.decisions] } : {}),
+    // None recorded reads as absent, so `viewContextSent` says none was.
+    ...(state.viewContext?.length ? { viewContext: [...state.viewContext] } : {}),
+  };
 }
 
 async function runInteractStep(
@@ -642,7 +648,7 @@ export type ExecuteStepsArgs = {
     | "widgetRenderObservations"
     | "drainFollowUps"
     | keyof AgentStepBrowser
-  >;
+  > & Partial<Pick<BrowserSessionContext, "viewContext">>;
   handlers: StepExecutorHandlers;
   /** The project secrets the case's steps and replies name. Absent ⇒ this run can't read them. */
   projectSecrets?: AgentStepSecrets;
@@ -686,6 +692,7 @@ async function runSteps(
   // already happened — `snapshotTranscript` reads `state.widgetRenderObservations`
   // point-in-time, and createStepExecutionState() seeds it with an empty array.
   state.widgetRenderObservations = browser.widgetRenderObservations;
+  if (browser.viewContext) state.viewContext = browser.viewContext;
 
   // Keep rendered widgets mounted when a later interact/assert needs to drive
   // them. Set once up front so the render hooks honor it from the first render.

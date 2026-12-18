@@ -80,6 +80,7 @@ import {
   persistEvalTraceFanout,
   type EvalTraceModelSource,
 } from "./persist-eval-trace.js";
+import type { AppEvidence } from "./app-evidence.js";
 import { isEvalIterationTerminalStatus } from "@mcpjam/sdk/contract";
 import {
   buildSelectionToolCatalog,
@@ -668,6 +669,8 @@ function buildSelectionToolCatalogMetadata(args: {
  */
 export function buildIterationFinishParams(args: {
   iterationId: string | undefined;
+  /** What the iteration's Apps and forms add to its turns' evidence. */
+  appEvidence?: AppEvidence;
   passed: boolean;
   /** EFTW-90: the code evaluators' outcomes, or why grading didn't run. */
   codeGrading?: CodeGradingResult;
@@ -1044,6 +1047,7 @@ export function buildIterationFinishParams(args: {
     ...(widgetSnapshots?.length ? { widgetSnapshots } : {}),
     ...(widgetRenderObservations?.length ? { widgetRenderObservations } : {}),
     ...(browserInteractionSteps?.length ? { browserInteractionSteps } : {}),
+    ...(args.appEvidence ? { appEvidence: args.appEvidence } : {}),
     status,
     ...(args.recording ? { effort: args.recording.effort } : {}),
     startedAt,
@@ -1168,6 +1172,8 @@ export type FinalizeEvalIterationParams = {
    */
   widgetRenderObservations?: RunnerWidgetRenderObservation[];
   browserInteractionSteps?: RunnerBrowserInteractionStep[];
+  /** Each turn's share goes in its recorded evidence; see `app-evidence.ts`. */
+  appEvidence?: AppEvidence;
   /**
    * Iteration replay `.webm` bytes from the harness (`browser.collectVideo()`).
    * Uploaded ONCE here (same Convex-storage path as screenshots) → `videoBlobId`
@@ -1468,6 +1474,7 @@ export async function finalizeEvalIteration(
     systemPrompt,
     widgetRenderObservations: serializedWidgetRenderObservations,
     browserInteractionSteps: serializedBrowserInteractionSteps,
+    ...(params.appEvidence ? { appEvidence: params.appEvidence } : {}),
     ...(videoBlobId ? { videoBlobId } : {}),
     // Only alongside a blob that actually landed. Metadata describing a video
     // nothing uploaded would render a duration and an fps under an empty
