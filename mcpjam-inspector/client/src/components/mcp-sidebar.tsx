@@ -981,7 +981,7 @@ export function MCPSidebar({
               }
               onOpenAutoReload={() =>
                 appNavigate(
-                  buildOrganizationPath(activeOrganizationId, "billing"),
+                  `${buildOrganizationPath(activeOrganizationId, "billing")}?autoTopup=open`,
                 )
               }
             />
