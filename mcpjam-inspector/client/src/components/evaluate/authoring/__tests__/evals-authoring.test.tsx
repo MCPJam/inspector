@@ -270,6 +270,30 @@ it("opens only the saved request and requires agreement to exclusions", () => {
     projectId: PROJECT_ID, requestId: "saved", approve: true, approveNarrowing: true,
   });
 });
+it("explains unsupported Benchmark targets once and keeps unavailable environments generic", () => {
+  const reasons = ["JOURNEY_ISOLATION_UNAVAILABLE", "UNSUPPORTED_TARGET", "ENVIRONMENT_UNAVAILABLE"];
+  mocks.read.mockReturnValue({
+    ...approval,
+    cells: reasons.map((reason, index) => ({ ...approval.cells[0], repetition: index + 1, reason })),
+  });
+  openApproval();
+  expect(screen.getByText(/standalone mock without authentication or a registered disposable preview/)).toBeVisible();
+  expect(screen.getByText("Excluded: Can’t isolate this run")).toBeVisible();
+  expect(screen.getByText("Excluded: Environment unavailable")).toBeVisible();
+  expect(screen.queryByText(/Journey reference server/)).toBeNull();
+  expect(mocks.decide).not.toHaveBeenCalled();
+});
+
+it("keeps access failures separate from unsupported Benchmark targets", () => {
+  mocks.read.mockReturnValue({
+    ...approval,
+    cells: [{ ...approval.cells[0], reason: "ENVIRONMENT_UNAVAILABLE" }],
+  });
+  openApproval();
+  expect(screen.getByText("Excluded: Environment unavailable")).toBeVisible();
+  expect(screen.queryByText(/standalone mock|disposable preview/)).toBeNull();
+});
+
 it("lets a member decline without agreeing to exclusions", () => {
   mocks.read.mockReturnValue(approval);
   openApproval();

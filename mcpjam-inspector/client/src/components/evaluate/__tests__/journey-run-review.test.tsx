@@ -326,7 +326,7 @@ it.each([
   ["JOURNEY_STALE_PIN", "Benchmark changed"],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
   ["JOURNEY_ISOLATION_BUSY", /^This environment is busy\. Wait for the other run to finish or choose another environment\.$/],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", /^Couldn’t set up isolation for this environment\. Choose another environment or try again later\.$/],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /built-in runner.*standalone mock without authentication or the Journey reference server/],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "doesn’t support"],
   ["IDEMPOTENCY_CONFLICT", "run history"],
 ] as const)("explains %s and unlocks the selector after a refused launch", async (code, hint) => {
@@ -428,6 +428,25 @@ it("keeps an unknown launch recoverable until a lookup miss and explicit reset",
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
   expect(mocks.start).toHaveBeenLastCalledWith(other, expect.any(String), quote.estimate.journeyCapability);
   expect(mocks.start.mock.calls[1][1]).not.toBe(key);
+});
+
+it.each([
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /standalone mock without authentication or the Journey reference server/, false],
+  ["JOURNEY_ISOLATION_BUSY", /Wait for the other run/, true],
+] as const)("explains %s before launch and offers refresh only for a busy target", async (code, hint, canRetry) => {
+  mocks.quote.mockImplementation((current) => current
+    ? { status: "error", estimate: null, error: "Private detail", journeyRefusal: code }
+    : { status: "idle", estimate: null, error: null });
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  expect(screen.getByRole("alert")).toHaveTextContent(hint);
+  expect(screen.queryByText(/Private detail|disposable preview/)).toBeNull();
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  const refresh = screen.queryByRole("button", { name: "Refresh estimate" });
+  if (canRetry) expect(refresh).toBeEnabled();
+  else expect(refresh).toBeNull();
+  expect(mocks.start).not.toHaveBeenCalled();
 });
 
 it("disables Run when required goal grading is unavailable", async () => {

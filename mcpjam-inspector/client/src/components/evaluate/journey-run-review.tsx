@@ -15,6 +15,7 @@ import { formatRunCostEstimate, useJourneyRunCostEstimate } from "@/hooks/use-ru
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { isModelFree, type TestStep } from "@/shared/steps";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
+import { JOURNEY_TARGET_GUIDANCE } from "@/shared/journey-target-guidance";
 import type { BenchmarkCase } from "./authoring/journey-pin-api";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
@@ -28,7 +29,7 @@ const launchRefusals = new Map([
   ["JOURNEY_ACCESS_DENIED", "You don’t have access to run this Journey. Ask a project admin for access."],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "This setup doesn’t support this Journey. Choose another environment or scripted Journey."],
   ["JOURNEY_ISOLATION_BUSY", "This environment is busy. Wait for the other run to finish or choose another environment."],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", "Couldn’t set up isolation for this environment. Choose another environment or try again later."],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", JOURNEY_TARGET_GUIDANCE],
   ["IDEMPOTENCY_CONFLICT", "This request conflicts with an earlier launch. Check the Benchmark run history before starting another run."],
 ]);
 
@@ -101,6 +102,8 @@ export function JourneyRunReview({
   const [starting, setStarting] = useState(false);
   const lock = useRef(false);
   const launch = useJourneyRunLaunch(projectId, onResult);
+  const targetUnavailable = quote.journeyRefusal === "JOURNEY_ISOLATION_UNAVAILABLE";
+  const estimateRefusal = quote.journeyRefusal && launchRefusals.get(quote.journeyRefusal);
   const blockedReason = !hosted
     ? "Open this Journey on hosted MCPJam to run it."
     : !pinned
@@ -113,7 +116,7 @@ export function JourneyRunReview({
             ? attempt
               ? "The original environment isn’t available. Discard the attempt to choose another."
               : "Choose one environment to review its setup."
-            : quote.error ??
+            : estimateRefusal ?? quote.error ??
               (quote.status === "error" || (quote.status === "ready" && capability?.available !== true)
                 ? "Couldn’t confirm Journey support for this environment. Select Refresh estimate."
                 : quote.estimate?.coverage === "none"
@@ -237,7 +240,7 @@ export function JourneyRunReview({
               : "This run can write to its isolated mock. Use test data."}
           </p>
         )}
-        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
+        {failure && failure !== blockedReason && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         {awaitingConfirmation && !starting && !failure && (
           <p role="status" className="text-sm">Select Check for run to see if your launch started.</p>
         )}
@@ -259,7 +262,7 @@ export function JourneyRunReview({
             <p role={quote.error ? "alert" : "status"} className="text-sm">
               {blockedReason}
             </p>
-            {selection && quote.status !== "loading" && (
+            {selection && !targetUnavailable && quote.status !== "loading" && (
               <Button variant="outline" size="sm" onClick={() => setRefresh((value) => value + 1)}>
                 Refresh estimate
               </Button>
