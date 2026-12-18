@@ -496,6 +496,10 @@ export function GoalCoverage({
               ? status === "CanLoadMore"
                 ? "Load all Journeys to check for gaps."
                 : "Checking Journeys…"
+              : gaps && coverage.status !== "Exhausted"
+                ? coverage.status === "CanLoadMore"
+                  ? "Load more evidence to check for gaps."
+                  : "Checking evidence…"
               : query
                 ? "No goals match this search."
                 : "No known gaps."}

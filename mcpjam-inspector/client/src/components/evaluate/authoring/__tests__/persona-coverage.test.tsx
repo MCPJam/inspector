@@ -62,7 +62,7 @@ vi.mock("convex/react", () => ({
       : {},
   usePaginatedQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
     getFunctionName(ref) === "journeys:getProjectCoverage"
-      ? { results: coverage(args), status: "Exhausted" }
+      ? { results: coverage(args), status: evidenceStatus }
       : { results: [head], status: "Exhausted" },
   useMutation:
     (ref: Parameters<typeof getFunctionName>[0]) => (patch: unknown) =>
@@ -107,6 +107,7 @@ const head: ScenarioHead = {
 const openEditor = vi.fn();
 const loadMore = vi.fn();
 const coverage = vi.fn();
+let evidenceStatus = "Exhausted";
 function Path() {
   const location = useLocation();
   return <output>{location.pathname + location.search}</output>;
@@ -139,6 +140,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 beforeEach(() => {
+  evidenceStatus = "Exhausted";
   coverage.mockReset().mockReturnValue([]);
   mutation.mockReset();
   openEditor.mockClear();
@@ -353,6 +355,23 @@ it("defaults to distinct goal IDs even for matching titles under one persona", a
   await user.click(screen.getByRole("button", { name: /Review forecast/ }));
   expect(openEditor).toHaveBeenCalledWith("g1", "r4");
 });
+it("does not rule out gaps when the evidence page is missing", () => {
+  evidenceStatus = "CanLoadMore";
+  const view = () => panel("?tab=coverage&gaps=1", "Exhausted", [head], people, [
+    { ...goals[0], possibleGap: false },
+  ]);
+  const { rerender } = render(view());
+  expect(screen.queryByText("No known gaps.")).toBeNull();
+  expect(screen.getByText("Load more evidence to check for gaps.")).toBeVisible();
+  evidenceStatus = "LoadingMore";
+  rerender(view());
+  expect(screen.getByText("Checking evidence…")).toBeVisible();
+  evidenceStatus = "Exhausted";
+  coverage.mockReturnValue([{ goalId: "g1", ui: [], api: [], mcp: [], results: [] }]);
+  rerender(view());
+  expect(screen.getByText("No known gaps.")).toBeVisible();
+});
+
 it("waits for the last page, even under Gaps, and keeps possible tool gaps distinct", () => {
   const { rerender } = render(panel(undefined, "CanLoadMore"));
   expect(screen.queryByText("No Journey")).toBeNull();
