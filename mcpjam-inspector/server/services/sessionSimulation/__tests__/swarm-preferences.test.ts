@@ -7,7 +7,7 @@ import {
   createPersonaWidgetToolCallPolicy,
   withPersonaToolApprovals,
 } from "../persona-client-driver";
-import { swarmPreferenceBinding } from "../swarm-preferences";
+import { SwarmPreferences, swarmPreferenceBinding } from "../swarm-preferences";
 import { preferenceSpans } from "../preference-evidence";
 
 const yes = '{"action":"approve"}';
@@ -141,7 +141,7 @@ function managerFixture() {
   return { manager, driver, choose, selected, listTools };
 }
 
-it("uses the actual routed account, rejects remaps, and forgets A after A → B → A", async () => {
+it("uses the actual routed account, asks on remaps, and forgets A after A → B → A", async () => {
   const { manager, driver, choose, listTools } = managerFixture();
   const accounts = ["a", "b"].map((key) => ({
     serverId: "s",
@@ -170,7 +170,8 @@ it("uses the actual routed account, rejects remaps, and forgets A after A → B 
   setManagerConnections(manager, {
     s: [{ ...accounts[0], connectionId: "new" }],
   });
-  expect(await approve("stale", 0)).toBe(false);
+  expect(await approve("stale", 0)).toBe(true);
+  expect(choose).toHaveBeenCalledTimes(4);
 });
 
 it("checks metadata, connection, input and server on every invocation", async () => {
@@ -204,7 +205,8 @@ it("checks metadata, connection, input and server on every invocation", async ()
   await approve("d");
   expect(choose).toHaveBeenCalledTimes(9);
   selected.length = 0;
-  expect(await approve("e")).toBe(false);
+  expect(await approve("e")).toBe(true);
+  expect(choose).toHaveBeenCalledTimes(10);
 });
 
 it("records only current App dispatches and never echoes a forged marker", async () => {
@@ -292,3 +294,30 @@ it("releases a hung lookup immediately on caller abort", async () => {
   expect(await driver.approve("lookup", "s", "next")).toBe(true);
   expect(choose).toHaveBeenCalledOnce();
 }, 1000);
+
+it.each(["before", "after"])("asks but does not cache when the binding is null %s approval", async phase => {
+  const read = { label: "readOnly" };
+  const resolve = vi.fn(async (): Promise<typeof read | null> => read);
+  if (phase === "after") resolve.mockResolvedValueOnce(read);
+  resolve.mockResolvedValueOnce(null);
+  const preferences = new SwarmPreferences(resolve);
+  const ask = vi.fn(async () => true);
+  const mark = vi.fn();
+  const call = { serverId: "s", toolName: "lookup", input: {}, signal: new AbortController().signal };
+  for (let i = 0; i < 3; i++) {
+    await expect(preferences.decide(call, ask, mark)).resolves.toBe(true);
+  }
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(mark).toHaveBeenCalledOnce();
+});
+
+it("propagates unexpected decision errors without poisoning queued calls", async () => {
+  const preferences = new SwarmPreferences(async () => ({ label: "readOnly" }));
+  const call = { serverId: "s", toolName: "lookup", input: {}, signal: new AbortController().signal };
+  const ask = vi.fn(async () => true).mockRejectedValueOnce(new Error("decision failed"));
+  const first = preferences.decide(call, ask, vi.fn());
+  const next = preferences.decide(call, ask, vi.fn());
+  await expect(first).rejects.toThrow("decision failed");
+  await expect(next).resolves.toBe(true);
+  expect(ask).toHaveBeenCalledTimes(2);
+});

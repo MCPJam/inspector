@@ -142,12 +142,10 @@ export function handOverPrompt(input: HandOverInput): string {
   const intro = [
     `Change the MCP server "${serverName}" in its source code to match the changes below.`,
     "",
-    `MCPJam tried changes to this server on a mock, one change a round, and kept these because its eval suite did better with them${ranWith ? `, run with ${ranWith}` : ""}.${kept.length > 0 ? ` Kept: ${listOf(kept)}.` : ""}`,
+    `MCPJam tested these changes on a mock${ranWith ? `, run with ${ranWith}` : ""}.${kept.length > 0 ? ` Kept: ${listOf(kept)}.` : ""}`,
   ];
   if (byMember.length > 0) {
-    intro.push(
-      `A member kept ${listOf(byMember)} by their own choice, not because the change beat the noise between runs.`
-    );
+    intro.push(`A member selected ${listOf(byMember)}.`);
   }
   const reverted = (input.revertedInside ?? []).map((r) => `round ${r.number} (${r.summary})`);
   if (reverted.length > 0) {
@@ -172,7 +170,7 @@ export function handOverPrompt(input: HandOverInput): string {
     ? ` Once the built server is the one the project points at, run \`mcpjam cloud eval run --suite ${input.suiteId}\`${input.bestRunId ? ` and compare it with the climb's best run, ${input.bestRunId}` : ""}.`
     : "";
   notes.push(
-    `A change kept on a mock held for one client and model, on the suite's own cases, in one run. It is an improvement once the gain holds on the built server.${rerun}`
+    `Keeping a change does not prove it improves performance. Verify the result on the rebuilt server.${rerun}`
   );
   return [...intro, "", steps(changes).join("\n\n"), "", notes.join("\n\n")].join("\n");
 }

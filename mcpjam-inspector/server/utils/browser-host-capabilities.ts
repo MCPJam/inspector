@@ -21,7 +21,10 @@ export const DEFAULT_BROWSER_HOST_CAPABILITIES = {
 export const browserMcpProfileSchema = z
   .object({
     apps: z
-      .object({ mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional() })
+      .object({
+        mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional(),
+        blockModelOnlyCalls: z.boolean().optional(),
+      })
       .passthrough()
       .optional(),
   })
@@ -38,7 +41,21 @@ export function resolveBrowserHostCapabilities(
   base?: unknown,
   override?: unknown,
 ): Record<string, unknown> | undefined {
+  return resolveBrowserWidgetSettings(base, override).hostCapabilities;
+}
+
+/** Keep local dispatch policy out of the capabilities sent to the widget. */
+export function resolveBrowserWidgetSettings(base?: unknown, override?: unknown) {
   const config = { ...parseConfig(base), ...parseConfig(override) };
+  return {
+    hostCapabilities: capabilitiesFor(config),
+    blockModelOnlyCalls: config.mcpProfile?.apps?.blockModelOnlyCalls,
+  };
+}
+
+function capabilitiesFor(
+  config: z.infer<typeof configSchema>,
+): Record<string, unknown> | undefined {
   // Legacy callers with no saved profile retain the harness's existing defaults.
   if (
     !config.hostStyle &&

@@ -13,6 +13,7 @@ import {
   withGlobalOwnerFallback,
 } from "../../routes/web/chat-v2-global-owner.js";
 import { pluginModelContextPolicy } from "../plugin-host/context-profile.js";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { pluginModelContextMessage } from "../../../shared/plugin-model-context.js";
 import { toResumeExecutionTarget } from "@/shared/execution-target";
 import { toMintedPageToolRecords } from "@/shared/declared-tools";
@@ -190,6 +191,7 @@ export async function handleManagedChatTurn(
     let {
       tasksSeam,
       harnessOwnedInput,
+      playgroundProxyForms,
       scopeStepUpResumeRequest,
       scopeStepUpCancelRequest,
       scopeStepUpEnabled,
@@ -362,11 +364,12 @@ export async function handleManagedChatTurn(
           : {}),
       });
 
+      const deliverContext = shouldDeliverModelContext(hostRuntimeConfig?.mcpProfile);
       const contextReferences = pluginContextReferencesSchema.parse(
-        body.pluginContextReferences ?? [],
+        deliverContext ? body.pluginContextReferences ?? [] : [],
       );
       const globalContextReferences = pluginContextReferencesSchema.parse(
-        body.pluginGlobalContextReferences ?? [],
+        deliverContext ? body.pluginGlobalContextReferences ?? [] : [],
       );
       // Global Apps live in their own workspace and bind to this chat's turn.
       const globalPluginAdmission = globalOwnerAdmission(
@@ -509,7 +512,7 @@ export async function handleManagedChatTurn(
           ...(isDirectChat
             ? { eventTools: eventToolsFromBody(body.eventTools) }
             : {}),
-          widgetModelContext: validatedWidgetModelContext,
+          widgetModelContext: deliverContext ? validatedWidgetModelContext : [],
           ...(builtInTools ? { builtInTools } : {}),
           // GROW THE TOOL SET AS THE PAGE CHANGES. The model navigates on one
           // step and the tools it needs exist only from the next; a
@@ -711,6 +714,7 @@ export async function handleManagedChatTurn(
           rpcCollector,
           elicitationBridge,
           harnessOwnedInput,
+          playgroundProxyForms,
           // One-time sandbox notices PEEKED from the control plane above (the
           // stream writer doesn't exist yet at provision time). Flushed once
           // the writer is ready, and acked only for the chunks that actually

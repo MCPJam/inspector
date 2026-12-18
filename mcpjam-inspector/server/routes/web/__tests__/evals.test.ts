@@ -3,13 +3,17 @@ vi.mock("../../../config.js", async (importOriginal) => ({
   HOSTED_MODE: true,
 }));
 import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
 import { mkdtempSync, rmSync } from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bearerAuthMiddleware } from "../../../middleware/bearer-auth.js";
 import { guestRateLimitMiddleware } from "../../../middleware/guest-rate-limit.js";
-import evalsRoutes from "../evals.js";
+import { previewCatalogHash } from "../../v1/climb-target.js";
+import type { BenchmarkLaunch } from "../../../services/evals/benchmark-launch.js";
+import { createConvexClient } from "../../../services/evals/route-helpers.js";
+import evalsRoutes, { startHostedEval } from "../evals.js";
 import { mapRuntimeError, webError } from "../errors.js";
 import {
   initGuestTokenSecret,
@@ -19,6 +23,7 @@ import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.
 
 const {
   environmentQueryMock,
+  journeyMutationMock,
   anyUnattendedLocalHarnessMock,
   runEvalsWithManagerMock,
   prepareEvalRunMock,
@@ -39,6 +44,7 @@ const {
     lastArgs: undefined as unknown[] | undefined,
   },
   environmentQueryMock: vi.fn(),
+  journeyMutationMock: vi.fn(),
   anyUnattendedLocalHarnessMock: vi.fn(async () => false),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
@@ -63,6 +69,9 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function (configs: unknown) {
       managerConfigsMock(configs);
       return {
+        listTools: async () => ({ tools: previewTools }),
+        getInitializationInfo: () => ({ serverVersion: { version: "v1" } }),
+        restrictToolCalls: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         setElicitationCallback: vi.fn(),
         setMrtrInputCollector: vi.fn(),
@@ -137,7 +146,10 @@ vi.mock("../../../services/evals/route-helpers.js", async () => {
   return {
     ...actual,
     // The environment preflight queries Convex through this client.
-    createConvexClient: vi.fn(() => ({ query: environmentQueryMock }) as never),
+    createConvexClient: vi.fn(() => ({
+      query: environmentQueryMock,
+      mutation: journeyMutationMock,
+    }) as never),
   };
 });
 
@@ -219,6 +231,7 @@ const generationEndpointCases = endpointCases.filter(({ path }) =>
   path.includes("generate"),
 );
 
+const previewTools = [{ name: "lookup", annotations: { readOnlyHint: true } }];
 const runSuiteBody = {
   projectId: "project-1",
   serverIds: ["server-1"],
@@ -240,6 +253,53 @@ const runSuiteBody = {
     },
   ],
 };
+
+const scriptedJourneyBody = {
+  projectId: "project-1",
+  suiteId: "suite-1",
+  environmentId: "environment-1",
+  tests: [],
+  suiteRerun: true,
+  caseIds: ["case"],
+  iterationOverride: 1,
+  idempotencyKey: "same-review",
+  scenarioSelection: {
+    runner: "scripted-v1",
+    pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }],
+  },
+};
+const reviewedMock = {
+  available: true,
+  goalCompletion: { role: "required", threshold: 0.8 },
+  mockId: "mock-1",
+  mockVersion: 2,
+};
+const reviewedReference = {
+  available: true,
+  goalCompletion: reviewedMock.goalCompletion,
+  reference: { serverId: "reference-1", version: "echo-add-v1" },
+};
+
+function postScriptedJourney(reviewedCapability: unknown) {
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
+  const token = "fixture-member-bearer";
+  const app = new Hono<{
+    Variables: { authMethod: "authkit_jwt"; workosUserId: string; bearerToken: string };
+  }>();
+  app.use("*", async (c, next) => {
+    c.set("authMethod", "authkit_jwt");
+    c.set("workosUserId", "fixture-member");
+    c.set("bearerToken", token);
+    await next();
+  });
+  app.route("/api/web/evals", evalsRoutes);
+  return postJson(
+    app,
+    "/api/web/evals/run",
+    { ...scriptedJourneyBody, reviewedCapability },
+    token,
+  );
+}
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -596,6 +656,80 @@ describe("web routes — evals", () => {
     expect(prepareEvalRunMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["mock version", reviewedMock, { ...reviewedMock, mockVersion: 3 }],
+    [
+      "grading role",
+      reviewedMock,
+      {
+        ...reviewedMock,
+        goalCompletion: { ...reviewedMock.goalCompletion, role: "advisory" },
+      },
+    ],
+    [
+      "grading threshold",
+      reviewedMock,
+      {
+        ...reviewedMock,
+        goalCompletion: { ...reviewedMock.goalCompletion, threshold: 0.85 },
+      },
+    ],
+    [
+      "reference version",
+      reviewedReference,
+      {
+        ...reviewedReference,
+        reference: { ...reviewedReference.reference, version: "echo-add-v2" },
+      },
+    ],
+  ])(
+    "refuses a changed %s before opening or starting a run",
+    async (_field, reviewed, fresh) => {
+      environmentQueryMock
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ journeyCapability: fresh });
+
+      const response = await postScriptedJourney(reviewed);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "JOURNEY_STALE_PIN",
+        details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
+      });
+      expect(
+        environmentQueryMock.mock.calls.map(([ref]) => getFunctionName(ref)),
+      ).toEqual([
+        "testSuites:findSuiteRunByIdempotencyKey",
+        "testSuites:estimateSuiteRunCredits",
+      ]);
+      expect(journeyMutationMock).not.toHaveBeenCalled();
+      expect(managerConfigsMock).not.toHaveBeenCalled();
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["running", "completed", "timed_out"])(
+    "returns an existing %s Journey without opening a connection or executing again",
+    async (status) => {
+      environmentQueryMock.mockResolvedValueOnce({ runId: "existing-run" });
+      journeyMutationMock.mockResolvedValueOnce({
+        suiteId: "suite-1", runId: "existing-run", status, deduped: true,
+      });
+      const response = await postScriptedJourney(reviewedMock);
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({ runId: "existing-run", status });
+      expect(environmentQueryMock).toHaveBeenCalledTimes(1);
+      expect(journeyMutationMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        replayRunId: "existing-run",
+        runnerCapabilities: expect.arrayContaining(["case-concurrency-limit"]),
+      }));
+      expect(journeyMutationMock.mock.calls[0]?.[1]).not.toHaveProperty(
+        "reviewedCapability",
+      );
+      expect(managerConfigsMock).not.toHaveBeenCalled();
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("gives a hosted run a token that keeps refreshing after the request ends", async () => {
     // The browser's access token lives minutes; a run that kept it lost its
     // heartbeat partway through ("Worker heartbeat lost").
@@ -631,6 +765,54 @@ describe("web routes — evals", () => {
     const stop = vi.spyOn(bearer, "stop");
     executed();
     await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  });
+
+  it("reopens the approved preview with the renewed run identity", async () => {
+    backgroundBearer.refresh = vi.fn(async () => "refreshed-jwt");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service-token");
+    const { app, token } = createEvalsTestApp();
+    const benchmark: BenchmarkLaunch = {
+      review: {
+        request: { projectId: "project-1", suiteId: "suite-1", repetitions: 1 },
+        planHash: "plan", inputHash: "input", requestKey: "request",
+        allowanceId: "allowance", pins: [{ testCaseId: "case" }],
+      },
+      cellIndex: 0, subject: "member",
+      binding: { run: null, bearer: () => token },
+      admissionClient: createConvexClient(token),
+      preview: {
+        kind: "preview", serverId: "server-1", buildId: "v1",
+        catalogHash: previewCatalogHash(previewTools),
+      },
+    };
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1", runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() }, execute: () => done,
+    });
+    app.post("/api/web/evals/preview", async (c) =>
+      c.json(await startHostedEval(c, runSuiteBody, "api", benchmark)),
+    );
+    try {
+      const res = await postJson(app, "/api/web/evals/preview", {}, token);
+      expect(res.status).toBe(200);
+      const bearer = prepareEvalRunMock.mock.calls[0][1].convexAuthToken;
+      await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
+      vi.mocked(fetch).mockClear();
+      vi.mocked(createConvexClient).mockClear();
+      expect(benchmark.binding.bearer()).toBe("refreshed-jwt");
+      await benchmark.verifyCompletion!();
+      expect(createConvexClient).toHaveBeenCalledWith("refreshed-jwt");
+      const calls = vi.mocked(fetch).mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [, init] of calls) {
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer refreshed-jwt");
+      }
+    } finally {
+      finish();
+    }
   });
 
   it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {

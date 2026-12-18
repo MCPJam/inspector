@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 import type { EvalIteration, EvalSuiteRun } from "../../../evals/types";
@@ -109,10 +109,15 @@ const run: EvalSuiteRun = {
   },
 };
 
+function openOutcome() {
+  fireEvent.click(screen.getByRole("button", { name: /Outcome achieved/ }));
+}
+
 function openReport(
   fullIterationPage = false,
   onEditJudge?: () => void,
   shown: EvalIteration = iteration,
+  sourceProjectId?: string,
 ) {
   const target = buildRunResultsMatrix({
     run,
@@ -126,11 +131,10 @@ function openReport(
       iteration={shown}
       target={target}
       onEditJudge={onEditJudge}
+      sourceProjectId={sourceProjectId}
     />,
   );
-  if (fullIterationPage) {
-    fireEvent.click(screen.getByRole("button", { name: /Outcome achieved/ }));
-  }
+  openOutcome();
   return within(
     screen
       .getAllByTestId("trial-scorecard-row")
@@ -142,6 +146,7 @@ beforeEach(() => {
   requestGoalCompletion.mockClear();
   selected.run = run;
 });
+afterEach(() => vi.unstubAllEnvs());
 
 it("shows the selected iteration's judge result without score rows", () => {
   const outcome = openReport();
@@ -176,6 +181,13 @@ it("shows the judge score and reason on the full iteration page", () => {
   const outcome = openReport(true);
   expect(outcome.getByText(/100%/)).toBeVisible();
   expect(outcome.getByText("Reported the tool-provided 42.")).toBeVisible();
+});
+
+it.each(["false", "true"])("keeps the signed-out judge report usable with Source build switch %s", (buildSwitch) => {
+  vi.stubEnv("VITE_MCPJAM_EVAL_SOURCE_SESSION", buildSwitch);
+  const outcome = openReport(true, undefined, iteration, "shared-project");
+  expect(outcome.getByText("Reported the tool-provided 42.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "View source session" })).not.toBeInTheDocument();
 });
 
 it("shows no answer when the platform sent none", () => {
@@ -362,6 +374,7 @@ it("updates the open report when the judge finishes after execution", () => {
     <IterationReport iteration={shown} target={target} />
   );
   const view = render(report(judged({ status: "running", reason: null })));
+  openOutcome();
   expect(screen.getByText("Judging…")).toBeVisible();
   selected.run = run;
   view.rerender(report(iteration));
@@ -382,13 +395,7 @@ it("keeps an opted-out case out of pending grading", () => {
     goalCompletionStatus: "pending",
     goalCompletion: undefined,
   };
-  const target = buildRunResultsMatrix({
-    run,
-    runs: [],
-    iterations: [skipped],
-    hostNamesById: new Map(),
-  }).targets[0]!;
-  render(<IterationReport iteration={skipped} target={target} />);
+  openReport(false, undefined, skipped);
   expect(screen.getByText("Skipped for this case")).toBeVisible();
   expect(screen.queryByText("Judging…")).toBeNull();
 });
@@ -413,18 +420,7 @@ it.each([
       goalCompletionStatus: "pending",
       goalCompletion: undefined,
     };
-    const target = buildRunResultsMatrix({
-      run,
-      runs: [],
-      iterations: [ended],
-      hostNamesById: new Map(),
-    }).targets[0]!;
-    render(<IterationReport iteration={ended} target={target} />);
-    const outcome = within(
-      screen
-        .getAllByTestId("trial-scorecard-row")
-        .find((row) => row.textContent?.includes("Outcome achieved"))!,
-    );
+    const outcome = openReport(false, undefined, ended);
     expect(outcome.queryByText("Waiting for the judge.") !== null).toBe(waits);
     expect(outcome.queryByText("Judging…") !== null).toBe(waits);
     if (!waits) {
@@ -443,13 +439,7 @@ it("offers no retry when grading failed on an iteration the judge never grades",
     goalCompletionStatus: "failed",
     goalCompletion: undefined,
   };
-  const target = buildRunResultsMatrix({
-    run,
-    runs: [],
-    iterations: [ended],
-    hostNamesById: new Map(),
-  }).targets[0]!;
-  render(<IterationReport iteration={ended} target={target} />);
+  openReport(false, undefined, ended);
   expect(screen.queryByText(/could not grade/)).toBeNull();
   expect(screen.getByText("Not run for this iteration")).toBeVisible();
 });

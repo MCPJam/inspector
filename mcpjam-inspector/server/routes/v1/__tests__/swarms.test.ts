@@ -79,3 +79,50 @@ describe("swarm execution config PATCH", () => {
     });
   });
 });
+
+describe("swarm name length limits", () => {
+  function post(body: unknown) {
+    const app = new Hono();
+    app.onError(v1OnError);
+    app.route("/api/v1", swarms);
+    return app.request("/api/v1/projects/p/swarms", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("accepts 120 characters and rejects 121 with a field-naming error on create and update", async () => {
+    const okCreate = await post({
+      name: "a".repeat(120),
+      iterations: 1,
+      maxTurns: 4,
+    });
+    expect(okCreate.status).toBe(201);
+
+    mutationMock.mockClear();
+    const badCreate = await post({
+      name: "a".repeat(121),
+      iterations: 1,
+      maxTurns: 4,
+    });
+    expect(badCreate.status).toBe(400);
+    expect(await badCreate.json()).toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "name: must be at most 120 characters",
+    });
+    expect(mutationMock).not.toHaveBeenCalled();
+
+    const okPatch = await patch({ name: "b".repeat(120) });
+    expect(okPatch.status).toBe(200);
+
+    mutationMock.mockClear();
+    const badPatch = await patch({ name: "b".repeat(121) });
+    expect(badPatch.status).toBe(400);
+    expect(await badPatch.json()).toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "name: must be at most 120 characters",
+    });
+    expect(mutationMock).not.toHaveBeenCalled();
+  });
+});

@@ -1,3 +1,4 @@
+import { journeyScopeCheck, journeyStepFields } from "../services/evals/journey-dispatch.js";
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
 import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
@@ -1256,6 +1257,9 @@ export interface MCPJamHandlerOptions
    *  global env. Absent ⇒ harness runs without proxied MCP. See
    *  `harness-proxy-strategy.ts`. */
   harnessMcpProxy?: HarnessMcpProxyStrategy;
+  firstPersonaMessage?: () => Promise<string>;
+  harnessServerNames?: Record<string, string>;
+  harnessDeadlineAt?: number;
   /**
    * Resolved `toolPolicy` decisions per selected server id, computed at launch
    * from the annotation cache. Present ⇒ each policied server's `.mcp.json`
@@ -1461,6 +1465,7 @@ export interface MCPJamHandlerOptions
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
   onHarnessElicitation?: HarnessElicitationHandler;
   harnessOwnedInput?: boolean;
+  playgroundProxyForms?: boolean;
   harnessOwnedTasks?: boolean;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
@@ -4265,6 +4270,8 @@ async function processOneStep(ctx: StepContext): Promise<{
   // model's turn. Marked HERE, at the handover, not once a response comes
   // back: a provider that rejects the request outright still failed as the
   // model, while a throw in the preparation above genuinely is ours.
+  const checkScope = journeyScopeCheck(extraBodyFields);
+  if (checkScope) await checkScope();
   onModelHandover?.();
   let admissionAttempts = 0;
   res = await withModelStepAdmissionRetry(
@@ -4313,6 +4320,7 @@ async function processOneStep(ctx: StepContext): Promise<{
               }
             : {}),
           ...(extraBodyFields ?? {}),
+          ...journeyStepFields(extraBodyFields, stepIndex),
           // A hosted eval's own `toolChoice` rides in `extraBodyFields`.
           ...(extraBodyFields?.toolChoice
             ? {

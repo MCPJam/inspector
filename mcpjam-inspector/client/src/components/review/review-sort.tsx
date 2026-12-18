@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Discovery, type Choices } from "./review-discovery";
+import type { DiscoveryScope } from "./review-api";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
@@ -87,15 +89,60 @@ function Card({
 /** Tick notes, name a finding, say where its fix belongs. */
 function NewFinding({
   notes,
+  discovery,
   onCreate,
 }: {
   notes: SessionNote[];
-  onCreate: (title: string, noteIds: string[], fix: FixIn) => Promise<boolean>;
+  discovery?: DiscoveryScope;
+  onCreate: (
+    title: string,
+    noteIds: string[],
+    fix: FixIn,
+    sessionIds?: string[],
+  ) => Promise<boolean>;
 }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [fix, setFix] = useState<FixIn>("unknown");
+  const [source, setSource] = useState<string | null>(null);
+  const selected =
+    discovery &&
+    notes.find(
+      (n) =>
+        n._id === source &&
+        n.authorUserId === discovery.userId &&
+        ticked.includes(n._id),
+    );
   const ready = ticked.length > 0 && title.trim().length > 0;
+  const [choices, setChoices] = useState<Record<string, Choices>>({});
+  const sessionIds = Array.from(
+    new Set(
+      ticked.flatMap((noteId) =>
+        Object.entries(choices[noteId] ?? {})
+          .filter(([, decision]) => decision === "included")
+          .map(([id]) => id),
+      ),
+    ),
+  );
+  const controls = (
+    <div className="flex flex-wrap items-center gap-2">
+      <FixSelect id="new" value={fix} onChange={setFix} />
+      <Button
+        size="sm"
+        disabled={!ready}
+        onClick={async () => {
+          // Keep the draft when adding fails, so the retry has it.
+          if (!(await onCreate(title.trim(), ticked, fix, sessionIds))) return;
+          setSource(null);
+          setChoices({});
+          setTicked([]);
+          setTitle("");
+        }}
+      >
+        Add as a finding
+      </Button>
+    </div>
+  );
   return (
     <div
       className="space-y-3 rounded-md border border-border bg-card p-4"
@@ -111,17 +158,38 @@ function NewFinding({
               className="mt-0.5"
               checked={ticked.includes(n._id)}
               aria-label={`Include note: ${n.body}`}
-              onCheckedChange={(on) =>
+              onCheckedChange={(on) => {
+                if (!on) {
+                  if (source === n._id) setSource(null);
+                  setChoices((current) => {
+                    const next = { ...current };
+                    delete next[n._id];
+                    return next;
+                  });
+                }
                 setTicked((t) =>
                   on ? [...t, n._id] : t.filter((id) => id !== n._id),
-                )
-              }
+                );
+              }}
             />
             <span>
               <Badge variant="outline" className="mr-2">
                 {anchorLabel(n.anchor)}
               </Badge>
               {n.body}
+              {discovery &&
+                n.authorUserId === discovery.userId &&
+                ticked.includes(n._id) && (
+                  <Button
+                    size="sm"
+                    variant="link"
+                    onClick={() => setSource(source === n._id ? null : n._id)}
+                  >
+                    {source === n._id
+                      ? "Close comparison"
+                      : "Find similar sessions"}
+                  </Button>
+                )}
             </span>
           </li>
         ))}
@@ -133,21 +201,31 @@ function NewFinding({
         aria-label="Finding name"
         className="h-8"
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <FixSelect id="new" value={fix} onChange={setFix} />
-        <Button
-          size="sm"
-          disabled={!ready}
-          onClick={async () => {
-            // Keep the draft when adding fails, so the retry has it.
-            if (!(await onCreate(title.trim(), ticked, fix))) return;
-            setTicked([]);
-            setTitle("");
-          }}
-        >
-          Add as a finding
-        </Button>
-      </div>
+      {selected && discovery && (
+        <Discovery
+          key={selected._id}
+          scope={discovery}
+          noteId={selected._id}
+          choices={choices[selected._id] ?? {}}
+          setChoices={(update) =>
+            setChoices((current) => ({
+              ...current,
+              [selected._id]: update(current[selected._id] ?? {}),
+            }))
+          }
+        />
+      )}
+      {sessionIds.length > 0 && (
+        <div className="flex items-center gap-2 text-sm">
+          {sessionIds.length === 1
+            ? "1 session included"
+            : `${sessionIds.length} sessions included`}
+          <Button size="sm" variant="link" onClick={() => setChoices({})}>
+            Clear selections
+          </Button>
+        </div>
+      )}
+      {controls}
     </div>
   );
 }
@@ -162,6 +240,7 @@ export function SortStep({
   onAccept,
   onDismiss,
   onUndo,
+  discovery,
   onCreate,
   onBack,
   onFinish,
@@ -175,7 +254,13 @@ export function SortStep({
   onAccept: (card: SortCard) => void;
   onDismiss: (card: SortCard) => void;
   onUndo: (card: SortCard) => void;
-  onCreate: (title: string, noteIds: string[], fix: FixIn) => Promise<boolean>;
+  discovery?: DiscoveryScope;
+  onCreate: (
+    title: string,
+    noteIds: string[],
+    fix: FixIn,
+    sessionIds?: string[],
+  ) => Promise<boolean>;
   onBack: () => void;
   onFinish: () => void;
 }) {
@@ -209,7 +294,11 @@ export function SortStep({
             fix belongs.
           </p>
           {written.length > 0 ? (
-            <NewFinding notes={written} onCreate={onCreate} />
+            <NewFinding
+              discovery={discovery}
+              notes={written}
+              onCreate={onCreate}
+            />
           ) : (
             <p className="text-sm text-muted-foreground">
               You wrote no notes, so there is nothing to group. Accept or

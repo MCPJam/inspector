@@ -123,8 +123,25 @@ describe("the dogfood eval suites", () => {
         write.name,
       ).toBe(false);
     }
-    // And every read it has: a read shipped later would otherwise fail the
-    // case in a nightly while this test stayed green.
+    // These reads are private to Evals Preview. Keep them out of the
+    // shared dogfood suites and require coverage for every other read.
+    const privatePreviewReads = [
+      "estimate_eval_journey",
+      "get_approval_status",
+      "get_benchmark_approval",
+      "get_eval_journey_pin",
+      "get_eval_journey_revision",
+      "get_experiment_decision",
+      "get_finding_resolution",
+      "get_review_status",
+      "list_eval_journeys",
+      "plan_eval_benchmark",
+      "propose_finding_evaluator",
+      "search_review_evidence",
+    ];
+    for (const name of privatePreviewReads) {
+      expect(platform.operationFeature(name), name).toBe("evals-preview");
+    }
     const allowed = asserts.flatMap((a) =>
       a.type === "onlyToolsCalled" ? a.toolNames : [],
     );
@@ -132,8 +149,9 @@ describe("the dogfood eval suites", () => {
       platformOperations()
         .filter((op) => op.readOnly === true)
         .map((op) => op.name)
-        .filter((name) => !allowed.includes(name)),
-    ).toEqual([]);
+        .filter((name) => !allowed.includes(name))
+        .sort(),
+    ).toEqual(privatePreviewReads);
   });
 
   it("make 'asks rather than guessing' require a question put to the user", () => {

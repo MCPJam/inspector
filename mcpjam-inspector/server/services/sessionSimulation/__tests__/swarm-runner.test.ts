@@ -70,6 +70,7 @@ import { isCreditExhaustion } from "../../../../shared/credit-exhaustion.js";
 import { isAccountLimit } from "../../../../shared/swarm-attempt-error.js";
 import { USER_OWNED_DENIAL_CODES } from "../../../utils/mcpjam-stream-handler.js";
 import { classifyTurnFailure } from "../../../utils/turn-failure-classification.js";
+import { McpAdmissionError } from "../../../utils/mcp-backpressure.js";
 import { __clearPinnedSkillCacheForTest } from "../pinned-skill-cache.js";
 import type { SyntheticHostSessionAdapter } from "../runner.js";
 import { SwarmAgentError } from "../../swarm-agent.js";
@@ -841,6 +842,32 @@ describe("swarm fan-out runner — worker pool + host isolation", () => {
       terminalStatus: "rate_limited",
       errorCode: "spend_cap_exceeded",
     });
+  });
+
+  it("a request that waited too long in MCPJam's own MCP queue fails one session, not the run", async () => {
+    const message = `Failed to connect to MCP server "srv_1" using Streamable HTTP. Streamable HTTP error: Version negotiation probe failed: ${new McpAdmissionError("mcp_admission_wait_exhausted").message}`;
+    runSyntheticHostSessionMock.mockImplementation(async (adapter: any) =>
+      adapter.chatSessionId === "synth_run-1_host-1_0"
+        ? { outcome: classifyTurnFailure(message), errorMessage: message }
+        : { outcome: "succeeded" },
+    );
+
+    await startJourneyRun(
+      baseOpts({ hosts: [HOST, HOST_2], sessionsPerTarget: 2 }),
+    );
+
+    expect(finalizePendingAttemptsMock).not.toHaveBeenCalled();
+    const terminals = reportAttemptMock.mock.calls
+      .map((c) => c[2] as any)
+      .filter((a) => a.status !== "running");
+    expect(terminals.filter((t) => t.status === "succeeded")).toHaveLength(3);
+    expect(terminals.filter((t) => t.status !== "succeeded")).toEqual([
+      expect.objectContaining({
+        status: "failed",
+        errorCode: "mcp_queue_wait_exhausted",
+        errorMessage: expect.stringContaining("MCPJam's request queue"),
+      }),
+    ]);
   });
 
   it("an org cap phrased as 'quota exceeded' / 'budget exhausted' ALSO stops the whole run (finding 6)", async () => {

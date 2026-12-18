@@ -36,6 +36,7 @@ export type CellStatus =
   | "failed"
   | "cancelled"
   | "left_recording"
+  | "setup_failed"
   | CaseQueueState;
 
 /**

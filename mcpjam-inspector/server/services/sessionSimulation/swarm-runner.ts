@@ -5,6 +5,7 @@ import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
 import {
   DEFAULT_BROWSER_HOST_CAPABILITIES,
   resolveBrowserHostCapabilities,
+  resolveBrowserWidgetSettings,
 } from "../../utils/browser-host-capabilities.js";
 import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
@@ -353,7 +354,7 @@ export type JourneyManagerFactory = (
   host: PinnedHostExecutionSpec,
   hooks?: {
     /** Called once the factory starts waiting on the host's MCP servers. */
-    onConnecting?: () => void;
+    onConnecting?: (labels: string[]) => void;
     clientDriver?: Parameters<SimulationManagerFactory>[0];
   },
 ) => Promise<{
@@ -1646,6 +1647,7 @@ async function runJourneyFanOut(
             // Prepared for THIS target's harness — a Codex target gets a Codex
             // runtime and grant, never the Claude Code one.
             const localResources = localHarness ? await prepareLocalHarnessRun({ bearer: bearer!, projectId, trustedActor: opts.localHarnessActor, harnessId: localHarnessIdOf((target.agentLoop ?? target.harness)) ?? "claude-code" }) : undefined;
+            let serverLabels = [...(target.serverIds ?? []), ...(target.pluginServerIds ?? [])];
             try { return await runSyntheticHostSession({
             runId,
             projectId,
@@ -1653,7 +1655,7 @@ async function runJourneyFanOut(
             maxTurns,
             runtime: {
               clientWorkspaceHost: target,
-              hostCapabilities: resolveBrowserHostCapabilities(target),
+              ...resolveBrowserWidgetSettings(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
               systemPrompt: target.systemPrompt,
@@ -1736,7 +1738,11 @@ async function runJourneyFanOut(
             authHeader: `Bearer ${bearer}`,
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
-            managerFactory: (clientDriver) => managerFactory(target, { clientDriver }),
+            startupServerLabels: () => serverLabels,
+            managerFactory: (clientDriver) => managerFactory(target, {
+              clientDriver,
+              onConnecting: labels => { serverLabels = labels; },
+            }),
             // Thread the run-level stop signal (composed with shutdown/cancel) so a
             // spend-cap short-circuit cancels this host's in-flight turns.
             abortSignal: attemptSignal,

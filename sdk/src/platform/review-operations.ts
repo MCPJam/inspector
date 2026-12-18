@@ -105,6 +105,7 @@ export type UpdateSessionNoteResult = Scoped<{ id: string; updated: true }>;
 export type RemoveSessionNoteResult = Scoped<{ id: string; removed: true }>;
 export type ProposeFindingsResult = Scoped<{ findingIds: string[] }>;
 export type ListReviewFindingsResult = Scoped<{
+  historyCoverage: "bounded";
   findings: PlatformReviewFinding[];
   suggestions?: PlatformReviewSuggestion[];
 }>;
@@ -235,7 +236,7 @@ export const listReviewFindingsOperation: PlatformOperation<ListReviewFindingsIn
   name: "list_review_findings",
   title: "List review findings",
   description:
-    "Read the findings of one eval run, with the suggestions its own analysis made and any decision a member took on them, or (with `status` set to `accepted`) the project's accepted findings, newest first. An accepted finding says where its fix belongs: the server, the client, the test or unknown.",
+    "Read the findings of one eval run, with the suggestions its own analysis made and any decision a member took on them, or (with `status` set to `accepted`) the project's accepted findings, newest first. An accepted finding says where its fix belongs: the server, the client, the test or unknown. This is a bounded history without continuation. Missing entries do not establish absence.",
   readOnly: true,
   permalink: noLink,
   inputSchema: listFindingsInput,
@@ -248,6 +249,6 @@ export const listReviewFindingsOperation: PlatformOperation<ListReviewFindingsIn
       { projectId: project.id, runId: input.run, status: input.status },
       { signal: context.signal }
     );
-    return { ...listed, project: toSelectedProjectInfo(project) };
+    return { ...listed, historyCoverage: "bounded", project: toSelectedProjectInfo(project) };
   },
 };
