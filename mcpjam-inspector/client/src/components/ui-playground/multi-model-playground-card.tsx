@@ -1359,7 +1359,7 @@ export function MultiModelPlaygroundCard({
   usePublishEventAgent({
     scope: eventConversationId ?? JSON.stringify([eventPaneId, chatSessionId]),
     blockedReason: eventBlock || (!readyToSend || submitBlocked || recoveryStatus === "loading"
-      ? "Wait for this conversation to finish loading."
+      ? "Wait for this chat to finish loading."
       : isStreaming
         ? "This agent is busy. Try again when the turn finishes."
         : null),
