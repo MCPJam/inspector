@@ -3361,10 +3361,10 @@ export async function createAuthorizedManager(
   }
   setManagerServerLabels(manager, serverNamesById);
   setManagerOrganization(manager, batch.organizationId);
-  registerInputAnswerConnection(manager, async (inputAnswers) => {
+  registerInputAnswerConnection(manager, async (inputAnswers, _ids, forms) => {
     const connection = await createAuthorizedManager(
       caller, bearerToken, projectId, serverIds, timeoutMs, oauthTokens, clientCapabilities,
-      { ...options, inputAnswers },
+      { ...options, inputAnswers, ...(forms ? { pluginForms: forms } : {}) },
     );
     return connection.manager;
   });
