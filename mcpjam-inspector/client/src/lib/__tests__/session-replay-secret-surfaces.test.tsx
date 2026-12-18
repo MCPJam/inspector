@@ -10,7 +10,7 @@ import { TextPart } from "@/components/chat-v2/thread/parts/text-part";
 import { ToolPart } from "@/components/chat-v2/thread/parts/tool-part";
 import { FullscreenChatOverlay } from "@/components/chat-v2/fullscreen-chat-overlay";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
-import { withDevtools } from "@/test/devtools";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import { SESSION_RECORDING_OPTIONS } from "../session-privacy/posthog-replay";
 
@@ -75,7 +75,9 @@ describe("full replay of the OAuth debugger's secret views", () => {
 describe("full replay of a chat", () => {
   it("masks user messages, model replies and tool results, and keeps the chrome", () => {
     // The Playground's chat, whose tool cards open to their results.
-    const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+    const PlaygroundTools = withDevtools(
+      createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+    );
     render(
       <PreferencesStoreProvider themeMode="light" themePreset="default">
         <h2>Playground chat</h2>

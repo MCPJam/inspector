@@ -10,8 +10,11 @@ import type { ReactElement } from "react";
 import { InspectorPageServices } from "@/test/inspector-page-services";
 import { withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 
-const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+const PlaygroundTools = withDevtools(
+  createPlaygroundTools("playground", PLAYGROUND_TOOL_VIEWS),
+);
 
 // The Playground's composer: the Inspector's services and its tools.
 const render = (ui: ReactElement) =>
