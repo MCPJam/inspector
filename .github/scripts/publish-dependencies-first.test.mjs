@@ -3,86 +3,14 @@ import assert from "node:assert/strict";
 import {
   DEPENDENCIES_FIRST,
   publishDependenciesFirst,
-  publishFirst as publishDependency,
+  publishFirst,
 } from "./publish-dependencies-first.mjs";
-import { firstPublication } from "./dependency-publish-evidence.mjs";
-
-function publishFirst(name, version, run, sleep, options) {
-  return publishDependency(name, version, run, sleep, {
-    canPublish: true,
-    ...options,
-  });
-}
 const missing = {
   status: 1,
   stdout: JSON.stringify({ error: { code: "E404" } }),
 };
 const noSleep = () => {};
 
-test("lost publish response followed by a fresh runner's stale 404 never writes twice", () => {
-  let writes = 0;
-  const npm = ([command]) => {
-    if (command === "view") return missing;
-    writes++;
-    return { status: null, error: new Error("lost response") };
-  };
-  const release = (id, sha) => ({
-    id,
-    run_number: id,
-    run_attempt: 1,
-    head_sha: sha,
-    status: "completed",
-    head_branch: "main",
-  });
-  const history = {
-    runId: 2,
-    number: 2,
-    attempt: 1,
-    runs: [release(2, "bump"), release(1, "before")],
-    versionAt: (sha) => (sha === "before" ? "12.4.0" : "12.5.0"),
-    jobsFor: () => [
-      { name: "publish-packages", run_attempt: 1, conclusion: "failure" },
-    ],
-  };
-  const execute = (evidence) =>
-    publishDependency("@mcpjam/sdk", "12.5.0", npm, noSleep, {
-      canPublish: firstPublication(evidence, "sdk", "12.5.0"),
-    });
-  assert.throws(() => execute(history), /publication failed/);
-  const retry = {
-    ...history,
-    runId: 3,
-    number: 3,
-    runs: [release(3, "later"), ...history.runs],
-  };
-  assert.throws(() => execute(retry), /refusing to republish/);
-  assert.throws(
-    () => execute({ ...history, attempt: 2 }),
-    /refusing to republish/
-  );
-  assert.throws(
-    () => execute({ ...retry, jobsFor: () => [] }),
-    /refusing to republish/
-  );
-  assert.throws(
-    () => execute({ ...retry, runs: [retry.runs[0], history.runs[1]] }),
-    /refusing to republish/
-  );
-  assert.equal(writes, 1);
-  assert.equal(
-    firstPublication(
-      {
-        ...retry,
-        jobsFor: () => [
-          { name: "publish-packages", run_attempt: 1, conclusion: "skipped" },
-        ],
-      },
-      "sdk",
-      "12.5.0"
-    ),
-    true
-  );
-});
 test("publishes dependency only after an explicit missing-version response", () => {
   const calls = [];
   assert.equal(

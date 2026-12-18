@@ -28,7 +28,6 @@ export function publishFirst(
     attempts = 91,
     intervalMs = 10_000,
     now = () => performance.now(),
-    canPublish = false,
   } = {}
 ) {
   const visible = (timeout) => {
@@ -46,10 +45,6 @@ export function publishFirst(
     );
   };
   if (visible(READ_TIMEOUT_MS)) return "already-published";
-  if (!canPublish)
-    throw new Error(
-      `Cannot rule out earlier publication of ${name}@${version}; refusing to republish`
-    );
   const result = run([
     "publish",
     "--workspace",
@@ -100,15 +95,7 @@ if (
 ) {
   const readVersion = (dir) =>
     JSON.parse(readFileSync(new URL(`../../${dir}/package.json`, import.meta.url), "utf8")).version;
-  const allowed = JSON.parse(process.env.FIRST_PUBLICATIONS || "[]");
-  const publish = (name, version) =>
-    publishFirst(name, version, undefined, undefined, {
-      canPublish:
-        process.env.GITHUB_RUN_ATTEMPT === "1" &&
-        Array.isArray(allowed) &&
-        allowed.includes(`${name}@${version}`),
-    });
-  for (const [name, outcome] of publishDependenciesFirst(readVersion, publish)) {
+  for (const [name, outcome] of publishDependenciesFirst(readVersion)) {
     console.log(`${name}: ${outcome}`);
   }
 }

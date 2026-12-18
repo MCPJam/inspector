@@ -287,7 +287,6 @@ jobs:
     outputs:
       publish_any: ${{ steps.plan.outputs.publish_any }}
       publish_evaluators: ${{ steps.plan.outputs.publish_evaluators }}
-      first_publications: ${{ steps.plan.outputs.first_publications }}
       publish_sdk: ${{ steps.plan.outputs.publish_sdk }}
       publish_cli: ${{ steps.plan.outputs.publish_cli }}
       publish_inspector: ${{ steps.plan.outputs.publish_inspector }}
@@ -368,7 +367,6 @@ jobs:
           node .github/scripts/unpublished-versions.mjs --with-python > "$RUNNER_TEMP/unpublished.json"
           cat "$RUNNER_TEMP/unpublished.json"
           node .github/scripts/release-plan.mjs "$RUNNER_TEMP/unpublished.json"
-          node .github/scripts/dependency-publish-evidence.mjs "$RUNNER_TEMP/unpublished.json" >> "$GITHUB_OUTPUT"
 
       # The published local Inspector uses production AuthKit. A code build
       # can pass while its callback allowlist still rejects non-default ports.
@@ -1120,17 +1118,13 @@ jobs:
       # reach npm before the SDK they need. The evaluators, then the SDK, go
       # first, each only once npm serves the one before.
       - name: Publish the evaluators and the SDK first
+        if: fromJSON(needs.preflight.outputs.publish_evaluators) || fromJSON(needs.preflight.outputs.publish_sdk)
         run: node .github/scripts/publish-dependencies-first.mjs
         env:
-          FIRST_PUBLICATIONS: ${{ needs.preflight.outputs.first_publications }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish package set
-        # Keep Changesets' independent registry read from retrying either
-        # dependency on a stale 404. Only this disposable checkout is changed.
-        run: |
-          npm pkg set private=true --json --workspace evaluators --workspace sdk
-          npx changeset publish
+        run: npx changeset publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
