@@ -111,6 +111,21 @@ function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = env
 }
 
 describe("runWebClientTurn", { timeout: 90_000 }, () => {
+  it("waits for an active connector and requests reconnect on sign-out", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const request = vi.spyOn(desk, "request")
+      .mockResolvedValueOnce({ outcome: "wait", reason: "connector_busy" })
+      .mockResolvedValue({ outcome: "wait", reason: "account_not_signed_in" });
+    expect(await turn(ALLOW, env)).toMatchObject({
+      ok: false, failure: { kind: "needs_sign_in", reason: "signed_out" },
+      grantFailure: { reason: "account_not_signed_in" },
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+  });
+
   it("reports the shared wait without taking a window or opening a browser", async () => {
     const { desk } = fixtureDesk();
     const env = environment();
