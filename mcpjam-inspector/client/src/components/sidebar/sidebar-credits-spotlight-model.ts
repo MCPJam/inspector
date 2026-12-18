@@ -187,7 +187,30 @@ export function resolveCreditSpotlightModel(
 
   const autoReloadOn = autoTopupStatus === "enrolled";
 
-  if (plan === "pro" && canManageBilling) {
+  if (plan === "pro") {
+    if (!canManageBilling) {
+      const showAutoReload = hasPurchaseHistory && !autoReloadOn && canBuyCredits;
+      return {
+        persona: showAutoReload ? "pro_owner_repeat" : "pro_owner_first",
+        creditState,
+        headline: isEmpty
+          ? "Out of monthly credits"
+          : showAutoReload
+            ? "Running low on credits again"
+            : "Running low on monthly credits",
+        body: isEmpty
+          ? `Buy extra credits to resume.${resetSentence("5,000 monthly credits", resetText)}`
+          : `Buy extra credits now to keep going.${resetSentence("5,000 monthly credits", resetText)}`,
+        primaryCta: { label: "Buy credits", action: "buy_credits" },
+        secondaryCta: showAutoReload
+          ? { label: "Turn on auto-reload", action: "auto_reload" }
+          : { label: "View usage", action: "view_usage" },
+        tertiaryLink: null,
+        ownerRequestKind: null,
+        primaryOwnerName: null,
+      };
+    }
+
     const showRepeatThreeCtas =
       hasPurchaseHistory && !autoReloadOn && canBuyCredits;
     if (showRepeatThreeCtas) {
