@@ -51,6 +51,8 @@ export interface PlaygroundEventBinding extends EventBinding {
   recentEvents?: RecentEvent[];
   /** Why the connection stopped, when no occurrence explains it. */
   notice?: string;
+  /** A deliberate pause must survive recovery from a separate access error. */
+  pausedInChat?: boolean;
   ownerScope: string;
   /** A short name the agent gave it (`mcpjam_subscribe_to_event`). */
   title?: string;
@@ -529,7 +531,14 @@ export function useRuntime(
     const existing = findConnection(subscription.id, targetAgent.scope);
     if (existing && resumed) {
       dispatcher.current?.invalidate(existing.id);
-      const refreshed = { ...existing, subscription, instructions, afterSeq, notice: undefined };
+      const refreshed = {
+        ...existing,
+        subscription,
+        instructions,
+        afterSeq,
+        enabled: !existing.pausedInChat,
+        notice: undefined,
+      };
       const update = (bindings: PlaygroundEventBinding[]) =>
         bindings.map((item) => item.id === existing.id ? refreshed : item);
       current.current.bindings = update(current.current.bindings);
@@ -697,6 +706,7 @@ export function useRuntime(
           ? {
               ...binding,
               ...fields,
+              ...(fields.enabled !== undefined ? { pausedInChat: !fields.enabled } : {}),
               ...(afterSeq !== undefined
                 ? {
                     afterSeq,

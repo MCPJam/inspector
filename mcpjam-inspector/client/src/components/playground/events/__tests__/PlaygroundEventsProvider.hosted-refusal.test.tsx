@@ -65,7 +65,8 @@ vi.mock("@/components/events/use-events-feed", () => ({
 vi.mock("@/lib/apis/web/base", () => ({webPost: mocks.webPost}));
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => true }));
 vi.mock("@/lib/events-traffic", () => ({ logEventsFeedEntries: vi.fn() }));
-vi.mock("@/lib/apis/mcp-events-api", () => ({
+vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/mcp-events-api")>()),
   EVENT_SUBSCRIPTIONS_API: {
     access: makeFunctionReference<"query">("eventSubscriptions:access"),
     get: "get",
@@ -77,7 +78,6 @@ vi.mock("@/lib/apis/mcp-events-api", () => ({
   buildHostedEventDescriptor: async () => undefined,
   fetchEventsViewerToken: async () => ({ token: "t", url: "u" }),
   fetchHostedEventsFeed: async () => ({ entries: [], nextAfter: 0 }),
-  hostedSubscriptionRowToView: (row: unknown) => row,
 }));
 
 const flightEvent = {
@@ -150,7 +150,10 @@ describe("an older backend that rejects a second client", () => {
   });
 
   it("refreshes the hosted token when the guest's create succeeds", async () => {
-    mocks.createHosted.mockResolvedValue({ id: "sub_1", logicalId: "esub_1" });
+    mocks.createHosted.mockResolvedValue({
+      _id: "sub_1", logicalId: "esub_1", mode: "poll", eventName: flightEvent.name,
+      desiredState: "active", observedState: "pending", generation: 1,
+    });
     render(
       <PlaygroundEventsProvider
         projectId="project"
@@ -168,7 +171,7 @@ describe("an older backend that rejects a second client", () => {
         "Tell me when it changes.",
       );
     });
-    expect(runtime?.bindings).toHaveLength(1);
+    expect(runtime?.bindings).toMatchObject([{subscriptionId:"sub_1",logicalId:"esub_1"}]);
     expect(mocks.refreshToken).toHaveBeenCalledTimes(1);
   });
 });
@@ -178,7 +181,7 @@ it("checks hosted single chat even if the list fails and allows tests without a 
   const send = vi.fn(async () => true);
   useEventAgentBridge.getState().set({scope:"single", blockedReason:null, send});
   const row = {
-    id: "subscription", logicalId: "qa", mode: "poll", eventName: flightEvent.name,
+    _id: "subscription", generation: 1, logicalId: "qa", mode: "poll", eventName: flightEvent.name,
     desiredState: "active", observedState: "active", projectId: "project", hostId:"host_mcpjam",
   };
   mocks.createHosted.mockResolvedValueOnce(row);
@@ -219,7 +222,7 @@ it("uses the environment server ID and rechecks access before sending each hoste
   useEventAgentBridge.getState().set({scope: "qa-chat", blockedReason: null, send}, pane.paneId);
   mocks.webPost.mockResolvedValue({serverId: "qa-server", catalog: {events: [flightEvent]}});
   const row = {
-    id: "subscription", logicalId: "qa", mode: "poll", eventName: flightEvent.name,
+    _id: "subscription", generation: 1, logicalId: "qa", mode: "poll", eventName: flightEvent.name,
     desiredState: "active", observedState: "active", projectId: "project",
     environmentId: "env", hostId: "host_mcpjam", binding: {serverId: "qa-server"},
   };
@@ -240,11 +243,15 @@ it("uses the environment server ID and rechecks access before sending each hoste
     hostId: "host_mcpjam", serverId: "qa-server", environmentId: "env",
   }));
   const id = runtime!.bindings[0].id;
+  act(() => { window.dispatchEvent(new Event("pageshow")); });
+  expect(runtime!.bindings[0].enabled).toBe(false);
   mocks.createHosted.mockResolvedValueOnce({...row, resumed:true});
   await act(async () => {
     await runtime!.add(runtime!.catalogs[0], flightEvent, {mode:"poll", arguments:{}}, "Recovered");
   });
-  expect(runtime!.bindings).toMatchObject([{id, instructions:"Recovered"}]);
+  expect(runtime!.bindings).toMatchObject([{
+    id, enabled: true, subscriptionId: row._id, logicalId: row.logicalId, instructions:"Recovered",
+  }]);
   const deliver = (seq: number) => act(async () => {
     const feed: UseEventsFeedOptions = mocks.feed.mock.lastCall![0];
     feed.onNewEntries?.([{
@@ -258,6 +265,13 @@ it("uses the environment server ID and rechecks access before sending each hoste
   await deliver(2);
   expect(mocks.query).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledOnce();
+  await act(async () => { await runtime!.edit(id, {enabled:false}); });
+  mocks.createHosted.mockResolvedValueOnce({...row, resumed:true});
+  await act(async () => {
+    await runtime!.add(runtime!.catalogs[0], flightEvent, {mode:"poll", arguments:{}}, "Recovered");
+  });
+  expect(runtime!.bindings[0].enabled).toBe(false);
+  await act(async () => { await runtime!.edit(id, {enabled:true}); });
   act(() => store.publishPanes([{...pane, events: {...pane.events, environmentServers: []}}]));
   expect(runtime?.catalogs).toEqual([]);
   expect(runtime?.servers).toEqual({});
