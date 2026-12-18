@@ -339,7 +339,7 @@ it.each([
   expect(screen.queryByRole("button", { name: "Check for run" })).toBeNull();
   expect(screen.getByRole("combobox")).toBeEnabled();
   expect(sessionStorage.getItem(attemptScope)).toBeNull();
-  expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
+  expect(mocks.quote.mock.lastCall).toEqual([code === "JOURNEY_ISOLATION_UNAVAILABLE" ? null : selection, 2, 1]);
   expect(mocks.start).toHaveBeenCalledTimes(1);
 });
 
@@ -447,6 +447,39 @@ it.each([
   if (canRetry) expect(refresh).toBeEnabled();
   else expect(refresh).toBeNull();
   expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it.each(["estimate", "launch"])("links the %s refusal to Environment and clears it on a supported selection", async (phase) => {
+  const code = "JOURNEY_ISOLATION_UNAVAILABLE";
+  if (phase === "estimate") {
+    mocks.quote.mockImplementation((current) => current?.environmentId === "env-a"
+      ? { status: "error", estimate: null, error: "Private detail", journeyRefusal: code }
+      : current ? quote : { status: "idle", estimate: null, error: null });
+  } else {
+    mocks.start.mockRejectedValueOnce(Object.assign(new Error("Private detail"), { code }));
+  }
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["env-a", "env-b"] }} />);
+  const environment = screen.getByRole("combobox", { name: "Environment" });
+  const run = () => screen.getByRole("button", { name: "Run" });
+  await userEvent.click(environment);
+  await userEvent.click(screen.getByRole("option", { name: "Standalone sandbox" }));
+  if (phase === "launch") await userEvent.click(run());
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveAttribute("data-slot", "field-error");
+  expect(environment).toHaveAttribute("aria-invalid", "true");
+  expect(environment).toHaveAttribute("aria-describedby", alert.id);
+  expect(environment).toHaveAccessibleDescription(/MCPJam can’t isolate this Journey here/);
+  expect(screen.queryByText(/Private detail|12 credits|Estimated usage/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh estimate" })).toBeNull();
+  expect(run()).toBeDisabled();
+
+  await userEvent.click(environment);
+  await userEvent.click(screen.getByRole("option", { name: "Other environment" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(environment).not.toHaveAttribute("aria-invalid");
+  expect(environment).not.toHaveAttribute("aria-describedby");
+  expect(screen.getByText(/12 credits/)).toBeVisible();
+  expect(run()).toBeEnabled();
 });
 
 it("disables Run when required goal grading is unavailable", async () => {
