@@ -29,7 +29,10 @@ import { CaniuseSite } from "./CaniuseSite";
 import { ClientMap, capabilityResultLabel } from "./CaniuseClientMap";
 import { CaniuseShareDialog } from "./CaniuseShareDialog";
 import { extensionFieldId } from "./caniuse-extension-probes";
-import { ModelVisibilityResults } from "./caniuse-model-visibility";
+import {
+  ModelVisibilityResults,
+  modelVisibilityShareLabel,
+} from "./caniuse-model-visibility";
 
 const GROUPS = [
   "Base protocol",
@@ -136,15 +139,24 @@ export function CaniuseCapabilityPage({
         capabilityLabel: capability ? title : null,
         slice: selected && selected !== "any" ? selected : null,
         rows:
-          coverage?.rows.map(({ subject, status }) => ({
-            hostName: subject.hostName,
-            supportLevel: status,
-            supportLabel: capabilityResultLabel(
-              status,
-              capability?.field.id,
-              coverage,
-            ),
-          })) ?? [],
+          kind?.kind === "model-visibility"
+            ? clients.map((subject) => {
+                const label = modelVisibilityShareLabel(subject, kind.part);
+                return {
+                  hostName: subject.hostName,
+                  supportLevel: label ? "observed" : "untested",
+                  supportLabel: label || "Untested",
+                };
+              })
+            : coverage?.rows.map(({ subject, status }) => ({
+                hostName: subject.hostName,
+                supportLevel: status,
+                supportLabel: capabilityResultLabel(
+                  status,
+                  capability?.field.id,
+                  coverage,
+                ),
+              })) ?? [],
       }),
   });
 

@@ -67,7 +67,9 @@ export function ToolResultStructuredContentField({
             disabled={disabled}
             onClick={() => onChange(setModelVisibleStructuredContent(policy, undefined))}
           >
-            Use default formatting
+            {policy?.directCall !== undefined
+              ? "Use measured behavior"
+              : "Use default formatting"}
           </Button>
         )}
       </div>

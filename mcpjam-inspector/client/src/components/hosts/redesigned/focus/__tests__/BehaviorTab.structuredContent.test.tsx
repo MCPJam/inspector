@@ -124,7 +124,7 @@ describe("BehaviorTab tool results sent to the model", () => {
     });
     expect(selectedParts()).toEqual(["structuredContent"]);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Use default formatting" }));
+    await user.click(screen.getByRole("button", { name: "Use measured behavior" }));
     expect(selectedParts()).toEqual(["content"]);
     expect(lastPolicy()).toEqual({ ...imageFlags, directCall: "opencode" });
   });

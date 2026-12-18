@@ -15,7 +15,7 @@ it("resets the override while preserving the measured rule and image policy", ()
       onChange={onChange}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Use default formatting" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use measured behavior" }));
   expect(onChange).toHaveBeenCalledWith({
     directCall: "opencode",
     directContent: { image: false },

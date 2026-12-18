@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { readSurfaceSnapshot } from "@/lib/webmcp/surface-snapshot-registry";
 import { CaniuseCapabilityPage } from "../CaniuseCapabilityPage";
 import { caniuseComparePath } from "../CaniuseSite";
 
@@ -27,6 +28,23 @@ function renderCapability(slug: string, search = "") {
 }
 
 describe("CaniuseCapabilityPage", () => {
+  it("includes Codex observations and untested clients in the agent snapshot", async () => {
+    renderCapability("model-visibility-for-content");
+    expect(await readSurfaceSnapshot("host-compare")).toMatchObject({
+      ok: true,
+      data: {
+        hosts: expect.arrayContaining([
+          expect.objectContaining({
+            host: expect.stringMatching(/^Codex( Web)?$/),
+            support: "observed",
+            label: expect.stringMatching(/Direct · Captured.*\nCode \(full value\) · Captured/),
+          }),
+          expect.objectContaining({ support: "untested", label: "Untested" }),
+        ]),
+      },
+    });
+  });
+
   it("shows untested context delivery alongside the original acceptance link", () => {
     renderCapability("mcp-apps-context-delivery");
     expect(screen.getByRole("heading", { name: "ui/update-model-context (host → model)" })).toBeVisible();
