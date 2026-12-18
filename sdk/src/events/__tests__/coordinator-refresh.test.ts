@@ -3,6 +3,8 @@ import { EventsCoordinator } from "../coordinator.js";
 import { computeRetryAt } from "../coordinator-policy.js";
 import { MemoryEventInbox } from "../memory-inbox.js";
 import { DRAFT_PROFILE_ID } from "../profiles.js";
+import { buildWebhookHeaders } from "../standard-webhooks.js";
+import { generateWebhookSecret } from "../../mcp-client-manager/events-ext.js";
 import type { EventsRpcPort, SubscriptionRecord } from "../types.js";
 
 const MINUTE = 60 * 1000;
@@ -154,5 +156,95 @@ describe("computeRetryAt", () => {
     expect(computeRetryAt({ now: 0, backoffMs: 5_000, refreshBefore: 1 })).toBe(
       5_000
     );
+  });
+});
+
+describe("MemoryEventInbox with a fixed webhook secret", () => {
+  const FIXED = generateWebhookSecret();
+  const baseRecord: SubscriptionRecord = {
+    id: "esub_fixed",
+    projectId: "p",
+    environmentId: null,
+    bindingKey: "b",
+    serverId: "srv_1",
+    profile: DRAFT_PROFILE_ID,
+    eventName: "thing.happened",
+    arguments: {},
+    mode: "webhook",
+    desiredState: "active",
+    observedState: "pending",
+    generation: 1,
+    nextActionAt: 0,
+    consecutiveFailures: 0,
+  };
+
+  function harness(webhookSecret: string | undefined) {
+    const sent: string[] = [];
+    const rpc = {
+      subscribe: async (params: { delivery: { secret: string } }) => {
+        sent.push(params.delivery.secret);
+        return { id: "srv_sub", refreshBefore: new Date(60_000).toISOString(), cursor: null };
+      },
+    } as unknown as EventsRpcPort;
+    const inbox = new MemoryEventInbox({ publicOrigin: "https://h", webhookSecret });
+    const coordinator = new EventsCoordinator({
+      rpc: async () => rpc,
+      inbox: async () => inbox,
+      clock: { now: () => 0 },
+    });
+    return { sent, inbox, coordinator };
+  }
+
+  it("subscribes with the given secret and verifies deliveries signed with it", async () => {
+    const { sent, inbox, coordinator } = harness(FIXED);
+    const outcome = await coordinator.step(baseRecord);
+    expect(outcome.patch.observedState).toBe("active");
+    expect(sent).toEqual([FIXED]);
+
+    const slotId = outcome.patch.slotId!;
+    const body = JSON.stringify({ eventId: "evt_1", name: "thing.happened", timestamp: "2026-12-01T00:00:00Z", data: {}, cursor: null });
+    const sign = (secret: string, webhookId: string) =>
+      buildWebhookHeaders({
+        secrets: [secret],
+        webhookId,
+        timestampSeconds: Math.floor(Date.now() / 1000),
+        body,
+        subscriptionId: "srv_sub",
+      });
+    const signed = await sign(FIXED, "evt_1");
+    // No challenge ever reached this slot: a gateway answered it upstream.
+    expect((await inbox.receive({ slotId, headers: signed, body })).status).toBe(200);
+
+    const other = await sign(generateWebhookSecret(), "evt_2");
+    expect((await inbox.receive({ slotId, headers: other, body })).status).toBe(401);
+  });
+
+  it("keeps the same secret across refreshes", async () => {
+    const { sent, coordinator } = harness(FIXED);
+    let record = baseRecord;
+    for (let i = 0; i < 3; i += 1) {
+      const outcome = await coordinator.step(record);
+      record = { ...record, ...outcome.patch, nextActionAt: outcome.nextActionAt };
+    }
+    expect(sent).toEqual([FIXED, FIXED, FIXED]);
+  });
+
+  it("refuses to rotate rather than silently replace the secret", async () => {
+    const { sent, inbox, coordinator } = harness(FIXED);
+    const first = await coordinator.step(baseRecord);
+    await expect(inbox.rotate(first.patch.slotId!)).rejects.toThrow(/fixed webhook secret/);
+    // A requested rotation surfaces as a failed step, never a new secret.
+    const requested = await coordinator.step({
+      ...baseRecord,
+      ...first.patch,
+      observedState: "active",
+      rotation: { phase: "requested", at: 0 },
+    });
+    expect(String(requested.patch.lastError?.message)).toMatch(/fixed webhook secret/);
+    expect(sent).toEqual([FIXED]);
+  });
+
+  it("rejects a malformed secret up front", () => {
+    expect(() => new MemoryEventInbox({ publicOrigin: "https://h", webhookSecret: "whsec_short" })).toThrow(/webhookSecret/);
   });
 });
