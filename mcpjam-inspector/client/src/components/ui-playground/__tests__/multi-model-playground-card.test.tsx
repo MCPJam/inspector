@@ -428,6 +428,43 @@ describe("MultiModelPlaygroundCard", () => {
     expect(eventAgent(paneId)).toBeNull();
   });
 
+  it.each([
+    { reset: false, outcome: "restores" },
+    { reset: true, outcome: "discards" },
+  ])("$outcome context after a refused event with reset=$reset", async ({ reset }) => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => {
+      mockUseChatSession.messages = previous;
+    });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const context = { structuredContent: { branch: "main" } };
+    act(() => lane.thread.mock.calls.at(-1)![0].onModelContextUpdate("builds", context));
+    const queued = [{ toolCallId: "builds", context }];
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    mockUseChatSession.sendMessage
+      .mockImplementationOnce(async () => {
+        if (reset) lane.chatOptions.mock.calls.at(-1)![0].onReset();
+        return false;
+      })
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: queued }),
+    );
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: reset ? [] : queued }),
+    );
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [] }),
+    );
+  });
+
   it("shows its own session's form request and answers it on that session", async () => {
     const previous = mockUseChatSession.pendingElicitations;
     onTestFinished(() => {
@@ -1594,6 +1631,19 @@ describe("comparison redirect restoration", () => {
         claimBroadcastDelivery={claim} />,
     );
     expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears failed recovery only when the next event is accepted", async () => {
+    historyDetail.mockRejectedValue(new Error("missing history"));
+    render(<Harness />);
+    await screen.findByRole("alert");
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    mockUseChatSession.sendMessage.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => { await send(); });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await act(async () => { await send(); });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(lane.chatOptions.mock.calls.at(-1)![0].authRecoveryPaused).toBe(false);
   });
 
   it("shows a terminal column error when history fails", async () => {

@@ -44,6 +44,7 @@ import {
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
 import { xaaPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { toPlaygroundEnvironmentPreview } from "../../services/environments/playground-preview.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 import { logger } from "../../utils/logger.js";
 import { readEventCatalog } from "./event-catalog.js";
 import { listTools } from "../../utils/route-handlers.js";
@@ -245,6 +246,13 @@ environments.on(["GET", "POST"], "/:environmentId/:surface{tools|events}", async
             });
           }
         } catch (error) {
+          if (events) {
+            reportRouteFailure("[web/environments] event catalog failed", error, {
+              source: "web.environments.events",
+              hop: "user_server_hop",
+              context: { serverId },
+            });
+          }
           return {
             serverId,
             name,

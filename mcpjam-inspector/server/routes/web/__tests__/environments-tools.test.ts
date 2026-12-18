@@ -38,6 +38,7 @@ vi.mock("../../../utils/route-handlers.js", async (importOriginal) => {
   return { ...actual, listTools: listToolsMock };
 });
 
+import * as routeErrors from "../../../utils/route-error-report.js";
 import { createWebTestApp, postJson } from "./helpers/test-app.js";
 
 const SPEC = {
@@ -108,6 +109,25 @@ describe("GET /api/web/environments/:id/tools", () => {
     expect(listServerEvents).toHaveBeenCalledWith("ps_1", {cursor: "next"});
     expect(createAuthorizedManagerMock).toHaveBeenCalledTimes(1);
     expect(disconnectAllServersMock).toHaveBeenCalledOnce();
+  });
+
+  it("reports catalog failures without exposing the server error", async () => {
+    const report = vi.spyOn(routeErrors, "reportRouteFailure");
+    const failure = new Error("private server detail");
+    createAuthorizedManagerMock.mockRejectedValueOnce(failure);
+    try {
+      const response = await get(events + "ps_1");
+      expect(await response.json()).toMatchObject({
+        error: "Couldn’t load events. Check the server connection and try again.",
+      });
+      expect(report).toHaveBeenCalledWith(
+        expect.any(String),
+        failure,
+        expect.objectContaining({ hop: "user_server_hop", source: "web.environments.events" }),
+      );
+    } finally {
+      report.mockRestore();
+    }
   });
 
   it("rejects unavailable clients and servers before connecting", async () => {

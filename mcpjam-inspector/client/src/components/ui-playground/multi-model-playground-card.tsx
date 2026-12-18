@@ -466,8 +466,13 @@ export function MultiModelPlaygroundCard({
   const effectiveMcpProfile = hostSnapshot
     ? hostSnapshot.mcpProfile
     : tabRootMcpProfile;
-  const [modelContextQueue, setModelContextQueue, handleModelContextUpdate] =
-    useWidgetModelContextQueue();
+  const [
+    modelContextQueue,
+    setModelContextQueue,
+    handleModelContextUpdate,
+    restoreModelContext,
+  ] = useWidgetModelContextQueue();
+  const resetVersion = useRef(0);
   const [traceViewMode, setTraceViewMode] =
     useState<PlaygroundTraceViewMode>("chat");
   const [revealedInChat, setRevealedInChat] = useState(false);
@@ -686,6 +691,7 @@ export function MultiModelPlaygroundCard({
     respectToolVisibility: hostCapsResolver?.respectToolVisibility,
     modelVisibleMcpToolResults: resolvedModelVisibleMcpToolResults,
     onReset: () => {
+      resetVersion.current += 1;
       setModelContextQueue([]);
       setPreludeTraceExecutions([]);
       setInjectedToolRenderOverrides({});
@@ -1322,18 +1328,32 @@ export function MultiModelPlaygroundCard({
   useCompareStopRequest(stopRequestId, stop);
 
   const sendEvent = useCallback<EventAgent["send"]>(
-    (text, isCurrent, eventAtTurn) => {
-      if (!isCurrent() || !canInvoke()) return Promise.resolve(false);
+    async (text, isCurrent, eventAtTurn) => {
+      if (!isCurrent() || !canInvoke()) return false;
+      const version = resetVersion.current;
+      const widgetModelContext = drainModelContextQueue();
       setBroadcastId(undefined);
-      return sendMessage({
+      const accepted = await sendMessage({
         text,
         metadata: outgoingSenderMetadata,
-        widgetModelContext: drainModelContextQueue(),
+        widgetModelContext,
         eventAtTurn,
         isCurrent: () => isCurrent() && canInvoke(),
       });
+      // A conversation reset discards the old App context, including pending sends.
+      if (version !== resetVersion.current) return accepted;
+      if (!accepted) restoreModelContext(widgetModelContext);
+      else if (recoveryStatus === "failed") setRecoveryStatus("ready");
+      return accepted;
     },
-    [drainModelContextQueue, sendMessage, outgoingSenderMetadata, canInvoke],
+    [
+      canInvoke,
+      drainModelContextQueue,
+      outgoingSenderMetadata,
+      recoveryStatus,
+      restoreModelContext,
+      sendMessage,
+    ],
   );
   usePublishEventAgent({
     scope: JSON.stringify([eventPaneId, chatSessionId, model.id]),
