@@ -367,6 +367,12 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
           localBrowserRunning,
         })));
   const showBrowser = browserOpen && canBrowse;
+  // Leave room for the browser (all of it when expanded). On close, keep the
+  // previous minimum until the group has recalculated without that panel.
+  // Raising it in the removal commit resizes against the stale layout.
+  const desiredCenterMinSize = showBrowser ? (browserExpanded ? 0 : 15) : 40;
+  const [settledCenterMinSize, setSettledCenterMinSize] =
+    useState(desiredCenterMinSize);
 
   // The browser takes its room from the Sessions rail, ONCE. Doing it on every
   // reopen would fight a person who deliberately put the rail back — which is
@@ -383,6 +389,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
   // session behind it is gone either way, and an empty panel holding 60% of
   // the workspace is worse than the room back.
   useEffect(() => {
+    setSettledCenterMinSize(desiredCenterMinSize);
     // RESOLVED FALSE, not merely falsy. Both flag hooks report `false` while
     // they are still loading, so a panel opened by `useOpenBrowserOnBrowsing`
     // during that window was closed again the moment this ran — and the
@@ -396,6 +403,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
     canBrowse,
     canBrowseResolved,
     closeBrowser,
+    desiredCenterMinSize,
   ]);
 
   // Panel handles let us programmatically expand a collapsed rail when the
@@ -628,19 +636,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
           <ResizablePanel
             id="playground-center"
             order={2}
-            // The floor drops once a browser is beside it. 40% of
-            // the workspace for chat and 60% for the browser do not
-            // both fit, and the panel group answers an impossible
-            // set of constraints by ignoring the sizes it was
-            // given — so the browser opened at whatever was left
-            // rather than at the size it asked for.
-            // ZERO WHILE EXPANDED, and the reason is arithmetic:
-            // the browser panel asks for 100 and the group enforces
-            // every panel's minimum, so a floor of 15 here left the
-            // browser clamped to 85 — with chat hidden by CSS
-            // rather than unmounted, that 15% was an unusable gap
-            // beside a browser that was supposed to fill the space.
-            minSize={browserExpanded ? 0 : showBrowser ? 15 : 40}
+            minSize={showBrowser ? desiredCenterMinSize : settledCenterMinSize}
             inert={coveredBySidePanel}
             className={cn(
               "min-h-0 min-w-0 overflow-hidden",

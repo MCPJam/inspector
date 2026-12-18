@@ -35,7 +35,7 @@ export interface BrowserWorkspaceState {
 
 export const useBrowserWorkspaceStore = create<BrowserWorkspaceState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       conversations: {},
       size: DEFAULT_BROWSER_PANEL_SIZE,
       collapsedRailForBrowser: false,
@@ -61,19 +61,25 @@ export const useBrowserWorkspaceStore = create<BrowserWorkspaceState>()(
           };
         });
       },
-      openBrowserOnce: (conversationId, client) => {
-        if (get().autoOpened[conversationId]?.includes(client)) return;
-        set((state) => ({
-          autoOpened: {
-            ...state.autoOpened,
-            [conversationId]: [
-              ...(state.autoOpened[conversationId] ?? []),
-              client,
-            ],
-          },
-        }));
-        get().openBrowser(conversationId);
-      },
+      openBrowserOnce: (conversationId, client) =>
+        set((state) => {
+          const openedClients = state.autoOpened[conversationId] ?? [];
+          if (!conversationId || openedClients.includes(client)) return state;
+          // A vendor preview is not a live browser-tool reveal. The fallback
+          // rail shouldn't open when the next client's config is still loading.
+          return {
+            conversations: state.conversations[conversationId]?.open
+              ? state.conversations
+              : {
+                  ...state.conversations,
+                  [conversationId]: { open: true, expanded: false },
+                },
+            autoOpened: {
+              ...state.autoOpened,
+              [conversationId]: [...openedClients, client],
+            },
+          };
+        }),
       closeBrowser: (id) =>
         set((state) => {
           if (
