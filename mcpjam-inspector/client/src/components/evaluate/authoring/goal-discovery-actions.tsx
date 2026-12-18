@@ -71,12 +71,11 @@ function DiscoveryDialog({
   const [error, setError] = useState("");
   const [scope, setScope] = useState<Scope>();
   const last = useRef<{ key: string; requestId: string } | null>(null);
-  const queries = useMemo<
-    Record<string, { query: typeof reviewRef; args: Scope }>
-  >(
-    () => (scope ? { review: { query: reviewRef, args: scope } } : {}),
-    [scope],
-  );
+  const queries = useMemo(() => {
+    const requests: Record<string, { query: typeof reviewRef; args: Scope }> = {};
+    if (scope) requests.review = { query: reviewRef, args: scope };
+    return requests;
+  }, [scope]);
   const review: Review | Error | undefined = useQueries(queries).review;
   async function start() {
     const input: Explore["input"] = manual
