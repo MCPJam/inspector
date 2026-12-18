@@ -14,6 +14,7 @@ import { ScenarioEditor } from "./scenario-editor";
 import { authoringApi, type Revision } from "./authoring-api";
 
 import { JourneyLibrary } from "./journey-library";
+import { GoalDiscoveryActions } from "./goal-discovery-actions";
 import { PersonaCoverage } from "./persona-coverage";
 import { PreviewBenchmarks } from "./preview-benchmarks";
 import { BenchmarkApproval } from "./benchmark-approval";
@@ -262,6 +263,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6">
       {isPersonas || coverage ? (
         <PersonaCoverage {...library}
+          headerActions={coverage && <GoalDiscoveryActions projectId={projectId} />}
           benchmarkIds={benchmarkIds}
           picker={coverage && (catalog.error ? (
             <p role="alert">Couldn't load Benchmarks. Reload the page to try again.</p>

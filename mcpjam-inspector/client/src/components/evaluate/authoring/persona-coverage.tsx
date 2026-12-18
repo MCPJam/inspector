@@ -152,9 +152,10 @@ export function PersonaCoverage(props: Props) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {!isPersonas && props.headerActions}
             {isPersonas || !personas.length ? (
               newPersona
+            ) : props.headerActions ? (
+              props.headerActions
             ) : (
               <PersonaPickerPopover
                 personas={personas}
@@ -219,7 +220,7 @@ export function PersonaCoverage(props: Props) {
             }}
             actions={{
               openEditor,
-              newGoal,
+              newGoal: !profile && props.headerActions ? () => null : newGoal,
               edit: (persona, goal) => setForm({ persona, goal }),
               profileLink: (persona) => (
                 <Link

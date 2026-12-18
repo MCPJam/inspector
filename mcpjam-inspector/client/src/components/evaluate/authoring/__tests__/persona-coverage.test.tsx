@@ -16,10 +16,14 @@ import {
 import { RouterProvider } from "react-router/dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PersonaCoverage } from "../persona-coverage";
+import { Candidate } from "../goal-discovery-review";
 import { EvalsAuthoring } from "../evals-authoring";
 import type { Goal, ScenarioHead } from "../authoring-api";
 
 const mutation = vi.hoisted(() => vi.fn());
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { id: "member" } }),
+}));
 vi.mock("@/hooks/useEvalsPreview", () => ({
   useEvalsPreviewStatus: () => ({ enabled: true }),
 }));
@@ -37,6 +41,7 @@ vi.mock("../scenario-editor", () => ({
   ),
 }));
 vi.mock("convex/react", () => ({
+  useAction: () => vi.fn(),
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     switch (getFunctionName(ref)) {
       case "personas:listPersonas":
@@ -425,3 +430,60 @@ it("uses the saved persona ID after creation, then creates a goal for that perso
     }),
   );
 });
+
+it("opens goal discovery from Coverage without starting a search", () => {
+  renderWorkspace("?tab=coverage");
+  fireEvent.click(screen.getByRole("button", { name: "Explore goals" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Search public pages" })).toBeDisabled();
+});
+
+it.each(["goal", "persona"])(
+  "offers one manual entry alongside Explore on Coverage by %s",
+  (by) => {
+    renderWorkspace("?tab=coverage&by=" + by);
+    expect(screen.getByRole("button", { name: "Add goal" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Explore goals" })).toBeVisible();
+    expect(screen.queryAllByRole("button", { name: "New goal" })).toHaveLength(0);
+  },
+);
+
+it("does not confirm an edited goal with its original wording", () => {
+  const item = { id: "s1", goal: "Export events", matches: [], sources: [] };
+  const scope = { projectId, requestId: "r1" };
+  const review = {
+    personaId: "one",
+    outcome: "manual",
+    matching: "unknown",
+    inventory: "unknown",
+    suggestions: [item],
+    goals: [],
+    observations: [],
+    sources: [],
+    decisions: [],
+  };
+  const { rerender } = render(
+    <Candidate item={item} scope={scope} review={review} />,
+  );
+  fireEvent.change(screen.getByLabelText("Goal to save"), {
+    target: { value: "Export events with timestamps" },
+  });
+  const decisions = [{ suggestionId: item.id, goalId: "g1" }];
+  rerender(
+    <Candidate item={item} scope={scope} review={{ ...review, decisions }} />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(/^Saved$/);
+});
+
+it.each(["Add goal", "Explore goals"])(
+  "returns focus to %s after Escape",
+  async (label) => {
+    const user = userEvent.setup();
+    renderWorkspace("?tab=coverage");
+    const trigger = screen.getByRole("button", { name: label });
+    await user.click(trigger);
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  },
+);
