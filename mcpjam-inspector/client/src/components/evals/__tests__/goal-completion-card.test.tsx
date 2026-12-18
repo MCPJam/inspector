@@ -183,6 +183,37 @@ describe("GoalCompletionCard", () => {
     cases: [scored, capped],
   };
 
+  it("counts capped iterations alongside other errors when none scored", () => {
+    const run = makeRun({
+      goalCompletionStatus: "failed",
+      goalCompletionErrorCode: "judge_job_cap_reached",
+      goalCompletion: {
+        ...partial,
+        summary: "",
+        cases: [
+          capped,
+          {
+            ...capped,
+            caseKey: "third",
+            errorCode: "invalid",
+            reason: "Bad response",
+          },
+        ],
+      },
+    });
+    selectedRun.mockReturnValue({ run });
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={baseProps.iterations}
+        availableModels={[]}
+        onAddProvider={null}
+      />,
+    );
+    expect(screen.getByText(/1 iteration wasn’t graded/)).toBeVisible();
+    expect(screen.getByText(/Bad response/)).toBeVisible();
+  });
+
   it("reopens saved partial grading and counts only the capped iterations", () => {
     const run = makeRun({
       goalCompletionStatus: "completed",

@@ -303,7 +303,7 @@ export function GoalCompletionCard({
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
   const capped = judgeJobCapReached(run);
   const cappedCount =
-    run.goalCompletionStatus === "completed"
+    run.goalCompletionStatus === "completed" || capped
       ? cappedIterations(goalCompletion)
       : 0;
   const countMessage =
@@ -631,7 +631,7 @@ export function GoalCompletionCard({
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
-          ) : capped ? (
+          ) : capped && !cappedCount ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
               {JUDGE_JOB_CAP_MESSAGE}
             </div>
@@ -677,7 +677,7 @@ export function GoalCompletionCard({
                   {otherUngraded}
                 </ul>
               ) : null}
-              {goalCompletion.summary?.trim() ? (
+              {!capped && goalCompletion.summary?.trim() ? (
                 <p className="border-b border-border/40 px-3 py-2.5 text-sm text-muted-foreground">
                   {goalCompletion.summary.trim()}
                 </p>
