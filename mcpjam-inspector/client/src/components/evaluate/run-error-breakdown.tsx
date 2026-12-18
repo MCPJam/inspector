@@ -10,20 +10,16 @@ import type {
   RunErrorCause,
 } from "./run-error-breakdown-model";
 
-const NEXT_STEPS: Record<RunErrorCause, string> = {
-  notStarted: "Fix the setup problem and run the suite again.",
-  serverUnreachable:
-    "Check that your MCP server is running and reachable, then run the suite again.",
-  serverError:
-    "Inspect the failing trace and your MCP server logs, then run the suite again.",
-  testInput:
-    "Update the tool inputs saved in the failing test case, then run the suite again.",
-  settings: "Check your suite and workspace settings, then run the suite again.",
-  orgProviders: "Run the suite again after an AI provider is connected.",
+const CAUSE_STEPS: Record<RunErrorCause, string> = {
+  notStarted: "Fix the setup problem.",
+  serverUnreachable: "Check that your MCP server is running and reachable.",
+  serverError: "Inspect the failing trace and your MCP server logs.",
+  testInput: "Update the tool inputs saved in the failing test case.",
+  settings: "Check your suite and workspace settings.",
+  orgProviders: "Connect an AI provider in organization settings.",
   platform:
-    "Run the suite again. If the error repeats, check your AI model provider status or contact support.",
-  unknown:
-    "Open a failing result below to inspect what failed, then run the suite again.",
+    "If the error repeats, check your AI model provider status or contact support.",
+  unknown: "Open a failing result below to inspect what failed.",
 };
 
 const CAUSE_ORIGIN: Record<RunErrorCause, ErrorOrigin> = {
@@ -97,7 +93,8 @@ export function toNormalizedRunError(breakdown: RunErrorBreakdown): {
 } {
   const { rawMessage, rawLabel } = formatRecordedErrors(breakdown);
   const nextSteps = [
-    ...new Set(breakdown.groups.map((group) => NEXT_STEPS[group.cause])),
+    ...new Set(breakdown.groups.map((group) => CAUSE_STEPS[group.cause])),
+    "Run the suite again.",
   ];
   return {
     error: {

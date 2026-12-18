@@ -323,7 +323,7 @@ function SectionBody({ items }: { items: string[] }) {
 function MonoBlock({ children }: { children: React.ReactNode }) {
   // Ligatures off: a script's `!=` must not render as `≠`.
   return (
-    <div className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground [font-variant-ligatures:none]">
+    <div className="mt-1 max-h-[min(16rem,40vh)] overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground [font-variant-ligatures:none]">
       {children}
     </div>
   );

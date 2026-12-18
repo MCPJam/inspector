@@ -84,10 +84,9 @@ describe("RunErrorBreakdownCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(
-      screen.getByText(
-        "Inspect the failing trace and your MCP server logs, then run the suite again.",
-      ),
+      screen.getByText("Inspect the failing trace and your MCP server logs."),
     ).toBeInTheDocument();
+    expect(screen.getByText("Run the suite again.")).toBeInTheDocument();
     expect(screen.getByText("Recorded error")).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -126,6 +125,13 @@ describe("RunErrorBreakdownCard", () => {
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(
+      screen.getByText("Check that your MCP server is running and reachable."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Inspect the failing trace and your MCP server logs."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Run the suite again.")).toHaveLength(1);
     expect(screen.getByText("Recorded errors")).toBeInTheDocument();
     expect(screen.getByText(/connect ECONNREFUSED \(2 results\)/)).toBeInTheDocument();
     expect(
