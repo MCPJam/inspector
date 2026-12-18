@@ -115,8 +115,11 @@ When checks pass and only human approval remains, ask in
 `#pr-approvals`.
 Use **one thread per task** across both repos. Check the task for a thread
 link and search the channel by task key. If no thread exists, start one
-with the key and a short summary of what changed and why. Save its link
-on the task. Reply with full GitHub PR URLs in plain text. Skip PRs already
+with the task key, what changed and why. Save the link on the task.
+When several agents share a task, designate one creator in Kestral before
+posting. Only that agent starts the thread.
+
+Reply there with full GitHub PR URLs in plain text. Skip PRs already
 awaiting review for the same commit. Keep drafts, progress reports, CI
 failures and merge notices out of the channel. If you lack access, give
 the requester the links.
