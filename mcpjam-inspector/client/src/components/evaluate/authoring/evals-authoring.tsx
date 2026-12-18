@@ -239,7 +239,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
           {climbs === false
             ? "Climbs are unavailable"
             : climbId
-              ? "Experiment unavailable"
+              ? "Couldn't open this experiment. Choose a Benchmark to see its experiments."
               : "Choose a Benchmark to view its experiments"}
         </h2>
         <Button variant="outline" onClick={() => selectBenchmark(null)}>
