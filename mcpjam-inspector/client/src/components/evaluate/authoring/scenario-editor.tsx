@@ -30,6 +30,7 @@ export function ScenarioEditor({
   revision: savedRevision,
   persona,
   onBack,
+  onDiscard,
   onSaved,
   benchmarkId,
   caseId,
@@ -41,6 +42,7 @@ export function ScenarioEditor({
   revision?: Revision;
   persona: Persona | undefined;
   onBack: () => void;
+  onDiscard?: () => void;
   onSaved: (revisionId: string) => void;
   benchmarkId?: string;
   caseId?: string;
@@ -94,7 +96,7 @@ export function ScenarioEditor({
   const savedId = useRef<string | null>(null);
   useUnsavedChangesGuard(
     dirty || invalidDraft || saving,
-    undefined,
+    onDiscard,
     "Leave this journey without saving your changes?",
     saving,
     (current, next, action) =>
