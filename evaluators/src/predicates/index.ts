@@ -47,6 +47,7 @@ export type {
   TranscriptToolInventoryEntry,
   TranscriptToolAnnotations,
   TranscriptClientDecision,
+  TranscriptViewContext,
   TranscriptCapture,
   TranscriptCaptureState,
   TranscriptUsage,
@@ -111,3 +112,4 @@ export type {
   AuthoredResultSchema,
   TranscriptToolDeclaration,
 } from "./types.js";
+export type { ServerAskedAnswer } from "./client-decisions.js";

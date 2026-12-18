@@ -47,6 +47,11 @@ const FAILING_ADVISORY: Predicate = {
  */
 const PINNED_HOSTED_CRITERION_IDS: Record<string, string> = {
   "serverAsked — minimal (only required fields)": "serverAsked-c7651ae555c0",
+  "serverAsked — answered with a decline": "serverAsked-970ef0f7413d",
+  "serverAsked — accepted with the form's field values":
+    "serverAsked-c5e0d49248b1",
+  "viewContextSent — minimal (only required fields)":
+    "viewContextSent-05694b6bc848",
   "approvalDecided — minimal (only required fields)":
     "approvalDecided-56f89393c21f",
   "responseCloseTo — exact normalized distance": "responseCloseTo-40b8362cbab4",

@@ -83,6 +83,8 @@ export function createClientDecisionLog(): ClientDecisionLog {
             : exchange.action === "decline"
               ? "declined"
               : "cancelled",
+        // As recorded: a saved reply's secret keeps its placeholder.
+        ...(exchange.content !== undefined && { content: exchange.content }),
         ...(offRecording && { offRecording: true }),
       }, ms, offRecording ? {
         kind: "question",

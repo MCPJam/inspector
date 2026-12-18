@@ -71,6 +71,7 @@ describe("shared/steps re-exports the SDK contract", () => {
         "elementVisible",
         "inputValue",
         "textVisible",
+        "viewToolReturned",
         "widgetToolCalled",
       ].sort()
     );

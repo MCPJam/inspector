@@ -121,6 +121,19 @@ describe("vendor page steps", () => {
     expect(assertion).toEqual({ ok: false, code: "unsupported_on_vendor_page", reason: expect.stringContaining("Use a role or text locator") });
   });
 
+  it("fails a view tool check without reading the page until this build can run one", async () => {
+    const driver = fakeDriver();
+    const { runner, recorded } = steps(driver);
+    const outcome = await runner.evaluateWidgetAssertion("create_view", {
+      kind: "viewToolReturned",
+      toolName: "create_view",
+      viewToolName: "read_view",
+      fields: { label: "Client" },
+    });
+    expect(outcome).toEqual({ ok: false, reason: "View tool checks need a newer MCPJam version." });
+    expect(recorded).toEqual([]);
+  });
+
   it("fails closed when the newest App is another tool's, names no tool, or there is none", async () => {
     expect(await steps(fakeDriver()).runner.replayInteractStep("show_map", { kind: "click", target: EDIT })).toEqual({
       ok: false,

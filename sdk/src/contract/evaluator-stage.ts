@@ -123,6 +123,8 @@ export const ASSERTION_STAGE: Record<AssertionKind, UserValueStage> = {
   serverAsked: "response",
   toolLatencyUnder: "response",
   toolResultContains: "response",
+  // What an App's view handed the model, read like a tool result.
+  viewContextSent: "response",
   // What came OUT of the call, like the other `toolResult*` checks.
   toolResultMatches: "response",
   toolResultMatchesSchema: "response",

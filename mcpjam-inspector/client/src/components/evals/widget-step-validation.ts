@@ -123,6 +123,12 @@ export function getWidgetAssertionGap(a: WidgetAssertion): string | null {
       return trimmedField(a.calledToolName)
         ? null
         : "Enter the tool name the view is expected to call.";
+    case "viewToolReturned":
+      if (!trimmedField(a.viewToolName))
+        return "Enter the name of the view tool to call.";
+      return (a.fields === undefined) === (a.contains === undefined)
+        ? "Set either the fields or the text the view tool should return."
+        : null;
   }
 }
 

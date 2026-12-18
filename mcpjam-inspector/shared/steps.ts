@@ -112,7 +112,18 @@ export const WIDGET_ASSERTION_LABELS: Record<WidgetAssertion["kind"], string> =
     elementHidden: "Element hidden",
     inputValue: "Input value equals",
     widgetToolCalled: "View called a tool",
+    viewToolReturned: "View tool returned…",
   };
+
+/** A widget assertion the live widget's DOM answers, which the harness runs. */
+export type DomWidgetAssertion = Exclude<
+  WidgetAssertion,
+  { kind: "viewToolReturned" }
+>;
+
+/** Why a `viewToolReturned` assertion fails on a build that can't run it yet. */
+export const VIEW_TOOL_CHECK_UNSUPPORTED =
+  "View tool checks need a newer MCPJam version.";
 
 // ── case-level selectors (replace isPinnedTurn / isPinnedOnly / countModelTurns) ─
 type MaybeStep = { kind?: unknown };
@@ -844,7 +855,7 @@ export function promptTurnsToSteps(turns: PromptTurn[]): TestStep[] {
 
 /** Inverse of {@link stepAssertionToWidgetAssertion}. */
 export function widgetAssertionToStepAssertion(
-  a: WidgetAssertion
+  a: DomWidgetAssertion
 ): StepAssertion {
   switch (a.kind) {
     case "textVisible":
@@ -955,6 +966,9 @@ export function stepsToPromptTurns(
       const turn = ensureTurn();
       const a = step.assertion;
       if (isWidgetAssertion(a)) {
+        // A view tool check runs only in the step executor; a turn's widget
+        // checks are DOM steps, so the turn model has no slot for it.
+        if (a.kind === "viewToolReturned") continue;
         const g = widgetGroups.get(a.toolName) ?? [];
         pushChild(turn, {
           bucket: "widget",
