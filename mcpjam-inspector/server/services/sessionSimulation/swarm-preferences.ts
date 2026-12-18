@@ -5,7 +5,7 @@ import { abortable } from "./target-discovery.js";
 import { aborted } from "node:util";
 import type { ConnectionToolMetadata, MCPClientManager } from "@mcpjam/sdk";
 import { classifyToolSafety } from "@mcpjam/sdk/contract";
-import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
+import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 import {
   getManagerConnections,
@@ -15,6 +15,7 @@ import {
 export type ApprovalRoute = {
   connectionForInput?: ConnectionToolMetadata["_connectionForInput"];
   app?: boolean;
+  blockModelOnlyCalls?: boolean;
   isCurrentView?: () => boolean;
 };
 type Call = ApprovalRoute & {
@@ -55,6 +56,7 @@ export function swarmPreferenceBinding(
     signal,
     connectionForInput,
     app,
+    blockModelOnlyCalls,
   }) => {
     const manager = managerForSession();
     if (!selected().includes(serverId)) return;
@@ -87,7 +89,8 @@ export function swarmPreferenceBinding(
       signal,
     });
     const after = current(manager);
-    if (!selected().includes(serverId) || (app && tool && isVisibleToModelOnly(tool._meta))) return;
+    if (!selected().includes(serverId)) return;
+    if (app && tool && isWidgetToolBlocked(tool._meta, blockModelOnlyCalls)) return;
     if (!after || !tool || before.account !== after.account) return;
     return { account: after.account, label: classifyToolSafety(tool.annotations) };
   };

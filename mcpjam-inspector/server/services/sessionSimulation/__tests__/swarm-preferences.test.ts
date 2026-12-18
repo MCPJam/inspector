@@ -209,6 +209,25 @@ it("checks metadata, connection, input and server on every invocation", async ()
   expect(choose).toHaveBeenCalledTimes(10);
 });
 
+it.each([false, true])("honors the host's model-only App policy (blocked: %s)", async (blockModelOnlyCalls) => {
+  const { manager, driver, choose, selected, listTools } = managerFixture();
+  const { tools } = await listTools();
+  const modelOnly = { ...tools[0], _meta: { ui: { visibility: ["model"] } } };
+  listTools.mockResolvedValue({ tools: [modelOnly] });
+  const policy = createPersonaWidgetToolCallPolicy({
+    manager,
+    driver,
+    selectedServerIds: selected,
+    requireToolApproval: true,
+    blockModelOnlyCalls,
+  });
+  const dispatch = vi.fn(async () => ({}));
+  await policy("s", "lookup", {}, dispatch);
+  await policy("s", "lookup", { key: 2 }, dispatch);
+  expect(dispatch).toHaveBeenCalledTimes(blockModelOnlyCalls ? 0 : 2);
+  expect(choose).toHaveBeenCalledTimes(blockModelOnlyCalls ? 0 : 1);
+});
+
 it("records only current App dispatches and never echoes a forged marker", async () => {
   const { manager, driver, choose, selected } = managerFixture();
   const policy = createPersonaWidgetToolCallPolicy({

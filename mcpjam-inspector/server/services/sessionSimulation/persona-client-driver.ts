@@ -159,7 +159,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
           invocationId,
           signal,
           input,
-          { app: true, isCurrentView },
+          { app: true, isCurrentView, blockModelOnlyCalls: options.blockModelOnlyCalls },
         )))
     ) {
       if (options.driver?.deniedByPersona(invocationId)) return personaDeniedCallResult();
