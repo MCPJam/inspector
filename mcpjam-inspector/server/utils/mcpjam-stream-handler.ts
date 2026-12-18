@@ -4272,13 +4272,19 @@ async function processOneStep(ctx: StepContext): Promise<{
   // model, while a throw in the preparation above genuinely is ours.
   const checkScope = journeyScopeCheck(extraBodyFields);
   if (checkScope) await checkScope();
+  // A busy admission never reaches the provider. Keep its one reviewed step
+  // across resends, but recheck access after each wait.
+  const journeyStep = journeyStepFields(extraBodyFields, stepIndex);
   onModelHandover?.();
   let admissionAttempts = 0;
   res = await withModelStepAdmissionRetry(
-    () => {
+    async () => {
       // A resend after a busy refusal restarts the model's clock, so time
       // spent waiting for spending admission stays out of its latency.
-      if (admissionAttempts++ > 0) llmStartAbs = Date.now();
+      if (admissionAttempts++ > 0) {
+        if (checkScope) await checkScope();
+        llmStartAbs = Date.now();
+      }
       openStep.llmStartMs = turnMs(llmStartAbs);
       return fetch(`${process.env.CONVEX_HTTP_URL}${dispatchPath}`, {
         method: "POST",
@@ -4320,7 +4326,7 @@ async function processOneStep(ctx: StepContext): Promise<{
               }
             : {}),
           ...(extraBodyFields ?? {}),
-          ...journeyStepFields(extraBodyFields, stepIndex),
+          ...journeyStep,
           // A hosted eval's own `toolChoice` rides in `extraBodyFields`.
           ...(extraBodyFields?.toolChoice
             ? {
