@@ -113,3 +113,4 @@ export type {
   TranscriptToolDeclaration,
 } from "./types.js";
 export type { ServerAskedAnswer } from "./client-decisions.js";
+export { describeAnswer } from "./client-decisions.js";

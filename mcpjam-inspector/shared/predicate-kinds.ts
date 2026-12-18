@@ -5,17 +5,21 @@
 import type { Predicate } from "@/shared/eval-matching";
 import {
   DECLARED_OUTPUT_SCHEMA,
+  describeAnswer as describeSavedAnswer,
   describeMatchExpectation,
   isObservationPredicateKind,
   isTurnScopablePredicateKind,
   OBSERVATION_PREDICATE_KINDS,
   parseMatchPath,
   TURN_SCOPABLE_PREDICATE_KINDS,
+  type ServerAskedAnswer,
 } from "@mcpjam/sdk/predicates";
 
 export { isObservationPredicateKind, OBSERVATION_PREDICATE_KINDS };
 
 export type PredicateKind = Predicate["type"];
+/** The canonical name for {@link PredicateKind} (docs/evals-vocabulary-consolidation.md). */
+export type AssertionKind = PredicateKind;
 
 /**
  * What a failing assertion does to the iteration, as the UI names it.
@@ -175,8 +179,8 @@ export const PREDICATE_KIND_ORDER: PredicateKind[] = [
  * Kinds the contract accepts that no Add menu offers yet, because their
  * editors come in a later change. A saved one still reads, labels and grades.
  */
-export const UNOFFERED_PREDICATE_KINDS: ReadonlySet<PredicateKind> =
-  new Set<PredicateKind>(["viewContextSent"]);
+export const UNOFFERED_ASSERTION_KINDS: ReadonlySet<AssertionKind> =
+  new Set<AssertionKind>(["viewContextSent"]);
 
 export const SYNTHETIC_MONITOR_KINDS: ReadonlySet<PredicateKind> = new Set([
   "widgetRendered",
@@ -517,13 +521,10 @@ function describeAnswer(answer: unknown): string | undefined {
   if (!answer || typeof answer !== "object") return undefined;
   const { action, fields } = answer as { action?: unknown; fields?: unknown };
   if (typeof action !== "string") return undefined;
-  const values =
-    fields && typeof fields === "object"
-      ? Object.entries(fields).map(
-          ([field, value]) => `${field} = ${JSON.stringify(value)}`,
-        )
-      : [];
-  return values.length ? `${action} with ${values.join(", ")}` : action;
+  return describeSavedAnswer({
+    action,
+    fields: fields && typeof fields === "object" ? fields : undefined,
+  } as ServerAskedAnswer);
 }
 
 /** A pattern as a reader sees it — `/Idea/i` — cut so eight stay one line. */
@@ -596,7 +597,7 @@ export function filterKindsForMenu(
   const allowedSet = allowed ? new Set(allowed) : null;
   return kinds.filter(
     (kind) =>
-      !UNOFFERED_PREDICATE_KINDS.has(kind) &&
+      !UNOFFERED_ASSERTION_KINDS.has(kind) &&
       (syntheticMonitorsEnabled || !SYNTHETIC_MONITOR_KINDS.has(kind)) &&
       (!allowedSet || allowedSet.has(kind)),
   );

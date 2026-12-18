@@ -37,6 +37,8 @@ describe("App view steps (EFTW-130)", () => {
     expect(JSON.stringify(normalizeSteps([call]))).toBe(JSON.stringify([call]));
   });
 
+  // The turn model only feeds the editor's display and exports; the runner
+  // opens the App instead of calling the tool (`step-executor.test.ts`).
   it("leaves a view tool check out of the turn model's DOM checks", () => {
     const [turn] = stepsToPromptTurns(normalizeSteps([openApp, viewCheck]));
     expect(turn?.pinnedToolCall?.toolName).toBe("show_parts");

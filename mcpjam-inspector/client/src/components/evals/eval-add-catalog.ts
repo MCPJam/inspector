@@ -39,7 +39,7 @@ import {
 } from "@mcpjam/sdk/predicates";
 import {
   PREDICATE_KIND_LABELS,
-  UNOFFERED_PREDICATE_KINDS,
+  UNOFFERED_ASSERTION_KINDS,
   type PredicateKind,
 } from "@/shared/predicate-kinds";
 import { WIDGET_ASSERTION_LABELS, type WidgetAssertion } from "@/shared/steps";
@@ -94,7 +94,7 @@ export type EvalAddEntry = {
   advisory: boolean;
   choice: EvalAddChoice;
 };
-/** Offered once its editor lands; see `UNOFFERED_PREDICATE_KINDS`. */
+/** Offered once its editor lands; see `UNOFFERED_ASSERTION_KINDS`. */
 type OfferedWidgetKind = Exclude<WidgetAssertion["kind"], "viewToolReturned">;
 const isOfferedWidgetKind = (
   kind: WidgetAssertion["kind"],
@@ -178,7 +178,7 @@ export const EVAL_ADD_CATALOG: EvalAddEntry[] = [
   ...(Object.keys(PREDICATE_KIND_LABELS) as PredicateKind[])
     .filter(
       (kind): kind is keyof typeof predicateIcons =>
-        !UNOFFERED_PREDICATE_KINDS.has(kind),
+        !UNOFFERED_ASSERTION_KINDS.has(kind),
     )
     .map(
       (predicateKind): EvalAddEntry => ({
