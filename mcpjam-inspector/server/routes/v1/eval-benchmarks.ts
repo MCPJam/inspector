@@ -31,7 +31,7 @@ const next = makeFunctionReference<
   "query",
   BenchmarkReview,
   PlatformBenchmarkRun & {
-    cell?: PlatformBenchmarkPlan["cells"][number];
+    cell?: PlatformBenchmarkPlan["cells"][number] & { skillEndpointDigest?: string };
     idempotencyKey?: string;
   }
 >("testSuites:nextBenchmarkCell");
@@ -91,7 +91,7 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
     approveNarrowing,
     ...scope
   } = parseWithSchema(runEvalBenchmarkSchema, await readJsonObjectBody(c));
-  const review = {
+  const review: BenchmarkReview = {
     request: { ...scope, projectId },
     planHash,
     inputHash,
@@ -140,6 +140,16 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
         cellIndex,
         subject,
         admissionClient: convex,
+        ...(review.request.skillScope && {
+          skillEndpointDigest: cell.skillEndpointDigest,
+          authorizeDiscovery: async () => {
+            const current = await convex.query(next, review);
+            if (current.idempotencyKey !== idempotencyKey ||
+                current.cell?.cellIndex !== cellIndex || current.cell.reason ||
+                current.cell.skillEndpointDigest !== cell.skillEndpointDigest)
+              throw unsupportedJourneyLaunch();
+          },
+        }),
         binding: { run: null, bearer: () => bearer },
         preview: cell.preview,
         mock: cell.mock && {

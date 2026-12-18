@@ -6,6 +6,7 @@ import {
   compareEvalRunOperation,
   expandComposeModelChoices,
   generateGoalsOperation,
+  getEvalCoverageOperation,
   getPluginVersionOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
@@ -1394,6 +1395,51 @@ describe("runPlatformOperation", () => {
       },
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("paginates oversized Coverage from text alone without skipping rows", async () => {
+    const benchmarkIds = Array.from({ length: 8 }, (_, i) => "benchmark-" + i);
+    const results = benchmarkIds.map((benchmarkId) => ({
+      benchmarkId, benchmarkName: benchmarkId, status: "notPinned", met: 0, graded: 0, iterations: [],
+    }));
+    const rows = Array.from({ length: 27 }, (_, i) => ({
+      goalId: "goal-" + i, projectGoalId: "g" + i, personaId: "u", goal: "Save",
+      ui: [], api: [], mcp: [], journeyIds: [], results,
+    }));
+    vi.stubGlobal("fetch", async (target: URL) => {
+      const url = new URL(target);
+      if (url.pathname.endsWith("/projects")) {
+        return Response.json({ items: [{ id: "p", name: "Project", organizationId: "a" }] });
+      }
+      const start = Number(url.searchParams.get("cursor"));
+      const end = start + Number(url.searchParams.get("limit") ?? 25);
+      return Response.json({
+        items: rows.slice(start, end),
+        nextCursor: end < rows.length ? String(end) : undefined,
+      });
+    });
+    const context = { ...fakeToolContext({ bearerToken: "user-jwt" }), previewOrganizationId: "a" };
+    const read = (cursor?: string, limit?: number) =>
+      runPlatformOperation(context, getEvalCoverageOperation, { project: "p", benchmarkIds, cursor, limit });
+
+    const first = await read();
+    expect(first.structuredContent).toEqual({ items: rows.slice(0, 25), nextCursor: "25", permalinks: [] });
+    const text = first.content[0]!.text;
+    expect(text).toContain("…[truncated");
+    expect(text).toContain('"nextCursor": "25"');
+    expect(text).toContain("same cursor");
+    const limit = Number(/limit: (\d+)/.exec(text)?.[1]);
+    expect(limit).toBe(1);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const result = await read(cursor, limit);
+      const page = JSON.parse(result.content[0]!.text);
+      seen.push(page.items[0].goalId);
+      cursor = page.nextCursor;
+    } while (cursor && seen.length <= rows.length);
+    expect(cursor).toBeUndefined();
+    expect(seen).toEqual(rows.map((row) => row.goalId));
   });
 
   it("caps the model-visible text while keeping structuredContent complete", async () => {

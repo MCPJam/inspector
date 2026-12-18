@@ -85,7 +85,9 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
   "serverSkills:manualSkillReport":
-    "Signed-in manual Preview results only. Agent launches do not opt into live skill discovery.",
+    "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
+  "serverSkills:getEvalSkillEvidence":
+    "Member-only drill-down into saved Journey evidence. Agent launch approval does not grant access to stored file history.",
   "featureAvailability:getProjectEvalsPreview":
     "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
   "serverSkills:listEvalServerSkillVersions":
