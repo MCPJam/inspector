@@ -39,6 +39,11 @@ export const evalCoverageRowSchema = z.object({
   projectGoalId: z.string(),
   personaId: z.string(),
   goal: z.string(),
+  name: z.string().optional(),
+  sources: z
+    .array(z.object({ url: z.string(), title: z.string().optional() }))
+    .optional(),
+  possibleGap: z.boolean().optional(),
   personaName: z.string().optional(),
   ui: z.array(evidence),
   api: z.array(evidence),

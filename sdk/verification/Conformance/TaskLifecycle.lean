@@ -24,9 +24,10 @@ first terminal status, so a change after it is never observed. The model
 below states the 2025-11-25 machine and proves its properties, so a future
 check has a reviewed rule to replay against.
 
-**Open question TASK-A1, awaiting Marcelo's ruling.** The 2026-07-28 extension
-draws the same paths as a diagram with no MUST, and allows any initial
-status. Whether transitions are graded on 2026-07-28 at all is undecided.
+**Ruling TASK-A1 (Marcelo, 18 Dec): grade transitions on the 2025-11-25 wire
+only.** The 2026-07-28 extension draws the same paths as a diagram with no
+MUST, and allows any initial status, so a future transitions check is not
+applicable there.
 -/
 
 namespace Conformance.TaskLifecycle
@@ -206,7 +207,11 @@ def table : RuleTable :=
   { file := "task-lifecycle.json",
     json := tableJson "tasks-get-status-valid" sources
       [("gap", jsonString "No check grades status transitions or terminal states."),
-       ("awaitingRuling", jsonObject 2 [("id", jsonString "TASK-A1")])]
+       ("ruling", jsonObject 2 [
+         ("id", jsonString "TASK-A1"),
+         ("decidedOn", jsonString "2026-12-18"),
+         ("reading", jsonString "2025-11-25-only")
+       ])]
       (fixtures.map Fixture.json) }
 
 end Conformance.TaskLifecycle

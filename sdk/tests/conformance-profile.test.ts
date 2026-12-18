@@ -18,7 +18,11 @@ import {
 } from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
-import { CONFORMANCE_RULINGS } from "../src/conformance-rulings.js";
+import {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+  type ConformanceRulingDecision,
+} from "../src/conformance-rulings.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
@@ -71,7 +75,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 84 checks of v2026-12-17.1", () => {
+  it("scores exactly the 84 checks of v2026-12-18.1", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -98,7 +102,8 @@ describe("conformance profile manifest", () => {
     // v2026-12-10.1 the S124 mismatched Mcp-Param header check.
     // v2026-12-13.1 every shipped check, the 17 left pending before included.
     // v2026-12-17.1 the same checks, with two spec rulings open.
-    expect(PROFILE.version).toBe("2026-12-17.1");
+    // v2026-12-18.1 the same checks, with both rulings made.
+    expect(PROFILE.version).toBe("2026-12-18.1");
     expect(PROFILE.scored).toHaveLength(84);
     expect(PROFILE.scored).toContain("modern-param-header-mismatch-rejected");
     expect(PROFILE.scored).toContain("modern-param-header-mismatch");
@@ -337,19 +342,45 @@ describe("open spec rulings", () => {
     awaitingRuling: ruling,
   });
 
-  it("leaves PVH-A1 and SUB-A1 open in v2026-12-17.1", () => {
-    expect(PROFILE.openRulings).toEqual(["PVH-A1", "SUB-A1"]);
+  // A profile version with PVH-A1 still open, as v2026-12-17.1 had it.
+  const OPEN: ConformanceProfile = { ...PROFILE, openRulings: ["PVH-A1"] };
+
+  it("leaves no ruling open in v2026-12-18.1, after the rulings of 18 Dec", () => {
+    expect(PROFILE.openRulings).toBeUndefined();
     expect(conformanceProfile("mcp-tasks").openRulings).toBeUndefined();
   });
 
-  it("names each ruling's check, and leaves open only undecided rulings of checks it scores", () => {
+  it("names each ruling's check, and leaves open only undecided rulings", () => {
     for (const ruling of CONFORMANCE_RULINGS) {
       expect(MCP_CHECK_IDS).toContain(ruling.checkId);
       expect(PROFILE.scored).toContain(ruling.checkId);
-      expect(PROFILE.openRulings).toContain(ruling.id);
-      expect("decision" in ruling).toBe(false);
+      const decision: ConformanceRulingDecision | undefined =
+        "decision" in ruling ? ruling.decision : undefined;
+      if (decision) {
+        // Recorded in a profile version no later than the current one, and
+        // closed there.
+        expect(decision.profileVersion <= PROFILE.version).toBe(true);
+        expect(PROFILE.openRulings ?? []).not.toContain(ruling.id);
+        expect([ruling.currentReading, ruling.alternative]).toContain(
+          decision.reading
+        );
+      } else {
+        expect(PROFILE.openRulings).toContain(ruling.id);
+      }
     }
-    expect(PROFILE.openRulings).toHaveLength(CONFORMANCE_RULINGS.length);
+  });
+
+  it("records PVH-A1 as either code and SUB-A1 as strict, both on 18 Dec", () => {
+    expect(conformanceRuling("PVH-A1").decision).toMatchObject({
+      decidedOn: "2026-12-18",
+      reading: "either-code",
+      profileVersion: "2026-12-18.1",
+    });
+    expect(conformanceRuling("SUB-A1").decision).toMatchObject({
+      decidedOn: "2026-12-18",
+      reading: "strict",
+      profileVersion: "2026-12-18.1",
+    });
   });
 
   it("leaves an answer awaiting an open ruling unscored, and the rest of the check scored", () => {
@@ -357,13 +388,13 @@ describe("open spec rulings", () => {
       passed("ping"),
       ruled("modern-protocol-version-header-mismatch", "PVH-A1"),
     ];
-    const { scored, pending } = partitionByProfile(checks, PROFILE);
+    const { scored, pending } = partitionByProfile(checks, OPEN);
     expect(scored.map((c) => c.id)).toEqual(["ping"]);
     expect(pending.map((c) => c.id)).toEqual([
       "modern-protocol-version-header-mismatch",
     ]);
 
-    const stamp = buildConformanceProfileStamp({ profile: PROFILE, checks });
+    const stamp = buildConformanceProfileStamp({ profile: OPEN, checks });
     expect(stamp.pendingCheckIds).toEqual([
       "modern-protocol-version-header-mismatch",
     ]);
@@ -378,18 +409,17 @@ describe("open spec rulings", () => {
   });
 
   it("scores an answer whose ruling the profile does not list as open", () => {
-    const closed: ConformanceProfile = { ...PROFILE, openRulings: [] };
     const checks = [ruled("modern-protocol-version-header-mismatch", "PVH-A1")];
-    expect(partitionByProfile(checks, closed).scored).toHaveLength(1);
-    const stamp = buildConformanceProfileStamp({ profile: closed, checks });
+    expect(partitionByProfile(checks, PROFILE).scored).toHaveLength(1);
+    const stamp = buildConformanceProfileStamp({ profile: PROFILE, checks });
     expect(stamp.pendingCheckIds).toEqual([]);
     expect("awaitingRuling" in stamp).toBe(false);
   });
 
   it("changes the digest when a ruling closes, and keeps it for a profile with none open", () => {
-    const closed: ConformanceProfile = { ...PROFILE, openRulings: [] };
+    const closed: ConformanceProfile = { ...OPEN, openRulings: [] };
     expect(conformanceProfileDigest(closed)).not.toBe(
-      conformanceProfileDigest(PROFILE)
+      conformanceProfileDigest(OPEN)
     );
     const withoutField: ConformanceProfile = {
       id: closed.id,

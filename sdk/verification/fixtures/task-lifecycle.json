@@ -18,8 +18,10 @@
     }
   ],
   "gap": "No check grades status transitions or terminal states.",
-  "awaitingRuling": {
-    "id": "TASK-A1"
+  "ruling": {
+    "id": "TASK-A1",
+    "decidedOn": "2026-12-18",
+    "reading": "2025-11-25-only"
   },
   "fixtures": [
     {

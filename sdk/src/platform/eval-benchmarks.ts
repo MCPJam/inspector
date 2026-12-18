@@ -15,7 +15,28 @@ const preview = z.strictObject({
   catalogHash: digest,
 });
 
-export const planEvalBenchmarkSchema = z.strictObject({
+const uri = z.string().min(1).max(2048);
+const skillScope = z.strictObject({
+  version: z.literal(1),
+  environmentId: id,
+  serverId: id,
+  accountRef: id,
+  discovery: z.literal("complete"),
+  excludedUris: z.array(uri).max(1024),
+  skills: z.array(z.strictObject({
+    uri,
+    metadataDigest: digest,
+    manifestDigest: digest,
+    files: z.array(z.strictObject({
+      uri,
+      digest,
+      size: z.number().int().nonnegative().optional(),
+    })).min(1).max(1024),
+  })).max(128),
+});
+
+const selection = z.strictObject({
+  skillScope: skillScope.optional(),
   approvedPreview: z.strictObject({
     climbId: id,
     control: preview,
@@ -28,7 +49,12 @@ export const planEvalBenchmarkSchema = z.strictObject({
   repetitions: z.number().int().min(1).max(64),
 });
 
-export const runEvalBenchmarkSchema = planEvalBenchmarkSchema.extend({
+export const planEvalBenchmarkSchema = selection.extend({
+  discoverSkills: z.boolean().optional(),
+  excludedSkillUris: z.array(uri).max(1024).optional(),
+});
+
+export const runEvalBenchmarkSchema = selection.extend({
   planHash: digest,
   inputHash: digest,
   pins: z.array(pin).min(1).max(64),
@@ -58,6 +84,7 @@ export type PinEvalBenchmarkJourneyBody = z.infer<
 >;
 
 export interface PlatformBenchmarkPlan {
+  skillScope?: z.infer<typeof skillScope>;
   planHash: string;
   inputHash: string;
   selectionHash: string;

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import type { MCPClientManager, MCPServerConfig } from "@mcpjam/sdk";
 import { canonicalDigest } from "@mcpjam/sdk/contract";
+import type { PlatformBenchmarkPlan } from "@mcpjam/sdk/platform";
 import {
   mockSignInAddressOf,
   mockTransportOf,
@@ -22,20 +23,9 @@ export interface BenchmarkSkillAccess {
   authorize: () => Promise<void>;
 }
 
-export interface BenchmarkSkillScope {
-  version: 1;
-  environmentId: string;
-  serverId: string;
-  accountRef: string;
-  excludedUris: string[];
-  discovery: "complete";
-  skills: Array<{
-    uri: string;
-    manifestDigest: string;
-    metadataDigest: string;
-    files: Array<{ uri: string; digest: string; size?: number }>;
-  }>;
-}
+export type BenchmarkSkillScope = NonNullable<
+  PlatformBenchmarkPlan["skillScope"]
+>;
 
 export class BenchmarkSkillRefusal extends Error {
   constructor(
@@ -48,12 +38,10 @@ export class BenchmarkSkillRefusal extends Error {
 
 // A bearer header or XAA token need not have a stored connection ID. Check
 // the actual dial configuration as well as the member's current grant.
-export function assertBenchmarkSkillTarget(
-  manager: MCPClientManager,
-  serverId: string,
+function assertTargetConfig(
+  config: MCPServerConfig | undefined,
   target: BenchmarkSkillAccess["target"],
-) {
-  const config = manager.getServerConfig(serverId);
+): asserts config is MCPServerConfig {
   if (config?.url && target) {
     let hasHeaders = false;
     new Headers(config.requestInit?.headers).forEach(() => {
@@ -80,6 +68,32 @@ export function assertBenchmarkSkillTarget(
   throw new BenchmarkSkillRefusal(
     "Review the Benchmark server and its connection.",
   );
+}
+
+export function assertBenchmarkSkillTarget(
+  manager: MCPClientManager,
+  serverId: string,
+  target: BenchmarkSkillAccess["target"],
+) {
+  assertTargetConfig(manager.getServerConfig(serverId), target);
+}
+
+// A lazy manager has no registered config until connectToServer. Check the
+// authorized destination before the first request, then verify the live one.
+export async function connectBenchmarkSkillTarget(
+  manager: MCPClientManager,
+  serverId: string,
+  target: BenchmarkSkillAccess["target"],
+  authorizedServerConfigs: Record<string, MCPServerConfig> | undefined,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if (!manager.hasServer(serverId)) {
+    const config = authorizedServerConfigs?.[serverId];
+    assertTargetConfig(config, target);
+    await manager.connectToServer(serverId, config, { signal });
+  }
+  assertBenchmarkSkillTarget(manager, serverId, target);
 }
 
 export function benchmarkSkillConnection(
