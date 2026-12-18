@@ -133,17 +133,28 @@ describe("a check on a page tool, graded by the real matcher", () => {
 });
 
 describe("toolNamesNamedByCase", () => {
-  it("collects the names a case's expected calls use, across turns", () => {
+  it("collects every tool a case names: expected calls, assertions and steps", () => {
     expect(
       [
         ...toolNamesNamedByCase({
           expectedToolCalls: [{ toolName: "search" }],
           promptTurns: [
             { expectedToolCalls: [{ toolName: "browser_observe" }] },
-            {},
+          ],
+          steps: [
+            {
+              kind: "assert",
+              assertion: { type: "toolCalledAtLeastOnce", toolName: "echo" },
+            },
+          ],
+          assertions: [
+            {
+              type: "onlyToolsCalled",
+              toolNames: ["echo", "browser_navigate"],
+            },
           ],
         }),
       ].sort(),
-    ).toEqual(["browser_observe", "search"]);
+    ).toEqual(["browser_navigate", "browser_observe", "echo", "search"]);
   });
 });

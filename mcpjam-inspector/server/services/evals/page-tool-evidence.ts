@@ -68,20 +68,26 @@ export function pageToolEvidence(
   );
 }
 
-/** Every tool name a case's expected calls name, across its turns. */
-export function toolNamesNamedByCase(test: {
-  expectedToolCalls?: ReadonlyArray<{ toolName?: unknown }>;
-  promptTurns?: ReadonlyArray<{
-    expectedToolCalls?: ReadonlyArray<{ toolName?: unknown }>;
-  }>;
-}): Set<string> {
+/**
+ * Every tool name a case names anywhere: its expected calls, its assertions,
+ * its steps. Read by key (`toolName`, `toolNames`) rather than by predicate
+ * kind, so a new check that names a tool is covered without listing it here.
+ */
+export function toolNamesNamedByCase(test: unknown): Set<string> {
   const names = new Set<string>();
-  const add = (calls?: ReadonlyArray<{ toolName?: unknown }>) => {
-    for (const call of calls ?? []) {
-      if (typeof call.toolName === "string") names.add(call.toolName);
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 12 || !value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+    for (const [key, field] of Object.entries(value)) {
+      if (key === "toolName" && typeof field === "string") names.add(field);
+      else if (key === "toolNames" && Array.isArray(field)) {
+        for (const name of field) if (typeof name === "string") names.add(name);
+      } else visit(field, depth + 1);
     }
   };
-  add(test.expectedToolCalls);
-  for (const turn of test.promptTurns ?? []) add(turn.expectedToolCalls);
+  visit(test, 0);
   return names;
 }

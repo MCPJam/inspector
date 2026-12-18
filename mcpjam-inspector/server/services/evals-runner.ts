@@ -8251,6 +8251,9 @@ const runHostedIterationWithBrowser = async (
     throw new Error("Choose a hosted Journey with a scripted prompt prefix.");
   const prefix = benchmark ? journeyPrompts(steps) : [];
   const hostedHandlers = buildHostedStepHandlers({
+    ...(environmentPage && {
+      pageToolEvidence: (calls: ToolCall[]) => page.evidence([calls], test)[0] ?? [],
+    }),
     ...(benchmark && recorder && iterationId && { benchmarkIteration: {
       recorder, benchmark: recorder.benchmarkJourney, runId: String(recorder.runId), iterationId: String(iterationId),
       skills: journeySkills,
@@ -8595,7 +8598,7 @@ const runHostedIterationWithBrowser = async (
   // calls whether authored as an expected tool call or a predicate.
   const toolsCalledByPromptWithWidgets = mergeToolCallsByPromptIndex(
     mergeViewToolEvidence(
-      page.evidence(toolsCalledByPrompt, { expectedToolCalls, promptTurns }),
+      page.evidence(toolsCalledByPrompt, test),
       browser.viewToolCalls ?? [],
     ),
     widgetToolCallsByPromptIndex(browser.browserInteractionSteps),

@@ -27,6 +27,7 @@ import {
   type DriveHostedEvalTurnParams,
 } from "./drive-hosted-eval-turn";
 import type { PinnedToolCall, PromptTurn, ToolCallStep } from "@/shared/steps";
+import type { ToolCall } from "@/shared/eval-matching";
 import {
   extractToolErrors,
   type ToolErrorRecord,
@@ -237,6 +238,8 @@ export type HostedStepHandlerContext = Omit<
   pinnedToolErrors: ToolErrorRecord[];
   /** Streaming only: the shared pinned SSE synthesis (absent ⇒ batch, headless). */
   emitPinnedTurn?: (payload: PinnedTurnSsePayload) => void;
+  /** A run on a web page: a step's calls as checks see them (`page-tool-evidence.ts`). */
+  pageToolEvidence?: (calls: ToolCall[]) => ToolCall[];
 };
 
 /**
@@ -273,7 +276,8 @@ export function buildHostedStepHandlers(
 
     const messages = acc.messageHistory.slice(messagesBefore);
     const spans = acc.capturedSpans.slice(spansBefore);
-    const toolCalls = viewToolEvidenceForStep(acc.toolsCalledByPrompt[turnOrdinal] ?? [], ctx.browser.viewToolCalls?.slice(viewCallsBefore) ?? []);
+    const turnCalls = acc.toolsCalledByPrompt[turnOrdinal] ?? [];
+    const toolCalls = viewToolEvidenceForStep(ctx.pageToolEvidence?.(turnCalls) ?? turnCalls, ctx.browser.viewToolCalls?.slice(viewCallsBefore) ?? []);
     const usage = {
       inputTokens: (acc.accumulatedUsage.inputTokens ?? 0) - inBefore,
       outputTokens: (acc.accumulatedUsage.outputTokens ?? 0) - outBefore,

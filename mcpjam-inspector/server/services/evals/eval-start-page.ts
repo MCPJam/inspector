@@ -273,10 +273,8 @@ export function iterationPage(page: EvalEnvironmentPage | undefined) {
         },
       };
     },
-    evidence(
-      calls: ToolCall[][],
-      test: Parameters<typeof toolNamesNamedByCase>[0],
-    ): ToolCall[][] {
+    /** Grading's view of every turn's calls; `test` is the authored case. */
+    evidence(calls: ToolCall[][], test: unknown): ToolCall[][] {
       if (!page) return calls;
       return pageToolEvidence(calls, {
         pageToolNames,
