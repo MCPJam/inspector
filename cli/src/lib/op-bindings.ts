@@ -319,6 +319,8 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   },
   list_eval_run_iterations: { command: "cloud eval iterations" },
   get_eval_iteration_trace: { command: "cloud eval trace" },
+  get_eval_persona_accounts: hostedPreview,
+  set_eval_persona_account: hostedPreview,
   list_eval_journeys: { command: "cloud eval journeys list" },
   get_eval_journey_revision: { command: "cloud eval journeys read" },
   save_eval_journey: { command: "cloud eval journeys save" },

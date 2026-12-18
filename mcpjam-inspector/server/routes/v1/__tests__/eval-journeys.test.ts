@@ -504,3 +504,81 @@ it("returns a narrowing conflict without starting a Benchmark", async () => {
   });
   expect(mutation).not.toHaveBeenCalled();
 });
+
+const accountScope = {
+  ...scope,
+  environmentId: "e".repeat(32),
+  personaId: "a".repeat(32),
+};
+const serverId = "b".repeat(32);
+const choice = { connectionId: "d".repeat(32), label: "Test buyer" };
+
+it("reads only display facts and binds or clears one server as the delegated caller", async () => {
+  vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  const api = client("fixture-agent");
+  const server = {
+    serverId,
+    serverName: "Orders",
+    choices: [choice],
+    selected: choice,
+    status: "ready",
+  };
+  query.mockResolvedValueOnce({
+    canEdit: true,
+    servers: [{ ...server, selected: { ...choice, scopes: ["internal"] } }],
+    authorizationDigest: "internal",
+  });
+  expect(await api.getEvalPersonaAccounts(accountScope)).toEqual({
+    canEdit: true,
+    servers: [server],
+  });
+  expect(getFunctionName(query.mock.calls[0][0])).toBe(
+    "testSuiteAccountSelections:getPersonaAccounts",
+  );
+  expect(query.mock.calls[0][1]).toEqual(accountScope);
+  mutation.mockResolvedValue(null);
+  for (const connectionId of [choice.connectionId, null]) {
+    const args = { ...accountScope, serverId, connectionId };
+    expect(await api.setEvalPersonaAccount(args)).toEqual({ updated: true });
+    expect(getFunctionName(mutation.mock.lastCall?.[0])).toBe(
+      "testSuiteAccountSelections:setPersonaAccount",
+    );
+    expect(mutation.mock.lastCall?.[1]).toEqual(args);
+  }
+  expect(setAuth.mock.calls).toEqual([["delegated"], ["delegated"], ["delegated"]]);
+});
+
+it("rejects supplied labels, implicit clears and caller overrides before mutation", async () => {
+  const app = new Hono().route("/api/v1", v1Routes);
+  const { personaId, environmentId } = accountScope;
+  const path = `/api/v1/projects/${projectId}/eval-suites/${suiteId}/environments/${environmentId}/personas/${personaId}/accounts`;
+  for (const body of [
+    { serverId, ...choice },
+    { serverId },
+    { serverId, connectionId: null, projectId },
+    { serverId, connectionId: null, userId: "another" },
+  ]) {
+    const response = await app.request(path, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(400);
+  }
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+it("does not retry a refused mapping against another account", async () => {
+  mutation.mockRejectedValueOnce(
+    new ConvexError({ code: "FORBIDDEN", message: "Not authorized." }),
+  );
+  await expect(
+    client().setEvalPersonaAccount({
+      ...accountScope,
+      serverId,
+      connectionId: choice.connectionId,
+    }),
+  ).rejects.toMatchObject({ status: 404 });
+  expect(mutation).toHaveBeenCalledTimes(1);
+  expect(query).not.toHaveBeenCalled();
+});

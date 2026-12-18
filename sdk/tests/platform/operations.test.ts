@@ -2713,6 +2713,11 @@ describe("operation catalog consistency", () => {
     list_conformance_runs: {},
     get_conformance_report: { run: "r" },
     get_conformance_check: { run: "r", check: "c" },
+    get_eval_persona_accounts: { project: "p", suiteId: "s", environmentId: "e", personaId: "a" },
+    set_eval_persona_account: {
+      project: "p", suiteId: "s", environmentId: "e", personaId: "a",
+      serverId: "server", connectionId: null,
+    },
     list_eval_journeys: { project: "p" },
     get_eval_journey_revision: { project: "p", revisionId: "rev" },
     save_eval_journey: {
@@ -3153,6 +3158,7 @@ describe("operation catalog consistency", () => {
       "set_directory_submission_evals",
       "import_directory_submission_test_cases",
       // Saving advances the Journey head, and adoption sets the case's pin.
+      "set_eval_persona_account",
       "save_eval_journey",
       "adopt_eval_journey",
       "run_eval_journey",
