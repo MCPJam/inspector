@@ -31,6 +31,7 @@ import {
 } from "../../utils/harness/forwarding/native-wire.js";
 import { webClientsRelay } from "./public-origin.js";
 import { GATE_COPY, decide, paramsOf, toolUseIdOf } from "./forwarding-gate.js";
+import { heldWindow, heldCall, type HoldGate } from "./hold-gate.js";
 import { trackExchange } from "./forwarding-exchange.js";
 import { logger } from "../../utils/logger.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
@@ -82,6 +83,7 @@ import {
 export type WebConnectorEndpointDeps = {
   resolver: WebConnectorResolver;
   turns?: TurnWindowStore;
+  holdGate?: HoldGate;
   ledger?: ToolCallLedger;
   /**
    * The backend's ledger. When set, a call goes upstream only after it is
@@ -383,19 +385,29 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
   }): Promise<Response> => {
     const { request, connector, body } = args;
     const connectorId = connector.connectorId;
-    const window = turns.active(connectorId);
+    const gate = deps.holdGate;
+    const hold = gate?.resolvedHold(connector);
+    const window = gate
+      ? heldWindow(connector, hold)
+      : turns.active(connectorId);
+    // The shared gate fences the lease inside its record transaction.
+    const stillOpen = () =>
+      !!gate || turns.active(connectorId)?.turnId === window?.turnId;
+    const requests = body.messages.filter(isToolCall);
     const turnId = window?.turnId;
     const requestScope = webClientScope(connectorId, turnId);
     // A GET stream or a 2026-07-28 subscription outlives the turn it opened
     // in, so each of its frames goes under the turn running when it arrives.
     const longLived =
       request.method === "GET" ||
-      body.messages.some((message) => message.method === "subscriptions/listen");
+      body.messages.some(
+        (message) => message.method === "subscriptions/listen",
+      );
     // Each call's ledger id, minted now so its frames carry it from the
     // first: JSON-RPC ids repeat across requests, these never do.
     // A call sent is found by itself, its answer by its JSON-RPC id.
     const entryIds = new Map<unknown, string>();
-    for (const call of body.messages.filter(isToolCall)) {
+    for (const call of requests) {
       const id = randomUUID();
       entryIds.set(call, id).set(call.id, id);
     }
@@ -413,9 +425,10 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
         if (turnId && outcome) publishCall(turnId, outcome);
         recorder.frame({
           connector,
-          scopeId: longLived
-            ? webClientScope(connectorId, turns.active(connectorId)?.turnId)
-            : requestScope,
+          scopeId:
+            longLived && !gate
+              ? webClientScope(connectorId, turns.active(connectorId)?.turnId)
+              : requestScope,
           direction,
           message,
           ...(ledgerEntryId ? { ledgerEntryId } : {}),
@@ -427,11 +440,32 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     for (const message of body.messages) frame("send", message);
 
     const refusals = new Map<RpcId, string>();
-    for (const call of body.messages.filter(isToolCall)) {
-      const reason = await decide(turns, connectorId, window, call, args.userId);
+    for (const call of requests) {
+      const reason = await decide(
+        stillOpen,
+        connectorId,
+        window,
+        call,
+        args.userId,
+      );
       if (reason) refusals.set(call.id, reason);
     }
-    if (refusals.size > 0)
+    if (refusals.size > 0) {
+      if (gate) {
+        try {
+          await gate.refuse(
+            requests.map((call) => ({
+              ...heldCall(connectorId, hold, call, args.userId),
+              reason: refusals.get(call.id) ?? COPY.batchHeld,
+            })),
+          );
+        } catch (error) {
+          reportRouteFailure("Could not record connector refusal", error, {
+            source: SOURCE,
+            hop: "mcpjam_internal",
+          });
+        }
+      }
       return answerAll(
         body,
         (id) => refusals.get(id) ?? COPY.batchHeld,
@@ -439,15 +473,20 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
         200,
         frame,
       );
+    }
 
     let target: UpstreamTarget;
     try {
       target = await deps.resolver.upstream(connector, { userId: args.userId });
     } catch (error) {
-      reportRouteFailure("Web connector upstream could not be resolved", error, {
-        source: SOURCE,
-        hop: "mcpjam_internal",
-      });
+      reportRouteFailure(
+        "Web connector upstream could not be resolved",
+        error,
+        {
+          source: SOURCE,
+          hop: "mcpjam_internal",
+        },
+      );
       return answerAll(body, () => COPY.noUpstream, REFUSED, 502, frame);
     }
 
@@ -455,11 +494,11 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       connectorId,
       target,
       ledger,
-      deps.durableLedger,
+      gate ?? deps.durableLedger,
     );
     // Recorded before anything is sent, so a call lost mid-flight stays on
     // record as uncertain, and recovery after a restart reads the durable copy.
-    const calls = body.messages.filter(isToolCall).map((call) => {
+    const calls = requests.map((call) => {
       const params = paramsOf(call);
       const toolUseId = toolUseIdOf(params);
       return {
@@ -487,8 +526,26 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       );
     };
     try {
-      for (const call of calls)
-        durableIds.push(await deps.durableLedger?.record(call));
+      if (gate && calls.length > 0) {
+        if (!hold || !window) return refuseCalls(COPY.noTurn);
+        const ids = await gate.recordBatch(
+          hold.leaseId,
+          requests.map((call) =>
+            heldCall(connectorId, hold, call, args.userId),
+          ),
+        );
+        if (!ids) return refuseCalls(COPY.noTurn);
+        durableIds.push(...ids);
+        if (
+          ids.length !== calls.length ||
+          ids.some((id) => !id) ||
+          new Set(ids).size !== ids.length
+        )
+          return refuseCalls(COPY.notRecorded);
+      } else {
+        for (const call of calls)
+          durableIds.push(await deps.durableLedger?.record(call));
+      }
     } catch (error) {
       reportRouteFailure("Web connector call could not be recorded", error, {
         source: SOURCE,
@@ -500,9 +557,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     // the server is resolved, the calls are recorded or a credential is
     // refreshed. A recovery that read the ledger after the close may not
     // have seen these calls and may send its own, so these are not sent.
-    const approvedTurnOpen = () =>
-      calls.length === 0 ||
-      turns.active(connectorId)?.turnId === window?.turnId;
+    const approvedTurnOpen = () => calls.length === 0 || stillOpen();
     if (!approvedTurnOpen()) return refuseCalls(COPY.noTurn);
     try {
       calls.forEach((call, index) => {
