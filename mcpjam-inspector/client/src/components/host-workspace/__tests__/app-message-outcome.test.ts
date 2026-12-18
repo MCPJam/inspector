@@ -14,6 +14,7 @@ vi.mock("@/lib/analytics", () => ({ track }));
 vi.mock("@/lib/session-token", () => ({ authFetch }));
 import { usePluginMessage } from "@/hooks/use-plugin-message";
 import { prepareNewAppMessage, withAppMessages } from "../app-message";
+import { testPageServices } from "@/test/page-services";
 
 const policy = {
   resolvers: {
@@ -43,6 +44,7 @@ function host(
       send,
       signal,
       profile: () => "codex",
+      telemetry: testPageServices({ telemetry: { track } }).telemetry,
     },
   );
 }

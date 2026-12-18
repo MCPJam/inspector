@@ -13,7 +13,6 @@ import { useClientPageServices } from "@/components/client-workspace/client-page
 import type { SkillResult } from "./skill-types";
 import { isValidSkillName } from "../../../../../../shared/skill-types";
 import { readSkillDocument } from "../../../../../../shared/skill-document";
-import { track } from "@/lib/analytics";
 
 interface SkillUploadDialogProps {
   open: boolean;
@@ -63,7 +62,7 @@ export function SkillUploadDialog({
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isCloud = source?.kind === "cloud";
-  const { skills, useProjectMemberRole } = useClientPageServices();
+  const { skills, telemetry, useProjectMemberRole } = useClientPageServices();
   const { uploadSkillFolder } = skills;
 
   /**
@@ -312,7 +311,7 @@ export function SkillUploadDialog({
         source,
         sharing,
       );
-      track("skill_uploaded", {
+      telemetry.track("skill_uploaded", {
         location: "skill_upload_dialog",
         skill_name: skillInfo.name,
         file_count: files.length,

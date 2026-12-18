@@ -350,7 +350,7 @@ function ModelApp({
   const handle = opened?.handle;
   const base = useWidgetHost();
   const services = useClientPageServices();
-  const { authFetch } = services;
+  const { authFetch, telemetry } = services;
   const currentPorts = useContext(ModelAppPortsContext);
   // A retained leaf keeps its original workspace admission. Changing chat or
   // account cannot rebind its publications or messages through a new provider.
@@ -546,6 +546,7 @@ function ModelApp({
       withModelAppResources(createThreadAppHost(base, handle, marker.serverId, "model", {
         projectId: scope.projectId,
         displayBehavior: ports?.displayBehavior,
+        telemetry,
       }), base, handle, marker.serverId, api, lifetime.signal),
       base,
       handle,
@@ -580,6 +581,7 @@ function ModelApp({
           signal: lifetime.signal,
           send: ports.sendMessage,
           profile: ports.profile,
+          telemetry,
         })
       : withFiles;
   }, [
@@ -592,6 +594,7 @@ function ModelApp({
     scope.projectId,
     scope.threadId,
     lifetime,
+    telemetry,
   ]);
   const negotiatedHost = useRef<WidgetHost | null>(null);
   // Replacing bridge services aborts outstanding requests, including a form

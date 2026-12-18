@@ -5,6 +5,7 @@ import {
   type ClientSurfaceId,
   type PlaygroundTool,
 } from "@/shared/client-surfaces";
+import { PLAYGROUND_TOOL_VIEWS, type PlaygroundToolViews } from "./tool-views";
 
 /**
  * What a reviewing or authoring surface adds to the conversation, carried on
@@ -41,6 +42,10 @@ export interface PlaygroundToolsHandle {
   readonly tools: readonly PlaygroundTool[];
   readonly decorators: ConversationDecorators;
   has(tool: PlaygroundTool): boolean;
+  /** What draws `tool`, or undefined where this surface doesn't show it. */
+  view<T extends keyof PlaygroundToolViews>(
+    tool: T,
+  ): PlaygroundToolViews[T] | undefined;
 }
 
 /**
@@ -64,5 +69,7 @@ export function createPlaygroundTools(
     tools,
     decorators,
     has: (tool: PlaygroundTool) => tools.includes(tool),
+    view: <T extends keyof PlaygroundToolViews>(tool: T) =>
+      tools.includes(tool) ? PLAYGROUND_TOOL_VIEWS[tool] : undefined,
   });
 }

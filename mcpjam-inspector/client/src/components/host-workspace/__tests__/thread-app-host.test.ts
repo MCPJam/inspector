@@ -6,6 +6,10 @@ import { createThreadAppHost, rowPresentation } from "../thread-app-host";
 import * as apiContext from "@/lib/apis/web/context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useSandboxView } from "../../../../../../widget-react/src/use-sandbox-view";
+import { testPageServices } from "@/test/page-services";
+
+// The page's sink, which records owned documents' admissions.
+const { telemetry } = testPageServices();
 
 const logged = vi.hoisted(() => ({ event: vi.fn() }));
 vi.mock("../extension-log", async (importOriginal) => ({
@@ -41,7 +45,7 @@ describe("owned App display contract", () => {
   it.each(["global", "thread"] as const)(
     "initializes a %s entrypoint in fullscreen only, without inherited presentation authority",
     (kind) => {
-      const owned = createThreadAppHost(host, handle, "server", kind);
+      const owned = createThreadAppHost(host, handle, "server", kind, { telemetry });
       expect(owned.environment.draftHostContext).toEqual({
         displayMode: "fullscreen",
         availableDisplayModes: ["fullscreen"],
@@ -68,7 +72,7 @@ describe("owned App display contract", () => {
         }),
       },
     } as unknown as WidgetHost;
-    const thread = createThreadAppHost(restricted, handle, "server", "thread");
+    const thread = createThreadAppHost(restricted, handle, "server", "thread", { telemetry });
     expect(
       thread.resolvers.resolveEffectiveMcpAppsCapabilities({
         hostStyle: "chatgpt",
@@ -79,7 +83,7 @@ describe("owned App display contract", () => {
         hostStyle: "chatgpt",
       }).widgetDisplayModeRequests,
     ).toBe("decline");
-    const global = createThreadAppHost(restricted, handle, "server", "global");
+    const global = createThreadAppHost(restricted, handle, "server", "global", { telemetry });
     expect(
       global.resolvers.resolveEffectiveMcpAppsCapabilities({
         hostStyle: "chatgpt",
@@ -91,6 +95,8 @@ describe("owned App display contract", () => {
       host,
       { ...handle, appToolsEnabled: false },
       "server",
+      "thread",
+      { telemetry },
     );
     expect(owned.environment.draftHostContext?.displayMode).toBe("fullscreen");
     expect(
@@ -110,23 +116,24 @@ describe("who decides an owned App's display mode", () => {
   it.each(["global", "thread"] as const)(
     "a %s entrypoint fixes fullscreen, so an App's own declaration can't refuse it",
     (kind) => {
-      const owned = createThreadAppHost(host, handle, "server", kind);
+      const owned = createThreadAppHost(host, handle, "server", kind, { telemetry });
       expect(owned.surface.fixedDisplayMode).toBe("fullscreen");
     },
   );
   it("a model App keeps negotiating its modes", () => {
-    const owned = createThreadAppHost(host, handle, "server", "model");
+    const owned = createThreadAppHost(host, handle, "server", "model", { telemetry });
     expect(owned.surface.fixedDisplayMode).toBeUndefined();
   });
   it("passes displayBehavior through only when one is configured", () => {
     for (const kind of ["model", "global", "thread"] as const) {
       expect(
-        createThreadAppHost(host, handle, "server", kind).surface
+        createThreadAppHost(host, handle, "server", kind, { telemetry }).surface
           .displayBehavior,
       ).toBeUndefined();
       for (const displayBehavior of [OPENAI_RULES, CLAUDE_RULES])
         expect(
           createThreadAppHost(host, handle, "server", kind, {
+            telemetry,
             displayBehavior,
           }).surface.displayBehavior,
         ).toBe(displayBehavior);
@@ -134,13 +141,15 @@ describe("who decides an owned App's display mode", () => {
   });
   it("lets OpenAI's rules pick a model App's starting mode instead of forcing inline", () => {
     const ruled = createThreadAppHost(host, handle, "server", "model", {
+      telemetry,
       displayBehavior: OPENAI_RULES,
     });
     expect(ruled.environment.draftHostContext?.displayMode).toBe("pip");
-    const plain = createThreadAppHost(host, handle, "server", "model");
+    const plain = createThreadAppHost(host, handle, "server", "model", { telemetry });
     expect(plain.environment.draftHostContext?.displayMode).toBe("inline");
     // Claude's rule starts every App inline.
     const claude = createThreadAppHost(host, handle, "server", "model", {
+      telemetry,
       displayBehavior: CLAUDE_RULES,
     });
     expect(claude.environment.draftHostContext?.displayMode).toBe("inline");
@@ -160,7 +169,7 @@ describe("a model App in the chat", () => {
         }),
       },
     } as unknown as WidgetHost;
-    const owned = createThreadAppHost(client, handle, "server", "model");
+    const owned = createThreadAppHost(client, handle, "server", "model", { telemetry });
     expect(owned.environment.draftHostContext).toEqual({
       displayMode: "inline",
       availableDisplayModes: [],
@@ -193,7 +202,7 @@ describe("a model App in the chat", () => {
         }),
       },
     } as unknown as WidgetHost;
-    const owned = createThreadAppHost(chat, handle, "server", "model");
+    const owned = createThreadAppHost(chat, handle, "server", "model", { telemetry });
     expect(owned.environment.draftHostContext).toEqual({
       displayMode: "inline",
       availableDisplayModes: ["inline", "fullscreen"],
@@ -216,7 +225,7 @@ describe("window.openai in extension Apps", () => {
           resolveEffectiveCompatRuntime: () => ({ injected }),
         },
       } as unknown as WidgetHost;
-      const owned = createThreadAppHost(client, handle, "server", "thread");
+      const owned = createThreadAppHost(client, handle, "server", "thread", { telemetry });
       expect(
         owned.resolvers.resolveEffectiveCompatRuntime({ hostStyle: "chatgpt" }),
       ).toEqual({ injected });
@@ -240,7 +249,7 @@ it("allows listing only for the original server without granting reads", async (
     },
   };
   const owned = withModelAppResources(
-    createThreadAppHost(base, source, "original", "model"),
+    createThreadAppHost(base, source, "original", "model", { telemetry }),
     base, source, "original", { resource }, controller.signal,
   );
   expect(owned.resolvers.resolveEffectiveMcpAppsCapabilities({ hostStyle: "claude" }))
@@ -256,7 +265,7 @@ it("uses the owned resource service and refuses other servers and expired instan
   const source = { ...handle, resourcesEnabled: true };
   const controller = new AbortController();
   const resource = vi.fn(async () => ({ contents: [] }));
-  const owned = withModelAppResources(createThreadAppHost(host, source, "original", "model"), host, source, "original", { resource }, controller.signal);
+  const owned = withModelAppResources(createThreadAppHost(host, source, "original", "model", { telemetry }), host, source, "original", { resource }, controller.signal);
   await expect(owned.services.readResource("original", "test://item")).resolves.toEqual({ content: { contents: [] } });
   expect(resource).toHaveBeenCalledWith(source, { method: "resources/read", uri: "test://item" }, controller.signal);
   await expect(owned.services.readResource("other", "test://item")).rejects.toThrow("App resource unavailable");
@@ -287,7 +296,7 @@ describe("owned App document admission", () => {
       html: owner.widgetContent.html, mode: "declared" as const, policy: { permissive: false },
     };
     const mounted = renderHook((base: WidgetHost) => {
-      const owned = createThreadAppHost(base, owner, "hidden-server", "thread", { projectId: "owner-project" });
+      const owned = createThreadAppHost(base, owner, "hidden-server", "thread", { telemetry, projectId: "owner-project" });
       return { services: owned.services, view: useSandboxView({ services: owned.services, request }) };
     }, { initialProps: base });
     try {
@@ -303,7 +312,7 @@ describe("owned App document admission", () => {
       expect(mounted.result.current.services.releaseSandboxView).toBe(initial.releaseSandboxView);
       expect(mounted.result.current.view.result?.proxyUrl).toBe(prepared.proxyUrl);
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(createThreadAppHost(base, owner, "hidden-server", "thread", { projectId: "other-project" })
+      expect(createThreadAppHost(base, owner, "hidden-server", "thread", { telemetry, projectId: "other-project" })
         .services.prepareSandboxView).not.toBe(initial.prepareSandboxView);
       mounted.unmount();
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
@@ -330,7 +339,7 @@ describe("owned App document admission", () => {
         operationId: "owned-operation",
         resourceUri: "ui://owned",
         widgetContent: { html: "<p>App</p>" },
-      }, "hidden-server", "global", { projectId: "owner-project" });
+      }, "hidden-server", "global", { telemetry, projectId: "owner-project" });
       await owned.services.prepareSandboxView!({
         viewInstanceId: "7e482e93-8c7d-4e88-b673-091d97320cb0",
         source: { serverId: "hidden-server", resourceUri: "ui://owned", toolCallId: "model-call" },
@@ -364,7 +373,7 @@ describe("owned App document admission", () => {
         base,
         { ...handle, operationId: "owned-operation", resourceUri: "ui://owned", widgetContent: content },
         "server",
-        presentation,
+        presentation, { telemetry },
       );
       const request = {
         viewInstanceId: "7e482e93-8c7d-4e88-b673-091d97320cb0",
@@ -413,6 +422,7 @@ describe("a _meta.ui.preferredDisplayMode that isn't a mode", () => {
   it("is one display-mode warning in Logs for a client that reads _meta.ui", async () => {
     logged.event.mockClear();
     const owned = createThreadAppHost(host, ignoring(), "server", "model", {
+      telemetry,
       displayBehavior: CLAUDE_RULES,
     });
     await owned.services.fetchWidgetContent(request);
@@ -433,6 +443,7 @@ describe("a _meta.ui.preferredDisplayMode that isn't a mode", () => {
     logged.event.mockClear();
     for (const displayBehavior of [OPENAI_RULES, undefined])
       await createThreadAppHost(host, ignoring(), "server", "model", {
+        telemetry,
         displayBehavior,
       }).services.fetchWidgetContent(request);
     expect(logged.event).not.toHaveBeenCalled();
@@ -442,6 +453,7 @@ describe("a _meta.ui.preferredDisplayMode that isn't a mode", () => {
 describe("an entry App opened inline in a new chat", () => {
   it("fixes inline, only inline, and declines mode requests", () => {
     const owned = createThreadAppHost(host, handle, "server", "inline", {
+      telemetry,
       displayBehavior: CLAUDE_RULES,
     });
     expect(owned.environment.draftHostContext).toEqual({

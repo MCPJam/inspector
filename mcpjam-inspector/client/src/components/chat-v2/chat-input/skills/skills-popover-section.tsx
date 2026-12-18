@@ -17,7 +17,6 @@ import {
   manifestDigestSetHash,
 } from "@/shared/server-skill-refs";
 import type { ServerSkillsSectionServer } from "@/components/skills/ServerSkillsSection";
-import { track } from "@/lib/analytics";
 
 interface SkillsPopoverSectionProps {
   onSkillSelected: (skillResult: SkillResult) => void;
@@ -112,8 +111,9 @@ export function SkillsPopoverSection({
   // the row is the one who needs to know it was refused, and they are not
   // looking at the devtools console.
   const [serverSkillError, setServerSkillError] = useState<string | null>(null);
+  const { skills: skillRequests, telemetry } = useClientPageServices();
   const { listSkills, getSkill, listServerSkills, getServerSkill } =
-    useClientPageServices().skills;
+    skillRequests;
 
   /**
    * Both halves of the project catalog, each rendering the moment it lands.
@@ -315,7 +315,7 @@ export function SkillsPopoverSection({
           );
           return;
         }
-        track("skill_injected", {
+        telemetry.track("skill_injected", {
           location: "chat_input_skills_popover",
           skill_name: item.ref,
           skill_origin: "mcp-server",
@@ -345,7 +345,7 @@ export function SkillsPopoverSection({
         setLoadingSkillName(null);
       }
     },
-    [onSkillSelected, projectId, getServerSkill],
+    [onSkillSelected, projectId, getServerSkill, telemetry],
   );
 
   const handleSkillClick = useCallback(
@@ -356,7 +356,7 @@ export function SkillsPopoverSection({
         // local `refunds` and a library `refunds` are two different rows, and
         // reading either through the wrong store returns the other's content.
         const fullSkill = await getSkill(row.item.name, row.source);
-        track("skill_injected", {
+        telemetry.track("skill_injected", {
           location: "chat_input_skills_popover",
           skill_name: row.item.name,
           skill_origin: row.label === "Library" ? "library" : "local",
@@ -374,7 +374,7 @@ export function SkillsPopoverSection({
         setLoadingSkillName(null);
       }
     },
-    [onSkillSelected, getSkill],
+    [onSkillSelected, getSkill, telemetry],
   );
 
   /**

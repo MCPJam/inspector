@@ -41,12 +41,9 @@ const render = (ui: ReactElement) =>
         listServerSkills: (...args) => mockListServerSkills(...args),
         getServerSkill: vi.fn(),
       },
+      telemetry: { track: (...args) => mockTrack(...args) },
     }),
   });
-
-vi.mock("@/lib/analytics", () => ({
-  track: (...args: unknown[]) => mockTrack(...args),
-}));
 
 import { SkillsPopoverSection } from "../skills-popover-section";
 

@@ -7,6 +7,7 @@ import { SchemaFormFieldControl } from "../schema-form/SchemaFormFieldControl";
 import { patternHint, type SchemaFormField } from "../schema-form/field";
 import type { PluginSettingsField } from "@/shared/plugin-settings";
 import type { NativeSettingsController } from "./native-settings-controller";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import {
   observeExtensionOperation,
   type ExtensionOperationProfile,
@@ -53,6 +54,7 @@ export function NativeSettingsEditor({
     controller.getSnapshot,
   );
   const prefix = useId();
+  const { telemetry } = useClientPageServices();
   const { document, busy, closed, invalidated, uncertain } = snapshot;
   const disabled = closed || invalidated;
   const currentActions = typeof actions === "function" ? actions() : actions;
@@ -265,7 +267,7 @@ export function NativeSettingsEditor({
           onClick={() =>
             // The controller shows the failure; the outcome feeds the alert.
             void observeExtensionOperation(
-              { operation: "settings_save", profile },
+              { operation: "settings_save", profile, telemetry },
               () => controller.save(),
             ).catch(() => {})
           }

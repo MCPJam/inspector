@@ -1,5 +1,14 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  render as renderBare,
+  screen,
+  waitFor,
+  type RenderOptions,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
 import { hydrateTurnTraceSpans } from "@/components/evals/turn-trace-spans";
@@ -14,7 +23,11 @@ import {
   CHAT_AUTH_RECOVERY_MESSAGE,
   recordChatAuthRecoveryFailure,
 } from "@/lib/chat-auth-recovery";
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
+// The Playground's tool cards, whose expanded body is a debug tool.
+const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+const render = (ui: ReactElement, options?: RenderOptions) =>
+  renderBare(ui, { wrapper: PlaygroundTools, ...options });
 import { useForwardedWidgetCalls } from "../../use-forwarded-widget-calls";
 import { authFetch } from "@/lib/session-token";
 import { InspectorPageServices } from "@/test/inspector-page-services";
