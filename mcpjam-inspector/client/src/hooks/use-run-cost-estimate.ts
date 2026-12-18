@@ -1,6 +1,6 @@
 import { useConvex } from "convex/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { convexErrMessage } from "@/lib/convex-error";
+import { convexErrMessage, convexErrorCode } from "@/lib/convex-error";
 import type {
   JourneyCapability,
   JourneyRunSelection,
@@ -59,6 +59,8 @@ export interface RunCostEstimateState {
   estimate: RunCostEstimate | null;
   /** Set when the query rejected — the hint renders "Estimate unavailable". */
   error: string | null;
+  /** Only Journey review needs to distinguish a refusal from a failed estimate. */
+  journeyRefusal?: string;
   /** Call when the tooltip opens (`true`) or closes (`false`). */
   setOpen: (open: boolean) => void;
   open: boolean;
@@ -98,7 +100,7 @@ function useFetchOnOpenEstimate({
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<RunCostEstimateStatus>("idle");
   const [estimate, setEstimate] = useState<RunCostEstimate | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; code?: string | null } | null>(null);
 
   // Monotonic request id. Only the newest in-flight request may write state, so
   // a slow earlier response cannot overwrite a newer one.
@@ -148,8 +150,11 @@ function useFetchOnOpenEstimate({
         setResponseKey(argsKey);
         setError(
           alwaysOpen
-            ? convexErrMessage(err, "Couldn’t estimate this Journey. Refresh the review and try again.")
-            : err instanceof Error ? err.message : String(err),
+            ? {
+                code: convexErrorCode(err),
+                message: convexErrMessage(err, "Couldn’t estimate this Journey. Refresh the review and try again."),
+              }
+            : { message: err instanceof Error ? err.message : String(err) },
         );
         setStatus("error");
       }
@@ -163,7 +168,8 @@ function useFetchOnOpenEstimate({
   return {
     status: current ? status : active ? "loading" : "idle",
     estimate: current ? estimate : null,
-    error: current ? error : null,
+    error: current ? error?.message ?? null : null,
+    ...(current && error?.code ? { journeyRefusal: error.code } : {}),
     open: visible,
     setOpen,
   };

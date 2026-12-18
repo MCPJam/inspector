@@ -216,7 +216,7 @@ export function missingJourneyIsolation() {
   return new WebRouteError(
     409,
     ErrorCode.JOURNEY_ISOLATION_UNAVAILABLE,
-    "Choose an environment with one standalone mock and the built-in runner.",
+    "Couldn’t verify the approved server. Check its version and review the environment again.",
   );
 }
 

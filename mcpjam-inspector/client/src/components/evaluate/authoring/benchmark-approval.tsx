@@ -18,6 +18,7 @@ import {
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { buildProjectPath } from "@/lib/project-route";
 import { NEW_EXPERIMENT_REQUIRED } from "@/shared/benchmark-approval";
+import { BENCHMARK_TARGET_GUIDANCE } from "@/shared/journey-target-guidance";
 
 type Reference = { projectId: string; requestId: string };
 type RequestDetails = Reference & {
@@ -90,7 +91,8 @@ const reasons: Record<string, string> = {
   ENVIRONMENT_UNAVAILABLE: "Environment unavailable",
   ENVIRONMENT_NOT_ATTACHED: "Environment not attached",
   ESTIMATE_UNAVAILABLE: "Cost estimate unavailable",
-  JOURNEY_ISOLATION_UNAVAILABLE: "Journey isolation unavailable",
+  JOURNEY_ISOLATION_UNAVAILABLE: "Can’t isolate this run",
+  JOURNEY_ISOLATION_BUSY: "Environment busy. Wait for the other run to finish.",
 };
 
 const decisionLabels = {
@@ -306,6 +308,11 @@ function Decision({ plan }: { plan: RequestDetails }) {
         </section>
       )}
       {decisionError && <p role="alert">{decisionError}</p>}
+      {!plan.stale && plan.cells.some(({ reason }) =>
+        reason === "JOURNEY_ISOLATION_UNAVAILABLE" || reason === "UNSUPPORTED_TARGET"
+      ) && (
+        <p className="text-sm">{BENCHMARK_TARGET_GUIDANCE}</p>
+      )}
       {!plan.stale && (
         <div className="overflow-hidden rounded-lg border">
           <Table>
