@@ -96,6 +96,23 @@ describe("swarm transcript host resolution", () => {
     expect(viewer).toHaveBeenCalledWith(expect.objectContaining({ frame: "none", fillContent: true }));
   });
 
+  it("keeps the selected live transcript while the saved copy loads", () => {
+    const { rerender } = render(<SwarmLiveStreamPane {...props} />);
+    expect(screen.getByTestId("swarm-live-pane").querySelector(".animate-spin"))
+      .toHaveClass("motion-reduce:animate-none");
+    rerender(<SwarmLiveStreamPane {...props} fallbackTrace={null} runStatus="completed" />);
+    expect(screen.getByTestId("transcript")).toBeVisible();
+    rerender(
+      <SwarmLiveStreamPane
+        {...props}
+        fallbackTrace={null}
+        selection={{ ...props.selection, chatSessionId: "other" }}
+        convexSession={null}
+      />,
+    );
+    expect(screen.queryByTestId("transcript")).toBeNull();
+  });
+
   it("keeps transcript fetch failure distinct from streaming or an absent recording", () => {
     persisted.error = "Transcript download failed";
     render(<SwarmLiveStreamPane {...props} fallbackTrace={null} />);
@@ -124,6 +141,19 @@ describe("swarm transcript host resolution", () => {
       "data-host-style",
       "chatgpt",
     );
+  });
+
+  it("keeps the live target mounted while the same session's pinned host loads", () => {
+    const { rerender } = render(<SwarmLiveStreamPane {...props} convexSession={null} />);
+    const transcript = screen.getByTestId("transcript");
+    sessionHost.mockReturnValue({ status: "loading" });
+    rerender(<SwarmLiveStreamPane {...props} />);
+    expect(screen.getByTestId("transcript")).toBe(transcript);
+    expect(transcript).toHaveAttribute("data-host-style", "chatgpt");
+
+    sessionHost.mockReturnValue({ status: "ready", snapshot: { hostStyle: "claude" } });
+    rerender(<SwarmLiveStreamPane {...props} />);
+    expect(transcript).toHaveAttribute("data-host-style", "claude");
   });
 
   it("waits for a new selection's config instead of showing its target or the previous host", () => {
