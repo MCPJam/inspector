@@ -44,7 +44,7 @@ export function computeRunJudgeScore(
   const cases = "goalCompletion" in run ? run.goalCompletion?.cases : undefined;
   if (!cases || cases.length === 0) return null;
   const scores = cases
-    .filter((c) => c.status === "scored")
+    .filter((c) => (c.status ?? "scored") === "scored")
     .map((c) => c.score)
     .filter((score) => typeof score === "number" && Number.isFinite(score));
   if (scores.length === 0) return null;

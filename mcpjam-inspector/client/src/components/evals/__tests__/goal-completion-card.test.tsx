@@ -275,6 +275,46 @@ describe("GoalCompletionCard", () => {
     expect(onRun).toHaveBeenCalledWith({ scope: "failed" }, true);
   });
 
+  it("does not label mixed roles advisory but allows retry for an advisory cap", () => {
+    const graded = makeIteration({
+      _id: "graded",
+      testCaseSnapshot: {
+        ...makeIteration().testCaseSnapshot!,
+        caseKey: scored.caseKey,
+        acceptancePolicy: {
+          goalCompletion: { role: "required" },
+          toolExecution: { role: "advisory" },
+        },
+      },
+    });
+    const missing = makeIteration();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        run={makeRun({
+          goalCompletionStatus: "completed",
+          configSnapshot: {
+            tests: [],
+            environment: { servers: [] },
+            judgeConfig: { goalCompletion: { role: "advisory" } },
+          },
+        })}
+        iterations={[graded, missing]}
+        goalCompletion={{
+          ...partial,
+          cases: [
+            { ...scored, iterationId: graded._id },
+            { ...capped, iterationId: missing._id },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText(/1 of 1 graded case met the goal/)).toBeVisible();
+    expect(screen.getByText(/Judged by/)).toBeVisible();
+    expect(screen.queryAllByText(/advisory|start a new run/i)).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Retry grading" })).toBeVisible();
+  });
+
   it.each([undefined, "advisory"] as const)(
     "uses a capped trial’s frozen required role with snapshot role %s",
     (role) => {

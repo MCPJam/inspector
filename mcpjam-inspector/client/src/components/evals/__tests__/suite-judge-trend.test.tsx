@@ -32,8 +32,7 @@ function runWith(goalCompletion?: {
             threshold: 0.7,
             cases: goalCompletion.cases.map((c, i) => ({
               caseKey: `case-${i}`,
-              status: c.status ?? "scored",
-              score: c.score,
+              ...c,
               passed: c.score >= 0.7,
               reason: "r",
               rubricHits: [],
@@ -45,9 +44,11 @@ function runWith(goalCompletion?: {
 }
 
 describe("computeRunJudgeScore", () => {
-  it("returns the whole-percent mean of per-case scores", () => {
+  it("averages legacy grades with explicitly scored grades", () => {
     expect(
-      computeRunJudgeScore(runWith({ cases: [{ score: 0.5 }, { score: 0.9 }] })),
+      computeRunJudgeScore(
+        runWith({ cases: [{ score: 0.5 }, { score: 0.9, status: "scored" }] }),
+      ),
     ).toBe(70);
   });
 

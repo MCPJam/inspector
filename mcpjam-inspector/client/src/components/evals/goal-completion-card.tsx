@@ -313,13 +313,14 @@ export function GoalCompletionCard({
   const cappedIds = new Set(
     goalCompletion?.cases.filter(isCappedCase).map((c) => c.iterationId),
   );
-  const required = goalJudgeIsRequired(
+  const required = goalJudgeIsRequired(run, iterations);
+  const recoveryRequired = goalJudgeIsRequired(
     run,
     iterations.filter((iteration) => cappedIds.has(iteration._id)),
   );
   const requiresNewRun =
-    required && (needsOrgModel || capped || cappedCount > 0);
-  const finalVerdict = requiresNewRun || (required && requireOrgKeys);
+    recoveryRequired && (needsOrgModel || capped || cappedCount > 0);
+  const finalVerdict = requiresNewRun || (recoveryRequired && requireOrgKeys);
   const failed =
     failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
   const changedJudge =
@@ -422,7 +423,7 @@ export function GoalCompletionCard({
   );
   // A required judge can overwrite the trial result during fanout.
   const canConfirmAgreement =
-    !goalJudgeIsRequired(run, iterations) &&
+    !required &&
     cases.length > 0 &&
     cases.every((c) => deterministicByCaseKey.get(c.caseKey) != null);
 
@@ -666,7 +667,7 @@ export function GoalCompletionCard({
                   {cappedCount > 0 ? (
                     <li>
                       {countMessage}{" "}
-                      {required
+                      {requiresNewRun
                         ? requiredJudgeRecoveryMessage(
                             true,
                             Boolean(onEditJudge),
