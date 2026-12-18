@@ -127,6 +127,30 @@ it("keeps the granted generation on each journal, renewal and release command", 
     state: "sent",
     settledBy: "ack",
   });
+  service.apply.mockResolvedValueOnce({ ok: true, status: "closed" });
+  expect(await desk.release(ref.leaseId)).toBe("released");
+  expect(desk.identity.attemptId).not.toBe(request.attemptId);
+  const retry = { ...request, ...desk.identity };
+  service.read.mockResolvedValueOnce({
+    ...ref,
+    sendKey: "turn",
+    at: 100,
+    state: "sent",
+  });
+  expect(await desk.request(retry)).toMatchObject({ outcome: "ended" });
+  service.read.mockResolvedValueOnce(null);
+  service.apply.mockResolvedValueOnce({
+    outcome: "granted",
+    lease: {
+      ...account,
+      leaseId: "new",
+      generation: 5,
+      expiresAt: 4000,
+      holds: [hold],
+    },
+  });
+  expect(await desk.request(retry)).toMatchObject({ outcome: "granted" });
+  await expect(desk.renew(ref.leaseId)).rejects.toThrow();
 });
 
 it("uses the connector read for the hold, and rejects receipts from another lease", async () => {
