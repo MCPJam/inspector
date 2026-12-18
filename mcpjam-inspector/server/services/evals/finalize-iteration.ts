@@ -13,6 +13,7 @@ import type {
   RunnerWidgetRenderObservation,
 } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
+import { retryIterationWrite } from "./retry-iteration-write.js";
 import { uploadVideoBlob } from "../../utils/mcp-app-widget-capture.js";
 import { evalSnapshotUploadTarget } from "../../utils/snapshot-upload-target.js";
 import type { UsageTotals } from "./types.js";
@@ -1230,8 +1231,21 @@ async function writeIterationResult(
   convexClient: ConvexHttpClient,
   args: Record<string, unknown> & { iterationId: string },
 ): Promise<void> {
+  const send = (payload: typeof args) =>
+    convexClient.action("testSuites:updateTestIteration" as any, payload);
   try {
-    await convexClient.action("testSuites:updateTestIteration" as any, args);
+    await retryIterationWrite(() =>
+      send({ ...args, onlyIfActive: true }),
+    ).catch((error: unknown) => {
+      // An old deployment cannot fence a replay. Send the legacy write once.
+      if (
+        error instanceof Error &&
+        /extra field .?onlyIfActive/.test(error.message)
+      ) {
+        return send(args);
+      }
+      throw error;
+    });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
     const older = { ...args };
@@ -1239,7 +1253,10 @@ async function writeIterationResult(
       (field) => args[field] !== undefined && message.includes(field),
     );
     for (const field of dropped) delete older[field];
-    if (args.status === "left_recording" && message.includes("left_recording")) {
+    if (
+      args.status === "left_recording" &&
+      message.includes("left_recording")
+    ) {
       older.status = "completed";
       dropped.push("left_recording");
     }
@@ -1248,11 +1265,14 @@ async function writeIterationResult(
       dropped.push("videoMeta");
     }
     if (dropped.length === 0) throw caught;
-    logger.warn("[evals] backend rejected newer iteration fields; writing without them", {
-      iterationId: args.iterationId,
-      dropped,
-    });
-    await convexClient.action("testSuites:updateTestIteration" as any, older);
+    logger.warn(
+      "[evals] backend rejected newer iteration fields; writing without them",
+      {
+        iterationId: args.iterationId,
+        dropped,
+      },
+    );
+    await send(older);
   }
 }
 

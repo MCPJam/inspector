@@ -46,6 +46,7 @@ type Call = { ref: string; args: Record<string, unknown> };
 function makeClient(opts: {
   /** When set, the first call to `testSuites:updateTestIteration` throws. */
   updateThrows?: Error;
+  update?: (args: Record<string, unknown>) => void;
   /** When set, ALL calls to `testSuites:appendEvalTurnTrace` throw (fanout
    *  fails before any turn lands → triggers the W1 fallback). */
   appendThrows?: Error;
@@ -74,6 +75,7 @@ function makeClient(opts: {
     }
     if (ref === "testSuites:updateTestIteration") {
       if (opts.updateThrows) throw opts.updateThrows;
+      opts.update?.(args);
       return undefined;
     }
     if (ref === "testSuites:lockEvalSession") {
@@ -102,6 +104,93 @@ afterEach(() => {
 });
 
 describe("finalizeEvalIteration", () => {
+  test("falls back once without replay on a backend without the terminal guard", async () => {
+    const { client, calls } = makeClient({
+      update(args) {
+        if (args.onlyIfActive)
+          throw new Error(
+            "ArgumentValidationError: extra field 'onlyIfActive'",
+          );
+        throw new Error("Mutation timed out after 1s");
+      },
+    });
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      passed: true,
+      toolsCalled: [],
+      usage: usageZero,
+      messages,
+    });
+    const writes = calls.filter(
+      (call) => call.ref === "testSuites:updateTestIteration",
+    );
+    expect(writes).toHaveLength(2);
+    expect(writes[1].args).not.toHaveProperty("onlyIfActive");
+  });
+
+  test.each([true, false])(
+    "replays only the result after timeout (committed: %s)",
+    async (committed) => {
+      let saved = 0;
+      let attempts = 0;
+      const { client, calls } = makeClient({
+        update(args) {
+          attempts++;
+          if (attempts === 1) {
+            if (committed) saved++;
+            throw new Error("Function execution timed out after 1s");
+          }
+          if (!saved || !args.onlyIfActive) saved++;
+        },
+      });
+      vi.mocked(client.query).mockRejectedValueOnce(
+        new Error("Query timed out after 1s"),
+      );
+      await finalizeEvalIteration({
+        convexClient: client,
+        iterationId: "iter1",
+        attemptId: "attempt1",
+        passed: true,
+        toolsCalled: [],
+        usage: usageZero,
+        messages,
+      });
+      expect(calls.map((call) => call.ref)).toEqual([
+        "testSuites:appendEvalTurnTrace",
+        "testSuites:updateTestIteration",
+        "testSuites:updateTestIteration",
+        "testSuites:lockEvalSession",
+      ]);
+      expect(calls[1].args).toEqual(calls[2].args);
+      expect(calls[1].args).toMatchObject({
+        attemptId: "attempt1",
+        onlyIfActive: true,
+        result: "passed",
+      });
+      expect(saved).toBe(1);
+    },
+  );
+
+  test.each([
+    ["OptimisticConcurrencyControlFailure", 4],
+    ["ArgumentValidationError: extra field timeout", 1],
+  ] as const)("bounds result writes for %s", async (message, count) => {
+    const { client, calls } = makeClient({ updateThrows: new Error(message) });
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      passed: true,
+      toolsCalled: [],
+      usage: usageZero,
+      messages,
+    });
+    expect(
+      calls.filter((c) => c.ref === "testSuites:updateTestIteration"),
+    ).toHaveLength(count);
+    expect(calls.at(-1)?.ref).toBe("testSuites:lockEvalSession");
+  });
+
   test("preserves authored associations through finish-param span copying and fanout", async () => {
     const { client, calls } = makeClient({});
     const authoredPrompt: ModelMessage = {

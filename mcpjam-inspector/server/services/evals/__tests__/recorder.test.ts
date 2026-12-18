@@ -1351,7 +1351,7 @@ describe("createSuiteRunRecorder", () => {
     ).toBe(false);
   });
 
-  it("records one attempt and closes timing before uploading iteration results", async () => {
+  it.each([false, true])("records one attempt and closes timing before uploading iteration results (runtime timeout: %s)", async (timeout) => {
     const query = vi.fn(async (ref: string) => {
       if (ref === "testSuites:getTestSuiteRun") return { status: "running" };
       if (ref === "testSuites:getTestSuiteRunDetails") {
@@ -1362,7 +1362,13 @@ describe("createSuiteRunRecorder", () => {
       if (ref === "testSuites:getTestIteration") return { status: "running" };
       throw new Error(`unexpected query ${ref}`);
     });
-    const mutation = vi.fn(async () => undefined);
+    let endWrites = 0;
+    const mutation = vi.fn(async (ref: string, _args: unknown) => {
+      if (ref === "testSuites:recordEvalIterationRuntimeEnd") {
+        endWrites++;
+        if (timeout && endWrites === 1) throw new Error("Mutation timed out after 1s");
+      }
+    });
     const action = vi.fn(async (ref: string) => {
       if (ref === "testSuites:appendEvalTurnTrace") return { skipped: false };
       if (ref === "testSuites:updateTestIteration") return {};
@@ -1402,7 +1408,7 @@ describe("createSuiteRunRecorder", () => {
     const refs = mutation.mock.calls.map(([ref]) => ref);
     expect(refs).toContain("testSuites:beginEvalRuntimeAttempt");
     expect(refs).toContain("testSuites:recordEvalIterationRuntimeStart");
-    expect(refs).toContain("testSuites:recordEvalIterationRuntimeEnd");
+    expect(endWrites).toBe(timeout ? 2 : 1);
     expect(refs).toContain("testSuites:finalizeEvalRuntimeAttempt");
     expect(refs.indexOf("testSuites:finalizeEvalRuntimeAttempt")).toBeLessThan(
       refs.indexOf("testSuites:updateTestSuiteRun"),
