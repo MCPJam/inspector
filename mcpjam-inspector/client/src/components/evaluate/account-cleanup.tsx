@@ -5,12 +5,12 @@ type Cleanup = NonNullable<EvalSuiteRun["fixtureCleanup"]>;
 function pausedAccountMessage({ reason, failedAssertions }: Cleanup) {
   if (reason === "timeout" || failedAssertions?.includes("recovery_deadline"))
     return "This account is paused because the account reset timed out. Ask the project owner to verify that both tasks are back in their original unfinished state before using this account again.";
-  const reasonText = failedAssertions?.includes("first_unfinished")
-    ? "MCPJam couldn’t verify the first task was reset"
+  const subject = failedAssertions?.includes("first_unfinished")
+    ? "first task"
     : failedAssertions?.includes("second_unfinished")
-      ? "MCPJam couldn’t verify the second task was reset"
-      : "MCPJam couldn’t verify the reset";
-  return `This account is paused because ${reasonText}. Ask the project owner to verify that both tasks are back in their original unfinished state before using this account again.`;
+      ? "second task"
+      : "test account";
+  return `This account is paused because MCPJam couldn’t verify the ${subject} was reset. Ask the project owner to verify that both tasks are back in their original unfinished state before using this account again.`;
 }
 
 function status(cleanup: Cleanup) {

@@ -82,17 +82,16 @@ describe("EvaluateRunPage", () => {
     expect(screen.getByText("Journey failed")).toBeVisible();
     for (const [failure, message] of [
       [{ reason: "timeout" }, "the account reset timed out"],
-      [{ reason: "readback" }, "couldn’t verify the reset"],
+      [{ reason: "readback" }, "MCPJam couldn’t verify the test account was reset"],
       [{ failedAssertions: ["recovery_deadline"] }, "the account reset timed out"],
-      [{ failedAssertions: ["first_unfinished"] }, "first task"],
-      [{ failedAssertions: ["second_unfinished"] }, "second task"],
-      [{}, "couldn’t verify the reset"],
+      [{ failedAssertions: ["first_unfinished"] }, "MCPJam couldn’t verify the first task was reset"],
+      [{ failedAssertions: ["second_unfinished"] }, "MCPJam couldn’t verify the second task was reset"],
+      [{}, "MCPJam couldn’t verify the test account was reset"],
     ] satisfies [Partial<NonNullable<EvalSuiteRun["fixtureCleanup"]>>, string][]) {
       rerender(page({ ...receipt, phase: "quarantined", ...failure }));
       const notice = screen.getByText(/This account is paused because/);
-      expect(notice).toHaveTextContent(message);
-      expect(notice).toHaveTextContent(
-        "Ask the project owner to verify that both tasks are back in their original unfinished state before using this account again.",
+      expect(notice.textContent).toBe(
+        `Cleanup: This account is paused because ${message}. Ask the project owner to verify that both tasks are back in their original unfinished state before using this account again.`,
       );
       expect(screen.queryByRole("button", { name: /repair|retry|replay/i })).toBeNull();
     }
