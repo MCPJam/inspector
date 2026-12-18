@@ -45,7 +45,11 @@ import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
+import { resolveRoundTarget, verifyRoundTarget } from "./climb-target.js";
+import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
+import { gatedFeatureRefusal } from "./gated-feature-errors.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
 import {
@@ -4440,7 +4444,7 @@ async function launchEvalRun(params: {
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
-  convexAuthToken: string;
+  convexAuthToken: RunBearer;
   /**
    * The vocabulary this request negotiated. Inline tests reach storage from
    * here, so they answer to the same refusal the case routes apply — without
@@ -4495,6 +4499,11 @@ async function launchEvalRun(params: {
     onSettled,
   } = params;
 
+  const reference = params.experiment?.journeyReference;
+  if (reference && (!HOSTED_MODE || serverIds.length !== 1 || serverIds[0] !== params.experiment?.request.mockServerId)) {
+    throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "Use the hosted Journey reference mock as the only round server.");
+  }
+
   // Manual connection lifecycle (mirrors the web stream-test-case route):
   // the manager must outlive this request — it is the background task's MCP
   // transport — so `withManager`'s request-scoped teardown can't be used.
@@ -4539,7 +4548,9 @@ async function launchEvalRun(params: {
         ...(runAccounts ? { runAccounts } : {}),
       })
     : null;
-  const open = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
+  const round = params.experiment;
+  const mockPin = round && resolveRoundTarget(round.request).mockPin;
+  const connect = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
     params.callerContext,
     convexAuthToken,
     projectId,
@@ -4552,7 +4563,8 @@ async function launchEvalRun(params: {
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
-      ...(params.experiment ? { mockPin: params.experiment.request } : {}),
+      ...(mockPin && { mockPin }),
+      ...(reference && { journeyReferenceBase: reference }),
       ...(params.experiment?.request.liveSkillsEnabled ? { advertiseSkillsExtension: true } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
       // 'Missing XAA issuer'. The enterprise policy now comes from the run's
@@ -4579,6 +4591,18 @@ async function launchEvalRun(params: {
     }
     return connection;
   });
+  const open = async (sets?: ConnectionIdSets) => {
+    const connection = await connect(sets);
+    if (round) {
+      try {
+        await verifyRoundTarget(round.request, connection.manager);
+      } catch (error) {
+        await connection.manager.disconnectAllServers();
+        throw error;
+      }
+    }
+    return connection;
+  };
   const connectionIdSets = await loadSuiteConnectionIdSets(convexClient, { suiteId: body.suiteId, serverIds });
   const groups = plan
     ? await openEvalAccountGroups(plan, async (sets) => (await open(sets)).manager, connectionIdSets)
@@ -4633,7 +4657,18 @@ async function launchEvalRun(params: {
       // the shared path resolve again — the run must be pinned to the
       // revision whose servers the manager just connected.
       ...(environmentLaunch ? { resolvedEnvironment: environmentLaunch } : {}),
-    }, params.experiment);
+    }, round && {
+      ...round,
+      verifyFresh: async (confirm) => {
+        // Confirmation verifies the fresh catalog and installs its own guard.
+        const fresh = await connect(connectionIdSets);
+        try {
+          await confirm(fresh.manager);
+        } finally {
+          await fresh.manager.disconnectAllServers();
+        }
+      },
+    });
   } catch (error) {
     await close();
     throw error;
@@ -4836,17 +4871,26 @@ evals.post("/projects/:projectId/eval-runs", async (c) =>
 
 evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
-  const { launch, experiment, serverId } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  const { launch, experiment, serverId, journeyReference, reviewed } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
   return launchSingle(c, projectId, launch, {
     request: experiment,
+    reviewed,
     serverId,
-    register: (runId) => registerRound(c, experiment, runId),
+    ...(journeyReference && { journeyReference }),
   });
 });
 
 async function launchSingle(
-  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: RoundLaunch,
+  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: Omit<RoundLaunch, "register">,
 ) {
+  if (Object.hasOwn(rawBody, "scenarioSelection")) {
+    return v1Error(
+      c,
+      "FEATURE_NOT_SUPPORTED",
+      "Use the dedicated Evals Journey estimate and run endpoints for a pinned Journey.",
+      { reason: "JOURNEY_UNSUPPORTED_LAUNCH" },
+    );
+  }
   // Read WITHOUT injecting path params, so the strict schema sees only the
   // caller's fields. `projectId` is a declared key and is merged back in —
   // path wins over a body value, same as before.
@@ -4874,16 +4918,20 @@ async function launchSingle(
   // letting the detached run die later with an opaque stream error.
   assertInlineTestModelsValid(body.tests, body.modelApiKeys);
 
-  // Resolved once, synchronously: the background task captures this token
-  // in its closure (its TTL covers a capped run; see v1-convex-token.ts).
-  // It is ALSO the bearer handed to the manager: the manager's
-  // bearer-forwarding paths (hosted OAuth force-refresh, secret reveal)
-  // hit Convex's JWT-only surfaces, where an `sk_` API key is useless —
-  // same swap `runEphemeralConnection` does for the synchronous routes.
+  // Only a reviewed pair carries a renewing identity past the request.
   const convexAuthToken = await getConvexBearerForRequest(c);
 
+  const reviewed = experiment?.reviewed;
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
-    await resolveLaunchServers({
+    reviewed && experiment
+      ? {
+          suite: undefined,
+          environmentId: undefined,
+          environmentLaunch: undefined,
+          serverIds: [experiment.request.mockServerId],
+          serverNames: body.serverNames,
+        }
+      : await resolveLaunchServers({
       convexAuthToken,
       projectId,
       suiteId: body.suiteId,
@@ -4960,7 +5008,7 @@ async function launchSingle(
   // its dry run; this single-run path has no dry run, so it loads its own.
   // `loadSuiteHostConfig` is never hostless — a suite with no attachment and no
   // config resolves to the default MCPJam host.
-  const runHostConfig = await loadSuiteHostConfig(
+  const runHostConfig = reviewed?.hostConfig ?? await loadSuiteHostConfig(
     createConvexClient(convexAuthToken),
     body.suiteId,
     body.namedHostId ?? environmentLaunch?.hostId,
@@ -4982,26 +5030,36 @@ async function launchSingle(
   // Manual connection lifecycle (mirrors the web stream-test-case route):
   // the manager must outlive this request — it is the background task's MCP
   // transport — so `withManager`'s request-scoped teardown can't be used.
+  let renewal: Awaited<ReturnType<typeof hostedRunBearer>>;
   let released = false;
   const releaseSlotOnce = () => {
     if (!released) {
       released = true;
+      renewal?.stop();
       releaseRunSlot(slotKey);
     }
   };
 
   try {
+    if (experiment?.request.pair) {
+      renewal = await hostedRunBearer(c, projectId, convexAuthToken);
+    }
+    const runBearer = renewal ?? convexAuthToken;
     const launched = await launchEvalRun({
-      experiment,
+      experiment: experiment && {
+        ...experiment,
+        ...(renewal && { admissionClient: createConvexClients(convexAuthToken).convexClient }),
+        register: (runId) => registerRound(c, experiment.request, runId, runBearer),
+      },
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
-      convexAuthToken,
+      convexAuthToken: runBearer,
       vocabulary: vocabularyOf(c),
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
-      body,
+      body: reviewed ? { ...body, caseIds: reviewed.caseIds, iterationOverride: reviewed.repetitions } : body,
       suiteRerun,
       environmentId,
       environmentLaunch,
@@ -5040,7 +5098,11 @@ async function launchSingle(
     releaseSlotOnce();
     // An import refusal is actionable BY THE CALLER — approve the case for this
     // run or exclude it — so it must not escape as a 500.
-    throw translateImportIneligibleError(error) ?? error;
+    throw (
+      (experiment ? gatedFeatureRefusal(error) : undefined) ??
+      translateImportIneligibleError(error) ??
+      error
+    );
   }
 }
 
@@ -5811,8 +5873,29 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
     }),
   );
 
+  const tests = run?.configSnapshot?.tests;
+  const test = tests?.[0];
+  const pin = run?.reviewedJourneyPin;
+  const reviewedCell =
+    run?.benchmarkLaunch &&
+    tests?.length === 1 &&
+    pin &&
+    pin.testCaseId === (test.testCaseId ?? test._id) &&
+    pin.evalScenarioRevisionId === test.evalScenarioRevisionId;
+  const pinned =
+    run?.source === "api" && (run.scriptedJourneyRequestKey || reviewedCell)
+      ? test
+      : undefined;
+  const goal = pinned?.acceptancePolicy?.goalCompletion;
   return v1Resource(c, {
     ...toRunDto(run!),
+    ...(pinned?.evalScenarioRevisionId && goal && {
+      journey: {
+        caseId: pinned.testCaseId ?? pinned._id,
+        revisionId: pinned.evalScenarioRevisionId,
+        goalCompletion: { role: goal.role, threshold: goal.threshold },
+      },
+    }),
     ...(insights ? { insights } : {}),
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without

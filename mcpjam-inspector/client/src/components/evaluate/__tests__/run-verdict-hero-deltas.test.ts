@@ -4,7 +4,6 @@ import { comparisonKey } from "@mcpjam/sdk/browser";
 import {
   buildHeroPairings,
   buildHeroStatDeltas,
-  buildPassedDelta,
   pairingKey,
   previousCompletedRunOf,
   previousLaunchRuns,
@@ -266,13 +265,118 @@ describe("previous completed run", () => {
         suiteRuns: [current, previous, older, otherHost, sameGroup],
         allIterations: previousRows,
         previousRunId: "run-2",
-        matchSelectedPairings: true,
+        selectedPairings: [{ run: current, modelId: "gpt-5.1" }],
       }),
     ).toEqual([previousRows[0]]);
   });
 });
 
 describe("buildHeroPairings", () => {
+  it("keeps same-model deltas when filtering a mixed-model baseline", () => {
+    const current = run({
+      _id: "now",
+      effectiveModelId: undefined,
+      runNumber: 2,
+    });
+    const previous = run({ _id: "prev", effectiveModelId: undefined });
+    const passed: EvalIteration = {
+      _id: "passed",
+      suiteRunId: previous._id,
+      createdBy: "u1",
+      createdAt: 1,
+      updatedAt: 2,
+      iterationNumber: 1,
+      actualToolCalls: [],
+      tokensUsed: 0,
+      status: "completed",
+      result: "passed",
+      resultSource: "reported",
+      targetKey: "sonnet",
+    };
+    const failed: EvalIteration = {
+      ...passed,
+      _id: "failed",
+      result: "failed",
+      targetKey: "haiku",
+    };
+    const targets = ["sonnet", "haiku"].map((targetKey) => ({
+      key: targetKey,
+      run: current,
+      client: "Claude",
+      modelId: targetKey,
+      targetKey,
+      model: targetKey,
+      iterations: [{ ...passed, suiteRunId: current._id, targetKey }],
+    }));
+    const previousLaunch = [previous];
+    const pairings = buildHeroPairings({
+      targets,
+      previousLaunch,
+      previousIterations: [passed, failed],
+    });
+
+    expect(pairings.map((pairing) => pairing.passRateDelta?.label)).toEqual([
+      "=",
+      "+100 pp",
+    ]);
+
+    const selectedPairings = targets.slice(1);
+    const filteredRows = previousHeroIterations({
+      selectedRuns: [current],
+      selectedPairings,
+      suiteRuns: [current, previous],
+      allIterations: [passed, failed],
+    });
+    expect(filteredRows).toEqual([failed]);
+    expect(previousHeroIterations({
+      selectedRuns: [current],
+      selectedPairings,
+      suiteRuns: [current, run({ _id: "older", runNumber: 0 })],
+      previousRunId: previous._id,
+      allIterations: [passed, failed],
+    })).toEqual([failed]);
+    expect(
+      buildHeroPairings({
+        targets: selectedPairings,
+        previousLaunch,
+        previousIterations: filteredRows,
+      })[0].passRateDelta?.label,
+    ).toBe("+100 pp");
+  });
+
+  it.each([
+    { targetKey: "gpt-5.1" },
+    { client: { name: "Cursor", hostStyle: "cursor", source: "suite_default", modelId: "gpt-5.1" } },
+  ] satisfies Partial<EvalSuiteRun>[])("uses unlabelled iterations from a named legacy target (%j)", (legacyModel) => {
+    const current = run({ _id: "now", runNumber: 2 });
+    const previous = run({
+      _id: "before",
+      effectiveModelId: undefined,
+      ...legacyModel,
+    });
+    const failed = {
+      suiteRunId: previous._id,
+      status: "completed",
+      result: "failed",
+      resultSource: "reported",
+    } as EvalIteration;
+    const passed = { ...failed, suiteRunId: current._id, result: "passed" } as const;
+    const [pairing] = buildHeroPairings({
+      targets: [{
+        key: "cursor",
+        run: current,
+        client: "Cursor",
+        model: "gpt-5.1",
+        targetKey: "gpt-5.1",
+        iterations: [passed],
+      }],
+      previousLaunch: [previous],
+      previousIterations: [failed, { ...passed, suiteRunId: previous._id, targetKey: "other" }],
+    });
+    expect(previousCompletedRunOf(current, [previous])).toBe(previous);
+    expect(pairing.passRateDelta?.label).toBe("+100 pp");
+  });
+
   it("compares each pairing to its previous-launch twin, not the aggregate", () => {
     const cursor = run({
       _id: "now-cursor",
@@ -330,14 +434,14 @@ describe("buildHeroPairings", () => {
       passed: 2,
       failed: 1,
       total: 3,
-      delta: { label: "+1", direction: "up", tone: "progress" },
+      passRateDelta: { label: "−33 pp", direction: "down", tone: "regression" },
     });
     expect(pairings[1]).toMatchObject({
       client: "ChatGPT",
       passed: 0,
       failed: 1,
       total: 1,
-      delta: { label: "−1", direction: "down", tone: "regression" },
+      passRateDelta: { label: "−100 pp", direction: "down", tone: "regression" },
     });
   });
 
@@ -370,14 +474,11 @@ describe("buildHeroPairings", () => {
         { suiteRunId: "prev-cursor", result: "passed" } as EvalIteration,
       ],
     });
-    expect(pairings[0].delta).toBeNull();
+    expect(pairings[0].passRateDelta).toBeNull();
     expect(pairings[0]).toMatchObject({ passed: 1, total: 1 });
   });
 
   it("does not invent a first-launch zero", () => {
-    expect(
-      buildPassedDelta(21, null),
-    ).toBeNull();
     const pairings = buildHeroPairings({
       targets: [
         {
@@ -394,7 +495,7 @@ describe("buildHeroPairings", () => {
       previousLaunch: null,
       previousIterations: null,
     });
-    expect(pairings[0].delta).toBeNull();
+    expect(pairings[0].passRateDelta).toBeNull();
   });
 });
 

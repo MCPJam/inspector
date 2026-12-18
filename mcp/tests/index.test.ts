@@ -20,9 +20,10 @@ import {
   runPlatformOperation,
 } from "../src/tools/platformTools.js";
 import type { PlatformToolContext } from "../src/server.js";
-import { ALL_OPERATIONS, operationFeature } from "@mcpjam/sdk/platform";
-import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
+import { ALL_OPERATIONS, isOperationAvailable, operationFeature } from "@mcpjam/sdk/platform";
 import { SKILLS_BUNDLE_CONTENTS } from "../src/generated/SkillsBundle.generated.js";
+import { skillsForCaller } from "../src/tools/skillsSurface.js";
+import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
 
 const ORIGIN = "https://mcp.test";
 const CLIENT_ID = "client_test_0123456789";
@@ -149,12 +150,16 @@ function mcpRequest(
 }
 
 /** Legacy-era responses are SSE (`event: message\ndata: {…}`); unwrap them. */
-async function jsonRpcResult(response: Response): Promise<any> {
+async function jsonRpcResponse(response: Response) {
   const text = await response.text();
   const json = text.startsWith("event:")
     ? JSON.parse(text.slice(text.indexOf("data: ") + 6).split("\n")[0]!)
     : JSON.parse(text);
-  return json.result;
+  return json;
+}
+
+async function jsonRpcResult(response: Response): Promise<any> {
+  return (await jsonRpcResponse(response)).result;
 }
 
 function expectOAuthChallenge(response: Response, error?: "invalid_token") {
@@ -426,16 +431,117 @@ describe("tools listed per caller", () => {
     expect(fetched).not.toContain(FEATURES_URL);
   });
 
-  it("are not named by any skill this worker serves", () => {
-    // Skills are served to every caller, so one that teaches a beta sends a
-    // model without it after a tool its list never offered.
-    const named = Object.entries(SKILLS_BUNDLE_CONTENTS).flatMap(
-      ([uri, text]) =>
-        GATED_TOOLS.filter((name) => new RegExp(`\\b${name}\\b`).test(text)).map(
-          (name) => `${uri}: ${name}`
-        )
-    );
-    expect(named).toEqual([]);
+  it.each([{}, { climbs: true }, { "session-review": true }])(
+    "never teaches unavailable beta tools for %j",
+    (features) => {
+      for (const skill of skillsForCaller(features)) {
+        for (const { uri } of skill.resources) {
+          const named = GATED_TOOLS.filter((name) =>
+            new RegExp(`\\b${name}\\b`).test(SKILLS_BUNDLE_CONTENTS[uri]!)
+          );
+          expect(named.filter((name) => !isOperationAvailable(name, features)), uri).toEqual([]);
+        }
+      }
+    }
+  );
+
+  it.each([
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", true],
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", false],
+    ["evals-preview climbs eval-experiment-launch mock-servers", "run-a-versioned-experiment", "start_experiment", true],
+    ["evals-preview climbs eval-experiment-launch mock-servers", "run-a-versioned-experiment", "start_experiment", false],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", true],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", false],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", false],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", false],
+    ["session-review", "review-an-mcp-run", "get_review_queue", true],
+    ["session-review", "review-an-mcp-run", "get_review_queue", false],
+    ["climbs", "climb-an-mcp-server", "get_climb", true],
+    ["climbs", "climb-an-mcp-server", "get_climb", false],
+  ] as const)("matches %s guide %s to %s (enabled: %s)", async (feature, guide, tool, enabled) => {
+    const keys = feature.split(" ");
+    if (!enabled) keys.pop();
+    const uri = `skill://mcpjam/${guide}/SKILL.md`;
+    const env = makeEnv({ guestAccess: "mixed" });
+    stubOutboundFetch({
+      [FEATURES_URL]: {
+        enabled: keys,
+        organizations: [{ organizationId: "org-a", enabled: keys }],
+      },
+    });
+    const member = await authkitToken();
+    const guest = await guestToken();
+    for (const token of [member, guest]) {
+      const call = async (method: string, params = {}) =>
+        jsonRpcResponse(await worker.fetch(mcpRequest(method, params, token), env));
+      const tools = await listedFor(token);
+      const { result: catalog } = await call("skills/list");
+      const { result: resources } = await call("resources/list");
+      const visible = enabled && token === member;
+      expect(tools.includes(tool)).toBe(visible);
+      expect(catalog.cacheScope).toBe("private");
+      expect(catalog.skills.some((s: { uri: string }) => s.uri === uri)).toBe(visible);
+      expect(resources.resources.some((r: { uri: string }) => r.uri === uri)).toBe(visible);
+      const manifest = await call("skills/get", { uri });
+      const file = await call("resources/read", { uri });
+      if (visible) {
+        expect(manifest.result.skill.uri).toBe(uri);
+        expect(manifest.result.cacheScope).toBe("private");
+        const guideText = file.result.contents[0].text;
+        expect(guideText).toContain(tool);
+        if (guide === "climb-an-mcp-server") {
+          expect(guideText).toContain("Keeping a change selects it for review.");
+        }
+        if (guide === "resume-benchmark-review") {
+          expect(guideText).toContain("current support, not verification history");
+          expect(guideText).toContain("bounded history");
+          expect(guideText).toContain("Suggested from this finding");
+          expect(guideText).toContain("Only the member can choose **Save to Benchmark**");
+          expect(guideText).toMatch(
+            /original `runId` and exact `decidedAt`.*Set only `outcomeRunId`/s,
+          );
+          expect(guideText).toContain("advisory.iterations");
+          expect(guideText).toContain("mark the evidence incomplete");
+          expect(guideText).toContain("Only a member can verify a fix");
+        }
+        if (guide === "run-a-versioned-experiment") {
+          expect(guideText).toContain("even for registered Preview builds");
+          expect(guideText).toMatch(
+            /start_experiment.*plan_eval_benchmark.*approvedPreview.*request_benchmark_approval.*get_benchmark_approval.*submit_experiment_round.*kind: "baseline".*kind: "change"/s,
+          );
+          expect(guideText).toContain("Never pass a pair to `run_eval_benchmark`");
+          expect(guideText).toContain("original allowance");
+          expect(guideText).toContain("settled `controlRunId`");
+          const mock = guideText.split("## Compare linked mock versions")[1];
+          expect(mock).toContain("same mock `serverId`");
+          expect(mock).toContain("original allowance without `limitMicros`");
+          expect(mock).toMatch(
+            /unchanged selection.*planHash.*inputHash.*only to `request_benchmark_approval`.*approvedMock.*same requester.*get_benchmark_approval.*top-level `approvedMock`.*submit_experiment_round.*kind: "baseline".*measured control.*kind: "change".*controlRunId/s,
+          );
+        }
+        if (guide === "run-a-benchmark") {
+          expect(guideText).toContain("only on the original request");
+          expect(guideText).toContain("requestKey: originalRequestId");
+          expect(guideText).toContain("requestKey: verificationRequestId");
+          expect(guideText).toContain("Never replace an existing key");
+          expect(guideText).toContain("project alone cannot list pending requests");
+          expect(guideText).toContain('status: "running"');
+          expect(guideText).toContain('nextAction: "wait"');
+          expect(guideText).toContain("Do not re-plan or launch");
+          expect(guideText).toContain("revoked");
+          expect(guideText).toContain("original plan hash");
+          expect(guideText).toContain("new verification request ID");
+          expect(guideText).toContain("new approved plan and input hashes");
+          expect(guideText).toContain("verificationOf: originalRequestId");
+          expect(guideText).toContain("same approved spending limit");
+        }
+      } else {
+        expect(manifest.error.code).toBe(-32602);
+        expect(file.error.code).toBe(-32602);
+      }
+    }
   });
 });
 

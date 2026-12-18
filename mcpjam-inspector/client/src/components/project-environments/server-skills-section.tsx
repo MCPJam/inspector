@@ -40,6 +40,11 @@ export type ServerSkillsChoice = {
   onChange: (edit: SkillSelectionEdit) => void;
   /** Each environment's server group. */
   serverAttachmentIds: readonly (string | null)[];
+  /**
+   * Bare server selected before its solo server group is created on submit.
+   * Treated as the server held by every environment whose attachment is null.
+   */
+  pendingServerId?: string | null;
   evalSkills?: EvalServerSkillsChoice;
 };
 
@@ -47,6 +52,7 @@ export type ServerSkillsChoice = {
 function useServersInEveryGroup(
   projectId: string,
   groups: readonly (string | null)[],
+  pendingServerId?: string | null,
 ): ReadonlySet<string> | null {
   const { isAuthenticated } = useConvexAuth();
   const { serverAttachments, isLoading } = useProjectServerAttachments({
@@ -54,9 +60,14 @@ function useServersInEveryGroup(
     projectId,
   });
   if (isLoading) return null;
-  const [first, ...others] = groups.map(
-    (id) => new Set(serverAttachments.find((row) => row._id === id)?.serverIds),
-  );
+  const [first, ...others] = groups.map((id) => {
+    if (id) {
+      return new Set(
+        serverAttachments.find((row) => row._id === id)?.serverIds,
+      );
+    }
+    return new Set(pendingServerId ? [pendingServerId] : []);
+  });
   return new Set(
     [...(first ?? [])].filter((serverId) =>
       others.every((servers) => servers.has(serverId)),
@@ -103,7 +114,11 @@ export function ServerSkillsSection({
   disabled: boolean;
 }) {
   const skills = useProjectServerSkills(projectId);
-  const served = useServersInEveryGroup(projectId, choice.serverAttachmentIds);
+  const served = useServersInEveryGroup(
+    projectId,
+    choice.serverAttachmentIds,
+    choice.pendingServerId,
+  );
   if (!skills || !served) return null;
   const selectedIds = new Set(choice.value?.serverSkillIds ?? []);
   const pins = new Map(

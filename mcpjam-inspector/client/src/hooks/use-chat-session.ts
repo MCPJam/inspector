@@ -1,5 +1,7 @@
 import { claudeInventoryPartSchema, type ClaudeInventory } from "@/shared/claude-inventory";
 import { useCursorModels } from "./use-cursor-models";
+import { useActiveMcpProfile } from "@/contexts/active-mcp-profile-context";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import type { AppMessageReplyState } from "@/lib/app-message-dispatch";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
@@ -83,6 +85,7 @@ import {
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { trackChatBannerRefusal } from "@/lib/billing-error-telemetry";
 import { askStdioCommandApprovalForChatError } from "@/lib/stdio-command-approval";
 import {
   convertToModelMessages,
@@ -320,6 +323,7 @@ import {
 import {
   HOSTED_ELICITATION_VERSION,
   HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
   isHostedElicitationDataPart,
   type HostedElicitationAction,
   type HostedElicitationRequestEvent,
@@ -547,17 +551,19 @@ function pluginGlobalTurnFields(
         references: string[];
       }
     | undefined,
+  deliverContext: boolean,
 ) {
   if (!global) return {};
   return {
     pluginGlobalWorkspace: global.workspace,
-    ...(global.references.length
+    ...(deliverContext && global.references.length
       ? { pluginGlobalContextReferences: global.references }
       : {}),
   };
 }
 
 export interface UseChatSessionOptions {
+  playgroundFormConsumer?: boolean;
   onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
    * Called after the person's answers to a suspended server question round are
@@ -576,6 +582,8 @@ export interface UseChatSessionOptions {
   /** Display the named setup's exact choice without turning it into a wire override. */
   inheritedEnvironmentModel?: { modelId: string | null; modelSelection?: RequestedModelSelection | null };
   pluginContextReferences?: string[] | ((workspaceId: string) => string[]);
+  /** A comparison column can use a different client from the enclosing tab. */
+  deliverWidgetContext?: boolean;
   /**
    * The Playground's global extension owner. Its Apps have no chat of their
    * own, so their context and messages bind to whichever chat sends the turn.
@@ -2229,6 +2237,8 @@ function isAuthDeniedError(error: unknown): boolean {
 export function useChatSession(
   options: UseChatSessionOptions,
 ): UseChatSessionReturn {
+  const activeProfile = useActiveMcpProfile();
+  const deliverWidgetContext = options.deliverWidgetContext ?? shouldDeliverModelContext(activeProfile);
   const {
     selectedServers,
     directVisibility = "private",
@@ -2250,6 +2260,7 @@ export function useChatSession(
     pickedModelSelection,
     selectionIntent = "picked",
     rememberPickedTarget = false,
+    playgroundFormConsumer = false,
   } = options;
   // Caller-provided (Playground): send local only when it will actually run
   // there. Consent-gated `engine`, device-scoped token — both from the caller.
@@ -4239,15 +4250,16 @@ export function useChatSession(
         parsed?.limitKind === "total" || parsed?.limitKind === "concurrency"
           ? parsed.limitKind
           : undefined;
+      const bannerCode = formatErrorMessage(chatError.message)?.code;
+      // A User Testing tester is not the organization that pays.
+      if (!hostedScenarioId) trackChatBannerRefusal(bannerCode);
       notifyMCPJamLimitError({
         message: chatError.message,
         limitKind,
         ...(hostedScenarioId ? { surface: "scenario" as const } : {}),
         // Follow the banner's own reading, so an error that only quotes a
         // decline still opens the dialog the banner won't replace.
-        showsDeclinedCard:
-          formatErrorMessage(chatError.message)?.code ===
-          AUTO_TOPUP_DECLINED_CODE,
+        showsDeclinedCard: bannerCode === AUTO_TOPUP_DECLINED_CODE,
       });
       if (hostedProjectId) {
         void askStdioCommandApprovalForChatError(
@@ -4441,11 +4453,12 @@ export function useChatSession(
         ...(isHostedDirectChat && pluginWorkspace
           ? {
               pluginWorkspace,
-              pluginContextReferences:
-                typeof options.pluginContextReferences === "function"
+              pluginContextReferences: !deliverWidgetContext
+                ? []
+                : typeof options.pluginContextReferences === "function"
                   ? options.pluginContextReferences(pluginWorkspace.workspaceId)
                   : options.pluginContextReferences ?? [],
-              ...pluginGlobalTurnFields(options.pluginGlobalContext?.()),
+              ...pluginGlobalTurnFields(options.pluginGlobalContext?.(), deliverWidgetContext),
             }
           : {}),
         ...(isHostedDirectChat
@@ -4458,6 +4471,9 @@ export function useChatSession(
         // and therefore only advertises `elicitation` — when it sees this.
         hostedElicitationVersion: HOSTED_ELICITATION_VERSION,
         hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+        ...(isHostedDirectChat && playgroundFormConsumer
+          ? { hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION }
+          : {}),
         // Handshake: tells the server this bundle can render a suspended MRTR
         // (`input_required`) round AND resume it (§12.5). The server only
         // registers the suspending collector — and therefore only takes the
@@ -4743,7 +4759,7 @@ export function useChatSession(
             : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
-          ...(widgetModelContext && widgetModelContext.length > 0
+          ...(deliverWidgetContext && widgetModelContext && widgetModelContext.length > 0
             ? { widgetModelContext }
             : {}),
         };
@@ -4782,11 +4798,13 @@ export function useChatSession(
     systemPrompt,
     selectedServers,
     directVisibility,
+    playgroundFormConsumer,
     hostedProjectId,
     pluginWorkspace?.workspaceId,
     pluginWorkspace?.version,
     options.pluginContextReferences,
     options.pluginGlobalContext,
+    deliverWidgetContext,
     chatSessionId,
     hostedSelectedServerIds,
     hostedScenarioId,

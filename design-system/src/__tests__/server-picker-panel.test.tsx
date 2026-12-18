@@ -351,6 +351,30 @@ describe("ServerPickerPanel — Server Groups tab", () => {
     expect(onSelectGroup).toHaveBeenCalledWith("g_1");
   });
 
+  it("disables groups with disabledReason and shows the reason without firing onSelectGroup", () => {
+    const onSelectGroup = vi.fn();
+    render(
+      <ServerPickerPanel
+        {...onGroups({
+          onSelectGroup,
+          groups: [
+            {
+              id: "g_dead",
+              name: "Broken group",
+              serverNames: ["[deleted server]", "live-srv"],
+              disabledReason: 'Server "billing" was deleted.',
+            },
+          ],
+        })}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /Broken group/ });
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText('Server "billing" was deleted.')).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(onSelectGroup).not.toHaveBeenCalled();
+  });
+
   it("opens the create form here rather than submitting straight away", async () => {
     // `Create new group…` used to be the whole gesture. It now opens a form,
     // and only its Create button submits — see the creation suite below.

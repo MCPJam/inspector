@@ -205,6 +205,11 @@ export type { PlatformSessionExportObjectPart } from "./session-export-types.js"
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export * from "./mock-sign-in-operations.js";
+export * from "./eval-benchmark-operations.js";
+export * from "./benchmark-approval-operations.js";
+export * from "./review-resume-operations.js";
+export * from "./finding-evaluator-operations.js";
+export * from "./experiment-round-operation.js";
 export * from "./review-operations.js";
 export type * from "./review-types.js";
 export * from "./climb-operations.js";
@@ -1268,3 +1273,7 @@ export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
 export * from "./recorded-app-operations.js";
 export * from "./propose-eval-case-operation.js";
 export * from "./propose-eval-cases-operation.js";
+export * from "./eval-journeys.js";
+export * from "./eval-journey-operations.js";
+
+export * from "./eval-benchmarks.js";

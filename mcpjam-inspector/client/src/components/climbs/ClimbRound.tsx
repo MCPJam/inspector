@@ -63,7 +63,9 @@ export function RoundDetail({
   round,
   rounds,
   knownModels,
+  preview,
 }: {
+  preview?: boolean;
   climb: ClimbDoc;
   round: Round;
   /** Every round of the climb, to find the one this round was compared with. */
@@ -81,7 +83,7 @@ export function RoundDetail({
   const openDialog = (decision: Decision) =>
     setDialog((d) => ({ decision, open: true, key: d.key + 1 }));
   const decidable = round.status === "settled" && round.kind === "change";
-  const run = runPath(climb.suiteId, round.runId);
+  const run = runPath(climb, round.runId, preview);
   // Reading the climb needs a signed-in member, so the members query can run.
   const { members } = useProjectMembers({
     isAuthenticated: true,

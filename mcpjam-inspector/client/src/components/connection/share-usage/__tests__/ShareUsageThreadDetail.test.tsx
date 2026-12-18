@@ -14,6 +14,7 @@ import { ToolPart } from "@/components/chat-v2/thread/parts/tool-part";
 import { TooltipProvider } from "@mcpjam/design-system/tooltip";
 import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
+import { SAVED_CONVERSATION_LOAD_ERROR } from "@/components/evals/turn-trace-spans";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
 
 vi.mock("@/lib/config", async (importOriginal) => ({
@@ -416,23 +417,63 @@ describe("ShareUsageThreadDetail", () => {
     } as Response);
     try {
       mockThreadState.messagesBlobUrl = signedLink(1_800_000_000);
+      const onBack = vi.fn();
       const { rerender } = render(
-        <ShareUsageThreadDetail threadId="thread-1" />,
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          headerTitle="Transcript"
+          headerLeading={
+            <button type="button" onClick={onBack}>
+              Back to sessions
+            </button>
+          }
+        />,
       );
       expect(
-        await screen.findByText("Failed to fetch messages: 503"),
+        await screen.findByText(SAVED_CONVERSATION_LOAD_ERROR),
       ).toBeInTheDocument();
+      expect(screen.queryByText(/503/)).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to load thread messages:",
+        expect.objectContaining({ message: "Failed to fetch messages: 503" }),
+      );
+      expect(screen.getByRole("heading", { name: "Transcript" })).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Back to sessions" }),
+      );
+      expect(onBack).toHaveBeenCalledOnce();
 
       mockThreadState.messagesBlobUrl = signedLink(1_800_003_600);
       rerender(<ShareUsageThreadDetail threadId="thread-1" />);
       await waitFor(() => expect(mockTraceViewer).toHaveBeenCalled());
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(
-        screen.queryByText("Failed to fetch messages: 503"),
+        screen.queryByText(SAVED_CONVERSATION_LOAD_ERROR),
       ).not.toBeInTheDocument();
     } finally {
       mockThreadState.messagesBlobUrl =
         "https://storage.example.com/thread.json";
+      consoleError.mockRestore();
+    }
+  });
+
+  it("shows readable copy without raw fetch errors when fetching messages throws", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    try {
+      render(<ShareUsageThreadDetail threadId="thread-1" />);
+      expect(
+        await screen.findByText(SAVED_CONVERSATION_LOAD_ERROR),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Failed to fetch/i)).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to load thread messages:",
+        expect.any(TypeError),
+      );
+    } finally {
       consoleError.mockRestore();
     }
   });
@@ -1204,7 +1245,14 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     try {
       renderSwarmDrawer(header);
 
-      expect(await screen.findByText(/Failed to fetch messages: 500/i)).toBeInTheDocument();
+      expect(
+        await screen.findByText(SAVED_CONVERSATION_LOAD_ERROR),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/500/)).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to load thread messages:",
+        expect.objectContaining({ message: "Failed to fetch messages: 500" }),
+      );
       await user.click(await within(header).findByRole("button", { name: "Share Swarm session" }));
       await user.click(await screen.findByRole("button", { name: "Copy link" }));
       expect(mockCopyToClipboard).toHaveBeenCalledWith(drawerShareUrl);

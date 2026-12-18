@@ -99,12 +99,7 @@ export const MCP_APPS_NO_CLAIMS_SURFACE: ResolvedMcpAppsCapabilities =
 export const MCP_APPS_COPILOT_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_COPILOT as ResolvedMcpAppsCapabilities;
 
-/**
- * Goose Desktop 1.38.0 captured MCP Apps surface. Goose renders MCP Apps and
- * exposes a rich HostContext (theme, display modes, style variables), but the
- * captured `ui/initialize.hostCapabilities` only advertised `openLinks`.
- * Keep the rest off until a probe demonstrates those bridge methods.
- */
+/** Use the SDK's verified Goose widget capabilities in the Playground. */
 export const MCP_APPS_GOOSE_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_GOOSE as ResolvedMcpAppsCapabilities;
 
@@ -140,14 +135,14 @@ export const MCP_APPS_SLACK_SURFACE: ResolvedMcpAppsCapabilities = {
 };
 
 /**
- * Gemini, from its first capture. Mirrors the catalog's
- * `gemini` row and the SDK's `MCP_APPS_GEMINI`.
+ * Gemini, from its first capture and run 2E88-130J. Mirrors the
+ * catalog's `gemini` row and the SDK's `MCP_APPS_GEMINI`.
  *
  * The host enforces CSP against the widget's declaration while advertising no
  * `sandbox` capability at all, which is why `sandboxPermissions` is false
- * beside true CSP values. `serverTools`, `updateModelContext` and
- * `downloadFile` are absent from `hostCapabilities` — a positive signal, not
- * an unasked question.
+ * beside true CSP values. `updateModelContext` and `downloadFile` are absent
+ * from `hostCapabilities` — a positive signal, not an unasked question.
+ * `serverTools` is advertised.
  */
 export const MCP_APPS_GEMINI_SURFACE: ResolvedMcpAppsCapabilities = {
   availableDisplayModes: ["inline", "fullscreen", "pip"],
@@ -157,14 +152,14 @@ export const MCP_APPS_GEMINI_SURFACE: ResolvedMcpAppsCapabilities = {
   resourceTeardown: false,
   toolInfo: true,
   openLinks: true,
-  serverTools: false,
+  serverTools: true,
   serverResources: true,
   logging: true,
   updateModelContext: false,
   message: true,
   sandboxPermissions: false,
   cspFrameDomains: true,
-  cspBaseUriDomains: false,
+  cspBaseUriDomains: true,
   resourcePrefersBorder: true,
   downloadFile: false,
   requestTeardown: false,
@@ -306,6 +301,16 @@ export const HOST_STYLE_CAPABILITIES = {
     mcpAppsCapabilities: {
       ...MCP_APPS_NO_CLAIMS_SURFACE,
       ...{
+        toolCancelled: true,
+        resourcePrefersBorder: true,
+        cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+        cspResourceDomains: {
+          script: true,
+          stylesheet: true,
+          image: true,
+          font: true,
+          media: true,
+        },
         hostContextChanged: true,
         resourceTeardown: true,
         toolInfo: true,
@@ -323,6 +328,15 @@ export const HOST_STYLE_CAPABILITIES = {
         safeAreaInsets: true,
         availableDisplayModes: ["inline", "fullscreen"],
         widgetDisplayModeRequests: "accept",
+        serverResourcesList: true,
+        contextDelivery: true,
+        messageContent: {
+          text: true,
+          image: false,
+          audio: false,
+          resource: false,
+          resourceLink: false,
+        },
         toolResult: {
           structuredContent: true,
           content: {

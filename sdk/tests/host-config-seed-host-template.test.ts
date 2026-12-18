@@ -202,9 +202,7 @@ describe("seedHostTemplate", () => {
         const serialized = JSON.parse(JSON.stringify(config));
         expect(serialized.progressiveToolDiscovery, id).toBe(expected);
         if (autoHosts.has(id)) {
-          expect(serialized, id).not.toHaveProperty(
-            "progressiveToolDiscovery"
-          );
+          expect(serialized, id).not.toHaveProperty("progressiveToolDiscovery");
         }
       }
     }
@@ -446,6 +444,21 @@ describe("seedHostTemplate", () => {
     expect(light.hostContext).not.toEqual(dark.hostContext);
   });
 
+  it("keeps the Copilot Desktop preset aligned with the backend after saving", () => {
+    const seeded = seedHostTemplate("github-copilot");
+    const bundled = BUNDLED_HOST_COMPAT_CATALOG.hostsById["github-copilot"];
+    const saved = canonicalizeHostConfigV2(seeded);
+    expect(saved.clientCapabilities).toEqual(bundled.clientCapabilities);
+    expect(saved.mcpProfile).toMatchObject(bundled.mcpProfile);
+    expect(saved.hostContext).toEqual(bundled.hostContext);
+    expect(saved.clientCapabilities).toMatchObject({
+      extensions: { "io.modelcontextprotocol/tasks": {} },
+    });
+    const { fonts } = bundled.hostContext.styles.css;
+    expect(fonts.match(/@font-face/g)).toHaveLength(10);
+    expect(fonts).not.toContain("localhost");
+  });
+
   it("keeps Goose HostContext style variables faithful to the raw probe", () => {
     const config = seedHostTemplate("goose", { theme: "dark" });
     const variables = (config.hostContext as any).styles.variables;
@@ -622,34 +635,59 @@ describe("seedHostTemplate", () => {
 
   it("keeps Goose host capabilities faithful to the raw probe", () => {
     const config = seedHostTemplate("goose", { theme: "dark" });
-    const apps = config.mcpProfile?.apps as any;
+    const apps = config.mcpProfile?.apps;
 
-    expect(config.hostCapabilitiesOverride).toEqual({ openLinks: {} });
+    // serverResources and logging were advertised.
+    expect(config.hostCapabilitiesOverride).toEqual({
+      openLinks: {},
+      serverTools: {},
+      serverResources: {},
+      logging: {},
+      message: { text: {} },
+    });
+    expect(apps?.sandbox?.sameOriginAppIframe).toBe(true);
     expect(apps?.mcpAppsOverrides).toMatchObject({
       openLinks: true,
-      serverTools: false,
-      serverResources: false,
-      logging: false,
+      serverTools: true,
+      hostContextChanged: true,
+      toolResult: {
+        structuredContent: true,
+        content: {
+          text: true,
+          image: true,
+          audio: true,
+          resource: true,
+          resourceLink: true,
+        },
+      },
+      serverResources: true,
+      serverResourcesList: false,
+      logging: true,
       updateModelContext: false,
-      message: false,
-      sandboxPermissions: false,
-      cspFrameDomains: false,
-      cspBaseUriDomains: false,
-      cspConnectDomains: { fetch: false, xhr: false },
-      cspResourceDomains: {
-        script: false,
-        stylesheet: false,
+      message: true,
+      messageContent: {
+        text: true,
         image: false,
-        font: false,
-        media: false,
+        audio: false,
+        resource: false,
+        resourceLink: false,
+      },
+      sandboxPermissions: false,
+      // All ten loaded only once declared in paired run AJMB-SK5W.
+      cspFrameDomains: true,
+      cspBaseUriDomains: true,
+      cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+      cspResourceDomains: {
+        script: true,
+        stylesheet: true,
+        image: true,
+        font: true,
+        media: true,
       },
       resourcePrefersBorder: true,
       downloadFile: false,
       requestTeardown: false,
     });
-    expect(apps?.mcpAppsOverrides.cspConnectDomains).not.toHaveProperty(
-      "websocket"
-    );
   });
 
   it("keeps Slack HostContext and capabilities faithful to the raw probe", () => {
