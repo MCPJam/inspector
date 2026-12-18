@@ -49,7 +49,7 @@ try {
 | `inference.baseUrls` | None | Non-secret provider base URLs (`anthropic`, `openai`, `ollama`, …). |
 | `inference.resolveMcpjam` | None | `() => Promise<{ baseUrl, projectId, projectName?, getAuth, headers? }>`, called once before every run, including BYOK. `baseUrl` is the app origin (not `/api/v1`), `projectId` a concrete id, `projectName` an optional display name for interactive prompts, `getAuth` returns the current bearer and is re-read for every mint, retry and revoke. `headers` go to MCPJam's API only. |
 | `upload` | `false` | When `true`, uploads results (conversation, tool calls, tool results, and spans) to MCPJam bound strictly to `suite.id`. Never matches by suite name or creates a suite. |
-| `filePath` | None | Optional suite file path included in the `mcpjam cloud eval run --file …` registration hint when `suite.id` is missing or unregistered. |
+| `filePath` | None | Optional suite file path included in the `mcpjam cloud eval run --file … --register-only` registration hint when `suite.id` is missing or unregistered. |
 | `hostTemplateId` | None | One host template to emulate (`claude-code`, `chatgpt`, …). |
 | `importApprovals` | None | `{ caseId, reason }[]` approving `approximated` imported cases for this run. |
 | `concurrency` | `1` | Iterations of one case in flight at once. Cases run sequentially. |

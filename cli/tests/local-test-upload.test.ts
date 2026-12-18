@@ -387,7 +387,7 @@ test("unresolved suite.id keeps the run local with the registration command", as
     assert.equal(process.exitCode, 4, out.stderr);
     assert.match(out.stdout, /Upload: kept local/);
     assert.match(out.stdout, /missing-suite/);
-    assert.match(out.stdout, /mcpjam cloud eval run --file /);
+    assert.match(out.stdout, /mcpjam cloud eval run --file .* --register-only/);
   } finally {
     await identity.close();
   }
@@ -428,7 +428,7 @@ test("unregistered case keeps the run local with the re-register command and exi
     assert.equal(process.exitCode, 4, out.stderr);
     assert.match(out.stdout, /Upload: kept local/);
     assert.match(out.stdout, /Re-register it first with/);
-    assert.match(out.stdout, /mcpjam cloud eval run --file /);
+    assert.match(out.stdout, /mcpjam cloud eval run --file .* --register-only/);
   } finally {
     await identity.close();
   }
@@ -568,7 +568,7 @@ cases:
     assert.match(out.stderr, /Add suite\.id to the suite file/);
     assert.match(
       out.stderr,
-      /mcpjam cloud eval run --file .*no-id\.yaml --project proj_1/
+      /mcpjam cloud eval run --file .*no-id\.yaml --project proj_1 --register-only/
     );
   } finally {
     process.exitCode = 0;

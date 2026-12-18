@@ -92,7 +92,7 @@ describe("uploadLocalEvalRun", () => {
       expect(outcome.message).toContain("checkout-smoke");
       expect(outcome.message).toContain("proj_123");
       expect(outcome.message).toContain(
-        "mcpjam cloud eval run --file suites/checkout.yaml --project proj_123"
+        "mcpjam cloud eval run --file suites/checkout.yaml --project proj_123 --register-only"
       );
     }
   });
@@ -110,6 +110,7 @@ describe("uploadLocalEvalRun", () => {
       expect(outcome.reason).toBe("missingSuiteId");
       expect(outcome.message).toContain("suite.id");
       expect(outcome.message).toContain("mcpjam cloud eval run --file");
+      expect(outcome.message).toContain("--register-only");
     }
   });
 
@@ -236,7 +237,7 @@ describe("uploadLocalEvalRun", () => {
       "mcpjam cloud eval trace --run run_1 --iteration <iteration-id> --project proj_1"
     );
     expect(buildRegisterSuiteCommand("suites/a.yaml", "proj_1")).toBe(
-      "mcpjam cloud eval run --file suites/a.yaml --project proj_1"
+      "mcpjam cloud eval run --file suites/a.yaml --project proj_1 --register-only"
     );
   });
 });

@@ -211,7 +211,7 @@ Results stay local by default. Pass `--upload` to upload the run (including conv
 - **Strict `suite.id` binding:** Uploads attach strictly to the suite file's `suite.id` in the target project. Local upload never matches by suite name, never creates a suite, and never adds cases that are missing from the registered suite. If `suite.id` is missing or not registered in that project, or if the local file contains a case the registered suite lacks, `--upload` keeps the run local, exits `4`, and tells you to register or re-register it first:
 
 ```bash
-mcpjam cloud eval run --file <path> --project <projectId>
+mcpjam cloud eval run --file <path> --project <projectId> --register-only
 ```
 
 - **Inspecting an uploaded run:** After a successful upload, the CLI prints the run ID, a link to the run in MCPJam, and the command to inspect the full trace:

@@ -57,7 +57,7 @@ function quoteShellArg(value: string): string {
 export function buildRegisterSuiteCommand(filePath?: string, projectId?: string): string {
   const target = filePath?.trim() ? quoteShellArg(filePath.trim()) : "<suite-file>";
   const projectFlag = projectId && projectId !== "default" ? ` --project ${quoteShellArg(projectId)}` : "";
-  return `mcpjam cloud eval run --file ${target}${projectFlag}`;
+  return `mcpjam cloud eval run --file ${target}${projectFlag} --register-only`;
 }
 
 export function buildEvalTraceCommand(runId: string, projectId?: string): string {
