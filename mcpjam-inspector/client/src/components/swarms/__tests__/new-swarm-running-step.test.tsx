@@ -179,6 +179,7 @@ import { toast } from "@/lib/toast";
 import { SwarmLiveStreamPane } from "../journey-run-results";
 import {
   NewSwarmRunningStep,
+  slotView,
   swarmCellHeadline,
   swarmRunGoalLabel,
   swarmRunningTitle,
@@ -376,7 +377,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 
     await screen.findByTestId("new-swarm-running-step");
     expect(screen.getByTestId("new-swarm-running-title")).toHaveTextContent(
-      "Swarm running 0 of 2 sessions",
+      "Swarm running: 0 of 2 sessions finished",
     );
     expect(
       screen.getByTestId("new-swarm-running-open-findings"),
@@ -1430,7 +1431,7 @@ describe("NewSwarmRunningStep — frame copy", () => {
         done: 0,
         total: 30,
       }),
-    ).toBe("Swarm running 0 of 30 sessions");
+    ).toBe("Swarm running: 0 of 30 sessions finished");
     expect(
       swarmRunningTitle({
         allTerminal: true,
@@ -1470,7 +1471,97 @@ describe("NewSwarmRunningStep — frame copy", () => {
         total: 15,
         stopped: true,
       }),
-    ).toBe("Swarm running 3 of 15 sessions");
+    ).toBe("Swarm running: 3 of 15 sessions finished");
+  });
+
+  it("distinguishes Didn't run from Ended early based on whether a transcript exists", () => {
+    expect(
+      swarmCellHeadline({
+        outcome: "failed",
+        primary: "failed",
+        goal: "Verify echo",
+      }),
+    ).toBe("Didn't run: Verify echo");
+    expect(
+      swarmCellHeadline({
+        outcome: "failed",
+        primary: "failed",
+        goal: "Verify echo",
+        hasTranscript: false,
+      }),
+    ).toBe("Didn't run: Verify echo");
+    expect(
+      swarmCellHeadline({
+        outcome: "failed",
+        primary: "failed",
+        goal: "Verify echo",
+        hasTranscript: true,
+      }),
+    ).toBe("Ended early: Verify echo");
+  });
+
+  it("uses live stream message count before Convex messageCount lands", () => {
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 2,
+      }).headline,
+    ).toBe("Ended early: Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 0,
+        sessionsLoaded: true,
+      }).headline,
+    ).toBe("Didn't run: Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 0,
+        sessionsLoaded: false,
+      }).headline,
+    ).toBe("Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 2,
+        sessionsLoaded: false,
+      }).headline,
+    ).toBe("Ended early: Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: {
+          ...failedSessionFixture,
+          messageCount: 0,
+          verdict: {
+            lifecycle: "broke",
+            verdict: "notEstablished",
+            reason: "executionFailed",
+            grading: { state: "settled" },
+          },
+        },
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 3,
+      }).headline,
+    ).toBe("Ended early: Verify echo");
   });
 
   it("leads each cell with the goal, not a score chip", () => {

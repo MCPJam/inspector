@@ -109,6 +109,7 @@ type RunLiveSnapshot = {
   cancelRequested?: boolean;
   cleanupPending?: boolean;
   sessions: AttributedSession[];
+  sessionsLoaded: boolean;
   stream: JourneyRunStreamState;
   summaryTotal: number;
   summaryDone: number;
@@ -179,7 +180,11 @@ export function swarmRunningTitle(args: {
   const shown =
     !args.allTerminal || args.succeeded > 0 ? args.done : args.succeeded;
   const count = args.total > 0 ? ` ${shown} of ${args.total} sessions` : "";
-  if (!args.allTerminal) return `Swarm running${count}`;
+  if (!args.allTerminal) {
+    return args.total > 0
+      ? `Swarm running: ${shown} of ${args.total} sessions finished`
+      : "Swarm running";
+  }
   if (args.stopped) return `Swarm stopped${count}`;
   if (args.succeeded > 0) return `Swarm finished${count}`;
   if (args.rateLimited > 0) return `Swarm could not run${count}`;
@@ -190,6 +195,8 @@ export function swarmCellHeadline(args: {
   outcome: CellView["outcome"];
   primary: string;
   goal: string;
+  /** Whether the session recorded any conversation before failing. */
+  hasTranscript?: boolean;
 }): string {
   const goal = args.goal.trim() || "session";
   if (args.outcome === "queued" || args.outcome === "pending") {
@@ -210,7 +217,7 @@ export function swarmCellHeadline(args: {
       : "Execution limited";
   }
   if (args.outcome === "failed") {
-    return `Broke: ${goal}`;
+    return args.hasTranscript ? `Ended early: ${goal}` : `Didn't run: ${goal}`;
   }
   return goal;
 }
@@ -367,11 +374,12 @@ function RunLiveBridge({
       runId,
     } as any,
   ) as JourneyRun | null | undefined;
-  const { results: sessionResults } = usePaginatedQuery(
+  const { results: sessionResults, status: sessionsStatus } = usePaginatedQuery(
     SWARM_QUERIES.listSessionsByJourneyRun as any,
     { journeyRunId: runId } as any,
-    { initialNumItems: Math.max(DEFAULT_PAGE_SIZE, 32) },
+    { initialNumItems: Math.max(DEFAULT_PAGE_SIZE, 50) },
   );
+  const sessionsLoaded = sessionsStatus !== "LoadingFirstPage";
   const swarmRunGroupId = run?.swarmRunGroupId;
   // The run tab of a settled wave mounts this bridge too; its stored credit
   // refusals are history and must not reopen the dialog on every visit. A run
@@ -422,6 +430,7 @@ function RunLiveBridge({
       cancelRequested: run.cancelRequested,
       cleanupPending: run.cleanupPending,
       sessions: attributed.sessions,
+      sessionsLoaded,
       stream,
       summaryTotal: summary.total,
       summaryDone: summary.succeeded + summary.failed + summary.rateLimited,
@@ -433,7 +442,7 @@ function RunLiveBridge({
       sessionsPerTarget: attributed.sessionsPerTarget,
       attempts: run.attempts ?? [],
     });
-  }, [hostName, onSnapshot, run, runId, sessionResults, stream]);
+  }, [hostName, onSnapshot, run, runId, sessionResults, sessionsLoaded, stream]);
 
   return null;
 }
@@ -503,8 +512,22 @@ export function slotView(args: {
   attempt?: SwarmAttemptOutcome | null;
   runStatus: string;
   goal: string;
+  liveMessageCount?: number;
+  sessionsLoaded?: boolean;
 }): CellView {
-  const { liveStatus, session, attempt, runStatus, goal } = args;
+  const {
+    liveStatus,
+    session,
+    attempt,
+    runStatus,
+    goal,
+    liveMessageCount,
+    sessionsLoaded = true,
+  } = args;
+  const recordedMessageCount = Math.max(
+    session?.messageCount ?? 0,
+    liveMessageCount ?? 0,
+  );
   const outcome = resolveSwarmCellOutcome({
     liveStatus,
     session,
@@ -523,12 +546,14 @@ export function slotView(args: {
       withdrawn: "failed",
     } as const;
     const mapped = execution[verdict.lifecycle];
+    const hasTranscript = recordedMessageCount > 0;
     return {
       outcome: mapped,
       headline: swarmCellHeadline({
         outcome: mapped,
         primary: mapped,
         goal,
+        hasTranscript,
       }),
       verdict,
     };
@@ -576,25 +601,18 @@ export function slotView(args: {
       }),
     };
   }
-  if (outcome === "failed" && (session?.messageCount ?? 0) === 0) {
-    return {
-      outcome: "failed",
-      headline: swarmCellHeadline({
-        outcome: "failed",
-        primary: "failed",
-        goal,
-      }),
-    };
-  }
-
   if (outcome === "failed") {
+    const transcriptKnown = recordedMessageCount > 0 || sessionsLoaded;
     return {
       outcome: "failed",
-      headline: swarmCellHeadline({
-        outcome: "failed",
-        primary: "failed",
-        goal,
-      }),
+      headline: transcriptKnown
+        ? swarmCellHeadline({
+            outcome: "failed",
+            primary: "failed",
+            goal,
+            hasTranscript: recordedMessageCount > 0,
+          })
+        : goal.trim() || "session",
     };
   }
   return {
@@ -670,6 +688,10 @@ function collectSessionSlots(args: {
       attemptByTargetSlot.get(`${columnKey}#${index}`) ??
       null;
 
+    const streamSession = snap.stream.sessions[chatSessionId] ?? fromEnvelope;
+    const liveMessageCount =
+      liveSessionTrace(streamSession)?.messages?.length ?? 0;
+
     slots.push({
       runId: run.runId,
       personaId: run.personaId,
@@ -686,6 +708,8 @@ function collectSessionSlots(args: {
         attempt,
         runStatus: snap.status,
         goal,
+        liveMessageCount,
+        sessionsLoaded: snap.sessionsLoaded,
       }),
     });
   }
@@ -865,6 +889,7 @@ export function NewSwarmRunningStep({
             );
           }) &&
           prev.sessionsPerTarget === snapshot.sessionsPerTarget &&
+          prev.sessionsLoaded === snapshot.sessionsLoaded &&
           prev.stream === snapshot.stream &&
           prev.columns.length === snapshot.columns.length &&
           prev.columns.every(

@@ -485,6 +485,14 @@ export function humanizeSwarmAttemptError(
         "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
     };
   }
+  if (errorCode === "persona_ended_before_start") {
+    return {
+      code: errorCode,
+      hasUserFacingMessage: true,
+      message:
+        "The simulated user ended the session before sending the first message, so your server was not tested. Run the session again.",
+    };
+  }
   if (errorCode && isOrgKeyPolicyRefusalCode(errorCode)) {
     return orgKeyPolicyRefusalInfo(errorCode);
   }
