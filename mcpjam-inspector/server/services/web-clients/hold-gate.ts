@@ -10,7 +10,7 @@ export type ConnectorHold = GrantHold & {
   turnId: string;
   runId: string;
   status: "active" | "held";
-  openedAt: number;
+  openedAt?: number;
 };
 
 export type HeldCall = ReturnType<typeof heldCall>;
@@ -24,7 +24,21 @@ export interface HoldGate extends Pick<DurableToolCallLedger, "settle"> {
     calls: HeldCall[],
   ): Promise<string[] | undefined>;
   refuse(calls: Array<HeldCall & { reason: string }>): Promise<void>;
-  forTurn(leaseId: string, turnId: string): Promise<LedgerEntry[]>;
+  forTurn(
+    leaseId: string,
+    turnId: string,
+  ): Promise<
+    Array<
+      | LedgerEntry
+      | (Omit<LedgerEntry, "state"> & {
+          state: "refused";
+          denial?: Pick<
+            import("../../utils/harness/harness-proxy-policy-enforcement.js").HarnessPolicyBlockRecord,
+            "reason" | "classification"
+          >;
+        })
+    >
+  >;
 }
 
 export function heldWindow(connector: WebConnector, hold?: ConnectorHold) {

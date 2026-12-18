@@ -25,6 +25,7 @@ type Replica = Omit<
 export async function lateCallAfterClick(options: {
   connectorId: string;
   turnId: string;
+  serverId?: string;
   journal: SendJournal;
   first: Replica;
   second: Replica;
@@ -47,7 +48,7 @@ export async function lateCallAfterClick(options: {
             connector: {
               connectorId,
               projectId: "fixture",
-              serverId: "echo",
+              serverId: options.serverId ?? "echo",
               auth: "capability",
             },
             upstream: { url: upstream.url, headers: {} },
