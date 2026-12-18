@@ -7,6 +7,7 @@ import { recordingOutcome } from "./evals/recording-outcome";
 import { trackIterationCalls } from "./evals/cancelled-turn-calls";
 import { createRunLiveness, type RunLiveness } from "./evals/run-liveness";
 import { serverRefusalText } from "../utils/listing-refusal.js";
+import { abortableSleep, settleWithin } from "../utils/run-supervisor/backoff.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
   collectDeclaredGradingFiles,
@@ -656,25 +657,18 @@ export type RunEvalSuiteOptions = {
   orgModelConfig?: ResolvedOrgModelConfig;
   orgModelConfigTarget?: ResolveOrgModelConfigTarget;
   convexClient: ConvexHttpClient;
-  /**
-   * Where the runner reads its run and writes the rows its recorder doesn't
-   * (`evals/run-backend.ts`). Absent: the Convex functions `convexClient`
-   * reaches. A run with no backend run row (`mcpjam test`) passes its own.
-   */
+  /** Run reads and the rows the recorder doesn't write (`evals/run-backend.ts`). Absent: Convex. */
   runBackend?: EvalRunBackend;
   /**
-   * The caller builds the model (`mcpjam test`: its own key or its MCPJam
-   * lease), so every model case runs in this process on the model this
-   * returns. No rail, saved selection, host model promotion or organization
-   * key policy of the runner's applies; the caller applied its own. Absent:
-   * the runner's rails (MCPJam `/stream`, org connections, the request's keys).
+   * The caller's model (`mcpjam test`: its own key or MCPJam lease), run in
+   * this process. No rail, saved selection, host promotion or org key policy
+   * of the runner's applies. Absent: the runner's rails.
    */
   createModel?: (modelDefinition: ModelDefinition) => LanguageModel;
-  /**
-   * How many iterations of one case run at once. Absent: the process's
-   * `MCPJAM_EVAL_ITERATION_CONCURRENCY` (`evals/iteration-pool.ts`).
-   */
+  /** Iterations of one case at once. Absent: `MCPJAM_EVAL_ITERATION_CONCURRENCY`. */
   iterationConcurrency?: number;
+  /** Cancels the run as a user cancel does, as soon as it aborts. */
+  abortSignal?: AbortSignal;
   convexHttpUrl: string;
   convexAuthToken: RunBearer;
   mcpClientManager: MCPClientManager;
@@ -1068,10 +1062,6 @@ function isolatedIterationTimeoutEnabled(): boolean {
 
 function isEvalRunStoppedError(error: unknown): error is EvalRunStoppedError {
   return error instanceof EvalRunStoppedError;
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 type ToolSet = Record<string, any>;
@@ -3348,10 +3338,7 @@ export async function runIterationUnderBudget<T>(args: {
     // The grace window below is for UNWINDING — letting partial writes land —
     // not for deciding a verdict.
     if (handle.firedClock() === "iteration") {
-      await Promise.race([
-        running,
-        delay(args.graceMs).then(() => ({ kind: "grace" as const })),
-      ]);
+      await settleWithin(running, args.graceMs);
       await args.onTimeout(handle.elapsedMs());
       return args.timedOutOutcome();
     }
@@ -4427,6 +4414,7 @@ export const runEvalSuiteWithAiSdk = async ({
   runBackend: providedRunBackend,
   createModel,
   iterationConcurrency,
+  abortSignal: callerSignal,
   convexHttpUrl,
   convexAuthToken,
   mcpClientManager,
@@ -4525,6 +4513,8 @@ export const runEvalSuiteWithAiSdk = async ({
       abortController.abort(error);
     }
   };
+  if (callerSignal?.aborted) abortRun(RUN_CANCELLED_ERROR);
+  callerSignal?.addEventListener("abort", () => abortRun(RUN_CANCELLED_ERROR), { once: true });
 
   const resolveEvalTasks = (manager: MCPClientManager) => {
     const evalInputAnswers = inputAnswerResolverOf(manager);
@@ -4761,7 +4751,7 @@ export const runEvalSuiteWithAiSdk = async ({
       }
     }
 
-    let stopControls = false;
+    const controls = new AbortController();
     let stopRunDeadline: (() => void) | undefined;
 
     // One read of the run's status. User cancellation, or a `timed_out`
@@ -5057,9 +5047,9 @@ export const runEvalSuiteWithAiSdk = async ({
     // elsewhere (e.g. a sibling worker), both abort the run with a reason.
     const createCancellationChecker = async () => {
       if (!runLiveness) return; // Quick runs can't be cancelled
-      while (!stopControls) {
-        await delay(EVAL_CANCEL_POLL_MS);
-        if (stopControls) return;
+      while (!controls.signal.aborted) {
+        await abortableSleep(EVAL_CANCEL_POLL_MS, controls.signal);
+        if (controls.signal.aborted) return;
         await runLiveness.check();
       }
     };
@@ -5067,7 +5057,7 @@ export const runEvalSuiteWithAiSdk = async ({
     // Periodic liveness ping so the run isn't reaped as stalled while working.
     const createHeartbeatLoop = async () => {
       if (runId === null) return;
-      while (!stopControls) {
+      while (!controls.signal.aborted) {
         try {
           await runBackend.heartbeat({ runId });
         } catch (error) {
@@ -5076,7 +5066,7 @@ export const runEvalSuiteWithAiSdk = async ({
             error: error instanceof Error ? error.message : String(error),
           });
         }
-        await delay(EVAL_HEARTBEAT_MS);
+        await abortableSleep(EVAL_HEARTBEAT_MS, controls.signal);
       }
     };
 
@@ -5144,10 +5134,7 @@ export const runEvalSuiteWithAiSdk = async ({
 
         // Give in-flight iterations a brief grace to settle after the abort
         // before we finalize, so partial rows can flush.
-        await Promise.race([
-          Promise.allSettled(testPromises),
-          delay(EVAL_ABORT_GRACE_MS),
-        ]);
+        await settleWithin(Promise.allSettled(testPromises), EVAL_ABORT_GRACE_MS);
         if (recorder) {
           await recorder.finalize({
             status: error.terminalStatus,
@@ -5163,7 +5150,7 @@ export const runEvalSuiteWithAiSdk = async ({
         // Before the heartbeat stops: the run stays alive while it cleans up.
         await runRunCleanupOnce(runPhases, testPromises);
       } finally {
-        stopControls = true;
+        controls.abort();
         stopRunDeadline?.();
         caseLane.leave();
         void heartbeatLoop;
