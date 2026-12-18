@@ -496,38 +496,43 @@ describe("RunResultPage", () => {
     );
   });
 
-  it("shares an iteration with the column it ran on", async () => {
-    const user = userEvent.setup();
-    vi.mocked(copyToClipboard).mockResolvedValue(true);
-    const projectId = "projectsource1234";
-    render(
-      <AppRouteReactContext.Provider
-        value={{
-          activeProject: { sharedProjectId: projectId, name: "Commerce" },
-          isAuthenticated: true,
-          workOsUser: { id: "user" },
-        }}
-      >
-        <RunResultPage
-          suiteId="suite"
-          runId="one"
-          resultPage={{ caseKey: "refund", iterationId: "it2" }}
-          run={routeRun}
-          runs={runs}
-          allIterations={iterations}
-          hostNamesById={names}
-          loading={false}
-          projectId={projectId}
-          decisionSummaryEnabled
-        />
-      </AppRouteReactContext.Provider>,
-    );
-    await user.click(screen.getByRole("button", { name: "Share" }));
-    await user.click(screen.getByRole("button", { name: "Copy link" }));
-    expect(copyToClipboard).toHaveBeenCalledWith(
-      `${window.location.origin}/p/${projectId}/evaluate/suite/suite/runs/one/cases/refund/iterations/it2?target=two%7Egpt`,
-    );
-  });
+  it.each(["", "previewTab=benchmarks&benchmark=suite"])(
+    "shares an iteration with its column and verified origin '%s'",
+    async (origin) => {
+      mocks.flag.value = !origin;
+      const user = userEvent.setup();
+      vi.mocked(copyToClipboard).mockResolvedValue(true);
+      const projectId = "projectsource1234";
+      render(
+        <AppRouteReactContext.Provider
+          value={{
+            activeProject: { sharedProjectId: projectId, name: "Commerce" },
+            isAuthenticated: true,
+            workOsUser: { id: "user" },
+          }}
+        >
+          <PreviewResultSearch.Provider value={origin}>
+            <RunResultPage
+              suiteId="suite"
+              runId="one"
+              resultPage={{ caseKey: "refund", iterationId: "it2" }}
+              run={routeRun}
+              runs={runs}
+              allIterations={iterations}
+              hostNamesById={names}
+              loading={false}
+              projectId={projectId}
+              decisionSummaryEnabled
+            />
+          </PreviewResultSearch.Provider>
+        </AppRouteReactContext.Provider>,
+      );
+      await user.click(screen.getByRole("button", { name: "Share" }));
+      await user.click(screen.getByRole("button", { name: "Copy link" }));
+      expect(copyToClipboard).toHaveBeenCalledWith(
+        `${window.location.origin}/p/${projectId}/evaluate/suite/suite/runs/one/cases/refund/iterations/it2?target=two%7Egpt${origin ? "&" + origin : ""}`,
+      );
+    });
 
   it("hides Edit test case without edit rights", () => {
     renderPage({ caseKey: "refund" }, { onEditCase: undefined });
