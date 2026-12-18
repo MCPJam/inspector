@@ -148,6 +148,7 @@ export function hostedJourneyDriver(
   ctx: Context,
   snapshot?: Simulation["snapshot"],
   recheck?: () => Promise<void>,
+  skills?: import("./benchmark-driver.js").BenchmarkIteration["skills"],
 ) {
   if (
     ctx.harness ||
@@ -172,20 +173,31 @@ export function hostedJourneyDriver(
       slot,
     }: Assistant) {
       const offset = ctx.acc.messageHistory.length;
+      const prepared = skills && promptIndex > 0
+        ? await skills.prepare(promptIndex)
+        : ctx.prepared;
+      let authorized = false;
+      const check = skills ? async () => {
+        await skills.check(promptIndex);
+        authorized = true;
+      } : recheck;
       const outcome = await driveHostedEvalTurn({
         ...ctx,
+        prepared,
         prompt,
         promptIndex,
         abortSignal: signal,
         maxSteps: caps.maxSteps,
         extraBodyFields: {
           ...ctx.extraBodyFields,
-          ...journeyFields(slot, caps, recheck),
+          ...journeyFields(slot, caps, check),
         },
       });
       if (outcome.kind === "cancelled")
         throw new DOMException("Journey cancelled", "AbortError");
+      if (skills && authorized) await skills.record(prepared, promptIndex);
       if (outcome.kind === "failed") throw new JourneyTurnFailure(outcome);
+      if (skills && !authorized) throw new Error("The Journey turn was not authorized.");
       return (
         extractFinalAssistantMessage(ctx.acc.messageHistory.slice(offset)) ?? ""
       );
