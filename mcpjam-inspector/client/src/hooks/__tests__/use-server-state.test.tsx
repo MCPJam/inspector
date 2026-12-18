@@ -1999,7 +1999,7 @@ describe("useServerState OAuth callback failures", () => {
 
       act(() => result.current.handleRuntimeDisconnect("demo-server"));
 
-      const record = localStorage.getItem("mcp-oauth-abandoned-sign-ins");
+      const record = localStorage.getItem("mcp-oauth-abandoned-sign-in-hashes");
       expect(record).toContain("stateHash");
       expect(JSON.stringify({ ...localStorage })).not.toContain(
         "cancelled-state"

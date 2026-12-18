@@ -11,7 +11,7 @@ export const REPLACED_SIGN_IN_MESSAGE =
 // browser tab stays open and can still finish. Kept in localStorage so the
 // notice survives a renderer reload, and bounded so tabs that never return do
 // not pile up.
-const STORAGE_KEY = "mcp-oauth-abandoned-sign-ins";
+const STORAGE_KEY = "mcp-oauth-abandoned-sign-in-hashes";
 const MAX_ENTRIES = 20;
 const RETENTION_MS = 24 * 60 * 60 * 1000;
 
