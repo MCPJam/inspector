@@ -10,7 +10,7 @@ import {
 } from "@mcpjam/sdk/contract";
 import {
   PREDICATE_KIND_LABELS,
-  UNOFFERED_PREDICATE_KINDS,
+  UNOFFERED_ASSERTION_KINDS,
   blankPredicate,
 } from "@/shared/predicate-kinds";
 import { WIDGET_ASSERTION_LABELS } from "@/shared/steps";
@@ -65,7 +65,7 @@ it("covers every predicate, widget assertion and action once, each with an icon"
       .sort(),
   ).toEqual(
     Object.keys(PREDICATE_KIND_LABELS)
-      .filter((k) => !UNOFFERED_PREDICATE_KINDS.has(k as never))
+      .filter((k) => !UNOFFERED_ASSERTION_KINDS.has(k as never))
       .map((k) => `check:${k}`)
       .sort(),
   );
