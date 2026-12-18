@@ -107,7 +107,7 @@ export function resolveCreditSpotlightModel(
     };
   }
 
-  if (canManageBilling && autoTopupStatus === "needs_attention") {
+  if ((canManageBilling || canBuyCredits) && autoTopupStatus === "needs_attention") {
     return {
       persona: "declined_card",
       creditState,
@@ -169,7 +169,7 @@ export function resolveCreditSpotlightModel(
     };
   }
 
-  if (!canManageBilling) {
+  if (!canManageBilling && !canBuyCredits) {
     return {
       persona: "paid_member",
       creditState,
@@ -187,7 +187,7 @@ export function resolveCreditSpotlightModel(
 
   const autoReloadOn = autoTopupStatus === "enrolled";
 
-  if (plan === "pro") {
+  if (plan === "pro" && canManageBilling) {
     const showRepeatThreeCtas =
       hasPurchaseHistory && !autoReloadOn && canBuyCredits;
     if (showRepeatThreeCtas) {

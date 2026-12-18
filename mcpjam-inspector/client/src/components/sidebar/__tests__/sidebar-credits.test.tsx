@@ -63,6 +63,11 @@ vi.mock("@/hooks/useAutoTopup", () => ({
   useAutoTopup: () => ({ view: undefined }),
 }));
 
+vi.mock("@/hooks/useOrganizations", () => ({
+  useOrganizationQueries: () => ({ sortedOrganizations: [] }),
+  canManageOrgCredits: () => false,
+}));
+
 vi.mock("@/hooks/use-upgrade-request-recipients", () => ({
   useUpgradeRequestRecipients: () => ({ recipients: [], isLoading: false }),
 }));

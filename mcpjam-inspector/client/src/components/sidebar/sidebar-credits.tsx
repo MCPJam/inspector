@@ -14,6 +14,10 @@ import {
 } from "@/components/ui/sidebar";
 import { CoinStackIcon } from "@/components/ui/coin-stack-icon";
 import { useAutoTopup } from "@/hooks/useAutoTopup";
+import {
+  canManageOrgCredits,
+  useOrganizationQueries,
+} from "@/hooks/useOrganizations";
 import { useCreditBalance } from "@/hooks/useCreditBalance";
 import { useEvalIterationQuota } from "@/hooks/use-eval-iteration-quota";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
@@ -91,15 +95,21 @@ export function SidebarCredits({
       organizationId: isGuest ? null : organizationId,
       enabled: !isGuest && Boolean(organizationId),
     });
+  const { sortedOrganizations } = useOrganizationQueries({
+    isAuthenticated: !isGuest && Boolean(organizationId),
+  });
+  const activeOrg = organizationId
+    ? (sortedOrganizations.find((org) => org._id === organizationId) ?? null)
+    : null;
+  const canManageCredits =
+    billingStatus?.canManageBilling === true || canManageOrgCredits(activeOrg);
   const plan = billingStatus?.effectivePlan;
   const isPaid = plan !== undefined && isPaidPlan(plan);
   const { view: autoTopupView } = useAutoTopup(
-    !isGuest && isPaid && billingStatus?.canManageBilling
-      ? organizationId
-      : null,
+    !isGuest && isPaid && canManageCredits ? organizationId : null,
   );
   const { recipients: ownerRecipients } = useUpgradeRequestRecipients(
-    !isGuest && !billingStatus?.canManageBilling ? organizationId : null,
+    !isGuest && !canManageCredits ? organizationId : null,
   );
 
   // Settled with nothing to show. Rendering the row anyway leaves a permanent
@@ -142,7 +152,7 @@ export function SidebarCredits({
 
   const isFreePlan = plan !== undefined && !isPaidPlan(plan);
   const canBuyCredits =
-    billingStatus?.canManageBilling === true &&
+    canManageCredits &&
     balance?.topUpEligible !== false &&
     balance?.walletLocked !== true;
 
