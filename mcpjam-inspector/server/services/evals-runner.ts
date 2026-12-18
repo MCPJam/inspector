@@ -7816,9 +7816,8 @@ const runHostedIterationWithBrowser = async (
       browserProfileId: resolvedExecution.browserProfileId,
       ...(abortSignal ? { signal: abortSignal } : {}),
     });
-    builtInTools = await buildBuiltInTools(
-      sandboxBinding,
-      browserSandboxBinding,
+    builtInTools = page.guardInteraction(
+      await buildBuiltInTools(sandboxBinding, browserSandboxBinding),
     );
 
     const prepareTurn = (previewSkillTarget?: SuiteRunRecorder["previewSkillTarget"]) => prepareChatV2({

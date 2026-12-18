@@ -23,6 +23,7 @@ import {
   toolNamesNamedByCase,
 } from "./page-tool-evidence.js";
 import type { ToolCall } from "../../../shared/eval-matching.js";
+import type { ToolSet } from "ai";
 import { ensureHostedConversationSession } from "../../utils/built-in-tools/browser.js";
 import type { BrowserSessionHandle } from "../browserd/browser-session.js";
 import type { BrowserdCommandResponse } from "../browserd/browserd-codec.js";
@@ -246,6 +247,48 @@ function projectIdOf(target: unknown): string | undefined {
  * page tools under the site's own names. With no page every part is a no-op,
  * so a run without one grades exactly as before.
  */
+/**
+ * `browser_act` verbs that change the page. Looking and moving around (scroll,
+ * hover) stay allowed, and so does dismissing a dialog, which only cancels.
+ */
+const INTERACTION_VERBS: ReadonlySet<string> = new Set([
+  "click",
+  "type",
+  "press",
+  "drag",
+  "select",
+  "fill_form",
+  "accept_dialog",
+]);
+
+/**
+ * Refuse clicking and typing on a page whose environment leaves interaction
+ * off, so the agent cannot press by hand a button a page tool would press.
+ * The run's browser rule cannot say this: it decides by tool and origin, and
+ * `browser_act` carries both clicking and scrolling.
+ */
+function withoutInteraction(tools: ToolSet): ToolSet {
+  const act = tools.browser_act;
+  if (!act?.execute) return tools;
+  const execute = act.execute;
+  return {
+    ...tools,
+    browser_act: {
+      ...act,
+      execute: (input, options) => {
+        const verb = (input as { verb?: unknown } | undefined)?.verb;
+        return typeof verb === "string" && INTERACTION_VERBS.has(verb)
+          ? {
+              error:
+                `interaction_not_allowed: clicking and typing are off on this page, so "${verb}" was not run. ` +
+                "Use the page's own tools instead.",
+            }
+          : execute(input, options);
+      },
+    },
+  };
+}
+
 export function iterationPage(page: EvalEnvironmentPage | undefined) {
   const pageToolNames = new Map<string, string>();
   let session: BrowserSessionHandle | undefined;
@@ -258,6 +301,11 @@ export function iterationPage(page: EvalEnvironmentPage | undefined) {
         projectId: projectIdOf(target),
         ...(iterationId ? { iterationId: String(iterationId) } : {}),
       });
+    },
+    /** The iteration's tools, with clicking and typing off unless allowed. */
+    guardInteraction(tools: ToolSet | undefined): ToolSet | undefined {
+      if (!session || !tools || page?.allowInteraction === true) return tools;
+      return withoutInteraction(tools);
     },
     /** Fields for `resolveHostTools`' context; empty until a page is open. */
     toolContext() {

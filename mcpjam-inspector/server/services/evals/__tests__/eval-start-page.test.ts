@@ -11,6 +11,7 @@ import type { BrowserCommand } from "../../browserd/protocol.js";
 import {
   openEvalStartPage,
   openIterationStartPage,
+  iterationPage,
   START_PAGE_FAILED_CODE,
 } from "../eval-start-page.js";
 import { environmentPageFromLaunch } from "../environment-page.js";
@@ -263,5 +264,58 @@ describe("environmentPageFromLaunch", () => {
     );
     expect(environmentPageFromLaunch({ configSnapshot: {} })).toBeUndefined();
     expect(environmentPageFromLaunch(undefined)).toBeUndefined();
+  });
+});
+
+describe("iterationPage.guardInteraction", () => {
+  const act = vi.fn(async (input: { verb: string }) => ({ did: input.verb }));
+  const tools = () =>
+    ({ browser_act: { execute: act }, browser_navigate: {} }) as never;
+  const opened = async (page: {
+    startUrl: string;
+    allowInteraction?: boolean;
+  }) => {
+    ensureSessionMock.mockResolvedValueOnce(fakeBrowser(ok()).handle);
+    const iteration = iterationPage(page);
+    await iteration.open({
+      harness: false,
+      browserAdvertised: true,
+      box: {
+        sandboxRowId: "row-desktop",
+        sandboxId: "sbx-desktop",
+        runtimeKind: "desktop-browser",
+      },
+      bearer: "bearer",
+      target: { projectId: "project-1" },
+      iterationId: "iter-1",
+    });
+    return iteration;
+  };
+  const run = (guarded: unknown, verb: string) =>
+    (
+      guarded as {
+        browser_act: { execute: (i: unknown, o: unknown) => unknown };
+      }
+    ).browser_act.execute({ verb }, {});
+
+  it("refuses clicking and typing when the page leaves interaction off", async () => {
+    const guarded = (await opened({ startUrl: URL })).guardInteraction(tools());
+    expect(await run(guarded, "click")).toEqual({
+      error: expect.stringMatching(
+        /^interaction_not_allowed: .*"click" was not run/,
+      ),
+    });
+    expect(await run(guarded, "fill_form")).toHaveProperty("error");
+    expect(await run(guarded, "scroll")).toEqual({ did: "scroll" });
+    expect(await run(guarded, "dismiss_dialog")).toEqual({
+      did: "dismiss_dialog",
+    });
+  });
+
+  it("leaves the tools alone when interaction is on, or there is no page", async () => {
+    const allowed = await opened({ startUrl: URL, allowInteraction: true });
+    const set = tools();
+    expect(allowed.guardInteraction(set)).toBe(set);
+    expect(iterationPage(undefined).guardInteraction(set)).toBe(set);
   });
 });
