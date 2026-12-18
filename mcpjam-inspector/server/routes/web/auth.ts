@@ -29,6 +29,7 @@ import {
 import {
   setManagerAuthorizedCredentials,
   setManagerConnections,
+  setManagerServerLabels,
 } from "../../utils/mcp-connections.js";
 import {
   accountSetGroup,
@@ -3342,6 +3343,7 @@ export async function createAuthorizedManager(
   if (swarmScope) {
     swarmMcpTrafficByManager.set(manager, swarmTraffic);
   }
+  setManagerServerLabels(manager, serverNamesById);
   setManagerOrganization(manager, batch.organizationId);
   registerInputAnswerConnection(manager, async (inputAnswers) => {
     const connection = await createAuthorizedManager(

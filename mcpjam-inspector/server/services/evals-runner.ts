@@ -1,3 +1,5 @@
+import { startupDeadline, withinStartup } from "../utils/harness/first-prompt.js";
+import { ServerNotConnected } from "../utils/harness/client-readiness.js";
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { recordingOutcome } from "./evals/recording-outcome";
@@ -44,7 +46,7 @@ import { assertOrgModelAllowed } from "@mcpjam/sdk/model-factory";
 import { buildGuardedOrgModel } from "../utils/guarded-org-model.js";
 import { modelWorkloadFor } from "../utils/model-workload.js";
 import { resolvePairedPin } from "./evals/paired-pin";
-import { listBaseServers } from "../utils/mcp-connections.js";
+import { listBaseServers, managerServerLabel } from "../utils/mcp-connections.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { isCreditExhaustion } from "../../shared/credit-exhaustion.js";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "../../shared/native-harness-trial.js";
@@ -756,12 +758,13 @@ export type EvalIterationOutcome = {
    */
   leftRecording?: true;
   incompleteSkillListing?: boolean;
+  incompleteToolListing?: boolean;
 };
 
 type GradeableEvalIterationOutcome =
   Pick<
     EvalIterationOutcome,
-    "infraError" | "leftRecording" | "skipped" | "timedOut" | "incompleteSkillListing"
+    "infraError" | "leftRecording" | "skipped" | "timedOut" | "incompleteSkillListing" | "incompleteToolListing"
   > & { evaluation: Pick<EvaluationResult, "passed"> };
 
 export function summarizeGradeableEvalIterations(
@@ -773,6 +776,7 @@ export function summarizeGradeableEvalIterations(
       outcome.infraError ||
       outcome.leftRecording ||
       outcome.incompleteSkillListing ||
+      outcome.incompleteToolListing ||
       outcome.skipped
     ) continue;
     summary.total += 1;
@@ -1269,6 +1273,11 @@ function getServerLabelForEvalError(
       entry.projectServerId?.toLowerCase() === serverId.toLowerCase(),
   );
   return binding?.serverName || serverId;
+}
+
+function readinessLabel(manager: MCPClientManager, id: string, environment: RunEvalSuiteOptions["config"]["environment"] | undefined) {
+  const label = getServerLabelForEvalError(id, environment);
+  return label === id ? managerServerLabel(manager, id) || id : label;
 }
 
 /** Each selected server's name for the model's server instructions. */
@@ -2061,6 +2070,7 @@ class HarnessIterationRecordError extends Error {}
  * runners, which lack the outer try/catch the AI-SDK runners have.
  */
 async function persistSetupFailedIteration(args: {
+  incompleteToolListing?: boolean;
   iterationId: string | undefined;
   runStartedAt: number;
   errorMessage: string;
@@ -2099,6 +2109,10 @@ async function persistSetupFailedIteration(args: {
     // says the harness never got to the question, which is what validity
     // aggregation needs in order to withhold a verdict instead of inventing one.
     status: "setup_failed" as const,
+    ...(args.incompleteToolListing ? {
+      incompleteToolListing: true,
+      errorDetails: JSON.stringify({ code: "server_not_connected" }),
+    } : {}),
     startedAt: args.runStartedAt,
     error: args.errorMessage,
     ...(args.errorDetails ? { errorDetails: args.errorDetails } : {}),
@@ -2187,6 +2201,7 @@ async function persistCaseRefusal(args: {
         runStartedAt: args.runStartedAt,
         errorMessage,
         expectedRefusal,
+        incompleteToolListing: args.refusal instanceof ServerNotConnected,
         iterationMetadataBase: {},
         stageCase: buildStageAuthoredCase({
           test: args.test,
@@ -2211,6 +2226,7 @@ async function persistCaseRefusal(args: {
  * whose write failed.
  */
 async function persistRunSetupFailure(args: {
+  incompleteToolListing: boolean;
   runId: string;
   convexClient: ConvexHttpClient;
   recorder: SuiteRunRecorder | null;
@@ -2263,6 +2279,7 @@ async function persistRunSetupFailure(args: {
           iterationId,
           runStartedAt: args.runStartedAt,
           errorMessage: args.errorMessage,
+          incompleteToolListing: args.incompleteToolListing,
           iterationMetadataBase: {},
           ...(test
             ? {
@@ -2562,6 +2579,8 @@ type EvalOrgLocalUsageContext = {
 };
 
 type RunIterationBackendParams = RunIterationBaseParams & {
+  managerSetupMs?: number;
+  harnessDeadlineAt?: number;
   harnessExecutionTarget?: LocalHarnessExecutionTarget;
   convexHttpUrl: string;
   convexAuthToken: RunBearer;
@@ -2979,6 +2998,9 @@ async function resolveOrgByokEvalRuntime(args: {
 const runHostedIteration = async (
   params: RunIterationBackendParams & { emit?: StreamEmit },
 ): Promise<EvalIterationOutcome> => {
+  // Shared discovery consumes budget once per client. Time queued behind
+  // other iterations is not part of this client's startup.
+  params = { ...params, harnessDeadlineAt: startupDeadline(Date.now(), params.managerSetupMs) };
   // First pinned turn's per-call render-budget override (mirrors the local
   // runner's harness creation).
   const pinnedRenderTimeoutMs = resolveEvalTestCase(
@@ -3385,6 +3407,7 @@ const executeTestCase = async (params: {
   gradingMode?: GradingEngineMode;
   /** The run's frozen execution budgets (see RunEvalSuiteOptions). */
   budgets: ResolvedExecutionBudgets;
+  managerSetupMs?: number;
   /** Pre-computed tool exposure signals for metadata stamping. */
   toolSignals?: ToolExposureSignals;
   setupSignals?: StageSetupSignals;
@@ -3445,6 +3468,7 @@ const executeTestCase = async (params: {
     gradingMode,
     budgets,
     toolSignals,
+    managerSetupMs,
     setupSignals,
     setupSpans,
     setupAudit,
@@ -4109,6 +4133,7 @@ const executeTestCase = async (params: {
         (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
           runHostedIteration({
             ...backendParams,
+            managerSetupMs,
             sandboxWait,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
@@ -4187,6 +4212,7 @@ const executeTestCase = async (params: {
         (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
           runHostedIteration({
             ...backendParams,
+            managerSetupMs,
             sandboxWait,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
@@ -4505,6 +4531,7 @@ export const runEvalSuiteWithAiSdk = async ({
       manager: MCPClientManager,
       observer: RunSetupObserver,
     ) => {
+      const managerStartedAt = Date.now();
       const evalTasksSeam = resolveEvalTasks(manager);
       let resolvedToolPolicyWarnings: string[] | undefined;
       // When a host policy is present we need the full tool set (including
@@ -4513,7 +4540,8 @@ export const runEvalSuiteWithAiSdk = async ({
       //   2. Keep app-only tools when the host opted out of visibility filtering.
       // Without this, getToolsForAiSdk pre-strips app-only tools and the policy
       // sees a partial set — drops are reported as 0 even when tools were hidden.
-      const tools = await getEvalToolsForAiSdkOrThrow({
+      const tools = await withinStartup(startupDeadline(managerStartedAt), harnessOfHostConfig(suiteHostConfig),
+        serverIds.map(id => readinessLabel(manager, id, config.environment)), () => getEvalToolsForAiSdkOrThrow({
         mcpClientManager: manager,
         serverIds,
         includeAppOnly: Boolean(hostExecutionPolicy),
@@ -4528,7 +4556,7 @@ export const runEvalSuiteWithAiSdk = async ({
         ...(descriptionOverrides
           ? { toolDescriptionOverrides: descriptionOverrides }
           : {}),
-      });
+      }));
       const toolAnnotations: ToolAnnotationsLookup = new Map();
       if (toolPolicy) {
         const uncachedServerIds = serverIds.filter(
@@ -4611,6 +4639,7 @@ export const runEvalSuiteWithAiSdk = async ({
       return {
         tools,
         evalTasksSeam,
+        managerSetupMs: Date.now() - managerStartedAt,
         toolAnnotations,
         resolvedToolPolicyWarnings,
         resolvedToolSignals,
@@ -4807,6 +4836,7 @@ export const runEvalSuiteWithAiSdk = async ({
       return runTestCase({
         ...(runId ? { admission: caseAdmission(caseLane) } : {}),
         test,
+        managerSetupMs: setup.managerSetupMs,
         budgets,
         tools,
         selectedServers: serverIds,
@@ -4894,6 +4924,7 @@ export const runEvalSuiteWithAiSdk = async ({
             replySetup = await setupFor(manager);
           } catch (cause) {
             abortController.signal.throwIfAborted();
+            if (cause instanceof ServerNotConnected) throw cause;
             throw new SavedReplyConnectionError(
               "MCPJam couldn't connect with this case's saved replies. Check the case's servers and try again.",
               { cause },
@@ -5092,6 +5123,7 @@ export const runEvalSuiteWithAiSdk = async ({
         if (
           runId === null &&
           (result.reason instanceof HarnessIterationRecordError ||
+            result.reason instanceof ServerNotConnected ||
             result.reason instanceof SavedReplyConnectionError)
         ) {
           throw result.reason;
@@ -5116,9 +5148,10 @@ export const runEvalSuiteWithAiSdk = async ({
         } else {
           logger.error("[evals] Test case failed:", result.reason);
         }
-        // Count as one failed test
-        summary.total += 1;
-        summary.failed += 1;
+        if (!(result.reason instanceof ServerNotConnected)) {
+          summary.total += 1;
+          summary.failed += 1;
+        }
         // A refused model selection or an unreadable client profile never
         // started an iteration, and a refused job token stops the case's loop
         // with its later rows unstarted. Without this, those pre-created rows
@@ -5130,6 +5163,7 @@ export const runEvalSuiteWithAiSdk = async ({
           refusedTest &&
           (result.reason instanceof ModelResolutionRefusalError ||
             result.reason instanceof InvalidClientProfileError ||
+            result.reason instanceof ServerNotConnected ||
             result.reason instanceof SavedReplyConnectionError ||
             result.reason instanceof FrozenRunRefusalError ||
             result.reason instanceof LiveSkillStartError ||
@@ -5196,6 +5230,7 @@ export const runEvalSuiteWithAiSdk = async ({
     if (runId !== null) {
       try {
         await persistRunSetupFailure({
+          incompleteToolListing: error instanceof ServerNotConnected,
           runId,
           convexClient,
           recorder,
@@ -6981,6 +7016,7 @@ const runLocalIteration = async ({
 // runIterationViaBackendWithBrowser + streamIterationViaBackendWithBrowser pair.
 const runHostedIterationWithBrowser = async (
   {
+    harnessDeadlineAt,
     harnessExecutionTarget,
     test,
     runIndex,
@@ -7608,7 +7644,9 @@ const runHostedIterationWithBrowser = async (
                 }
               : { iterationId: String(iterationId) }),
             ...(abortSignal ? { signal: abortSignal } : {}),
-          }, phases);
+          }, phases, (waitMs) => {
+            if (harnessDeadlineAt !== undefined) harnessDeadlineAt += waitMs;
+          });
           return result.ok
             ? {
                 ok: true as const,
@@ -7729,7 +7767,8 @@ const runHostedIterationWithBrowser = async (
       browserSandboxBinding,
     );
 
-    prepared = await prepareChatV2({
+    prepared = await withinStartup(harnessDeadlineAt, resolvedExecution.harness,
+      selectedServers.map(id => readinessLabel(mcpClientManager, id, environment)), () => prepareChatV2({
       ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
       mcpClientManager,
       selectedServers,
@@ -7773,7 +7812,7 @@ const runHostedIterationWithBrowser = async (
       skills: turnSkills.skills,
       priorMessages: [],
       ...(builtInTools ? { builtInTools } : {}),
-    });
+    }));
     // PR 4d review fix (Codex P2 / Cursor Medium): same persistence
     // prefix shape as the non-stream backend runner.
     backendEnhancedSystemPromptForPersist = prepared.enhancedSystemPrompt;
@@ -7857,7 +7896,8 @@ const runHostedIterationWithBrowser = async (
       throw abortSignal?.reason ?? error;
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
-    const setupCode = harnessFailureEvidenceOf(error)?.code;
+    const incompleteToolListing = error instanceof ServerNotConnected;
+    const setupCode = incompleteToolListing ? error.code : harnessFailureEvidenceOf(error)?.code;
     // A used-up trial is the plan's answer, not a fault: it stays out of Sentry.
     const trialRefused = setupCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE;
     // A failure on the hop into the user's servers (`prepareChatV2` marks its
@@ -7886,6 +7926,7 @@ const runHostedIterationWithBrowser = async (
     }
     // The epoch-checked backend settlement already owns a refused native start.
     if (!startRefusal) await persistSetupFailedIteration({
+      incompleteToolListing,
       iterationId,
       runStartedAt,
       errorMessage,
@@ -7931,6 +7972,7 @@ const runHostedIterationWithBrowser = async (
     failedEvaluation.passed = false;
     return {
       creditsExhausted: isCreditExhaustion(error),
+      incompleteToolListing,
       ...(trialRefused ? { nativeHarnessTrialRefusal: errorMessage } : {}),
       evaluation: failedEvaluation,
       iterationId,
@@ -8150,6 +8192,8 @@ const runHostedIterationWithBrowser = async (
     // `runHarnessTurn` throws without one whenever servers are selected, which
     // for an eval suite is always.
     ...(harnessMcpProxy ? { harnessMcpProxy } : {}),
+    harnessServerNames: Object.fromEntries(selectedServers.map(id => [id, readinessLabel(mcpClientManager, id, environment)])),
+    harnessDeadlineAt,
     ...(harnessExecutionTarget ? { harnessExecutionTarget } : {}),
     // The iteration this run's harness turns record evidence against. Sent
     // only on the harness path with a real iteration row: a quick run has no
@@ -8413,9 +8457,8 @@ const runHostedIterationWithBrowser = async (
       };
     }
   }
-  // Pinned setup failure (server not connected) — drives `status:"setup_failed"`
-  // below, mirroring the local runner.
-  const pinnedSetupFailure = result.setupFailure;
+  const incompleteToolListing = result.errorSource === "setup" && result.errorCode === "server_not_connected";
+  const pinnedSetupFailure = result.setupFailure || incompleteToolListing;
   // Did OUR infrastructure fail the turn? Structured evidence only; a setup
   // failure of the server under test is never re-labelled as infra.
   const infraError = pinnedSetupFailure
@@ -8725,7 +8768,7 @@ const runHostedIterationWithBrowser = async (
     recorder,
     convexClient,
     convexAuthToken,
-    finishParams: { ...finishParams, incompleteSkillListing },
+    finishParams: { ...finishParams, incompleteSkillListing, incompleteToolListing },
     // Collected by `releaseEvalSandboxIfAny` before the box went away — the
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
@@ -8735,6 +8778,7 @@ const runHostedIterationWithBrowser = async (
 
   return {
     incompleteSkillListing,
+    incompleteToolListing,
     // An external-account turn spends no MCPJam credits, so its errors (the
     // vendor's own words) never stop the run as if MCPJam's had run out.
     creditsExhausted:

@@ -33,7 +33,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function fixture(runId = "run") {
+function fixture(runId = "run", onCapacityWait?: (ms: number) => void) {
   const client = new ConvexHttpClient("https://example.convex.cloud");
   const writes = vi.spyOn(client, "action").mockResolvedValue(null);
   const lane = createAdmissionLine(2).join();
@@ -56,10 +56,27 @@ function fixture(runId = "run") {
           iterationId: "iteration",
           signal: clock.signal,
         },
+        undefined,
+        onCapacityWait,
       ),
     );
   return { launch, writes, lane, controller, clock, admission };
 }
+
+it("preserves only the unused startup budget across a long capacity queue", async () => {
+  const fetch = vi.fn(() => new Promise<Response>(resolve =>
+    setTimeout(() => resolve(grant()), 750),
+  ));
+  for (let i = 0; i < 4; i++) fetch.mockImplementationOnce(async () => full());
+  vi.stubGlobal("fetch", fetch);
+  let deadline = Date.now() + 2_000;
+  const { launch, clock } = fixture("run", ms => { deadline += ms; });
+  const pending = launch();
+  await vi.advanceTimersByTimeAsync(40_750);
+  expect(await pending).toMatchObject({ ok: true });
+  expect(deadline - Date.now()).toBe(1_250);
+  clock.dispose();
+});
 
 it("charges uncontended sandbox boot to the run clock", async () => {
   vi.stubGlobal(
