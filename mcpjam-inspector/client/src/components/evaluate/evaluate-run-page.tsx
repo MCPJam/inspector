@@ -73,6 +73,7 @@ import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { RunFact } from "./run-fact";
 import { RunActivity } from "./run-header-activity";
 import { RunAccountFacts, launchAccounts } from "./run-account-facts";
+import { AccountCleanup } from "./account-cleanup";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 
 /** Hidden until we are ready to expose report export on this page. */
@@ -303,6 +304,7 @@ export function EvaluateRunPage({
                     <RunAccountFacts launch={accounts} />
                   </div>
                 )}
+                {run.fixtureCleanup && <AccountCleanup cleanup={run.fixtureCleanup} />}
                 <RunServerGroups
                   targets={targets}
                   hostNamesById={hostNamesById}

@@ -69,6 +69,7 @@ type RequestDetails = Reference & {
   cells: {
     title?: string;
     journeyRevision?: number;
+    testAccount?: string;
     environmentName?: string;
     environmentRevision?: number;
     judgeModel?: string;
@@ -156,6 +157,12 @@ function Decision({ plan }: { plan: RequestDetails }) {
     plan.skillScope !== undefined && (plan.stale || plan.status === "stale");
   const pair = Boolean(plan.targets || plan.inventory?.length);
   const remaining = plan.remainingMicros ?? plan.verification?.remainingMicros;
+  const unsupportedAccount = plan.cells.some((cell) => cell.testAccount !== undefined) &&
+    (plan.cells.length !== 1 || !plan.cells[0].testAccount?.trim() ||
+      plan.cells[0].maximumMicros !== 0 || plan.cells[0].repetition !== 1 ||
+      !!plan.cells[0].judgeModel || !!plan.cells[0].mock || !!excluded ||
+      plan.requiredMicros !== 0 || plan.limitMicros !== 0 || plan.stale ||
+      plan.requiresNarrowing || pair || !!plan.verification || !!plan.skillScope);
   const unavailable =
     (pair || plan.verification) &&
     (remaining == null ||
@@ -353,6 +360,11 @@ function Decision({ plan }: { plan: RequestDetails }) {
                         Judge: {cell.judgeModel}
                       </p>
                     )}
+                    {cell.testAccount && !unsupportedAccount && (
+                      <div className="wrap-anywhere">
+                        Run as {cell.testAccount} · MCPJam restores the account after the run.
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="break-words whitespace-normal">
                     {cell.environmentName || cell.environmentId}
@@ -404,6 +416,9 @@ function Decision({ plan }: { plan: RequestDetails }) {
             </label>
           )}
 
+          {unsupportedAccount && (
+            <p role="alert">Can’t verify this test account plan. Request a new plan for one Journey and one environment.</p>
+          )}
           {unavailable && (
             <p role="alert">
               The remaining budget cannot cover this plan. Check the original
@@ -421,6 +436,7 @@ function Decision({ plan }: { plan: RequestDetails }) {
             <Button
               disabled={
                 saving ||
+                !!unsupportedAccount ||
                 unavailable ||
                 staleSkills ||
                 !!skillWarning ||

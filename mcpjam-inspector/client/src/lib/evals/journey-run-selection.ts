@@ -17,7 +17,17 @@ export type JourneyCapability = {
   | { reference: { serverId: string; version: string } }
 );
 
-export type JourneyRunAttempt = { environmentId: string; key: string };
+export type JourneyRunAttempt = {
+  environmentId: string;
+  key: string;
+  reviewed?: {
+    planHash: string;
+    inputHash: string;
+    allowanceId: string;
+    requestId: string;
+    benchmark: boolean;
+  };
+};
 
 const tabAttempts = new Map<string, JourneyRunAttempt | null>();
 

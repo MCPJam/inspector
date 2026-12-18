@@ -78,6 +78,22 @@ function open(overrides: Record<string, unknown> = {}) {
 
 const approve = () => screen.getByRole("button", { name: "Approve Benchmark" });
 
+it("names the reviewed account before deciding and never approves on open", () => {
+  open({
+    requiredMicros: 0, limitMicros: 0,
+    cells: [{ testAccount: "Test account 1", journeyRevision: 1, environmentId: "env", repetition: 1, maximumMicros: 0 }],
+  });
+  expect(screen.getByText(/Run as Test account 1/)).toBeVisible();
+  expect(approve()).toBeEnabled();
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it("does not offer approval for a paid disposable run", () => {
+  open({ cells: [{ testAccount: "Test account 1", environmentId: "env", repetition: 1, maximumMicros: 1 }] });
+  expect(screen.queryByText(/Run as Test account 1/)).toBeNull();
+  expect(approve()).toBeDisabled();
+});
+
 it("reviews one shared listing by keyboard and approves only the saved request", async () => {
   const user = open({ skillScope: scope });
   expect(screen.getAllByText("Journey · revision 3")).toHaveLength(2);

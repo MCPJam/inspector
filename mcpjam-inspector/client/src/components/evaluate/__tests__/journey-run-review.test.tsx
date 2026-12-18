@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
+import { getFunctionName } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { EvalSuite } from "@/components/evals/types";
 import type { TestStep } from "@/shared/steps";
@@ -14,12 +15,18 @@ const mocks = vi.hoisted(() => ({
   recover: vi.fn(),
   quote: vi.fn(),
   accounts: vi.fn(),
+  request: vi.fn(),
+  decide: vi.fn(),
+  open: vi.fn(),
+  fetch: vi.fn(),
 }));
+vi.mock("@/lib/session-token", () => ({ authFetch: mocks.fetch }));
 vi.mock("@/hooks/use-soft-query", () => ({ useSoftQuery: mocks.accounts }));
 vi.mock("@/lib/feature-flags", () => ({ useFeatureFlagEnabled: () => true }));
 vi.mock("convex/react", async (original) => ({
   ...await original<typeof import("convex/react")>(),
-  useMutation: () => vi.fn(),
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(ref) === "evalRunStarts:requestBenchmarkApproval" ? mocks.request : mocks.decide,
 }));
 vi.mock("@/components/evals/use-eval-handlers", () => ({
   useJourneyRunLaunch: () => mocks,
@@ -92,6 +99,7 @@ async function chooseTarget() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   saveJourneyRunAttempt(attemptScope, null);
   mocks.start.mockReset();
   mocks.recover.mockReset();
@@ -127,6 +135,134 @@ const toolSteps: TestStep[] = [{
   arguments: { location: "Paris" },
 }];
 const widgetDefaultHint = "Without Journey or Benchmark checks, this Journey must display a widget to pass.";
+
+const scripted = [{ ...toolSteps[0], kind: "toolCall", toolName: "complete_first", arguments: {}, serverName: "Tasks" }] satisfies TestStep[];
+const pin = { testCaseId: "case-1", evalScenarioRevisionId: "r1" };
+const hashes = { planHash: "a".repeat(64), inputHash: "b".repeat(64) };
+const account = "Test account 1";
+const request = { projectId: "project-1", suiteId: "suite-1", caseIds: ["case-1"], environmentIds: ["env-a"], repetitions: 1 };
+const ref = { projectId: request.projectId, requestId: "request" };
+const cell = { ...pin, environmentId: "env-a", cellIndex: 0, repetition: 1, maximumMicros: 0, testAccount: account };
+const plan = {
+  ...request, ...hashes, requiresNarrowing: false, pins: [pin], cells: [cell],
+  environments: [{ environmentId: "env-a", revision: 2 }],
+  cases: [{ pin, journeyRevision: 1, judgeEnabled: false }],
+};
+const details = {
+  ...ref, ...hashes, suiteId: request.suiteId, status: "pending",
+  requiredMicros: 0, limitMicros: 0, allowedVariants: ["benchmark"], requiresNarrowing: false,
+  expiresAt: Date.now() + 600000, cells: [{ ...cell, journeyRevision: 1, environmentRevision: 2 }],
+};
+const input = { suiteId: request.suiteId, caseId: "case-1", revisionId: "r1", environmentId: "env-a", testAccount: true };
+const capability = { ...hashes, available: true, maximumMicros: 0, testAccount: account, selection: { projectId: ref.projectId, ...input } };
+
+async function reviewAccount(benchmarkRun = false, overrides = {}, approval = {}) {
+  const live = { plan: { ...plan, ...overrides }, approval: { ...details, ...approval } };
+  mocks.accounts.mockImplementation((name, args) => ({
+    data: args === "skip" ? undefined : name === "testSuites:planBenchmark" ? live.plan :
+      name === "evalRunStarts:reviewBenchmarkApproval" ? live.approval : { servers: [] },
+  }));
+  mocks.quote.mockReturnValue({ status: "ready", estimate: { coverage: "none" } });
+  mocks.request.mockResolvedValue(ref);
+  mocks.decide.mockImplementation(async () => {
+    Object.assign(live.approval, { status: "active", allowanceId: "grant" });
+  });
+  mocks.fetch.mockImplementation(async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (String(url).endsWith("/estimate"))
+      return Response.json({ coverage: "none", journeyCapability: capability });
+    return Response.json(benchmarkRun ?
+      { ...hashes, requestKey: body.requestKey, excluded: [], runs: [{ runId: "run", cellIndex: 0 }] } :
+      { suiteId: request.suiteId, runId: "run" });
+  });
+  const element = () => <JourneyRunReview {...props} steps={scripted} benchmarkRun={benchmarkRun} />;
+  const page = render(element());
+  await chooseTarget();
+  return { live, refresh: () => page.rerender(element()) };
+}
+
+it.each([false, true])("requires a reviewed zero-dollar approval before launch (Benchmark: %s)", async (benchmark) => {
+  const user = userEvent.setup();
+  await reviewAccount(benchmark);
+  expect(screen.getByText(account)).toBeVisible();
+  expect(screen.queryByText(widgetDefaultHint)).toBeNull();
+  expect(mocks.request).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Review approval"));
+  expect(mocks.request).toHaveBeenCalledExactlyOnceWith({ request, ...hashes });
+  expect(mocks.decide).not.toHaveBeenCalled();
+  await user.click(await screen.findByText("Approve $0"));
+  expect(mocks.decide).toHaveBeenCalledExactlyOnceWith({ ...ref, approve: true });
+  expect(mocks.fetch).toHaveBeenCalledTimes(benchmark ? 0 : 1);
+  await user.click(await screen.findByText(benchmark ? "Run Benchmark" : "Run Journey"));
+  expect(mocks.open).toHaveBeenCalledExactlyOnceWith(request.suiteId, "run");
+  expect(mocks.start).not.toHaveBeenCalled();
+  const [url, init] = mocks.fetch.mock.calls.at(-1)!;
+  expect(String(url)).toContain(benchmark ? "/eval-benchmarks/run" : "/eval-journeys/run");
+  const grant = { allowanceId: "grant", confirmSpend: true };
+  expect(JSON.parse(init.body)).toEqual(benchmark ? {
+    suiteId: request.suiteId, caseIds: request.caseIds, environmentIds: request.environmentIds, repetitions: 1,
+    ...hashes, ...grant, pins: [pin], requestKey: expect.any(String),
+  } : { ...input, ...grant, reviewedCapability: capability, idempotencyKey: expect.any(String) });
+});
+
+it.each([
+  { blocked: "UNSUPPORTED" }, { requiresNarrowing: true }, { cells: [cell, cell] },
+  { cells: [{ ...cell, maximumMicros: 1 }] }, { cells: [{ ...cell, testAccount: "" }] },
+  { cells: [{ ...cell, reason: "revoked" }] }, { cells: [{ ...cell, environmentId: "other" }] },
+  { pins: [{ ...pin, evalScenarioRevisionId: "r2" }] },
+  { cases: [{ ...plan.cases[0], simulation: {} }] }, { cases: [{ ...plan.cases[0], judgeEnabled: true }] },
+])("never offers approval for an unsupported plan %j", async (overrides) => {
+  await reviewAccount(false, overrides);
+  expect(screen.getByRole("alert")).toHaveTextContent("Can’t verify");
+  expect(screen.queryByText(account)).toBeNull();
+  expect(screen.queryByText("Review approval")).toBeNull();
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("invalidates the approved action on a new input hash with the same label", async () => {
+  const { live, refresh } = await reviewAccount(true, {}, { status: "active", allowanceId: "grant" });
+  await userEvent.click(screen.getByText("Review approval"));
+  expect(await screen.findByText("Run Benchmark")).toBeVisible();
+  live.plan.inputHash = "c".repeat(64);
+  refresh();
+  expect(screen.queryByText("Run Benchmark")).toBeNull();
+  expect(screen.getByText("Review approval")).toBeVisible();
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("rechecks the same approval and key on a lookup miss", async () => {
+  await reviewAccount(true, {}, { status: "active", allowanceId: "grant" });
+  await userEvent.click(screen.getByText("Review approval"));
+  mocks.fetch.mockRejectedValueOnce(new Error("lost response"));
+  await userEvent.click(await screen.findByText("Run Benchmark"));
+  mocks.recover.mockResolvedValue(false);
+  await userEvent.click(await screen.findByText("Check for run"));
+  await userEvent.click(await screen.findByText("Review approval"));
+  expect(mocks.request).toHaveBeenCalledTimes(1);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  await userEvent.click(await screen.findByText("Run Benchmark"));
+  expect(mocks.fetch.mock.calls[1][1].body).toEqual(mocks.fetch.mock.calls[0][1].body);
+});
+
+it.each([{ status: "revoked" }, { stale: true }, { expiresAt: 1 }, { limitMicros: 2 }])("refuses an invalid approval %j", async (approval) => {
+  await reviewAccount(true, {}, approval);
+  await userEvent.click(screen.getByText("Review approval"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("no longer matches");
+  expect(mocks.decide).not.toHaveBeenCalled();
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("recovers an uncertain launch by its cell key without another write", async () => {
+  await reviewAccount(true, {}, { status: "active", allowanceId: "grant" });
+  await userEvent.click(screen.getByText("Review approval"));
+  mocks.fetch.mockRejectedValueOnce(new Error("lost response"));
+  await userEvent.click(await screen.findByText("Run Benchmark"));
+  const key = JSON.parse(mocks.fetch.mock.calls[0][1].body).requestKey;
+  mocks.recover.mockResolvedValue(true);
+  await userEvent.click(await screen.findByText("Check for run"));
+  expect(mocks.recover).toHaveBeenCalledExactlyOnceWith("suite-1", `benchmark:${key}:0`);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+});
 
 it("explains the widget default only while reviewing a pinned tool-only Journey", async () => {
   const view = render(<JourneyRunReview {...props} steps={toolSteps} />);

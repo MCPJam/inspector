@@ -19,6 +19,7 @@ import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import { JOURNEY_TARGET_GUIDANCE } from "@/shared/journey-target-guidance";
 import type { BenchmarkCase } from "./authoring/journey-pin-api";
 import { JourneyTestAccounts } from "./authoring/persona-test-accounts";
+import { TestAccountReview } from "./test-account-review";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
   journeyRunAttemptScope, journeyRunSelection, type JourneyRunAttempt,
@@ -58,6 +59,7 @@ export function JourneyRunReview({
   projectId, suite, caseId, revisionId, revision,
   persona,
   pinned,
+  benchmarkRun,
   steps,
   caseChecks,
   onStartingChange,
@@ -71,6 +73,7 @@ export function JourneyRunReview({
   revision: number;
   persona: { personaRefId: string; name: string };
   pinned: boolean;
+  benchmarkRun?: boolean;
   steps: TestStep[];
   caseChecks?: Pick<BenchmarkCase, "predicates" | "successPredicates" | "suppressedSuiteStandardCheckIds">;
   onStartingChange: (starting: boolean) => void;
@@ -108,9 +111,16 @@ export function JourneyRunReview({
   const [failure, setFailure] = useState<ReviewFailure | null>(null);
   const rejected = failure !== null && typeof failure !== "string" && failure.unsupportedRevision === target?.revision;
   const quote = useJourneyRunCostEstimate(awaitingConfirmation || rejected ? null : selection, target?.revision, refresh);
-  const targetUnavailable = !!selection && !awaitingConfirmation &&
+  const step = steps[0];
+  const accountReview = selection && target && !awaitingConfirmation &&
+    (!attempt || attempt.reviewed) &&
+    steps.length === 1 && step.kind === "toolCall" && step.toolName === "complete_first" &&
+    step.approval !== "deny" && Object.keys(step.arguments).length === 0 &&
+    (attempt?.reviewed || quote.status === "error" || quote.estimate?.coverage === "none" ||
+      (quote.status === "ready" && !quote.estimate?.journeyCapability));
+  const targetUnavailable = !!selection && !awaitingConfirmation && !accountReview &&
     (rejected || quote.journeyRefusal === "JOURNEY_ISOLATION_UNAVAILABLE");
-  const capability = targetUnavailable ? undefined : quote.estimate?.journeyCapability;
+  const capability = targetUnavailable || accountReview || attempt?.reviewed ? undefined : quote.estimate?.journeyCapability;
   const [starting, setStarting] = useState(false);
   const lock = useRef(false);
   const launch = useJourneyRunLaunch(projectId, onResult);
@@ -149,7 +159,8 @@ export function JourneyRunReview({
     try {
       if (action === "check") {
         if (!attempt) return;
-        if (!(await launch.recover(suite._id, attempt.key))) {
+        const lookupKey = attempt.reviewed ? `benchmark:${attempt.key}:0` : attempt.key;
+        if (!(await launch.recover(suite._id, lookupKey))) {
           setCheckedKey(attempt.key);
           setRefresh((value) => value + 1);
           return;
@@ -237,7 +248,7 @@ export function JourneyRunReview({
               )}
             </div>
           )}
-          {selection && !awaitingConfirmation && !targetUnavailable && (
+          {selection && !awaitingConfirmation && !targetUnavailable && !accountReview && (
             <div>
               <dt className="text-muted-foreground">Estimated usage · 1 iteration</dt>
               <dd>{formatRunCostEstimate(quote)}</dd>
@@ -255,7 +266,25 @@ export function JourneyRunReview({
             </div>
           )}
         </dl>
-        {canReview && !awaitingConfirmation && !hasEffectiveChecks &&
+        {accountReview && (
+          <TestAccountReview
+            selection={{ projectId, suiteId: suite._id, caseId, revisionId, environmentId }}
+            environmentRevision={target.revision}
+            revision={revision}
+            benchmark={benchmarkRun}
+            attempt={attempt}
+            remember={(next) => {
+              setCheckedKey(null);
+              remember(next);
+            }}
+            open={launch.open}
+            onBusy={(busy) => {
+              setStarting(busy);
+              onStartingChange(busy);
+            }}
+          />
+        )}
+        {canReview && !accountReview && !awaitingConfirmation && !hasEffectiveChecks &&
           isModelFree(steps) && steps.some((step) => step.kind === "toolCall") && (
             <p className="text-sm text-muted-foreground">
               Without Journey or Benchmark checks, this Journey must display a widget to pass.
@@ -287,7 +316,7 @@ export function JourneyRunReview({
             }}>Discard attempt</Button>
           </div>
         )}
-        {blockedReason && !awaitingConfirmation && !targetUnavailable && (
+        {blockedReason && !accountReview && !awaitingConfirmation && !targetUnavailable && (
           <div className="space-y-2">
             <p role={quote.error ? "alert" : "status"} className="text-sm">
               {blockedReason}
@@ -305,7 +334,7 @@ export function JourneyRunReview({
         {hosted && attempt && (
           <Button variant="outline" disabled={starting} onClick={() => perform("check")}>Check for run</Button>
         )}
-        {!awaitingConfirmation && (
+        {!awaitingConfirmation && !accountReview && (
           <Button onClick={() => perform("run")} disabled={starting || !canStart}>Run</Button>
         )}
       </DialogFooter>

@@ -52,6 +52,7 @@ function ProjectJourneyPinDialog({
   revision,
   disabled,
   intent = "pin",
+  benchmarkRun,
   initialSuiteId = "",
   initialCaseId = "",
   onResult,
@@ -61,6 +62,7 @@ function ProjectJourneyPinDialog({
   revision: Revision;
   disabled: boolean;
   intent?: "pin" | "run";
+  benchmarkRun?: boolean;
   initialSuiteId?: string;
   initialCaseId?: string;
   onResult?: (suiteId: string, runId: string) => void;
@@ -246,6 +248,7 @@ function ProjectJourneyPinDialog({
               persona={revision.persona}
               revision={revision.revision}
               pinned={selectionReady}
+              benchmarkRun={benchmarkRun}
               steps={revision.content.caseDefinition.steps}
               caseChecks={selectedCase}
               onStartingChange={setStartingRun}

@@ -508,6 +508,8 @@ const HOSTED_AUTH_PATH_PATTERNS = [
   // run's calls showed.
   /^\/api\/v1\/projects\/[^/]+\/directory-submissions\/[^/]+\/(test-plan(\/draft)?|tool-tests)$/,
   // Pre-run eval disclosures share the narrow project-scoped bearer grant.
+  /^\/api\/v1\/projects\/[^/]+\/eval-journeys\/(estimate|run)$/,
+  /^\/api\/v1\/projects\/[^/]+\/eval-benchmarks\/run$/,
   /^\/api\/v1\/projects\/[^/]+\/eval-suites\/[^/]+\/run-disclosure$/,
   // The Evaluate (New) chain reads: D9's decision summary and D5c's stage
   // analytics, suite-paged and run-scoped. Same anchored bearer-scope grant as
