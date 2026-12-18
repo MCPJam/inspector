@@ -101,12 +101,12 @@ beforeEach(() => {
   );
 });
 
-it("reviews only the pinned persona's saved identity for the selected target", async () => {
+it("drops a revoked identity without substituting an account in open preflight", async () => {
   mocks.accounts.mockReturnValue({ data: { canEdit: true, servers: [{
     serverId: "server", serverName: "Hotels", status: "ready", choices: [],
     selected: { connectionId: "private-id", label: "Test guest" },
   }] } });
-  render(<JourneyRunReview {...props} />);
+  const { rerender } = render(<JourneyRunReview {...props} />);
   expect(mocks.accounts).not.toHaveBeenCalled();
   await chooseTarget();
   expect(mocks.accounts).toHaveBeenCalledWith("testSuiteAccountSelections:getPersonaAccounts", {
@@ -115,6 +115,15 @@ it("reviews only the pinned persona's saved identity for the selected target", a
   expect(screen.getByText("Saved test accounts for Leo")).toBeVisible();
   expect(screen.getByText("Run as Test guest")).toBeVisible();
   expect(screen.queryByText(/private-id/)).toBeNull();
+  mocks.accounts.mockReturnValue({ data: { canEdit: true, servers: [{
+    serverId: "server", serverName: "Hotels", status: "unavailable",
+    choices: [{ connectionId: "other-id", label: "Other guest" }],
+  }] } });
+  rerender(<JourneyRunReview {...props} />);
+  expect(screen.getByText(/Choose another test account/)).toBeVisible();
+  expect(screen.queryByText(/Test guest|Other guest/)).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Hotels: Run as" }))
+    .toHaveTextContent("Reconnect a test account");
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
