@@ -2,6 +2,7 @@ import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/
 import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
 import type { RunAppCatalogHost } from "../run-app-catalog";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
+import { jamroomApprovalTimings } from "../../utils/harness/qa-native-approval.js";
 import { formatPersonaToolObservations } from "./persona-tool-observations.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
@@ -744,6 +745,8 @@ export async function runSyntheticHostSession(
   const nativeSwarmAppActions = Boolean(
     harness && persist.sourceType === "swarm",
   );
+  const approvalTimings = nativeSwarmAppActions && harness === "claude-code" && requireToolApproval
+    ? jamroomApprovalTimings(emit) : undefined;
   // A widget can request an effectful call on either simulation path.
   const gateWidgetCalls = nativeSwarmAppActions || requireToolApproval;
   let widgetToolCallPolicy:
@@ -1596,8 +1599,8 @@ export async function runSyntheticHostSession(
           return await withAdmissionRetry(
             () => withNativeMcpApprovalDriver(
           harness && presentClientDecisions && clientDriver
-            ? async ({ serverId, toolName, invocationId, signal, input, ...route }) =>
-                await clientDriver.approve(toolName, serverId, invocationId, signal, input, route) ||
+            ? async ({ serverId, toolName, invocationId, signal, input, timing, ...route }) =>
+                await clientDriver.approve(toolName, serverId, invocationId, signal, input, route, timing) ||
                 (clientDriver.deniedByPersona(invocationId) ? "denied" as const : false)
             : undefined,
           () => drainAssistantTurn({
@@ -1782,6 +1785,7 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
+            approvalTimings,
             ),
             admissionOptions,
           );

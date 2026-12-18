@@ -497,6 +497,7 @@ describe("a harness turn under the approval policy", () => {
 
   it("sends the recorded persona refusal with the live native MCP tool result", async () => {
     agentConstruction.streamNativeEcho = true;
+    const timing = vi.fn();
     const approve = vi.fn(async () => "denied" as const);
     const onToolResult = vi.fn();
     const onConversationComplete = vi.fn();
@@ -504,7 +505,8 @@ describe("a harness turn under the approval policy", () => {
       ...SWARM,
       onToolResult,
       onConversationComplete,
-    }));
+    }), () => timing);
+    expect(timing.mock.calls).toEqual([["request"], ["denied"]]);
     expect(approve).toHaveBeenCalledWith(expect.objectContaining({
       toolName: "echo", serverId: "srv_docs", invocationId: "cmd",
     }));
