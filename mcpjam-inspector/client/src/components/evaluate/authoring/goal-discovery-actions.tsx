@@ -80,11 +80,14 @@ function DiscoveryDialog({
   const [scope, setScope] = useState<Scope>();
   const last = useRef<{ key: string; requestId: string } | null>(null);
   const queries = useMemo(() => {
-    const requests: Record<string, { query: typeof reviewRef; args: Scope }> = {};
+    const requests: Record<string, { query: typeof reviewRef; args: Scope }> =
+      {};
     if (scope) requests.review = { query: reviewRef, args: scope };
     return requests;
   }, [scope]);
   const review: Review | Error | undefined = useQueries(queries).review;
+  const reviewedPersonaId =
+    review && !(review instanceof Error) ? review.personaId : persona;
   async function start() {
     const input: Explore["input"] = manual
       ? { manualGoal: goal.trim() }
@@ -99,6 +102,7 @@ function DiscoveryDialog({
       last.current = { key, requestId: crypto.randomUUID() };
     const requestId = last.current.requestId;
     setError("");
+    setPersona(personaId);
     setBusy(true);
     try {
       await explore({ projectId, requestId, personaId, input });
@@ -138,7 +142,7 @@ function DiscoveryDialog({
           <DialogDescription>
             {scope
               ? "Only goals you accept are saved for " +
-                (personas?.find((p) => p._id === personaId)?.name ??
+                (personas?.find((p) => p._id === reviewedPersonaId)?.name ??
                   "this persona") +
                 "."
               : manual
