@@ -1508,6 +1508,21 @@ describe("hosted Browser run with shared sandbox capacity", () => {
     return { rows, wire, setupFailed, finalize };
   }
 
+  it("runs a box-free render check while four browser cases wait", async () => {
+    const { rows, wire } = await runBrowserSuite({
+      cases: 5,
+      pinnedLast: true,
+      capacity: 0,
+      runsPerCase: 1,
+      holdMs: 1,
+      runTimeoutMs: 60_000,
+    });
+    expect(wire.booted).toBe(0);
+    expect(
+      [...rows.values()].filter((row) => row.status === "completed"),
+    ).toHaveLength(1);
+  });
+
   it("keeps a pinned case waiting for its first setup box beyond 30 minutes", async () => {
     const { wire } = await runBrowserSuite({
       cases: 1,

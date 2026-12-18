@@ -17,7 +17,7 @@ import {
   runIterationSetupOrThrow,
 } from "./evals/sandbox-phases/iteration-hooks.js";
 import { buildGradingInput } from "./evals/sandbox-phases/grading-input.js";
-import { localRunUnsupportedCodeGrading } from "./evals/sandbox-phases/frozen-config.js";
+import { hasIterationPhases, localRunUnsupportedCodeGrading } from "./evals/sandbox-phases/frozen-config.js";
 import {
   runPhaseContext,
   runRunCleanupOnce,
@@ -4965,6 +4965,11 @@ export const runEvalSuiteWithAiSdk = async ({
       sandboxLimit
         ? sandboxLimit(() => runOne(test), abortController.signal)
         : runOne(test);
+    // Pinned turns never boot an agent box, but their phases can use one.
+    const startRenderCheck =
+      recorder?.codeGrading && hasIterationPhases(recorder.codeGrading)
+        ? startCase
+        : runOne;
     runPhases = runPhaseContext({
       config: recorder?.codeGrading,
       runId,
@@ -4988,7 +4993,7 @@ export const runEvalSuiteWithAiSdk = async ({
         promptTurns: resolveEvalTestCase(test).promptTurns,
         steps: test.steps,
       })
-        ? renderCheckLimit(() => startCase(test), abortController.signal)
+        ? renderCheckLimit(() => startRenderCheck(test), abortController.signal)
         : caseLimit
           ? caseLimit(() => startCase(test), abortController.signal)
           : startCase(test),
