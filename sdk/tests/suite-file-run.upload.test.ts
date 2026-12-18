@@ -425,4 +425,48 @@ describe("secret scrubbing for uploaded results", () => {
       '"structuredContent":{"id":"[REDACTED]","name":"[REDACTED]","status":"[REDACTED]"}'
     );
   });
+
+  it("preserves widget HTML scripts while redacting known secret values", () => {
+    const scrubber = createSecretScrubber();
+    const apiSecret = "widget_secret_tok_424242";
+    addServerConfigSecrets(scrubber, {
+      env: { API_SECRET: apiSecret },
+    });
+
+    const widgetHtml = [
+      "<!doctype html><html><body><div id='root'></div><script>",
+      'function onKeyDown(e){if(e.code==="Enter"){submit()}}',
+      'const hdrs = { Authorization: "Bearer public-example", cookie: "theme=dark", next: true };',
+      `const leaked = "${apiSecret}";`,
+      "</script></body></html>",
+    ].join("\n");
+
+    const scrubbed = scrubEvalResultInput(scrubber, {
+      caseId: "widget_render",
+      caseTitle: "Renders widget",
+      passed: true,
+      widgetSnapshots: [
+        {
+          toolCallId: "call_widget_1",
+          toolName: "render_card",
+          protocol: "mcp-apps",
+          serverId: "demo",
+          resourceUri: "ui://card",
+          toolMetadata: { note: `token=${apiSecret}` },
+          widgetHtml,
+        },
+      ],
+    });
+
+    const outHtml = scrubbed.widgetSnapshots?.[0]?.widgetHtml ?? "";
+    expect(outHtml).toContain('if(e.code==="Enter"){submit()}');
+    expect(outHtml).toContain(
+      'const hdrs = { Authorization: "Bearer public-example", cookie: "theme=dark", next: true };'
+    );
+    expect(outHtml).not.toContain(apiSecret);
+    expect(outHtml).toContain('const leaked = "[REDACTED]";');
+    expect(JSON.stringify(scrubbed.widgetSnapshots?.[0]?.toolMetadata)).not.toContain(
+      apiSecret
+    );
+  });
 });

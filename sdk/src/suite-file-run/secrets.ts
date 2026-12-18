@@ -56,6 +56,8 @@ export type SecretScrubber = {
   add: (value: unknown) => void;
   /** Pattern redaction, then every known secret value replaced. */
   scrub: (text: string) => string;
+  /** Replace only known registered secret values (skips log-oriented pattern redaction). */
+  scrubKnownSecrets: (text: string) => string;
   /** Scrub every string inside a JSON-like value (a new value is returned). */
   scrubDeep: <T>(value: T) => T;
 };
@@ -115,14 +117,16 @@ export function createSecretScrubber(): SecretScrubber {
       }
     }
   };
-  const scrub = (text: string) => {
-    let out = redactTelemetryString(text);
+  const scrubKnownSecrets = (text: string) => {
+    let out = text;
     ordered ??= [...values].sort((left, right) => right.length - left.length);
     for (const value of ordered) {
       if (out.includes(value)) out = out.split(value).join(REDACTED);
     }
     return out;
   };
+  const scrub = (text: string) =>
+    scrubKnownSecrets(redactTelemetryString(text));
   const scrubDeep = <T>(value: T): T => {
     if (typeof value === "string") return scrub(value) as T;
     if (Array.isArray(value))
@@ -138,7 +142,7 @@ export function createSecretScrubber(): SecretScrubber {
     }
     return value;
   };
-  return { add, scrub, scrubDeep };
+  return { add, scrub, scrubKnownSecrets, scrubDeep };
 }
 
 /**
@@ -577,7 +581,7 @@ export function scrubEvalResultInput(
             ...snapshot,
             toolMetadata: scrubber.scrubDeep(snapshot.toolMetadata),
             ...(snapshot.widgetHtml !== undefined
-              ? { widgetHtml: scrubber.scrub(snapshot.widgetHtml) }
+              ? { widgetHtml: scrubber.scrubKnownSecrets(snapshot.widgetHtml) }
               : {}),
           })),
         }
