@@ -68,6 +68,28 @@ function pickEvent(runtime: Runtime) {
 }
 
 describe("AddPlaygroundEvent", () => {
+  it("shows search only for available events and keeps warnings visible", () => {
+    const runtime = runtimeWith({
+      id: "client", name: "ChatGPT", modes: ["webhook"], missing: false,
+    });
+    const warning = { serverName: "Other", error: "Add capabilities.events" };
+    const dialog = (catalogs: Runtime["catalogs"]) => (
+      <AddPlaygroundEvent runtime={{ ...runtime, catalogs }} onClose={vi.fn()} />
+    );
+    const { rerender } = render(dialog([warning]));
+    expect(screen.queryByLabelText("Search event types")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(warning.error);
+
+    rerender(dialog([warning, ...runtime.catalogs]));
+    const input = screen.getByLabelText("Search event types");
+    fireEvent.change(input, { target: { value: "no matches" } });
+    expect(screen.queryByText(flightStatus.name)).toBeNull();
+    expect(input).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(warning.error);
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByText(flightStatus.name)).toBeVisible();
+  });
+
   it("shows the event's parameters and delivery mode from the first frame after picking it", () => {
     const frames = pickEvent(
       runtimeWith({ id: null, name: "MCPJam (built-in)", modes: ["poll", "push", "webhook"], missing: false }),

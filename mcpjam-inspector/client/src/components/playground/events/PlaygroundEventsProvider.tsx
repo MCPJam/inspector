@@ -149,8 +149,14 @@ function useRuntime(
   }, [agentScope]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
   const topLevelOnly = requiresTopLevelEvents(activeHost);
+  const clientLoading = activeHostId !== null && !activeHost && !host?.missing;
   const forClient = (entry: ServerEventCatalog): ServerEventCatalog => {
     const { catalog, serverName } = entry;
+    if (clientLoading)
+      return {
+        serverName,
+        error: "Client settings are still loading. Try again in a moment.",
+      };
     if (
       !topLevelOnly ||
       !catalog?.support.declared ||
@@ -175,8 +181,13 @@ function useRuntime(
     enabled && hosted && projectId ? { projectId } : "skip",
   );
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
-  const current = useRef({ bindings, servers: state.servers, scope });
-  current.current = { bindings, servers: state.servers, scope };
+  const current = useRef({ bindings, servers: state.servers, scope, forClient });
+  current.current = { bindings, servers: state.servers, scope, forClient };
+  // A dialog or tool call can outlive the profile it started with.
+  const assertDiscoverable = (server: ServerEventCatalog) => {
+    const { error } = current.current.forClient(server);
+    if (error) throw new Error(error);
+  };
   const alive = useRef(true);
   const lifecycle = useRef(0);
   const catalogRevision = useRef(0);
@@ -404,16 +415,21 @@ function useRuntime(
     // makes it "busy"; each event turn still checks the agent when it lands.
     if (targetAgent.blockedReason && !options.fromAgent)
       throw new Error(targetAgent.blockedReason);
-    const isCurrent = () =>
-      alive.current &&
-      generation === lifecycle.current &&
-      current.current.scope === ownerScope &&
-      useEventAgentBridge.getState().agent?.scope === targetAgent.scope;
+    const assertCurrent = () => {
+      if (
+        !alive.current ||
+        generation !== lifecycle.current ||
+        current.current.scope !== ownerScope ||
+        useEventAgentBridge.getState().agent?.scope !== targetAgent.scope
+      )
+        throw new Error(
+          "The client changed. Connect the event again for the selected client.",
+        );
+      assertDiscoverable(server);
+    };
+    assertCurrent();
     const afterSeq = await watermark();
-    if (!isCurrent())
-      throw new Error(
-        "The client changed. Connect the event again for the selected client.",
-      );
+    assertCurrent();
     let subscription: EventsSubscriptionView;
     if (hosted) {
       const serverId = resolveHostedEventsServerId(server.serverName);
@@ -422,10 +438,7 @@ function useRuntime(
           "Save the server in this project before connecting an event.",
         );
       const descriptor = await buildHostedEventDescriptor(event);
-      if (!isCurrent())
-        throw new Error(
-          "The client changed. Connect the event again for the selected client.",
-        );
+      assertCurrent();
       // The pane and the agent's tools show `error.message`; a backend
       // refusal (such as this event already subscribed under another client)
       // keeps its sentence elsewhere, so pass that sentence on.
@@ -468,10 +481,7 @@ function useRuntime(
           : {}),
       });
     }
-    if (!isCurrent())
-      throw new Error(
-        "The client changed. Connect the event again for the selected client.",
-      );
+    assertCurrent();
     return { subscription, afterSeq, targetAgent, ownerScope };
   };
   /**
@@ -590,6 +600,7 @@ function useRuntime(
         "Select an agent and reconnect the server before connecting a test event.",
       );
     if (target.blockedReason) throw new Error(target.blockedReason);
+    assertDiscoverable(server);
     const id = crypto.randomUUID();
     setBindings((previous) => [
       ...previous,
@@ -700,10 +711,11 @@ function useRuntime(
     host,
     hosted,
     bindings,
-    catalogs: topLevelOnly ? catalogs.map(forClient) : catalogs,
-    loading,
+    catalogs: clientLoading ? [] : catalogs.map(forClient),
+    loading: loading || clientLoading,
     refresh,
-    loadCatalog: async (name: string) => forClient(await loadCatalog(name)),
+    loadCatalog: async (name: string) =>
+      current.current.forClient(await loadCatalog(name)),
     add,
     retarget,
     /** The live connections, ahead of the next render. */

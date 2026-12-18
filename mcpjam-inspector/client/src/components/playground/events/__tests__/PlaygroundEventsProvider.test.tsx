@@ -60,7 +60,7 @@ function Consumer() {
   return <div>Conversation</div>;
 }
 const tree = (hostId = "default-host") => (
-  <PlaygroundEventsProvider projectId="project" hostId={hostId} host={null}>
+  <PlaygroundEventsProvider projectId="project" hostId={hostId} host={{}}>
     <Consumer />
   </PlaygroundEventsProvider>
 );

@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_AGENT_TOOL_NAMES } from "@/shared/event-agent-tools";
 import {
@@ -147,6 +147,39 @@ beforeEach(() => {
 
 describe("Playground event discovery", () => {
   const beta = { extensions: { "io.modelcontextprotocol/events": {} } };
+  it("blocks a stale selection while the saved client loads and after it resolves to ChatGPT", async () => {
+    agentState(null);
+    mocks.catalog.mockResolvedValue({
+      events: [flightEvent],
+      support: { declared: true, beta: true },
+      rawCapabilities: beta,
+    });
+    const catalog = bundledHostCompatCatalog();
+    const view = (id: string | null) => (
+      <PlaygroundEventsProvider
+        projectId="project"
+        hostId="saved"
+        host={id ? getCatalogTemplate(catalog, id) ?? null : null}
+      >
+        <Consumer />
+      </PlaygroundEventsProvider>
+    );
+    const { rerender } = render(view("mcpjam"));
+    await waitFor(() => expect(executor.snapshot()).toBeDefined());
+    const server = runtime!.catalogs[0];
+    const event = server.catalog!.events[0];
+    const connect = () =>
+      runtime!.add(server, event, { mode: "webhook", arguments: trip }, "Tell me");
+    const pending = connect();
+    rerender(view(null));
+    expect(executor.snapshot()).toBeUndefined();
+    await expect(connect()).rejects.toThrow("loading");
+    await expect(pending).rejects.toThrow("loading");
+    rerender(view("chatgpt"));
+    await expect(connect()).rejects.toThrow("capabilities.events");
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["chatgpt", beta, false],
     ["chatgpt-desktop", beta, false],

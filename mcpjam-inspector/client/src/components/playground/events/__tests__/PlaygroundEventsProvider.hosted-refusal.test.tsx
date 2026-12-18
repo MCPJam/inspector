@@ -108,7 +108,7 @@ describe("a hosted subscription another client holds", () => {
       <PlaygroundEventsProvider
         projectId="project"
         hostId="host_mcpjam"
-        host={null}
+        host={{ hostStyle: "mcpjam" }}
       >
         <Consumer />
       </PlaygroundEventsProvider>,
@@ -143,7 +143,7 @@ describe("a hosted subscription another client holds", () => {
       <PlaygroundEventsProvider
         projectId="project"
         hostId="host_mcpjam"
-        host={null}
+        host={{ hostStyle: "mcpjam" }}
       >
         <Consumer />
       </PlaygroundEventsProvider>,
