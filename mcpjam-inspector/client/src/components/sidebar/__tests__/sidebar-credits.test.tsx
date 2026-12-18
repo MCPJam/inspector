@@ -173,7 +173,7 @@ describe("SidebarCredits", () => {
     ).not.toBeInTheDocument();
   });
 
-  it.each([75, 100, 5])(
+  it.each([75, 21, 20, 5])(
     "shows credit balance at %s percent and the upsell only when low",
     (percent) => {
       balanceState = {
@@ -190,7 +190,7 @@ describe("SidebarCredits", () => {
       );
       expect(screen.queryByText("Low credits")).not.toBeInTheDocument();
       expect(Boolean(screen.queryByTestId("sidebar-credits-upsell"))).toBe(
-        percent <= 10,
+        percent <= 20,
       );
     },
   );

@@ -384,7 +384,7 @@ interface UsageMeter {
   isLoading?: boolean;
 }
 
-const LOW_CREDIT_PERCENT = 10;
+const LOW_CREDIT_PERCENT = 20;
 
 function remainingPercent({ remaining, total }: UsageMeter): number {
   return total > 0 ? Math.min(100, Math.max(0, (remaining / total) * 100)) : 0;
