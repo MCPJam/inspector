@@ -231,6 +231,18 @@ it("resolves old experiment links to their Benchmark and preserves sign-in", asy
   expect(mocks.read).not.toHaveBeenCalledWith("climbs:listForProject");
 });
 
+it("offers Benchmark recovery when a linked experiment belongs to another project", () => {
+  mocks.climbs = true;
+  mocks.read.mockImplementation(name => name === "climbs:get"
+    ? {climb:{projectId:"other",suiteId:"s1"}} : []);
+  render(<MemoryRouter initialEntries={["/evaluate/preview?tab=experiments&climb=c"]}>
+    <EvalsAuthoring projectId={PROJECT_ID} />
+  </MemoryRouter>);
+  expect(screen.getByText(/Couldn't open this experiment/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name:"Back to Benchmarks"}));
+  expect(mocks.navigate).toHaveBeenCalledWith("/evaluate/preview");
+});
+
 it("keeps comparisons local, opt-in and scoped to the current project and member", () => {
   let user = "a";
   const items = [{ id: "s1", name: "Travel" }];
