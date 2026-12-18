@@ -434,7 +434,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1795996800000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -514,15 +514,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         styles: {
           variables: {
             "--color-background-primary":
-              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
             "--color-background-secondary":
-              "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+              "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
             "--color-background-tertiary":
-              "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
             "--color-background-inverse":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-background-ghost":
-              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
             "--color-background-info":
               "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
             "--color-background-danger":
@@ -532,17 +532,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-background-warning":
               "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
             "--color-background-disabled":
-              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
+              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
             "--color-text-primary":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-text-secondary":
-              "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+              "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
             "--color-text-tertiary":
-              "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+              "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
             "--color-text-inverse":
-              "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
             "--color-text-ghost":
-              "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+              "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
             "--color-text-info":
               "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
             "--color-text-danger":
@@ -552,17 +552,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-text-warning":
               "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
             "--color-text-disabled":
-              "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
+              "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
             "--color-border-primary":
-              "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+              "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
             "--color-border-secondary":
-              "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+              "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
             "--color-border-tertiary":
-              "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+              "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
             "--color-border-inverse":
-              "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
+              "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
             "--color-border-ghost":
-              "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+              "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
             "--color-border-info":
               "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
             "--color-border-danger":
@@ -572,13 +572,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-warning":
               "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
             "--color-border-disabled":
-              "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
+              "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
             "--color-ring-primary":
-              "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
+              "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
             "--color-ring-secondary":
-              "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+              "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
             "--color-ring-inverse":
-              "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
+              "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
             "--color-ring-info":
               "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
             "--color-ring-danger":
@@ -679,9 +679,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             permissions: {
               mode: "custom",
-              allow: {
-                clipboardWrite: true,
-              },
+              allow: {},
             },
             sandboxAttrs: ["allow-forms"],
             sameOriginAppIframe: true,
@@ -694,6 +692,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               indexedDB: true,
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -705,8 +704,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
             messageContent: {
               text: true,
@@ -715,7 +716,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               resource: false,
               resourceLink: false,
             },
-            sandboxPermissions: true,
+            sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
             cspConnectDomains: {
@@ -743,7 +744,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             resourcePrefersBorder: true,
             downloadFile: true,
             requestTeardown: false,
-            widgetDisplayModeRequests: "accept",
+            widgetDisplayModeRequests: "decline",
           },
         },
       },
@@ -1755,7 +1756,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "claude-code-desktop",
@@ -1810,15 +1811,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         styles: {
           variables: {
             "--color-background-primary":
-              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
             "--color-background-secondary":
-              "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+              "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
             "--color-background-tertiary":
-              "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
             "--color-background-inverse":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-background-ghost":
-              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
             "--color-background-info":
               "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
             "--color-background-danger":
@@ -1828,17 +1829,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-background-warning":
               "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
             "--color-background-disabled":
-              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
+              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
             "--color-text-primary":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-text-secondary":
-              "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+              "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
             "--color-text-tertiary":
-              "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+              "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
             "--color-text-inverse":
-              "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
             "--color-text-ghost":
-              "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+              "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
             "--color-text-info":
               "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
             "--color-text-danger":
@@ -1848,17 +1849,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-text-warning":
               "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
             "--color-text-disabled":
-              "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
+              "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
             "--color-border-primary":
-              "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+              "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
             "--color-border-secondary":
-              "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+              "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
             "--color-border-tertiary":
-              "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+              "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
             "--color-border-inverse":
-              "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
+              "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
             "--color-border-ghost":
-              "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+              "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
             "--color-border-info":
               "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
             "--color-border-danger":
@@ -1868,13 +1869,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-warning":
               "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
             "--color-border-disabled":
-              "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
+              "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
             "--color-ring-primary":
-              "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
+              "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
             "--color-ring-secondary":
-              "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+              "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
             "--color-ring-inverse":
-              "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
+              "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
             "--color-ring-info":
               "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
             "--color-ring-danger":
@@ -1987,6 +1988,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               indexedDB: true,
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -1995,8 +1997,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
             messageContent: {
               text: true,
@@ -2005,7 +2009,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               resource: false,
               resourceLink: false,
             },
-            sandboxPermissions: true,
+            sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
             cspConnectDomains: {
@@ -2022,8 +2026,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             toolResult: {
               structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
-            downloadFile: false,
+            downloadFile: true,
+            widgetDisplayModeRequests: "decline",
           },
         },
       },
@@ -2492,7 +2504,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -2741,6 +2753,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             ],
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -2752,8 +2765,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
             messageContent: {
               text: true,
@@ -2898,7 +2913,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "chatgpt-desktop",
@@ -3113,6 +3128,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             ],
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -3120,8 +3136,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
             messageContent: {
               text: true,
@@ -4639,23 +4657,28 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         dark: {
           "--color-background-primary": "#101013",
           "--color-background-secondary": "#1a1a1e",
-          "--color-background-tertiary": "#27272b",
+          "--color-background-tertiary": "#2c2c30",
           "--color-background-inverse": "#fff",
           "--color-text-primary": "#fff",
           "--color-text-secondary": "#ccccd1",
-          "--color-text-tertiary": "#a1a1aa",
+          "--color-text-tertiary": "#6d6d78",
           "--color-text-inverse": "#101013",
           "--color-text-info": "#55b3fb",
           "--color-text-danger": "#f66c60",
           "--color-text-success": "#44ba82",
-          "--color-text-warning": "#ff6529",
+          "--color-text-warning": "#ffaf01",
           "--color-border-primary": "#ffffff1a",
           "--color-border-secondary": "#ffffff26",
           "--color-border-tertiary": "#ffffff40",
         },
       },
-      supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1788307200000,
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -4734,16 +4757,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           variables: {
             "--color-background-primary": "#101013",
             "--color-background-secondary": "#1a1a1e",
-            "--color-background-tertiary": "#27272b",
+            "--color-background-tertiary": "#2c2c30",
             "--color-background-inverse": "#fff",
             "--color-text-primary": "#fff",
             "--color-text-secondary": "#ccccd1",
-            "--color-text-tertiary": "#a1a1aa",
+            "--color-text-tertiary": "#6d6d78",
             "--color-text-inverse": "#101013",
             "--color-text-info": "#55b3fb",
             "--color-text-danger": "#f66c60",
             "--color-text-success": "#44ba82",
-            "--color-text-warning": "#ff6529",
+            "--color-text-warning": "#ffaf01",
             "--color-border-primary": "#ffffff1a",
             "--color-border-secondary": "#ffffff26",
             "--color-border-tertiary": "#ffffff40",
@@ -4767,8 +4790,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               version: "1.0.0",
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
-            safeAreaInsets: false,
+            safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: true,
             toolCancelled: false,
@@ -4778,9 +4802,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -4822,9 +4855,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "custom",
               allow: {
                 clipboardWrite: true,
+                microphone: true,
               },
             },
             sandboxAttrs: ["allow-forms"],
+            sameOriginAppIframe: true,
             browserStorage: {
               localStorage: true,
               sessionStorage: true,
@@ -4840,8 +4875,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       doubleIframed: true,
-      supportedProtocolVersions: ["2025-03-26"],
-      verifiedAt: 1797379200000,
+      supportedProtocolVersions: ["2025-03-26", "2026-07-28"],
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -5028,7 +5063,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               version: "1.0.0",
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
+            safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
             toolCancelled: false,
@@ -5037,24 +5074,32 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             toolInfo: true,
             openLinks: true,
             serverTools: true,
-            serverResources: false,
-            logging: false,
+            serverResources: true,
+            serverResourcesList: false,
+            logging: true,
             updateModelContext: false,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: false,
-            cspFrameDomains: false,
-            cspBaseUriDomains: false,
+            cspFrameDomains: true,
+            cspBaseUriDomains: true,
             cspConnectDomains: {
-              fetch: false,
-              xhr: false,
-              websocket: false,
+              fetch: true,
+              xhr: true,
+              websocket: true,
             },
             cspResourceDomains: {
-              script: false,
-              stylesheet: false,
-              image: false,
-              font: false,
-              media: false,
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
             },
             toolResult: {
               structuredContent: true,
@@ -5692,7 +5737,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       doubleIframed: false,
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797465600000,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
       modelVisibleMcpToolResults: {
         directContent: {
@@ -5709,7 +5754,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: true,
-      respectToolVisibility: false,
+      respectToolVisibility: true,
       progressiveToolDiscovery: false,
       serverIds: [],
       optionalServerIds: [],
@@ -5893,6 +5938,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "resource-declared",
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             toolCancelled: true,
             resourcePrefersBorder: true,
@@ -5914,9 +5960,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -6148,7 +6203,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797465600000,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "rgb(255, 255, 255)",
@@ -6540,6 +6595,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "custom",
               allow: {
                 clipboardWrite: true,
+                microphone: true,
               },
             },
             browserStorage: {
@@ -6549,6 +6605,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: false,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -6557,8 +6614,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
             messageContent: {
               text: true,
@@ -7881,7 +7940,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: true,
       doubleIframed: true,
       supportedProtocolVersions: ["2025-11-25"],
-      verifiedAt: 1796169600000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "gemini",
@@ -7919,7 +7978,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           supportedProtocolVersions: ["2025-11-25"],
           clientInfo: {
             name: "google-adk",
-            version: "2.14.1",
+            version: "2.16.1",
           },
         },
         apps: {
@@ -7948,6 +8007,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             sandboxAttrs: ["allow-forms", "allow-popups"],
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             openLinks: true,
             logging: true,
@@ -7960,7 +8020,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               resourceLink: false,
             },
             serverResources: true,
-            serverTools: false,
+            serverResourcesList: false,
+            serverTools: true,
             updateModelContext: false,
             downloadFile: false,
             sandboxPermissions: false,
@@ -7978,9 +8039,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               media: true,
             },
             cspFrameDomains: true,
-            cspBaseUriDomains: false,
+            cspBaseUriDomains: true,
             toolResult: {
               structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
             resourcePrefersBorder: true,
             availableDisplayModes: ["inline", "fullscreen", "pip"],

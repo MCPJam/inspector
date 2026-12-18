@@ -292,9 +292,13 @@ describe("buildHostProfilesFromCatalog", () => {
 
   it("carries each host's explicit sandbox permission allowlist", () => {
     const profiles = buildMarketHostProfiles();
+    // Claude denied both declared permissions on 2026-12-17.
     expect(
       profiles.find((p) => p.id === "claude")?.sandboxPermissionAllow
-    ).toEqual({ clipboardWrite: true });
+    ).toEqual({});
+    expect(
+      profiles.find((p) => p.id === "mistral")?.sandboxPermissionAllow
+    ).toEqual({ clipboardWrite: true, microphone: true });
     expect(
       profiles.find((p) => p.id === "goose")?.sandboxPermissionAllow
     ).toEqual({});
@@ -439,7 +443,12 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
           ...minimalHost("claude"),
           mcpProfile: {
             profileVersion: 1,
-            apps: { mcpAppsOverrides: { serverResources: false, serverResourcesList: true } },
+            apps: {
+              mcpAppsOverrides: {
+                serverResources: false,
+                serverResourcesList: true,
+              },
+            },
           },
         },
       },

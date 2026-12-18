@@ -16,7 +16,9 @@ export const githubCopilotTemplate: HostTemplate = {
       modelId: "anthropic/claude-haiku-5.5",
       temperature: 0.7,
       requireToolApproval: true,
-      respectToolVisibility: false,
+      // 2026-12-17, checked by hand: the model listed the model-only fixture
+      // tool and not the app-only one.
+      respectToolVisibility: true,
       progressiveToolDiscovery: false,
     }),
     clientCapabilities: {
@@ -112,6 +114,9 @@ export const githubCopilotTemplate: HostTemplate = {
             mode: "resource-declared",
           },
         },
+        // Run NCXM-BCGN, 2026-12-17: a widget call to a model-only tool
+        // was refused (-32011).
+        blockModelOnlyCalls: true,
         mcpAppsOverrides: {
           toolCancelled: true,
           resourcePrefersBorder: true,
@@ -129,9 +134,21 @@ export const githubCopilotTemplate: HostTemplate = {
           openLinks: true,
           serverTools: true,
           serverResources: true,
+          // The widget listed all 17 server resources (2026-12-17).
+          serverResourcesList: true,
           logging: true,
           updateModelContext: true,
+          // The model saw only the latest of two context updates.
+          contextDelivery: true,
           message: true,
+          // ui/initialize advertises text only (2026-12-17).
+          messageContent: {
+            text: true,
+            image: false,
+            audio: false,
+            resource: false,
+            resourceLink: false,
+          },
           sandboxPermissions: true,
           cspFrameDomains: true,
           cspBaseUriDomains: true,
