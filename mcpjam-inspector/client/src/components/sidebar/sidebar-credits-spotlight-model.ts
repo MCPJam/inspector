@@ -138,7 +138,7 @@ export function resolveCreditSpotlightModel(
         persona: "declined_card",
         creditState,
         headline: "Auto-reload is paused",
-        body: "Your last refill settled an earlier balance and credits are still low. Review usage in Billing before turning auto-reload back on.",
+        body: "Credits are still low after your last refill. Review usage in Billing before turning auto-reload back on.",
         primaryCta: { label: "View usage", action: "view_usage" },
         secondaryCta: null,
         tertiaryLink: null,
