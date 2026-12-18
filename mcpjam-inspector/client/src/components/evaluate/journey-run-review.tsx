@@ -16,6 +16,7 @@ import { isHostedMode } from "@/lib/apis/mode-client";
 import { isModelFree, type TestStep } from "@/shared/steps";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import type { BenchmarkCase } from "./authoring/journey-pin-api";
+import { JourneyTestAccounts } from "./authoring/persona-test-accounts";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
   journeyRunAttemptScope, journeyRunSelection, type JourneyRunAttempt,
@@ -49,6 +50,7 @@ function launchRefusal(error: unknown) {
 
 export function JourneyRunReview({
   projectId, suite, caseId, revisionId, revision,
+  persona,
   pinned,
   steps,
   caseChecks,
@@ -61,6 +63,7 @@ export function JourneyRunReview({
   caseId: string;
   revisionId: string;
   revision: number;
+  persona: { personaRefId: string; name: string };
   pinned: boolean;
   steps: TestStep[];
   caseChecks?: Pick<BenchmarkCase, "predicates" | "successPredicates" | "suppressedSuiteStandardCheckIds">;
@@ -190,6 +193,17 @@ export function JourneyRunReview({
             </SelectContent>
           </Select>
         </div>
+        {selection && !awaitingConfirmation && (
+          <JourneyTestAccounts
+            name={persona.name}
+            scope={{
+              projectId,
+              suiteId: suite._id,
+              environmentId: selection.environmentId,
+              personaId: persona.personaRefId,
+            }}
+          />
+        )}
         <dl className="grid gap-2 text-sm">
           <div>
             <dt className="text-muted-foreground">Journey revision</dt>

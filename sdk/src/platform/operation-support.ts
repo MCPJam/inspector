@@ -56,7 +56,7 @@ export type EvalRunScopedInput = z.infer<typeof evalRunScopedInput>;
 export async function resolveProjectOrThrow(
   context: Pick<
     PlatformOperationContext,
-    "client" | "signal" | "onScopeResolved"
+    "client" | "signal" | "onScopeResolved" | "previewOrganizationId"
   >,
   selector: string | undefined
 ): Promise<{ project: PlatformProject; sortedProjects: PlatformProject[] }> {
@@ -65,6 +65,12 @@ export async function resolveProjectOrThrow(
   const resolution = resolveProject(page.items, selector);
   if (!resolution.ok) {
     throw projectResolutionError(resolution.message);
+  }
+  if (
+    context.previewOrganizationId !== undefined &&
+    resolution.project.organizationId !== context.previewOrganizationId
+  ) {
+    throw projectResolutionError("Project not found in the selected organization.");
   }
   reportResolvedScope(onScopeResolved, resolution.project);
   return {

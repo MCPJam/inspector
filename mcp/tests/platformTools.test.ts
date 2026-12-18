@@ -178,6 +178,7 @@ const PLAIN_TOOLS = [
   "refresh_mock_server",
   "get_mock_forwarding_policy",
   "set_mock_forwarding_policy",
+  "get_eval_coverage",
   "plan_eval_benchmark",
   "run_eval_benchmark",
   "pin_eval_benchmark_journey",
@@ -332,6 +333,8 @@ const PLAIN_TOOLS = [
   "list_project_skills",
   "get_project_skill",
   "get_eval_iteration_trace",
+  "get_eval_persona_accounts",
+  "set_eval_persona_account",
   "list_eval_journeys",
   "get_eval_journey_revision",
   "save_eval_journey",
@@ -597,6 +600,34 @@ describe("platform tool registration", () => {
     );
   });
 
+  it("changes only the selected persona mapping without calling the server", async () => {
+    const fetcher = vi.fn(async (target: URL, init?: RequestInit) =>
+      new URL(target).pathname.endsWith("/projects")
+        ? Response.json({ items: [{ id: "p1", name: "Orders", organizationId: "org" }] })
+        : Response.json({ updated: init?.method === "PUT" }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext({ bearerToken: "jwt" }));
+    const tool = registrations.find(({ name }) => name === "set_eval_persona_account");
+    const result = await tool?.callback({
+      project: "Orders",
+      suiteId: "suite",
+      environmentId: "env",
+      personaId: "persona",
+      serverId: "server",
+      connectionId: null,
+    });
+    expect(result).toMatchObject({ structuredContent: { updated: true } });
+    expect(fetcher.mock.calls.map(([target]) => new URL(target).pathname)).toEqual([
+      "/api/v1/projects",
+      "/api/v1/projects/p1/eval-suites/suite/environments/env/personas/persona/accounts",
+    ]);
+    expect(fetcher.mock.calls[1][1]?.body).toBe(
+      JSON.stringify({ serverId: "server", connectionId: null }),
+    );
+  });
+
   it("the hosted origin tool returns the verified source using only the origin read", async () => {
     const body = {
       origin: {
@@ -668,6 +699,7 @@ describe("platform tool registration", () => {
       "end_mock_sign_in",
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
+      "get_eval_coverage",
       "plan_eval_benchmark",
       "run_eval_benchmark",
       "pin_eval_benchmark_journey",
@@ -794,6 +826,8 @@ describe("platform tool registration", () => {
       "get_eval_gate_waiver",
       "list_eval_run_iterations",
       "get_eval_iteration_trace",
+      "get_eval_persona_accounts",
+      "set_eval_persona_account",
       "list_eval_journeys",
       "get_eval_journey_revision",
       "save_eval_journey",
@@ -1036,6 +1070,7 @@ describe("platform tool registration", () => {
       registrations.find((registration) => registration.name === name)?.config
         .annotations;
     for (const name of [
+      "get_eval_persona_accounts",
       "list_eval_journeys",
       "get_eval_journey_revision",
       "get_eval_journey_pin",
@@ -1046,7 +1081,7 @@ describe("platform tool registration", () => {
         openWorldHint: false,
       });
     }
-    for (const name of ["save_eval_journey", "adopt_eval_journey"]) {
+    for (const name of ["save_eval_journey", "adopt_eval_journey", "set_eval_persona_account"]) {
       expect(annotationsOf(name), name).toMatchObject({
         readOnlyHint: false,
         destructiveHint: true,

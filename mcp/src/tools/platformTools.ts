@@ -91,6 +91,8 @@ import {
   getStudyOperation,
   getEvalCaseOperation,
   getEvalIterationTraceOperation,
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,
@@ -166,6 +168,7 @@ import {
   endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getEvalCoverageOperation,
   planEvalBenchmarkOperation,
   runEvalBenchmarkOperation,
   pinEvalBenchmarkJourneyOperation,
@@ -297,6 +300,7 @@ import {
   sendFeedbackOperation,
   ALL_OPERATIONS,
   isOperationAvailable,
+  isScopedPreviewOperation,
   runOperationWithPermalinks,
   withPermalinkEnvelope,
   type PlatformOperation,
@@ -383,6 +387,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getEvalCoverageOperation,
   planEvalBenchmarkOperation,
   runEvalBenchmarkOperation,
   pinEvalBenchmarkJourneyOperation,
@@ -539,6 +544,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   getEvalGateWaiverOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,
@@ -1063,7 +1070,12 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
     const { result, permalinks } = await runOperationWithPermalinks(
       operation,
       input,
-      { client },
+      {
+        client,
+        ...(isScopedPreviewOperation(operation.name)
+          ? { previewOrganizationId: context.previewOrganizationId }
+          : {}),
+      },
       {
         appOrigin: context.runtimeEnv.MCPJAM_APP_ORIGIN,
         // A dropped link is otherwise invisible: derivation never fails the
