@@ -232,7 +232,7 @@ async function race(order: "web" | "scripted" | "concurrent", native: boolean) {
       connectorId,
       held: true,
       state: "result",
-      args: { message: prompt },
+      arguments: { message: prompt },
     },
   ]);
   expect(await grant(loser)).toMatchObject({ outcome: "wait" });
@@ -258,6 +258,7 @@ async function race(order: "web" | "scripted" | "concurrent", native: boolean) {
           ...key,
           state: "sent",
           settledBy: "reconciler",
+          evidenceRef: wire[0].id,
         }),
   ).toMatchObject({ ok: true });
   if (desktopWon) {

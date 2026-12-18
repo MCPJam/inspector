@@ -5,7 +5,9 @@ import {
   MCPClientManager,
   withSkillsExtensionCapability,
 } from "@mcpjam/sdk";
-import { buildMock } from "@mcpjam/sdk/mocks";
+import type { MockDefinition } from "@mcpjam/sdk/mocks";
+import { serveMock } from "../../mock/route.js";
+import { resolvedMock } from "../../mock/__tests__/helpers.js";
 import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { dispatchMockInProcess } from "../../../utils/mock-servers.js";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner.js";
@@ -25,6 +27,7 @@ import { ordersJourney } from "./journey-skill-cases.js";
 import { ordersStream } from "./journey-orders-stream.js";
 
 const engine = vi.hoisted(() => vi.fn());
+vi.mock("../../mock/call-outcomes.js", () => ({ reportMockOutcome: vi.fn() }));
 vi.mock("../../../utils/assistant-turn.js", async (orig) => ({
   ...(await orig<typeof import("../../../utils/assistant-turn.js")>()),
   runAssistantTurn: engine,
@@ -43,8 +46,8 @@ const {
 } = ordersJourney();
 const routingUri = "skill://orders/order-lookup/routing.md";
 
-function orders(marker: string) {
-  return buildMock({
+function orders(marker: string): MockDefinition {
+  return {
     serverInfo: { name: "Orders", version: "1.0.0" },
     tools: {
       get_order: {
@@ -71,7 +74,7 @@ function orders(marker: string) {
       },
       [routingUri]: { text: `Packed: ${marker}\n`, mimeType: "text/markdown" },
     },
-  });
+  };
 }
 
 async function respond(
@@ -162,10 +165,15 @@ async function replay(
   registerMockInProcessHandler(async (id, req, door) => {
     expect(id).toBe(serverId);
     expect(door.pinnedVersion).toBe(version);
-    const res = await server.fetch(req);
-    const headers = new Headers(res.headers);
-    headers.set("x-mcpjam-mock-version", String(version));
-    return new Response(res.body, { headers, status: res.status });
+    return serveMock(req, id, { kind: "in-process", ...door }, {
+      resolve: async ({ run }) => resolvedMock({
+        mockId: serverId,
+        projectId: "project",
+        definition: server,
+        version,
+        ...(run && { run: { ...run, expiresAt: Date.now() + 300000 } }),
+      }),
+    });
   });
   try {
     const auth = {

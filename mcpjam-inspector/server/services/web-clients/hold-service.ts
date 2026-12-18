@@ -5,8 +5,9 @@ import {
 import { z } from "zod";
 import type { WebClientService } from "./backend-connector-resolver.js";
 import type { ConnectorHold, HeldCall, HoldGate } from "./hold-gate.js";
-import { frontDeskNames } from "./front-desk.js";
+import { frontDeskNames, type Refusal } from "./front-desk.js";
 import { grantHold } from "./lease-service.js";
+import { isRecord } from "./forwarding-wire.js";
 import { hashPayload, type DurableToolCallLedger } from "./tool-call-ledger.js";
 
 const id = z.string().min(1);
@@ -26,7 +27,7 @@ const row = z.object({
   id,
   leaseId: id.optional(),
   held: z.boolean().optional(),
-  args: z.unknown().optional(),
+  argsJson: z.string().optional(),
   turnId: id.optional(),
   runId: id.optional(),
   connectorId: id,
@@ -53,35 +54,52 @@ const refused = row.extend({
     .optional(),
 });
 const rows = z.array(z.discriminatedUnion("state", [forwarded, refused]));
+const historyPage = z.object({ entries: rows, cursor: z.string().nullable() });
+
+/** Missing arguments are unknown, not a call with an empty input. */
+export function receiptArguments(argsJson: string | undefined) {
+  if (argsJson === undefined) return {};
+  const value: unknown = JSON.parse(argsJson);
+  if (!isRecord(value)) throw new Error("Invalid tool call arguments.");
+  return { arguments: value };
+}
 
 export function serviceCalls(
   service: WebClientService,
 ): Pick<HoldGate, "forTurn"> {
   return {
     async forTurn(leaseId, turnId) {
-      const result = rows.parse(
-        await service.read({ action: "findWebToolCalls", turnId }),
-      );
-      return result.filter((r) => r.leaseId === leaseId && r.turnId === turnId);
+      const result: z.infer<typeof rows> = [];
+      let cursor: string | null = null;
+      do {
+        const page = historyPage.parse(
+          await service.read({
+            action: "webToolCallPage",
+            turnId,
+            ...(cursor === null ? {} : { cursor }),
+          }),
+        );
+        for (const row of page.entries) {
+          if (row.leaseId !== leaseId || row.turnId !== turnId) continue;
+          const { argsJson, ...receipt } = row;
+          result.push({ ...receipt, ...receiptArguments(argsJson) });
+        }
+        cursor = page.cursor;
+      } while (cursor !== null);
+      return result;
     },
   };
 }
 
-function refusal(hold: ConnectorHold | undefined, call: HeldCall) {
-  if (!hold) return { refusal: "no_hold" };
-  const snapshot = hold.approval.policy;
+/** A policy denial's reason and classification, from the hold's own snapshot. */
+function policyDenial(hold: ConnectorHold | undefined, call: HeldCall) {
+  const snapshot = hold?.approval.policy;
   const decision =
     snapshot &&
     decideToolPolicyFromSnapshot({ snapshot, toolName: call.toolName });
-  if (decision && !decision.allowed) {
-    const { reason, classification } = decision;
-    return { refusal: "policy_denied", denial: { reason, classification } };
-  }
-  return {
-    refusal: hold.approval.requireToolApproval
-      ? "approval_required"
-      : "not_recorded",
-  };
+  if (!decision || decision.allowed) return {};
+  const { reason, classification } = decision;
+  return { denial: { reason, classification } };
 }
 
 export function serviceGate(
@@ -89,7 +107,7 @@ export function serviceGate(
   ledger: DurableToolCallLedger,
   hold: ConnectorHold | undefined,
 ): HoldGate {
-  async function record(calls: HeldCall[], deny: boolean) {
+  async function record(calls: Array<HeldCall & { refusal?: Refusal }>) {
     const connectorId = calls[0]?.connectorId;
     if (!connectorId || calls.some((c) => c.connectorId !== connectorId))
       throw new Error("A call batch needs one connector.");
@@ -98,8 +116,10 @@ export function serviceGate(
       toolName: call.toolName,
       ...(call.toolUseId ? { toolUseId: call.toolUseId } : {}),
       argsHash: hashPayload(call.arguments),
-      args: call.arguments,
-      ...(deny ? refusal(hold, call) : {}),
+      argsJson: JSON.stringify(call.arguments),
+      // The endpoint's own reason; a policy denial carries its classification.
+      ...(call.refusal ? { refusal: call.refusal } : {}),
+      ...(call.refusal === "policy_denied" ? policyDenial(hold, call) : {}),
     }));
     return rows.parse(
       await service.apply({
@@ -115,40 +135,40 @@ export function serviceGate(
     resolvedHold: () => hold,
     settle: ledger.settle,
     async refuse(calls) {
-      await record(calls, true);
+      await record(calls);
     },
     async recordBatch(leaseId, calls) {
-      if (!hold || hold.leaseId !== leaseId) return;
-      const result = await record(calls, false);
+      if (!hold || hold.leaseId !== leaseId) return "no_hold";
+      const result = await record(calls);
+      const ours = (r: (typeof result)[number]) =>
+        r.connectorId === hold.connectorId &&
+        r.leaseId === leaseId &&
+        r.turnId === hold.turnId &&
+        r.runId === hold.runId;
       if (
-        result.length !== calls.length ||
-        !result.every(
+        result.length === calls.length &&
+        result.every(
           (r, i) =>
             r.state === "forwarded" &&
-            r.connectorId === hold.connectorId &&
-            r.leaseId === leaseId &&
-            r.turnId === hold.turnId &&
-            r.runId === hold.runId &&
+            ours(r) &&
             r.jsonrpcId === String(calls[i].jsonrpcId) &&
             r.toolName === calls[i].toolName &&
             r.argsHash === hashPayload(calls[i].arguments),
         )
-      ) {
-        // An oversized sibling can refuse a whole batch before dispatch.
-        await Promise.all(
-          result.flatMap((r) =>
-            r.state === "forwarded" &&
-            r.connectorId === hold.connectorId &&
-            r.leaseId === leaseId &&
-            r.turnId === hold.turnId &&
-            r.runId === hold.runId
-              ? [ledger.settle(r.id, { state: "error" })]
-              : [],
-          ),
-        );
-        return;
-      }
-      return result.map((r) => r.id);
+      )
+        return result.map((r) => r.id);
+      // An oversized sibling can refuse a whole batch before dispatch.
+      await Promise.all(
+        result.flatMap((r) =>
+          r.state === "forwarded" && ours(r)
+            ? [ledger.settle(r.id, { state: "error" })]
+            : [],
+        ),
+      );
+      // The ledger's own reason; rows under another hold mean this one is gone.
+      const refused = result.find((r) => r.state === "refused");
+      if (refused?.state === "refused") return refused.refusal;
+      return result.every(ours) ? "not_recorded" : "no_hold";
     },
   };
 }
