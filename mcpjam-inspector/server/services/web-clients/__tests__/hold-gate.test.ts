@@ -91,7 +91,7 @@ function setup() {
         id: 1,
       }),
     });
-  return { ...fixture, call, fetchUpstream };
+  return { ...fixture, app, call, fetchUpstream };
 }
 it("never falls back to a local window and records refusals", async () => {
   const { call, holds, refused, fetchUpstream } = setup();
@@ -110,12 +110,53 @@ it("never falls back to a local window and records refusals", async () => {
   });
   await call();
   expect(fetchUpstream).not.toHaveBeenCalled();
+  // Each with the reason the endpoint refused it for.
   expect(refused).toMatchObject([
-    { leaseId: undefined, reason: expect.stringContaining("No MCPJam run") },
-    { leaseId: "lease", reason: expect.any(String) },
-    { leaseId: "lease", reason: expect.any(String) },
+    { leaseId: undefined, refusal: "no_hold" },
+    { leaseId: "lease", refusal: "approval_required" },
+    { leaseId: "lease", refusal: "policy_denied" },
   ]);
-  expect(refused[1]?.reason).not.toBe(refused[2]?.reason);
+});
+it("answers a call the ledger refused as not recorded with that reason, not as no run", async () => {
+  const { call, gate, holds, fetchUpstream } = setup();
+  holds.set(connectorId, hold);
+  // As the front desk refuses a call whose arguments it can't keep.
+  gate.recordBatch = async () => "not_recorded";
+  const text = await (await call()).text();
+  expect(text).toContain("MCPJam could not record this tool call");
+  expect(text).not.toContain("No MCPJam run");
+  expect(fetchUpstream).not.toHaveBeenCalled();
+});
+it("records a call held back for its batch as not recorded, and a nameless call not at all", async () => {
+  const { app, holds, refused, fetchUpstream } = setup();
+  holds.set(connectorId, {
+    ...hold,
+    approval: {
+      ...hold.approval,
+      policy: {
+        mode: "default",
+        denied: { echo: { reason: "denyList", classification: "unknown" } },
+        known: ["echo", "list"],
+        unknownTool: "deny",
+      },
+    },
+  });
+  const response = await app.request("/mcp/" + connectorId, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify([
+      { jsonrpc: "2.0", method: "tools/call", params: { name: "echo" }, id: 1 },
+      { jsonrpc: "2.0", method: "tools/call", params: { name: "list" }, id: 2 },
+      { jsonrpc: "2.0", method: "tools/call", params: {}, id: 3 },
+    ]),
+  });
+  expect(response.status).toBe(200);
+  expect(fetchUpstream).not.toHaveBeenCalled();
+  expect(refused).toMatchObject([
+    { toolName: "echo", refusal: "policy_denied" },
+    { toolName: "list", refusal: "not_recorded" },
+  ]);
+  expect(refused).toHaveLength(2);
 });
 it("fences a replacement lease even on the same turn", async () => {
   const { call, gate, holds, rows, fetchUpstream } = setup();

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { TOOL_POLICY_DECISION_REASONS } from "@mcpjam/sdk/contract";
+import { logger } from "../../utils/logger.js";
 import type { WebClientService } from "./backend-connector-resolver.js";
+import { refusalCode } from "./backend-refusal.js";
 import type { WebActor } from "./hosted-web-client-environment.js";
 import { frontDeskNames, type FrontDesk } from "./front-desk.js";
 
@@ -76,6 +78,37 @@ const context = z.object({
   enabled: z.boolean(),
 });
 
+/** Each refusal code said once, not on every hosted turn. */
+const refusalsLogged = new Set<string>();
+
+/**
+ * The project's front desk switch for the actor. A backend that refuses the
+ * read, one without the front desk among them, has it off: the turn runs
+ * on connector windows, as it did before the front desk.
+ */
+async function frontDeskContext(
+  service: WebClientService,
+  projectId: string,
+  actor: WebActor,
+) {
+  try {
+    return context.parse(
+      await service.read({ action: "frontDeskContext", projectId, ...actor }),
+    );
+  } catch (error) {
+    const code = refusalCode(error);
+    if (code === undefined) throw error;
+    if (!refusalsLogged.has(code)) {
+      refusalsLogged.add(code);
+      logger.warn(
+        "[web-clients] the backend refused the front desk read; hosted web turns run without it",
+        { code },
+      );
+    }
+    return undefined;
+  }
+}
+
 /** One binding per turn. A generation is never looked up again by lease id. */
 export async function hostedDesk(
   service: WebClientService,
@@ -83,10 +116,9 @@ export async function hostedDesk(
   actor: WebActor,
   calls: FrontDesk["calls"],
 ): Promise<FrontDesk | undefined> {
-  const { enabled, organizationId, actorUserId } = context.parse(
-    await service.read({ action: "frontDeskContext", projectId, ...actor }),
-  );
-  if (!enabled) return;
+  const read = await frontDeskContext(service, projectId, actor);
+  if (!read?.enabled) return;
+  const { organizationId, actorUserId } = read;
   if (!organizationId) throw new Error("Missing organization for this turn.");
   const identity = { organizationId, actorUserId, attemptId: randomUUID() };
   let bound:
@@ -101,6 +133,12 @@ export async function hostedDesk(
     if (!bound || leaseId !== bound.leaseId)
       throw new Error("The lease does not belong to this turn.");
     return { leaseId, generation: bound.generation };
+  }
+  /** The bound lease is over, so a later try asks for a new one. */
+  function ended(leaseId: string, status: "closed" | "resetting") {
+    if (bound?.leaseId !== leaseId || bound.released) return;
+    bound.released = status;
+    identity.attemptId = randomUUID();
   }
   const desk: FrontDesk = {
     identity,
@@ -150,10 +188,7 @@ export async function hostedDesk(
         result.ok &&
         (result.status === "closed" || result.status === "resetting")
       ) {
-        if (bound?.leaseId === leaseId && !bound.released) {
-          bound.released = result.status;
-          identity.attemptId = randomUUID();
-        }
+        ended(leaseId, result.status);
         return "released";
       }
       if (!result.ok && result.reason === "unsettled_send") return "sending";
@@ -199,6 +234,8 @@ export async function hostedDesk(
           result.entry.state !== change.state
         )
           throw new Error("The send settlement could not be confirmed.");
+        // The front desk closes a lease whose send it settles not_sent.
+        if (change.state === "not_sent") ended(leaseId, "closed");
       },
     },
   };

@@ -381,6 +381,8 @@ const WEB_CLIENT_ROWS: Record<string, Row> = {
   needs_sign_in: { class: "auth", layer: "platform", retryable: false },
   plan_limit: { class: "account_limit", layer: "platform", retryable: false },
   turn_running: { class: "capacity", layer: "platform", retryable: true },
+  // No lease on the run's connectors: the same capacity stop as a busy one.
+  grant_refused: { class: "capacity", layer: "platform", retryable: true },
   page_changed: {
     class: "provider_unavailable",
     layer: "platform",
