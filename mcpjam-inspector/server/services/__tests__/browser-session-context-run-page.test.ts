@@ -74,13 +74,17 @@ describe.skipIf(!HAS_CHROMIUM)("the run page through the browser session", () =>
         target: { scope: "host", role: "button", name: "Parts library" },
       });
 
-      // With an App showing, its own controls come first, then the entries.
+      // With an App showing, its own controls come first, then the entries,
+      // less the one that opened it, which would only show it again.
       const beside = await ctx.listPersonaAppControls();
-      expect(beside.map(({ name }) => name)).toEqual(["Reserve seat", "Back to chat", "Parts library", "Part details"]);
+      expect(beside.map(({ name }) => name)).toEqual(["Reserve seat", "Back to chat", "Part details"]);
       expect(await ctx.clickPersonaAppControl(beside.find(({ name }) => name === "Part details")!))
         .toMatchObject({ ok: true });
       expect(executeTool).toHaveBeenLastCalledWith("parts", "details", expect.anything(), expect.anything());
       expect(ctx.mountedWidgetToolName).toBe("details");
+      // The library's entry is back once another App shows.
+      expect((await ctx.listPersonaAppControls()).map(({ name }) => name)).toContain("Parts library");
+      expect((await ctx.listPersonaAppControls()).map(({ name }) => name)).not.toContain("Part details");
     } finally {
       await ctx.dispose();
     }
