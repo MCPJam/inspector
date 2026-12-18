@@ -1605,7 +1605,7 @@ export function NewSwarmRunningStep({
                       variant="link"
                       onClick={() =>
                         notifyMCPJamLimitError({
-                          code: "mcpjam_rate_limit",
+                          code: "org_rate_limit",
                           organizationId,
                           surface: "swarm",
                           userInitiated: true,
