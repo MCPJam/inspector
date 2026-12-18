@@ -168,10 +168,15 @@ export interface ConformanceProfile {
  * mismatch refused with HTTP 400 and -32022 (PVH-A1), and a log or progress
  * message tagged with the subscription before its acknowledgement (SUB-A1).
  * Each answer is still graded and shown; it no longer moves the score.
+ * v2026-12-18.1 records both rulings (Marcelo, 18 Dec) and leaves none open:
+ * the header mismatch check passes -32022 at HTTP 400 as well as -32020
+ * (PVH-A1), and the subscription ordering check fails any message carrying
+ * the subscription's ID before the acknowledgement (SUB-A1). Both answers
+ * count again, now graded by the ruled reading.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-17.1",
+  version: "2026-12-18.1",
   scored: [
     "server-initialize",
     "ping",
@@ -259,7 +264,6 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "progress-token-from-active-request",
     "protocol-version-header-invalid-rejected",
   ] satisfies MCPCheckId[],
-  openRulings: ["PVH-A1", "SUB-A1"],
 };
 
 /**

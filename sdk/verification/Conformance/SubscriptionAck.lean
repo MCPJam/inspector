@@ -11,12 +11,12 @@ import Conformance.Table
 > first message carrying the subscription's ID … and **MUST NOT** send any
 > notification on the subscription before it.
 
-**Open question SUB-A1, awaiting Marcelo's ruling.** The check counts only
-the four change notifications: a tagged log or progress message before the
-acknowledgement passes today (`Reading.changesOnly`). Read strictly, "the
-first message carrying the subscription's ID" fails it too
-(`Reading.strict`). Under both readings a change notification before the
-acknowledgement fails (`change_before_ack_fails`).
+**Ruling SUB-A1 (Marcelo, 18 Dec): strict.** "The first message carrying
+the subscription's ID" means any such message: a tagged log or progress
+message before the acknowledgement fails, as a change notification does
+(`Reading.strict`). Before the ruling the check counted only the four change
+notifications (`Reading.changesOnly`). Under both readings a change
+notification before the acknowledgement fails (`change_before_ack_fails`).
 
 **Readings the check makes that this file keeps:** a stream that carries
 neither an acknowledgement nor a change notification within the observation
@@ -49,8 +49,8 @@ inductive Reading where
   | strict
   deriving DecidableEq, Repr
 
-/-- The reading the SDK grades by today, until Marcelo rules on SUB-A1. -/
-def current : Reading := .changesOnly
+/-- The reading the SDK grades by: Marcelo's ruling on SUB-A1, 18 Dec. -/
+def current : Reading := .strict
 
 def Reading.wire : Reading → String
   | .changesOnly => "changes-only"
@@ -137,7 +137,7 @@ structure Fixture where
   mode : Mode
   /-- The verdict under the current reading, written down by hand. -/
   expected : Verdict
-  /-- Written down by hand: a ruling on SUB-A1 would change this fixture. -/
+  /-- Written down by hand: the two readings SUB-A1 chose between grade it differently. -/
   contested : Bool := false
   deriving Repr
 
@@ -155,7 +155,7 @@ def fixtures : List Fixture := [
   { id := "no-ack", mode := .noAck, expected := .failed },
   { id := "silent-stream", mode := .silent, expected := .couldNotRun },
   { id := "log-after-ack", mode := .logOnStream, expected := .passed },
-  { id := "log-before-ack", mode := .logBeforeAck, expected := .passed, contested := true },
+  { id := "log-before-ack", mode := .logBeforeAck, expected := .failed, contested := true },
   { id := "stream-error-status", mode := .errorStatusStream, expected := .couldNotRun },
   { id := "revision-2025-11-25", revision := .v2025_11_25, mode := .default,
     expected := .notApplicable }
@@ -185,16 +185,17 @@ def Fixture.json (f : Fixture) : String :=
     ("mode", jsonString f.mode.wire),
     ("expected", jsonString f.expected.wire),
     ("contested", jsonBool f.contested),
-    ("ifStrict", jsonString (f.verdictUnder .strict).wire)
+    ("ifChangesOnly", jsonString (f.verdictUnder .changesOnly).wire)
   ]
 
 def table : RuleTable :=
   { file := "subscription-ack.json",
     json := tableJson "modern-subscription-ack-precedes-notifications" [source]
-      [("awaitingRuling", jsonObject 2 [
+      [("ruling", jsonObject 2 [
         ("id", jsonString "SUB-A1"),
-        ("currentReading", jsonString current.wire),
-        ("alternative", jsonString Reading.strict.wire)
+        ("decidedOn", jsonString "2026-12-18"),
+        ("reading", jsonString current.wire),
+        ("alternative", jsonString Reading.changesOnly.wire)
       ])]
       (fixtures.map Fixture.json) }
 
