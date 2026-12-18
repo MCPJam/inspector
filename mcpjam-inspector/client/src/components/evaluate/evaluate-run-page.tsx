@@ -502,6 +502,7 @@ export function EvaluateRunPage({
                     findingAction={preview && climbFromRun ? renderClimb : undefined}
                     runId={run._id}
                     projectId={run.projectId}
+                    preview={preview}
                     serverNames={run.configSnapshot?.environment?.servers}
                     journeyClimbAction={isJourneyRun || preview ? climbAction : undefined}
                   />
