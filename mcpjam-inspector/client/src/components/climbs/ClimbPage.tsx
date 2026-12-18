@@ -108,8 +108,8 @@ export function ClimbPage({
     return (
       <EmptyState
         icon={Mountain}
-        title="Experiment unavailable in this Benchmark"
-        description="Choose an experiment from this Benchmark."
+        title="Choose an experiment from this Benchmark"
+        description="The linked experiment isn't available here. Check that you opened the right project and Benchmark."
       >
         <Button variant="outline" onClick={backToExperiments}>
           Back to Experiments
