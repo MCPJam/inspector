@@ -336,7 +336,11 @@ export function fixtureDesk(options: { realTime?: boolean } = {}) {
           const hold = sharedHold(String(command.connectorId));
           if (hold?.leaseId !== command.leaseId)
             return { ok: false, reason: "no_hold" };
-          return { ok: true, uploadUrl: UPLOAD_URL + ++issued };
+          return {
+            ok: true,
+            uploadUrl: UPLOAD_URL + ++issued,
+            contentType: "application/json; lease=" + hold.leaseId,
+          };
         }
         case "recordBatch":
           return recordBatch(command);

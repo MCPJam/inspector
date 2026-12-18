@@ -128,7 +128,12 @@ function policyDenial(hold: ConnectorHold | undefined, call: HeldCall) {
 }
 
 const uploadGrant = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), uploadUrl: z.string().url() }),
+  z.object({
+    ok: z.literal(true),
+    uploadUrl: z.string().url(),
+    // Tags the upload with its lease, so the desk can sweep one no row took.
+    contentType: z.string().min(1).optional(),
+  }),
   z.object({ ok: z.literal(false), reason: z.literal("no_hold") }),
 ]);
 const uploaded = z.object({ storageId: id });
@@ -178,7 +183,8 @@ export function serviceGate(
     const reply = await upload(grant.uploadUrl, {
       method: "POST",
       redirect: "error",
-      headers: { "content-type": "application/json" },
+      // Exactly as the desk names it; a desk that names none takes JSON.
+      headers: { "content-type": grant.contentType ?? "application/json" },
       body: json,
       signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
     });

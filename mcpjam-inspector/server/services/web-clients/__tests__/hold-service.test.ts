@@ -3,6 +3,7 @@ import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk.js";
 import { createBackendToolCallLedger } from "../backend-connector-resolver.js";
 import { createStaticConnectorResolver } from "../connectors.js";
 import { createWebConnectorEndpoint } from "../forwarding-endpoint.js";
+import { isRecord } from "../forwarding-wire.js";
 import type { LeaseRequest } from "../front-desk.js";
 import { heldCall } from "../hold-gate.js";
 import {
@@ -56,6 +57,8 @@ async function onLease() {
   if (answer.outcome !== "granted") throw new Error("Expected a grant");
   const hold = fixture.holds.get(connectorId);
   if (!hold) throw new Error("Expected a hold");
+  // The desk's own answers, before the spy stands in front of them.
+  const answered = fixture.service.apply;
   const apply = vi.spyOn(fixture.service, "apply");
   const upload = vi.fn(fixture.upload);
   const gate = serviceGate(
@@ -71,7 +74,7 @@ async function onLease() {
       .flatMap((command) => command.calls as Array<Record<string, unknown>>);
   const held = (args: Record<string, unknown>, id = 1) =>
     heldCall(connectorId, hold, call(args, id));
-  return { ...fixture, hold, gate, apply, upload, sent, held };
+  return { ...fixture, hold, gate, answered, apply, upload, sent, held };
 }
 
 it("uploads a call over 192 KiB for its lease, then records it with the upload", async () => {
@@ -80,10 +83,14 @@ it("uploads a call over 192 KiB for its lease, then records it with the upload",
   const ids = await gate.recordBatch(hold.leaseId, [held(args)]);
   expect(ids).toEqual(["row-1"]);
   expect(upload).toHaveBeenCalledTimes(1);
+  // Posted with the content type the desk named for the lease, exactly.
+  expect(upload.mock.calls[0]?.[1]?.headers).toEqual({
+    "content-type": "application/json; lease=" + hold.leaseId,
+  });
   const [stored] = [...uploads.values()];
   expect(stored).toMatchObject({
     text: JSON.stringify(args),
-    type: "application/json",
+    type: "application/json; lease=" + hold.leaseId,
   });
   const [recorded] = sent();
   expect(recorded).toMatchObject({
@@ -95,6 +102,24 @@ it("uploads a call over 192 KiB for its lease, then records it with the upload",
     leaseId: hold.leaseId,
     args: { blobId: "storage-1", bytes: ARGS_INLINE_BYTES + 1 },
   });
+});
+
+it("posts an upload as JSON when the desk names no content type", async () => {
+  const { answered, apply, gate, hold, held, upload, served } = await onLease();
+  // A desk from before the content type answered with the URL alone.
+  apply.mockImplementation(async (command) => {
+    const reply = await answered(command);
+    if (command.action !== "argsUploadUrl" || !isRecord(reply)) return reply;
+    const { contentType: _, ...older } = reply;
+    return older;
+  });
+  expect(
+    await gate.recordBatch(hold.leaseId, [held(argsOf(ARGS_INLINE_BYTES + 1))]),
+  ).toEqual(["row-1"]);
+  expect(upload.mock.calls[0]?.[1]?.headers).toEqual({
+    "content-type": "application/json",
+  });
+  expect(served.get("row-1")).toMatchObject({ args: { blobId: "storage-1" } });
 });
 
 it("sends a call of 192 KiB or just under inline, with no upload", async () => {
