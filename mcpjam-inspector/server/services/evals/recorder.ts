@@ -84,6 +84,10 @@ type IterationStatus = ContractIterationStatus;
 // suite-run finalize so the dashboard can show why a run stopped.
 type RunStopReason = "user_cancelled" | "run_timeout" | "iteration_timeout";
 type ExecutionType = "model" | "model_free" | "harness";
+const failFixtureStartup = makeFunctionReference<
+  "mutation",
+  { runId: string; status: "failed"; startupAttemptId: string }
+>("testSuites:updateTestSuiteRun");
 const failNativeStart = makeFunctionReference<
   "mutation", { iterationId: string; attemptId: string; error: string }, boolean
 >("testSuites:failNativeIterationStart");
@@ -163,7 +167,7 @@ export type SuiteRunRecorder = {
     repetitionCount: number;
     renderConcurrencyLimit: number;
     modelIdentifiers: Array<{ provider: string; model: string }>;
-  }): Promise<void>;
+  }): Promise<void | false>;
   executionAttemptIdFor?(iterationId: string): string | undefined;
   hostConfigIdFor?(iterationId: string): string | undefined;
   nativeStartRefusalFor?(iterationId: string): Error | undefined;
@@ -289,6 +293,7 @@ function isSuiteRunEnvironmentSnapshot(
 }
 
 export const createSuiteRunRecorder = ({
+  fixture,
   liveSkillsEnabled,
   recordClimbEvidence,
   convexClient,
@@ -300,6 +305,7 @@ export const createSuiteRunRecorder = ({
   runId: string;
   liveSkillsEnabled?: true;
   recordClimbEvidence?: boolean;
+  fixture?: BenchmarkLaunch["fixture"];
 }): SuiteRunRecorder => {
   let runDeleted = false; // Track if run was deleted
   let runtimeAttempt:
@@ -384,6 +390,19 @@ export const createSuiteRunRecorder = ({
       nativeStartRefusals.clear();
       const attemptId = randomUUID();
       requestedAttemptId = attemptId;
+      const stopStartup = async () => {
+        if (!fixture) return;
+        await runRuntimeTelemetry(
+          () =>
+            convexClient.mutation(failFixtureStartup, {
+              runId,
+              status: "failed",
+              startupAttemptId: attemptId,
+            }, { skipQueue: true }),
+          "[evals] Failed to settle disposable startup",
+        );
+        return false as const;
+      };
       try {
         const currentRunResult = await runRuntimeTelemetry(
           () =>
@@ -392,9 +411,10 @@ export const createSuiteRunRecorder = ({
         );
         if (!currentRunResult.ok) {
           runtimeAttemptFailure = currentRunResult.error;
-          return;
+          return stopStartup();
         }
         const currentRun = currentRunResult.value;
+        if (fixture && currentRun?.runtimeSummary?.attemptId) return false;
         const beginResult = await runRuntimeTelemetry(
           () =>
             convexClient.mutation("testSuites:beginEvalRuntimeAttempt" as any, {
@@ -409,12 +429,13 @@ export const createSuiteRunRecorder = ({
         );
         if (!beginResult.ok) {
           runtimeAttemptFailure = beginResult.error;
-          return;
+          return stopStartup();
         }
         runtimeAttempt = { attemptId, monotonicStartedAt: performance.now() };
       } catch (error) {
         runtimeAttemptFailure = error;
         warnRuntimeFailure("[evals] Failed to begin runtime telemetry", error);
+        return stopStartup();
       }
     },
     async startIteration({
@@ -606,6 +627,10 @@ export const createSuiteRunRecorder = ({
       });
     },
     async finalize({ status, summary, notes, stopReason }) {
+      if (fixture && status === "completed" && !fixture.hasVerifiedResult()) {
+        status = "failed";
+        summary = undefined;
+      }
       // Drop this run's shadow-mismatch bookkeeping FIRST, and unconditionally.
       //
       // `shadow-mismatch.ts` keeps a per-run dedupe set so one comparison is
@@ -665,6 +690,7 @@ export const createSuiteRunRecorder = ({
           const errorMessage =
             error instanceof Error ? error.message : String(error);
 
+          if (fixture) throw error;
           // Check if run was deleted/not found
           if (
             errorMessage.includes("not found") ||
@@ -1148,6 +1174,7 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const recorder = createSuiteRunRecorder({
+    fixture: benchmark?.fixture,
     liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
     recordClimbEvidence: Boolean(experiment),
     convexClient,

@@ -28,7 +28,7 @@ import {
   unsupportedJourneyLaunch,
 } from "../../services/evals/scripted-journey-launch.js";
 
-import benchmarks from "./eval-benchmarks.js";
+import benchmarks, { estimateTestJourney, runTestJourney } from "./eval-benchmarks.js";
 
 const evalJourneys = new Hono();
 evalJourneys.route("/", benchmarks);
@@ -120,6 +120,7 @@ evalJourneys.post(`${journeysPath}/estimate`, async (c) => {
   );
   const convex = createConvexClient(await getConvexBearerForRequest(c));
   try {
+    if (input.testAccount) return await estimateTestJourney(c, input);
     const quote = await convex.query(estimateJourneyLaunch, {
       ...selection(input),
       journeyProjectId,
@@ -146,6 +147,8 @@ evalJourneys.post(
       runEvalJourneySchema,
       await readJsonObjectBody(c),
     );
+    if (input.testAccount) return runTestJourney(c, input);
+    if (input.allowanceId || "testAccount" in input.reviewedCapability) throw unsupportedJourneyLaunch();
     const { selection: reviewed, ...capability } = input.reviewedCapability;
     const requested = {
       projectId,

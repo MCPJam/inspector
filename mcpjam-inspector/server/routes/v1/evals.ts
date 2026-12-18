@@ -70,6 +70,7 @@ import {
   accountSelectionsForStorage,
   runAccountsSchema,
   toRunAccountsProjection,
+  toCleanupProjection,
 } from "./eval-run-accounts.js";
 import {
   buildEvalRunDecisionSummaryResponse,
@@ -1834,6 +1835,7 @@ function toRunDto(run: RunDoc) {
     // Which account the run used on each server, as the API key's owner may
     // see it. Omitted when the run recorded none. See `toRunAccountsProjection`.
     ...toRunAccountsProjection(run.accountsAtRun),
+    ...toCleanupProjection(run.fixtureCleanup),
     notes: run.notes ?? null,
     environment: toRunEnvironmentDto(run),
     ...(run.client

@@ -1658,6 +1658,7 @@ export async function createAuthorizedManager(
     mockPin?: { mockServerId: string; mockVersion: number };
     journeyBinding?: MockRunBinding;
     journeyReferencePin?: { serverId: string; version: string };
+    journeyFixture?: import("../../services/evals/journey-provider.js").HostedFixture;
     journeyReferenceBase?: import("../../services/evals/journey-reference-server.js").JourneyReferencePin;
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
@@ -3044,6 +3045,12 @@ export async function createAuthorizedManager(
     swarmScope && swarmQueueBudgetMs(swarmScope.requestsPerMinute);
   const observedConfigs = Object.fromEntries(
     connectionEntries.flatMap(([id, config]) => {
+      if (options?.journeyFixture) {
+        if (connectionEntries.length !== 1 || id !== options.journeyFixture.serverId ||
+            credentialBindings.has(id) || deliveredTokens.has(id))
+          throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "Review the Journey test account.");
+        config = options.journeyFixture.bind(config);
+      }
       const connection = connectionsByKey.get(id);
       const serverId = connection?.serverId ?? id;
       const authorization = batch.results[serverId];
@@ -3656,6 +3663,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     mockPin?: { mockServerId: string; mockVersion: number };
     journeyBinding?: MockRunBinding;
     journeyReferencePin?: { serverId: string; version: string };
+    journeyFixture?: import("../../services/evals/journey-provider.js").HostedFixture;
     /** See `createAuthorizedManager`; no MCP initialization before authorization. */
     lazyConnect?: boolean;
     timeoutMs?: number;
@@ -3896,6 +3904,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
       ...(options?.mockPin && { mockPin: options.mockPin }),
       ...(options?.journeyBinding && { journeyBinding: options.journeyBinding }),
       ...(options?.journeyReferencePin && { journeyReferencePin: options.journeyReferencePin }),
+      ...(options?.journeyFixture && { journeyFixture: options.journeyFixture }),
       pluginComputerRuntime:
         options?.pluginComputerRuntime !== false && !!runHostConfig?.computer,
       ...(options?.lazyConnect ? { lazyConnect: true } : {}),

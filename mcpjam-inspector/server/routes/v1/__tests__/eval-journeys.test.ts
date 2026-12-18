@@ -328,6 +328,66 @@ const confirmed = {
   confirmSpend: true as const,
 };
 
+it("rechecks a single disposable Journey against the approved Benchmark cell", async () => {
+  const api = client();
+  const body = { ...selected, testAccount: true as const };
+  const pin = { testCaseId: caseId, evalScenarioRevisionId: revisionId };
+  const plan = {
+    pins: [pin],
+    cases: [{ pin }],
+    cells: [
+      {
+        ...pin,
+        testAccount: "Test account 1",
+        environmentId: selected.environmentId,
+        maximumMicros: 0,
+      },
+    ],
+    planHash: "a".repeat(64),
+    inputHash: "b".repeat(64),
+  };
+  query.mockResolvedValueOnce(plan);
+  const estimate = await api.estimateEvalJourney({ projectId, body });
+  expect(estimate.journeyCapability).toMatchObject({
+    testAccount: "Test account 1",
+    maximumMicros: 0,
+  });
+  const launch = {
+    ...body,
+    reviewedCapability: estimate.journeyCapability,
+    confirmSpend: true as const,
+    allowanceId: "approved",
+    idempotencyKey: "single",
+  };
+  query.mockResolvedValueOnce({ ...plan, inputHash: "c".repeat(64) });
+  await expect(
+    api.runEvalJourney({ projectId, body: launch }),
+  ).rejects.toThrow();
+  expect(query).toHaveBeenCalledTimes(2);
+  query.mockResolvedValueOnce(plan).mockResolvedValueOnce({
+    runs: [{ cellIndex: 0, runId: "prior", status: "completed" }],
+  });
+  await expect(
+    api.runEvalJourney({ projectId, body: launch }),
+  ).resolves.toEqual({
+    suiteId,
+    runId: "prior",
+    status: "completed",
+  });
+  expect(query.mock.calls[3][1]).toMatchObject({
+    request: {
+      projectId,
+      suiteId,
+      caseIds: [caseId],
+      environmentIds: [selected.environmentId],
+      repetitions: 1,
+    },
+    pins: [pin],
+    allowanceId: "approved",
+    requestKey: "single",
+  });
+});
+
 it("quotes exactly the selected pin once and preserves stale selection errors", async () => {
   const quote = { credits: 1, journeyCapability: reviewedCapability };
   query

@@ -179,3 +179,18 @@ export function toRunAccountsProjection(raw: unknown): {
   }
   return { accounts };
 }
+
+const cleanupSchema = z.object({
+  reference: z.string().regex(/^[a-f0-9]{16}$/),
+  phase: z.enum(["claimed", "seeded", "ready", "written", "restoring", "verifying", "verified", "quarantined"]),
+  reason: z.enum(["timeout", "readback"]).optional(),
+  failedAssertions: z.array(z.enum(["first_unfinished", "second_unfinished", "recovery_deadline"])).optional(),
+  startedAt: z.number(),
+  ageMs: z.number(),
+  lastVerifiedResetAt: z.number().optional(),
+});
+
+export function toCleanupProjection(value: unknown) {
+  const parsed = cleanupSchema.safeParse(value);
+  return parsed.success ? { fixtureCleanup: parsed.data } : {};
+}

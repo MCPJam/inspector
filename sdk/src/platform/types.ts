@@ -1251,6 +1251,15 @@ export interface PlatformEvalRun {
    * recorded); `[]` means it recorded that it used none.
    */
   accounts?: PlatformEvalRunAccount[];
+  fixtureCleanup?: {
+    reference: string;
+    phase: "claimed" | "seeded" | "ready" | "written" | "restoring" | "verifying" | "verified" | "quarantined";
+    reason?: "timeout" | "readback";
+    failedAssertions?: ("first_unfinished" | "second_unfinished" | "recovery_deadline")[];
+    startedAt: number;
+    ageMs: number;
+    lastVerifiedResetAt?: number;
+  };
   notes: string | null;
   /**
    * The project environment this run executed against, read from the run's
