@@ -166,6 +166,8 @@ it.each([false, true])(
           requestInit: { headers: { Authorization: "user" } },
         }),
       ).toThrow();
+      const host = { clientInfo: { name: "reviewed", version: "1" }, mcpProtocolVersion: "2025-11-25" };
+      expect(fixture.bind({ url, ...host })).toMatchObject(host);
       await manager.connectToServer(
         "server",
         fixture.bind({ url, requestInit: { headers: {} } }),
