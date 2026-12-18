@@ -187,8 +187,7 @@ export function SidebarCredits({
     !creditMeter.isLoading &&
     creditMeter.total > 0 &&
     (isEmptyOnCredits ||
-      (topUpRemaining <= 0 &&
-        remainingPercent(creditMeter) <= LOW_CREDIT_PERCENT));
+      (totalRemainingCredits / creditMeter.total) * 100 <= LOW_CREDIT_PERCENT);
   const showUpsell = isLowOnCredits && (isFreePlan || canBuyCredits);
   // Free orgs low on credits get Explore plans as the main button instead.
   const showExplorePlansLink = !(showUpsell && isFreePlan);
