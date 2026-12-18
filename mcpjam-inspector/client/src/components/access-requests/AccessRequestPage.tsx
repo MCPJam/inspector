@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { UserPlus } from "lucide-react";
@@ -20,6 +20,11 @@ import {
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { toast } from "@/lib/toast";
 import { convexErrorCode } from "@/lib/convex-error";
+import {
+  trackProjectAccessRequestViewed,
+  type ProjectAccessRequestViewedVia,
+} from "@/lib/project-route-telemetry";
+import { sha256HexClient } from "./pending-access-request";
 import {
   decideProjectAccessRequestRef,
   getProjectAccessRequestRef,
@@ -98,6 +103,23 @@ function AccessRequestReview({ request }: { request: AccessRequest }) {
   const [searchParams] = useSearchParams();
   const preferred: AccessDecision =
     searchParams.get("decision") === "decline" ? "decline" : "approve";
+  const rawVia = searchParams.get("via");
+  const via: ProjectAccessRequestViewedVia =
+    rawVia === "email" || rawVia === "bell"
+      ? rawVia
+      : searchParams.get("decision") === "approve" ||
+          searchParams.get("decision") === "decline"
+        ? "email"
+        : "direct";
+  const viewedRequestIdRef = useRef<string | null>(null);
+  if (viewedRequestIdRef.current !== request.requestId) {
+    viewedRequestIdRef.current = request.requestId;
+    trackProjectAccessRequestViewed({
+      via,
+      requestIdHash: sha256HexClient(request.requestId),
+      projectIdHash: sha256HexClient(request.project.id),
+    });
+  }
   const decide = useMutation(decideProjectAccessRequestRef);
   const [deciding, setDeciding] = useState<AccessDecision | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);

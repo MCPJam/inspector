@@ -7,7 +7,8 @@
  * scoped URL takes to resolve, how often one is refused, and whether a
  * redirect guard is tripping — not who did it.
  */
-import { track } from "./analytics";
+import { getAnalyticsAnonymousId, track } from "./analytics";
+import { detectTelemetryHost } from "@/components/access-requests/pending-access-request";
 
 const LOCATION = "project-route";
 
@@ -31,18 +32,73 @@ function durationBucket(ms: number): "instant" | "fast" | "slow" {
   return "slow";
 }
 
-export function trackProjectRouteResolved(durationMs: number): void {
+export function trackProjectRouteResolved(
+  durationMs: number,
+  options?: { afterAccessGrant?: boolean; projectIdHash?: string | null },
+): void {
   track("project_route_resolved", {
     location: LOCATION,
     outcome: "ready",
     duration_bucket: durationBucket(durationMs),
+    host: detectTelemetryHost(),
+    ...(options?.afterAccessGrant ? { after_access_grant: true } : {}),
+    ...(options?.projectIdHash
+      ? { project_id_hash: options.projectIdHash }
+      : {}),
   });
 }
 
 export function trackProjectRouteInaccessible(
   reason: "malformed" | "not-a-member" | "timed-out",
+  options?: { signedIn?: boolean },
 ): void {
-  track("project_route_inaccessible", { location: LOCATION, reason });
+  const signedIn = options?.signedIn;
+  const anonId = signedIn === false ? getAnalyticsAnonymousId() : null;
+  track("project_route_inaccessible", {
+    location: LOCATION,
+    reason,
+    host: detectTelemetryHost(),
+    ...(typeof signedIn === "boolean" ? { signed_in: signedIn } : {}),
+    ...(anonId ? { pre_signin_anon_id: anonId } : {}),
+  });
+}
+
+export type ProjectAccessRequestResumedOutcome =
+  | "sent"
+  | "already_member"
+  | "failed"
+  | "not_ready";
+
+export function trackProjectAccessRequestResumed(args: {
+  outcome: ProjectAccessRequestResumedOutcome;
+  projectIdHash?: string | null;
+  preSigninAnonId?: string | null;
+}): void {
+  track("project_access_request_resumed", {
+    location: "project_route_inaccessible",
+    outcome: args.outcome,
+    host: detectTelemetryHost(),
+    ...(args.projectIdHash ? { project_id_hash: args.projectIdHash } : {}),
+    ...(args.preSigninAnonId
+      ? { pre_signin_anon_id: args.preSigninAnonId }
+      : {}),
+  });
+}
+
+export type ProjectAccessRequestViewedVia = "email" | "bell" | "direct";
+
+export function trackProjectAccessRequestViewed(args: {
+  via: ProjectAccessRequestViewedVia;
+  requestIdHash?: string | null;
+  projectIdHash?: string | null;
+}): void {
+  track("project_access_request_viewed", {
+    location: "access_request_page",
+    via: args.via,
+    host: detectTelemetryHost(),
+    ...(args.requestIdHash ? { request_id_hash: args.requestIdHash } : {}),
+    ...(args.projectIdHash ? { project_id_hash: args.projectIdHash } : {}),
+  });
 }
 
 export function trackProjectRouteRecovered(): void {
