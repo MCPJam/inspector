@@ -1,5 +1,6 @@
 import { startEvalRun, executorProviders } from "./eval-run-start.js";
-import { EvalBillingError } from "./eval-iteration-payment.js";
+import { EvalBillingError, EvalPaymentError } from "./eval-iteration-payment.js";
+import { awaitWithSignal } from "./abort-signal.js";
 import { randomUUID } from "node:crypto";
 import {
   createSavedClientRunner,
@@ -421,7 +422,7 @@ export class EvalSuite {
       let executor: HostExecutor;
       if (typeof source === "function") {
         signal.throwIfAborted();
-        const prepared = await source(signal);
+        const prepared = await awaitWithSignal(source(signal), signal);
         reporting = prepared.reporting;
         executor = prepared.executor;
         signal.throwIfAborted();
@@ -519,8 +520,11 @@ export class EvalSuite {
           const leaseScope = new McpjamModelLeaseScope();
           try {
             signal.throwIfAborted();
-            const resolved = await createSavedClientRunner(
-              { ...selection, client: requested },
+            const resolved = await awaitWithSignal(
+              createSavedClientRunner(
+                { ...selection, client: requested },
+                signal
+              ),
               signal
             );
             signal.throwIfAborted();
@@ -724,8 +728,10 @@ export class EvalSuite {
   ): Promise<EvalSuiteResult> {
     const iterations = options.iterations ?? this.defaults.iterations;
     const plannedIterations = scope.tests.size * iterations!;
-    const suiteReportingConfig = await prepareReportingConfig(
-      options.mcpjam ?? this.mcpjamConfig ?? {}
+    options.signal?.throwIfAborted();
+    const suiteReportingConfig = await awaitWithSignal(
+      prepareReportingConfig(options.mcpjam ?? this.mcpjamConfig ?? {}),
+      options.signal
     );
     if (
       suiteReportingConfig.expectedIterations !== undefined &&
@@ -825,6 +831,11 @@ export class EvalSuite {
         }
       }
     }
+    if (billingError instanceof EvalPaymentError)
+      throw billingError.withProgress(
+        runResult.aggregate.iterations,
+        plannedIterations
+      );
     if (billingError) throw billingError;
     return runResult;
   }

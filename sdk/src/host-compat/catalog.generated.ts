@@ -17,6 +17,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "MCPJam",
       provenance: "assumed",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "oklch(0.9818 0.0054 95.0986)",
@@ -426,13 +427,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1795996800000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -512,15 +514,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         styles: {
           variables: {
             "--color-background-primary":
-              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
             "--color-background-secondary":
-              "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+              "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
             "--color-background-tertiary":
-              "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
             "--color-background-inverse":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-background-ghost":
-              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
             "--color-background-info":
               "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
             "--color-background-danger":
@@ -530,17 +532,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-background-warning":
               "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
             "--color-background-disabled":
-              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
+              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
             "--color-text-primary":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-text-secondary":
-              "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+              "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
             "--color-text-tertiary":
-              "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+              "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
             "--color-text-inverse":
-              "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
             "--color-text-ghost":
-              "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+              "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
             "--color-text-info":
               "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
             "--color-text-danger":
@@ -550,17 +552,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-text-warning":
               "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
             "--color-text-disabled":
-              "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
+              "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
             "--color-border-primary":
-              "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+              "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
             "--color-border-secondary":
-              "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+              "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
             "--color-border-tertiary":
-              "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+              "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
             "--color-border-inverse":
-              "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
+              "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
             "--color-border-ghost":
-              "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+              "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
             "--color-border-info":
               "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
             "--color-border-danger":
@@ -570,13 +572,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-warning":
               "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
             "--color-border-disabled":
-              "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
+              "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
             "--color-ring-primary":
-              "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
+              "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
             "--color-ring-secondary":
-              "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+              "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
             "--color-ring-inverse":
-              "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
+              "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
             "--color-ring-info":
               "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
             "--color-ring-danger":
@@ -677,9 +679,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             permissions: {
               mode: "custom",
-              allow: {
-                clipboardWrite: true,
-              },
+              allow: {},
             },
             sandboxAttrs: ["allow-forms"],
             sameOriginAppIframe: true,
@@ -692,6 +692,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               indexedDB: true,
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -703,10 +704,19 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
-            sandboxPermissions: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
+            sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
             cspConnectDomains: {
@@ -734,7 +744,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             resourcePrefersBorder: true,
             downloadFile: true,
             requestTeardown: false,
-            widgetDisplayModeRequests: "accept",
+            widgetDisplayModeRequests: "decline",
           },
         },
       },
@@ -744,6 +754,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Desktop",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -1020,6 +1031,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
@@ -1058,6 +1076,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude iOS",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -1333,6 +1352,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Android",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -1729,13 +1749,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Code Desktop",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "claude-code-desktop",
@@ -1790,15 +1811,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         styles: {
           variables: {
             "--color-background-primary":
-              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
             "--color-background-secondary":
-              "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+              "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
             "--color-background-tertiary":
-              "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
             "--color-background-inverse":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-background-ghost":
-              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
             "--color-background-info":
               "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
             "--color-background-danger":
@@ -1808,17 +1829,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-background-warning":
               "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
             "--color-background-disabled":
-              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
+              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
             "--color-text-primary":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-text-secondary":
-              "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+              "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
             "--color-text-tertiary":
-              "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+              "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
             "--color-text-inverse":
-              "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
             "--color-text-ghost":
-              "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+              "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
             "--color-text-info":
               "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
             "--color-text-danger":
@@ -1828,17 +1849,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-text-warning":
               "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
             "--color-text-disabled":
-              "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
+              "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
             "--color-border-primary":
-              "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+              "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
             "--color-border-secondary":
-              "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+              "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
             "--color-border-tertiary":
-              "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+              "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
             "--color-border-inverse":
-              "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
+              "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
             "--color-border-ghost":
-              "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+              "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
             "--color-border-info":
               "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
             "--color-border-danger":
@@ -1848,13 +1869,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-warning":
               "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
             "--color-border-disabled":
-              "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
+              "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
             "--color-ring-primary":
-              "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
+              "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
             "--color-ring-secondary":
-              "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+              "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
             "--color-ring-inverse":
-              "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
+              "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
             "--color-ring-info":
               "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
             "--color-ring-danger":
@@ -1967,6 +1988,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               indexedDB: true,
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -1975,10 +1997,19 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
-            sandboxPermissions: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
+            sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
             cspConnectDomains: {
@@ -1995,8 +2026,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             toolResult: {
               structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
-            downloadFile: false,
+            downloadFile: true,
+            widgetDisplayModeRequests: "decline",
           },
         },
       },
@@ -2006,6 +2045,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Code Web",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
@@ -2258,6 +2298,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
@@ -2286,6 +2333,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "#fff",
@@ -2456,7 +2504,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -2705,6 +2753,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             ],
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -2716,9 +2765,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -2757,6 +2815,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT Desktop",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: false,
       styleVariablesByTheme: {
         dark: {
           "--color-background-primary":
@@ -2854,7 +2913,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "chatgpt-desktop",
@@ -3069,6 +3128,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             ],
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -3076,9 +3136,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: true,
             toolInfo: false,
             widgetDisplayModeRequests: "accept",
@@ -3116,6 +3185,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT iOS",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         dark: {
           "--color-background-primary": "#212121",
@@ -3495,6 +3565,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "ChatGPT Android",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         dark: {
           "--color-background-primary": "#212121",
@@ -4190,6 +4261,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -4523,6 +4601,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -4557,38 +4642,157 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-background-secondary": "#fbfbf8",
           "--color-background-tertiary": "#f5f4ef",
           "--color-background-inverse": "#1a1a1e",
+          "--color-background-ghost": "#201f1c00",
+          "--color-background-info": "#f0f7ff",
+          "--color-background-danger": "#fff1f0",
+          "--color-background-success": "#effcf7",
+          "--color-background-warning": "#fff9e5",
+          "--color-background-disabled": "#201f1c14",
           "--color-text-primary": "#201f1c",
           "--color-text-secondary": "#615f57",
           "--color-text-tertiary": "#928f86",
           "--color-text-inverse": "#fff",
-          "--color-text-info": "#0082e6",
-          "--color-text-danger": "#e51300",
-          "--color-text-success": "#3aa475",
-          "--color-text-warning": "#de4408",
-          "--color-border-primary": "#0000001a",
-          "--color-border-secondary": "#00000026",
-          "--color-border-tertiary": "#00000040",
+          "--color-text-ghost": "#201f1c4d",
+          "--color-text-info": "#0262bf",
+          "--color-text-danger": "#b80f00",
+          "--color-text-success": "#266e51",
+          "--color-text-warning": "#8e6101",
+          "--color-text-disabled": "#201f1c4d",
+          "--color-border-primary": "#201f1c1a",
+          "--color-border-secondary": "#201f1c26",
+          "--color-border-tertiary": "#201f1c40",
+          "--color-border-inverse": "#fff3",
+          "--color-border-info": "#2a9af0",
+          "--color-border-danger": "#f43625",
+          "--color-border-success": "#3aa77a",
+          "--color-border-warning": "#eba100",
+          "--color-ring-primary": "#14263d66",
+          "--color-ring-secondary": "#201f1c66",
+          "--color-ring-info": "#2a9af0",
+          "--color-ring-danger": "#41191666",
+          "--font-sans":
+            '"Inter", "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+          "--font-mono":
+            'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+          "--font-weight-normal": "400",
+          "--font-weight-medium": "500",
+          "--font-weight-semibold": "600",
+          "--font-weight-bold": "700",
+          "--font-text-xs-size": ".75rem",
+          "--font-text-sm-size": ".875rem",
+          "--font-text-md-size": "1rem",
+          "--font-text-lg-size": "1.125rem",
+          "--font-heading-xs-size": ".75rem",
+          "--font-heading-sm-size": ".875rem",
+          "--font-heading-md-size": "1rem",
+          "--font-heading-lg-size": "1.125rem",
+          "--font-heading-xl-size": "1.25rem",
+          "--font-heading-2xl-size": "1.5rem",
+          "--font-heading-3xl-size": "2rem",
+          "--font-text-xs-line-height": "calc(1 / .75)",
+          "--font-text-sm-line-height": "calc(1.25 / .875)",
+          "--font-text-md-line-height": "calc(1.5 / 1)",
+          "--font-text-lg-line-height": "calc(1.75 / 1.125)",
+          "--font-heading-xs-line-height": "calc(1 / .75)",
+          "--font-heading-sm-line-height": "calc(1.25 / .875)",
+          "--font-heading-md-line-height": "calc(1.5 / 1)",
+          "--font-heading-lg-line-height": "calc(1.75 / 1.125)",
+          "--font-heading-xl-line-height": "calc(1.75 / 1.25)",
+          "--font-heading-2xl-line-height": "2rem",
+          "--font-heading-3xl-line-height": "2.5rem",
+          "--border-radius-xs": ".125rem",
+          "--border-radius-sm": "6px",
+          "--border-radius-md": "8px",
+          "--border-radius-lg": "10px",
+          "--border-radius-xl": "14px",
+          "--border-radius-full": "9999px",
+          "--shadow-hairline": "0 1px #0000000d",
+          "--shadow-sm": "0 1px 3px 0 #0000001a, 0 1px 2px -1px #0000001a",
+          "--shadow-md": "0 4px 6px -1px #0000001a, 0 2px 4px -2px #0000001a",
+          "--shadow-lg": "0 10px 15px -3px #0000001a, 0 4px 6px -4px #0000001a",
         },
         dark: {
           "--color-background-primary": "#101013",
           "--color-background-secondary": "#1a1a1e",
-          "--color-background-tertiary": "#27272b",
+          "--color-background-tertiary": "#2c2c30",
           "--color-background-inverse": "#fff",
+          "--color-background-ghost": "#fff0",
+          "--color-background-info": "#14263d80",
+          "--color-background-danger": "#41191680",
+          "--color-background-success": "#11322680",
+          "--color-background-warning": "#362a1280",
+          "--color-background-disabled": "#ffffff14",
           "--color-text-primary": "#fff",
           "--color-text-secondary": "#ccccd1",
-          "--color-text-tertiary": "#a1a1aa",
+          "--color-text-tertiary": "#6d6d78",
           "--color-text-inverse": "#101013",
+          "--color-text-ghost": "#494950",
           "--color-text-info": "#55b3fb",
           "--color-text-danger": "#f66c60",
           "--color-text-success": "#44ba82",
-          "--color-text-warning": "#ff6529",
+          "--color-text-warning": "#ffaf01",
+          "--color-text-disabled": "#494950",
           "--color-border-primary": "#ffffff1a",
           "--color-border-secondary": "#ffffff26",
           "--color-border-tertiary": "#ffffff40",
+          "--color-border-inverse": "#201f1c1a",
+          "--color-border-info": "#55b3fb",
+          "--color-border-danger": "#f66c60",
+          "--color-border-success": "#318e68",
+          "--color-border-warning": "#ffaf01",
+          "--color-ring-primary": "#14263d66",
+          "--color-ring-secondary": "#ffffff73",
+          "--color-ring-info": "#55b3fb",
+          "--color-ring-danger": "#41191666",
+          "--font-sans":
+            '"Inter", "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+          "--font-mono":
+            'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+          "--font-weight-normal": "400",
+          "--font-weight-medium": "500",
+          "--font-weight-semibold": "600",
+          "--font-weight-bold": "700",
+          "--font-text-xs-size": ".75rem",
+          "--font-text-sm-size": ".875rem",
+          "--font-text-md-size": "1rem",
+          "--font-text-lg-size": "1.125rem",
+          "--font-heading-xs-size": ".75rem",
+          "--font-heading-sm-size": ".875rem",
+          "--font-heading-md-size": "1rem",
+          "--font-heading-lg-size": "1.125rem",
+          "--font-heading-xl-size": "1.25rem",
+          "--font-heading-2xl-size": "1.5rem",
+          "--font-heading-3xl-size": "2rem",
+          "--font-text-xs-line-height": "calc(1 / .75)",
+          "--font-text-sm-line-height": "calc(1.25 / .875)",
+          "--font-text-md-line-height": "calc(1.5 / 1)",
+          "--font-text-lg-line-height": "calc(1.75 / 1.125)",
+          "--font-heading-xs-line-height": "calc(1 / .75)",
+          "--font-heading-sm-line-height": "calc(1.25 / .875)",
+          "--font-heading-md-line-height": "calc(1.5 / 1)",
+          "--font-heading-lg-line-height": "calc(1.75 / 1.125)",
+          "--font-heading-xl-line-height": "calc(1.75 / 1.25)",
+          "--font-heading-2xl-line-height": "2rem",
+          "--font-heading-3xl-line-height": "2.5rem",
+          "--border-radius-xs": ".125rem",
+          "--border-radius-sm": "6px",
+          "--border-radius-md": "8px",
+          "--border-radius-lg": "10px",
+          "--border-radius-xl": "14px",
+          "--border-radius-full": "9999px",
+          "--shadow-hairline": "0 1px #0000000d",
+          "--shadow-sm": "0 1px 3px 0 #0000001a, 0 1px 2px -1px #0000001a",
+          "--shadow-md": "0 4px 6px -1px #0000001a, 0 2px 4px -2px #0000001a",
+          "--shadow-lg": "0 10px 15px -3px #0000001a, 0 4px 6px -4px #0000001a",
         },
       },
-      supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1788307200000,
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -4667,19 +4871,77 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           variables: {
             "--color-background-primary": "#101013",
             "--color-background-secondary": "#1a1a1e",
-            "--color-background-tertiary": "#27272b",
+            "--color-background-tertiary": "#2c2c30",
             "--color-background-inverse": "#fff",
+            "--color-background-ghost": "#fff0",
+            "--color-background-info": "#14263d80",
+            "--color-background-danger": "#41191680",
+            "--color-background-success": "#11322680",
+            "--color-background-warning": "#362a1280",
+            "--color-background-disabled": "#ffffff14",
             "--color-text-primary": "#fff",
             "--color-text-secondary": "#ccccd1",
-            "--color-text-tertiary": "#a1a1aa",
+            "--color-text-tertiary": "#6d6d78",
             "--color-text-inverse": "#101013",
+            "--color-text-ghost": "#494950",
             "--color-text-info": "#55b3fb",
             "--color-text-danger": "#f66c60",
             "--color-text-success": "#44ba82",
-            "--color-text-warning": "#ff6529",
+            "--color-text-warning": "#ffaf01",
+            "--color-text-disabled": "#494950",
             "--color-border-primary": "#ffffff1a",
             "--color-border-secondary": "#ffffff26",
             "--color-border-tertiary": "#ffffff40",
+            "--color-border-inverse": "#201f1c1a",
+            "--color-border-info": "#55b3fb",
+            "--color-border-danger": "#f66c60",
+            "--color-border-success": "#318e68",
+            "--color-border-warning": "#ffaf01",
+            "--color-ring-primary": "#14263d66",
+            "--color-ring-secondary": "#ffffff73",
+            "--color-ring-info": "#55b3fb",
+            "--color-ring-danger": "#41191666",
+            "--font-sans":
+              '"Inter", "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+            "--font-mono":
+              'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+            "--font-weight-normal": "400",
+            "--font-weight-medium": "500",
+            "--font-weight-semibold": "600",
+            "--font-weight-bold": "700",
+            "--font-text-xs-size": ".75rem",
+            "--font-text-sm-size": ".875rem",
+            "--font-text-md-size": "1rem",
+            "--font-text-lg-size": "1.125rem",
+            "--font-heading-xs-size": ".75rem",
+            "--font-heading-sm-size": ".875rem",
+            "--font-heading-md-size": "1rem",
+            "--font-heading-lg-size": "1.125rem",
+            "--font-heading-xl-size": "1.25rem",
+            "--font-heading-2xl-size": "1.5rem",
+            "--font-heading-3xl-size": "2rem",
+            "--font-text-xs-line-height": "calc(1 / .75)",
+            "--font-text-sm-line-height": "calc(1.25 / .875)",
+            "--font-text-md-line-height": "calc(1.5 / 1)",
+            "--font-text-lg-line-height": "calc(1.75 / 1.125)",
+            "--font-heading-xs-line-height": "calc(1 / .75)",
+            "--font-heading-sm-line-height": "calc(1.25 / .875)",
+            "--font-heading-md-line-height": "calc(1.5 / 1)",
+            "--font-heading-lg-line-height": "calc(1.75 / 1.125)",
+            "--font-heading-xl-line-height": "calc(1.75 / 1.25)",
+            "--font-heading-2xl-line-height": "2rem",
+            "--font-heading-3xl-line-height": "2.5rem",
+            "--border-radius-xs": ".125rem",
+            "--border-radius-sm": "6px",
+            "--border-radius-md": "8px",
+            "--border-radius-lg": "10px",
+            "--border-radius-xl": "14px",
+            "--border-radius-full": "9999px",
+            "--shadow-hairline": "0 1px #0000000d",
+            "--shadow-sm": "0 1px 3px 0 #0000001a, 0 1px 2px -1px #0000001a",
+            "--shadow-md": "0 4px 6px -1px #0000001a, 0 2px 4px -2px #0000001a",
+            "--shadow-lg":
+              "0 10px 15px -3px #0000001a, 0 4px 6px -4px #0000001a",
           },
         },
       },
@@ -4689,8 +4951,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
-            name: "mcp",
-            version: "0.1.0",
+            name: "mistral-mcp-client",
+            title: "Mistral AI",
+            version: "1.0",
           },
         },
         apps: {
@@ -4700,8 +4963,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               version: "1.0.0",
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
-            safeAreaInsets: false,
+            safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: true,
             toolCancelled: false,
@@ -4711,9 +4975,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -4755,9 +5028,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "custom",
               allow: {
                 clipboardWrite: true,
+                microphone: true,
               },
             },
             sandboxAttrs: ["allow-forms"],
+            sameOriginAppIframe: true,
             browserStorage: {
               localStorage: true,
               sessionStorage: true,
@@ -4772,8 +5047,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Goose",
       provenance: "probe",
       rendersMcpApps: true,
-      supportedProtocolVersions: ["2025-03-26"],
-      verifiedAt: 1786665600000,
+      doubleIframed: true,
+      supportedProtocolVersions: ["2025-03-26", "2026-07-28"],
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4840,7 +5116,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
         platform: "desktop",
         deviceCapabilities: {
           touch: false,
@@ -4949,8 +5225,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: {
-            name: "goose-desktop",
-            version: "1.38.0",
+            name: "goose-app",
+            version: "1.63.0",
           },
         },
         apps: {
@@ -4960,33 +5236,53 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               version: "1.0.0",
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
+            safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
             toolCancelled: false,
-            hostContextChanged: false,
+            hostContextChanged: true,
             resourceTeardown: false,
             toolInfo: true,
             openLinks: true,
-            serverTools: false,
-            serverResources: false,
-            logging: false,
+            serverTools: true,
+            serverResources: true,
+            serverResourcesList: false,
+            logging: true,
             updateModelContext: false,
-            message: false,
+            message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: false,
-            cspFrameDomains: false,
-            cspBaseUriDomains: false,
+            cspFrameDomains: true,
+            cspBaseUriDomains: true,
             cspConnectDomains: {
-              fetch: false,
-              xhr: false,
-              websocket: false,
+              fetch: true,
+              xhr: true,
+              websocket: true,
             },
             cspResourceDomains: {
-              script: false,
-              stylesheet: false,
-              image: false,
-              font: false,
-              media: false,
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
             resourcePrefersBorder: true,
             downloadFile: false,
@@ -4997,6 +5293,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openaiApps: false,
           },
           sandbox: {
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
               cspDirectives: {
@@ -5017,6 +5314,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Slackbot",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "#fff",
@@ -5375,6 +5673,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: false,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: false,
             cspFrameDomains: false,
             cspBaseUriDomains: false,
@@ -5432,6 +5737,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Cursor",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
       verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
@@ -5558,6 +5864,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: false,
             message: false,
+            messageContent: {
+              text: false,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -5596,7 +5909,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "GitHub Copilot Desktop",
       provenance: "probe",
       rendersMcpApps: true,
-      verifiedAt: 1797292800000,
+      doubleIframed: false,
+      verifiedAt: 1797465600000,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
       modelVisibleMcpToolResults: {
         directContent: {
@@ -5613,7 +5927,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: true,
-      respectToolVisibility: false,
+      respectToolVisibility: true,
       progressiveToolDiscovery: false,
       serverIds: [],
       optionalServerIds: [],
@@ -5624,6 +5938,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       clientCapabilities: {
         extensions: {
+          "io.modelcontextprotocol/tasks": {},
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -5665,6 +5980,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           left: 0,
         },
         locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
         containerDimensions: {
           width: 724,
           maxHeight: 6000,
@@ -5672,6 +5990,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         displayMode: "inline",
         availableDisplayModes: ["inline", "fullscreen"],
         styles: {
+          css: {
+            fonts:
+              '@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}',
+          },
           variables: {
             "--color-background-primary": "light-dark(#fff, #101112)",
             "--color-background-secondary": "light-dark(#f7f8f8, #191b1d)",
@@ -5753,10 +6075,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         paginationTraversal: "full",
+        extensions: {
+          "com.mcpjam/tasks": {
+            enabled: true,
+          },
+        },
         initialize: {
           clientInfo: {
             name: "github/autopilot",
-            version: "1.7.0",
+            version: "1.8.0",
           },
           supportedProtocolVersions: ["2025-11-25"],
         },
@@ -5773,6 +6100,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           sandbox: {
             browserStorage: {
               localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
             },
             sameOriginAppIframe: true,
             csp: {
@@ -5782,6 +6111,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "resource-declared",
             },
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             toolCancelled: true,
             resourcePrefersBorder: true,
@@ -5803,9 +6133,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -6030,13 +6369,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Codex",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: false,
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797465600000,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "rgb(255, 255, 255)",
@@ -6428,6 +6768,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               mode: "custom",
               allow: {
                 clipboardWrite: true,
+                microphone: true,
               },
             },
             browserStorage: {
@@ -6437,6 +6778,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: false,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -6445,9 +6787,18 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            contextDelivery: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: true,
+              resourceLink: true,
+            },
             toolInfo: false,
             downloadFile: true,
             sandboxPermissions: true,
@@ -6689,6 +7040,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Copilot",
       provenance: "vendor-doc",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: [
         "2024-11-05",
         "2025-03-26",
@@ -7104,6 +7456,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -7125,6 +7484,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "VS Code",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       styleVariablesByTheme: {
         light: {
           "--border-radius-full": "9999px",
@@ -7547,6 +7907,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             logging: true,
             updateModelContext: true,
             message: false,
+            messageContent: {
+              text: false,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
@@ -7744,8 +8111,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Gemini",
       provenance: "probe",
       rendersMcpApps: true,
+      doubleIframed: true,
       supportedProtocolVersions: ["2025-11-25"],
-      verifiedAt: 1796169600000,
+      verifiedAt: 1797465600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "gemini",
@@ -7783,7 +8151,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           supportedProtocolVersions: ["2025-11-25"],
           clientInfo: {
             name: "google-adk",
-            version: "2.14.1",
+            version: "2.16.1",
           },
         },
         apps: {
@@ -7812,12 +8180,21 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             sandboxAttrs: ["allow-forms", "allow-popups"],
             sameOriginAppIframe: true,
           },
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             openLinks: true,
             logging: true,
             message: true,
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             serverResources: true,
-            serverTools: false,
+            serverResourcesList: false,
+            serverTools: true,
             updateModelContext: false,
             downloadFile: false,
             sandboxPermissions: false,
@@ -7835,9 +8212,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               media: true,
             },
             cspFrameDomains: true,
-            cspBaseUriDomains: false,
+            cspBaseUriDomains: true,
             toolResult: {
               structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
             resourcePrefersBorder: true,
             availableDisplayModes: ["inline", "fullscreen", "pip"],

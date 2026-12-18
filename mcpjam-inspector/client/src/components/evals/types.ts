@@ -211,6 +211,7 @@ export type RunClientDescriptor = {
 };
 
 export type EvalSuiteConfigTest = {
+  evalScenarioRevisionId?: string;
   title: string;
   query: string;
   /** Persisted cases use models; singular fields support older snapshots. */
@@ -262,6 +263,8 @@ export type EvalSuiteEnvironmentTarget = {
   serverAttachmentId?: string;
   /** The server group's live server names. */
   serverNames: string[];
+  /** Stored names of deleted servers in this environment's group, if any. */
+  deletedServerNames?: string[];
   /** Pinned plugin versions, which contribute more servers at launch. */
   pluginVersionCount: number;
   /** The sandbox image the environment pins, if any. */
@@ -484,6 +487,8 @@ export type EvalServerAttachment = {
   name: string;
   serverIds: string[];
   resolvedServerNames: string[];
+  /** Stored names of deleted servers in this group, if any. */
+  deletedServerNames?: string[];
   /** A live suite, journey, or environment still uses it; delete would fail. */
   inUse?: boolean;
 };
@@ -613,6 +618,7 @@ export type EvalIteration = {
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
+    evalScenarioRevisionId?: string;
     acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     caseKey?: string;
     judgeConfigOverride?: EvalJudgeConfigOverride;
@@ -1034,6 +1040,7 @@ export type EvalSuiteRun = {
   configRevision: string;
   configSnapshot: {
     tests: EvalSuiteConfigTest[];
+    journeyReference?: { serverId: string; version: string };
     environment: {
       servers: string[];
       serverBindings?: Array<{

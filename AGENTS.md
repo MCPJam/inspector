@@ -109,6 +109,28 @@ packages need a changeset. Run `npm run slop:size` before opening a PR; base a
 stacked PR on the branch below it and add `-- --base <branch below>`.
 Read `.agents/skills/` workflows only when relevant to the task.
 
+### PR approvals
+
+When checks pass and only human approval remains, ask in
+`#pr-approvals`.
+Use **one thread per task** across both repos. Check the task for a thread
+link and search the channel by task key. If no thread exists, start one
+with the task key, what changed and why. Save the link on the task.
+When several agents share a task, designate one creator in Kestral before
+posting. Only that agent starts the thread.
+
+Reply there with full GitHub PR URLs in plain text. Skip PRs already
+awaiting review for the same commit. Keep drafts, progress reports, CI
+failures and merge notices out of the channel. If you lack access, give
+the requester the links.
+
+You may merge your own PR once all required checks pass and GitHub records
+all required approvals from independent human reviewers on the current
+commit. Slack replies and reactions don't count. Pin the merge to the
+reviewed SHA (`gh pr merge <pr> --squash --match-head-commit <sha>`). If
+the PR head changes, ask for fresh GitHub review in the same thread.
+Never self-approve or bypass branch protections.
+
 ## Releases and deploys
 
 Before a release or any production deploy, read the deploy playbook in the

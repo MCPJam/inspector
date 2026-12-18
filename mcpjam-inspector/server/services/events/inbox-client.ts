@@ -96,6 +96,7 @@ export interface HttpInboxClientOptions {
 
 /** `GET …/slots/{slotId}/state` (C5 admin table), as the inbox answers it. */
 export interface InboxSlotStateResponse {
+  terminated?: boolean;
   slotId?: string;
   state: string;
   serverSubscriptionId?: string | null;
@@ -273,8 +274,9 @@ export class HttpInboxClient implements InboxPort {
 
   async getSecret(
     slotId: string,
-  ): Promise<{ secret: string; previousSecret?: string; state?: string }> {
+  ): Promise<{ secret: string; previousSecret?: string; state?: string; terminated?: boolean }> {
     const result = await this.request<{
+      terminated?: boolean;
       secret: string;
       previousSecret?: string;
       state?: string;
@@ -284,6 +286,7 @@ export class HttpInboxClient implements InboxPort {
     }
     return {
       secret: result.secret,
+      ...(result.terminated === true ? { terminated: true } : {}),
       ...(typeof result.previousSecret === "string"
         ? { previousSecret: result.previousSecret }
         : {}),
@@ -307,8 +310,13 @@ export class HttpInboxClient implements InboxPort {
     };
   }
 
-  async unbind(slotId: string): Promise<void> {
-    await this.request("slot unbind", "POST", this.slotPath(slotId, "unbind"));
+  async unbind(slotId: string, options?: { replace: true }): Promise<void> {
+    try {
+      await this.request("slot unbind", "POST", this.slotPath(slotId, "unbind"), options);
+    } catch (error) {
+      if (options?.replace && error instanceof InboxHttpError && error.httpStatus === 404) return;
+      throw error;
+    }
   }
 
   async rotate(slotId: string, overlapMs?: number): Promise<{ secret: string }> {

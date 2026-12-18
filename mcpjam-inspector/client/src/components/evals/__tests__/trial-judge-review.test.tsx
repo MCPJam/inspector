@@ -24,6 +24,8 @@ const { mockQuery, mockSubmit } = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
+  useQueries: () => ({}),
   useConvex: () => ({ query: mockQuery }),
   useMutation: () => mockSubmit,
 }));

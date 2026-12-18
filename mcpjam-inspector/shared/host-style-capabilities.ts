@@ -53,14 +53,17 @@ export type McpAppsCspResourceDomains = NonNullable<
 export type McpAppsToolResultPolicy = NonNullable<McpAppsCapabilities["toolResult"]>;
 
 /** Probe-derived records stay sparse; every other preset dimension is required. */
-type OptionalCapabilityRecords =
+type OptionalCapabilities =
+  | "contextDelivery"
+  | "serverResourcesList"
   | "cspConnectDomains"
   | "cspResourceDomains"
+  | "messageContent"
   | "toolResult";
 
 export type ResolvedMcpAppsCapabilities = Required<
-  Omit<McpAppsCapabilities, OptionalCapabilityRecords>
-> & Pick<McpAppsCapabilities, OptionalCapabilityRecords>;
+  Omit<McpAppsCapabilities, OptionalCapabilities>
+> & Pick<McpAppsCapabilities, OptionalCapabilities>;
 
 /**
  * Last-resort fallback used when no host style resolves (e.g., the caller
@@ -137,6 +140,15 @@ export function buildHostCapabilities(
       (caps as Record<string, unknown>)[key] = value;
     }
   }
+  // Explicit choices win over the style's message defaults.
+  if (caps.message && matrix.messageContent) {
+    const message = { ...caps.message };
+    for (const key of ["text", "image", "audio", "resource", "resourceLink"] as const) {
+      if (matrix.messageContent[key] === true) message[key] = {};
+      if (matrix.messageContent[key] === false) delete message[key];
+    }
+    caps.message = message;
+  }
   return caps;
 }
 
@@ -199,9 +211,14 @@ export function mergeMcpAppsCapabilities(
     openLinks: override.openLinks ?? base.openLinks,
     serverTools: override.serverTools ?? base.serverTools,
     serverResources: override.serverResources ?? base.serverResources,
+    serverResourcesList: override.serverResourcesList ?? base.serverResourcesList,
     logging: override.logging ?? base.logging,
     updateModelContext: override.updateModelContext ?? base.updateModelContext,
+    contextDelivery: override.contextDelivery ?? base.contextDelivery,
     message: override.message ?? base.message,
+    ...(base.messageContent || override.messageContent
+      ? { messageContent: { ...base.messageContent, ...override.messageContent } }
+      : {}),
     sandboxPermissions: override.sandboxPermissions ?? base.sandboxPermissions,
     cspFrameDomains: override.cspFrameDomains ?? base.cspFrameDomains,
     cspBaseUriDomains: override.cspBaseUriDomains ?? base.cspBaseUriDomains,

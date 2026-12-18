@@ -16,13 +16,10 @@ import type { EvalSuiteRunListItem } from "../evals/types";
  */
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Copy } from "lucide-react";
-import { runClientIdentity } from "../evals/helpers";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 
-import { compactModelIdTail } from "@/lib/environment-label";
-import { runTargetKey, targetKeySuffix } from "@/lib/eval-target-key";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
@@ -54,7 +51,11 @@ import {
   previousCompletedRunOf,
 } from "./run-verdict-hero-deltas";
 import { CombinedRunContent } from "./combined-run-content";
-import { launchRuns } from "./run-results-matrix-model";
+import {
+  describeRunTargets,
+  labelRunTargets,
+  launchRuns,
+} from "./run-results-matrix-model";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
@@ -153,29 +154,11 @@ export function SingleRunContent({
   }, [allIterations, previousLaunch]);
 
   const pairings = useMemo(() => {
-    const names = hostNamesById ?? new Map();
-    // Identity and label stay separate: the twin lookup keys on the run's
-    // own effective model, so a fallback label must not leak into the key.
-    const modelId = run.effectiveModelId ?? "";
-    // The run's target (`targetKey`, the bare model id when default) is the
-    // twin key, so the previous Sonnet·Low run is not Sonnet·High's baseline.
-    const targetKey = run.effectiveModelId ? runTargetKey(run) : undefined;
-    const modelLabel = run.effectiveModelId ?? "Client default";
+    const tests = run.configSnapshot?.tests ?? [];
+    const targets = describeRunTargets(run, iterations, tests, hostNamesById);
     return buildHeroPairings({
-      targets: [
-        {
-          key: run._id,
-          run,
-          client: runClientIdentity(run, names).name,
-          modelId,
-          ...(targetKey ? { targetKey } : {}),
-          model: `${compactModelIdTail(modelLabel)}${
-            targetKey ? targetKeySuffix(targetKey, [targetKey]) : ""
-          }`,
-          iterations,
-        },
-      ],
-      previousLaunch: previousLaunch.length > 0 ? previousLaunch : null,
+      targets: labelRunTargets(targets),
+      previousLaunch,
       previousIterations,
     });
   }, [run, iterations, hostNamesById, previousLaunch, previousIterations]);
@@ -460,7 +443,7 @@ export function SingleRunContent({
         </p>
       ) : null}
 
-      <div className="border-t border-border/40">
+      <div className="min-w-0">
         <RunResultsMatrix
           onEditCase={onEditCase}
           onEditEvaluator={onEditEvaluator}
