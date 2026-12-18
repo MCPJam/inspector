@@ -18,7 +18,7 @@ const CAUSE_STEPS: Record<RunErrorCause, string> = {
   settings: "Check your suite and workspace settings.",
   orgProviders: "Connect an AI provider in organization settings.",
   platform:
-    "If the error repeats, check your AI model provider status or contact support.",
+    "If the error repeats, check your AI provider status or contact support.",
   unknown: "Open a failing result below to inspect what failed.",
 };
 
