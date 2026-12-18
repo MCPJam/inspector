@@ -145,7 +145,7 @@ export class JourneyTurnFailure extends Error {
 }
 
 export function hostedJourneyDriver(
-  ctx: Context,
+  ctx: Context & { reviewedProjectId?: string },
   snapshot?: Simulation["snapshot"],
   recheck?: () => Promise<void>,
   skills?: import("./benchmark-driver.js").BenchmarkIteration["skills"],
@@ -164,6 +164,8 @@ export function hostedJourneyDriver(
     );
   if (snapshot && !model)
     throw new Error("Choose a hosted model for the simulated user.");
+  // The persona shares the reviewed project, not the assistant's model or tools.
+  const project = ctx.reviewedProjectId ? { projectId: ctx.reviewedProjectId } : {};
   return {
     async invokeAssistant({
       prompt,
@@ -190,6 +192,7 @@ export function hostedJourneyDriver(
         maxSteps: caps.maxSteps,
         extraBodyFields: {
           ...ctx.extraBodyFields,
+          ...project,
           ...journeyFields(slot, caps, check),
         },
       });
@@ -221,6 +224,7 @@ export function hostedJourneyDriver(
           ),
         },
         modelDefinition: model,
+        ...project,
         messages: input.messages,
         systemPrompt: input.system,
         temperature: input.temperature,

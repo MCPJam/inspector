@@ -22,6 +22,7 @@ import { journeyScopeCheck, journeyStepFields } from "../journey-dispatch.js";
 import { observeBenchmarkSkillScope } from "../preview-skill-turn.js";
 import { startSuiteRunWithRecorder } from "../recorder.js";
 import { ordersJourney } from "./journey-skill-cases.js";
+import { ordersStream } from "./journey-orders-stream.js";
 
 const engine = vi.hoisted(() => vi.fn());
 vi.mock("../../../utils/assistant-turn.js", async (orig) => ({
@@ -139,6 +140,8 @@ async function replay(
   version: number,
   marker: string,
   previous?: BenchmarkSkillScope,
+  stream?: Awaited<ReturnType<typeof ordersStream>>,
+  wrongProject = false,
 ) {
   const server = orders(marker);
   const manager = new MCPClientManager();
@@ -147,6 +150,8 @@ async function replay(
   const order: string[] = [];
   const posted: unknown[] = [];
   vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+    if (stream && String(url) === "https://fixture.test/stream")
+      return stream.reply(JSON.parse(String(init.body)), order);
     expect(String(url)).toBe(
       "https://fixture.test/internal/v1/eval-server-skills/evidence",
     );
@@ -299,7 +304,8 @@ async function replay(
       observedJourneySkills,
       accountsAtRun: [{ serverId, connectionIds: [] }],
     });
-    engine.mockImplementation(async (input: RunAssistantTurnOptions) => {
+    if (stream) engine.mockImplementation(stream.run);
+    else engine.mockImplementation(async (input: RunAssistantTurnOptions) => {
       const content = await respond(input, marker, order);
       const newMessages = Array.isArray(content)
         ? content
@@ -312,7 +318,9 @@ async function replay(
         turnTrace: { spans: [] },
       };
     });
-    await runEvalSuiteWithAiSdk({
+    query.mockClear();
+    const run = runEvalSuiteWithAiSdk({
+      ...(wrongProject && { orgModelConfigTarget: { projectId: "other" } }),
       suiteId: "suite",
       runId,
       recorder,
@@ -340,9 +348,18 @@ async function replay(
         environment: { servers: [serverId] },
       },
     });
+    if (wrongProject) {
+      await expect(run).rejects.toThrow("Review the Journey project");
+      expect(query.mock.calls.filter(([key]) => typeof key !== "string")).toEqual([]);
+      expect(engine).not.toHaveBeenCalled();
+      expect(posted).toEqual([]);
+      return skillScope;
+    }
+    await run;
+    if (stream) stream.verify(marker);
     expect(order).toEqual(["fixed", "post", "persona", "simulation", "post"]);
     const followUp: RunAssistantTurnOptions = engine.mock.calls[2][0];
-    expect(followUp.discoveryState?.loadedToolIds.size).toBe(1);
+    if (!stream) expect(followUp.discoveryState?.loadedToolIds.size).toBe(1);
     const attempt = mutation.mock.calls.find(
       ([key]) => String(key) === "testSuites:beginEvalRuntimeAttempt",
     )?.[1]?.attemptId;
@@ -379,6 +396,18 @@ async function replay(
     registerMockInProcessHandler(original);
   }
 }
+
+it("rejects a different billing project before skill preparation dispatch", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-service");
+  await replay(1, "R-a7979663c91c3321", undefined, undefined, true);
+});
+
+it("streams bounded assistant tool continuations and the private persona", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-service");
+  await replay(1, "R-a7979663c91c3321", undefined, await ordersStream());
+});
 
 it("replays pinned Orders A/A/B, refusing stale A before dispatch and recording only assistant turns", async () => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
