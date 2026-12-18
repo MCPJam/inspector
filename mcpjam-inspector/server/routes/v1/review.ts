@@ -6,6 +6,8 @@
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
+import { NEW_EXPERIMENT_REQUIRED } from "@/shared/benchmark-approval";
+import { convexErrorData } from "./convex-errors.js";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { resolveAgentSurface } from "../../utils/agent-attribution.js";
 import { readJsonObjectBody } from "./adapter.js";
@@ -20,6 +22,8 @@ import {
   deleteNote,
   editNote,
   readAcceptedFindings,
+  requestBenchmarkApproval,
+  reviewBenchmarkApproval,
   readApprovalStatus,
   readNotes,
   readQueue,
@@ -107,6 +111,85 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
     );
   } catch (error) {
     throw gatedReadError(error, "Eval run", "v1.review");
+  }
+});
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalMockPin = z.strictObject({
+  kind: z.literal("mock"),
+  serverId: text,
+  mockVersion: z.number().int().positive(),
+});
+const approvalPin = z.strictObject({
+  kind: z.literal("preview"),
+  serverId: text,
+  buildId: text,
+  catalogHash: digest,
+});
+const approvalFields = z.strictObject({
+  limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  verificationOf: text.optional(),
+  approvedMock: z.strictObject({
+    climbId: text,
+    control: approvalMockPin,
+    candidate: approvalMockPin,
+  }).optional(),
+  approvedPreview: z.strictObject({
+    climbId: text,
+    control: approvalPin,
+    candidate: approvalPin,
+    readOnly: z.literal(true),
+  }).optional(),
+  suiteId: text,
+  caseIds: z.array(text).min(1).max(64).optional(),
+  environmentIds: z.array(text).min(1).max(64).optional(),
+  repetitions: z.number().int().min(1).max(64),
+  planHash: digest,
+  inputHash: digest,
+});
+const resumeFields = z.strictObject({
+  selection: approvalFields.pick({ suiteId: true, approvedPreview: true, caseIds: true, environmentIds: true, repetitions: true })
+    .required({ caseIds: true, environmentIds: true }),
+  pins: z.array(z.strictObject({ testCaseId: text, evalScenarioRevisionId: text.optional() })).min(1).max(64),
+  approvedMock: approvalFields.shape.approvedMock,
+  verificationOf: approvalFields.shape.verificationOf,
+});
+const approvalRequest = approvalFields.refine(
+  (plan) => plan.limitMicros === undefined ||
+    !(plan.approvedMock || plan.approvedPreview || plan.verificationOf),
+  { message: "Set the spending limit only on the original Benchmark request.", path: ["limitMicros"] },
+);
+
+review.post("/projects/:projectId/benchmark-approvals", async (c) => {
+  const projectId = projectIdOf(c);
+  const { planHash, inputHash, verificationOf, limitMicros, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
+  try {
+    return v1Resource(c, await requestBenchmarkApproval(c, {
+      request: { ...selection, projectId }, planHash, inputHash, ...(verificationOf && { verificationOf }),
+      ...(limitMicros !== undefined && { limitMicros }),
+    }));
+  } catch (error) {
+    const code = convexErrorData(error)?.code;
+    if (code === "EVAL_PAIR_NEW_EXPERIMENT") {
+      throw new WebRouteError(409, ErrorCode.CONFLICT, NEW_EXPERIMENT_REQUIRED, { code });
+    }
+    throw gatedWriteError(error, "Benchmark approval");
+  }
+});
+
+review.get("/projects/:projectId/benchmark-approvals/:requestId", async (c) => {
+  const projectId = projectIdOf(c);
+  try {
+    const { requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, allowanceId, selection, pins, approvedMock, verificationOf } =
+      await reviewBenchmarkApproval(c, { projectId, requestId: c.req.param("requestId") });
+    const resume = (status === "pending" || status === "active") && selection
+      ? resumeFields.parse({ selection, pins, approvedMock, verificationOf })
+      : {};
+    return v1Resource(c, { ...resume, projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, ...(status === "active" && { allowanceId }) });
+  } catch (error) {
+    throw gatedReadError(error, "Benchmark approval", "v1.review");
   }
 });
 
