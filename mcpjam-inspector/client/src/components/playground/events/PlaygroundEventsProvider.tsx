@@ -12,7 +12,7 @@ import {
   type ComparePaneOption,
 } from "@/stores/compare-pane-store";
 import { useEventSource, type Listener } from "./event-source";
-import { eventServers, readCatalog } from "./event-target";
+import { eventServers, LIVE_EVENTS_UNAVAILABLE, readCatalog } from "./event-target";
 export {
   PlaygroundEventsProvider,
   usePlaygroundEvents,
@@ -410,7 +410,7 @@ export function useRuntime(
       assertOwner();
       const client = currentHost();
       if (server.liveDeliveryConfigured === false)
-        throw new Error("Live events aren’t set up here. Connect a test event instead.");
+        throw new Error(LIVE_EVENTS_UNAVAILABLE);
       if (
         current.current.servers[server.serverName]?.connectionStatus !==
         "connected"
@@ -785,7 +785,7 @@ export function useRuntime(
       : hosted && (!projectId || access === null) ? "You don’t have access to events in this project. Ask a project admin for access."
       : hosted && access === undefined ? "Checking access to events…"
       : pane && (pane.events?.unavailable || !pane.events || !agent)
-        ? "This pane is unavailable. Check its connection settings."
+        ? "This pane is unavailable. Check its server settings."
         : null,
     agentBlockedReason:
       agent?.blockedReason ??

@@ -6,6 +6,9 @@ import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import type { EventsListResponse } from "@/shared/events-api";
 import type { ServerEventCatalog } from "./PlaygroundEventsProvider";
 
+export const LIVE_EVENTS_UNAVAILABLE =
+  "Live events aren’t set up here. You can still send test data to this chat.";
+
 type ManagedServer = {
   connectionStatus: "connected";
   serverId: string;

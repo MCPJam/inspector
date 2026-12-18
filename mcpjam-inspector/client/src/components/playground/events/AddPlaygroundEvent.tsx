@@ -22,7 +22,7 @@ import {
 import { useSubscribeForm } from "@/components/events/use-subscribe-form";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import type { EventDescriptorView } from "@/shared/events-api";
-import { eventServerHasSignIn } from "./event-target";
+import { eventServerHasSignIn, LIVE_EVENTS_UNAVAILABLE } from "./event-target";
 import {
   usePlaygroundEvents,
   type ServerEventCatalog,
@@ -175,7 +175,7 @@ function ConfigureEvent({
     : undefined;
   const noFeed = server.liveDeliveryConfigured === false;
   const blocked = noFeed
-    ? "Live events aren’t set up here. You can still send test data to this chat."
+    ? LIVE_EVENTS_UNAVAILABLE
     : !runtime.host
     ? "Loading client settings…"
     : runtime.host.missing
