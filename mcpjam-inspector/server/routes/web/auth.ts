@@ -188,6 +188,8 @@ import {
   WORKOS_API_KEY_FEATURE,
 } from "../../services/service-credential.js";
 import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import { answeredPluginForms } from "../../services/plugin-host/form-setup.js";
+import { evalPluginForms } from "../../services/evals/eval-plugin-forms.js";
 
 // ── Zod Schemas ──────────────────────────────────────────────────────
 
@@ -1842,6 +1844,8 @@ export async function createAuthorizedManager(
      * the same pre-connect timing, so the capability is declared at connect.
      */
     inputAnswers?: InputAnswerResolver;
+    /** With `inputAnswers`: answer OpenAI forms too, as this host's Forms setting allows. */
+    pluginForms?: { host: Parameters<typeof answeredPluginForms>[0]["host"] };
     /**
      * The turn's execution scope, forwarded to the computer reservation that
      * hosts a plugin's stdio component (`resolvePluginStdioHttpTarget`). Only
@@ -1882,6 +1886,16 @@ export async function createAuthorizedManager(
     ownsProgress?: boolean;
   },
 ): Promise<AuthorizedManagerResult> {
+  const answers = options?.inputAnswers;
+  const pluginForms = options?.pluginForms && answers
+    ? answeredPluginForms({
+        host: options.pluginForms.host,
+        clientCapabilities,
+        answer: answers.answerPluginForm,
+        negotiatedVersion: (id) => manager.getInitializationInfo(id)?.protocolVersion,
+      })
+    : undefined;
+  if (pluginForms) clientCapabilities = pluginForms.clientCapabilities;
   const serverNamesById =
     buildServerNamesById(serverIds, options?.serverNames) ?? {};
   const tolerate = options?.tolerateServerRefusals;
@@ -3176,7 +3190,7 @@ export async function createAuthorizedManager(
       const serverId = connectionsByKey.get(id)?.serverId ?? id;
       const collector = options.mrtrInputCollectorForServer
         ? options.mrtrInputCollectorForServer(serverId, batch.organizationId, id)
-        : options.inputAnswers?.collectorFor(id);
+        : options.inputAnswers?.collectorFor(id, pluginForms);
       if (collector) mrtrCollectorsByConnection.set(id, collector);
       const modernClientCapabilities = collector
         && config.supportsMrtr !== false
@@ -3226,7 +3240,9 @@ export async function createAuthorizedManager(
       ? {}
       : { progressHandler: (event) => void reportToolProgress(event) }),
     retryPolicy: INSPECTOR_MCP_RETRY_POLICY,
-    extensionRequestHandlers: options?.extensionRequestHandlers,
+    extensionRequestHandlers: pluginForms
+      ? { ...pluginForms.extensionRequestHandlers(connectionEntries.map(([id]) => id)), ...options?.extensionRequestHandlers }
+      : options?.extensionRequestHandlers,
     // THE FIX FOR MJ-001. Every server in this batch carries a URL a caller
     // stored, and without this the transport dialled `globalThis.fetch`:
     // loopback and RFC1918 reachable, redirects followed unchecked. A MANAGER
@@ -3274,8 +3290,8 @@ export async function createAuthorizedManager(
     for (const [serverId] of connectionEntries) {
       const collector = options.markMrtrUnsupportedWithoutCollector
         ? mrtrCollectorsByConnection.get(serverId)
-        : options.inputAnswers.collectorFor(serverId);
-      if (collector) manager.setMrtrInputCollector(serverId, collector);
+        : options.inputAnswers.collectorFor(serverId, pluginForms);
+      if (collector) manager.setMrtrInputCollector(serverId, collector, pluginForms?.mrtrOptions(serverId));
       const baseServerId =
         Object.entries(connectionsByServerId).find(([, group]) =>
           group.some((connection) => connection.key === serverId),
@@ -3927,7 +3943,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
       // the same microtask discipline as `elicitationCallback` so `elicitation`
       // is advertised before the constructor's connects run.
       extensionRequestHandlers: options?.extensionRequestHandlers,
-      ...(inputAnswers ? { inputAnswers } : {}),
+      ...(inputAnswers
+        ? { inputAnswers, pluginForms: await evalPluginForms(bearerToken, runHostConfig) }
+        : {}),
       ...(options?.mrtrInputCollectorForServer
         ? { mrtrInputCollectorForServer: options.mrtrInputCollectorForServer }
         : {}),

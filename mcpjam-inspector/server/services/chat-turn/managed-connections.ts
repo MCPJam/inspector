@@ -92,7 +92,7 @@ import { resolveManagedTurnSetup } from "./managed-setup.js";
 import {
   installManagedFormCapabilities,
   managedMrtrInputOptionsForServer,
-} from "./managed-form-capabilities.js";
+} from "../plugin-host/form-setup.js";
 import { optionalAutomaticPluginServers } from "../../utils/optional-plugin-servers.js";
 import { pendingStdioCommandApproval } from "../../utils/stdio-command-approvals.js";
 

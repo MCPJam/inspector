@@ -43,6 +43,7 @@ import {
 import { hostManagerArgs } from "../events/host-connection.js";
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { loadSuiteHostConfig } from "./compat-runtime.js";
+import { evalPluginForms } from "./eval-plugin-forms.js";
 import {
   buildEvalRunManager,
   connectReplayManagerServers,
@@ -365,6 +366,7 @@ export async function openLocalEvalRun(
         options: {},
       };
   const inputAnswers = await inputAnswerResolverFor(convex, target);
+  const pluginForms = await evalPluginForms(target.convexAuthToken, host);
   const openHosted = (
     connectionIdSets: ConnectionIdSets | undefined,
     answers: InputAnswerResolver | undefined,
@@ -381,7 +383,7 @@ export async function openLocalEvalRun(
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       // Loaded before connect: the capability to be asked is declared there.
-      ...(answers ? { inputAnswers: answers } : {}),
+      ...(answers ? { inputAnswers: answers, pluginForms } : {}),
       serverNames: servers.serverNames,
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       ...(host ? { xaaPolicy: xaaPolicyFromMcpProfile(host.mcpProfile) } : {}),

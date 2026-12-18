@@ -250,12 +250,16 @@ export async function runPinnedTurn(
     }
   }
   const questionReplies: Array<number | undefined> = [];
+  let replyRefused: string | undefined;
   try {
     rawResult = await withToolCallScope(
       {
         tool: pinned.toolName,
         serverId: resolvedServerKey,
         raw: true,
+        onReplyRefused: (message) => {
+          replyRefused ??= message;
+        },
         ...(expectedQuestions !== undefined
           ? { orderedAnswers: true, record: (exchange) => {
               if (exchange.kind === "question")
@@ -317,7 +321,7 @@ export async function runPinnedTurn(
     (questionReplies.length !== expectedQuestions || questionReplies.some((reply, index) =>
       reply === undefined || (index > 0 && reply <= (questionReplies[index - 1] ?? -1)),
     ));
-  if (toolCallOk && !missingQuestions) {
+  if (toolCallOk && !missingQuestions && !replyRefused) {
     await browser.renderPinnedToolResult({
       toolCallId,
       toolName: pinned.toolName,
@@ -356,7 +360,9 @@ export async function runPinnedTurn(
     gradedResult: result,
     ...(toolError ? { toolResultIsError: true } : {}),
     ...(toolError ? { toolError: scrubCaseSecrets(toolError) } : {}),
-    ...(missingQuestions
+    ...(replyRefused
+      ? { iterationError: replyRefused }
+      : missingQuestions
       ? { iterationError: `Expected ${expectedQuestions} form questions answered in saved reply order from "${pinned.toolName}". Observed ${questionReplies.length} questions.` }
       : {}),
     summary: scrubCaseSecrets(summary),
