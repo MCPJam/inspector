@@ -198,7 +198,8 @@ it("groups only explicit references and keeps evidence and Benchmark grades sepa
       benchmarkId: name,
       benchmarkName: name,
       journeyId: "s1",
-      revision: 3,
+      revisionId: i ? head.revisionId : "r3",
+      revision: i ? head.revision : 3,
       environmentName: i ? "Sandbox" : "Staging",
       status: "graded",
       met: i,
@@ -242,6 +243,12 @@ it("groups only explicit references and keeps evidence and Benchmark grades sepa
   expect(screen.getByText("Staging")).not.toBeVisible();
   fireEvent.click(screen.getAllByText("Details")[0]);
   expect(screen.getByText("Staging")).toBeVisible();
+  expect(screen.getByText("Staging").closest("td")).not.toHaveTextContent(
+    head.title,
+  );
+  expect(screen.getByText("Sandbox").closest("td")).toHaveTextContent(
+    head.title,
+  );
   expect(
     screen.getByText(/Iteration 1: Not met/).getAttribute("href"),
   ).toContain("/runs/North/cases/case1/iterations/it1");
