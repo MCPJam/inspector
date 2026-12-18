@@ -244,6 +244,7 @@ export function dispatchMockInProcess(
       ...(signIn && { signIn: true as const }),
       bearerToken: dial.journeyBinding?.bearer() ?? dial.bearerToken,
       ...(dial.journeyBinding && { journeyRun: dial.journeyBinding.run }),
+      ...(dial.journeyBinding?.skillScope && { journeySkillScope: dial.journeyBinding.skillScope }),
       ...(dial.journeyReferenceBase && { journeyReferenceBase: dial.journeyReferenceBase }),
       caller: dial.caller,
       projectId: dial.projectId,
