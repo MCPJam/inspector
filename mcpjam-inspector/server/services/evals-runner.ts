@@ -7873,6 +7873,40 @@ const runHostedIterationWithBrowser = async (
         sandboxId: sandboxBinding.sandboxId,
       });
     }
+    // The first org resolve picks the runtime before tool discovery.
+    const providerKey = extraBodyFields?.providerKey;
+    const modelWorkload = modelWorkloadFor({
+      sourceType: "eval",
+      tools: prepared.allTools,
+    });
+    if (
+      endpointPath === "/stream/org" &&
+      modelSelection?.source === "org" &&
+      builtInTarget &&
+      "projectId" in builtInTarget &&
+      typeof providerKey === "string" &&
+      !resolvedExecution.harness &&
+      modelWorkload.hasTools
+    ) {
+      const admitted = await resolveOrgProviderRuntimeForTarget(
+        builtInTarget,
+        providerKey,
+        modelId,
+        { bearerToken: bearerNow(convexAuthToken) },
+        { modelSelection, modelWorkload },
+      );
+      if (
+        admitted.runtimeLocation !== "cloud" ||
+        admitted.providerKey !== providerKey
+      ) {
+        throw new ModelResolutionRefusalError([
+          {
+            code: "credential_missing",
+            reason: "The connection changed. Select the model again.",
+          },
+        ]);
+      }
+    }
     // Inside the try: a renewal refused during setup reaches the catch, which
     // releases the box and records the setup failure. `runAssistantTurn`
     // sends `token` on each per-step Convex fetch, or reads
@@ -7895,9 +7929,21 @@ const runHostedIterationWithBrowser = async (
     if (isIterationBudgetAbort(error, abortSignal)) {
       throw abortSignal?.reason ?? error;
     }
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const refusal =
+      error instanceof ModelResolutionRefusalError &&
+      isOrgConfigurationRefusal(error)
+        ? error
+        : undefined;
+    let errorMessage = error instanceof Error ? error.message : String(error);
+    if (refusal?.code === "capability_unknown") {
+      errorMessage += " Check Tools in the provider’s Capabilities or choose a model with verified tool support.";
+    } else if (refusal?.code === "capability_missing") {
+      errorMessage += " For this run, choose a model that supports tool calls.";
+    }
     const incompleteToolListing = error instanceof ServerNotConnected;
-    const setupCode = incompleteToolListing ? error.code : harnessFailureEvidenceOf(error)?.code;
+    const setupCode = incompleteToolListing
+      ? error.code
+      : (refusal?.code ?? harnessFailureEvidenceOf(error)?.code);
     // A used-up trial is the plan's answer, not a fault: it stays out of Sentry.
     const trialRefused = setupCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE;
     // A failure on the hop into the user's servers (`prepareChatV2` marks its
@@ -7905,7 +7951,9 @@ const runHostedIterationWithBrowser = async (
     // must not page once per iteration; the row is written `setup_failed`
     // either way. The mark, not the catalog origin, decides: a refused
     // connection from our own control plane classifies as user_config too.
-    if (trialRefused) {
+    if (refusal) {
+      logger.warn("[evals] Model refused during setup", { code: refusal.code });
+    } else if (trialRefused) {
       logger.info(
         "[evals] iteration setup refused: native harness trial used up",
         { code: setupCode },
@@ -7927,6 +7975,7 @@ const runHostedIterationWithBrowser = async (
     // The epoch-checked backend settlement already owns a refused native start.
     if (!startRefusal) await persistSetupFailedIteration({
       incompleteToolListing,
+      ...(refusal ? { expectedRefusal: true } : {}),
       iterationId,
       runStartedAt,
       errorMessage,
