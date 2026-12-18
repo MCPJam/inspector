@@ -566,11 +566,12 @@ export function MCPSidebar({
   );
   const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
   const reportsEnabled = useFeatureFlagEnabled("evaluation-reports");
-  const { preview: evalsPreview, experiments } = usePreviewNavigation(
+  const previewAccess = usePreviewNavigation(
     projects[activeProjectId]?.sharedProjectId,
     billingGateDenied.evals,
     evalsBillingPending,
   );
+  const { preview: evalsPreview, experiments } = previewAccess;
   const eventsFlag = useEventsEnabledState();
   const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
     eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
@@ -899,12 +900,12 @@ export function MCPSidebar({
                     onItemClick={handleNavClick}
                     wrapItem={(url, row) =>
                       url === "/evaluate/preview" &&
-                      experiments === true &&
                       activeProject?.sharedProjectId &&
                       pathname.includes("/evaluate/preview") ? (
                         <>
                           {row}
                           <PreviewNavigation
+                            access={previewAccess}
                             projectId={activeProject.sharedProjectId}
                           />
                         </>

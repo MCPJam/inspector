@@ -7,6 +7,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useSoftQuery } from "@/hooks/use-soft-query";
+import type { usePreviewNavigation } from "@/hooks/useEvalsPreview";
 import { buildProjectPath } from "@/lib/project-route";
 
 export function usePreviewBenchmarks(projectId: string | null) {
@@ -16,7 +17,18 @@ export function usePreviewBenchmarks(projectId: string | null) {
   );
 }
 
-export function PreviewNavigation({ projectId }: { projectId: string }) {
+export function PreviewNavigation({
+  projectId,
+  access,
+}: {
+  projectId: string;
+  access: ReturnType<typeof usePreviewNavigation>;
+}) {
+  if (access.preview !== true) return null;
+  return <ProjectLinks projectId={projectId} />;
+}
+
+function ProjectLinks({ projectId }: { projectId: string }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
