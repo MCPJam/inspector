@@ -68,8 +68,9 @@ export class ErrorBoundary extends React.Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
-  // A client page has no error reporter of its own, so the boundary files
-  // through its surface's services, which every Inspector root provides.
+  // The default sink drops every report, so the boundary reports only under a
+  // ClientPageServicesProvider. Every root that mounts a boundary must provide
+  // one; today the app-bootstrap and caniuse roots and AppRouterProvider do.
   static contextType = ClientPageServicesContext;
   declare context: ClientPageServices;
 
