@@ -1,3 +1,4 @@
+import { useAuth } from "@workos-inc/authkit-react";
 import { useMemo, useRef, useState } from "react";
 import { useAction, useQueries, useQuery } from "convex/react";
 
@@ -27,6 +28,10 @@ import {
 import { Choice, Sources, Candidate } from "./goal-discovery-review";
 type Mode = "public" | "manual";
 export function GoalDiscoveryActions({ projectId }: { projectId: string }) {
+  const { user } = useAuth();
+  const pendingKey = user?.id
+    ? `pending-goal-search:${user.id}:${projectId}`
+    : undefined;
   const [mode, setMode] = useState<Mode>();
   const trigger = useRef<HTMLButtonElement>(null);
   const open = (next: Mode) => (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -43,7 +48,8 @@ export function GoalDiscoveryActions({ projectId }: { projectId: string }) {
       </Button>
       {mode && (
         <DiscoveryDialog
-          key={projectId}
+          key={pendingKey ?? projectId}
+          pendingKey={pendingKey}
           projectId={projectId}
           initial={mode}
           restoreFocus={() => trigger.current?.focus()}
@@ -56,11 +62,13 @@ export function GoalDiscoveryActions({ projectId }: { projectId: string }) {
 
 function DiscoveryDialog({
   projectId,
+  pendingKey,
   initial,
   restoreFocus,
   close,
 }: {
   projectId: string;
+  pendingKey?: string;
   initial: Mode;
   restoreFocus: () => void;
   close: () => void;
@@ -77,7 +85,15 @@ function DiscoveryDialog({
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [scope, setScope] = useState<Scope>();
+  const [scope, setScope] = useState<Scope | undefined>(() => {
+    if (!pendingKey || initial === "manual") return;
+    try {
+      const requestId = sessionStorage.getItem(pendingKey);
+      if (requestId) return { projectId, requestId };
+    } catch {
+      return undefined;
+    }
+  });
   const last = useRef<{ key: string; requestId: string } | null>(null);
   const queries = useMemo(() => {
     const requests: Record<string, { query: typeof reviewRef; args: Scope }> =
@@ -88,6 +104,18 @@ function DiscoveryDialog({
   const review: Review | Error | undefined = useQueries(queries).review;
   const reviewedPersonaId =
     review && !(review instanceof Error) ? review.personaId : persona;
+  function onReviewShown(node: HTMLButtonElement | null) {
+    if (!node || manual || !pendingKey || !scope || !review) return;
+    if (!(review instanceof Error) && review.outcome === "searching") return;
+    try {
+      if (sessionStorage.getItem(pendingKey) === scope.requestId)
+        sessionStorage.removeItem(pendingKey);
+    } catch {
+      setError(
+        "Browser storage is unavailable. You can still add a goal manually.",
+      );
+    }
+  }
   async function start() {
     const input: Explore["input"] = manual
       ? { manualGoal: goal.trim() }
@@ -101,6 +129,18 @@ function DiscoveryDialog({
     if (last.current?.key !== key)
       last.current = { key, requestId: crypto.randomUUID() };
     const requestId = last.current.requestId;
+    if (!manual) {
+      if (!pendingKey) {
+        setError("Sign in to search or add a goal manually.");
+        return;
+      }
+      try {
+        sessionStorage.setItem(pendingKey, requestId);
+      } catch {
+        setError("Enable browser storage to search or add a goal manually.");
+        return;
+      }
+    }
     setError("");
     setPersona(personaId);
     setBusy(true);
@@ -108,6 +148,7 @@ function DiscoveryDialog({
       await explore({ projectId, requestId, personaId, input });
       setScope({ projectId, requestId });
     } catch (cause) {
+      if (!manual) setScope({ projectId, requestId });
       setError(
         describeConvexFailure(
           cause,
@@ -125,7 +166,7 @@ function DiscoveryDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (!open && (!busy || !manual)) close();
       }}
     >
       <DialogContent
@@ -217,7 +258,7 @@ function DiscoveryDialog({
           </fieldset>
         ) : review instanceof Error ? (
           <p role="alert">
-            Review unavailable. Check your access and try again.
+            {error || "Review unavailable. Check your access and try again."}
           </p>
         ) : !review ? (
           <p role="status">Loading goals…</p>
@@ -269,7 +310,7 @@ function DiscoveryDialog({
             </Button>
           )}
           {scope ? (
-            <Button variant="outline" onClick={close}>
+            <Button ref={onReviewShown} variant="outline" onClick={close}>
               Done
             </Button>
           ) : (

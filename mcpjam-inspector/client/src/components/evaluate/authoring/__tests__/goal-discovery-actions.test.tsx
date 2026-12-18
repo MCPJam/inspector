@@ -48,3 +48,61 @@ it("keeps the submitted persona when the list changes during review", async () =
   view.rerender(actions());
   expect(screen.getByText(/saved for Bob/)).toBeVisible();
 });
+
+function startSearch() {
+  fireEvent.click(screen.getByText("Explore goals"));
+  fireEvent.change(screen.getByLabelText("Public product"), {
+    target: { value: "Cloud Notes" },
+  });
+  fireEvent.change(screen.getByLabelText("Public domain"), {
+    target: { value: "notes.example.com" },
+  });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("Search public pages"));
+}
+
+it.each(["complete", "unavailable", "interrupted"])(
+  "resumes only the pending member/project read and clears %s",
+  (outcome) => {
+    let stored = "";
+    explore.mockImplementation(() => {
+      stored = JSON.stringify(sessionStorage);
+      return new Promise(() => {});
+    });
+    const view = render(actions());
+    startSearch();
+    expect(explore).toHaveBeenCalledTimes(1);
+    const { requestId } = explore.mock.calls[0][0];
+    expect(stored).toContain(requestId);
+    expect(stored).not.toMatch(/Cloud Notes|notes.example.com|publicProduct/);
+    view.unmount();
+    member = "other";
+    const other = render(actions());
+    fireEvent.click(screen.getByText("Explore goals"));
+    expect(screen.getByLabelText("Public product")).toHaveValue("");
+    member = "member";
+    other.rerender(<GoalDiscoveryActions projectId="other" />);
+    expect(read).not.toHaveBeenCalled();
+    other.unmount();
+    const manual = render(actions());
+    fireEvent.click(screen.getByText("Add goal"));
+    expect(screen.getByLabelText("Goal")).toBeEnabled();
+    manual.unmount();
+    read.mockReturnValue({ ...result, outcome: "searching" });
+    const reload = render(actions());
+    fireEvent.click(screen.getByText("Explore goals"));
+    expect(read).toHaveBeenCalledWith({ projectId: "project", requestId });
+    expect(screen.getByText(/Searching public pages/)).toBeVisible();
+    expect(JSON.stringify(sessionStorage)).toContain(requestId);
+    read.mockReturnValue(
+      outcome === "unavailable"
+        ? new Error("unavailable")
+        : { ...result, outcome },
+    );
+    reload.rerender(actions());
+    expect(JSON.stringify(sessionStorage)).not.toContain(requestId);
+    expect(explore).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Add manually"));
+    expect(screen.getByLabelText("Goal")).toBeEnabled();
+  },
+);
