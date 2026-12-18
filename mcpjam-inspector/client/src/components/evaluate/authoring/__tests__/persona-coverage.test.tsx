@@ -229,24 +229,62 @@ it("groups only explicit references and keeps evidence and Benchmark grades sepa
   expect(
     screen.getByRole("link", { name: "docs.example.org" }),
   ).toHaveAttribute("href", "https://docs.example.org/ui");
-  expect(screen.getByText("Gap flagged").closest("dl")).toHaveTextContent(
+  expect(screen.getByText("Gap flagged").closest("tr")).toHaveTextContent(
     /UIObserved.*APIGap flagged.*MCPUnknown/,
   );
   const ids = ["North", "South"];
   rerender(panel(undefined, "Exhausted", [head], people, goals, ids));
   expect(coverage).toHaveBeenLastCalledWith({ projectId, benchmarkIds: ids });
-  expect(screen.getByText("North").parentElement).toHaveTextContent(
-    /older pin.*Staging.*0\/1 met/,
+  expect(screen.getByText("0/1 met").closest("td")).toHaveTextContent(
+    /North.*older pin.*Staging/,
   );
-  expect(screen.getByText("South").parentElement).toHaveTextContent(
-    /Sandbox.*1\/1 met/,
+  expect(screen.getByText("1/1 met").closest("td")).toHaveTextContent(
+    /South.*Sandbox/,
   );
-  fireEvent.click(screen.getAllByText("View iteration")[0]);
+  expect(screen.getByText("Staging")).not.toBeVisible();
+  fireEvent.click(screen.getAllByText("Details")[0]);
+  expect(screen.getByText("Staging")).toBeVisible();
   expect(
     screen.getByText(/Iteration 1: Not met/).getAttribute("href"),
   ).toContain("/runs/North/cases/case1/iterations/it1");
   expect(screen.getAllByText("1 Journey")).toHaveLength(1);
 });
+it.each([0, 1, 2, 8])(
+  "aligns %i selected Benchmarks with the evidence columns",
+  (count) => {
+    const ids = Array.from({ length: count }, (_, i) => `Plan ${i}`);
+    coverage.mockReturnValue([
+      {
+        goalId: "g1",
+        projectGoalId: "g1",
+        ui: [],
+        api: [],
+        mcp: [],
+        results: ids
+          .map((id, i) => ({
+            benchmarkId: id,
+            benchmarkName: id,
+            iterations: [],
+            status: i ? "notPinned" : "noGrade",
+          }))
+          .reverse(),
+      },
+    ]);
+    render(panel(undefined, "Exhausted", [head], people, [goals[0]], ids));
+    const table = screen.getByRole("table");
+    expect(table.parentElement).toHaveClass("overflow-x-auto");
+    expect(
+      screen.getAllByRole("columnheader").map((cell) => cell.textContent),
+    ).toEqual(["Goal / persona", "UI", "API", "MCP", "Journeys", ...ids]);
+    expect(screen.getAllByText("Find deals")).toHaveLength(1);
+    expect(screen.queryByText("MCP tool")).toBeNull();
+    const cells = screen.getAllByRole("cell");
+    expect(cells).toHaveLength(4 + count);
+    expect(cells[2]).toHaveTextContent("Unknown");
+    if (count) expect(cells[4]).toHaveTextContent("No grade");
+    if (count > 1) expect(cells[5]).toHaveTextContent("Not pinned");
+  },
+);
 it("defaults to distinct goal IDs even for matching titles under one persona", async () => {
   const user = userEvent.setup();
   render(panel());
