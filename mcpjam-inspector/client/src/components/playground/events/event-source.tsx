@@ -59,7 +59,7 @@ export function useEventSource() {
   const source = useContext(SourceContext);
   if (!source)
     throw new Error(
-      "Wrap the Playground in EventSourceProvider before calling useEventSource.",
+      "Couldn’t load events in Playground. Reload the page and try again.",
     );
   return source;
 }
