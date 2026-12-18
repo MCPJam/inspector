@@ -67,7 +67,7 @@ vi.mock("convex/react", () => ({
       : {},
   usePaginatedQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
     getFunctionName(ref) === "journeys:getProjectCoverage"
-      ? { results: coverage(args), status: "Exhausted" }
+      ? { results: coverage(args), status: evidenceStatus }
       : { results: [head], status: "Exhausted" },
   useMutation:
     (ref: Parameters<typeof getFunctionName>[0]) => (patch: unknown) =>
@@ -112,6 +112,7 @@ const head: ScenarioHead = {
 const openEditor = vi.fn();
 const loadMore = vi.fn();
 const coverage = vi.fn();
+let evidenceStatus = "Exhausted";
 function Path() {
   const location = useLocation();
   return <output>{location.pathname + location.search}</output>;
@@ -144,6 +145,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 beforeEach(() => {
+  evidenceStatus = "Exhausted";
   coverage.mockReset().mockReturnValue([]);
   mutation.mockReset();
   openEditor.mockClear();
@@ -256,7 +258,7 @@ it("groups only explicit references and keeps evidence and Benchmark grades sepa
   );
   expect(
     screen.getByText(/Iteration 1: Not met/).getAttribute("href"),
-  ).toContain("/runs/North/cases/case1/iterations/it1");
+  ).toContain("/runs/North?iteration=it1&case=case1");
   expect(screen.getAllByText("1 Journey")).toHaveLength(1);
 });
 it("explains an ungraded iteration only in Details and links to its checks", () => {
@@ -298,8 +300,12 @@ it("explains an ungraded iteration only in Details and links to its checks", () 
     screen
       .getByRole("link", { name: /Iteration 1: No grade/ })
       .getAttribute("href"),
-  ).toContain("/runs/run1/cases/case1/iterations/it1");
+  ).toContain("/runs/run1?iteration=it1&case=case1");
   expect(screen.queryByText(/\d+\/\d+ met/)).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: /Iteration 1: No grade/ }));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    `/p/${projectId}/evaluate/suite/b1/runs/run1?iteration=it1&case=case1`,
+  );
 });
 it.each([0, 1, 2, 8])(
   "aligns %i selected Benchmarks with the evidence columns",
@@ -358,6 +364,23 @@ it("defaults to distinct goal IDs even for matching titles under one persona", a
   await user.click(screen.getByRole("button", { name: /Review forecast/ }));
   expect(openEditor).toHaveBeenCalledWith("g1", "r4");
 });
+it("does not rule out gaps when the evidence page is missing", () => {
+  evidenceStatus = "CanLoadMore";
+  const view = () => panel("?tab=coverage&gaps=1", "Exhausted", [head], people, [
+    { ...goals[0], possibleGap: false },
+  ]);
+  const { rerender } = render(view());
+  expect(screen.queryByText("No known gaps.")).toBeNull();
+  expect(screen.getByText("Load more evidence to check for gaps.")).toBeVisible();
+  evidenceStatus = "LoadingMore";
+  rerender(view());
+  expect(screen.getByText("Checking evidence…")).toBeVisible();
+  evidenceStatus = "Exhausted";
+  coverage.mockReturnValue([{ goalId: "g1", ui: [], api: [], mcp: [], results: [] }]);
+  rerender(view());
+  expect(screen.getByText("No known gaps.")).toBeVisible();
+});
+
 it("waits for the last page, even under Gaps, and keeps possible tool gaps distinct", () => {
   const { rerender } = render(panel(undefined, "CanLoadMore"));
   expect(screen.queryByText("No Journey")).toBeNull();
@@ -646,3 +669,13 @@ it.each(["Add goal", "Explore goals"])(
     await waitFor(() => expect(trigger).toHaveFocus());
   },
 );
+
+it("keeps saved HTTP citations readable but not clickable", () => {
+  const url = "http://example.org/legacy";
+  render(panel(undefined, "Exhausted", [head], people, [
+    { ...goals[0], sources: [{ title: "Legacy docs", url }] },
+  ]));
+  fireEvent.click(screen.getByText("View Journeys"));
+  expect(screen.getByText(/Legacy docs/)).toHaveTextContent(url);
+  expect(screen.queryByRole("link", { name: /Legacy docs/ })).toBeNull();
+});
