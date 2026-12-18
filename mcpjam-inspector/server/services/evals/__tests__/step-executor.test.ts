@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import type { TestStep } from "@/shared/steps";
+import { TOOL_CALL_ENTRYPOINT_UNSUPPORTED, type TestStep } from "@/shared/steps";
 import {
   createStepExecutionState,
   executeSteps,
@@ -237,6 +237,32 @@ describe("step-executor", () => {
     expect(state.toolCalls).toEqual([
       { toolName: "create_view", arguments: {} },
     ]);
+  });
+
+  it("fails a step that opens an App from an entrypoint instead of calling its tool", async () => {
+    const steps: TestStep[] = [
+      {
+        id: "s1",
+        kind: "toolCall",
+        serverName: "cad",
+        toolName: "show_parts",
+        arguments: {},
+        entrypoint: "global",
+      },
+      { id: "s2", kind: "prompt", prompt: "Which part is open?" },
+    ];
+    const handlers = makeHandlers();
+    const result = await executeSteps({
+      steps,
+      state: createStepExecutionState(),
+      browser: makeBrowser(),
+      handlers,
+    });
+    // Both the local and the hosted handlers are reached only through here, so
+    // neither runs the entrypoint tool as a plain call.
+    expect(result.iterationError).toBe(TOOL_CALL_ENTRYPOINT_UNSUPPORTED);
+    expect(handlers.onToolCall).not.toHaveBeenCalled();
+    expect(handlers.onPrompt).not.toHaveBeenCalled();
   });
 
   it("passes verdict when a transcript-predicate assert passes against the state snapshot", async () => {

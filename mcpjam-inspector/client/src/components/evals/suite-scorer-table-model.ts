@@ -26,7 +26,7 @@ import {
 import {
   formatCriterion,
   PREDICATE_KIND_LABELS,
-  UNOFFERED_PREDICATE_KINDS,
+  UNOFFERED_ASSERTION_KINDS,
   type ScorerUiRole,
 } from "@/shared/predicate-kinds";
 import {
@@ -280,7 +280,7 @@ export const LIBRARY_OPT_IN_KINDS: ReadonlySet<PredicateKind> =
 export function scorerLibraryCategories(
   kinds: readonly PredicateKind[] = PREDICATE_KINDS.filter(
     (kind) =>
-      !LIBRARY_OPT_IN_KINDS.has(kind) && !UNOFFERED_PREDICATE_KINDS.has(kind),
+      !LIBRARY_OPT_IN_KINDS.has(kind) && !UNOFFERED_ASSERTION_KINDS.has(kind),
   ),
 ): ScorerLibraryCategory[] {
   const buckets: Record<ScorerLibraryCategoryId, PredicateKind[]> = {

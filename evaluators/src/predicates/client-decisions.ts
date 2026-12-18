@@ -81,8 +81,8 @@ function answeredAs(
   );
 }
 
-/** `accept with part = "cad://parts/washer-m6"`, for reasons. */
-function describeAnswer(answer: ServerAskedAnswer): string {
+/** `accept with part = "cad://parts/washer-m6"`, for reasons and check labels. */
+export function describeAnswer(answer: ServerAskedAnswer): string {
   const fields = Object.entries(answer.fields ?? {}).map(
     ([field, value]) => `${field} = ${JSON.stringify(value)}`
   );
