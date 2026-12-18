@@ -171,10 +171,9 @@ function ServerAccount({
       )}
       {unavailable && (
         <p className="text-muted-foreground">
-          The saved account is unavailable.{" "}
           {canEdit && server.choices.length
-            ? "Choose an approved connection."
-            : "Ask a project admin to reconnect it."}
+            ? "The saved test account is unavailable. Choose another test account."
+            : "The saved test account is unavailable. Ask a project admin to reconnect it."}
         </p>
       )}
       {saving && <p role="status">Saving account…</p>}

@@ -176,6 +176,8 @@ it.each(["unbound", "unavailable"])(
     });
     render(review);
     expect(screen.queryByText("Guest")).toBeNull();
+    if (status === "unavailable")
+      expect(screen.getByText(/Choose another test account/)).toBeVisible();
     expect(mocks.save).not.toHaveBeenCalled();
     await controls().choose("Hotels: Run as", "Member");
     expect(mocks.save).toHaveBeenCalledWith(set, {
@@ -191,7 +193,7 @@ it("keeps unavailable connections read only for launchers", () => {
     data: { canEdit: false, servers: [{ ...server, status: "unavailable" }] },
   });
   render(review);
-  expect(screen.getByText(/saved account is unavailable/)).toBeVisible();
+  expect(screen.getByText(/Ask a project admin to reconnect it/)).toBeVisible();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
 });
