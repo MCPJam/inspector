@@ -1,7 +1,7 @@
 {
   "name": "@mcpjam/inspector",
   "productName": "MCPJam Inspector",
-  "version": "3.31.0",
+  "version": "3.32.0",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -54,6 +54,7 @@
     "dev:worktree": "node scripts/dev-worktree.mjs",
     "dev:setup-guest-auth": "node scripts/dev-setup-guest-auth.mjs",
     "worktree": "node scripts/worktree.mjs",
+    "feature-map": "node scripts/feature-map.mjs",
     "dev:hosted": "cross-env VITE_MCPJAM_HOSTED_MODE=true node scripts/dev-worktree.mjs",
     "sdk:build": "npm --prefix ../sdk run build",
     "telemetry:catalogs": "node ../scripts/generate-telemetry-catalogs.mjs",
@@ -187,7 +188,7 @@
     "@hookform/resolvers": "^5.9.1",
     "@lezer/highlight": "^1.2.5",
     "@mcp-ui/client": "^5.9.0",
-    "@mcpjam/sdk": "^12.5.0",
+    "@mcpjam/sdk": "^12.6.0",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/core": "2.3.1",
     "@modelcontextprotocol/ext-apps": "^1.7.4",
@@ -337,7 +338,7 @@
     "tsx": "^4.23.15",
     "tw-animate-css": "^1.3.5",
     "typescript": "^5",
-    "vite": "^8.3.0",
+    "vite": "^8.3.8",
     "vite-tsconfig-paths": "^6.0.4",
     "vitest": "^4.1.11"
   },

@@ -1,3 +1,4 @@
+import { serializeByServer } from "./auth-challenge-isolation.js";
 import type { RpcLogEvent } from "./types.js";
 import type { TranscriptToolInventoryEntry } from "../predicates/types.js";
 
@@ -28,6 +29,19 @@ export class ToolDeclarationCapture {
     { serverId: string; generation: number; cursor?: string }
   >();
   private generation = 0;
+
+  // A restricted refresh must own the raw snapshot through validation.
+  // Key by capture, not manager: auth recovery may already hold its slot.
+  withIsolation<T>(
+    serverId: string,
+    restricted: boolean,
+    signal: AbortSignal | undefined,
+    read: () => Promise<T>
+  ): Promise<T> {
+    return restricted
+      ? serializeByServer(this, serverId, read, signal)
+      : read();
+  }
 
   clear(serverId: string): void {
     this.snapshots.delete(serverId);

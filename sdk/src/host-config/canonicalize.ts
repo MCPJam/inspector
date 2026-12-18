@@ -118,8 +118,10 @@ const MCP_APPS_CAPABILITY_KEYS = [
   "openLinks",
   "serverTools",
   "serverResources",
+  "serverResourcesList",
   "logging",
   "updateModelContext",
+  "contextDelivery",
   "message",
   "sandboxPermissions",
   "cspFrameDomains",
@@ -1586,6 +1588,14 @@ function canonicalizeMcpProfile(
       appsOut.pluginExtensions = canonicalizePluginExtensions(
         (input.apps as { pluginExtensions?: unknown }).pluginExtensions
       );
+    }
+    const blockModelOnlyCalls = readOptionalBoolean(
+      input.apps,
+      "blockModelOnlyCalls",
+      "mcpProfile.apps"
+    );
+    if (blockModelOnlyCalls !== undefined) {
+      appsOut.blockModelOnlyCalls = blockModelOnlyCalls;
     }
     const modelContextPolicy = (input.apps as { modelContextPolicy?: unknown })
       .modelContextPolicy;

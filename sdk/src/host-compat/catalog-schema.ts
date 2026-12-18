@@ -50,8 +50,10 @@ export const mcpAppsCapabilitiesSchema = z.object({
   openLinks: z.boolean().optional(),
   serverTools: z.boolean().optional(),
   serverResources: z.boolean().optional(),
+  serverResourcesList: z.boolean().optional(),
   logging: z.boolean().optional(),
   updateModelContext: z.boolean().optional(),
+  contextDelivery: z.boolean().optional(),
   message: z.boolean().optional(),
   messageContent: z
     .object({
@@ -216,6 +218,7 @@ const hostConfigMcpProfileSchema = z
     profileVersion: z.number().optional(),
     apps: z
       .object({
+        blockModelOnlyCalls: z.boolean().optional(),
         mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional(),
       })
       .passthrough()

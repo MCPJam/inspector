@@ -382,7 +382,13 @@ describe("handOverPrompt", () => {
     expect(prompt).toContain(
       "Kept: round 1 (Clearer search description) and round 3 (Answer missing pages)."
     );
-    expect(prompt).toContain("A member kept round 3 by their own choice");
+    expect(prompt).toContain("A member selected round 3.");
+    expect(prompt).toContain(
+      "Keeping a change does not prove it improves performance."
+    );
+    expect(prompt).not.toMatch(
+      /did better|beat the noise|gain holds|held for one/
+    );
     expect(prompt).toContain('1. (stand-in) Make the tool "get_page" answer');
     expect(prompt).toContain(
       '2. Change the description of the tool "search_docs".\n   Now:\n   ```\n   Searches docs.\n   ```\n   Change to:\n   ```\n   Search the docs by keyword.\n   ```'
@@ -412,15 +418,15 @@ describe("handOverPrompt", () => {
         changes,
       }).split("\n")[2];
     expect(intro({ clientName: "Cursor" })).toContain(
-      "did better with them, run with Cursor. Kept:"
+      "on a mock, run with Cursor. Kept:"
     );
     expect(intro({ models: ["openai/gpt-5"] })).toContain(
-      "did better with them, run with openai/gpt-5. Kept:"
+      "on a mock, run with openai/gpt-5. Kept:"
     );
     expect(intro({ clientName: " ", models: [" "] })).toContain(
-      "did better with them. Kept:"
+      "on a mock. Kept:"
     );
-    expect(intro()).toContain("did better with them. Kept:");
+    expect(intro()).toContain("on a mock. Kept:");
   });
 });
 

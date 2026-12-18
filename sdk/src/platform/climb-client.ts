@@ -4,7 +4,7 @@
  */
 import { ReviewClient } from "./review-client.js";
 import type {
-  PlatformClimb,
+  PlatformClimbList,
   PlatformClimbChanges,
   PlatformClimbRead,
   PlatformClimbRoundBody,
@@ -25,6 +25,8 @@ export abstract class ClimbClient extends ReviewClient {
       projectId: string;
       runId: string;
       serverId: string;
+      objective?: "pass_rate" | "tokens";
+      findingId?: string;
       targets?: PlatformClimbTargetRequest[];
     },
     options?: Options
@@ -72,7 +74,7 @@ export abstract class ClimbClient extends ReviewClient {
   listClimbs(
     params: { projectId: string },
     options?: Options
-  ): Promise<{ climbs: PlatformClimb[] }> {
+  ): Promise<PlatformClimbList> {
     return this.request("GET", climbs(params.projectId), {}, options);
   }
 

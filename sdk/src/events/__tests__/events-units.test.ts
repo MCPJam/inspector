@@ -622,6 +622,30 @@ describe("MemoryEventInbox receive (C3 table)", () => {
     await expect(inbox.reconcile(slotId, "sub_1")).rejects.toThrow(/expired/);
   });
 
+  it("expires an in-flight delivery before it can consume the replacement's event id", async () => {
+    const inbox = new MemoryEventInbox({ publicOrigin: "https://h" });
+    const { slotId, secret } = await slot(inbox);
+    await inbox.reconcile(slotId, "sub_1");
+    const body = JSON.stringify(event("e1"));
+    const headers = await buildWebhookHeaders({
+      secrets: [secret],
+      webhookId: "e1",
+      timestampSeconds: Math.floor(Date.now() / 1000),
+      body,
+      subscriptionId: "sub_1",
+    });
+    const delivery = inbox.receive({ slotId, headers, body });
+    await inbox.unbind(slotId, { replace: true });
+    expect((await delivery).status).toBe(410);
+    const replacement = await slot(inbox);
+    await signed(inbox, replacement.slotId, event("e1"), "e1", {
+      subscriptionId: "sub_2",
+    });
+    expect(inbox.read(0).entries.map((entry) => entry.slotId)).toEqual([
+      replacement.slotId,
+    ]);
+  });
+
   it("unbinds a paused slot so resume binds a new server id", async () => {
     let now = Date.now();
     const inbox = new MemoryEventInbox({

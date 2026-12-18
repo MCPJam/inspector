@@ -37,7 +37,6 @@ import { CiMetadataDisplay } from "./ci-metadata-display";
 import { ImportEvidenceCard } from "./import-evidence-card";
 import { useRunImportEligibility } from "./use-run-import-eligibility";
 import { useRunInsights } from "./use-run-insights";
-import { useServerQuality } from "./use-server-quality";
 import { useGoalCompletion } from "./use-goal-completion";
 import { useGroundedness } from "./use-groundedness";
 import { GroundednessCard } from "./groundedness-card";
@@ -519,16 +518,13 @@ export function RunDetailView({
     selectedRunDetails._id,
   );
 
-  const {
-    result: serverQualityResult,
-    pending: serverQualityPending,
-    requested: serverQualityRequested,
-    failedGeneration: serverQualityFailedGeneration,
-    error: serverQualityError,
-    signInRequired: serverQualitySignInRequired,
-    requestServerQuality,
-    unavailable: serverQualityUnavailable,
-  } = useServerQuality(selectedRunDetails, { autoRequest: true });
+  // Findings shares the old status fields. Only a saved report belongs in
+  // legacy triage. A cancel writes a placeholder with modelUsed "n/a".
+  const serverQualityResult =
+    selectedRunDetails.serverQualityStatus === "failed" ||
+    selectedRunDetails.serverQuality?.modelUsed === "n/a"
+      ? undefined
+      : selectedRunDetails.serverQuality;
 
   // Goal-completion judge: advisory, user-triggered (no auto-request — it spends
   // an LLM call). Never changes the run's deterministic pass/fail.
@@ -731,29 +727,12 @@ export function RunDetailView({
     // where the message is the only thing there is to say.
     runChain.serviceNote !== null;
 
-  // A findings analysis completes the run's analysis without writing the
-  // legacy per-tool result this card reads, so the card would wait forever,
-  // or show cancel's placeholder ("modelUsed: n/a") left by an earlier
-  // request. The actionable-findings panel above shows that analysis instead.
-  // An older real legacy result still shows: the run document carries no
-  // findings snapshot to tell which analysis is newer.
-  const findingsAnalysisOwnsRun =
-    selectedRunDetails.serverQualityStatus === "completed" &&
-    (!serverQualityResult || serverQualityResult.modelUsed === "n/a");
   const serverQualityTriage =
-    selectedRunDetails.status === "completed" &&
-    !serverQualityUnavailable &&
-    !findingsAnalysisOwnsRun ? (
+    selectedRunDetails.status === "completed" && serverQualityResult ? (
       <AiTriageCard
         run={selectedRunDetails}
         iterations={caseGroupsForSelectedRun}
-        serverQuality={serverQualityResult ?? null}
-        pending={serverQualityPending}
-        requested={serverQualityRequested}
-        failedGeneration={serverQualityFailedGeneration}
-        error={serverQualityError}
-        signInRequired={serverQualitySignInRequired}
-        onRetry={() => requestServerQuality(true)}
+        serverQuality={serverQualityResult}
         source={source}
         hostNamesById={hostNamesById}
         embedded={embeddedInResultsSplit}
@@ -906,21 +885,12 @@ export function RunDetailView({
       />
     ) : null;
 
-  // The same actionable findings the swarm and user-testing surfaces render:
-  // the backend lists this run's findings analysis, or its legacy
-  // serverQuality projected into findings, whichever owns the run's analysis.
-  // It sits above the triage card rather than replacing it: triage is
-  // per-tool reference, this is the ordered list of what to change.
-  //
-  // Rendered only for a COMPLETED run, and only when serverQuality is
-  // available: on this surface `AiTriageCard` already owns the pending /
-  // failed / unavailable states for the very same generation, so letting the
-  // panel narrate them too would double every status line. The other two
-  // surfaces have no such sibling and do show them.
+  // The envelope owns Findings status and can also project historical reports.
+  // A run with neither would otherwise open an empty insights column.
   const actionableFindingsPanel =
     selectedRunDetails.status === "completed" &&
-    !serverQualityUnavailable &&
-    selectedRunDetails._id ? (
+    selectedRunDetails._id &&
+    (selectedRunDetails.serverQualityStatus || serverQualityResult) ? (
       <div className="mb-3 rounded-lg border border-border/50 bg-card/40 empty:hidden">
         <ActionableFindings
           boundaryName="eval-actionable-findings"
@@ -1355,10 +1325,9 @@ export function RunDetailView({
         <>
           {bodyKpiStrip}
           {accuracyHero}
-          {embeddedInResultsSplit ? (
-            // Sidebar dissolved: per-case insight lives in the matrix cells,
-            // run-level summary collapses into the band above a full-width
-            // matrix. (Standalone run-detail keeps the side rail below.)
+          {embeddedInResultsSplit || !hasInsightContent ? (
+            // Embedded runs use the band. Standalone runs without insights
+            // give the full width to cases instead of reserving an empty rail.
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               {insightBand}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

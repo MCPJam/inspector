@@ -263,7 +263,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-protocol-version-header-mismatch": {
     title: "Protocol Version Header Mismatch",
     description:
-      "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020.",
+      "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020, or -32022 from a server that doesn't support the header's revision.",
   },
   "modern-method-header-mismatch": {
     title: "Mcp-Method Header Mismatch",
@@ -418,7 +418,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",
     description:
-      "A subscriptions/listen stream acknowledges before it emits any notification.",
+      "A subscriptions/listen stream acknowledges before it sends any other message carrying the subscription's ID.",
   },
   "modern-subscription-filter-and-tagging": {
     title: "Subscription Filtering And Tagging",

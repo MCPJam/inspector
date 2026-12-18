@@ -7389,10 +7389,16 @@
               "serverResources": {
                 "type": "boolean"
               },
+              "serverResourcesList": {
+                "type": "boolean"
+              },
               "logging": {
                 "type": "boolean"
               },
               "updateModelContext": {
+                "type": "boolean"
+              },
+              "contextDelivery": {
                 "type": "boolean"
               },
               "message": {
@@ -7950,10 +7956,16 @@
               "serverResources": {
                 "type": "boolean"
               },
+              "serverResourcesList": {
+                "type": "boolean"
+              },
               "logging": {
                 "type": "boolean"
               },
               "updateModelContext": {
+                "type": "boolean"
+              },
+              "contextDelivery": {
                 "type": "boolean"
               },
               "message": {

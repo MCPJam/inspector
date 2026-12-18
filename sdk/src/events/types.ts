@@ -169,11 +169,15 @@ export interface InboxPort {
   /**
    * The slot's secrets, and its effective C3 `state` — `expired` is a pending
    * slot past its TTL, whose callback answers `410` (optional: an inbox that
-   * does not report it is read as alive).
+   * does not report it is read as alive). A terminated receiver stays
+   * unusable even if a racing Pause moved it back to pending.
    */
-  getSecret(
-    slotId: string
-  ): Promise<{ secret: string; previousSecret?: string; state?: string }>;
+  getSecret(slotId: string): Promise<{
+    secret: string;
+    previousSecret?: string;
+    state?: string;
+    terminated?: boolean;
+  }>;
   reconcile(
     slotId: string,
     serverSubscriptionId: string
@@ -185,8 +189,9 @@ export interface InboxPort {
    * Back to `pending`, keeping the secret and URL, with its reconciled id
    * cleared and no pending expiry (C3) — after a successful unsubscribe, so
    * the next subscribe binds its id, new or reused, instead of conflicting.
+   * A replacement instead expires the old callback permanently.
    */
-  unbind(slotId: string): Promise<void>;
+  unbind(slotId: string, options?: { replace: true }): Promise<void>;
   rotate(slotId: string): Promise<{ secret: string }>;
   retirePrevious(slotId: string): Promise<void>;
   remove(slotId: string): Promise<void>;

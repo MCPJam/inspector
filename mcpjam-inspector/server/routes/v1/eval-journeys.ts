@@ -6,7 +6,7 @@ import {
   runEvalJourneySchema,
   type EstimateEvalJourneyBody,
   adoptEvalJourneySchema,
-  saveEvalJourneySchema,
+  hostedSaveEvalJourneySchema,
   type AdoptEvalJourneyBody,
   type PlatformSavedEvalJourney,
   type SaveEvalJourneyBody,
@@ -28,7 +28,10 @@ import {
   unsupportedJourneyLaunch,
 } from "../../services/evals/scripted-journey-launch.js";
 
+import benchmarks from "./eval-benchmarks.js";
+
 const evalJourneys = new Hono();
+evalJourneys.route("/", benchmarks);
 const journeysPath = "/projects/:projectId/eval-journeys";
 const pinPath =
   "/projects/:projectId/eval-suites/:suiteId/cases/:caseId/journey";
@@ -195,7 +198,7 @@ evalJourneys.get(`${journeysPath}/revisions/:revisionId`, (c) =>
 evalJourneys.post(journeysPath, async (c) => {
   const projectId = id(c.req.param("projectId"), "projectId", "Project");
   const input = parseWithSchema(
-    saveEvalJourneySchema,
+    hostedSaveEvalJourneySchema,
     await readJsonObjectBody(c),
   );
   id(input.journeyId, "journeyId", "Goal");

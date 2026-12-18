@@ -53,6 +53,8 @@ export interface PlatformClimbRunContext {
 }
 
 export interface PlatformClimb {
+  /** Only on an authorized detail read while the original acceptance holds. */
+  motivation?: { findingId: string };
   id: string;
   projectId: string;
   suiteId: string;
@@ -126,7 +128,19 @@ type RoundTotals = {
   tokensPerPass: number | null;
 };
 
+type GoalChange = {
+  before: number | null;
+  after: number | null;
+  delta: number | null;
+};
+
 export interface PlatformClimbComparison {
+  assessment?: "regression" | "insufficient_evidence" | "descriptive";
+  goal?: GoalChange;
+  missingGoalCases?: string[];
+  /** After minus before. A negative token delta means fewer tokens used. */
+  delta?: { passRate: number | null; tokensPerTask: number | null };
+  identicalCalls?: { before: number; after: number };
   status: "descriptive" | "insufficient_evidence";
   reasons: string[];
   missingCases: string[];
@@ -136,6 +150,7 @@ export interface PlatformClimbComparison {
     after: TrialCounts;
     /** Difference in pass rates, after minus before. */
     quality: number;
+    goal?: GoalChange;
     /** Mean tokens saved per task, before minus after. */
     saving: number | null;
   }[];
@@ -157,6 +172,8 @@ export interface PlatformClimbComparison {
 export interface PlatformClimbRoundMeasurement {
   version: 2;
   target: "pass_rate" | "tokens";
+  assessment?: PlatformClimbComparison["assessment"];
+  control?: PlatformClimbComparison;
   parent: PlatformClimbComparison;
   /** The unchanged mock, even if a later round was kept. */
   original: PlatformClimbComparison;
@@ -247,7 +264,17 @@ export interface PlatformClimbMock {
 }
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
+type ExperimentPin =
+  | { kind: "preview"; serverId: string; buildId: string; catalogHash: string }
+  | { kind: "mock"; serverId: string; mockVersion: number };
+
 export interface PlatformExperimentLaunch {
+  pair?: {
+    planHash: string;
+    control: ExperimentPin;
+    candidate: ExperimentPin;
+    controlRunId?: string;
+  };
   liveSkillsEnabled?: true;
   version: 1;
   requestKey: string;
@@ -261,7 +288,17 @@ export interface PlatformExperimentLaunch {
   removals: { kind: "tool" | "skill"; name: string }[];
 }
 
+export interface PlatformClimbList {
+  climbs: PlatformClimb[];
+  previewTargets?: (Extract<ExperimentPin, { kind: "preview" }> & {
+    name: string;
+    expiresAt: number;
+    allowedTools: string[];
+  })[];
+}
+
 export interface PlatformClimbRead {
+  previewTargets?: PlatformClimbList["previewTargets"];
   experimentLaunchVersion?: number;
   climb: PlatformClimb;
   baseline: Record<string, unknown>;

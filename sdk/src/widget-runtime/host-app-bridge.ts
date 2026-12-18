@@ -63,7 +63,7 @@ import {
   applyToolResultPolicy,
   type ToolResultPolicy,
 } from "./tool-result-policy.js";
-import { isVisibleToModelOnly } from "./tool-visibility.js";
+import { isWidgetToolBlocked } from "./tool-visibility.js";
 import type { AppToolInvocationUpdate } from "./app-tool-invocations.js";
 
 /**
@@ -198,6 +198,8 @@ export type WidgetDebugDirection = "host-to-ui" | "ui-to-host";
  * all-allowed), matching the renderer's `mcpAppsCapabilitiesRef.current`.
  */
 export interface HostBridgeMatrix {
+  /** Independent widget listing policy. Absent profiles retain the read gate. */
+  serverResourcesList?: boolean;
   /** When false, suppress the side-channel `sendToolCancelled` notification. */
   toolCancelled?: boolean;
   /** When false, do not install the view-initiated teardown handler. */
@@ -289,12 +291,13 @@ export interface HostBridgeCallbacks {
 export interface RegisterHostBridgeHandlersOptions {
   /**
    * Resolved host capabilities (vendor-trait surface advertised in
-   * `ui/initialize`). Gating here is advertise = enforce: a handler is only
-   * installed when its capability is true.
+   * `ui/initialize`). Widget listing is a separate behavior in the matrix.
    */
   effectiveHostCapabilities: Omit<McpUiHostCapabilities, "sandbox">;
   /** Read the MCP Apps capabilities matrix at call/registration time. */
   getMatrix?: () => HostBridgeMatrix | null;
+  /** Local host policy, separate from the advertised capabilities. */
+  getBlockModelOnlyCalls?: () => boolean | undefined;
   /** Look up tool metadata by name for the model-only visibility check. */
   getToolMetadata?: (name: string) => Record<string, unknown> | undefined;
   /** Current parent tool-call id (correlates app-tool invocations + teardown). */
@@ -337,6 +340,7 @@ export function registerHostBridgeHandlers(
     effectiveHostCapabilities,
     getMatrix,
     getToolMetadata,
+    getBlockModelOnlyCalls,
     getToolCallId,
     callbacks,
     onWidgetDebug,
@@ -350,7 +354,7 @@ export function registerHostBridgeHandlers(
     callbacks.onAppInitialized?.(bridge);
   };
 
-  // SEP-1865 bridge handlers are gated by `effectiveHostCapabilities` alone.
+  // Advertised handlers use `effectiveHostCapabilities`. Listing has its own policy.
   // They are a SEPARATE surface from the `window.openai` shim; folding the
   // shim matrix in here would break the advertise = enforce contract.
   if (effectiveHostCapabilities.message) {
@@ -442,9 +446,8 @@ export function registerHostBridgeHandlers(
       );
     };
     bridge.oncalltool = async ({ name, arguments: args, _meta }, extra) => {
-      // Model-only tools (visibility: ["model"]) are not callable by apps.
       const calledToolMeta = getToolMetadata?.(name);
-      if (isVisibleToModelOnly(calledToolMeta)) {
+      if (isWidgetToolBlocked(calledToolMeta, getBlockModelOnlyCalls?.())) {
         const error = new Error(
           `Tool "${name}" is not callable by apps (visibility: model-only)`
         );
@@ -551,6 +554,18 @@ export function registerHostBridgeHandlers(
     };
   }
 
+  const allowListing =
+    getMatrix?.()?.serverResourcesList ??
+    !!effectiveHostCapabilities.serverResources;
+  if (allowListing) {
+    bridge.onlistresources = async (params) => {
+      if (!callbacks.onListResources) {
+        return { resources: [] } as ListResourcesReturn;
+      }
+      return callbacks.onListResources(params);
+    };
+  }
+
   if (effectiveHostCapabilities.serverResources) {
     bridge.onreadresource = async (params, extra) => {
       if (callbacks.onReadResourceV2)
@@ -560,13 +575,6 @@ export function registerHostBridgeHandlers(
         throw new Error("Resource reads not supported");
       }
       return callbacks.onReadResource(uri);
-    };
-
-    bridge.onlistresources = async (params) => {
-      if (!callbacks.onListResources) {
-        return { resources: [] } as ListResourcesReturn;
-      }
-      return callbacks.onListResources(params);
     };
 
     bridge.onlistresourcetemplates = async (params) => {

@@ -13,10 +13,11 @@ import {
   gradeUiToolResultContent,
   type UiToolCallOutcome,
 } from "../../src/apps-conformance/ui-tool-result-content.js";
+import { appsVerdict } from "../../src/apps-conformance/verdict.js";
 import {
-  UNSCORED_MCP_APPS_CHECK_IDS,
-  appsVerdict,
-} from "../../src/apps-conformance/unscored.js";
+  conformanceProfile,
+  type ConformanceProfile,
+} from "../../src/conformance-profile.js";
 import { normalizeMCPAppsConformanceConfig } from "../../src/apps-conformance/validation.js";
 import { scoreFromAppsResult } from "../../src/conformance-score.js";
 import { MCPAuthError } from "../../src/mcp-client-manager/errors.js";
@@ -212,7 +213,7 @@ describe("ui-tool-result-content-present: grading", () => {
 describe("ui-tool-result-content-present: config", () => {
   it("is in the main Apps list, and scored", () => {
     expect(MCP_APPS_CHECK_IDS).toContain(ID);
-    expect(UNSCORED_MCP_APPS_CHECK_IDS).not.toContain(ID);
+    expect(conformanceProfile("mcp-apps").scored).toContain(ID);
   });
 
   it("is accepted by id", () => {
@@ -304,7 +305,10 @@ describe("ui-tool-result-content-present: on the wire", () => {
     expect(calls).toEqual([{ name: UI_TOOL, arguments: { range: "1d" } }]);
     // Scored: a run of only this check gets its verdict and its score.
     expect(result.outcome).toBe("passed");
-    expect(result.profile).toBeUndefined();
+    expect(result.profile).toMatchObject({
+      profileId: "mcp-apps",
+      pendingCheckIds: [],
+    });
     expect(scoreFromAppsResult(result)).toMatchObject({
       score: 100,
       applicable: 1,
@@ -398,7 +402,7 @@ describe("ui-tool-result-content-present: on the wire", () => {
     ]);
     expect(result.checks.at(-1)).toMatchObject({ id: ID, status: "passed" });
     expect(result.categorySummary.tools.total).toBe(2);
-    expect(result.profile).toBeUndefined();
+    expect(result.profile?.pendingCheckIds).toEqual([]);
     expect(scoreFromAppsResult(result).pending).toBe(0);
   });
 
@@ -413,7 +417,7 @@ describe("ui-tool-result-content-present: on the wire", () => {
     );
     expect(failing.checks.at(-1)).toMatchObject({ id: ID, status: "failed" });
     expect(failing.outcome).toBe("failed");
-    expect(failing.profile).toBeUndefined();
+    expect(failing.profile?.pendingCheckIds).toEqual([]);
     expect(failing.summary).not.toContain("pending");
     const score = scoreFromAppsResult(failing);
     const base = scoreFromAppsResult(without);
@@ -425,44 +429,56 @@ describe("ui-tool-result-content-present: on the wire", () => {
   });
 });
 
-describe("unscored Apps checks", () => {
-  const scoredPass = { id: "ui-tools-present", status: "passed" as const };
-  const unscoredFail = { id: "some-unscored-check", status: "failed" as const };
+describe("the mcp-apps profile", () => {
+  const passed = { id: "ui-resources-readable", status: "passed" as const };
+  const newFail = { id: "some-new-check", status: "failed" as const };
+  // A later version that hasn't promoted `some-new-check` yet.
+  const without: ConformanceProfile = {
+    ...conformanceProfile("mcp-apps"),
+    scored: ["ui-resources-readable"],
+  };
 
-  it("leaves no check out by default", () => {
-    expect(UNSCORED_MCP_APPS_CHECK_IDS).toEqual([]);
-    const verdict = appsVerdict([scoredPass, { id: ID, status: "failed" }]);
+  it("scores every shipped Apps check", () => {
+    expect([...conformanceProfile("mcp-apps").scored].sort()).toEqual(
+      [...MCP_APPS_CHECK_IDS].sort()
+    );
+    const verdict = appsVerdict([passed, { id: ID, status: "failed" }]);
     expect(verdict.outcome).toBe("failed");
-    expect(verdict.profile).toBeUndefined();
+    expect(verdict.profile).toMatchObject({
+      profileId: "mcp-apps",
+      profileVersion: "2026-12-17.1",
+      pendingCheckIds: [],
+    });
   });
 
-  it("an unscored check cannot fail or pass the run", () => {
-    expect(
-      appsVerdict([scoredPass, unscoredFail], [unscoredFail.id])
-    ).toMatchObject({
+  it("a check outside the profile cannot fail or pass the run", () => {
+    expect(appsVerdict([passed, newFail], undefined, without)).toMatchObject({
       passed: true,
       outcome: "passed",
       summary:
-        "1/1 checks passed, 0 failed, 0 could not run, 0 not applicable, 1 pending (unscored new checks)",
+        "1/1 checks passed, 0 failed, 0 could not run, 0 not applicable, 1 pending (unscored by profile mcp-apps@2026-12-17.1)",
+      profile: { pendingCheckIds: ["some-new-check"] },
     });
-    const onlyUnscored = appsVerdict(
-      [{ id: unscoredFail.id, status: "passed" }],
-      [unscoredFail.id]
+    const onlyNew = appsVerdict(
+      [{ id: newFail.id, status: "passed" }],
+      undefined,
+      without
     );
-    expect(onlyUnscored.passed).toBe(false);
-    expect(onlyUnscored.outcome).toBe("incomplete");
-    expect(onlyUnscored.incompleteReason).toContain("new and unscored");
+    expect(onlyNew.passed).toBe(false);
+    expect(onlyNew.outcome).toBe("incomplete");
+    expect(onlyNew.incompleteReason).toContain("unscored by profile mcp-apps");
   });
 
-  it("a run with no unscored check keeps its result as it was", () => {
-    const verdict = appsVerdict([
-      scoredPass,
-      { id: "ui-resources-readable", status: "failed" },
-    ]);
-    expect(verdict).toEqual({
+  it("keeps the verdict and summary a run had before the profile", () => {
+    const verdict = appsVerdict(
+      [passed, { id: "ui-resource-meta-valid", status: "failed" }],
+      "2026-07-28"
+    );
+    expect(verdict).toMatchObject({
       passed: false,
       outcome: "failed",
       summary: "1/2 checks passed, 1 failed, 0 could not run, 0 not applicable",
+      profile: { protocolVersion: "2026-07-28", pendingCheckIds: [] },
     });
   });
 });

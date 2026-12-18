@@ -250,7 +250,12 @@ export class MemoryEventInbox implements InboxPort {
     return { state: slot.state };
   }
 
-  async unbind(slotId: string) {
+  async unbind(slotId: string, options?: { replace: true }) {
+    if (options?.replace) {
+      const slot = this.slots.get(slotId);
+      if (slot) slot.state = "expired";
+      return;
+    }
     // Pause (C3): the unsubscribed server id no longer binds this slot. It
     // waits, pending but never expiring, for resume's id — new or reused.
     const slot = this.requireLiveSlot(slotId);
@@ -431,6 +436,10 @@ export class MemoryEventInbox implements InboxPort {
     });
     if (!verified.ok) return reject(401, verified.reason, slot.slotId);
 
+    // A restart can expire the receiver during signature verification.
+    if (slot.state === "expired")
+      return reject(410, "expired_slot", slot.slotId);
+
     const text =
       typeof args.body === "string"
         ? args.body
@@ -548,6 +557,11 @@ export class MemoryEventInbox implements InboxPort {
     }
     if (this.dedupe.has(row.deliveryKey)) {
       return { status: 200, body: { duplicate: true } };
+    }
+    if (row.kind === "terminated" && slot.state !== "removed") {
+      if (idConflict)
+        return reject(409, "subscription_id_conflict", slot.slotId);
+      slot.state = "expired";
     }
     const committed = this.commit(row);
     return { status: 200, body: { accepted: true, seq: committed.seq } };

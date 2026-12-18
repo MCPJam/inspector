@@ -235,17 +235,47 @@ export class EventsCoordinator {
     let slotId = record.slotId;
     let callbackUrl = record.callbackUrl;
     let secret: string | undefined;
-    if (slotId && callbackUrl && record.rotation?.phase !== "requested") {
+    // A restart retains the old slot only as the allocation key. Fence it
+    // before subscribing, including when retrying after a lost commit.
+    if (slotId && !callbackUrl) {
+      try {
+        await inbox.unbind(slotId, { replace: true });
+      } catch (error) {
+        return this.fail(record, "inbox/unbind", error);
+      }
+    }
+    if (slotId && callbackUrl) {
       // A slot never reconciled expires after its pending TTL, and its URL
       // then answers 410 — a challenge sent there can only fail. A first
       // subscribe that outlived it (retries through an outage) gets a fresh
       // slot instead of reusing the dead one.
       try {
         const current = await inbox.getSecret(slotId);
+        if (current.terminated) {
+          // The inbox can see termination before the registry. A scheduled
+          // refresh is not permission to restart the subscription.
+          if (record.observedState === "active") {
+            return { ...this.idle(), patch: { observedState: "terminated" } };
+          }
+          // Pause can mask a termination. Commit the restart fence before
+          // subscribing: the first delivery can beat the subscribe response.
+          return {
+            action: "restarting",
+            patch: {
+              observedState: "pending",
+              callbackUrl: undefined,
+              serverSubscriptionId: undefined,
+              lastCursor: undefined,
+              rotation: undefined,
+            },
+            nextActionAt: now,
+            appended: 0,
+          };
+        }
         if (current.state === "expired") {
           slotId = undefined;
           callbackUrl = undefined;
-        } else {
+        } else if (record.rotation?.phase !== "requested") {
           secret = current.secret;
         }
       } catch (error) {

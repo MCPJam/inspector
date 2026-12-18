@@ -37,6 +37,35 @@ const profile = (modelContextPolicy: unknown): HostConfigMcpProfileV1 =>
     apps: { modelContextPolicy },
   }) as HostConfigMcpProfileV1;
 
+describe("mcpProfile.apps.blockModelOnlyCalls", () => {
+  it.each([true, false])(
+    "keeps %s separate from model tool discovery",
+    (value) => {
+      const input = base({
+        profileVersion: 1,
+        apps: { blockModelOnlyCalls: value },
+      });
+      const canonical = canonicalizeHostConfigV2({
+        ...input,
+        respectToolVisibility: !value,
+      });
+      expect(canonical).toMatchObject({
+        respectToolVisibility: !value,
+        mcpProfile: { apps: { blockModelOnlyCalls: value } },
+      });
+    }
+  );
+
+  it("rejects a string instead of enabling an opt-out", () => {
+    const apps = {};
+    Object.assign(apps, { blockModelOnlyCalls: "false" });
+    const input = base({ profileVersion: 1, apps });
+    expect(() => canonicalizeHostConfigV2(input)).toThrow(
+      /blockModelOnlyCalls must be a boolean/
+    );
+  });
+});
+
 describe("mcpProfile.apps.modelContextPolicy canonicalization", () => {
   it("keeps the budgets, sorts the keys, and changes the hash", async () => {
     const input = base(

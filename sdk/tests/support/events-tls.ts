@@ -84,6 +84,7 @@ export interface HttpsInboxHandle {
  */
 export async function startHttpsInbox(options?: {
   clock?: { now(): number };
+  pendingTtlMs?: number;
   maxUndispatched?: number;
 }): Promise<HttpsInboxHandle> {
   const certificate = mintTestCertificate();
@@ -133,6 +134,9 @@ export async function startHttpsInbox(options?: {
   const origin = `https://127.0.0.1:${port}`;
   inbox = new MemoryEventInbox({
     publicOrigin: origin,
+    ...(options?.pendingTtlMs !== undefined
+      ? { pendingTtlMs: options.pendingTtlMs }
+      : {}),
     ...(options?.clock ? { clock: options.clock } : {}),
     ...(options?.maxUndispatched !== undefined
       ? { maxUndispatched: options.maxUndispatched }

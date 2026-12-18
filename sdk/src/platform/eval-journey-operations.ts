@@ -3,7 +3,7 @@ import {
   estimateEvalJourneySchema,
   runEvalJourneySchema,
   adoptEvalJourneySchema,
-  saveEvalJourneySchema,
+  hostedSaveEvalJourneySchema,
 } from "./eval-journeys.js";
 import { resolveProjectOrThrow } from "./operation-support.js";
 import type { PlatformOperation } from "./operations.js";
@@ -23,7 +23,7 @@ const listInput = z.object({
   limit: z.number().int().min(1).max(8).optional(),
 });
 const readInput = z.object({ project, revisionId: id });
-const saveInput = saveEvalJourneySchema.extend({ project });
+const saveInput = hostedSaveEvalJourneySchema.safeExtend({ project });
 const adoptInput = pinScope.extend(adoptEvalJourneySchema.shape);
 const permalink = noPermalink(
   "no-addressable-resource",
@@ -78,7 +78,7 @@ export const saveEvalJourneyOperation = {
   name: "save_eval_journey",
   title: "Save MCPJam Evals Journey revision",
   description:
-    "Save a scripted Evals Journey revision. Confirm the goal and scripted case with the user before saving. Saving consumes no model credits.",
+    "Save an Evals Journey revision. Confirm the goal and steps with the user. Omit simulation for exact replay or add it after zero or more fixed prompts. Saving consumes no model credits.",
   readOnly: false,
   risk: "none",
   permalink,

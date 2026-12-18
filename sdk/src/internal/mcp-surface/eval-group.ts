@@ -104,6 +104,14 @@ export const NOT_EVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   // A directory submission's evals, part of the directory review flow.
   "get_directory_submission_evals",
   "set_directory_submission_evals",
+  // Hosted Preview workflows are not part of local MCP.
+  "get_eval_persona_accounts",
+  "set_eval_persona_account",
+  "get_eval_coverage",
+  "plan_eval_benchmark",
+  "run_eval_benchmark",
+  "pin_eval_benchmark_journey",
+  "propose_finding_evaluator",
 ]);
 
 /**

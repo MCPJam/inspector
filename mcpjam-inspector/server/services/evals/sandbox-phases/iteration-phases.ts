@@ -30,6 +30,7 @@ import type {
   FrozenCodeEvaluator,
   FrozenCodeGrading,
 } from "./frozen-config.js";
+import type { SandboxWait } from "../sandbox-admission.js";
 import { withPhaseBox, type PhaseBoxDeps } from "./phase-box.js";
 import {
   restoreGradingFiles,
@@ -63,6 +64,7 @@ export type IterationPhaseContext = {
   bearer: () => string;
   /** When the iteration's own clock runs out (epoch ms). */
   deadlineAt: number;
+  sandboxWait?: SandboxWait;
   signal?: AbortSignal;
   /** Set once cleanup has run: it runs at most once per iteration. */
   cleanedUp?: boolean;
@@ -155,6 +157,7 @@ export async function runIterationSetup(
       runId: ctx.runId,
       iterationId: ctx.iterationId,
       phase: "iteration_setup",
+      iteration: ctx,
       bearer: ctx.bearer(),
       timeoutMs: remaining(ctx, PHASE_LIMITS_MS.capacity),
       ...(ctx.signal ? { signal: ctx.signal } : {}),
@@ -341,6 +344,7 @@ export async function gradeIteration(
         runId: ctx.runId,
         iterationId: ctx.iterationId,
         phase: "grading",
+        iteration: ctx,
         ...(attempt > 1 ? { attempt } : {}),
         bearer: ctx.bearer(),
         timeoutMs: remaining(ctx, PHASE_LIMITS_MS.capacity),
