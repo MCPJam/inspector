@@ -360,6 +360,7 @@ import type { BenchmarkWriteGuard } from "./evals/artifact-ledger.js";
 import { deferredViewToolPolicyNames } from "./evals/view-tool-policy-name.js";
 import { buildStageAuthoredCase } from "./evals/stage-inputs.js";
 import { resolveEvalCaseModelDefinition } from "./evals/harness-admission.js";
+import { evalPluginForms } from "./evals/eval-plugin-forms.js";
 import { resolveBrowserSecrets } from "../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../utils/harness/runtime-secrets.js";
 import type { ServerToolSnapshot } from "../utils/export-helpers.js";
@@ -4937,7 +4938,9 @@ export const runEvalSuiteWithAiSdk = async ({
         try {
           let replySetup: Awaited<ReturnType<typeof prepareManager>>;
           try {
-            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds);
+            // OpenAI forms too, where this run's client answers them itself.
+            const pluginForms = await evalPluginForms(bearerNow(convexAuthToken), workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride));
+            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds, pluginForms);
             abortController.signal.throwIfAborted();
             replySetup = await setupFor(manager);
           } catch (cause) {

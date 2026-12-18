@@ -28,6 +28,7 @@ import { activeAgentStepDecider, type AgentStepDecider } from "./agent-step/deci
 import { currentClientDecisionLog, type ClientDecisionLog } from "./client-decisions.js";
 import type {
   AnsweredPluginForms,
+  answeredPluginForms,
   PluginFormAnswerer,
   PluginFormQuestion,
 } from "../plugin-host/form-setup.js";
@@ -429,14 +430,19 @@ export async function inputAnswerResolverFor(
   return answers.length || agentStep ? createInputAnswerResolver({ answers }) : undefined;
 }
 
-const caseConnections = new WeakMap<
-  MCPClientManager,
-  (resolver: InputAnswerResolver, serverIds: readonly string[]) => Promise<MCPClientManager>
->();
+/** The OpenAI form setup a reply connection takes, when its run allows it. */
+type ReplyPluginForms = { host: Parameters<typeof answeredPluginForms>[0]["host"] };
+type ReopenConnection = (
+  resolver: InputAnswerResolver,
+  serverIds: readonly string[],
+  pluginForms?: ReplyPluginForms,
+) => Promise<MCPClientManager>;
+
+const caseConnections = new WeakMap<MCPClientManager, ReopenConnection>();
 
 export function registerInputAnswerConnection(
   manager: MCPClientManager,
-  reopen: (resolver: InputAnswerResolver, serverIds: readonly string[]) => Promise<MCPClientManager>,
+  reopen: ReopenConnection,
 ): void {
   caseConnections.set(manager, reopen);
 }
@@ -445,10 +451,11 @@ export async function openInputAnswerConnection(
   base: MCPClientManager,
   answers: readonly InputAnswer[],
   serverIds: readonly string[] = base.listServers(),
+  pluginForms?: ReplyPluginForms,
 ): Promise<MCPClientManager> {
   const reopen = caseConnections.get(base);
   if (!reopen) throw new Error("This eval connection cannot answer the case's saved questions.");
-  return reopen(createInputAnswerResolver({ answers }), serverIds);
+  return reopen(createInputAnswerResolver({ answers }), serverIds, pluginForms);
 }
 
 const PINNED_TTL_MS = 60_000;
