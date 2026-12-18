@@ -61,7 +61,15 @@ export function subscribeToManager(
   const subscriber = {
     send,
     dispose() {
-      if (subscribers.delete(subscriber)) close();
+      if (!subscribers.delete(subscriber)) return;
+      try {
+        close();
+      } catch (error) {
+        reportRouteFailure("[subscriptions] Failed to close listener", error, {
+          source: "mcp.subscriptions.close",
+          hop: "mcpjam_internal",
+        });
+      }
     },
   };
   subscribers.add(subscriber);

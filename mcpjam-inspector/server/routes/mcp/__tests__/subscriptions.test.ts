@@ -157,27 +157,35 @@ describe("manager subscription registry", () => {
     disposeB();
   });
 
-  it("removes a failed callback once without closing its sibling", async () => {
-    const { manager } = appFor(legacyClient().client);
-    const close = vi.fn();
-    const dispose = subscribeToManager(
-      manager,
-      () => {
-        throw new Error("closed");
-      },
-      close,
-    );
-    const send = vi.fn();
-    const stop = subscribeToManager(manager, send, vi.fn());
-    const { coordinator } = getOrCreateEntry(manager, "one")!;
-    await coordinator.setDesiredInterests({ resourceUris: ["file:///example"] });
-    send.mockClear();
-    await coordinator.cancel();
-    dispose();
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalled();
-    stop();
-  });
+  it.each(["succeeds", "throws"])(
+    "keeps delivering when send fails and close %s",
+    async (outcome) => {
+      const { manager } = appFor(legacyClient().client);
+      const close = vi.fn(() => {
+        if (outcome === "throws") throw new Error("already closed");
+      });
+      const dispose = subscribeToManager(
+        manager,
+        () => {
+          throw new Error("closed");
+        },
+        close,
+      );
+      const send = vi.fn();
+      const stop = subscribeToManager(manager, send, vi.fn());
+      const { coordinator } = getOrCreateEntry(manager, "one")!;
+      await coordinator.setDesiredInterests({
+        resourceUris: ["file:///example"],
+      });
+      expect(send).toHaveBeenCalled();
+      send.mockClear();
+      await coordinator.cancel();
+      dispose();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalled();
+      stop();
+    },
+  );
 });
 
 async function postDesired(
