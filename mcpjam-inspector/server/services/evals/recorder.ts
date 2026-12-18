@@ -398,7 +398,7 @@ export const createSuiteRunRecorder = ({
               runId,
               status: "failed",
               startupAttemptId: attemptId,
-            }),
+            }, { skipQueue: true }),
           "[evals] Failed to settle disposable startup",
         );
         return false as const;

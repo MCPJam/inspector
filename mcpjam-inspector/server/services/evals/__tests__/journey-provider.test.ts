@@ -52,7 +52,8 @@ it.each(["duplicate", "query timeout", "admission timeout"])(
       expect(mutation).not.toHaveBeenCalled();
       return;
     }
-    const [ref, args] = mutation.mock.calls.at(-1)!;
+    const [ref, args, options] = mutation.mock.calls.at(-1)!;
+    expect(options).toEqual({ skipQueue: true });
     expect(getFunctionName(ref)).toBe("testSuites:updateTestSuiteRun");
     expect(args).toEqual({
       runId: "run",
