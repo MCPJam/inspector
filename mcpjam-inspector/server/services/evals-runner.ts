@@ -8420,7 +8420,7 @@ const runHostedIterationWithBrowser = async (
   let result: Awaited<ReturnType<typeof executeSteps>>;
   let evidenceFailed = false;
   try {
-    result = await executeStepsWithClientControls({
+    const driveIteration = () => executeStepsWithClientControls({
       setupFailure: capture?.setupFailure,
       // The bounded driver consumes the entire prefix and continuation once.
       steps: benchmark
@@ -8466,6 +8466,13 @@ const runHostedIterationWithBrowser = async (
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
+    const fixture = recorder?.benchmarkJourney?.fixture;
+    if (fixture) {
+      if (!recorder || !iterationId) throw new Error("Missing Journey iteration.");
+      result = await fixture.execute(String(recorder.runId), String(iterationId), abortSignal ?? new AbortController().signal, driveIteration);
+    } else {
+      result = await driveIteration();
+    }
     if (!resolvedExecution.harness) {
       await recordClimbToolObservation(
         recorder, iterationId, mcpClientManager, toolDeclarations, selectedServers, modelId,

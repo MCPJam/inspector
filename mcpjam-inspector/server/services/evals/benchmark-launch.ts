@@ -25,6 +25,7 @@ export type BenchmarkReview = Pick<
   request: PlanEvalBenchmarkBody & { projectId: string };
 };
 export type BenchmarkLaunch = {
+  fixture?: import("./journey-provider.js").HostedFixture;
   review: BenchmarkReview;
   cellIndex: number;
   subject: string;

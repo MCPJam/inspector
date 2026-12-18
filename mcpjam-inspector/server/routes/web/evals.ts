@@ -207,7 +207,7 @@ export async function startHostedEval(
       const sharedSkillBearer = journey || benchmark ? undefined : evalSkillSessionBearer(c);
       const preflightEnvironment = await resolveHostedSuiteEnvironment(c, rawBody, {
         suiteServerSkills: Boolean(sharedSkillBearer),
-        journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId ?? benchmark?.preview?.serverId,
+        journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId ?? benchmark?.preview?.serverId ?? benchmark?.fixture?.serverId,
       });
       const open = (sets?: ConnectionIdSets, runBearer?: RunBearer) => createManualHostedConnection(
         c,
@@ -218,11 +218,12 @@ export async function startHostedEval(
           pluginComputerRuntime: false,
           ...(mockPin && { mockPin, journeyBinding: journey?.binding ?? benchmark?.binding }),
           ...(journey?.reference && { journeyReferencePin: journey.reference }),
+          ...(benchmark?.fixture && { journeyFixture: benchmark.fixture }),
           // Resolve inside the connection to preserve failure ordering.
           // The run host (or MCPJam default), not the active browser host,
           // controls both protocol negotiation and tool visibility.
           connectionIdSetsForBody: async (body) =>
-            journey ? undefined : sets ?? await loadSuiteConnectionIdSets(
+            journey || benchmark?.fixture ? undefined : sets ?? await loadSuiteConnectionIdSets(
               createConvexClient(runBearer ? bearerNow(runBearer) : await getConvexBearerForRequest(c)),
               { suiteId: body.suiteId },
             ),
