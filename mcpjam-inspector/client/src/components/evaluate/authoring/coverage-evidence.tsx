@@ -1,11 +1,13 @@
 import { usePaginatedQuery } from "convex/react";
+import { Link, useLocation } from "react-router";
 import {
   makeFunctionReference,
   type PaginationOptions,
   type PaginationResult,
 } from "convex/server";
 import { isSafeExternalLinkUrl } from "@/lib/safe-external-url";
-import { buildEvaluatePath, scopeNavigationTarget } from "@/lib/app-navigation";
+import { previewRunPath } from "./preview-result-navigation";
+import { scopeNavigationTarget } from "@/lib/app-navigation";
 import type { ScenarioHead } from "./authoring-api";
 
 import type { ProjectCoverageRow as CoverageRow } from "@mcpjam/sdk/platform";
@@ -77,6 +79,7 @@ export function BenchmarkEvidence({
   result: Comparison;
   head?: ScenarioHead;
 }) {
+  const { pathname } = useLocation();
   const {
     benchmarkId,
     revision,
@@ -114,15 +117,14 @@ export function BenchmarkEvidence({
               {iterations.map(
                 ({ runId, iterationId, caseId, passed, observedAt }, index) => (
                   <div key={iterationId}>
-                    <a
+                    <Link
                       className="block py-1 underline"
-                      href={scopeNavigationTarget(
-                        buildEvaluatePath({
-                          type: "run-detail",
-                          suiteId: benchmarkId,
-                          runId,
-                          resultPage: { caseKey: caseId, iterationId },
+                      to={scopeNavigationTarget(
+                        previewRunPath(benchmarkId, runId, {
+                          caseKey: caseId,
+                          iterationId,
                         }),
+                        pathname,
                       )}
                     >
                       Iteration {index + 1}:{" "}
@@ -132,7 +134,7 @@ export function BenchmarkEvidence({
                           ? "Met"
                           : "Not met"}{" "}
                       ({date.format(observedAt)})
-                    </a>
+                    </Link>
                     {passed === undefined && (
                       <p className="text-muted-foreground">
                         No goal grade for this iteration. Open the run to see
