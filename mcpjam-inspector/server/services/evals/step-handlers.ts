@@ -31,7 +31,8 @@ import {
   extractToolErrors,
   type ToolErrorRecord,
 } from "@/shared/eval-matching";
-import { buildPinnedTurnAccounting, runPinnedTurn } from "./pinned-turn";
+import { buildPinnedTurnAccounting } from "./pinned-turn";
+import { runToolCallTurn } from "./open-app-step";
 import type { PinnedTurnSsePayload } from "./pinned-turn-sse";
 import type { StepEngineOutcome, StepExecutorHandlers } from "./step-executor";
 import { hostedAgentStepModel, localAgentStepModel } from "./agent-step/model";
@@ -62,7 +63,7 @@ export function buildLocalStepHandlers(
   async function drive(
     promptTurn: PromptTurn,
     turnOrdinal: number,
-    expectedQuestions?: number,
+    toolCall?: Pick<ToolCallStep, "expectedQuestions" | "entrypoint">,
   ): Promise<StepEngineOutcome> {
     const messagesBefore = acc.conversationMessages.length;
     const spansBefore = acc.capturedSpans.length;
@@ -76,7 +77,8 @@ export function buildLocalStepHandlers(
       ...driverParams,
       promptIndex: turnOrdinal,
       promptTurn,
-      expectedQuestions,
+      expectedQuestions: toolCall?.expectedQuestions,
+      entrypoint: toolCall?.entrypoint,
       acc,
       sinks: buildSinks?.(turnOrdinal, promptTurn.prompt),
     });
@@ -209,7 +211,7 @@ export function buildLocalStepHandlers(
           },
         },
         turnOrdinal,
-        step.expectedQuestions,
+        step,
       ),
     onFollowUp: ({ text, turnOrdinal }) =>
       driveTurn(
@@ -402,8 +404,9 @@ export function buildHostedStepHandlers(
       // stamped `setActivePromptIndex(turnOrdinal)` before dispatching here.
       ctx.browser.setActiveWidgetChecks([]);
       await ctx.browser.dismissCarriedWidget();
-      const result = await runPinnedTurn({
+      const result = await runToolCallTurn({
         pinned,
+        entrypoint: step.entrypoint,
         resolvedServerKey: ctx.resolvePinnedServerKey(pinned),
         mcpClientManager: ctx.mcpClientManager,
         browser: ctx.browser,

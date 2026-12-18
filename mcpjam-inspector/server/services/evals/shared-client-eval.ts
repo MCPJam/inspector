@@ -8,6 +8,7 @@ import {
 import { withQuestionPresenter } from "./input-answers";
 import { InvalidModelToolApprovalsError, withModelToolApprovals } from "./model-tool-approvals";
 import { executeSteps } from "./step-executor";
+import { WORKSPACE_UNAVAILABLE } from "./open-app-step";
 
 type ClientControlOptions = {
   bearer: string;
@@ -100,7 +101,7 @@ async function runWithClientControls(
     }
     return {
       state: params.state,
-      iterationError: "Could not open the client workspace for this iteration.",
+      iterationError: WORKSPACE_UNAVAILABLE,
       setupFailure: false,
     };
   }

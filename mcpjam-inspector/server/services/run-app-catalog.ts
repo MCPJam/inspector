@@ -13,6 +13,9 @@ import { pluginResourceUri } from "./plugin-host/bindings";
 export type RunAppCatalogHost = Parameters<typeof resolvePluginExtensions>[0];
 type Server = RunAppCatalog["servers"][number];
 
+/** Why an App could not be opened, in words a run's reader can act on. */
+export class RunAppOpenError extends Error {}
+
 /** Resolve the execution details from the run's current server declaration. */
 export async function admitRunApp(
   manager: Pick<MCPClientManager, "listTools">,
@@ -23,18 +26,18 @@ export async function admitRunApp(
 ) {
   const { enabled, capabilities } = resolvePluginExtensions(host);
   if (!enabled || !(intent.entrypoint === "global" ? capabilities.sidebarApps : capabilities.conversationPanels)) {
-    throw new Error("This App entry point is unavailable.");
+    throw new RunAppOpenError("This App entry point is unavailable.");
   }
   const { tools } = await manager.listTools(intent.serverId, undefined, { signal, cacheMode: "bypass" });
   signal?.throwIfAborted();
   const matches = tools.filter((tool) => tool.name === intent.toolName);
   const [tool] = matches;
   const behavior = resolvePluginExtensionBehavior(host);
-  if (matches.length !== 1 || entrypointIssues(tool, behavior).hidden) throw new Error("This App entry point is unavailable.");
+  if (matches.length !== 1 || entrypointIssues(tool, behavior).hidden) throw new RunAppOpenError("This App entry point is unavailable.");
   pluginResourceUri(tool._meta);
   const { params } = pluginEntrypointPlan(tool,
     intent.entrypoint === "thread" ? { kind: "thread", threadId: workspaceId } : { kind: "global" }, behavior);
-  const validateResult = pluginToolCallValidation(tool, params.arguments, () => new Error("This App entry point has an invalid declaration or result."));
+  const validateResult = pluginToolCallValidation(tool, params.arguments, () => new RunAppOpenError("This App entry point has an invalid declaration or result."));
   return { params, validateResult };
 }
 

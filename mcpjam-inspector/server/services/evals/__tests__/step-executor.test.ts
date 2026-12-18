@@ -9,7 +9,14 @@ import {
   type StepExecutorHandlers,
 } from "../step-executor";
 import { McpAppBrowserHarness, isChromiumInstalled } from "../../../utils/mcp-app-browser-harness";
-import type { BrowserSessionContext } from "../../browser-session-context";
+import { createBrowserSessionContext, type BrowserSessionContext } from "../../browser-session-context";
+import { MCPClientManager } from "@mcpjam/sdk";
+import type { RunAppCatalog } from "@/shared/unattended-workspace";
+import { createEntryPointsFixture } from "../../plugin-host/testing/entry-points";
+import { RunAppOpenError } from "../../run-app-catalog";
+import { buildHostedStepHandlers, type HostedStepHandlerContext } from "../step-handlers";
+import { createToolPolicyGate, toolAnnotationsKey } from "../tool-policy-gate";
+import { evalWidgetServerCall } from "../view-tool-policy";
 
 type BrowserMock = Pick<
   BrowserSessionContext,
@@ -1102,4 +1109,223 @@ describe("step-executor — result and timing checks at an assert step", () => {
     expect(state.assertionResults[1]!.passed).toBe(false);
     expect(state.assertionResults[1]!.reason).toContain("not");
   });
+});
+
+// A toolCall step with an entrypoint opens the App from the client's sidebar
+// or conversation panel through the run's client workspace, with the hosted
+// step handlers a run uses.
+describe("step-executor — toolCall steps that open an App", () => {
+  function hostedHandlers(browser: Partial<BrowserSessionContext>, serverKey = "parts") {
+    const acc = {
+      messageHistory: [] as unknown[],
+      traceMessageHistory: [] as unknown[],
+      capturedSpans: [],
+      accumulatedUsage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      toolsCalledByPrompt: [] as unknown[][],
+    };
+    const executeTool = vi.fn();
+    const ctx = {
+      acc,
+      browser,
+      mcpClientManager: { executeTool, getToolMetadata: vi.fn() },
+      resolvePinnedServerKey: () => serverKey,
+      pinnedToolErrors: [],
+      extractToolCalls: () => [],
+    } as unknown as HostedStepHandlerContext;
+    return { handlers: buildHostedStepHandlers(ctx), acc, executeTool };
+  }
+
+  const open = (entrypoint: "global" | "thread", toolName = "details"): TestStep => ({
+    id: "open", kind: "toolCall", serverName: "Parts Library", toolName, arguments: {}, entrypoint,
+  });
+  const click: TestStep = {
+    id: "click", kind: "interact", toolName: "details",
+    action: { kind: "click", target: { role: { role: "button", name: "Pick" } } },
+  };
+  const catalog = (kind: "global" | "thread"): RunAppCatalog => ({
+    servers: [{ serverId: "parts", name: "Parts Library", entries: [{ kind, toolName: "details", title: "Part details" }] }],
+  });
+  function appBrowser(apps: RunAppCatalog | undefined, openApp?: BrowserSessionContext["openApp"]) {
+    return {
+      ...makeBrowser(),
+      setActiveWidgetChecks: vi.fn(),
+      dismissCarriedWidget: vi.fn(async () => {}),
+      renderPinnedToolResult: vi.fn(async () => {}),
+      appCatalog: apps,
+      openApp: vi.fn(openApp ?? (async (_intent, onCall) => {
+        onCall?.({ toolCallId: "app-1", arguments: {}, result: { content: [{ type: "text", text: "Ready" }] } });
+        return "app-1";
+      })),
+    } satisfies Partial<BrowserSessionContext>;
+  }
+
+  it.each([
+    ["global", "from the sidebar"],
+    ["thread", "from the conversation panel"],
+  ] as const)("opens a %s App instead of calling the tool and records the open as the step's call", async (entrypoint, from) => {
+    const browser = appBrowser(catalog(entrypoint));
+    const { handlers, acc, executeTool } = hostedHandlers(browser);
+    const state = createStepExecutionState();
+    const result = await executeSteps({ steps: [open(entrypoint), click], state, browser, handlers });
+    expect(result.iterationError).toBeUndefined();
+    expect(browser.openApp).toHaveBeenCalledExactlyOnceWith(
+      { kind: "open-app", serverId: "parts", toolName: "details", entrypoint }, expect.any(Function),
+    );
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(browser.renderPinnedToolResult).not.toHaveBeenCalled();
+    expect(acc.messageHistory).toEqual([
+      { role: "user", content: 'Pinned tool call: details on "Parts Library"' },
+      { role: "assistant", content: `Opened details ${from}` },
+    ]);
+    expect(state.toolCalls).toEqual([{ toolName: "details", arguments: {} }]);
+    expect(state.pinnedCalls).toEqual([expect.objectContaining({
+      stepId: "open", toolCallId: "app-1", isError: false, result: { content: [{ type: "text", text: "Ready" }] },
+    })]);
+    // The next step drives the App the step opened.
+    expect(browser.replayInteractStep).toHaveBeenCalledWith("details", expect.objectContaining({ kind: "click" }));
+  });
+
+  it.each([
+    ["global", "thread", "details on Parts Library has no App to open from the sidebar. Choose a tool that lists one."],
+    ["thread", "global", "details on Parts Library has no App to open from the conversation panel. Choose a tool that lists one."],
+  ] as const)("fails the step when the tool lists no %s entry point, without opening anything", async (entrypoint, listed, message) => {
+    const browser = appBrowser(catalog(listed));
+    const { handlers } = hostedHandlers(browser);
+    const state = createStepExecutionState();
+    const result = await executeSteps({ steps: [open(entrypoint), click], state, browser, handlers });
+    expect(result.iterationError).toBe(message);
+    expect(result.setupFailure).toBe(false);
+    expect(browser.openApp).not.toHaveBeenCalled();
+    expect(state.toolCalls).toEqual([]);
+    expect(state.skippedSteps).toEqual([expect.objectContaining({ stepId: "click" })]);
+  });
+
+  it("fails the step when the run has no client workspace with Apps, as with plugin extensions off", async () => {
+    const browser = appBrowser(undefined);
+    const { handlers } = hostedHandlers(browser);
+    const result = await executeSteps({ steps: [open("global"), click], state: createStepExecutionState(), browser, handlers });
+    expect(result.iterationError).toBe("Could not open the client workspace for this iteration.");
+    expect(browser.openApp).not.toHaveBeenCalled();
+  });
+
+  it("says when the server's Apps couldn't be listed", async () => {
+    const browser = appBrowser({ servers: [{ serverId: "parts", name: "Parts Library", failed: true, entries: [] }] });
+    const { handlers } = hostedHandlers(browser);
+    const result = await executeSteps({ steps: [open("global")], state: createStepExecutionState(), browser, handlers });
+    expect(result.iterationError).toBe(
+      "Could not open details on Parts Library from the sidebar. MCPJam could not list the server's Apps. Check that the server is reachable.",
+    );
+    expect(browser.openApp).not.toHaveBeenCalled();
+  });
+
+  it("names the tool, server and entry point when the App doesn't open, keeping the call it made", async () => {
+    const browser = appBrowser(catalog("thread"), async (_intent, onCall) => {
+      onCall?.({ toolCallId: "app-1", arguments: {}, result: { content: [{ type: "text", text: "Ready" }] } });
+      throw new RunAppOpenError("This App could not be displayed.");
+    });
+    const { handlers } = hostedHandlers(browser);
+    const state = createStepExecutionState();
+    const result = await executeSteps({ steps: [open("thread"), click], state, browser, handlers });
+    expect(result.iterationError).toBe(
+      "Could not open details on Parts Library from the conversation panel. This App could not be displayed.",
+    );
+    expect(state.toolCalls).toEqual([{ toolName: "details", arguments: {} }]);
+  });
+
+  it("records a failed opening call as the step's tool error", async () => {
+    const browser = appBrowser(catalog("global"), async (_intent, onCall) => {
+      onCall?.({ toolCallId: "app-1", arguments: {}, error: new Error("connection reset") });
+      throw new Error("connection reset");
+    });
+    const { handlers } = hostedHandlers(browser);
+    const state = createStepExecutionState();
+    const result = await executeSteps({ steps: [open("global")], state, browser, handlers });
+    expect(result.iterationError).toBe(
+      "Could not open details on Parts Library from the sidebar. Its tool call failed: connection reset",
+    );
+    expect(state.toolErrors).toEqual([{ toolName: "details", kind: "protocol-error", message: "connection reset" }]);
+  });
+
+  it.runIf(chromiumAvailable)(
+    "opens a sidebar App in a real client workspace, keeps it mounted for a click, and closes the workspace with the iteration",
+    async () => {
+      const fixture = await createEntryPointsFixture();
+      const manager = new MCPClientManager();
+      const showWorkspace = vi.spyOn(McpAppBrowserHarness.prototype, "showWorkspace");
+      let browser: BrowserSessionContext | undefined;
+      try {
+        await manager.connectToServer("parts", { url: fixture.url, timeout: 10_000 });
+        // The run's own tool policy decides the opening call, as every App call.
+        const gate = createToolPolicyGate({
+          policy: { mode: "readOnly" },
+          annotations: new Map(["open_board", "app_only_panel"].map((name) => [toolAnnotationsKey("parts", name), { readOnlyHint: true }])),
+        });
+        browser = await createBrowserSessionContext({
+          mcpClientManager: manager,
+          callWidgetTool: evalWidgetServerCall(gate, manager),
+          getWorkspacePresentation: () => ({ hostStyle: "chatgpt" }),
+        });
+        await browser.startWorkspace({
+          host: { hostStyle: "chatgpt" },
+          servers: [{ id: "parts", name: "Parts Library" }],
+          discoverApps: true,
+        });
+        const harness = showWorkspace.mock.contexts[0] as McpAppBrowserHarness;
+        const page = harness["page"]!;
+        expect(await page.getByRole("button", { name: "Open board" }).isVisible()).toBe(true);
+
+        const { handlers, acc } = hostedHandlers(browser);
+        const state = createStepExecutionState();
+        const steps: TestStep[] = [
+          { ...open("global", "open_board"), serverName: "parts" },
+          {
+            id: "click", kind: "interact", toolName: "open_board",
+            action: { kind: "click", target: { role: { role: "heading", name: "Open board" } } },
+          },
+          { id: "rendered", kind: "assert", assertion: { type: "widgetRendered", toolName: "open_board" } },
+          // An App the model can't see still opens from the sidebar.
+          { ...open("global", "app_only_panel"), id: "panel", serverName: "parts" },
+          { id: "panel-rendered", kind: "assert", assertion: { type: "widgetRendered", toolName: "app_only_panel" } },
+        ];
+        const result = await executeSteps({ steps, state, browser, handlers });
+        expect(result.iterationError).toBeUndefined();
+        expect(stepsVerdict(state).passed).toBe(true);
+        expect(fixture.activations.get("open_board")).toBe(1);
+        expect(fixture.activations.get("app_only_panel")).toBe(1);
+        expect(gate.blocks).toEqual([]);
+        expect(state.toolCalls).toEqual([
+          { toolName: "open_board", arguments: {} },
+          { toolName: "app_only_panel", arguments: {} },
+        ]);
+        expect(acc.messageHistory).toContainEqual({ role: "assistant", content: "Opened open_board from the sidebar" });
+
+        const [observation] = browser.widgetRenderObservations;
+        expect(observation).toMatchObject({ toolName: "open_board", status: "rendered", authoredStepId: "open" });
+        expect(observation?.pluginWorkspace?.events.map(({ kind, feature }) => [kind, feature ?? null])).toEqual([
+          ["opened", null],
+          ["call-started", "global-entrypoint"],
+          ["call-completed", "global-entrypoint"],
+          ["shown", null],
+        ]);
+        // The click ran on the App the step opened, still mounted and live.
+        expect(browser.browserInteractionSteps).toEqual([
+          expect.objectContaining({ toolCallId: observation?.toolCallId, authoredStepId: "click", ok: true }),
+        ]);
+        expect(browser.mountedWidgetToolName).toBe("app_only_panel");
+        expect(await browser.readAppText("open_board")).toContain("App ready");
+        expect(await browser.readAppText("app_only_panel")).toContain("App ready");
+
+        await browser.dispose();
+        expect(page.isClosed()).toBe(true);
+        expect(browser.appCatalog).toBeUndefined();
+        expect(browser.mountedWidgetToolName).toBeNull();
+      } finally {
+        showWorkspace.mockRestore();
+        await browser?.dispose();
+        await manager.disconnectAllServers();
+        await fixture.close();
+      }
+    },
+    60_000,
+  );
 });

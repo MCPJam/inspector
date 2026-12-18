@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
-import { admitRunApp, readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
+import { admitRunApp, readRunAppCatalog, RunAppOpenError, type RunAppCatalogHost } from "./run-app-catalog";
+import { isToolPolicyBlockResult } from "@mcpjam/sdk/contract";
 import { createRunClientSession } from "./run-client-session";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
 import { createSessionSecrets, type SessionSecrets } from "./browser-session-secrets";
-import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppCatalog, RunAppOpenIntent, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
 import { readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
@@ -322,6 +323,9 @@ export interface CreateBrowserSessionContextParams {
 
 export type { PersonaAppControl };
 
+/** The tool call that opened an App, as it ended. */
+export type OpenedAppCall = { toolCallId: string; arguments: Record<string, unknown>; result?: unknown; error?: unknown };
+
 export interface BrowserSessionContext {
   startWorkspace(options: {
     host?: RunAppCatalogHost;
@@ -332,6 +336,10 @@ export interface BrowserSessionContext {
   }): Promise<void>;
   /** Text-only presentation; never installs another execution owner. */
   setWorkspacePresentation?: (read: () => HarnessPresentation) => void;
+  /** The Apps the open workspace lists, or `undefined` when none is open. */
+  readonly appCatalog: RunAppCatalog | undefined;
+  /** Opens an App as a click on its launcher does and resolves with its mounted id once it shows. */
+  openApp(intent: RunAppOpenIntent, onCall?: (call: OpenedAppCall) => void): Promise<string>;
   /** Whether the driver model gets the `computer` / `finish_widget` tools. */
   readonly computerUseSupported: boolean;
   /** Anthropic provider-native version for mapped Claude ids, else null.
@@ -547,51 +555,71 @@ export async function createBrowserSessionContext(
     ...readWorkspacePresentation?.(),
     ...(workspaceId && { sharedWorkspace: { id: workspaceId }, appCatalog }),
   });
-  const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
+  /** The open workspace and `serverId`'s place in it, when its Apps are listed. */
+  const appServer = (serverId: string) => {
     const options = workspaceOptions;
-    const server = options?.servers.find(({ id }) => id === intent.serverId);
-    if (!options?.discoverApps || !server || !appCatalog || disposed) return;
-    if (intent.kind === "open-app") {
-      const launch = launcherTail.then(async () => {
-        if (disposed || !workspaceId) throw new Error("The browser session has ended.");
-        options.signal?.throwIfAborted();
-        const row = appCatalog?.servers.find(({ serverId }) => serverId === intent.serverId);
-        if (!row?.entries.some((entry) => entry.kind === intent.entrypoint && entry.toolName === intent.toolName && !entry.unopenable)) {
-          throw new Error("This App is unavailable.");
-        }
-        const harness = ensureWidgetHarness();
-        const scopeKey = JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
-        const existing = launcherInstances.get(scopeKey);
-        if (existing && await harness.showMountedApp(existing)) return;
-        if (!harness.hasRetainedAppCapacity()) throw new Error("Close an App before opening another one.");
-        const { params, validateResult } = await admitRunApp(mcpClientManager, options.host, workspaceId, intent, options.signal);
-        if (disposed) throw new Error("The browser session has ended.");
-        options.signal?.throwIfAborted();
-        const result = widgetToolCall
+    const server = options?.servers.find(({ id }) => id === serverId);
+    return options?.discoverApps && server && appCatalog && !disposed ? { options, server } : undefined;
+  };
+  /** Opens an App as a click on its launcher does: one at a time, once per launcher. */
+  const launchApp = ({ options, server }: NonNullable<ReturnType<typeof appServer>>, intent: RunAppOpenIntent, onCall?: (call: OpenedAppCall) => void) => {
+    const launch = launcherTail.then(async () => {
+      if (disposed || !workspaceId) throw new RunAppOpenError("The browser session has ended.");
+      options.signal?.throwIfAborted();
+      const row = appCatalog?.servers.find(({ serverId }) => serverId === intent.serverId);
+      if (!row?.entries.some((entry) => entry.kind === intent.entrypoint && entry.toolName === intent.toolName && !entry.unopenable)) {
+        throw new RunAppOpenError("This App is unavailable.");
+      }
+      const harness = ensureWidgetHarness();
+      const scopeKey = JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+      const existing = launcherInstances.get(scopeKey);
+      if (existing && await harness.showMountedApp(existing)) return existing;
+      if (!harness.hasRetainedAppCapacity()) throw new RunAppOpenError("Close an App before opening another one.");
+      const { params, validateResult } = await admitRunApp(mcpClientManager, options.host, workspaceId, intent, options.signal);
+      if (disposed) throw new RunAppOpenError("The browser session has ended.");
+      options.signal?.throwIfAborted();
+      const toolCallId = randomUUID();
+      let result: unknown;
+      try {
+        result = widgetToolCall
           ? await widgetToolCall(server.id, params.name, params.arguments)
           : await mcpClientManager.executeTool(server.id, params.name, params.arguments, {
               request: { signal: options.signal }, retry: { retries: 0, retryDelayMs: 0 },
             });
-        validateResult(result);
-        if (result && typeof result === "object" && "isError" in result && result.isError) {
-          throw new Error("The App tool reported an error.");
-        }
-        options.signal?.throwIfAborted();
-        if (disposed) throw new Error("The browser session has ended.");
-        const toolCallId = randomUUID();
-        await renderIfRenderable({ toolCallId, toolName: params.name, serverId: server.id, toolInput: params.arguments, output: result });
-        if (!harness.isWidgetMounted(toolCallId)) throw new Error("This App could not be displayed.");
-        launcherInstances.set(scopeKey, toolCallId);
-      });
-      launcherTail = launch.then(() => undefined, () => undefined);
-      return launch;
+      } catch (error) {
+        onCall?.({ toolCallId, arguments: params.arguments, error });
+        throw error;
+      }
+      onCall?.({ toolCallId, arguments: params.arguments, result });
+      if (isToolPolicyBlockResult(result)) throw new RunAppOpenError("The tool policy blocked this App's tool. Allow it in the tool policy to open the App.");
+      validateResult(result);
+      if (result && typeof result === "object" && "isError" in result && result.isError) {
+        throw new RunAppOpenError("The App tool reported an error.");
+      }
+      options.signal?.throwIfAborted();
+      if (disposed) throw new RunAppOpenError("The browser session has ended.");
+      await renderIfRenderable({ toolCallId, toolName: params.name, serverId: server.id, toolInput: params.arguments, output: result, entrypoint: intent.entrypoint });
+      if (!harness.isWidgetMounted(toolCallId)) throw new RunAppOpenError("This App could not be displayed.");
+      launcherInstances.set(scopeKey, toolCallId);
+      return toolCallId;
+    });
+    launcherTail = launch.then(() => undefined, () => undefined);
+    return launch;
+  };
+  const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
+    const open = appServer(intent.serverId);
+    if (!open) return;
+    if (intent.kind === "open-app") {
+      await launchApp(open, intent);
+      return;
     }
+    const { options, server } = open;
     if (retryingServers.has(server.id)) return;
     retryingServers.add(server.id);
     try {
       const fresh = await readRunAppCatalog(mcpClientManager, [server], options.host, options.signal);
       const row = fresh?.servers[0];
-      if (row && !disposed) {
+      if (row && !disposed && appCatalog) {
         appCatalog.servers = appCatalog.servers.map((item) => item.serverId === server.id ? row : item);
       }
     } finally {
@@ -1107,6 +1135,7 @@ export async function createBrowserSessionContext(
     toolInput: Record<string, unknown> | undefined;
     output: unknown;
     recordNonRenderable?: boolean;
+    entrypoint?: RunAppOpenIntent["entrypoint"];
   }): Promise<void> => {
     const meta = mcpClientManager.getAllToolsMetadata(args.serverId)?.[
       args.toolName
@@ -1150,6 +1179,7 @@ export async function createBrowserSessionContext(
         // executor has pending `interact`/`assert` steps for this case.
         keepMounted:
           !!workspaceId || params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
+        ...(args.entrypoint && { entrypoint: args.entrypoint }),
       });
       // Keep render-time follow-ups out of the observation; the host binding
       // has already admitted them to the session queue.
@@ -1268,6 +1298,14 @@ export async function createBrowserSessionContext(
   return {
     setWorkspacePresentation(read) {
       readWorkspacePresentation = read;
+    },
+    get appCatalog() {
+      // A client with plugin extensions off lists no Apps in an open workspace.
+      return workspaceId && workspaceOptions?.discoverApps && !disposed ? appCatalog ?? { servers: [] } : undefined;
+    },
+    openApp(intent, onCall) {
+      const open = appServer(intent.serverId);
+      return open ? launchApp(open, intent, onCall) : Promise.reject(new RunAppOpenError("This App is unavailable."));
     },
     computerUseSupported,
     computerUseVersion,
