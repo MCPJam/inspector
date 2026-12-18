@@ -3038,6 +3038,9 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   get_benchmark_approval:
     "Member decisions are resumed by request ID through hosted Preview.",
   get_eval_coverage: "Goal evidence is available through hosted Preview.",
+  explore_eval_goals: "Goal discovery is available through hosted Preview.",
+  review_eval_goals: "Goal discovery is available through hosted Preview.",
+  decide_eval_goal: "Goal discovery is available through hosted Preview.",
   plan_eval_benchmark:
     "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
   run_eval_benchmark:
