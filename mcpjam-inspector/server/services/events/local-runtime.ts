@@ -325,7 +325,7 @@ export class LocalEventsRuntime {
     return local;
   }
 
-  /** Idempotent: one LIVE subscription per (project, server, event, arguments, mode). */
+  /** Idempotent: one LIVE subscription per (project, client, server, event, arguments, mode). */
   create(request: EventsCreateSubscriptionRequest): EventsSubscriptionView {
     const projectId = projectScope(request.projectId);
     let receiver: LocalWebhookReceiver | undefined;
@@ -348,22 +348,12 @@ export class LocalEventsRuntime {
       if (
         existing.record.desiredState !== "removed" &&
         existing.record.projectId === projectId &&
+        existing.host.id === host.id &&
         existing.record.serverId === request.serverId &&
         existing.record.eventName === request.eventName &&
         existing.record.mode === request.mode &&
         existing.argumentsHash === argumentsHash
       ) {
-        // The same subscription under another host is a different test:
-        // returning it would quietly change the host.
-        if (existing.host.id !== host.id) {
-          // Named, because the Playground subscribes as the chat's client and
-          // the Events tab may hold the same subscription under another one.
-          throw new LocalEventsError(
-            409,
-            "EVENTS_CONFLICT",
-            `${request.eventName} is already subscribed under ${existing.host.name} with the same arguments. Remove that subscription in the Events tab, then subscribe again.`,
-          );
-        }
         if (
           existing.receiver?.kind !== receiver?.kind ||
           existing.receiver?.callbackBase !== receiver?.callbackBase

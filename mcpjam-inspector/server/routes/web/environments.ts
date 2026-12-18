@@ -45,6 +45,7 @@ import { resolveXaaIssuer } from "../../services/xaa-mint.js";
 import { xaaPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { toPlaygroundEnvironmentPreview } from "../../services/environments/playground-preview.js";
 import { logger } from "../../utils/logger.js";
+import { readEventCatalog } from "./event-catalog.js";
 import { listTools } from "../../utils/route-handlers.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import {
@@ -130,7 +131,7 @@ environments.get("/:environmentId/preview", async (c) =>
 // Per-server failures are per-server ROWS, not a route failure: an
 // environment with one unreachable server still shows every other server's
 // tools, and the error string doubles as a pre-turn health check.
-environments.on(["GET", "POST"], "/:environmentId/tools", async (c) =>
+environments.on(["GET", "POST"], "/:environmentId/:surface{tools|events}", async (c) =>
   handleRoute(c, async () => {
     const environmentId = c.req.param("environmentId");
     const projectId = c.req.query("projectId");
@@ -167,6 +168,13 @@ environments.on(["GET", "POST"], "/:environmentId/tools", async (c) =>
     const sources = Array.isArray(spec.servers.connectable)
       ? spec.servers.connectable.map((entry) => entry.source ?? null)
       : serverIds.map(() => null);
+    const events = c.req.param("surface") === "events";
+    const requestedServer = c.req.query("serverId");
+    if (events && (spec.host.hostId !== c.req.query("hostId") ||
+      !requestedServer || !serverIds.includes(requestedServer))) {
+      throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR,
+        "The environment changed. Check the client and servers, then try again.");
+    }
     if (serverIds.length === 0) return { servers: [] };
 
     // Same enterprise-policy posture as an environment chat turn (chat-v2):
@@ -190,6 +198,10 @@ environments.on(["GET", "POST"], "/:environmentId/tools", async (c) =>
       serverIds.map(async (serverId, index) => {
         const name = serverNames[index] ?? serverId;
         const source = sources[index] ?? null;
+        if (events && serverId !== requestedServer) return null;
+        if (events && source === "plugin") {
+          return { serverId, name, error: "Plugin servers don’t support event subscriptions. Choose a project server." };
+        }
         try {
           const { manager } = await createAuthorizedManager(
             caller,
@@ -207,6 +219,10 @@ environments.on(["GET", "POST"], "/:environmentId/tools", async (c) =>
             }
           );
           try {
+            if (events) {
+              const catalog = await readEventCatalog(manager, serverId, c.req.query("cursor"));
+              return { serverId, name, catalog };
+            }
             // Bypass the response cache like every hosted direct-op: this
             // read is the user's "is my environment healthy" signal.
             const result = await listTools(manager, {
@@ -234,12 +250,14 @@ environments.on(["GET", "POST"], "/:environmentId/tools", async (c) =>
             name,
             source,
             tools: [],
-            error:
-              error instanceof Error ? error.message : "Failed to list tools",
+            error: events
+              ? "Couldn’t load events. Check the server connection and try again."
+              : error instanceof Error ? error.message : "Failed to list tools",
           };
         }
       })
     );
+    if (events) return servers.find((server) => server?.serverId === requestedServer);
     return { servers };
   })
 );

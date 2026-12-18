@@ -1,3 +1,4 @@
+import type { EventsSupportHost } from "@mcpjam/sdk/browser";
 import { create } from "zustand";
 import type { EnvironmentOverrides } from "@/shared/execution-target";
 
@@ -20,12 +21,20 @@ export interface ComparePaneOption {
   environmentOverrides?: EnvironmentOverrides;
   /** The pane's own servers, or null when it follows the shared selection. */
   serverNames: string[] | null;
+  /** Events use the resolved pane, even when the Tools rail follows the composer. */
+  events?: {
+    client: EventsSupportHost | null;
+    servers: readonly string[];
+    environmentServers?: { name: string; serverId: string; source: string | null }[];
+    unavailable?: boolean;
+    revision?: number;
+  };
   /** Adds a server to the pane before it connects; returns how to undo that. */
   onServerChosen?: (serverName: string) => (() => void) | undefined;
 }
 
 interface ComparePaneState {
-  /** The panes while Compare runs clients; empty otherwise. */
+  /** Client or model panes while Compare is active. */
   panes: ComparePaneOption[];
   selectedPaneId: string | null;
   publishPanes: (panes: ComparePaneOption[]) => void;

@@ -570,6 +570,11 @@ export type HostedCreateSubscriptionArgs = {
 };
 
 export const EVENT_SUBSCRIPTIONS_API = {
+  get: makeFunctionReference<
+    "query",
+    { subscriptionId: string; forDelivery: true },
+    HostedEventSubscriptionRow | null
+  >("eventSubscriptions:get"),
   access: makeFunctionReference<
     "query",
     { projectId: string },

@@ -20,7 +20,10 @@ export interface EventBinding {
   afterSeq: number;
   agentScope: string;
   /** `mode` gives a test event the subscription's delivery mode. */
-  subscription?: Pick<EventsSubscriptionView, "desiredState" | "observedState"> &
+  subscription?: Pick<
+    EventsSubscriptionView,
+    "desiredState" | "observedState"
+  > &
     Partial<Pick<EventsSubscriptionView, "mode">>;
 }
 
@@ -29,9 +32,7 @@ function acceptsEvents(binding: EventBinding): boolean {
   return (
     !subscription ||
     (subscription.desiredState === "active" &&
-      !["removing", "removed", "terminated"].includes(
-        subscription.observedState,
-      ))
+      ["active", "pending"].includes(subscription.observedState))
   );
 }
 
@@ -78,6 +79,7 @@ export function createEventDispatcher(options: {
   binding: (id: string) => EventBinding | undefined;
   agent: () => EventAgent | null;
   connected: (binding: EventBinding) => boolean;
+  authorize?: (binding: EventBinding) => Promise<boolean>;
   /** A new occurrence reached this binding, before it is sent or skipped. */
   received: (id: string, entry: EventsFeedEntryView) => void;
   /** What became of that occurrence. */
@@ -170,6 +172,18 @@ export function createEventDispatcher(options: {
       };
       inFlight = true;
       try {
+        if (
+          binding.subscription &&
+          options.authorize &&
+          (!(await options.authorize(binding)) || !isCurrent())
+        ) {
+          options.result(id, entry, {
+            status: "skipped",
+            message:
+              "Couldn’t verify this subscription. Check its status in Events.",
+          });
+          return false;
+        }
         const sent = await agent.send(
           eventTurn(binding, entry),
           isCurrent,

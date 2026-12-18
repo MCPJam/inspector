@@ -87,6 +87,44 @@ describe("GET /api/web/environments/:id/tools", () => {
     listToolsMock.mockResolvedValue({ tools: [] });
   });
 
+  const events = "/api/web/environments/env_1/events?projectId=p_1&hostId=host_1&serverId=";
+  it("reads only the selected environment server and forwards its cursor", async () => {
+    const listServerEvents = vi.fn().mockResolvedValue({events: [{name: "created"}]});
+    const support = { handshakeObserved: true, declared: true, listChanged: false };
+    createAuthorizedManagerMock.mockResolvedValueOnce({
+      manager: {
+        ensureEventsSupport: async () => support,
+        getEventsSupport: () => support,
+        getCapturedEventsCapability: () => undefined,
+        listServerEvents,
+        disconnectAllServers: disconnectAllServersMock,
+      },
+    });
+    const response = await get(events + "ps_1&cursor=next");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      serverId: "ps_1", catalog: {events: [{name: "created"}]},
+    });
+    expect(listServerEvents).toHaveBeenCalledWith("ps_1", {cursor: "next"});
+    expect(createAuthorizedManagerMock).toHaveBeenCalledTimes(1);
+    expect(disconnectAllServersMock).toHaveBeenCalledOnce();
+  });
+
+  it("rejects unavailable clients and servers before connecting", async () => {
+    expect((await get(events + "outside")).status).toBe(400);
+    expect((await get(events.replace("host_1", "host_2") + "ps_1")).status).toBe(400);
+    const plugin = await get(events + "ps_2");
+    expect(await plugin.json()).toMatchObject({error: expect.stringContaining("Plugin servers")});
+    convexQueryMock.mockResolvedValueOnce({
+      ...SPEC, servers: {...SPEC.servers, effectiveServerIds: [], connectable: []},
+    });
+    const {app, token} = createWebTestApp();
+    const empty = await postJson(app, events + "ps_1", {serverIds: []}, token);
+    expect(empty.status).toBe(400);
+    expect(convexQueryMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({serverOverrideIds: []}));
+    expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+  });
+
   it("requires a projectId", async () => {
     const response = await get("/api/web/environments/env_1/tools");
     expect(response.status).toBe(400);

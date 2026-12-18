@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { getFunctionName } from "convex/server";
 import {
@@ -14,8 +7,17 @@ import {
   type EventsSupportHost,
 } from "@mcpjam/sdk/browser";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
-import { useEventsEnabledState } from "@/hooks/useEventsEnabled";
-import { useEventsAccess } from "@/hooks/use-events-access";
+import {
+  useComparePaneStore,
+  type ComparePaneOption,
+} from "@/stores/compare-pane-store";
+import { useEventSource, type Listener } from "./event-source";
+import { eventServers, readCatalog } from "./event-target";
+export {
+  PlaygroundEventsProvider,
+  usePlaygroundEvents,
+  usePlaygroundEventAgentTools,
+} from "./event-runtimes";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
@@ -23,7 +25,6 @@ import {
   buildHostedEventDescriptor,
   createLocalEventSubscription,
   hostedSubscriptionRowToView,
-  loadEventsCatalog,
   type HostedEventSubscriptionRow,
   resolveHostedEventsServerId,
   fetchLocalEventsFeed,
@@ -36,16 +37,11 @@ import type {
   EventsListResponse,
   EventsSubscriptionView,
 } from "@/shared/events-api";
-import { useEventsFeed } from "@/components/events/use-events-feed";
 import { useEventsHost } from "@/components/events/use-events-host";
 import type { SubscribeFormValue } from "@/components/events/use-subscribe-form";
 import { errorMessage, logicalIdOf } from "@/components/events/event-utils";
 import { createEventDispatcher, type EventBinding } from "./event-dispatch";
-import { useEventAgentBridge } from "./event-agent-bridge";
-import {
-  createEventAgentToolExecutor,
-  type EventAgentToolExecutor,
-} from "./event-agent-tools";
+import { eventAgent, useEventAgentBridge } from "./event-agent-bridge";
 import { withArrival, withOutcome, type RecentEvent } from "./recent-events";
 
 export interface PlaygroundEventBinding extends EventBinding {
@@ -73,6 +69,7 @@ export interface AddEventOptions {
   agentScope?: string;
 }
 export interface ServerEventCatalog {
+  serverId?: string;
   serverName: string;
   catalog?: EventsListResponse;
   error?: string;
@@ -83,17 +80,22 @@ const CLIENT_LOADING =
 const CLIENT_CHANGED =
   "The client changed. Connect the event again for the selected client.";
 
-function useRuntime(
+export function useRuntime(
   projectId: string | null,
   activeHostId: string | null,
   activeHost: EventsSupportHost | null,
   featureEnabled: boolean,
+  pane?: ComparePaneOption,
+  authorize?: (binding: EventBinding) => Promise<boolean>,
 ) {
   const state = usePlaygroundStateContext();
-  const hosted = isHostedMode();
-  const { data: access, error: accessError } = useEventsAccess(
-    featureEnabled && hosted ? projectId : null,
-  );
+  const paneId = pane?.paneId;
+  const hosted = isHostedMode() || !!pane?.environmentId;
+  const servers = eventServers(state.servers, pane);
+  const {
+    feed,
+    access: { data: access, error: accessError },
+  } = useEventSource();
   const enabled = featureEnabled && (!hosted || !!access);
   // A chat's subscriptions, from the pane or the agent, are made as the
   // chat's client, so the backend checks the modes that client receives.
@@ -109,18 +111,35 @@ function useRuntime(
     activeHostId !== null && !activeHost && !choice?.missing
       ? undefined
       : choice;
-  const scope = `${projectId}:${activeHostId}:${enabled}:${access?.scope ?? ""}`;
+  const scope = JSON.stringify([
+    projectId,
+    activeHostId,
+    enabled,
+    access?.scope,
+    paneId,
+    pane?.environmentId,
+  ]);
   const [storedBindings, setBindings] = useState<PlaygroundEventBinding[]>([]);
-  const bindings = storedBindings.filter(
-    (binding) => binding.ownerScope === scope && enabled,
+  const agent = useEventAgentBridge((state) =>
+    paneId ? state.panes[paneId] : state.agent,
   );
-  const agent = useEventAgentBridge((state) => state.agent);
+  const setupKey = JSON.stringify([
+    scope,
+    agent?.scope,
+    pane?.events?.servers,
+    pane?.events?.environmentServers,
+    pane?.events?.revision,
+    pane?.events?.unavailable,
+    pane?.environmentOverrides,
+  ]);
   const agentScope = agent?.scope;
   useEffect(() => {
-    setBindings([]);
-    setCatalogs([]);
-  }, [scope]);
-  useEffect(() => {
+    if (paneId) {
+      setBindings((previous) =>
+        previous.filter((binding) => binding.agentScope === agentScope),
+      );
+      return;
+    }
     if (agentScope === undefined) return;
     setBindings((previous) =>
       previous.map((binding) =>
@@ -134,7 +153,7 @@ function useRuntime(
           : binding,
       ),
     );
-  }, [agentScope]);
+  }, [agentScope, paneId]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
   const [loading, setLoading] = useState(false);
   // A soft read: this list only refreshes the status of hosted connections.
@@ -145,13 +164,28 @@ function useRuntime(
     getFunctionName(EVENT_SUBSCRIPTIONS_API.list),
     enabled && hosted && projectId ? { projectId } : "skip",
   );
+  const bindings = storedBindings
+    .filter((binding) => binding.ownerScope === scope && enabled)
+    .map((binding) => {
+      const row = rows?.find((item) => item._id === binding.subscriptionId);
+      return row
+        ? { ...binding, subscription: hostedSubscriptionRowToView(row) }
+        : binding;
+    });
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
-  const current = useRef({ bindings, servers: state.servers, scope, host });
-  current.current = { bindings, servers: state.servers, scope, host };
+  const current = useRef({
+    bindings,
+    servers,
+    scope,
+    host,
+    setupKey,
+    rowsError,
+  });
+  current.current = { bindings, servers, scope, host, setupKey, rowsError };
 
   const currentHost = () => {
     const latest = current.current;
-    if (latest.scope !== scope || latest.host?.missing)
+    if (latest.setupKey !== setupKey || latest.host?.missing)
       throw new Error(CLIENT_CHANGED);
     if (!latest.host) throw new Error(CLIENT_LOADING);
     return latest.host;
@@ -167,10 +201,12 @@ function useRuntime(
     dispatcher.current = createEventDispatcher({
       binding: (id) =>
         current.current.bindings.find((binding) => binding.id === id),
-      agent: () => useEventAgentBridge.getState().agent,
+      agent: () => eventAgent(paneId),
+      authorize,
       connected: (binding) =>
+        !current.current.rowsError &&
         current.current.servers[binding.serverName]?.connectionStatus ===
-        "connected",
+          "connected",
       received: (id, entry) =>
         setBindings((previous) =>
           previous.map((binding) =>
@@ -213,39 +249,34 @@ function useRuntime(
     current.current.bindings = update(current.current.bindings);
     setBindings(update);
   };
-  useEffect(() => {
-    if (rows)
-      updateSubscriptions(rows.map((row) => hostedSubscriptionRowToView(row)));
-  }, [rows]);
-
-  const feed = useEventsFeed({
-    hosted,
-    projectId,
-    accessScope: access?.scope,
-    enabled: enabled && bindings.some((binding) => !!binding.subscription),
-    onSubscriptionsSnapshot: updateSubscriptions,
-    onSubscription: (subscription) => updateSubscriptions([subscription]),
-    onNewEntries: (entries) => {
-      const own = entries.filter((entry) =>
-        current.current.bindings.some(
-          (binding) => binding.logicalId === entry.logicalSubscriptionId,
-        ),
-      );
-      logEventsFeedEntries(own, {
-        feed: hosted ? "hosted" : "local",
-        resolveServer: (entry) => ({
-          serverId:
-            current.current.bindings.find(
-              (binding) => binding.logicalId === entry.logicalSubscriptionId,
-            )?.serverName ?? "events",
-        }),
-      });
-      for (const entry of own)
-        for (const binding of current.current.bindings) {
-          void dispatcher.current?.dispatch(binding.id, entry);
+  const listener: Listener | null =
+    enabled && bindings.some((binding) => binding.subscription)
+      ? {
+          onSubscriptionsSnapshot: updateSubscriptions,
+          onSubscription: (subscription) => updateSubscriptions([subscription]),
+          onNewEntries: (entries) => {
+            const own = entries.filter((entry) =>
+              current.current.bindings.some(
+                (binding) => binding.logicalId === entry.logicalSubscriptionId,
+              ),
+            );
+            logEventsFeedEntries(own, {
+              feed: hosted ? "hosted" : "local",
+              resolveServer: (entry) => ({
+                serverId:
+                  current.current.bindings.find(
+                    (binding) =>
+                      binding.logicalId === entry.logicalSubscriptionId,
+                  )?.serverName ?? "events",
+              }),
+            });
+            for (const entry of own)
+              for (const binding of current.current.bindings) {
+                void dispatcher.current?.dispatch(binding.id, entry);
+              }
+          },
         }
-    },
-  });
+      : null;
 
   useEffect(() => {
     alive.current = true;
@@ -277,35 +308,11 @@ function useRuntime(
     };
   }, []);
 
-  /** One server's whole catalog, every page. Errors become `error`. */
-  const loadCatalog = async (
-    serverName: string,
-  ): Promise<ServerEventCatalog> => {
-    try {
-      const catalog = await loadEventsCatalog(serverName);
-      let cursor = catalog.nextCursor;
-      const seen = new Set<string>();
-      while (cursor && !seen.has(cursor)) {
-        seen.add(cursor);
-        const page = await loadEventsCatalog(serverName, cursor);
-        catalog.events.push(...page.events);
-        cursor = page.nextCursor;
-      }
-      return { serverName, catalog };
-    } catch (error) {
-      return {
-        serverName,
-        error:
-          error instanceof Error
-            ? error.message
-            : "Could not load events. Reconnect this server and retry.",
-      };
-    }
-  };
+  const loadCatalog = (name: string) => readCatalog(name, projectId, pane);
 
   const refresh = async () => {
     const revision = ++catalogRevision.current;
-    const ownerScope = current.current.scope;
+    const ownerScope = current.current.setupKey;
     const generation = lifecycle.current;
     setLoading(true);
     const names = Object.keys(current.current.servers).filter(
@@ -315,7 +322,7 @@ function useRuntime(
     if (
       alive.current &&
       generation === lifecycle.current &&
-      current.current.scope === ownerScope &&
+      current.current.setupKey === ownerScope &&
       catalogRevision.current === revision
     ) {
       setCatalogs(result);
@@ -325,15 +332,15 @@ function useRuntime(
 
   // The agent's Events tools are offered for servers whose catalog is known
   // (`event-agent-tools.ts`), so keep it current as servers come and go.
-  const connectedServers = Object.keys(state.servers)
-    .filter((name) => state.servers[name].connectionStatus === "connected")
+  const connectedServers = Object.keys(servers)
+    .filter((name) => servers[name].connectionStatus === "connected")
     .sort()
     .join("\n");
   const refreshCatalogs = useRef(refresh);
   refreshCatalogs.current = refresh;
   useEffect(() => {
     if (enabled) void refreshCatalogs.current();
-  }, [connectedServers, scope, enabled]);
+  }, [connectedServers, setupKey, enabled]);
 
   const watermark = async () => {
     const token =
@@ -362,7 +369,7 @@ function useRuntime(
   ) => {
     const ownerScope = scope;
     const generation = lifecycle.current;
-    const targetAgent = useEventAgentBridge.getState().agent;
+    const targetAgent = eventAgent(paneId);
     if (!targetAgent)
       throw new Error("Open an agent conversation before connecting an event.");
     if (
@@ -380,8 +387,11 @@ function useRuntime(
       if (
         !alive.current ||
         generation !== lifecycle.current ||
-        current.current.scope !== ownerScope ||
-        useEventAgentBridge.getState().agent?.scope !== targetAgent.scope
+        (paneId &&
+          !options.fromAgent &&
+          useComparePaneStore.getState().selectedPaneId !== paneId) ||
+        current.current.setupKey !== setupKey ||
+        eventAgent(paneId)?.scope !== targetAgent.scope
       )
         throw new Error(CLIENT_CHANGED);
     };
@@ -413,18 +423,23 @@ function useRuntime(
     const afterSeq = await watermark();
     let subscription: EventsSubscriptionView;
     if (hosted) {
-      const serverId = resolveHostedEventsServerId(server.serverName);
+      const serverId = pane?.environmentId
+        ? pane.events?.environmentServers?.find(
+            (item) =>
+              item.name === server.serverName &&
+              item.serverId === server.serverId &&
+              item.source !== "plugin",
+          )?.serverId
+        : resolveHostedEventsServerId(server.serverName);
       if (!projectId || !serverId)
         throw new Error(
           "Save the server in this project before connecting an event.",
         );
       const descriptor = await buildHostedEventDescriptor(event);
       const client = requireDelivery();
-      // The pane and the agent's tools show `error.message`; a backend
-      // refusal (such as this event already subscribed under another client)
-      // keeps its sentence elsewhere, so pass that sentence on.
       const row = await createHosted({
         projectId,
+        ...(pane?.environmentId ? { environmentId: pane.environmentId } : {}),
         serverId,
         eventName: event.name,
         arguments: value.arguments,
@@ -577,7 +592,9 @@ function useRuntime(
     event: EventDescriptorView,
     instructions: string,
   ) => {
-    const target = useEventAgentBridge.getState().agent;
+    const target = eventAgent(paneId);
+    if (paneId && useComparePaneStore.getState().selectedPaneId !== paneId)
+      throw new Error(CLIENT_CHANGED);
     if (
       !target ||
       current.current.servers[server.serverName]?.connectionStatus !==
@@ -621,7 +638,7 @@ function useRuntime(
     expectedScope?: string,
   ): Promise<boolean> => {
     dispatcher.current?.invalidate(id);
-    const target = useEventAgentBridge.getState().agent?.scope;
+    const target = eventAgent(paneId)?.scope;
     if (expectedScope !== undefined && target !== expectedScope) return false;
     const ownerScope = current.current.scope;
     const generation = lifecycle.current;
@@ -639,7 +656,7 @@ function useRuntime(
       !alive.current ||
       generation !== lifecycle.current ||
       current.current.scope !== ownerScope ||
-      useEventAgentBridge.getState().agent?.scope !== target ||
+      eventAgent(paneId)?.scope !== target ||
       editRevisions.current.get(id) !== revision
     )
       return false;
@@ -653,9 +670,7 @@ function useRuntime(
                 ? {
                     afterSeq,
                     notice: undefined,
-                    agentScope:
-                      useEventAgentBridge.getState().agent?.scope ??
-                      binding.agentScope,
+                    agentScope: eventAgent(paneId)?.scope ?? binding.agentScope,
                   }
                 : {}),
             }
@@ -698,13 +713,18 @@ function useRuntime(
     host,
     hosted,
     bindings,
-    catalogs: host ? catalogs : [],
+    catalogs: host
+      ? catalogs.filter(
+          (entry) =>
+            servers[entry.serverName]?.connectionStatus === "connected",
+        )
+      : [],
     loading: loading || !host,
     refresh,
     loadCatalog: async (serverName: string): Promise<ServerEventCatalog> => {
       if (!host) return { serverName, error: CLIENT_LOADING };
       const entry = await loadCatalog(serverName);
-      if (current.current.scope !== scope)
+      if (current.current.setupKey !== setupKey)
         return { serverName, error: CLIENT_CHANGED };
       return current.current.host
         ? entry
@@ -714,63 +734,26 @@ function useRuntime(
     retarget,
     /** The live connections, ahead of the next render. */
     liveBindings: () => current.current.bindings,
+    listener,
     addTest,
     edit,
     remove,
     trigger,
     feed,
     enabled,
-    visible: enabled || !!accessError,
+    visible: enabled || !!accessError || (!!pane && featureEnabled),
     accessScope: access?.scope,
     subscriptionStatusUnavailable: !!(rowsError || accessError),
-    servers: state.servers,
+    servers,
+    setupKey,
+    agentScope,
+    pane,
+    unavailable:
+      pane && (pane.events?.unavailable || !pane.events || !agent)
+        ? "This pane is unavailable. Check its client and server settings."
+        : null,
     agentBlockedReason:
       agent?.blockedReason ??
       (!agent ? "Select an agent to connect this event." : null),
   };
-}
-
-const Context = createContext<ReturnType<typeof useRuntime> | null>(null);
-/**
- * The agent's Events tools, in a context of their own whose value never
- * changes: the chat that runs them must not re-render on every runtime render,
- * and reads the CURRENT runtime only when it advertises or runs a tool.
- */
-const AgentToolsContext = createContext<EventAgentToolExecutor | null>(null);
-export function PlaygroundEventsProvider({
-  children,
-  projectId,
-  hostId,
-  host,
-}: {
-  children: ReactNode;
-  projectId: string | null;
-  hostId: string | null;
-  host: EventsSupportHost | null;
-}) {
-  const enabled = useEventsEnabledState() === true;
-  const runtime = useRuntime(projectId, hostId, host, enabled);
-  const latest = useRef<ReturnType<typeof useRuntime> | null>(null);
-  latest.current = runtime.enabled ? runtime : null;
-  const [agentTools] = useState(() =>
-    createEventAgentToolExecutor(() => {
-      const runtime = latest.current;
-      // Writes land in the live collection before React renders them.
-      return runtime ? { ...runtime, bindings: runtime.liveBindings() } : null;
-    }),
-  );
-  return (
-    <AgentToolsContext.Provider value={agentTools}>
-      <Context.Provider value={runtime.visible ? runtime : null}>
-        {children}
-      </Context.Provider>
-    </AgentToolsContext.Provider>
-  );
-}
-export function usePlaygroundEvents() {
-  return useContext(Context);
-}
-/** The stable Events agent-tools executor, or null outside a Playground. */
-export function usePlaygroundEventAgentTools() {
-  return useContext(AgentToolsContext);
 }

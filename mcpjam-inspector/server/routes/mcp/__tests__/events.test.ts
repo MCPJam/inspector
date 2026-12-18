@@ -299,7 +299,7 @@ describe("local events routes", () => {
     );
   });
 
-  it("records the client, and refuses the same subscription under another one", async () => {
+  it("creates independent subscriptions for two clients and reuses a retry", async () => {
     const mcpjam = {
       id: "host_1",
       name: "Team MCPJam",
@@ -325,12 +325,23 @@ describe("local events routes", () => {
       mode: "poll",
       host: null,
     });
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe("EVENTS_CONFLICT");
-    // Named, so the user can find the subscription that holds the event.
-    expect(again.body.message).toBe(
-      "build.failed is already subscribed under Team MCPJam with the same arguments. Remove that subscription in the Events tab, then subscribe again.",
-    );
+    expect(again.status).toBe(200);
+    expect(again.body.subscription.id).not.toBe(created.body.subscription.id);
+    const retry = await call("POST", "/subscriptions", {
+      serverId: SERVER_ID,
+      eventName: "build.failed",
+      arguments: { branch: "hosts" },
+      mode: "poll",
+      host: mcpjam,
+    });
+    expect(retry.body.subscription.id).toBe(created.body.subscription.id);
+    for (const subscription of [created.body.subscription, again.body.subscription]) {
+      const simulated = await call("POST", "/simulate", {
+        subscriptionId: subscription.id,
+        event: { data: { branch: "hosts" } },
+      });
+      expect(simulated.body.entry.logicalSubscriptionId).toBe(subscription.id);
+    }
   });
 
   it("simulates into the simulation namespace", async () => {

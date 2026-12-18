@@ -1,3 +1,6 @@
+import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
+import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
+import type { EventAgent } from "@/components/playground/events/event-dispatch";
 import { useCompareChatEnvironment } from "@/hooks/use-compare-chat-environment";
 import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
@@ -612,6 +615,8 @@ export function MultiModelPlaygroundCard({
         : undefined,
     [browserWorkspaceId, multiModelPosition, compareKind, compareId],
   );
+  const eventPaneId = compareKind === "host" ? compareId : "model:" + compareId;
+  const eventAgentTools = usePlaygroundEventAgentTools(eventPaneId);
   const {
     messages,
     setMessages,
@@ -652,6 +657,7 @@ export function MultiModelPlaygroundCard({
     pluginContextReferences: currentLaneContext,
     // A comparison column never shares the member's one personal computer.
     comparePane: true,
+    eventAgentTools: eventAgentTools ?? undefined,
     multiModelColumn,
     prepareAuthRecovery,
     authRecoveryPaused: recoveryStatus !== "ready",
@@ -1314,6 +1320,30 @@ export function MultiModelPlaygroundCard({
   }, [hasTraceSnapshot]);
 
   useCompareStopRequest(stopRequestId, stop);
+
+  const sendEvent = useCallback<EventAgent["send"]>(
+    (text, isCurrent, eventAtTurn) => {
+      if (!isCurrent() || !canInvoke()) return Promise.resolve(false);
+      setBroadcastId(undefined);
+      return sendMessage({
+        text,
+        metadata: outgoingSenderMetadata,
+        widgetModelContext: drainModelContextQueue(),
+        eventAtTurn,
+        isCurrent: () => isCurrent() && canInvoke(),
+      });
+    },
+    [drainModelContextQueue, sendMessage, outgoingSenderMetadata, canInvoke],
+  );
+  usePublishEventAgent({
+    scope: JSON.stringify([eventPaneId, chatSessionId, model.id]),
+    blockedReason: !readyToSend || recoveryStatus === "loading"
+      ? "Wait for this conversation to finish loading."
+      : isStreaming
+        ? "This agent is busy. Try again when the turn finishes."
+        : null,
+    send: sendEvent,
+  }, eventPaneId);
 
   const handleSendFollowUp = useCallback(
     (text: string, app?: AppMessageAtTurn) => {

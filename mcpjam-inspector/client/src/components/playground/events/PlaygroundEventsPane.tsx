@@ -49,7 +49,7 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
-          disabled={runtime.subscriptionStatusUnavailable}
+          disabled={runtime.subscriptionStatusUnavailable || !!runtime.unavailable || !runtime.enabled}
           onClick={() => {
             setAdding(true);
           }}
@@ -59,13 +59,17 @@ export function PlaygroundEventsPane() {
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {runtime.subscriptionStatusUnavailable ? (
+        {runtime.unavailable ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {runtime.unavailable}
+          </p>
+        ) : runtime.subscriptionStatusUnavailable ? (
           <p role="status" className="text-xs text-muted-foreground">
             Couldn't load event subscriptions. Reload the page to try again.
           </p>
         ) : null}
         {runtime.bindings.length === 0 &&
-        !runtime.subscriptionStatusUnavailable ? (
+        !runtime.subscriptionStatusUnavailable && !runtime.unavailable ? (
           <p className="py-3 text-xs text-muted-foreground">
             Connect a server event to see how your agent responds.
           </p>
