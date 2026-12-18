@@ -140,6 +140,7 @@ type Context = Omit<
 export function hostedJourneyDriver(
   ctx: Context,
   snapshot?: Simulation["snapshot"],
+  recheck?: () => Promise<void>,
 ) {
   if (
     ctx.harness ||
@@ -172,7 +173,7 @@ export function hostedJourneyDriver(
         maxSteps: caps.maxSteps,
         extraBodyFields: {
           ...ctx.extraBodyFields,
-          ...journeyFields(slot, caps),
+          ...journeyFields(slot, caps, recheck),
         },
       });
       if (outcome.kind === "cancelled")
@@ -191,10 +192,14 @@ export function hostedJourneyDriver(
           kind: "hosted",
           endpointPath: "/stream",
           extraHeaders: ctx.extraHeaders,
-          extraBodyFields: journeyFields(input.slot, {
-            maxSteps: 1,
-            maxOutputTokens: input.maxOutputTokens,
-          }),
+          extraBodyFields: journeyFields(
+            input.slot,
+            {
+              maxSteps: 1,
+              maxOutputTokens: input.maxOutputTokens,
+            },
+            recheck,
+          ),
         },
         modelDefinition: model,
         messages: input.messages,
