@@ -294,7 +294,7 @@ export function buildOwnerRequestCopyMessage(args: {
   const stateLabel =
     args.creditState === "empty" ? "out of credits" : "running low on credits";
   if (args.requestKind === "upgrade") {
-    return `Hi! ${args.organizationName} is ${stateLabel} on MCPJam. Could you upgrade our plan here: ${args.actionUrl}`;
+    return `${args.organizationName} is ${stateLabel} on MCPJam. Could you upgrade our plan here? ${args.actionUrl}`;
   }
-  return `Hi! ${args.organizationName} is ${stateLabel} on MCPJam. Could you add credits here: ${args.actionUrl}`;
+  return `${args.organizationName} is ${stateLabel} on MCPJam. Could you add credits here? ${args.actionUrl}`;
 }
