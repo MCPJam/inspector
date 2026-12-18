@@ -59,6 +59,18 @@ vi.mock("@/hooks/useOrganizationBilling", () => ({
   isPaidPlan: (plan: string) => plan !== "free",
 }));
 
+vi.mock("@/hooks/useAutoTopup", () => ({
+  useAutoTopup: () => ({ view: undefined }),
+}));
+
+vi.mock("@/hooks/use-upgrade-request-recipients", () => ({
+  useUpgradeRequestRecipients: () => ({ recipients: [], isLoading: false }),
+}));
+
+vi.mock("@/components/sidebar/sidebar-credits-spotlight", () => ({
+  SidebarCreditsSpotlight: ({ anchor }: { anchor: ReactNode }) => <>{anchor}</>,
+}));
+
 // The hover card renders through a portal in a real browser; keep the content
 // inline so the assertions can read it without opening a popover.
 vi.mock("@mcpjam/design-system/hover-card", () => ({

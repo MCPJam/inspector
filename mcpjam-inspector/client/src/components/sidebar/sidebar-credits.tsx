@@ -13,8 +13,10 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { CoinStackIcon } from "@/components/ui/coin-stack-icon";
+import { useAutoTopup } from "@/hooks/useAutoTopup";
 import { useCreditBalance } from "@/hooks/useCreditBalance";
 import { useEvalIterationQuota } from "@/hooks/use-eval-iteration-quota";
+import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 import {
   isPaidPlan,
   useOrganizationBillingStatus,
@@ -25,16 +27,29 @@ import {
   formatMonthlyResetText,
 } from "@/lib/credit-usage";
 import { getEvalIterationQuotaLabel } from "@/lib/eval-iteration-quota";
+import { SidebarCreditsSpotlight } from "./sidebar-credits-spotlight";
+import {
+  creditSpotlightStorageKey,
+  resolveCreditSpotlightModel,
+  resolveCreditSpotlightResetAt,
+} from "./sidebar-credits-spotlight-model";
 import { useRefillAnimation } from "./use-refill-animation";
 
 interface SidebarCreditsProps {
-  organizationId: string;
+  organizationId: string | null;
+  isGuest?: boolean;
   /** Opens the organization's billing settings. */
   onOpenBilling: () => void;
   /** Opens the organization's Plans page. */
   onExplorePlans: () => void;
+  /** Opens the direct upgrade page for Pro or Team. */
+  onUpgradePlan?: (plan: "pro" | "team") => void;
   /** Opens billing with the credit top-up dialog. */
   onBuyCredits: () => void;
+  /** Opens billing focused on auto-reload / payment settings. */
+  onOpenAutoReload?: () => void;
+  /** Starts sign-up for guest users. */
+  onCreateAccount?: () => void;
 }
 
 /**
@@ -53,17 +68,38 @@ interface SidebarCreditsProps {
  */
 export function SidebarCredits({
   organizationId,
+  isGuest = false,
   onOpenBilling,
   onExplorePlans,
+  onUpgradePlan,
   onBuyCredits,
+  onOpenAutoReload,
+  onCreateAccount,
 }: SidebarCreditsProps) {
-  const { balance, isLoading } = useCreditBalance({ organizationId });
-  const billingStatus = useOrganizationBillingStatus(organizationId);
+  const { balance, isLoading } = useCreditBalance({
+    organizationId: isGuest ? null : organizationId,
+  });
+  const billingStatus = useOrganizationBillingStatus(
+    isGuest ? null : organizationId,
+  );
   const isV2 =
     billingStatus?.pricingVersion === "v2" ||
     balance?.billingModel === "monthly_flat";
   const { quota: evalIterationQuota, isLoading: isEvalIterationQuotaLoading } =
-    useEvalIterationQuota({ organizationId });
+    useEvalIterationQuota({
+      organizationId: isGuest ? null : organizationId,
+      enabled: !isGuest && Boolean(organizationId),
+    });
+  const plan = billingStatus?.effectivePlan;
+  const isPaid = plan !== undefined && isPaidPlan(plan);
+  const { view: autoTopupView } = useAutoTopup(
+    !isGuest && isPaid && billingStatus?.canManageBilling
+      ? organizationId
+      : null,
+  );
+  const { recipients: ownerRecipients } = useUpgradeRequestRecipients(
+    !isGuest && !billingStatus?.canManageBilling ? organizationId : null,
+  );
 
   // Settled with nothing to show. Rendering the row anyway leaves a permanent
   // "Credits" whose card is a blank number over an empty bar, which reads
@@ -103,7 +139,6 @@ export function SidebarCredits({
       (evalIterationQuota !== undefined &&
         evalIterationQuota.allowed !== null));
 
-  const plan = billingStatus?.effectivePlan;
   const isFreePlan = plan !== undefined && !isPaidPlan(plan);
   const canBuyCredits =
     billingStatus?.canManageBilling === true &&
@@ -142,13 +177,81 @@ export function SidebarCredits({
   // Same combined balance as Settings' "Top-up credits"; hidden at zero.
   const topUpRemaining = balance?.paidCreditsRemaining ?? 0;
   const showTopUps = !creditMeter.isLoading && topUpRemaining > 0;
+  const totalRemainingCredits = creditMeter.remaining + topUpRemaining;
+  const isEmptyOnCredits =
+    !creditMeter.isLoading &&
+    creditMeter.total > 0 &&
+    totalRemainingCredits <= 0;
   const isLowOnCredits =
     !creditMeter.isLoading &&
     creditMeter.total > 0 &&
-    remainingPercent(creditMeter) <= LOW_CREDIT_PERCENT;
+    (isEmptyOnCredits ||
+      (topUpRemaining <= 0 &&
+        remainingPercent(creditMeter) <= LOW_CREDIT_PERCENT));
   const showUpsell = isLowOnCredits && (isFreePlan || canBuyCredits);
   // Free orgs low on credits get Explore plans as the main button instead.
   const showExplorePlansLink = !(showUpsell && isFreePlan);
+
+  const primaryOwnerName =
+    ownerRecipients[0]?.name?.trim() ||
+    ownerRecipients[0]?.email?.split("@")[0] ||
+    null;
+  const creditState = isEmptyOnCredits ? "empty" : "low";
+  const spotlightModel = resolveCreditSpotlightModel({
+    creditState,
+    isGuest,
+    plan,
+    organizationName: billingStatus?.organizationName,
+    isOwner: billingStatus?.isOwner,
+    canManageBilling: billingStatus?.canManageBilling,
+    canBuyCredits,
+    hasPurchaseHistory: balance?.hasPurchaseHistory ?? false,
+    autoTopupStatus: autoTopupView?.status,
+    resetText,
+    primaryOwnerName,
+  });
+  const spotlightScopeKey = isGuest ? "guest" : (organizationId ?? "org");
+  const spotlightStorageKey = creditSpotlightStorageKey(
+    spotlightScopeKey,
+    resolveCreditSpotlightResetAt(balance),
+    creditState,
+  );
+
+  const rowButton = (
+    <SidebarMenuButton
+      data-testid="sidebar-see-credits"
+      // The label is hidden on the collapsed rail and the coin is
+      // decorative, which would otherwise leave the button nameless
+      // there. No tooltip: see the comment above.
+      aria-label="Credits"
+      onClick={isGuest ? onCreateAccount ?? onExplorePlans : onOpenBilling}
+    >
+      <span className="relative inline-flex shrink-0 items-center justify-center">
+        <CoinStackIcon aria-hidden="true" className="size-4" />
+        {isLowOnCredits ? (
+          <span
+            aria-hidden="true"
+            className={`hidden group-data-[collapsible=icon]:block absolute -right-0.5 -top-0.5 size-2 rounded-full ring-2 ring-sidebar ${
+              isEmptyOnCredits ? "bg-destructive" : "bg-primary"
+            }`}
+          />
+        ) : null}
+      </span>
+      <span className="group-data-[collapsible=icon]:hidden">Credits</span>
+      {isLowOnCredits ? (
+        <span
+          data-testid="sidebar-credits-badge"
+          className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums group-data-[collapsible=icon]:hidden ${
+            isEmptyOnCredits
+              ? "bg-destructive/10 text-destructive"
+              : "bg-primary/15 text-primary"
+          }`}
+        >
+          {totalRemainingCredits.toLocaleString()} left
+        </span>
+      ) : null}
+    </SidebarMenuButton>
+  );
 
   return (
     <SidebarMenu>
@@ -157,21 +260,39 @@ export function SidebarCredits({
           {/* No `tooltip=` on the button: on the collapsed rail that renders a
               second popover on the same trigger, and the hover card already
               says everything the tooltip would. */}
-          <HoverCardTrigger asChild>
-            <SidebarMenuButton
-              data-testid="sidebar-see-credits"
-              // The label is hidden on the collapsed rail and the coin is
-              // decorative, which would otherwise leave the button nameless
-              // there. No tooltip: see the comment above.
-              aria-label="Credits"
-              onClick={onOpenBilling}
-            >
-              <CoinStackIcon aria-hidden="true" className="size-4" />
-              <span className="group-data-[collapsible=icon]:hidden">
-                Credits
-              </span>
-            </SidebarMenuButton>
-          </HoverCardTrigger>
+          {isLowOnCredits ? (
+            <SidebarCreditsSpotlight
+              key={spotlightStorageKey}
+              eligible={isLowOnCredits}
+              storageKey={spotlightStorageKey}
+              organizationId={isGuest ? null : organizationId}
+              organizationName={
+                billingStatus?.organizationName?.trim() || "your organization"
+              }
+              plan={plan}
+              hasPurchaseHistory={balance?.hasPurchaseHistory ?? false}
+              autoTopupStatus={autoTopupView?.status}
+              meterLabel={
+                isGuest
+                  ? "Guest daily credits"
+                  : creditMeter.label
+              }
+              remaining={creditMeter.remaining}
+              total={creditMeter.total}
+              resetText={isGuest ? null : resetText}
+              model={spotlightModel}
+              ownerRecipients={ownerRecipients}
+              anchor={<HoverCardTrigger asChild>{rowButton}</HoverCardTrigger>}
+              onCreateAccount={onCreateAccount}
+              onExplorePlans={onExplorePlans}
+              onUpgradePlan={onUpgradePlan}
+              onBuyCredits={onBuyCredits}
+              onOpenBilling={onOpenBilling}
+              onOpenAutoReload={onOpenAutoReload}
+            />
+          ) : (
+            <HoverCardTrigger asChild>{rowButton}</HoverCardTrigger>
+          )}
           <HoverCardContent
             side="right"
             align="end"

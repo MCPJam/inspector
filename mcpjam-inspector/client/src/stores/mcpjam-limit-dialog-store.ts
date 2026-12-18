@@ -121,6 +121,10 @@ interface MCPJamLimitDialogState {
   /** The user closed the dialog: {@link MCPJamLimitDialogState.close}, and an
    * exhaustion it showed stays dismissed. */
   dismiss: () => void;
+  /** The proactive sidebar credits spotlight already notified this org of 0
+   * credits, so subsequent reactive exhaustion refusals stay quiet until
+   * credits return or a purchase begins. */
+  dismissProactiveOutOfCredits: (organizationId: string | null) => void;
 }
 
 /**
@@ -611,6 +615,11 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
               outOfCreditsDismissedOrganizationId: state.organizationId,
             }
           : {}),
+      })),
+    dismissProactiveOutOfCredits: (organizationId) =>
+      set(() => ({
+        outOfCreditsDismissed: true,
+        outOfCreditsDismissedOrganizationId: organizationId,
       })),
   }),
 );

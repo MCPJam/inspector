@@ -959,9 +959,24 @@ export function MCPSidebar({
                   buildOrganizationPath(activeOrganizationId, "plans"),
                 )
               }
+              onUpgradePlan={(tier) =>
+                openUpgradePage(
+                  buildUpgradeHref({
+                    tier,
+                    source: "sidebar_credits_spotlight",
+                    organizationId: activeOrganizationId,
+                    returnTo: window.location.pathname,
+                  }),
+                )
+              }
               onBuyCredits={() =>
                 appNavigate(
                   `${buildOrganizationPath(activeOrganizationId, "billing")}?topup=open`,
+                )
+              }
+              onOpenAutoReload={() =>
+                appNavigate(
+                  buildOrganizationPath(activeOrganizationId, "billing"),
                 )
               }
             />
