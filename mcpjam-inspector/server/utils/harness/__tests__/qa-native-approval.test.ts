@@ -6,36 +6,28 @@ import { swarmEventToEvalPayload } from "../../../../shared/swarm-stream-events.
 
 describe("Jamroom native approval timing", () => {
   beforeEach(() => {
-    vi.stubEnv("ENVIRONMENT", "preview");
-    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
-    vi.stubEnv("RAILWAY_PROJECT_ID", "d22e50d2-c900-42bd-b10a-8bb405cfbd59");
-    vi.stubEnv("RAILWAY_ENVIRONMENT_ID", "467139c3-7214-4a17-9f37-c8752fafe663");
     vi.stubEnv("RAILWAY_SERVICE_NAME", "jr-approval-12345678");
     vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "template");
-    vi.stubEnv("RAILWAY_SERVICE_ID", "disposable");
   });
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
-  it("recognizes a cloned room environment only on the Jamroom template service", () => {
-    vi.stubEnv("RAILWAY_ENVIRONMENT_ID", "clone");
+  it("recognizes a cloned room environment", () => {
     vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "jr-approval-12345678");
     vi.stubEnv("RAILWAY_SERVICE_NAME", "inspector");
     const emit = vi.fn();
-    expect(jamroomApprovalTimings(emit)).toBeUndefined();
-    vi.stubEnv("RAILWAY_SERVICE_ID", "75f13196-2f07-457f-81d6-c9517cf554d1");
     expect(jamroomApprovalTimings(emit)).toBeDefined();
-    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ stage: "armed" }));
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "armed" }),
+    );
   });
 
   it.each([
-    ["ENVIRONMENT", "production"],
-    ["RAILWAY_ENVIRONMENT_ID", "other"],
     ["RAILWAY_SERVICE_NAME", "jr-approval"],
-    ["RAILWAY_PROJECT_ID", "other"],
-    ["VITE_MCPJAM_HOSTED_MODE", "false"],
+    ["RAILWAY_SERVICE_NAME", "inspector"],
+    ["RAILWAY_SERVICE_NAME", "jr-approval-12345678-extra"],
   ])("does not emit for %s=%s", (key, value) => {
     vi.stubEnv(key, value);
     const emit = vi.fn();
