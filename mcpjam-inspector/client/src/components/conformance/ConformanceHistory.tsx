@@ -21,7 +21,7 @@ import { useOpenRunFromHistory, useRunBack } from "./conformance-run-origin";
 import { SharedArtifactPage } from "@/components/sharing/SharedArtifactPage";
 import { DetailPageHeader } from "@/components/shared/detail-page-header";
 import { useSharedArtifact } from "@/hooks/useSharedArtifact";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import { OverallScoreCard } from "./conformance-ui";
 import { SavedSuiteRow, type SavedSuiteReport } from "./SavedSuiteRow";
 import {

@@ -1,4 +1,4 @@
-import { useHarnessLiveOutput } from "@/stores/harness-live-output-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 /**
  * The last lines a running harness command has printed (Codex streams them),
@@ -9,7 +9,7 @@ export function HarnessLiveOutput({
 }: {
   toolCallId: string | undefined;
 }) {
-  const output = useHarnessLiveOutput(toolCallId);
+  const output = useClientPageServices().live.useHarnessOutput(toolCallId);
   if (!output) return null;
   const tail = output.trimEnd().split("\n").slice(-6).join("\n");
   if (!tail) return null;

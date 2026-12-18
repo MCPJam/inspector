@@ -1,12 +1,14 @@
-import { StrictMode } from "react";
+import { StrictMode, type ReactElement } from "react";
 import {
-  renderHook,
-  render,
+  renderHook as renderBareHook,
+  render as renderBare,
   screen,
   waitFor,
   act,
+  type RenderHookOptions,
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   invoke: vi.fn(),
@@ -44,6 +46,14 @@ import {
   OwnedModelAppPortsProvider,
   useOwnedModelAppWorkspace,
 } from "../OwnedModelApp";
+
+// The Inspector's pages send their requests through the services it provides.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
+const renderHook = <Result, Props>(
+  hook: (props: Props) => Result,
+  options?: RenderHookOptions<Props>,
+) => renderBareHook(hook, { wrapper: InspectorPageServices, ...options });
 const marker = {
   instanceToken: "a".repeat(43),
   projectId: "p",
@@ -187,7 +197,7 @@ describe("owned model App boundary", () => {
     await rendered.onCallTool("cad.listParts", {});
     expect(mocks.invoke).toHaveBeenCalledOnce();
     expect(generic).not.toHaveBeenCalled();
-    expect(mocks.invoke.mock.calls[0][3]).toEqual({
+    expect(mocks.invoke.mock.calls[0][4]).toEqual({
       name: "cad.listParts",
       arguments: {},
     });

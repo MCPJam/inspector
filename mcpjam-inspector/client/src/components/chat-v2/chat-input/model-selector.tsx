@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { defaultFilter } from "cmdk";
 import { Check, ChevronRight, TriangleAlert, X } from "lucide-react";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
-import { track } from "@/lib/analytics";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Popover,
@@ -54,7 +54,10 @@ import {
 } from "@/components/chat-v2/shared/available-models";
 import { modelRowKey } from "@/components/chat-v2/shared/model-selection";
 import { loadLastOwnProviderModelId } from "@/lib/selected-model-storage";
-import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import {
+  useModelPickerIntentApi,
+  useModelPickerIntentStore,
+} from "@/stores/model-picker-intent-store";
 import {
   applyHarnessModelLocks,
   isNoRunnableHarnessModel,
@@ -454,6 +457,7 @@ export function ModelSelector({
   onPromotePickedEntry,
 }: ModelSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const { track } = useClientPageServices().telemetry;
   // The row whose efforts are open to the side. `focus` is set when it was
   // opened by a pick (click or Enter), not by hover, so the keyboard moves in.
   const [effortRow, setEffortRow] = useState<{
@@ -482,10 +486,11 @@ export function ModelSelector({
   const modelPickerNonce = useModelPickerIntentStore((state) =>
     respondToProviderTabIntent ? state.openModelPickerNonce : 0,
   );
+  const modelPickerIntent = useModelPickerIntentApi();
   // Starts at the current nonce so a picker mounted later never opens for a
   // request made before it existed.
   const handledModelPickerNonceRef = useRef(
-    useModelPickerIntentStore.getState().openModelPickerNonce,
+    modelPickerIntent.getState().openModelPickerNonce,
   );
 
   useEffect(() => {
@@ -754,8 +759,8 @@ export function ModelSelector({
   // registering adds no subscription and no re-render.
   useEffect(() => {
     if (!respondToProviderTabIntent) return;
-    return useModelPickerIntentStore.getState().registerProvidersTabResponder();
-  }, [respondToProviderTabIntent]);
+    return modelPickerIntent.getState().registerProvidersTabResponder();
+  }, [modelPickerIntent, respondToProviderTabIntent]);
 
   // React to the global "open Your providers tab" intent (out-of-credits
   // BYOK). Only the opted-in instance subscribes to a live nonce; others read

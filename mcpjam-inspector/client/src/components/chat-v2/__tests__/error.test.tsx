@@ -7,7 +7,8 @@ import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
 } from "@/lib/mcpjam-limit";
-import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import { modelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import { pageStore } from "@/test/page-stores";
 
 const billingAction = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/billing-error-telemetry", () => ({
@@ -183,17 +184,17 @@ describe("ErrorBox provider_not_allowlisted", () => {
   });
 
   it("opens the model picker's provider tab for the user's own key", () => {
-    const release = useModelPickerIntentStore
+    const release = pageStore(modelPickerIntentStore)
       .getState()
       .registerProvidersTabResponder();
-    const before = useModelPickerIntentStore.getState().openProvidersTabNonce;
+    const before = pageStore(modelPickerIntentStore).getState().openProvidersTabNonce;
     render(<ErrorBox message={message} code="provider_not_allowlisted" />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Use your own provider key" })
     );
 
-    expect(useModelPickerIntentStore.getState().openProvidersTabNonce).toBe(
+    expect(pageStore(modelPickerIntentStore).getState().openProvidersTabNonce).toBe(
       before + 1
     );
     release();
@@ -201,7 +202,7 @@ describe("ErrorBox provider_not_allowlisted", () => {
 
   it("offers no provider-key button when no model picker can open", () => {
     // e.g. a hosted study chat in minimal mode, which mounts no picker.
-    useModelPickerIntentStore.setState({ providersTabResponderCount: 0 });
+    pageStore(modelPickerIntentStore).setState({ providersTabResponderCount: 0 });
     render(<ErrorBox message={message} code="provider_not_allowlisted" />);
 
     expect(
@@ -280,24 +281,24 @@ describe("ErrorBox context_length_exceeded", () => {
   });
 
   it("opens the chat's model picker to choose another model", () => {
-    const release = useModelPickerIntentStore
+    const release = pageStore(modelPickerIntentStore)
       .getState()
       .registerProvidersTabResponder();
-    const before = useModelPickerIntentStore.getState().openModelPickerNonce;
+    const before = pageStore(modelPickerIntentStore).getState().openModelPickerNonce;
     render(<ErrorBox message={message} code="context_length_exceeded" />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Choose another model" }),
     );
 
-    expect(useModelPickerIntentStore.getState().openModelPickerNonce).toBe(
+    expect(pageStore(modelPickerIntentStore).getState().openModelPickerNonce).toBe(
       before + 1,
     );
     release();
   });
 
   it("offers no model button when no model picker can open", () => {
-    useModelPickerIntentStore.setState({ providersTabResponderCount: 0 });
+    pageStore(modelPickerIntentStore).setState({ providersTabResponderCount: 0 });
     render(<ErrorBox message={message} code="context_length_exceeded" />);
 
     expect(
@@ -324,7 +325,7 @@ describe("ErrorBox context_length_exceeded", () => {
 
 describe("ErrorBox organization AI-key refusals", () => {
   beforeEach(() => {
-    useModelPickerIntentStore.setState({ providersTabResponderCount: 0 });
+    pageStore(modelPickerIntentStore).setState({ providersTabResponderCount: 0 });
   });
 
   it("offers an admin Manage AI providers and never a top-up or retry", () => {
@@ -428,23 +429,23 @@ describe("ErrorBox organization AI-key refusals", () => {
   });
 
   it("opens the model picker to choose an organization model when one is mounted", () => {
-    const unregister = useModelPickerIntentStore
+    const unregister = pageStore(modelPickerIntentStore)
       .getState()
       .registerProvidersTabResponder();
-    const before = useModelPickerIntentStore.getState().openProvidersTabNonce;
+    const before = pageStore(modelPickerIntentStore).getState().openProvidersTabNonce;
     render(<ErrorBox message="refused" code="org_keys_required" />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Choose an organization model" }),
     );
-    expect(useModelPickerIntentStore.getState().openProvidersTabNonce).toBe(
+    expect(pageStore(modelPickerIntentStore).getState().openProvidersTabNonce).toBe(
       before + 1,
     );
     unregister();
   });
 
   it("shows Ask MCPJam's org_runtime_unsupported with no model to choose and no retry", () => {
-    const unregister = useModelPickerIntentStore
+    const unregister = pageStore(modelPickerIntentStore)
       .getState()
       .registerProvidersTabResponder();
     render(

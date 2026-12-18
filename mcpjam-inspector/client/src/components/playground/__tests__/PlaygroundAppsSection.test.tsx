@@ -1,9 +1,10 @@
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
   within,
@@ -24,7 +25,10 @@ vi.mock("@/components/host-workspace/thread-app-api", async (original) => ({
   ...(await original<
     typeof import("@/components/host-workspace/thread-app-api")
   >()),
-  createThreadAppApi: (scope: { pluginWorkspace: { workspaceId: string } }) => ({
+  createThreadAppApi: (
+    _requests: unknown,
+    scope: { pluginWorkspace: { workspaceId: string } },
+  ) => ({
     discover: f.discover,
     discoverServer: async (...args: unknown[]) => ({
       entries: await f.discover(...args),
@@ -101,6 +105,11 @@ import { TooltipProvider } from "@mcpjam/design-system/tooltip";
 import { APP_OPEN_TIMEOUT_MS } from "@/components/host-workspace/ThreadAppPanel";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { resolveExtensionCapabilities } from "@/components/host-workspace/extension-owners";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 const server = {
   serverId: "saved",

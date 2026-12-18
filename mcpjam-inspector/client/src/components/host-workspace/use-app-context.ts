@@ -21,9 +21,9 @@ import {
   type ThreadAppHandle,
   type ThreadAppScope,
 } from "./thread-app-api";
-import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import { describePluginError } from "@/lib/plugin-diagnostics";
 import { removeAllAppContext } from "./context-remove-all";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 const EMPTY: PluginContextSnapshot = { revision: 0, sequence: 0, state: null };
 const REMOVE_ALL = "*";
@@ -153,10 +153,11 @@ export function useAppContext(
   });
   const [error, setError] = useState<string>();
   const [removing, setRemoving] = useState<string>();
+  const services = useClientPageServices();
   const owned = useMemo(() => {
     const lifetime = new AbortController();
     const latest = { snapshot: handle.contextSnapshot ?? EMPTY };
-    const api = createThreadAppApi(scope, routePrefix);
+    const api = createThreadAppApi(services, scope, routePrefix);
     let initializing = true;
     const controller = createModelContextController({
       requireLive: () => lifetime.signal.throwIfAborted(),
@@ -180,7 +181,7 @@ export function useAppContext(
             throw error;
           }),
       onRefused: (refusal) =>
-        logPluginExtensionIssue({
+        services.telemetry.logIssue({
           code: refusal.reason,
           level: "warning",
           message: `${handle.toolTitle ?? "App"}: ${describePluginError(refusal.reason)}`,
@@ -189,7 +190,7 @@ export function useAppContext(
         }),
       userAttaching: () => appFrameFocused(toolNameRef.current),
       onHeld: () =>
-        logPluginExtensionIssue({
+        services.telemetry.logIssue({
           code: "INSTANCE_CONTEXT_HELD",
           level: "info",
           message: `${handle.toolTitle ?? "App"}: ${describePluginError("INSTANCE_CONTEXT_HELD")}`,
@@ -213,7 +214,7 @@ export function useAppContext(
     controller.restore(handle.contextSnapshot ?? EMPTY);
     initializing = false;
     return { lifetime, controller, latest, mounted: 0 };
-  }, [key]);
+  }, [key, services]);
   useEffect(() => {
     owned.mounted++;
     return () => {

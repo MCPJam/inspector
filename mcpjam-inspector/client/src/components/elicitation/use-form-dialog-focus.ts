@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useId, useRef } from "react";
-import { useSignOutStore } from "@/stores/sign-out-store";
-import { useComposerFormStore } from "./composer-form-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import { useComposerFormsApi, type ComposerForms } from "./composer-form-store";
 
 type ReturnPoint = {
   opener: HTMLElement | null;
@@ -39,9 +39,12 @@ function parentDialogs(element: Element | null = document.activeElement) {
       parents.push(node);
   return parents;
 }
-function composer(workspaceId?: string): ReturnPoint["composer"] {
+function composer(
+  forms: ComposerForms,
+  workspaceId?: string,
+): ReturnPoint["composer"] {
   const candidates: NonNullable<ReturnPoint["composer"]>[] = [];
-  for (const slot of useComposerFormStore.getState().slots) {
+  for (const slot of forms.getState().slots) {
     if (workspaceId && slot.workspaceId !== workspaceId) continue;
     for (
       let root = slot.element.parentElement;
@@ -79,6 +82,8 @@ export function useFormDialogFocus(
   returnTo?: HTMLElement,
 ) {
   const token = useId();
+  const { isSigningOut } = useClientPageServices();
+  const composerForms = useComposerFormsApi();
   const key = workspaceId ?? token;
   const activeScope = useRef(workspaceId);
   const holder = useMemo<{ current: ReturnPoint }>(
@@ -94,13 +99,15 @@ export function useFormDialogFocus(
             : null),
         href: location.href,
         parentDialogs: parentDialogs(returnTo ?? document.activeElement),
-        composer: composer(fallbackWorkspaceId) ?? composer(),
+        composer:
+          composer(composerForms, fallbackWorkspaceId) ??
+          composer(composerForms),
         owners: new Set(),
         holders: new Set(),
         canRestore,
       },
     }),
-    [key, fallbackWorkspaceId, canRestore, returnTo],
+    [key, fallbackWorkspaceId, canRestore, returnTo, composerForms],
   );
   const lastOpen = useRef(holder);
   useLayoutEffect(() => {
@@ -134,11 +141,7 @@ export function useFormDialogFocus(
       current.canRestore?.() === false
     )
       return;
-    if (
-      location.href !== current.href ||
-      useSignOutStore.getState().isSigningOut
-    )
-      return;
+    if (location.href !== current.href || isSigningOut()) return;
     // A newly shown dialog or a form moving between slots owns focus now.
     if ([...points.values()].some((row) => row.owners.size > 0)) return;
     if (current.parentDialogs.some((dialog) => !visible(dialog))) return;
@@ -172,7 +175,7 @@ export function useFormDialogFocus(
       fallback &&
       visible(fallback.input) &&
       insideParents(fallback.input) &&
-      useComposerFormStore
+      composerForms
         .getState()
         .slots.some(
           (slot) =>

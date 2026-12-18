@@ -31,6 +31,7 @@ import { useChatAppDisplayBehavior } from "@/contexts/chat-app-display-behavior-
 import { useScenarioHostTheme } from "@/contexts/scenario-client-style-context";
 import { saveComparePanes } from "@/lib/compare-panes";
 import { useComparePaneDisplayStore } from "@/stores/compare-pane-display-store";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -1397,7 +1398,10 @@ describe("PlaygroundMain", () => {
     const store = useMrtrElicitationStore.getState();
     vi.spyOn(store, "connect").mockImplementation(() => {});
     store.__reset();
-    render(<PlaygroundMain {...defaultProps} />);
+    // The Inspector's services, which read the rounds this test ingests.
+    render(<PlaygroundMain {...defaultProps} />, {
+      wrapper: InspectorPageServices,
+    });
     act(() => store.__ingest({
       type: "mrtr_input_request", opId: "manual-review", roundKey: "manual-review:1", round: 1,
       serverId: "test-server", timestamp: new Date().toISOString(),

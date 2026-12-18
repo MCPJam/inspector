@@ -32,10 +32,14 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { TakeoverFormSlot } from "../TakeoverFormSlot";
 import {
-  __resetComposerFormStore,
-  registerComposerSlot,
   useComposerForms,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
+
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 const request = () => ({
   rendezvousId: "request",
@@ -53,7 +57,6 @@ const request = () => ({
 });
 afterEach(() => {
   cleanup();
-  __resetComposerFormStore();
   f.rows = [];
   f.owner = "actor";
   f.mutate.mockReset();

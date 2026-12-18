@@ -25,10 +25,14 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { OwnedPluginFormHost } from "../OwnedPluginFormHost";
 import {
-  __resetComposerFormStore,
-  registerComposerSlot,
   useComposerForms,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
+
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 const request = () => ({
   rendezvousId: "request",
   serverId: "server",
@@ -82,7 +86,6 @@ const ui = (openerRemoved = false, other = false) => (
 );
 afterEach(() => {
   cleanup();
-  __resetComposerFormStore();
   f.rows = [];
   f.mutate.mockReset();
 });

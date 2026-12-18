@@ -3,10 +3,23 @@ import { PLUGIN_FILE_METADATA_HEADER } from "@/shared/plugin-file-headers";
 import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createThreadAppApi, type ThreadAppHandle } from "../thread-app-api";
+import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import { composerFormStore } from "@/components/elicitation/composer-form-store";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
+
+/** The page whose composer a legacy form an App asks for waits in. */
+const forms = composerFormStore.instanceFor({});
 // This suite isolates the existing transport; the real preflight composition has its own suite.
 vi.mock("@/lib/plugin-operation-authorization", () => ({ withPluginOperationAuthorization: async (_operation: unknown, _signal: unknown, _renew: unknown, send: () => Promise<unknown>) => send() }));
 const fetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session-token", () => ({ authFetch: fetch }));
+// The surface's requests, as the page's services supply them, and the
+// Inspector's Logs.
+const requests = {
+  authFetch: fetch,
+  driveOwnedPluginMrtr,
+  telemetry: { logIssue: logPluginExtensionIssue },
+};
 const scope = {
   projectId: "project",
   hostId: "client",
@@ -29,7 +42,7 @@ const signal = () => AbortSignal.timeout(1000);
 describe("thread App authenticated transport", () => {
   beforeEach(() => fetch.mockReset());
   it("binds resource reads to the original instance without retrying transport loss", async () => {
-    const api = createThreadAppApi(scope, "model/");
+    const api = createThreadAppApi(requests, scope, "model/");
     fetch.mockResolvedValueOnce(response({ contents: [] }));
     await api.resource(handle, { method: "resources/read", uri: "test://item" }, signal());
     expect(fetch.mock.calls[0][0]).toBe("/api/web/apps/plugin-instances/model/resources");
@@ -40,7 +53,7 @@ describe("thread App authenticated transport", () => {
   });
   it.each(["malformed", "oversized"])("rejects %s resource replies", async kind => {
     fetch.mockResolvedValueOnce(new Response(kind === "malformed" ? "not-json" : "x".repeat(PLUGIN_APP_REPLY_MAX_BYTES + 1)));
-    await expect(createThreadAppApi(scope, "model/").resource(handle, { method: "resources/list" }, signal())).rejects.toMatchObject({ code: kind === "malformed" ? "INSTANCE_RESPONSE_INVALID" : "INSTANCE_RESPONSE_TOO_LARGE" });
+    await expect(createThreadAppApi(requests, scope, "model/").resource(handle, { method: "resources/list" }, signal())).rejects.toMatchObject({ code: kind === "malformed" ? "INSTANCE_RESPONSE_INVALID" : "INSTANCE_RESPONSE_TOO_LARGE" });
     expect(fetch).toHaveBeenCalledOnce();
   });
   it("reconstructs binary file bytes at the App boundary without exposing diagnostics", async () => {
@@ -51,14 +64,14 @@ describe("thread App authenticated transport", () => {
         representation: "blob", byteLength: 3, diagnostics: [],
       }),
     } }));
-    const result = await createThreadAppApi(scope).readFile({ ...handle, file: { name: "part.stl", resourceUri: "host-resource://f" } }, { uri: "host-resource://f" }, signal());
+    const result = await createThreadAppApi(requests, scope).readFile({ ...handle, file: { name: "part.stl", resourceUri: "host-resource://f" } }, { uri: "host-resource://f" }, signal());
     expect(result).toEqual({ contents: [{ uri: "host-resource://f", blob: "AAH/", _meta: { "openai/resource": { etag: "revision" } } }] });
   });
   it("retries a file read after transport loss with the same request", async () => {
     fetch.mockRejectedValueOnce(new Error("lost")).mockResolvedValueOnce(response({
       contents: [{ uri: "host-resource://f", text: "saved" }],
     }));
-    await expect(createThreadAppApi(scope).readFile(
+    await expect(createThreadAppApi(requests, scope).readFile(
       { ...handle, file: { name: "part.stl", resourceUri: "host-resource://f" } },
       { uri: "host-resource://f" }, signal(),
     )).resolves.toMatchObject({ contents: [{ text: "saved" }] });
@@ -67,7 +80,7 @@ describe("thread App authenticated transport", () => {
   });
   it("retries a binary write with the same operation and immutable bytes", async () => {
     fetch.mockRejectedValueOnce(new Error("lost")).mockResolvedValueOnce(response({ outcome: "saved", etag: "next" }));
-    await createThreadAppApi(scope).writeFile({ ...handle, fileCapabilities: { write: true, subscribe: false } }, { uri: "host-resource://f", text: "saved 🧩", ifMatch: "first" }, signal());
+    await createThreadAppApi(requests, scope).writeFile({ ...handle, fileCapabilities: { write: true, subscribe: false } }, { uri: "host-resource://f", text: "saved 🧩", ifMatch: "first" }, signal());
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch.mock.calls[0][1]).toBe(fetch.mock.calls[1][1]);
     const init = fetch.mock.calls[0][1];
@@ -77,7 +90,7 @@ describe("thread App authenticated transport", () => {
     expect(new TextDecoder().decode(init.body)).toBe("saved 🧩");
   });
   it.each(["aGk", "a Gk=", "!!!!"])("rejects malformed base64 %s before sending bytes", async (blob) => {
-    await expect(createThreadAppApi(scope).writeFile(
+    await expect(createThreadAppApi(requests, scope).writeFile(
       { ...handle, fileCapabilities: { write: true, subscribe: false } },
       { uri: "host-resource://f", blob, ifMatch: "first" }, signal(),
     )).rejects.toMatchObject({ code: "RESOURCE_INVALID" });
@@ -87,7 +100,7 @@ describe("thread App authenticated transport", () => {
     fetch
       .mockResolvedValueOnce(response({ available: false }))
       .mockResolvedValueOnce(response({ available: false }));
-    const api = createThreadAppApi(scope);
+    const api = createThreadAppApi(requests, scope);
     await api.onboarding({ pluginId: "plugin" }, false, signal());
     await api.onboarding("saved-server", false, signal());
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
@@ -111,7 +124,7 @@ describe("thread App authenticated transport", () => {
       }),
     );
     expect(
-      await createThreadAppApi(scope).discover("saved-server", signal()),
+      await createThreadAppApi(requests, scope).discover("saved-server", signal()),
     ).toHaveLength(1);
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       projectId: "project",
@@ -137,7 +150,7 @@ describe("thread App authenticated transport", () => {
         ],
       }),
     );
-    const read = await createThreadAppApi(scope).readFile(
+    const read = await createThreadAppApi(requests, scope).readFile(
       { ...handle, file: { name: "part.stl", resourceUri: "host-resource://f" } },
       { uri: "host-resource://f" },
       signal(),
@@ -155,7 +168,7 @@ describe("thread App authenticated transport", () => {
       },
     });
     fetch.mockResolvedValueOnce(response({ code: "RESOURCE_NOT_TEXT" }, 403));
-    const error = await createThreadAppApi(scope)
+    const error = await createThreadAppApi(requests, scope)
       .readFile(
         { ...handle, file: { name: "part.stl", resourceUri: "host-resource://f" } },
         { uri: "host-resource://f" },
@@ -173,7 +186,7 @@ describe("thread App authenticated transport", () => {
     );
     const url = "chatgpt://plugins/bits-and-bolts/app/cad.library?path=%2Fparts";
     expect(
-      await createThreadAppApi(scope).resolveDeepLink(
+      await createThreadAppApi(requests, scope).resolveDeepLink(
         url,
         ["s1", "s2"],
         signal(),
@@ -190,7 +203,7 @@ describe("thread App authenticated transport", () => {
       response({ code: "PLUGIN_DEEP_LINK_AMBIGUOUS", candidates: ["A", "B"] }, 409),
     );
     await expect(
-      createThreadAppApi(scope).resolveDeepLink(url, ["s1"], signal()),
+      createThreadAppApi(requests, scope).resolveDeepLink(url, ["s1"], signal()),
     ).rejects.toMatchObject({
       code: "PLUGIN_DEEP_LINK_AMBIGUOUS",
       candidates: ["A", "B"],
@@ -201,7 +214,7 @@ describe("thread App authenticated transport", () => {
     fetch.mockResolvedValueOnce(
       response({ status: "renewed", expiresAt: 1_800_000 }),
     );
-    expect(await createThreadAppApi(scope).renew(handle, signal())).toEqual({
+    expect(await createThreadAppApi(requests, scope).renew(handle, signal())).toEqual({
       expiresAt: 1_800_000,
     });
     expect(fetch.mock.calls[0][0]).toBe(
@@ -216,7 +229,7 @@ describe("thread App authenticated transport", () => {
       response({ code: "INSTANCE_UNAVAILABLE" }, 403),
     );
     await expect(
-      createThreadAppApi(scope, "model/").renew(handle, signal()),
+      createThreadAppApi(requests, scope, "model/").renew(handle, signal()),
     ).rejects.toThrow("INSTANCE_UNAVAILABLE");
     expect(fetch.mock.calls[1][0]).toBe(
       "/api/web/apps/plugin-instances/model/renew",
@@ -230,12 +243,12 @@ describe("thread App authenticated transport", () => {
       }),
     );
     expect(
-      (await createThreadAppApi(scope).discoverServer("saved", signal()))
+      (await createThreadAppApi(requests, scope).discoverServer("saved", signal()))
         .mentions,
     ).toEqual({ available: true, toolName: "search", title: "Parts" });
     fetch.mockResolvedValueOnce(response({ entries: [] }));
     expect(
-      (await createThreadAppApi(scope).discoverServer("saved", signal()))
+      (await createThreadAppApi(requests, scope).discoverServer("saved", signal()))
         .mentions,
     ).toEqual({ available: false });
   });
@@ -254,7 +267,7 @@ describe("thread App authenticated transport", () => {
         serverIcons: [{ src: "https://cdn.example.invalid/s.png" }],
       }),
     );
-    expect(await createThreadAppApi(scope).discover("saved", signal())).toEqual([
+    expect(await createThreadAppApi(requests, scope).discover("saved", signal())).toEqual([
       {
         kind: "global",
         title: "Library",
@@ -278,7 +291,7 @@ describe("thread App authenticated transport", () => {
         pluginId: "plugin-1",
       }),
     );
-    const found = await createThreadAppApi(scope).discoverServer(
+    const found = await createThreadAppApi(requests, scope).discoverServer(
       "saved",
       signal(),
     );
@@ -289,7 +302,7 @@ describe("thread App authenticated transport", () => {
     // A plain server names no plugin; an unusable value is dropped, never
     // an error (display only).
     fetch.mockResolvedValueOnce(response({ entries: [], pluginId: 7 }));
-    const plain = await createThreadAppApi(scope).discoverServer(
+    const plain = await createThreadAppApi(requests, scope).discoverServer(
       "saved",
       signal(),
     );
@@ -302,7 +315,7 @@ describe("thread App authenticated transport", () => {
         entries: [{ kind: "global", title: "Library", toolName: "library" }],
       }),
     );
-    const api = createThreadAppApi(scope);
+    const api = createThreadAppApi(requests, scope);
     expect((await api.discover("saved", signal()))[0].kind).toBe("global");
     fetch.mockResolvedValueOnce(response({ ...handle, expiresAt: 1_800_000 }));
     // The lease deadline travels with the handle.
@@ -321,7 +334,7 @@ describe("thread App authenticated transport", () => {
       .mockResolvedValueOnce(
         response({ status: "completed", result: { content: [] } }),
       );
-    await createThreadAppApi(scope).invoke(handle, signal(), vi.fn());
+    await createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn(), forms);
     expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
     expect(JSON.parse(fetch.mock.calls[0][1].body).instanceToken).toBe(
       handle.instanceToken,
@@ -329,9 +342,9 @@ describe("thread App authenticated transport", () => {
   });
   it("marks only a coded host answer as recorded by the host, never an unreadable gateway page", async () => {
     fetch.mockResolvedValueOnce(response({ code: "INVOCATION_OUTCOME_UNKNOWN" }, 409));
-    await expect(createThreadAppApi(scope).invoke(handle, signal(), vi.fn())).rejects.toMatchObject({ code: "INVOCATION_OUTCOME_UNKNOWN", fromHost: true });
+    await expect(createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn(), forms)).rejects.toMatchObject({ code: "INVOCATION_OUTCOME_UNKNOWN", fromHost: true });
     fetch.mockResolvedValueOnce(new Response("<html>504 Gateway Timeout</html>", { status: 504 }));
-    const unreadable = await createThreadAppApi(scope).invoke(handle, signal(), vi.fn()).catch((error: unknown) => error);
+    const unreadable = await createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn(), forms).catch((error: unknown) => error);
     expect(unreadable).toMatchObject({ code: "INSTANCE_RESPONSE_INVALID" });
     expect((unreadable as { fromHost?: true }).fromHost).toBeUndefined();
   });
@@ -358,7 +371,7 @@ describe("thread App authenticated transport", () => {
       expect(waiting).toHaveBeenLastCalledWith(true);
       return true;
     });
-    await createThreadAppApi(scope).invoke(handle, signal(), approve, {
+    await createThreadAppApi(requests, scope).invoke(handle, signal(), approve, forms, {
       name: "read",
       arguments: { path: "synthetic" },
     }, waiting);
@@ -373,7 +386,7 @@ describe("thread App authenticated transport", () => {
     fetch.mockResolvedValueOnce(
       response({ revision: 1, sequence: 1, state: null }),
     );
-    await createThreadAppApi(scope).context(
+    await createThreadAppApi(requests, scope).context(
       handle.instanceToken,
       "update",
       { operationId: "test" },
@@ -396,10 +409,11 @@ describe("thread App authenticated transport", () => {
       )
       .mockResolvedValueOnce(response({ code: "INVOCATION_DENIED" }, 403));
     await expect(
-      createThreadAppApi(scope).invoke(
+      createThreadAppApi(requests, scope).invoke(
         handle,
         signal(),
         vi.fn().mockResolvedValue(false),
+        forms,
       ),
     ).rejects.toThrow("INVOCATION_DENIED");
     expect(JSON.parse(fetch.mock.calls[1][1].body).approval.approved).toBe(
@@ -411,7 +425,7 @@ describe("thread App authenticated transport", () => {
     abort.abort();
     fetch.mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
     await expect(
-      createThreadAppApi(scope).invoke(handle, abort.signal, vi.fn()),
+      createThreadAppApi(requests, scope).invoke(handle, abort.signal, vi.fn(), forms),
     ).rejects.toThrow();
     expect(fetch).toHaveBeenCalledTimes(1);
     fetch.mockResolvedValueOnce(
@@ -420,18 +434,18 @@ describe("thread App authenticated transport", () => {
       }),
     );
     await expect(
-      createThreadAppApi(scope).discover("server", signal()),
+      createThreadAppApi(requests, scope).discover("server", signal()),
     ).rejects.toThrow("INSTANCE_RESPONSE_INVALID");
     fetch.mockResolvedValueOnce(
       response({ ...handle, appToolsEnabled: undefined }),
     );
     await expect(
-      createThreadAppApi(scope).open("server", "app", signal()),
+      createThreadAppApi(requests, scope).open("server", "app", signal()),
     ).rejects.toThrow("INSTANCE_RESPONSE_INVALID");
   });
   it("cleanup sends only the original opaque handle and presentation namespace", async () => {
     fetch.mockResolvedValueOnce(response({ status: "closed" }));
-    await createThreadAppApi(scope).close(handle, signal());
+    await createThreadAppApi(requests, scope).close(handle, signal());
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       projectId: "project",
       pluginWorkspace: scope.pluginWorkspace,
@@ -446,7 +460,7 @@ describe("owned file API", () => {
     fetch.mockResolvedValueOnce(
       response({ entries: [{ toolName: "viewer", title: "Viewer" }] }),
     );
-    const entries = await createThreadAppApi(scope).discoverFile(
+    const entries = await createThreadAppApi(requests, scope).discoverFile(
       "saved",
       "resource://file",
       signal(),
@@ -469,7 +483,7 @@ describe("owned file API", () => {
         file: { name: "a.cad", resourceUri: "host-resource://opaque" },
       }),
     );
-    await createThreadAppApi(scope).open(
+    await createThreadAppApi(requests, scope).open(
       "saved",
       "viewer",
       signal(),
@@ -486,7 +500,7 @@ describe("owned file API", () => {
   });
   it("does not expose file read on an ordinary App", async () => {
     await expect(
-      createThreadAppApi(scope).readFile(handle, {}, signal()),
+      createThreadAppApi(requests, scope).readFile(handle, {}, signal()),
     ).rejects.toThrow("INSTANCE_RESOURCE_UNAVAILABLE");
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -516,7 +530,7 @@ it("reads only exact opaque subscription notifications and stops on owner close"
   );
   const updated = vi.fn(() => controller.abort());
   await expect(
-    createThreadAppApi(scope).watchFile(watched, updated, controller.signal),
+    createThreadAppApi(requests, scope).watchFile(watched, updated, controller.signal),
   ).rejects.toThrow();
   expect(updated).toHaveBeenCalledExactlyOnceWith("host-resource://a");
   expect(fetch).toHaveBeenCalledOnce();

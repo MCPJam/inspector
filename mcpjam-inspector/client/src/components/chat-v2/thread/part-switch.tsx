@@ -23,10 +23,7 @@ import { ToolPart } from "./parts/tool-part";
 import { AskUserPart } from "./parts/ask-user-part";
 import { HarnessPlanPart } from "./parts/harness-plan-part";
 import { isHarnessPlanDataPart } from "@/shared/harness-session";
-import {
-  ASK_USER_TOOL_NAME,
-  useAskUserCallIsOurs,
-} from "@/lib/webmcp/ask-user-store";
+import { ASK_USER_TOOL_NAME } from "@/lib/webmcp/ask-user-answer";
 import {
   ReasoningPart,
   type ReasoningDisplayMode,
@@ -36,15 +33,10 @@ import { SourceUrlPart } from "./parts/source-url-part";
 import { SourceDocumentPart } from "./parts/source-document-part";
 import { JsonPart } from "./parts/json-part";
 import { TextPart } from "./parts/text-part";
-import { toast } from "@/lib/toast";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
-import {
-  callTool,
-  executeToolApi,
-  getToolServerId,
-  ToolServerMap,
-} from "@/lib/apis/mcp-tools-api";
+import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import {
   detectUIType,
   getUIResourceUri,
@@ -58,9 +50,6 @@ import {
   isDynamicTool,
   isToolPart,
 } from "./thread-helpers";
-import { useSharedAppState } from "@/state/app-state-context";
-import { resolveScopeStepUpServer } from "@/lib/scope-step-up";
-import { presentWidgetAuthChallenge } from "@/lib/auth-challenge-lifecycle";
 import { authChallengeFromError } from "@/lib/apis/insufficient-scope";
 import { localServerNameForId } from "@/lib/apis/web/context";
 import { UI_CONTEXT_PART_TYPE } from "@/shared/ui-context";
@@ -94,7 +83,6 @@ import {
 } from "@/shared/mcp-tool-origin-metadata";
 import { useForwardedWidgetCalls } from "./use-forwarded-widget-calls";
 import type { AppToolInvocationUpdate } from "./app-tool-invocations";
-import { reportPossiblyOurFailure } from "@/lib/error-reporting";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -274,7 +262,17 @@ function LivePartSwitch({
   >();
   void messageParts;
 
-  const appState = useSharedAppState();
+  const {
+    servers: serverRequests,
+    telemetry,
+    notifyError,
+    useServers,
+    signIn,
+    askUser,
+  } = useClientPageServices();
+  const { callTool, executeToolApi } = serverRequests;
+  const servers = useServers();
+  const presentAppChallenge = signIn.usePresentAppChallenge();
   const widgetContext =
     readMcpWidgetContext(
       (part as { resultProviderMetadata?: unknown }).resultProviderMetadata,
@@ -313,7 +311,7 @@ function LivePartSwitch({
   // null" stays distinct from pristine (null = pristine).
   // Unconditional (hook rules): whether THIS call is a question we asked.
   // Per call, not per page — see the ownership gate below.
-  const askUserCallIsOurs = useAskUserCallIsOurs(
+  const askUserCallIsOurs = askUser.useCallIsOurs(
     toolInfoFromPart?.toolCallId,
     toolInfoFromPart?.output ?? toolInfoFromPart?.rawOutput,
   );
@@ -472,10 +470,10 @@ function LivePartSwitch({
     const toolServerId =
       renderOverride?.serverId ??
       providerMetadataServerId ??
-      getToolServerId(toolInfo.toolName, toolServerMap) ??
+      toolServerMap[toolInfo.toolName] ??
       readToolResultServerId(rawToolOutput);
     const serverId =
-      toolServerId && !appState.servers[toolServerId]
+      toolServerId && !servers[toolServerId]
         ? (localServerNameForId(toolServerId) ?? toolServerId)
         : toolServerId;
     const hasRenderOverrideToolOutput =
@@ -540,7 +538,7 @@ function LivePartSwitch({
 
     const isServerConnected =
       !!serverId &&
-      appState.servers[serverId]?.connectionStatus === "connected";
+      servers[serverId]?.connectionStatus === "connected";
     // Run must execute exactly what the input editor shows. Block it when the
     // editor holds invalid JSON (onChange never fired, so effectiveInput is
     // stale) or a valid-but-non-object root (effectiveInput fell back to the
@@ -583,15 +581,15 @@ function LivePartSwitch({
         const res = await executeToolApi(serverId, toolInfo.toolName, params);
         if (runSeqRef.current !== seq) return;
         if ("error" in res) {
-          toast.error(`Execution failed: ${res.error}`);
+          notifyError(`Execution failed: ${res.error}`);
           return;
         }
         if (res.status === "elicitation_required") {
-          toast.error("Tool requires elicitation (not supported here)");
+          notifyError("Tool requires elicitation (not supported here)");
           return;
         }
         if (res.status === "task_created") {
-          toast.error("Background tasks are not supported here");
+          notifyError("Background tasks are not supported here");
           return;
         }
         // The run supersedes any manual output edit; anchor metadata to it.
@@ -599,12 +597,12 @@ function LivePartSwitch({
         setEditedOutput(null);
         setEditVersion((v) => v + 1);
       } catch (err) {
-        reportPossiblyOurFailure(err, {
+        telemetry.reportServerFailure(err, {
           source: "widget_tool_run",
           extra: { toolName: toolInfo.toolName },
         });
         if (runSeqRef.current === seq) {
-          toast.error(err instanceof Error ? err.message : "Execution failed");
+          notifyError(err instanceof Error ? err.message : "Execution failed");
         }
       } finally {
         if (runSeqRef.current === seq) setIsRunning(false);
@@ -899,17 +897,14 @@ function LivePartSwitch({
                       // A sign-in challenge on the widget's own call shows a
                       // Connect card in host chrome under this tool call; the
                       // iframe still gets its result or error unchanged.
-                      const widgetServer = serverId
-                        ? resolveScopeStepUpServer(appState, { serverId })
-                        : undefined;
                       return callTool(
                         serverId ?? "offline-view",
                         toolName,
                         params,
                         {
                           onResultAuthChallenge: (challenge, schemes) =>
-                            presentWidgetAuthChallenge({
-                              server: widgetServer,
+                            presentAppChallenge({
+                              serverId,
                               signal: challenge,
                               toolName,
                               toolCallId: toolInfo.toolCallId,
@@ -917,8 +912,8 @@ function LivePartSwitch({
                             }),
                         },
                       ).catch((error: unknown) => {
-                        presentWidgetAuthChallenge({
-                          server: widgetServer,
+                        presentAppChallenge({
+                          serverId,
                           signal: authChallengeFromError(error),
                           toolName,
                           toolCallId: toolInfo.toolCallId,

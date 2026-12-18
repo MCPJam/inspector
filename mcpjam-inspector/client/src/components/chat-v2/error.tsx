@@ -37,7 +37,10 @@ import {
 import { cn } from "@/lib/utils";
 import { trackBillingErrorAction } from "@/lib/billing-error-telemetry";
 import type { BillingErrorAction, BillingErrorCode } from "@/shared/billing-error-event";
-import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import {
+  useModelPickerIntentApi,
+  useModelPickerIntentStore,
+} from "@/stores/model-picker-intent-store";
 
 interface ErrorBoxProps {
   message: string;
@@ -139,6 +142,7 @@ export function ErrorBox({
   const canOpenProvidersTab = useModelPickerIntentStore(
     (state) => state.providersTabResponderCount > 0,
   );
+  const modelPickerIntent = useModelPickerIntentApi();
   const errorDetailsJson = parseErrorDetails(errorDetails);
 
   const refusalCode = code ?? errorDetailsJson?.code;
@@ -162,7 +166,7 @@ export function ErrorBox({
       <p>MCPJam&apos;s shared free allowance is currently unavailable.</p>
       {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}
       <div className="flex gap-2">
-        <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => useModelPickerIntentStore.getState().requestOpenProvidersTab())}>Use your own API key</Button>
+        <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => modelPickerIntent.getState().requestOpenProvidersTab())}>Use your own API key</Button>
         {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction ?? "buy_credits", onTopUp)}>{creditActionLabel}</Button>}
       </div>
     </div>;
@@ -258,7 +262,7 @@ export function ErrorBox({
                 type="button"
                 variant="outline"
                 onClick={() =>
-                  useModelPickerIntentStore.getState().requestOpenProvidersTab()
+                  modelPickerIntent.getState().requestOpenProvidersTab()
                 }
               >
                 Choose an organization model
@@ -318,7 +322,7 @@ export function ErrorBox({
                 type="button"
                 variant="outline"
                 onClick={() =>
-                  useModelPickerIntentStore.getState().requestOpenProvidersTab()
+                  modelPickerIntent.getState().requestOpenProvidersTab()
                 }
               >
                 Use your own provider key
@@ -422,7 +426,7 @@ export function ErrorBox({
                 type="button"
                 variant="outline"
                 onClick={() =>
-                  useModelPickerIntentStore.getState().requestOpenModelPicker()
+                  modelPickerIntent.getState().requestOpenModelPicker()
                 }
               >
                 Choose another model

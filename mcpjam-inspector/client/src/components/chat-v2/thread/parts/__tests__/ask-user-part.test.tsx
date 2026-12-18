@@ -1,10 +1,11 @@
+import type { ReactElement } from "react";
 /**
  * The three states of the clarifying-question card, and the one rule that
  * matters most: the free-text escape hatch is always there, so a closed set
  * of model-authored choices can never trap a user whose intent isn't listed.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render as renderBare, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
@@ -14,6 +15,11 @@ import {
   registerAskUserQuestion,
   __resetAskUserStoreForTests,
 } from "@/lib/webmcp/ask-user-store";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 const OPTIONS = [
   { label: "Connect to a local MCP server", value: "local" },

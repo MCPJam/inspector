@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import userEvent from "@testing-library/user-event";
 import {
   HostedMrtrHost,
@@ -10,12 +18,18 @@ import {
   type HostedMrtrRound,
 } from "@/stores/hosted-mrtr-store";
 import {
-  registerComposerSlot,
-  __resetComposerFormStore,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
 
-const track = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/analytics", () => ({ track }));
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
+
+// The page's telemetry sink records each outcome.
+const track = vi.fn();
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: withPageServices({ telemetry: { track } }) });
 
 const pluginRound = (
   overrides: Partial<HostedMrtrRound> = {},
@@ -66,7 +80,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  __resetComposerFormStore();
   __resetHostedMrtrHostElection();
   useHostedMrtrStore.getState().__reset();
 });

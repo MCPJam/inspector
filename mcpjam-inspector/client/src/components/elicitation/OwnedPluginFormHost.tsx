@@ -47,6 +47,7 @@ import {
   observeExtensionOperation,
   type ExtensionOperationProfile,
 } from "@/lib/extension-operation-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import {
   PluginDescribedError,
   withPluginDeadline,
@@ -62,6 +63,7 @@ import {
 } from "@mcpjam/design-system/dialog";
 import type { HostedElicitationAnswer } from "@/shared/hosted-elicitation";
 import { ElicitationRequestDialog } from "./ElicitationRequestDialog";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 /** Hosts kept for chats that are not shown but still have pending forms. */
 const MAX_RETAINED_FORM_CHATS = 8;
@@ -245,6 +247,7 @@ function OwnedRequest({
   active: boolean;
 }) {
   const convex = useConvex();
+  const { telemetry } = useClientPageServices();
   const [resolved, setResolved] = useState(false);
   const [schema, setSchema] = useState<unknown>(request.requestedSchema);
   const [schemaFailed, setSchemaFailed] = useState(false);
@@ -338,6 +341,7 @@ function OwnedRequest({
           ? error.code
           : "PLUGIN_FORM_SUBMIT_FAILED";
       appendPluginDiagnostics(
+        logPluginExtensionIssue,
         [
           pluginDiagnostic(
             "error",
@@ -376,6 +380,7 @@ function OwnedRequest({
         profile: hostProfile,
         choice: formChoice(answer.action),
         applied: () => applied,
+        telemetry,
       },
       async () => {
         if (answer.action === "accept") {

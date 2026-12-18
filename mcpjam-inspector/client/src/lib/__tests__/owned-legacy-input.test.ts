@@ -1,9 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { watchOwnedLegacyInput } from "../owned-legacy-input";
 import {
-  __resetComposerFormStore,
-  registerComposerForm,
+  composerFormStore,
+  type ComposerFormState,
 } from "@/components/elicitation/composer-form-store";
+import { pageStore } from "@/test/page-stores";
+
+const registerComposerForm: ComposerFormState["registerForm"] = (...args) =>
+  pageStore(composerFormStore).getState().registerForm(...args);
 const identity = {
   projectId: "p",
   workspaceId: "w",
@@ -13,12 +17,12 @@ const identity = {
   invocationId: "call",
 };
 afterEach(() => {
-  __resetComposerFormStore();
   vi.useRealTimers();
 });
 it("ignores every foreign binding and follows only the exact legacy operation", () => {
   const notify = vi.fn();
   const stop = watchOwnedLegacyInput(
+    pageStore(composerFormStore),
     identity,
     new AbortController().signal,
     notify,
@@ -57,7 +61,12 @@ it.each(["expire", "abort", "dispose"])(
     vi.useFakeTimers();
     const controller = new AbortController();
     const notify = vi.fn();
-    const stop = watchOwnedLegacyInput(identity, controller.signal, notify);
+    const stop = watchOwnedLegacyInput(
+      pageStore(composerFormStore),
+      identity,
+      controller.signal,
+      notify,
+    );
     const clear = registerComposerForm({
       id: "mine",
       workspaceId: "w",
