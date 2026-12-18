@@ -103,6 +103,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
   "reviewFindings:getResolution": "Only members can inspect private verification evidence.",
+  "reviewFindings:proposeFindingEvaluator":
+    "Agents get the same draft through proposeHostedFindingEvaluator, which rechecks history access on every request.",
   "reviewFindings:verifyFix": "Only a member can confirm a fix after reviewing traces.",
   "testSuites:addFindingCheck": "Only a member can link an assertion to a private finding.",
   "eventSubscriptions:access":
