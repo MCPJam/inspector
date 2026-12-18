@@ -1,4 +1,4 @@
-import { authFetch } from "@/lib/session-token";
+import type { AuthFetch } from "@/components/client-workspace/client-page-services";
 import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { ThreadAppScope } from "./thread-app-api";
 import type { WidgetHost } from "@mcpjam/widget-react";
@@ -113,6 +113,7 @@ export function withAppMessages(
 
 /** Called by usePluginMessage.prepareNew, before resetting the source chat. */
 export async function prepareNewAppMessage(
+  authFetch: AuthFetch,
   scope: ThreadAppScope,
   serverId: string,
   intent: PluginMessageIntent,

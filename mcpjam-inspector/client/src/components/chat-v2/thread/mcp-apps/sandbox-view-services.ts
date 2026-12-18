@@ -7,7 +7,7 @@ import type {
   PrepareSandboxViewRequest,
   ReleaseSandboxViewRequest,
 } from "@mcpjam/sdk/widget-runtime";
-import { authFetch } from "@/lib/session-token";
+import type { AuthFetch } from "@/components/client-workspace/client-page-services";
 import { HOSTED_MODE } from "@/lib/config";
 import { MCPJAM_PLATFORM_SERVER_ID } from "@/shared/mcpjam-agent-widgets.js";
 import { buildServerRequest } from "@/lib/apis/web/context";
@@ -22,6 +22,7 @@ const preparedViewSchema = z.object({
 const admissionIdSchema = preparedViewSchema.pick({ admissionId: true });
 
 export function createSandboxViewServices(
+  authFetch: AuthFetch,
   forceWeb: () => boolean,
   serverContext: (serverId: string) => Record<string, unknown> = buildServerRequest,
 ) {

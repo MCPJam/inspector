@@ -1,10 +1,83 @@
 import { track } from "@/lib/analytics";
-import type { ClientPageServices } from "@/components/client-workspace/client-page-services";
+import { authFetch } from "@/lib/session-token";
+import { listResources, readResource } from "@/lib/apis/mcp-resources-api";
+import { listResourceTemplates } from "@/lib/apis/mcp-resource-templates-api";
+import {
+  getPrompt,
+  listPrompts,
+  listPromptsForServers,
+} from "@/lib/apis/mcp-prompts-api";
+import { callTool, executeToolApi } from "@/lib/apis/mcp-tools-api";
+import {
+  getSkill,
+  listSkillFiles,
+  listSkills,
+  readSkillFile,
+  uploadSkillFolder,
+} from "@/lib/apis/mcp-skills-api";
+import { getServerSkill, listServerSkills } from "@/lib/apis/server-skills-api";
+import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import { useConvexAuth } from "convex/react";
+import { useSignOutStore } from "@/stores/sign-out-store";
+import { useCreditBalance } from "@/hooks/useCreditBalance";
+import { useProjectMembers } from "@/hooks/useProjects";
+import { useAppsBridgeObservations } from "@/lib/server-canvas/use-apps-bridge-observations";
+import { useAppActivityObservations } from "@/hooks/use-app-activity-capture";
+import type {
+  ClientPageServices,
+  ProjectMemberRole,
+} from "@/components/client-workspace/client-page-services";
+
+/** Convex auth, then the project's members once it says who's asking. */
+function useProjectMemberRole(
+  projectId: string | null,
+  ask: boolean,
+): ProjectMemberRole {
+  const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
+  const { canManageMembers, isLoading: roleLoading } = useProjectMembers({
+    isAuthenticated: isAuthenticated && ask,
+    projectId,
+  });
+  return { isAuthenticated, authLoading, canManageMembers, roleLoading };
+}
 
 /**
  * The services the Inspector's own pages provide: today's analytics as the
- * telemetry sink. The app's roots provide them rather than the Playground
- * alone, because whichever page loads the host catalog first reports its
- * degradation, so every page keeps sending the events it sends today.
+ * telemetry sink, its session-token and bearer `authFetch`, and its API for
+ * the requests a page makes of MCP servers. The app's roots provide them
+ * rather than the Playground alone, because whichever page loads the host
+ * catalog first reports its degradation, so every page keeps sending the
+ * events it sends today.
  */
-export const INSPECTOR_PAGE_SERVICES: ClientPageServices = { telemetry: track };
+export const INSPECTOR_PAGE_SERVICES: ClientPageServices = {
+  telemetry: track,
+  authFetch,
+  servers: {
+    listResources,
+    readResource,
+    listResourceTemplates,
+    listPrompts,
+    listPromptsForServers,
+    getPrompt,
+    callTool,
+    executeToolApi,
+  },
+  skills: {
+    listSkills,
+    getSkill,
+    uploadSkillFolder,
+    listSkillFiles,
+    readSkillFile,
+    listServerSkills,
+    getServerSkill,
+  },
+  driveOwnedPluginMrtr,
+  isSigningOut: () => useSignOutStore.getState().isSigningOut,
+  // The server canvas's observed features and a signed-in chat's App
+  // activity both read the frames the widget host logs.
+  useObservedAppTraffic: (addLog) =>
+    useAppActivityObservations(useAppsBridgeObservations(addLog)),
+  // Guests have a balance too: the composer budgets their voice input.
+  useCreditBalance: () => useCreditBalance({ includeGuests: true }).balance,
+  useProjectMemberRole,
+};

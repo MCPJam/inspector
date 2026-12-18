@@ -126,6 +126,7 @@ describe("queued App messages and drafts", () => {
         newDraftBlocked: draftBlocked || reply === "busy",
         prepareNew: (intent, isCurrent) =>
           prepareNewAppMessage(
+            authFetch,
             {
               projectId: "project",
               hostId: "host",
