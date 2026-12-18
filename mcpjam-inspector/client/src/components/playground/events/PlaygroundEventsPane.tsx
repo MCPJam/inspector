@@ -24,7 +24,7 @@ import { useEventsAccess } from "@/hooks/use-events-access";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import { simulationDataFromSchema } from "@/components/events/event-utils";
-import { AddPlaygroundEvent } from "./AddPlaygroundEvent";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { bindingStatus } from "./binding-status";
 import { EventConnectionCard } from "./EventConnectionCard";
 import {
@@ -34,6 +34,10 @@ import {
 
 export function PlaygroundEventsPane() {
   const runtime = usePlaygroundEvents();
+  // Connect event comes only from the Playground's devtools handle.
+  const AddPlaygroundEvent = useClientPageDevtools()?.view(
+    "event-test-connections",
+  );
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<{
     binding: PlaygroundEventBinding;
@@ -49,7 +53,9 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
-          disabled={runtime.subscriptionStatusUnavailable}
+          disabled={
+            runtime.subscriptionStatusUnavailable || !AddPlaygroundEvent
+          }
           onClick={() => {
             setAdding(true);
           }}
@@ -117,7 +123,7 @@ export function PlaygroundEventsPane() {
           the agent is busy are skipped.
         </p>
       ) : null}
-      {runtime.enabled && adding ? (
+      {runtime.enabled && adding && AddPlaygroundEvent ? (
         <AddPlaygroundEvent
           key={runtime.host?.id}
           runtime={runtime}

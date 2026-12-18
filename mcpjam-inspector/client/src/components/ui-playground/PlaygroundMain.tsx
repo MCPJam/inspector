@@ -216,10 +216,7 @@ import {
   extractUserMessageText,
   UPSTREAM_ERROR_PAGE_CODE,
 } from "@/components/chat-v2/shared/chat-helpers";
-import { RepeatPromptTip } from "./repeat-prompt-tip";
 import { pickCompareTipSource } from "./repeat-prompt-match";
-import { SaveAsTestCaseAction } from "@/components/chat-v2/shared/save-as-test-case-action";
-import { MultiModelEmptyTraceDiagnosticsPanel } from "@/components/chat-v2/multi-model-empty-trace-diagnostics";
 import {
   MultiModelStarterPromptsBlock,
   MultiModelStartersEmptyLayout,
@@ -245,10 +242,8 @@ import {
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import { createDeterministicToolMessages } from "./playground-helpers";
-import {
-  clientCompareLane,
-  PlaygroundCompareLayout,
-} from "./playground-compare-layout";
+// Only compare's lane-data helper: its layout and cards come from devtools.
+import { clientCompareLane } from "./playground-compare-layout";
 import type { MCPPromptResult } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-types";
 import {
@@ -403,7 +398,6 @@ import {
 } from "@/hooks/use-chat-stop-controls";
 import { HandDrawnSendHint } from "./HandDrawnSendHint";
 import { PlaygroundCenterHeaderBar } from "@/components/playground/PlaygroundCenterHeaderBar";
-import { SingleModelTraceDiagnosticsBody } from "@/components/evals/single-model-trace-diagnostics-body";
 import type { PlaygroundServerSelectorProps } from "@/components/ActiveServerSelector";
 import {
   buildPreludeTraceEnvelope,
@@ -417,10 +411,7 @@ import {
 } from "./compare-broadcast";
 import { type BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
 import { type MultiModelCardSummary } from "@/components/chat-v2/model-compare-card-header";
-import {
-  MultiModelPlaygroundCard,
-  type PlaygroundDeterministicExecutionRequest,
-} from "@/components/ui-playground/multi-model-playground-card";
+import type { PlaygroundDeterministicExecutionRequest } from "@/components/ui-playground/multi-model-playground-card";
 import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
@@ -814,6 +805,18 @@ export function PlaygroundMain({
   devtools,
   singleChat = false,
 }: PlaygroundMainProps) {
+  // The Playground's own tools come only from the surface's devtools handle.
+  const compareViews = devtools?.view("compare");
+  const PlaygroundCompareLayout = compareViews?.PlaygroundCompareLayout;
+  const MultiModelPlaygroundCard = compareViews?.MultiModelPlaygroundCard;
+  const traceViews = devtools?.view("trace-views");
+  const SingleModelTraceDiagnosticsBody =
+    traceViews?.SingleModelTraceDiagnosticsBody;
+  const MultiModelEmptyTraceDiagnosticsPanel =
+    traceViews?.MultiModelEmptyTraceDiagnosticsPanel;
+  const testCaseViews = devtools?.view("save-as-test-case");
+  const RepeatPromptTip = testCaseViews?.RepeatPromptTip;
+  const SaveAsTestCaseAction = testCaseViews?.SaveAsTestCaseAction;
   const { signUp, user: compareAuthUser } = useInspectorAuth();
   const clearLogs = useTrafficLogStore((s) => s.clear);
 
@@ -6994,7 +6997,7 @@ export function PlaygroundMain({
   const compareTipTurns = isCompareMode ? Object.values(settledCompareTurns) : [];
   const compareTipSource = pickCompareTipSource(compareTipTurns);
   // Record in the steps editor is already turning this chat into a case.
-  const repeatPromptTip = (isCompareMode && !compareTipSource) || recorder?.savePersonSteps ? null : (
+  const repeatPromptTip = (isCompareMode && !compareTipSource) || recorder?.savePersonSteps || !RepeatPromptTip ? null : (
     <RepeatPromptTip
       projectId={convexProjectId}
       chatSessionId={compareTipSource?.chatSessionId ?? chatSessionId}
@@ -7607,7 +7610,10 @@ export function PlaygroundMain({
                         : undefined
                     }
                     renderUserMessageActions={
-                      !tester && chatSessionId && convexProjectId
+                      !tester &&
+                      chatSessionId &&
+                      convexProjectId &&
+                      SaveAsTestCaseAction
                         ? (message) => {
                             const promptIndex = userPromptIndexById.get(
                               message.id,
@@ -7989,7 +7995,9 @@ export function PlaygroundMain({
           <ToolRenameNotice spans={effectiveLiveTraceEnvelope?.spans} />
         )}
         <div className="flex-1 min-h-0 overflow-hidden">
-          {isMultiModelLayoutMode ? (
+          {isMultiModelLayoutMode &&
+          PlaygroundCompareLayout &&
+          MultiModelPlaygroundCard ? (
             <PlaygroundCompareThemeScope
               hostStyle={hostStyle}
               hostCapabilitiesOverride={hostCapabilitiesOverride}
@@ -8001,7 +8009,9 @@ export function PlaygroundMain({
               effectiveThreadTheme={globalThemeMode}
               hostShellStyle={{ colorScheme: globalThemeMode }}
             >
-              {showMultiModelTraceEmptyPanel && multiModelTracePanelModel ? (
+              {showMultiModelTraceEmptyPanel &&
+              multiModelTracePanelModel &&
+              MultiModelEmptyTraceDiagnosticsPanel ? (
                 <MultiModelEmptyTraceDiagnosticsPanel
                   activeTraceViewMode={activeTraceViewMode}
                   effectiveHasMessages={effectiveHasMessages}
@@ -8425,7 +8435,7 @@ export function PlaygroundMain({
             </PlaygroundCompareThemeScope>
           ) : (
             <>
-              {showLiveTraceDiagnostics && (
+              {showLiveTraceDiagnostics && SingleModelTraceDiagnosticsBody && (
                 <ScenarioHostStyleProvider value={hostStyle}>
                   <PlaygroundCapabilitiesScope
                     inheritOuter={Boolean(tester)}
