@@ -12,7 +12,9 @@ namespace Conformance
 inductive Verdict where
   | passed
   | failed
-  /-- The run showed nothing about the server's behavior under the rule. -/
+  /-- The run showed nothing about the server's behavior under the rule.
+  Ruling R0 (Marcelo, 18 Dec), a standing reading for every rule: an answer
+  from a login wall, gateway or proxy in front of the server lands here. -/
   | couldNotRun
   /-- The rule does not apply to the revision under test. -/
   | notApplicable
