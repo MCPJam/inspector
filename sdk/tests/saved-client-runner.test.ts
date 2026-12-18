@@ -515,6 +515,47 @@ describe("runWithClient with several saved clients", () => {
     expect(String(result.failures.Missing.error)).toContain("client not found");
   });
 
+  it("fails the gate when a client never ran, and prints one verdict per client that did", async () => {
+    vi.spyOn(PlatformApiClient.prototype, "getClient").mockImplementation(
+      async ({ client }) => {
+        if (client === "Missing") throw new Error("client not found");
+        return clientNamed(client, client.toLowerCase());
+      }
+    );
+    reportSpy();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    process.exitCode = undefined;
+    try {
+      const result = await suiteWithCase().runWithClient(
+        { ...input(), client: ["Claude", "Missing"] },
+        { gate: { minimumPassRate: 0.5 } }
+      );
+      expect(result.clients.Claude.gate?.outcome).toBe("passed");
+      expect(result.gate?.outcome).toBe("incomplete");
+      expect(result.gate?.verdicts.map((verdict) => verdict.gate)).toEqual([
+        "Claude / minimumPassRate",
+        "Missing / run",
+      ]);
+      expect(process.exitCode).toBe(1);
+      const output = log.mock.calls.map((call) => String(call[0])).join("\n");
+      expect(output).toContain("Claude · v1\nEval verdict: PASSED");
+      expect(output).toContain("Missing · did not run: client not found");
+    } finally {
+      process.exitCode = undefined;
+    }
+  });
+
+  it('prints no client verdicts with summary: "none"', async () => {
+    byName();
+    reportSpy();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await suiteWithCase().runWithClient(
+      { ...input(), client: ["Claude", "Astra"] },
+      { summary: "none" }
+    );
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it("throws when every client fails", async () => {
     vi.spyOn(PlatformApiClient.prototype, "getClient").mockRejectedValue(
       new Error("client not found")

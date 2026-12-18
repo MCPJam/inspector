@@ -48,6 +48,16 @@ import { resolveServerReplayConfigs } from "./server-replay-configs.js";
 import { buildHostSnapshotMetadata } from "./host-config/internal.js";
 import type { EvalToolCallMatchResult } from "./matchers.js";
 import { assertValidMatchOptions, type EvalMatchOptions } from "./matchers.js";
+import { gateInputFromSuiteResult, type GateReport } from "./gates.js";
+import {
+  applyRunGateExitCode,
+  combineClientGates,
+  decideRunGate,
+  mergeEvaluationConfigs,
+  preflightRunGate,
+  printEvalRunVerdict,
+  verdictCases,
+} from "./eval-run-verdict.js";
 
 /**
  * Configuration for an EvalSuite
@@ -93,6 +103,8 @@ export interface EvalSuiteResult {
       mcp: LatencyStats;
     };
   };
+  /** The `gate` option's decision for this run, when one was set. */
+  gate?: GateReport;
 }
 
 /** One client's run inside a multi-client `runWithClient` call. */
@@ -510,6 +522,15 @@ export class EvalSuite {
         (options.mcpjam ?? this.mcpjamConfig)?.failOnToolError
       );
       const selectionManifest = this.lastSelection;
+      this.preflightGate(
+        {
+          tests: this.tests,
+          selection: selectionManifest,
+          receipt: notRequestedReceipt("disabled"),
+          result: null,
+        },
+        options
+      );
       const base = options.mcpjam ?? this.mcpjamConfig;
       const runGroupId = base?.runGroupId ?? randomUUID();
       const totalIterations = clients.length * this.tests.size * iterations;
@@ -549,7 +570,7 @@ export class EvalSuite {
               {
                 ...options,
                 signal,
-                summary: undefined,
+                summary: "none",
                 mcpjam: {
                   ...base,
                   apiKey: selection.apiKey,
@@ -638,6 +659,27 @@ export class EvalSuite {
             `${failure.client} · failed: ${errorMessage(failure.error)}`
           );
       }
+      if (options.gate) {
+        group.gate = combineClientGates(
+          ran.map(([requested, result]) => [requested, result.gate] as const),
+          Object.values(failures).map(
+            (failure) => [failure.client, errorMessage(failure.error)] as const
+          )
+        );
+        applyRunGateExitCode(group.gate);
+      }
+      for (const [, result] of ran)
+        printEvalRunVerdict(
+          verdictCases(this.tests, result.tests),
+          result.gate,
+          options.summary,
+          `${result.client.name} · v${result.client.versionNumber}`
+        );
+      if (options.summary === undefined)
+        for (const failure of Object.values(failures))
+          console.log(
+            `${failure.client} · did not run: ${errorMessage(failure.error)}`
+          );
       const errors = Object.values(failures).map((failure) => failure.error);
       if (errors.length && base?.strict)
         throw new AggregateError(
@@ -709,12 +751,28 @@ export class EvalSuite {
       receipt: this.lastReportingReceipt,
       result: null,
     };
+    this.preflightGate(scope, options);
     try {
       return await this.executeRun(scope, executor, options);
     } finally {
       this.lastReportingReceipt = scope.receipt;
       if (scope.result) this.lastRunResult = scope.result;
     }
+  }
+
+  /** Reject an unusable `gate` before any iteration runs. */
+  private preflightGate(scope: RunScope, options: RunOptions): void {
+    if (!options.gate) return;
+    const failOnToolError = (options.mcpjam ?? this.mcpjamConfig)
+      ?.failOnToolError;
+    preflightRunGate(options.gate, {
+      selection: scope.selection,
+      evaluationConfig: mergeEvaluationConfigs(
+        [...scope.tests.values()].map((test) =>
+          test.getEvaluationConfigSnapshot({ failOnToolError })
+        )
+      ),
+    });
   }
 
   /**
@@ -776,6 +834,7 @@ export class EvalSuite {
             }
           : undefined,
         __suppressMcpjamAutoSave: true,
+        __callerOwnsVerdict: true,
         __evalRunContext: runContext,
         onProgress: options.onProgress
           ? (completed, _total) => {
@@ -813,6 +872,13 @@ export class EvalSuite {
     );
     if (Object.keys(runEvaluationsByCase).length)
       runResult.runEvaluationsByCase = runEvaluationsByCase;
+    if (options.gate) {
+      runResult.gate = decideRunGate(
+        gateInputFromSuiteResult(runResult),
+        options.gate
+      );
+      applyRunGateExitCode(runResult.gate);
+    }
     try {
       await this.autoSaveSuiteRunIfConfigured(
         scope,
@@ -830,6 +896,11 @@ export class EvalSuite {
           /* Formatting is observational. */
         }
       }
+      printEvalRunVerdict(
+        verdictCases(scope.tests, testResults),
+        runResult.gate,
+        options.summary
+      );
     }
     if (billingError instanceof EvalPaymentError)
       throw billingError.withProgress(

@@ -125,6 +125,13 @@ import {
 import { resolveServerReplayConfigs } from "./server-replay-configs.js";
 import { buildHostSnapshotMetadata } from "./host-config/internal.js";
 import { canonicalizeCheckRole } from "./predicates/policy.js";
+import { gateInputFromRunResult } from "./gates.js";
+import {
+  applyRunGateExitCode,
+  decideRunGate,
+  preflightRunGate,
+  printEvalRunVerdict,
+} from "./eval-run-verdict.js";
 
 const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
 
@@ -510,7 +517,15 @@ export interface EvalTestConfig {
  */
 export interface EvalTestRunOptions extends EvalIdentityOptions {
   iterations: number;
+  /** Default prints the run's verdict; "table" adds the scorer table; "none" prints nothing. */
   summary?: "none" | "table";
+  /**
+   * Pass threshold for the run, as for `assertGate`. A run that does not pass
+   * it still returns, and sets `process.exitCode` to 1.
+   */
+  gate?: import("./gates.js").GatePolicy;
+  /** @internal set by EvalSuite and other internal callers, which decide and print the verdict themselves */
+  __callerOwnsVerdict?: boolean;
   concurrency?: number; // default: 5
   retries?: number; // default: 0
   timeoutMs?: number; // default: 30000
@@ -651,6 +666,8 @@ export interface EvalRunResult {
    * cannot tell a gating failure from an advisory one.
    */
   evaluationConfig?: EvaluationConfigSnapshot;
+  /** The `gate` option's decision for this run, when one was set. */
+  gate?: import("./gates.js").GateReport;
 }
 
 const ITERATION_ABORT_GRACE_MS = 1000;
@@ -919,6 +936,13 @@ export class EvalTest {
       if (evaluator.timeoutMs !== undefined)
         integer("evaluator timeoutMs", evaluator.timeoutMs);
     }
+    const gate = options.__callerOwnsVerdict ? undefined : options.gate;
+    if (gate)
+      preflightRunGate(gate, {
+        evaluationConfig: this.buildEvaluationConfig(
+          options.mcpjam?.failOnToolError
+        ),
+      });
     this.running = true;
     const externalSignal = options.signal;
     const cancelledBeforeRun = externalSignal?.aborted === true;
@@ -1430,6 +1454,13 @@ export class EvalTest {
 
         if (options.onProgress || options.onFailure)
           runResult.observerErrors = observerErrors;
+        if (gate) {
+          runResult.gate = decideRunGate(
+            gateInputFromRunResult(runResult),
+            gate
+          );
+          applyRunGateExitCode(runResult.gate);
+        }
         try {
           if (runContext)
             await this.autoSaveRunIfConfigured(runResult, options, agent);
@@ -1446,6 +1477,20 @@ export class EvalTest {
               /* Presentation cannot replace the result. */
             }
           }
+          if (!options.__callerOwnsVerdict)
+            printEvalRunVerdict(
+              [
+                {
+                  name: this.getName(),
+                  result: runResult,
+                  expectedTools: this.config.expectedToolCalls?.map(
+                    (call) => call.toolName
+                  ),
+                },
+              ],
+              runResult.gate,
+              options.summary
+            );
         }
 
         if (billingState.error instanceof EvalPaymentError)

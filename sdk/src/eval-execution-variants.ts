@@ -72,6 +72,8 @@ export async function runVariants(
       ...options,
       mcpjam: { enabled: false },
       __suppressMcpjamAutoSave: true,
+      // Variants are compared by the caller; no per-variant verdict or exit code.
+      __callerOwnsVerdict: true,
     });
     const afterSnapshot = variant.executor.getHostSnapshot?.();
     const after = afterSnapshot ? canonicalDigest(afterSnapshot) : undefined;
