@@ -592,6 +592,49 @@ describe("v1 client routes", () => {
   });
 
   describe("PATCH update", () => {
+    it.each([
+      ["config", "hosts:updateHost", "input"],
+      ["set", "hosts:updateHostFields", "set"],
+    ])("requires the caller's config token when preserving directCall in %s", async (key, mutation, field) => {
+      convexMutationMock.mockResolvedValue({ hostId: "h1" });
+      mockQuery({
+        "hosts:getHost": {
+          ...DETAIL_ROW,
+          config: {
+            ...DETAIL_ROW.config,
+            modelVisibleMcpToolResults: { directCall: "opencode" },
+          },
+        },
+      });
+      const path = "/api/v1/projects/p1/clients/h1";
+      const body = {
+        [key]: {
+          ...DETAIL_ROW.config,
+          modelVisibleMcpToolResults: { directContent: { image: true } },
+        },
+      };
+      const rejected = await request("PATCH", path, { body });
+      expect(rejected.status).toBe(400);
+      expect(await rejected.text()).toContain("expectedConfigId");
+      expect(convexMutationMock).not.toHaveBeenCalled();
+
+      await request("PATCH", path, {
+        body: { ...body, expectedConfigId: "caller-config" },
+      });
+      expect(convexMutationMock).toHaveBeenCalledWith(
+        mutation,
+        expect.objectContaining({
+          expectedHostConfigId: "caller-config",
+          [field]: expect.objectContaining({
+            modelVisibleMcpToolResults: {
+              directContent: { image: true },
+              directCall: "opencode",
+            },
+          }),
+        }),
+      );
+    });
+
     it("renames through the partial mutation, carrying the name token", async () => {
       convexMutationMock.mockResolvedValue({ hostId: "h1" });
       mockQuery({ "hosts:getHost": DETAIL_ROW });
