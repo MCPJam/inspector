@@ -1361,7 +1361,7 @@ export function MultiModelPlaygroundCard({
     blockedReason: eventBlock || (!readyToSend || submitBlocked || recoveryStatus === "loading"
       ? "Wait for this chat to finish loading."
       : isStreaming
-        ? "This agent is busy. Try again when the turn finishes."
+        ? "This chat is busy. Try again when the turn finishes."
         : null),
     send: sendEvent,
   }, eventPaneId);
