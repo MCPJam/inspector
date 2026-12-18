@@ -129,6 +129,7 @@ export type WebClientTurnInput = {
   /** Process defaults unless a test or a durable store supplies its own. */
   turnWindows?: TurnWindowStore;
   ledger?: ToolCallLedger;
+  receipts?: import("./turn-calls.js").TurnReceiptReader;
   pageModule?: RealUiPageModule;
   stepTimeoutMs?: number;
   replyTimeoutMs?: number;
@@ -229,6 +230,7 @@ export type WebClientTurnResult = TurnRelease & (
       startedAt: number;
       endedAt: number;
       page: RealUiTurnResult;
+      ledgerUnread?: boolean;
       toolCalls: WebToolCall[];
       /** Present when the turn asked for evidence. */
       evidence?: WebTurnEvidence;
@@ -316,7 +318,24 @@ export async function runWebClientTurn(
   let recording: ScreenRecording | undefined;
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
+  let unread = false;
   const wireCalls = async (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) => {
+    if (input.receipts) {
+      let wire;
+      try {
+        wire = input.receipts.forTurn(turnId);
+      } catch {
+        logger.warn("[web-clients] turn receipts unavailable");
+        wire = null;
+      }
+      unread = wire === null;
+      return matchWebToolCalls({
+        wire: wire ?? [],
+        conversation,
+        serverOfConnector: (connectorId) => serverOfConnector.get(connectorId),
+        blocked,
+      });
+    }
     const entries = lease ? await lease.calls() : leases ? [] : ledger.forTurn(turnId);
     for (const entry of entries) {
       if (entry.state !== "refused" || !entry.denial) continue;
@@ -523,6 +542,7 @@ export async function runWebClientTurn(
       endedAt: Date.now(),
       page,
       toolCalls,
+      ...(unread ? { ledgerUnread: true } : {}),
       ...(evidence ? { evidence } : {}),
       ...(held ? { held } : {}),
     };

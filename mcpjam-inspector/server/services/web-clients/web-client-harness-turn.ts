@@ -403,7 +403,7 @@ export async function runWebClientHarnessTurn(
     };
     const messageHistory = [
       ...messages,
-      ...webTurnMessages(result.page.conversation, calls, result.turnId),
+      ...webTurnMessages(result.page.conversation, calls, result.turnId, result.ledgerUnread),
     ];
     stream.calls(calls);
     stream.reply(result.page.conversation.replyText);

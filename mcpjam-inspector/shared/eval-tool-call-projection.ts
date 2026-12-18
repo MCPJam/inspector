@@ -76,7 +76,14 @@ function webClientMark(item: Record<string, unknown>): Record<string, unknown> |
  * `ToolSearch`), which never came through MCPJam.
  */
 function isUngradedWebClientCall(item: Record<string, unknown>): boolean {
-  return webClientMark(item)?.webClientMatch === "client-tool";
+  const mark = webClientMark(item);
+  return mark?.webClientMatch === "client-tool" ||
+    mark?.webClientMatch === "narration-only" ||
+    mark?.webReceipt === false;
+}
+
+export function webLedgerIncomplete(messages: readonly unknown[]): boolean {
+  return messages.some((message) => webClientMark(asRecord(message) ?? {})?.webLedgerIncomplete === true);
 }
 
 function readToolCallId(call: Record<string, unknown>): string | undefined {
@@ -129,7 +136,7 @@ export function extractToolCallsFromConversation(
       if (!Array.isArray(stepToolCalls)) continue;
       for (const rawCall of stepToolCalls) {
         const call = asRecord(rawCall);
-        if (!call) continue;
+        if (!call || isUngradedWebClientCall(call)) continue;
         const toolName = readToolName(call);
         if (!toolName) continue;
         const toolCallId = readToolCallId(call);
@@ -169,7 +176,7 @@ export function extractToolCallsFromConversation(
     if (Array.isArray(msg.toolCalls)) {
       for (const rawCall of msg.toolCalls) {
         const call = asRecord(rawCall);
-        if (!call) continue;
+        if (!call || isUngradedWebClientCall(call)) continue;
         const toolName = readToolName(call);
         if (!toolName) continue;
         const toolCallId = readToolCallId(call);
@@ -210,7 +217,7 @@ export function extractRefusedToolCalls(
   messages: ReadonlyArray<unknown>,
 ): RefusedToolCall[] {
   const refused = rejectedToolCallIds(messages);
-  if (refused.size === 0) return [];
+
   const calls = new Map<string, RefusedToolCall>();
   const reasons = new Map<string, string>();
   for (const rawMessage of messages) {
@@ -219,7 +226,10 @@ export function extractRefusedToolCalls(
     for (const rawPart of msg.content) {
       const part = asRecord(rawPart);
       const toolCallId = part ? readToolCallId(part) : undefined;
-      if (!part || !toolCallId || !refused.has(toolCallId)) continue;
+      if (!part || !toolCallId) continue;
+      const refusal = webClientMark(part)?.webRefusal;
+      if (typeof refusal === "string") reasons.set(toolCallId, refusal);
+      else if (!refused.has(toolCallId)) continue;
       if (part.type === "tool-call" && msg.role === "assistant") {
         const toolName = readToolName(part);
         if (toolName && !calls.has(toolCallId)) {
