@@ -62,6 +62,7 @@ const EMPTY_SLATE_MESSAGE =
 
 interface PartialSaveState {
   personaRefId: string;
+  serverAttachmentId: string | null;
   target: {
     hostIds: string[];
     environmentIds: string[];
@@ -297,6 +298,7 @@ export function GenerateSwarmDialog({
     setPending(true);
     setErrorMessage(null);
     try {
+      const submittedServerAttachmentId = targetState.stack.serverAttachmentId;
       // Before generating, so a failure here costs no generation.
       const environmentIds = await target.resolve();
       const groundingEnvironmentId = environmentIds[0]!;
@@ -367,6 +369,7 @@ export function GenerateSwarmDialog({
         if (failedJourneys.length > 0) {
           setPartialSave({
             personaRefId,
+            serverAttachmentId: submittedServerAttachmentId,
             target: journeyTarget,
             total: result.journeys.length,
             created,
@@ -429,6 +432,7 @@ export function GenerateSwarmDialog({
       if (failedJourneys.length > 0) {
         setPartialSave({
           personaRefId: persona._id,
+          serverAttachmentId: submittedServerAttachmentId,
           target: journeyTarget,
           total: result.journeys.length,
           created,
@@ -502,7 +506,11 @@ export function GenerateSwarmDialog({
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <ServerPicker
                 projectId={projectId}
-                value={targetState.stack.serverAttachmentId}
+                value={
+                  partialSave
+                    ? partialSave.serverAttachmentId
+                    : targetState.stack.serverAttachmentId
+                }
                 onChange={(serverAttachmentId) =>
                   setTargetState((prev) => ({
                     ...prev,

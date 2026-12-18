@@ -122,10 +122,12 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
 // The button is the handle the mid-flight test needs to retarget the dialog.
 vi.mock("@/components/hosts/server-picker", () => ({
   ServerPicker: ({
+    value,
     onChange,
     triggerId,
     disabled,
   }: {
+    value: string | null;
     onChange: (id: string) => void;
     triggerId?: string;
     disabled?: boolean;
@@ -134,6 +136,7 @@ vi.mock("@/components/hosts/server-picker", () => ({
       type="button"
       id={triggerId}
       data-testid="generate-server-picker"
+      data-value={value ?? ""}
       disabled={disabled}
       onClick={() => onChange("att-other")}
     >
@@ -536,6 +539,64 @@ describe("SwarmsTab — generate persona", () => {
     // Env-based: no derived host list is stored.
     expect((createJourneyMutation.mock.calls[0]![0] as any).hostIds).toEqual(
       [],
+    );
+  });
+
+  it("displays the snapshotted server target on retry after a mid-flight picker change", async () => {
+    let releaseGenerate: (v: unknown) => void = () => {};
+    generatePersonaMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseGenerate = resolve;
+        }),
+    );
+    createJourneyMutation
+      .mockResolvedValueOnce({ _id: "journey-1" })
+      .mockRejectedValueOnce(new ConvexError("Temporary write limit"))
+      .mockResolvedValueOnce({ _id: "journey-2" });
+
+    await openGeneratePersona();
+    const initialAttachmentId = screen
+      .getByTestId("generate-server-picker")
+      .getAttribute("data-value");
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+    await waitFor(() => {
+      expect(generatePersonaMock).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByTestId("generate-server-picker"));
+    expect(screen.getByTestId("generate-server-picker")).toHaveAttribute(
+      "data-value",
+      "att-other",
+    );
+
+    releaseGenerate({
+      persona: { name: "P", role: "R" },
+      journeys: [
+        { name: "G1", goal: "goal one" },
+        { name: "G2", goal: "goal two" },
+      ],
+    });
+
+    await screen.findByRole("alert");
+    const picker = screen.getByTestId("generate-server-picker");
+    expect(picker).toBeDisabled();
+    expect(picker).toHaveAttribute("data-value", initialAttachmentId ?? "");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Save 1 remaining goal$/i }),
+    );
+    await waitFor(() => {
+      expect(toastMock.success).toHaveBeenCalledWith(
+        "Created persona + 2 goals",
+      );
+    });
+    expect(createJourneyMutation).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        environmentIds: ["env-1"],
+        goal: "goal two",
+      }),
     );
   });
 
