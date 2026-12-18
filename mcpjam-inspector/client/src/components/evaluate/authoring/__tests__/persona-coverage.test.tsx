@@ -60,7 +60,10 @@ vi.mock("convex/react", () => ({
               : { journeyId: "g1" },
         }
       : {},
-  usePaginatedQuery: () => ({ results: [head], status: "Exhausted" }),
+  usePaginatedQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
+    getFunctionName(ref) === "journeys:getProjectCoverage"
+      ? { results: coverage(args), status: "Exhausted" }
+      : { results: [head], status: "Exhausted" },
   useMutation:
     (ref: Parameters<typeof getFunctionName>[0]) => (patch: unknown) =>
       mutation(getFunctionName(ref), patch),
@@ -103,6 +106,7 @@ const head: ScenarioHead = {
 };
 const openEditor = vi.fn();
 const loadMore = vi.fn();
+const coverage = vi.fn();
 function Path() {
   const location = useLocation();
   return <output>{location.pathname + location.search}</output>;
@@ -113,10 +117,12 @@ function panel(
   results = [head],
   personas = people,
   items = goals,
+  benchmarkIds: string[] = [],
 ) {
   return (
     <MemoryRouter initialEntries={[base + path]}>
       <PersonaCoverage
+        benchmarkIds={benchmarkIds}
         projectId={projectId}
         personas={personas}
         goals={items}
@@ -133,6 +139,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 beforeEach(() => {
+  coverage.mockReset().mockReturnValue([]);
   mutation.mockReset();
   openEditor.mockClear();
   loadMore.mockClear();
@@ -172,6 +179,71 @@ it("lets an author add a first goal without counting empty profiles as gaps", ()
   fireEvent.click(screen.getByText("Gaps"));
   expect(screen.queryByText("Ann")).toBeNull();
   expect(screen.queryByText("No Journey")).toBeNull();
+});
+it("groups only explicit references and keeps evidence and Benchmark grades separate", () => {
+  const row = {
+    goalId: "g1",
+    projectGoalId: "g1",
+    ui: [
+      {
+        status: "observed",
+        observedAt: 1720000000000,
+        url: "https://docs.example.org/ui",
+      },
+    ],
+    api: [{ status: "possibleGap", scope: "List deals" }],
+    mcp: [],
+    journeyIds: ["s1"],
+    results: ["North", "South"].map((name, i) => ({
+      benchmarkId: name,
+      benchmarkName: name,
+      journeyId: "s1",
+      revision: 3,
+      environmentName: i ? "Sandbox" : "Staging",
+      status: "graded",
+      met: i,
+      graded: 1,
+      iterations: [
+        {
+          runId: name,
+          caseId: "case1",
+          iterationId: "it1",
+          passed: !!i,
+          observedAt: 1720000000000,
+        },
+      ],
+    })),
+  };
+  coverage.mockReturnValue([
+    row,
+    { ...row, goalId: "g2", results: [], ui: [], api: [] },
+  ]);
+  const { rerender } = render(panel());
+  expect(coverage).toHaveBeenCalledWith({ projectId, benchmarkIds: [] });
+  expect(screen.queryByText("North")).toBeNull();
+  expect(screen.getAllByRole("heading", { name: "Find deals" })).toHaveLength(
+    2,
+  );
+  expect(
+    screen.getByRole("link", { name: "docs.example.org" }),
+  ).toHaveAttribute("href", "https://docs.example.org/ui");
+  expect(screen.getByText("Possible gap").closest("dl")).toHaveTextContent(
+    /UIObserved.*APIPossible gap.*MCPUnknown/,
+  );
+  const ids = ["North", "South"];
+  rerender(panel(undefined, "Exhausted", [head], people, goals, ids));
+  expect(coverage).toHaveBeenLastCalledWith({ projectId, benchmarkIds: ids });
+  expect(screen.getByText("North").parentElement).toHaveTextContent(
+    /older pin.*Staging.*0\/1 met/,
+  );
+  expect(screen.getByText("South").parentElement).toHaveTextContent(
+    /Sandbox.*1\/1 met/,
+  );
+  fireEvent.click(screen.getAllByText("View iteration")[0]);
+  expect(
+    screen.getByText(/Iteration 1: Not met/).getAttribute("href"),
+  ).toContain("/runs/North/cases/case1/iterations/it1");
+  expect(screen.getAllByText("1 Journey")).toHaveLength(1);
 });
 it("defaults to distinct goal IDs even for matching titles under one persona", async () => {
   const user = userEvent.setup();

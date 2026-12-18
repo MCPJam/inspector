@@ -9,6 +9,7 @@ import {
   ToggleGroupItem,
 } from "@mcpjam/design-system/toggle-group";
 import type { Goal, Persona, ScenarioHead } from "./authoring-api";
+import { CoverageEvidence, useCoverage } from "./coverage-evidence";
 
 type Row = { persona?: Persona; goal: Goal; saved: ScenarioHead[] };
 const unavailable = "Unavailable persona";
@@ -23,7 +24,8 @@ function goalLabel(goal: Goal) {
   return goal.name || goal.goal;
 }
 
-function GoalRow({ row, status, actions, byGoal, profile }: {
+function GoalRow({ row, status, actions, byGoal, profile, evidence }: {
+  evidence?: ReactNode;
   row: Row;
   status: UsePaginatedQueryResult<ScenarioHead>["status"];
   actions: Actions;
@@ -97,6 +99,7 @@ function GoalRow({ row, status, actions, byGoal, profile }: {
           )}
         </div>
       </div>
+      {evidence}
       {expanded && (
         <div className="mt-2 ml-3 space-y-3 border-l py-2 pl-4">
           {!byGoal && goal.name && (
@@ -149,6 +152,8 @@ export type CoverageData = {
 };
 
 export function GoalCoverage({
+  projectId,
+  benchmarkIds = [],
   personas,
   goals,
   scenarios,
@@ -171,6 +176,8 @@ export function GoalCoverage({
   setFilter: (key: "by" | "gaps" | "q", value?: string) => void;
 }) {
   const people = new Map(personas.map((p) => [p._id, p]));
+  const coverage = useCoverage(profile ? undefined : projectId, benchmarkIds);
+  const goalsById = new Map(goals.map((goal) => [goal._id, goal]));
   function toggleFilter(
     key: "by" | "gaps",
     label: string,
@@ -222,7 +229,10 @@ export function GoalCoverage({
     const persona = people.get(goal.personaRefId);
     if (profile && profile._id !== goal.personaRefId) continue;
     const saved = journeys.get(goal._id) ?? [];
-    if (gaps && !goal.possibleGap && (!complete || saved.length)) continue;
+    const evidence = coverage.byId.get(goal._id);
+    const possibleGap = evidence && [...evidence.ui, ...evidence.api, ...evidence.mcp]
+      .some((item) => item.status === "possibleGap");
+    if (gaps && !goal.possibleGap && !possibleGap && (!complete || saved.length)) continue;
     if (
       !profile &&
       ![persona?.name ?? unavailable, goal.name, goal.goal]
@@ -231,7 +241,7 @@ export function GoalCoverage({
         .includes(query.trim().toLowerCase())
     )
       continue;
-    const key = byGoal ? goal._id : goal.personaRefId;
+    const key = byGoal ? evidence?.projectGoalId ?? goal._id : goal.personaRefId;
     const rows = groups.get(key) ?? [];
     rows.push({ persona, goal, saved });
     groups.set(key, rows);
@@ -248,6 +258,11 @@ export function GoalCoverage({
         <div className="flex flex-wrap items-center gap-3">
           {toggleFilter("by", "Group goals", !byGoal, "By goal", "By persona")}
           {picker}
+          {coverage.status === "CanLoadMore" && (
+            <Button variant="outline" size="sm" onClick={() => coverage.loadMore(25)}>
+              Load more evidence
+            </Button>
+          )}
           {toggleFilter("gaps", "Filter goals", gaps, "All", "Gaps")}
           {load}
           <Input
@@ -271,7 +286,7 @@ export function GoalCoverage({
                     <>
                       <Target className="size-4 shrink-0" />
                       <span className="wrap-anywhere">
-                        {goalLabel(rows[0].goal)}
+                        {goalLabel(goalsById.get(key) ?? rows[0].goal)}
                       </span>
                     </>
                   ) : person ? (
@@ -292,16 +307,38 @@ export function GoalCoverage({
               </div>
             )}
             <div className="divide-y">
-              {rows.map((row) => (
-                <GoalRow
-                  key={row.goal._id}
-                  row={row}
-                  status={status}
-                  actions={actions}
-                  byGoal={byGoal}
-                  profile={!!profile}
-                />
-              ))}
+              {rows.map((row) => {
+                const item = coverage.byId.get(row.goal._id);
+                return (
+                  <GoalRow
+                    key={row.goal._id}
+                    evidence={
+                      !profile &&
+                      projectId &&
+                      (item ? (
+                        <CoverageEvidence
+                          row={item}
+                          benchmarkIds={benchmarkIds}
+                          saved={row.saved}
+                        />
+                      ) : (
+                        <p className="pl-8 text-xs text-muted-foreground">
+                          {coverage.status === "CanLoadMore"
+                            ? "Load more evidence to see this goal."
+                            : coverage.status === "Exhausted"
+                              ? "Evidence unavailable"
+                              : "Loading evidence…"}
+                        </p>
+                      ))
+                    }
+                    row={row}
+                    status={status}
+                    actions={actions}
+                    byGoal={byGoal}
+                    profile={!!profile}
+                  />
+                );
+              })}
             </div>
           </section>
         );
