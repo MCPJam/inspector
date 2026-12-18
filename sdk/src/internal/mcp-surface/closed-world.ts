@@ -57,7 +57,6 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   "estimate_eval_journey",
   "adopt_eval_journey",
   "get_eval_coverage",
-  "explore_eval_goals",
   "review_eval_goals",
   "decide_eval_goal",
   "get_eval_iteration_origin",
