@@ -16,7 +16,6 @@ import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary"
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { useRunResultPagesEnabled } from "@/hooks/use-run-result-pages-enabled";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
-import { buildEvaluatePath } from "@/lib/app-navigation";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -31,6 +30,7 @@ import {
   findTarget,
   openResult,
   useResultRunRef,
+  resultPath,
   targetParam,
   viaFromState,
   type MatrixTarget,
@@ -230,17 +230,16 @@ export function RunResultPage({
           iterationNumber === null
             ? row.title
             : `${row.title} · Iteration #${iterationNumber}`,
-        path: buildEvaluatePath({
-          type: "run-detail",
-          ...runRef,
-          resultPage: {
+        path: resultPath(
+          isBenchmarkOrigin(runRef.origin) ? runRef : { suiteId, runId },
+          {
             ...resultPage,
             target:
               (matrix?.targets.length ?? 0) > 1
                 ? targetParam(target)
                 : resultPage.target,
           },
-        }),
+        ),
       }}
     />
   );
