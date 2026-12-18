@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import {
+  isBenchmarkOrigin,
   previewResultOrigin,
   withPreviewResultOrigin,
 } from "../authoring/preview-result-navigation";
@@ -15,7 +16,6 @@ import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary"
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { useRunResultPagesEnabled } from "@/hooks/use-run-result-pages-enabled";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
-import { buildEvaluatePath } from "@/lib/app-navigation";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -30,6 +30,7 @@ import {
   findTarget,
   openResult,
   useResultRunRef,
+  resultPath,
   targetParam,
   viaFromState,
   type MatrixTarget,
@@ -88,9 +89,10 @@ export function RunResultPage({
   onEditJudge?: () => void;
   onCrumbsChange?: (crumbs: RunResultCrumbs | null) => void;
 }) {
-  const enabled = useRunResultPagesEnabled();
+  const resultPagesEnabled = useRunResultPagesEnabled();
   const { caseKey, iterationId } = resultPage;
   const runRef = useResultRunRef(suiteId, runId);
+  const enabled = isBenchmarkOrigin(runRef.origin) || resultPagesEnabled;
   const { search } = useCurrentLocationParts();
   const surface = iterationId ? "iteration_page" : "case_page";
 
@@ -228,17 +230,16 @@ export function RunResultPage({
           iterationNumber === null
             ? row.title
             : `${row.title} · Iteration #${iterationNumber}`,
-        path: buildEvaluatePath({
-          type: "run-detail",
-          ...runRef,
-          resultPage: {
+        path: resultPath(
+          isBenchmarkOrigin(runRef.origin) ? runRef : { suiteId, runId },
+          {
             ...resultPage,
             target:
               (matrix?.targets.length ?? 0) > 1
                 ? targetParam(target)
                 : resultPage.target,
           },
-        }),
+        ),
       }}
     />
   );
