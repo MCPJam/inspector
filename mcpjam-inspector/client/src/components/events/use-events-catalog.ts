@@ -42,16 +42,24 @@ export function useEventsCatalog({
     null,
   );
 
-  useEffect(() => {
+  const activeServer = hasServer && connected ? serverName : undefined;
+  const [catalogServer, setCatalogServer] = useState(activeServer);
+
+  // Reset before commit so the new server never renders the previous handshake.
+  if (catalogServer !== activeServer) {
+    setCatalogServer(activeServer);
+    setCatalog(null);
+    setCatalogState("idle");
+    setCatalogError(null);
     setSelectedEventName(null);
-  }, [serverName]);
+  }
 
   useEffect(() => {
-    if (!hasServer || !serverName || !connected) return;
+    if (!activeServer) return;
     let cancelled = false;
     setCatalogState("loading");
     setCatalogError(null);
-    loadEventsCatalog(serverName)
+    loadEventsCatalog(activeServer)
       .then((result) => {
         if (cancelled) return;
         setCatalog(result);
@@ -73,7 +81,7 @@ export function useEventsCatalog({
     return () => {
       cancelled = true;
     };
-  }, [hasServer, serverName, connected, catalogAttempt]);
+  }, [activeServer, catalogAttempt]);
 
   const loadMoreEvents = useCallback(async () => {
     if (!serverName || !catalog?.nextCursor) return;

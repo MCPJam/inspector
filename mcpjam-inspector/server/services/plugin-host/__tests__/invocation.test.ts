@@ -376,6 +376,18 @@ describe("authorized plugin invocation boundary", () => {
     expect(f.ports.execute).not.toHaveBeenCalled();
   });
 
+  it("allows a model-only call only while the host permits it and the origin is authorized", async () => {
+    const f = fixture({
+      tool: { name: "synthetic", _meta: { ui: { visibility: ["model"] } } },
+      blockModelOnlyCalls: false,
+    });
+    await expect(f.invoker.invoke("app", "allowed", { name: "synthetic" })).resolves.toEqual(f.result);
+    f.set({ allowedOrigins: ["model"] });
+    await expect(f.invoker.invoke("app", "forbidden", { name: "synthetic" }))
+      .rejects.toMatchObject({ code: "INVOCATION_DENIED" });
+    expect(f.ports.execute).toHaveBeenCalledTimes(1);
+  });
+
   it("requires the declared target and origin; direct entrypoints bypass only visibility", async () => {
     const f = fixture({
       tool: { name: "synthetic", _meta: { ui: { visibility: ["model"] } } },

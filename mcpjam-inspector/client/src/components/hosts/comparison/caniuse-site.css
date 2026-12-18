@@ -36,33 +36,34 @@
 
 /* Portaled hints don't inherit the site's color roles. */
 .light.caniuse-site,
+.light.caniuse-artwork,
 .light.caniuse-dialog,
 .light.caniuse-intro,
 body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
   color-scheme: light;
   --background: #fff;
-  --foreground: #231f1b;
+  --foreground: #30271f;
   --card: var(--background);
   --card-foreground: var(--foreground);
   --popover: var(--background);
   --popover-foreground: var(--foreground);
-  --muted: #f2f0ed;
-  --muted-foreground: #5d564e;
-  --border: #bdb7af;
+  --muted: #f1ede6;
+  --muted-foreground: #51565a;
+  --border: #d9d1c6;
   --input: var(--border);
-  --primary: #b64100;
-  --primary-foreground: var(--background);
+  --primary: #e07856;
+  --primary-foreground: #181818;
   --ring: var(--primary);
-  --accent: #ffebdc;
-  --accent-foreground: var(--primary);
+  --accent: #ffe9de;
+  --accent-foreground: var(--foreground);
   --secondary: var(--muted);
   --secondary-foreground: var(--foreground);
-  --success: #087456;
+  --success: #126249;
   --warning: #955c00;
-  --destructive: #b52643;
+  --destructive: #9c3748;
   --caniuse-compare-background: var(--background);
   --caniuse-status-fill-tint: 10%;
-  --caniuse-status-border-tint: 55%;
+  --caniuse-status-border-tint: 45%;
   --caniuse-status-text-tint: 95%;
 }
 
@@ -167,7 +168,7 @@ body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
   border-bottom-color: var(--primary);
 }
 
-.caniuse-glow {
+.dark.caniuse-site .caniuse-glow {
   background-image: radial-gradient(
     ellipse at 16% 110%,
     color-mix(in oklab, var(--primary) 18%, transparent),
@@ -177,6 +178,45 @@ body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
 
 .caniuse-map-group {
   background-image: linear-gradient(110deg, transparent, var(--card) 58%);
+}
+
+.light.caniuse-site .caniuse-glow,
+.light.caniuse-site .caniuse-summary-divider {
+  border-color: var(--border);
+}
+
+.light.caniuse-site .caniuse-map-group {
+  --status-color: var(--muted-foreground);
+  --fade-direction: 180deg;
+  --fade-end: 4rem;
+  background: linear-gradient(
+    var(--fade-direction),
+    color-mix(in srgb, var(--status-color) 12%, var(--card)),
+    var(--card) var(--fade-end)
+  );
+}
+
+@media (min-width: 40rem) {
+  .light.caniuse-site .caniuse-map-group {
+    --fade-direction: 90deg;
+    --fade-end: 9.6875rem;
+  }
+}
+
+.light.caniuse-site .caniuse-map-group[data-status="supported"] {
+  --status-color: var(--success);
+}
+
+.light.caniuse-site .caniuse-map-group[data-status="partial"] {
+  --status-color: var(--warning);
+}
+
+.light.caniuse-site .caniuse-map-group[data-status="unsupported"] {
+  --status-color: var(--destructive);
+}
+
+.light.caniuse-site .caniuse-map-group h3 {
+  color: var(--status-color);
 }
 
 .caniuse-dialog {

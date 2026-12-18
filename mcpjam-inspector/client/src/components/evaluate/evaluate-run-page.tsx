@@ -179,6 +179,16 @@ export function EvaluateRunPage({
   const reviewEnabled = useFeatureFlagEnabled("session-review-enabled");
   const reviewTab = reviewEnabled === true && onViewChange;
   const { search } = useCurrentLocationParts();
+  const reviewParams = new URLSearchParams(search);
+  const findingId = reviewParams.get("findingId");
+  const decision =
+    preview && findingId !== null
+      ? {
+          suiteId: reviewParams.get("benchmark") ?? "",
+          findingId,
+          decidedAt: reviewParams.get("decidedAt"),
+        }
+      : undefined;
   // A URL hint can hide outcomes before access resolves, never grant Preview.
   const blindPreview =
     view === "review" && (preview || !!previewResultOrigin(search, run.suiteId));
@@ -190,8 +200,9 @@ export function EvaluateRunPage({
       ?.testCaseSnapshot?.evalScenarioRevisionId;
   const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
   const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
-  const climbAction = isJourneyRun ? (
+  const renderClimb = (findingId?: string) => isJourneyRun ? (
     <JourneyClimbFromRunAction
+      findingId={findingId}
       inPreview={preview}
       projectId={run.projectId}
       runId={run._id}
@@ -200,12 +211,14 @@ export function EvaluateRunPage({
     />
   ) : (
     <ClimbFromRunAction
+      findingId={findingId}
       preview={preview}
       projectId={(run.projectId ?? launchReview?.projectId) || undefined}
       runId={run._id}
       serverNames={run.configSnapshot?.environment?.servers}
     />
   );
+  const climbAction = renderClimb();
   const climbFromRun =
     useFeatureFlagEnabled("climbs-enabled") === true &&
     run.status === "completed";
@@ -494,9 +507,13 @@ export function EvaluateRunPage({
                 ) : null}
                 {reviewTab && view === "review" ? (
                   <ReviewView
+                    decision={decision}
                     blind={blindPreview}
+                    suiteId={preview && run.status === "completed" ? run.suiteId : undefined}
+                    findingAction={preview && climbFromRun ? renderClimb : undefined}
                     runId={run._id}
                     projectId={run.projectId}
+                    preview={preview}
                     serverNames={run.configSnapshot?.environment?.servers}
                     journeyClimbAction={isJourneyRun || preview ? climbAction : undefined}
                   />

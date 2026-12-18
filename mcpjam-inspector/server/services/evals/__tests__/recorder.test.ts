@@ -1,3 +1,5 @@
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { captureToolSnapshotForEvalAuthoring } from "../route-helpers.js";
 import { getFunctionName } from "convex/server";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
@@ -14,23 +16,27 @@ import {
   startSuiteRunWithRecorder,
 } from "../recorder.js";
 
+function connectMock() {
+  return dialMock((request) =>
+    serveMock(
+      request,
+      "mock",
+      {
+        kind: "in-process",
+        grant: "fixture-grant",
+        caller: { authMethod: "authkit_jwt", workosUserId: "member" },
+        bearerToken: "fixture-bearer",
+        projectId: "proj1",
+        profile: { timeoutMs: 5_000 },
+      },
+      { resolve: async () => resolvedMock({ mockId: "mock" }) },
+    ),
+  );
+}
+
 describe("startSuiteRunWithRecorder", () => {
   it("sends the unauthenticated round mock's empty account row to the experiment writer", async () => {
-    const manager = await dialMock((request) =>
-      serveMock(
-        request,
-        "mock",
-        {
-          kind: "in-process",
-          grant: "fixture-grant",
-          caller: { authMethod: "authkit_jwt", workosUserId: "member" },
-          bearerToken: "fixture-bearer",
-          projectId: "proj1",
-          profile: { timeoutMs: 5_000 },
-        },
-        { resolve: async () => resolvedMock({ mockId: "mock" }) },
-      ),
-    );
+    const manager = await connectMock();
     const client = new ConvexHttpClient("https://experiment.test");
     const request = {
       version: 1 as const,
@@ -44,7 +50,8 @@ describe("startSuiteRunWithRecorder", () => {
       summary: "Unchanged reference mock",
       removals: [],
     };
-    const mutation = vi.spyOn(client, "mutation").mockResolvedValue({
+    const member = new ConvexHttpClient("https://member.test");
+    const mutation = vi.spyOn(member, "mutation").mockResolvedValue({
       runId: "round",
       testCases: [],
       experimentOrigin: { ...request, serverId: "real" },
@@ -56,6 +63,7 @@ describe("startSuiteRunWithRecorder", () => {
         suiteId: "suite",
         accountsAtRun: managerAccountsAtRun(manager),
         experiment: {
+          admissionClient: member,
           request,
           serverId: "real",
           register: async () => ({ number: 0, ownsExecution: true }),
@@ -67,6 +75,99 @@ describe("startSuiteRunWithRecorder", () => {
         launch: { accountsAtRun: [{ serverId: "mock", connectionIds: [] }] },
       });
     } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("admits trace evidence for a mixed ordinary cell, not legacy or duplicate starts", async () => {
+    const client = new ConvexHttpClient("https://admission.test");
+    const start = vi
+      .spyOn(client, "mutation")
+      .mockResolvedValue({ runId: "run", testCases: [] });
+    vi.spyOn(client, "action").mockResolvedValue(undefined);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-test-service");
+    const manager = await connectMock();
+    const args = { convexClient: client, suiteId: "suite" };
+    const benchmark = {
+      subject: "member",
+      admissionClient: client,
+      binding: { run: null, bearer: () => "" },
+      cellIndex: 1,
+      review: {
+        request: { suiteId: "suite", projectId: "project", repetitions: 1 },
+        requestKey: "test",
+        allowanceId: "budget",
+        planHash: "plan",
+        inputHash: "input",
+        pins: [
+          { testCaseId: "journey", evalScenarioRevisionId: "revision" },
+          { testCaseId: "ordinary" },
+        ],
+      },
+    };
+    try {
+      expect(
+        (await startSuiteRunWithRecorder(args)).recorder.reviewedBenchmarkCell,
+      ).toBeUndefined();
+      const discovery = await captureToolSnapshotForEvalAuthoring(manager, ["mock"]);
+      expect(discovery.toolSnapshot.servers[0]?.initialize?.serverInfo?.version).toBeTruthy();
+      const { recorder } = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        benchmark,
+      });
+      const sent = start.mock.calls[1]![1]!;
+      expect(sent.benchmarkProof.discoveryHash).toBe(canonicalDigest({
+        toolSnapshot: sent.toolSnapshot,
+        toolSnapshotDebug: sent.toolSnapshotDebug,
+      }));
+      expect(recorder.reviewedBenchmarkCell).toBe(true);
+      expect(recorder.benchmarkJourney).toBeUndefined();
+      const worker = new ConvexHttpClient("https://worker.test");
+      vi.spyOn(worker, "action").mockResolvedValue(undefined);
+      const journey = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        convexClient: worker,
+        benchmark: { ...benchmark, cellIndex: 0 },
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "journey", evalScenarioRevisionId: "revision" }] },
+      });
+      expect(start).toHaveBeenCalledTimes(3);
+      expect(journey.recorder.benchmarkJourney?.dispatchClient).toBe(worker);
+      const failure = new Error("final preview verification failed");
+      const verifyCompletion = vi.fn().mockRejectedValue(failure);
+      const preview = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        benchmark: {
+          ...benchmark,
+          preview: {
+            kind: "preview",
+            serverId: "mock",
+            buildId: "v1",
+            catalogHash: "a".repeat(64),
+          },
+          verifyCompletion,
+        },
+      });
+      await expect(preview.recorder.finalize({ status: "completed" })).rejects.toBe(failure);
+      expect(verifyCompletion).toHaveBeenCalledOnce();
+      expect(start.mock.calls.at(-1)?.[1]).toMatchObject({
+        runId: "run",
+        status: "failed",
+        notes: "Check the approved preview build and read-only tools before retrying.",
+      });
+      start.mockResolvedValueOnce({
+        runId: "run",
+        testCases: [],
+        deduped: true,
+      });
+      expect(
+        (await startSuiteRunWithRecorder({ ...args, benchmark })).recorder
+          .reviewedBenchmarkCell,
+      ).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
       await manager.disconnectAllServers();
     }
   });

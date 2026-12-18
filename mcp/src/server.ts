@@ -271,11 +271,7 @@ async function buildServer(
   registerShowServersTool(registrar, toolContext);
   registerPlatformCatalogTools(registrar, toolContext);
 
-  // Skills are served to EVERY caller, anonymous included. They are public
-  // documentation about this server's own tools, they touch no platform data,
-  // and nothing in this path reaches `getBearerToken` — so gating them behind
-  // auth would withhold the instructions for tools the caller can already see.
-  registerSkillsSurface(server);
+  registerSkillsSurface(server, features);
 
   return server;
 }
