@@ -9394,8 +9394,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "mcp",
-          "version": "0.1.0",
+          "name": "mistral-mcp-client",
+          "title": "Mistral AI",
+          "version": "1.0",
         },
         "supportedProtocolVersions": [
           "2025-03-26",
@@ -9641,8 +9642,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "mcp",
-          "version": "0.1.0",
+          "name": "mistral-mcp-client",
+          "title": "Mistral AI",
+          "version": "1.0",
         },
         "supportedProtocolVersions": [
           "2025-03-26",

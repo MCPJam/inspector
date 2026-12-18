@@ -1966,7 +1966,13 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // client (verdict `not-sent`), so `refetches` was never asked.
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-          clientInfo: { name: "mcp", version: "0.1.0" },
+          // Run B5VH-PEQZ: Le Chat opened with `server/discover` and sent
+          // this identity. The older legacy `initialize` capture sent `mcp`.
+          clientInfo: {
+            name: "mistral-mcp-client",
+            title: "Mistral AI",
+            version: "1.0",
+          },
         },
         apps: {
           uiInitialize: {

@@ -4951,8 +4951,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
-            name: "mcp",
-            version: "0.1.0",
+            name: "mistral-mcp-client",
+            title: "Mistral AI",
+            version: "1.0",
           },
         },
         apps: {
