@@ -18,6 +18,11 @@ import { randomUUID } from "node:crypto";
 import { HarnessInfraSetupError } from "../../utils/harness/harness-provider-error.js";
 import { logger } from "../../utils/logger.js";
 import type { EvalEnvironmentPage } from "./environment-page.js";
+import {
+  pageToolEvidence,
+  toolNamesNamedByCase,
+} from "./page-tool-evidence.js";
+import type { ToolCall } from "../../../shared/eval-matching.js";
 import { ensureHostedConversationSession } from "../../utils/built-in-tools/browser.js";
 import type { BrowserSessionHandle } from "../browserd/browser-session.js";
 import type { BrowserdCommandResponse } from "../browserd/browserd-codec.js";
@@ -215,4 +220,68 @@ export async function openIterationStartPage(args: {
     webmcpSupported: opened.revision?.supported,
   });
   return opened.handle;
+}
+
+type IterationPageOpenArgs = Omit<
+  Parameters<typeof openIterationStartPage>[0],
+  "page" | "projectId" | "iterationId"
+> & {
+  /** The iteration's billing target; only its project is read. */
+  target: unknown;
+  iterationId?: string | null;
+};
+
+function projectIdOf(target: unknown): string | undefined {
+  const projectId =
+    target && typeof target === "object" && "projectId" in target
+      ? target.projectId
+      : undefined;
+  return typeof projectId === "string" ? projectId : undefined;
+}
+
+/**
+ * Everything one hosted iteration does about its environment's page, behind
+ * one object so the runner only wires it in: open the page, hand its session
+ * to the browser tools (keeping their minted names), and give grading the
+ * page tools under the site's own names. With no page every part is a no-op,
+ * so a run without one grades exactly as before.
+ */
+export function iterationPage(page: EvalEnvironmentPage | undefined) {
+  const pageToolNames = new Map<string, string>();
+  let session: BrowserSessionHandle | undefined;
+  return {
+    async open(args: IterationPageOpenArgs): Promise<void> {
+      const { target, iterationId, ...rest } = args;
+      session = await openIterationStartPage({
+        ...rest,
+        page,
+        projectId: projectIdOf(target),
+        ...(iterationId ? { iterationId: String(iterationId) } : {}),
+      });
+    },
+    /** Fields for `resolveHostTools`' context; empty until a page is open. */
+    toolContext() {
+      if (!session) return {};
+      return {
+        browserSessionHandle: session,
+        onBrowserPageTools: (info: {
+          minted: ReadonlyArray<{ name: string; rawName: string }>;
+        }) => {
+          for (const tool of info.minted) {
+            pageToolNames.set(tool.name, tool.rawName);
+          }
+        },
+      };
+    },
+    evidence(
+      calls: ToolCall[][],
+      test: Parameters<typeof toolNamesNamedByCase>[0],
+    ): ToolCall[][] {
+      if (!page) return calls;
+      return pageToolEvidence(calls, {
+        pageToolNames,
+        namedByChecks: toolNamesNamedByCase(test),
+      });
+    },
+  };
 }

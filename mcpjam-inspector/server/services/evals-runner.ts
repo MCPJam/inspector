@@ -123,7 +123,7 @@ import {
   HarnessInfraSetupError,
   harnessFailureEvidenceOf,
 } from "../utils/harness/harness-provider-error.js";
-import { openIterationStartPage } from "./evals/eval-start-page.js";
+import { iterationPage } from "./evals/eval-start-page.js";
 import type { EvalEnvironmentPage } from "./evals/environment-page.js";
 import {
   buildLocalStepHandlers,
@@ -7399,12 +7399,12 @@ const runHostedIterationWithBrowser = async (
     runtimeKind: "terminal" | "desktop-browser";
     workdir?: string;
   };
+  // The environment's page (EFTW-128): opened, handed to Browser, graded.
+  const page = iterationPage(environmentPage);
   const buildBuiltInTools = async (
     sandboxBinding?: EvalBoxBinding,
     // The desktop paired with a pinned shell box; Browser alone runs there.
     browserSandboxBinding?: EvalBoxBinding,
-    // Already on the environment's page; the browser tools drive this one.
-    startPageSession?: Awaited<ReturnType<typeof openIterationStartPage>>,
   ) => {
     const browserBox = browserSandboxBinding ?? sandboxBinding;
     // WHAT THE RUN'S OWN PAGE OFFERS. Read from the box this iteration
@@ -7503,9 +7503,7 @@ const runHostedIterationWithBrowser = async (
             ...(pageToolsSnapshot
               ? { browserPageTools: pageToolsSnapshot }
               : {}),
-            ...(startPageSession
-              ? { browserSessionHandle: startPageSession }
-              : {}),
+            ...page.toolContext(),
           }
         : null,
     );
@@ -7808,24 +7806,19 @@ const runHostedIterationWithBrowser = async (
     }
     // EFTW-128: open the environment's page first, so the tool read in
     // `buildBuiltInTools` finds its tools; a failure here is a set-up failure.
-    const startPageSession = await openIterationStartPage({
-      page: environmentPage,
+    await page.open({
       harness: Boolean(resolvedExecution.harness),
       browserAdvertised: Boolean(browserApprovalDelivery),
       box: browserSandboxBinding ?? sandboxBinding,
       bearer: bearerNow(convexAuthToken),
-      projectId:
-        builtInTarget && "projectId" in builtInTarget
-          ? builtInTarget.projectId
-          : undefined,
-      iterationId: iterationId ? String(iterationId) : undefined,
+      target: builtInTarget,
+      iterationId,
       browserProfileId: resolvedExecution.browserProfileId,
       ...(abortSignal ? { signal: abortSignal } : {}),
     });
     builtInTools = await buildBuiltInTools(
       sandboxBinding,
       browserSandboxBinding,
-      startPageSession,
     );
 
     const prepareTurn = (previewSkillTarget?: SuiteRunRecorder["previewSkillTarget"]) => prepareChatV2({
@@ -8601,7 +8594,10 @@ const runHostedIterationWithBrowser = async (
   // local path) so a single "tool was called" check covers widget-initiated
   // calls whether authored as an expected tool call or a predicate.
   const toolsCalledByPromptWithWidgets = mergeToolCallsByPromptIndex(
-    mergeViewToolEvidence(toolsCalledByPrompt, browser.viewToolCalls ?? []),
+    mergeViewToolEvidence(
+      page.evidence(toolsCalledByPrompt, { expectedToolCalls, promptTurns }),
+      browser.viewToolCalls ?? [],
+    ),
     widgetToolCallsByPromptIndex(browser.browserInteractionSteps),
   );
   const failOnToolError = failsOnToolError(

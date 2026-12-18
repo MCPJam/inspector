@@ -210,11 +210,12 @@ vi.mock(
     };
   },
 );
-const startPageSpy = vi.hoisted(() =>
-  vi.fn(async (_args: unknown) => undefined as unknown),
-);
-vi.mock("../eval-start-page.js", () => ({
-  openIterationStartPage: (args: unknown) => startPageSpy(args),
+const ensureSessionSpy = vi.hoisted(() => vi.fn());
+vi.mock("../../../utils/built-in-tools/browser.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../utils/built-in-tools/browser.js")
+  >()),
+  ensureHostedConversationSession: (args: unknown) => ensureSessionSpy(args),
 }));
 vi.mock("../../browserd/page-tools-peek.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../browserd/page-tools-peek.js")>()),
@@ -242,7 +243,6 @@ import {
   type ExecutionBudgetResolution,
 } from "@mcpjam/sdk/contract";
 import { defaultEvalExecutionBudgets } from "../../evals-runner.js";
-import { HarnessInfraSetupError } from "../../../utils/harness/harness-provider-error.js";
 import { EVAL_SANDBOX_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { PLAYGROUND_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { provisionEvalSandbox } from "../../../utils/computers/control-plane-client.js";
@@ -1283,23 +1283,33 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   }
 
   it("opens the environment's page on the desktop and hands Browser that session", async () => {
-    const page = { startUrl: "https://shop.example.com/" };
-    const handle = { bootId: "boot-1" };
-    startPageSpy.mockResolvedValueOnce(handle);
-    const { row } = await runPaired("paired", undefined, page);
+    const sendCommand = vi.fn(async () => ({
+      status: "ok",
+      result: { ok: true },
+    }));
+    const handle = { bootId: "boot-1", client: { sendCommand } };
+    ensureSessionSpy.mockResolvedValueOnce(handle);
+    const { row } = await runPaired("paired", undefined, {
+      startUrl: "https://shop.example.com/",
+    });
     expect(row.status).toBe("completed");
-    expect(startPageSpy).toHaveBeenCalledWith(
+    expect(ensureSessionSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        page,
-        harness: false,
-        browserAdvertised: true,
-        iterationId: "iter-1",
         projectId: "project-1",
-        box: expect.objectContaining({ sandboxRowId: "row-desktop" }),
+        logicalSessionId: "iter-1",
+        ownerKind: "eval_iteration",
+        target: expect.objectContaining({ sandboxRowId: "row-desktop" }),
       }),
     );
+    expect(sendCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: { kind: "navigate", url: "https://shop.example.com/" },
+      }),
+      "boot-1",
+      expect.anything(),
+    );
     // Opened BEFORE the one tool read, so the read finds the page's tools.
-    expect(startPageSpy.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(sendCommand.mock.invocationCallOrder[0]).toBeLessThan(
       boxSpies.peekPageTools.mock.invocationCallOrder[0]!,
     );
     expect(boxSpies.resolveHostTools.mock.calls[0]?.[1]).toMatchObject({
@@ -1308,17 +1318,16 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   });
 
   it("records a page that would not open as a set-up failure", async () => {
-    startPageSpy.mockRejectedValueOnce(
-      new HarnessInfraSetupError(
-        "The page https://shop.example.com/ did not open: net::ERR_NAME_NOT_RESOLVED",
-        { source: "sandbox_setup", code: "start_page_failed" },
-      ),
+    ensureSessionSpy.mockRejectedValueOnce(
+      new Error("desktop_not_advertised"),
     );
     const { row, release } = await runPaired("paired", undefined, {
       startUrl: "https://shop.example.com/",
     });
     expect(row.status).toBe("setup_failed");
-    expect(String(row.error)).toContain("did not open");
+    expect(String(row.error)).toContain(
+      "did not start: desktop_not_advertised",
+    );
     expect(String(row.errorDetails)).toContain("start_page_failed");
     expect(release).toHaveBeenCalled();
   });
