@@ -11111,7 +11111,8 @@
                             "tasks-input-request-keys-unique",
                             "tasks-input-requests-complete",
                             "tasks-listen-no-progress-or-log",
-                            "tasks-partial-update-keeps-unanswered"
+                            "tasks-partial-update-keeps-unanswered",
+                            "tasks-undeclared-unknown-task-rejected"
                           ]
                         },
                         {},
@@ -18895,7 +18896,8 @@
                         "tasks-input-request-keys-unique",
                         "tasks-input-requests-complete",
                         "tasks-listen-no-progress-or-log",
-                        "tasks-partial-update-keeps-unanswered"
+                        "tasks-partial-update-keeps-unanswered",
+                        "tasks-undeclared-unknown-task-rejected"
                       ]
                     },
                     {},
@@ -19175,7 +19177,8 @@
                         "tasks-input-request-keys-unique",
                         "tasks-input-requests-complete",
                         "tasks-listen-no-progress-or-log",
-                        "tasks-partial-update-keeps-unanswered"
+                        "tasks-partial-update-keeps-unanswered",
+                        "tasks-undeclared-unknown-task-rejected"
                       ]
                     },
                     {},

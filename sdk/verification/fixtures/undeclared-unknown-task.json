@@ -1,0 +1,185 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "tasks-undeclared-unknown-task-rejected",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-tasks",
+      "commit": "09781e83a0ff0367b7df591ceb21ad9562d0e229",
+      "path": "specification/2026-07-28/tasks.md",
+      "lines": "793-795",
+      "excerptSha256": "b4e1e1d60e2d937a2d38fe506b6bf6ac815e0b3efbdaf24de3f2144b0ddd0075"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-tasks",
+      "commit": "09781e83a0ff0367b7df591ceb21ad9562d0e229",
+      "path": "specification/2026-07-28/tasks.md",
+      "lines": "797-799",
+      "excerptSha256": "5e3d4fc87722b717fd766281ba701b034c36540fa037f281bd475cd11716a8a7"
+    },
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/basic/index.mdx",
+      "lines": "388-393",
+      "excerptSha256": "b1396bb70a8d8fbe7fc095502619a0d1243e9a50f03d769fd8af46c7c285b904"
+    }
+  ],
+  "ruling": {
+    "id": "CQT-185-B",
+    "decidedOn": "2026-12-18",
+    "reading": "either-on-get",
+    "alternative": "capability-first"
+  },
+  "fixtures": [
+    {
+      "id": "get-32021-on-400",
+      "method": "tasks/get",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32021
+      },
+      "expected": "passed",
+      "contested": false,
+      "ifCapabilityFirst": "passed"
+    },
+    {
+      "id": "get-32021-on-200",
+      "method": "tasks/get",
+      "answer": {
+        "kind": "serverError",
+        "status": 200,
+        "code": -32021
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "get-32602",
+      "method": "tasks/get",
+      "answer": {
+        "kind": "serverError",
+        "status": 200,
+        "code": -32602
+      },
+      "expected": "passed",
+      "contested": true,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "get-32602-on-400",
+      "method": "tasks/get",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32602
+      },
+      "expected": "passed",
+      "contested": true,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "get-32601",
+      "method": "tasks/get",
+      "answer": {
+        "kind": "serverError",
+        "status": 200,
+        "code": -32601
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "get-served",
+      "method": "tasks/get",
+      "answer": {
+        "kind": "served"
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "update-32021-on-400",
+      "method": "tasks/update",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32021
+      },
+      "expected": "passed",
+      "contested": false,
+      "ifCapabilityFirst": "passed"
+    },
+    {
+      "id": "update-32021-on-200",
+      "method": "tasks/update",
+      "answer": {
+        "kind": "serverError",
+        "status": 200,
+        "code": -32021
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "update-32602",
+      "method": "tasks/update",
+      "answer": {
+        "kind": "serverError",
+        "status": 200,
+        "code": -32602
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "update-served",
+      "method": "tasks/update",
+      "answer": {
+        "kind": "served"
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "cancel-32021-on-400",
+      "method": "tasks/cancel",
+      "answer": {
+        "kind": "serverError",
+        "status": 400,
+        "code": -32021
+      },
+      "expected": "passed",
+      "contested": false,
+      "ifCapabilityFirst": "passed"
+    },
+    {
+      "id": "cancel-32602",
+      "method": "tasks/cancel",
+      "answer": {
+        "kind": "serverError",
+        "status": 200,
+        "code": -32602
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    },
+    {
+      "id": "cancel-served",
+      "method": "tasks/cancel",
+      "answer": {
+        "kind": "served"
+      },
+      "expected": "failed",
+      "contested": false,
+      "ifCapabilityFirst": "failed"
+    }
+  ]
+}
