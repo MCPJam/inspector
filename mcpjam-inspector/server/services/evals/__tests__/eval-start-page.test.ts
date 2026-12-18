@@ -298,15 +298,29 @@ describe("iterationPage.guardInteraction", () => {
       }
     ).browser_act.execute({ verb }, {});
 
-  it("refuses clicking and typing when the page leaves interaction off", async () => {
+  it.each([
+    "click",
+    "type",
+    "press",
+    "drag",
+    "select",
+    "fill_form",
+    "accept_dialog",
+  ])("refuses %s without running it when interaction is off", async (verb) => {
+    act.mockClear();
     const guarded = (await opened({ startUrl: URL })).guardInteraction(tools());
-    expect(await run(guarded, "click")).toEqual({
+    expect(await run(guarded, verb)).toEqual({
       error: expect.stringMatching(
-        /^interaction_not_allowed: .*"click" was not run/,
+        new RegExp(`^interaction_not_allowed: .*"${verb}" was not run`),
       ),
     });
-    expect(await run(guarded, "fill_form")).toHaveProperty("error");
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it("still scrolls, hovers and dismisses dialogs when interaction is off", async () => {
+    const guarded = (await opened({ startUrl: URL })).guardInteraction(tools());
     expect(await run(guarded, "scroll")).toEqual({ did: "scroll" });
+    expect(await run(guarded, "hover")).toEqual({ did: "hover" });
     expect(await run(guarded, "dismiss_dialog")).toEqual({
       did: "dismiss_dialog",
     });
@@ -317,5 +331,36 @@ describe("iterationPage.guardInteraction", () => {
     const set = tools();
     expect(allowed.guardInteraction(set)).toBe(set);
     expect(iterationPage(undefined).guardInteraction(set)).toBe(set);
+  });
+});
+
+describe("iterationPage.evidence", () => {
+  it("grades a run with a page but no open session (a harness) as before", () => {
+    const calls = [[{ toolName: "browser_observe", arguments: {} }]];
+    expect(iterationPage({ startUrl: URL }).evidence(calls, {})).toBe(calls);
+  });
+});
+
+describe("openEvalStartPage after the page opened", () => {
+  it("starts the run when a tool-revision read is rejected", async () => {
+    const browser = fakeBrowser(ok(revision(1)));
+    vi.mocked(browser.handle.client.sendCommand).mockImplementation(
+      async (command: BrowserCommand) => {
+        if (command.action.kind === "navigate") return ok(revision(1));
+        throw new Error("socket hang up");
+      },
+    );
+
+    const opened = await openEvalStartPage({
+      startUrl: URL,
+      ensure: browser.ensure,
+      ...clock(),
+    });
+
+    expect(opened).toEqual({
+      handle: browser.handle,
+      revision: revision(1),
+      toolsSettled: false,
+    });
   });
 });

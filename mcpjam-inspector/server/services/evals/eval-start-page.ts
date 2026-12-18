@@ -143,13 +143,19 @@ export async function openEvalStartPage(
   const deadline = now() + (args.waitMs ?? START_PAGE_TOOL_WAIT_MS);
   while (now() < deadline) {
     await sleep(args.pollMs ?? START_PAGE_TOOL_POLL_MS, args.signal);
-    const read = await send({ kind: "observe", mode: "webmcp_revision" });
+    // A failed read is not a failed page: the page opened, and the tool read
+    // that follows reports what is there. A cancelled run still stops here.
+    let read: BrowserdCommandResponse;
+    try {
+      read = await send({ kind: "observe", mode: "webmcp_revision" });
+    } catch (error) {
+      if (args.signal?.aborted) throw error;
+      return { handle, revision, toolsSettled: false };
+    }
     const next =
       read.status === "ok" && read.result.ok
         ? read.result.webmcpTools
         : undefined;
-    // A failed read is not a failed page: the page opened, and the tool read
-    // that follows reports what is there.
     if (!next) return { handle, revision, toolsSettled: false };
     if (next.revision === revision.revision && next.hash === revision.hash) {
       return { handle, revision: next, toolsSettled: true };
@@ -323,7 +329,8 @@ export function iterationPage(page: EvalEnvironmentPage | undefined) {
     },
     /** Grading's view of every turn's calls; `test` is the authored case. */
     evidence(calls: ToolCall[][], test: unknown): ToolCall[][] {
-      if (!page) return calls;
+      // No open page (a harness iteration) grades exactly as before.
+      if (!page || !session) return calls;
       return pageToolEvidence(calls, {
         pageToolNames,
         namedByChecks: toolNamesNamedByCase(test),

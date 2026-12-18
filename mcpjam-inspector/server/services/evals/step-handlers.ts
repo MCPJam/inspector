@@ -341,7 +341,8 @@ export function buildHostedStepHandlers(
 
     const messages = acc.messageHistory.slice(messagesBefore);
     const spans = acc.capturedSpans.slice(spansBefore);
-    const toolCalls = viewToolEvidenceForStep(ctx.extractToolCalls(messages), ctx.browser.viewToolCalls?.slice(viewCallsBefore) ?? []);
+    const followUpCalls = ctx.extractToolCalls(messages);
+    const toolCalls = viewToolEvidenceForStep(ctx.pageToolEvidence?.(followUpCalls) ?? followUpCalls, ctx.browser.viewToolCalls?.slice(viewCallsBefore) ?? []);
     const toolErrors = extractToolErrors({
       spans,
       messages: messages as Array<{ role: string; content: unknown }>,
