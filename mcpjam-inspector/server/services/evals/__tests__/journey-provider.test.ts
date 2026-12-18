@@ -2,10 +2,43 @@ import { MCPClientManager } from "@mcpjam/sdk";
 import { createHmac } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { hostedFixture } from "../journey-provider.js";
+import { ConvexHttpClient } from "convex/browser";
+import { createSuiteRunRecorder } from "../recorder.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("stops the replacement worker before iteration dispatch", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://some.convex.site");
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-only-inspector-service-token");
+  const fixture = hostedFixture({
+    serverId: "server",
+    authorizationDigest: "a".repeat(64),
+  });
+  const convexClient = new ConvexHttpClient("https://some.convex.cloud");
+  vi.spyOn(convexClient, "query").mockResolvedValue({
+    runtimeSummary: { attemptId: "A" },
+  });
+  const mutation = vi
+    .spyOn(convexClient, "mutation")
+    .mockRejectedValue(new Error("Disposable run already started"));
+  const recorder = createSuiteRunRecorder({
+    convexClient,
+    runId: "run",
+    suiteId: "suite",
+    fixture,
+  });
+  await expect(
+    recorder.beginExecutionAttempt?.({
+      caseCount: 1,
+      repetitionCount: 1,
+      renderConcurrencyLimit: 1,
+      modelIdentifiers: [],
+    }),
+  ).resolves.toBe(false);
+  expect(mutation).toHaveBeenCalledOnce();
 });
 
 it.each(["miss", "quarantine", "transport", "decode", "readback"])(
@@ -46,6 +79,21 @@ it.each(["miss", "quarantine", "transport", "decode", "readback"])(
         /^Could not verify the disposable test account\. Review the Journey before retrying\.$/,
       );
     }
+    const convexClient = new ConvexHttpClient("https://some.convex.cloud");
+    const update = vi.spyOn(convexClient, "mutation").mockResolvedValue(null);
+    const recorder = createSuiteRunRecorder({
+      convexClient,
+      runId: "run",
+      suiteId: "suite",
+      fixture,
+    });
+    await recorder.finalize({ status: "completed" });
+    expect(update).toHaveBeenCalledWith(
+      "testSuites:updateTestSuiteRun",
+      expect.objectContaining({
+        status: scenario === "miss" ? "completed" : "failed",
+      }),
+    );
   },
 );
 

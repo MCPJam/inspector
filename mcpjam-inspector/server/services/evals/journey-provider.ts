@@ -25,6 +25,7 @@ export function hostedFixture(pin: FixturePin) {
     unavailable();
   const url = origin + "/journey-fixture/v1";
   let started = false;
+  let resultVerified = false;
   let write: (() => Promise<void>) | undefined;
   const handler = createMcpHandler(
     () => {
@@ -53,6 +54,7 @@ export function hostedFixture(pin: FixturePin) {
   );
   return {
     serverId: pin.serverId,
+    hasVerifiedResult: () => resultVerified,
     bind(config: MCPServerConfig): MCPServerConfig {
       new Headers(config.requestInit?.headers).forEach(unavailable);
       if (
@@ -162,6 +164,7 @@ export function hostedFixture(pin: FixturePin) {
         verdict.outcome !== (observed ? "verified" : "failed")
       )
         unavailable();
+      resultVerified = true;
       return { value: result.value, missed: !observed };
     },
   };

@@ -163,7 +163,7 @@ export type SuiteRunRecorder = {
     repetitionCount: number;
     renderConcurrencyLimit: number;
     modelIdentifiers: Array<{ provider: string; model: string }>;
-  }): Promise<void>;
+  }): Promise<void | false>;
   executionAttemptIdFor?(iterationId: string): string | undefined;
   hostConfigIdFor?(iterationId: string): string | undefined;
   nativeStartRefusalFor?(iterationId: string): Error | undefined;
@@ -289,6 +289,7 @@ function isSuiteRunEnvironmentSnapshot(
 }
 
 export const createSuiteRunRecorder = ({
+  fixture,
   liveSkillsEnabled,
   recordClimbEvidence,
   convexClient,
@@ -300,6 +301,7 @@ export const createSuiteRunRecorder = ({
   runId: string;
   liveSkillsEnabled?: true;
   recordClimbEvidence?: boolean;
+  fixture?: BenchmarkLaunch["fixture"];
 }): SuiteRunRecorder => {
   let runDeleted = false; // Track if run was deleted
   let runtimeAttempt:
@@ -392,6 +394,7 @@ export const createSuiteRunRecorder = ({
         );
         if (!currentRunResult.ok) {
           runtimeAttemptFailure = currentRunResult.error;
+          if (fixture) return false;
           return;
         }
         const currentRun = currentRunResult.value;
@@ -409,12 +412,14 @@ export const createSuiteRunRecorder = ({
         );
         if (!beginResult.ok) {
           runtimeAttemptFailure = beginResult.error;
+          if (fixture) return false;
           return;
         }
         runtimeAttempt = { attemptId, monotonicStartedAt: performance.now() };
       } catch (error) {
         runtimeAttemptFailure = error;
         warnRuntimeFailure("[evals] Failed to begin runtime telemetry", error);
+        if (fixture) return false;
       }
     },
     async startIteration({
@@ -606,6 +611,10 @@ export const createSuiteRunRecorder = ({
       });
     },
     async finalize({ status, summary, notes, stopReason }) {
+      if (fixture && status === "completed" && !fixture.hasVerifiedResult()) {
+        status = "failed";
+        summary = undefined;
+      }
       // Drop this run's shadow-mismatch bookkeeping FIRST, and unconditionally.
       //
       // `shadow-mismatch.ts` keeps a per-run dedupe set so one comparison is
@@ -665,6 +674,7 @@ export const createSuiteRunRecorder = ({
           const errorMessage =
             error instanceof Error ? error.message : String(error);
 
+          if (fixture) throw error;
           // Check if run was deleted/not found
           if (
             errorMessage.includes("not found") ||
@@ -1148,6 +1158,7 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const recorder = createSuiteRunRecorder({
+    fixture: benchmark?.fixture,
     liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
     recordClimbEvidence: Boolean(experiment),
     convexClient,

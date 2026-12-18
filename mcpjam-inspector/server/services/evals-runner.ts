@@ -4813,7 +4813,7 @@ export const runEvalSuiteWithAiSdk = async ({
             }),
         ).values(),
       );
-      await recorder.beginExecutionAttempt({
+      const admitted = await recorder.beginExecutionAttempt({
         caseCount: tests.length,
         // Cases may configure different repeat counts. This is the total
         // number of iteration rows expected for the whole attempt.
@@ -4821,6 +4821,7 @@ export const runEvalSuiteWithAiSdk = async ({
         renderConcurrencyLimit: MAX_CONCURRENT_RENDER_CHECKS,
         modelIdentifiers,
       });
+      if (admitted === false) return;
     }
     const creditStop: RunStop = { exhausted: false };
     const replyConnectionLimit = createConcurrencyLimiter(MAX_CONCURRENT_RENDER_CHECKS);
