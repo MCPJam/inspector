@@ -338,7 +338,7 @@ export function CaniuseCapabilityPage({
                                 : `${coverage.full} of ${coverage.probed} probed clients fully support this capability.`}
                       </p>
                     </div>
-                    <div className="border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
+                    <div className="caniuse-summary-divider border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
                       <p className="text-sm font-medium text-foreground">
                         Published results
                       </p>
