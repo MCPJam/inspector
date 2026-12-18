@@ -21,7 +21,7 @@ Click the pill to open the **Clients** tab in the server detail modal for the fu
 
 The server detail modal has a **Clients** tab (alongside Config, Overview, Tools, and History). It shows a per-host breakdown:
 
-- **Status**: **Supported** (green dot), **Not verified** (amber dot), or **Unsupported** (amber dot). These UI statuses map from the underlying `CompatVerdict` values (`works`, `degraded`, `blocked`, and `unknown`) returned by `@mcpjam/sdk/host-compat`.
+- **Status**: **Supported** (green dot), **Not verified** (amber dot), **Unsupported** (amber dot), or no status when data is incomplete or analysis failed. These UI statuses map from the underlying `CompatVerdict` values (`works`, `degraded`, `blocked`, and `unknown`) returned by `@mcpjam/sdk/host-compat`.
 - **Findings**: Click the summary line to expand the full list of findings for that host. Each finding shows:
   - A severity icon (blocker, degraded, or info).
   - A title and detail explaining what's affected and why.
@@ -63,7 +63,7 @@ When a tool declares an `oauth2` security scheme (in `securitySchemes` or `_meta
 
 ## Verdicts in detail
 
-The compatibility engine (used by `@mcpjam/sdk/host-compat` and `mcpjam compat`) computes four `CompatVerdict` values. In the Clients tab, `works` (without a protocol-version mismatch) renders as **Supported**, `degraded` and `blocked` render as **Unsupported**, and `unknown` or a protocol-version mismatch renders as **Not verified**.
+The compatibility engine (used by `@mcpjam/sdk/host-compat` and `mcpjam compat`) computes four `CompatVerdict` values. In the Clients tab, `works` renders as **Supported**, `degraded` and `blocked` render as **Unsupported**, and a protocol-version mismatch renders as **Not verified**. Any other `unknown` host shows no status.
 
 ### Works (Supported)
 
@@ -85,14 +85,15 @@ A hard blocker makes the server unusable in this host. Currently this only fires
 Transport and auth blockers (for example, a local stdio server that a cloud host can't reach) are intentionally omitted from the report. A local dev server is expected not to be reachable from ChatGPT or Copilot, flagging it would be noise during development.
 </Note>
 
-### Unknown (Not verified)
+### Unknown
 
 The report doesn't have enough information. This happens when:
 
 - The tool list hasn't loaded yet (the pill shows "Checking compatibility…" briefly after connect).
 - Every `resources/read` call for the server's widgets failed, so the capability scan couldn't run.
+- The server's negotiated protocol version isn't in the host profile's `supportedProtocolVersions` (shown as **Not verified** in the Clients tab).
 
-Unknown is not the same as Works: the report withholds a verdict rather than guess.
+In the Clients tab, any `unknown` host without a protocol-version mismatch shows no status; when tools fail to load or the widget scan fails, the tab shows "Couldn't complete compatibility checks. Host status is unavailable." Unknown is not the same as Works: the report withholds a verdict rather than guess.
 
 ## Provenance and confidence
 
