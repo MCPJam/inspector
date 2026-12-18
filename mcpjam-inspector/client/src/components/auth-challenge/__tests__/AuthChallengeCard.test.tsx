@@ -1,19 +1,24 @@
+import type { ReactElement } from "react";
 import { expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { createServer } from "@/test/factories";
+import { withPageServices } from "@/test/page-services";
+import { AUTH_CHALLENGE_PERMANENT_MESSAGE } from "@/shared/auth-challenge";
 import {
   AuthChallengeCard,
   authChallengeConnectMessage,
 } from "../AuthChallengeCard";
 import type { AuthChallengeCard as Card } from "@/lib/auth-challenge-lifecycle";
 
-const connect = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth-challenge-lifecycle", () => ({
-  AUTH_CHALLENGE_PERMANENT_MESSAGE: "The shared permanent notice.",
-  connectAuthChallenge: connect,
-  dismissAuthChallenge: vi.fn(),
-  useAuthChallengeCards: () => [],
-}));
+// The surface's sign-in, which the card connects through.
+const connect = vi.fn();
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: withPageServices({ signIn: { connect } }) });
 
 it.each([true, false])(
   "keeps Connect retryable without an extra approval promise (readOnly=%s)",
@@ -76,7 +81,7 @@ it.each([true, false])(
 
 it("reports a repeated challenge with the same notice as the call surfaces", () => {
   expect(authChallengeConnectMessage({ kind: "permanent" })).toBe(
-    "The shared permanent notice.",
+    AUTH_CHALLENGE_PERMANENT_MESSAGE,
   );
 });
 

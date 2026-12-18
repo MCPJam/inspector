@@ -5,10 +5,7 @@ import {
 } from "@/lib/chat-auth-recovery";
 import { Button } from "@mcpjam/design-system/button";
 import { useState } from "react";
-import {
-  useAuthChallengeNoticeStore,
-  useChatAuthChallengeCards,
-} from "@/lib/auth-challenge-lifecycle";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import {
   AuthChallengeCard,
   authChallengeConnectMessage,
@@ -24,14 +21,15 @@ export function ChatAuthChallengeCards({
 }: {
   toolCallIds: readonly string[];
 }) {
-  const cards = useChatAuthChallengeCards(toolCallIds);
+  const { signIn } = useClientPageServices();
+  const cards = signIn.useChatCards(toolCallIds);
   const recoveryFailures = useChatAuthRecoveryFailures().filter(
     (item) =>
       !item.dismissed &&
       item.toolCallId &&
       toolCallIds.includes(item.toolCallId),
   );
-  const notices = useAuthChallengeNoticeStore((state) => state.notices);
+  const notices = signIn.useNotices();
   const [message, setMessage] = useState<string | null>(null);
   const messageNotices = toolCallIds
     .map((id) => notices[id])

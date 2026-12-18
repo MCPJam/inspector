@@ -1,4 +1,7 @@
-import { useComposerForms } from "@/components/elicitation/composer-form-store";
+import {
+  useComposerForms,
+  useComposerFormsApi,
+} from "@/components/elicitation/composer-form-store";
 import { useExtensionLaunchHealth } from "@/lib/use-extension-launch-health";
 import type { ExtensionLaunchObservation, ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { withModelAppResources } from "./model-app-resources";
@@ -620,6 +623,7 @@ function ModelApp({
     [ownedHost, context.snapshot],
   );
   const hostInputPending = useComposerForms(marker.workspaceId).length > 0;
+  const composerForms = useComposerFormsApi();
   const queue = useRef(Promise.resolve());
   if (error)
     return (
@@ -673,6 +677,7 @@ function ModelApp({
                 );
                 return answer;
               },
+              composerForms,
               { name, arguments: args },
               context?.onInputPending,
             )

@@ -9,9 +9,7 @@ import {
 } from "react";
 import { ElicitationDialog } from "../ElicitationDialog";
 import { UrlElicitationConsent } from "./UrlElicitationConsent";
-import {
-  useMrtrElicitationStore,
-} from "@/stores/mrtr-elicitation-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 /* ------------------------------------------------------------------ *
  * Single-active-dialog election (multi-mount safety)
@@ -110,12 +108,8 @@ export function __resetMrtrHostElection(): void {
  */
 export function MrtrElicitationHost() {
   const isPrimary = useIsPrimaryMrtrHost();
-  const connect = useMrtrElicitationStore((s) => s.connect);
-  const rounds = useMrtrElicitationStore((s) => s.rounds);
-  const responding = useMrtrElicitationStore((s) => s.responding);
-  const respond = useMrtrElicitationStore((s) => s.respond);
-  const collection = useMrtrElicitationStore((s) => s.collection);
-  const setCollection = useMrtrElicitationStore((s) => s.setCollection);
+  const { connect, rounds, responding, respond, collection, setCollection } =
+    useClientPageServices().useMrtrElicitation();
 
   useEffect(() => connect(), [connect]);
 
