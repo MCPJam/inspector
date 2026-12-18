@@ -419,11 +419,24 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       body.messages.some(
         (message) => message.method === "subscriptions/listen",
       );
+    const refusals = new Map<RpcId, GateRefusal>();
+    for (const call of requests) {
+      const refused = await decide(
+        stillOpen,
+        connectorId,
+        window,
+        call,
+        args.userId,
+      );
+      if (refused) refusals.set(call.id, refused);
+    }
+    // A refused batch has no forwarded entries. Keep its frames in Logs
+    // without presenting them to turn readers as unconfirmed calls.
     // Each call's ledger id, minted now so its frames carry it from the
     // first: JSON-RPC ids repeat across requests, these never do.
     // A call sent is found by itself, its answer by its JSON-RPC id.
     const entryIds = new Map<unknown, string>();
-    for (const call of requests) {
+    for (const call of refusals.size ? [] : requests) {
       const id = randomUUID();
       entryIds.set(call, id).set(call.id, id);
     }
@@ -455,17 +468,6 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     );
     for (const message of body.messages) frame("send", message);
 
-    const refusals = new Map<RpcId, GateRefusal>();
-    for (const call of requests) {
-      const refused = await decide(
-        stillOpen,
-        connectorId,
-        window,
-        call,
-        args.userId,
-      );
-      if (refused) refusals.set(call.id, refused);
-    }
     if (refusals.size > 0) {
       // Each call with its own reason; one held back for its batch was not
       // recorded. The ledger keeps calls by tool name, so a call with none
