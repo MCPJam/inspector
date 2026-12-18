@@ -562,7 +562,12 @@ async function runAssertStep(
     });
     return;
   }
-  if (requiresToolReceipt(step.assertion.type) && webLedgerIncomplete(state.messages)) {
+  const scope = assertionScope(state, step.assertion);
+  if (
+    scope.resultsCaptured === undefined &&
+    requiresToolReceipt(step.assertion.type) &&
+    webLedgerIncomplete(state.messages)
+  ) {
     const reason = "The turn's tool call record is incomplete.";
     state.assertionResults.push({
       stepId: step.id,
@@ -577,7 +582,7 @@ async function runAssertStep(
   // exact position (point-in-time).
   // A pinned call is graded as returned; its reason, which can quote it, keeps the placeholder.
   const [result] = scrubCaseSecrets(evaluateWithPinnedResults(
-    snapshotTranscript(state, assertionScope(state, step.assertion)),
+    snapshotTranscript(state, scope),
     [step.assertion],
     state.pinnedCalls,
   ));
