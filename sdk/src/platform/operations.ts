@@ -196,6 +196,10 @@ import {
   updateSessionNoteOperation,
 } from "./review-operations.js";
 import {
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
+} from "./eval-persona-accounts.js";
+import {
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,
@@ -19986,6 +19990,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,

@@ -69,9 +69,20 @@ describe("GET project Coverage", () => {
       journeyIds: ["journey"],
       results,
     };
+    const legacy = {
+      ...row,
+      goalId: "legacy",
+      name: "Save changes",
+      sources: [
+        { url: "https://example.org/save", title: "Save guide" },
+        { url: "https://example.org/api" },
+      ],
+      possibleGap: false,
+    };
     query
       .mockResolvedValueOnce({
         page: [
+          legacy,
           {
             ...row,
             notes: "private",
@@ -90,7 +101,7 @@ describe("GET project Coverage", () => {
         limit: 50,
         cursor: "a+b",
       }),
-    ).resolves.toEqual({ items: [row], nextCursor: "next" });
+    ).resolves.toEqual({ items: [legacy, row], nextCursor: "next" });
     expect(getFunctionName(query.mock.calls[0][0])).toBe(
       "journeys:getProjectCoverage",
     );

@@ -592,6 +592,8 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "post /projects/{projectId}/eval-benchmarks/plan",
       "post /projects/{projectId}/eval-benchmarks/pin",
       "post /projects/{projectId}/eval-benchmarks/run",
+      "get /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts",
+      "put /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts",
       "get /projects/{projectId}/eval-coverage",
       "post /projects/{projectId}/eval-goals/decide",
       "post /projects/{projectId}/eval-goals/review",
