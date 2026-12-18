@@ -120,6 +120,7 @@ export type WebClientTurnInput = {
    */
   connectorWaitMs?: number;
   connectorPollMs?: number;
+  remainingTurnMs?: () => number;
   /**
    * The reply and its calls, as soon as the conversation is read and before
    * the turn lets go of its browser, so nothing after it delays the reply.
@@ -356,7 +357,9 @@ export async function runWebClientTurn(
       ) {
         const remaining = waitUntil - Date.now();
         if (remaining <= 0) break;
-        await pause(Math.min(remaining, input.connectorPollMs ?? CONNECTOR_POLL_MS), input.signal);
+        const delay = Math.min(remaining, input.connectorPollMs ?? CONNECTOR_POLL_MS);
+        if (input.remainingTurnMs && delay >= input.remainingTurnMs()) break;
+        await pause(delay, input.signal);
         input.signal?.throwIfAborted();
         if (Date.now() >= waitUntil) break;
         answer = await desk.request(request);

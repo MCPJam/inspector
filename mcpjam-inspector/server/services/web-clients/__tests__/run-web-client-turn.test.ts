@@ -94,8 +94,9 @@ function environment(): WebClientEnvironment {
 
 const ALLOW: WebTurnApproval = { requireToolApproval: false, answer: "deny" };
 
-function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = environment()) {
+function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = environment(), remainingTurnMs?: () => number) {
   return runWebClientTurn({
+    ...(remainingTurnMs ? { remainingTurnMs } : {}),
     runtimeId: "claude-web",
     projectId: "project-1",
     serverIds: ["orders"],
@@ -111,6 +112,19 @@ function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = env
 }
 
 describe("runWebClientTurn", { timeout: 90_000 }, () => {
+  it("reports capacity when another poll would exhaust the eval budget", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const request = vi.spyOn(desk, "request")
+      .mockResolvedValueOnce({ outcome: "wait", reason: "connector_busy" })
+      .mockResolvedValue({ outcome: "wait", reason: "account_not_signed_in" });
+    expect(await turn(ALLOW, env, () => 1)).toMatchObject({
+      ok: false, grantFailure: { reason: "connector_busy" },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("waits for an active connector and requests reconnect on sign-out", async () => {
     const { desk } = fixtureDesk();
     const env = environment();

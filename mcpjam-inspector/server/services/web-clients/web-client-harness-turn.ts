@@ -283,6 +283,7 @@ export async function runWebClientHarnessTurn(
         : {}),
       environment,
       ...(options.abortSignal ? { signal: options.abortSignal } : {}),
+      ...(options.remainingTurnMs ? { remainingTurnMs: options.remainingTurnMs } : {}),
       // Only an eval asks for pictures of the vendor's page; the Playground never pays for them.
       evidence: Boolean(options.evalIterationId && options.onWebTurnEvidence),
       // claude.ai can show the reply before the App's frame: a tool that declares an App means one is coming.
