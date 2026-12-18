@@ -507,13 +507,14 @@ const eligible = {
 it("plans and rechecks an approved Journey on the pinned connection without prefetching files", async () => {
   vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
   const api = client("fixture-agent");
+  const tools = [{ name: "lookup", inputSchema: { type: "object" as const }, annotations: { readOnlyHint: true as const } }];
   const server = await startSkillsFixture({
+    tools,
     skills: [{
       root: "orders/lookup", name: "lookup", description: "Find an order.",
       body: "Read routing.md.", files: [{ path: "routing.md", content: "Alpha" }],
     }],
   });
-  const tools = [{ name: "lookup", inputSchema: { type: "object" as const }, annotations: { readOnlyHint: true } }];
   const preview = { kind: "preview", serverId: "orders", buildId: "1.0.0", catalogHash: previewCatalogHash(tools) };
   const source = {
     ...eligible,
@@ -527,12 +528,10 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
   const host = vi.spyOn(hosts, "loadSuiteHostConfig").mockResolvedValue({ name: "pinned" });
   const open = vi.spyOn(hosted, "createManualHostedConnection").mockImplementation(async () => {
     const manager = new MCPClientManager();
-    vi.spyOn(manager, "listTools").mockResolvedValue({ tools });
     await manager.connectToServer("orders", {
       url: server.url,
       clientCapabilities: withSkillsExtensionCapability(getDefaultClientCapabilities()),
     });
-    expect(manager.getInitializationInfo("orders")?.serverVersion?.version).toBe(preview.buildId);
     return { manager, body: {}, convexAuthToken: "delegated" };
   });
   query.mockImplementation(async (_, { skillScope }) => skillScope
@@ -578,6 +577,7 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
     await expect(api.planEvalBenchmark({ projectId, body: selection })).rejects.toMatchObject({ status: 409 });
     expect(mutation).toHaveBeenCalledTimes(2);
     expect(server.received.filter((r) => r.method === "skills/list")).toHaveLength(5);
+    expect(server.received.filter((r) => r.method === "tools/list")).toHaveLength(5);
     expect(server.received.some((r) => r.method === "resources/read")).toBe(false);
   } finally {
     await server.close();

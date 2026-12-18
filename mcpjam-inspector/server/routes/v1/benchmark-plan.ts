@@ -6,7 +6,10 @@ import type {
   PlatformBenchmarkPlan,
 } from "@mcpjam/sdk/platform";
 import { HOSTED_MODE } from "../../config.js";
-import { assertBenchmarkSkillTarget, BenchmarkSkillRefusal } from "../../services/evals/benchmark-skill-scope.js";
+import {
+  assertBenchmarkSkillTarget,
+  BenchmarkSkillRefusal,
+} from "../../services/evals/benchmark-skill-scope.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
 import { observeBenchmarkSkillScope } from "../../services/evals/preview-skill-turn.js";
 import { unsupportedJourneyLaunch } from "../../services/evals/scripted-journey-launch.js";
@@ -52,7 +55,10 @@ const plan = makeFunctionReference<
   Omit<PlanEvalBenchmarkBody, "discoverSkills" | "excludedSkillUris"> & {
     projectId: string;
   },
-  PlatformBenchmarkPlan & { skillDiscoveryEligible?: true; skillEndpointDigest?: string }
+  PlatformBenchmarkPlan & {
+    skillDiscoveryEligible?: true;
+    skillEndpointDigest?: string;
+  }
 >("testSuites:planBenchmark");
 
 function stale(
@@ -82,10 +88,8 @@ export async function planBenchmark(
 
   // Only Convex can establish eligibility, including membership, feature
   // access, automatic grading, isolation and the registered target.
-  const { skillDiscoveryEligible, skillEndpointDigest, ...initial } = await convex.query(
-    plan,
-    request,
-  );
+  const { skillDiscoveryEligible, skillEndpointDigest, ...initial } =
+    await convex.query(plan, request);
   if (discoverSkills === false || (!skillDiscoveryEligible && !required))
     return initial;
   const [cell] = initial.cells;
@@ -109,8 +113,11 @@ export async function planBenchmark(
     return initial;
   }
   const { environmentId, mock, preview } = cell;
-  const target = mock ? { mockVersion: mock.version }
-    : skillEndpointDigest ? { endpointDigest: skillEndpointDigest } : stale();
+  const target = mock
+    ? { mockVersion: mock.version }
+    : skillEndpointDigest
+      ? { endpointDigest: skillEndpointDigest }
+      : stale();
   if (
     skillScope &&
     (skillScope.environmentId !== environmentId ||
@@ -179,13 +186,14 @@ export async function planBenchmark(
       },
     });
     if (skillScope && !isDeepStrictEqual(observed, skillScope)) stale();
-    const { skillDiscoveryEligible: _, skillEndpointDigest: approvedEndpoint, ...reviewed } = await convex.query(
-      plan,
-      {
-        ...request,
-        skillScope: observed,
-      },
-    );
+    const {
+      skillDiscoveryEligible: _,
+      skillEndpointDigest: approvedEndpoint,
+      ...reviewed
+    } = await convex.query(plan, {
+      ...request,
+      skillScope: observed,
+    });
     if (
       reviewed.planHash !== initial.planHash ||
       approvedEndpoint !== skillEndpointDigest ||
