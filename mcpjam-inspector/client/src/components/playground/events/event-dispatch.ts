@@ -14,6 +14,7 @@ export interface EventBinding {
   subscriptionId: string;
   logicalId: string;
   serverName: string;
+  serverId?: string;
   eventName: string;
   instructions: string;
   enabled: boolean;

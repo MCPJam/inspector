@@ -1,3 +1,4 @@
+import { eventAgent } from "@/components/playground/events/event-agent-bridge";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createCompareBroadcast } from "../compare-broadcast";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -411,6 +412,22 @@ function Harness({
 }
 
 describe("MultiModelPlaygroundCard", () => {
+  it("sends an event to a hidden model card with the original turn metadata and drops it on close", async () => {
+    const paneId = "model:" + String(model.id);
+    const {unmount} = render(<Harness active={false} />);
+    const agent = eventAgent(paneId);
+    expect(agent?.blockedReason).toBeNull();
+    mockUseChatSession.sendMessage.mockResolvedValueOnce(true);
+    const event = { name: "build.failed", receivedAt: 1, origin: "server" as const };
+    expect(await agent?.send("Report this", () => true, event)).toBe(true);
+    expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      text: "Report this", eventAtTurn: event, isCurrent: expect.any(Function),
+    }));
+    expect(await agent?.send("Stale", () => false, event)).toBe(false);
+    unmount();
+    expect(eventAgent(paneId)).toBeNull();
+  });
+
   it("shows its own session's form request and answers it on that session", async () => {
     const previous = mockUseChatSession.pendingElicitations;
     onTestFinished(() => {

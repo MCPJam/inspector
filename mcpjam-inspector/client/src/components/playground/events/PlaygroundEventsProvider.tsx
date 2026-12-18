@@ -203,10 +203,15 @@ export function useRuntime(
         current.current.bindings.find((binding) => binding.id === id),
       agent: () => eventAgent(paneId),
       authorize,
-      connected: (binding) =>
-        !current.current.rowsError &&
-        current.current.servers[binding.serverName]?.connectionStatus ===
-          "connected",
+      connected: (binding) => {
+        const server = current.current.servers[binding.serverName];
+        return (
+          !current.current.rowsError &&
+          server?.connectionStatus === "connected" &&
+          (!binding.serverId ||
+            ("serverId" in server && server.serverId === binding.serverId))
+        );
+      },
       received: (id, entry) =>
         setBindings((previous) =>
           previous.map((binding) =>
@@ -235,7 +240,10 @@ export function useRuntime(
           ),
         ),
     });
-  const updateSubscriptions = (subscriptions: EventsSubscriptionView[]) => {
+  const updateSubscriptions = (
+    subscriptions: EventsSubscriptionView[],
+    snapshot = false,
+  ) => {
     const update = (previous: PlaygroundEventBinding[]) =>
       previous.map((binding) => {
         const subscription = subscriptions.find(
@@ -243,7 +251,13 @@ export function useRuntime(
         );
         return subscription
           ? { ...binding, subscription, logicalId: logicalIdOf(subscription) }
-          : binding;
+          : snapshot && binding.subscription
+            ? {
+                ...binding,
+                enabled: false,
+                notice: "Subscription unavailable. Reconnect the event.",
+              }
+            : binding;
       });
     // A following feed frame can arrive before React renders this snapshot.
     current.current.bindings = update(current.current.bindings);
@@ -252,7 +266,7 @@ export function useRuntime(
   const listener: Listener | null =
     enabled && bindings.some((binding) => binding.subscription)
       ? {
-          onSubscriptionsSnapshot: updateSubscriptions,
+          onSubscriptionsSnapshot: (rows) => updateSubscriptions(rows, true),
           onSubscription: (subscription) => updateSubscriptions([subscription]),
           onNewEntries: (entries) => {
             const own = entries.filter((entry) =>
@@ -520,6 +534,7 @@ export function useRuntime(
       subscriptionId: subscription.id,
       logicalId: logicalIdOf(subscription),
       serverName: server.serverName,
+      serverId: server.serverId,
       eventName: event.name,
       instructions,
       event,
@@ -571,6 +586,7 @@ export function useRuntime(
             subscriptionId: subscription.id,
             logicalId: logicalIdOf(subscription),
             serverName: server.serverName,
+            serverId: server.serverId,
             eventName: event.name,
             event,
             subscription,
@@ -613,6 +629,7 @@ export function useRuntime(
         subscriptionId: id,
         logicalId: id,
         serverName: server.serverName,
+        serverId: server.serverId,
         eventName: event.name,
         event,
         instructions,
@@ -749,9 +766,11 @@ export function useRuntime(
     agentScope,
     pane,
     unavailable:
-      pane && (pane.events?.unavailable || !pane.events || !agent)
-        ? "This pane is unavailable. Check its client and server settings."
-        : null,
+      pane?.environmentId && !enabled && !accessError
+        ? "Managed events are unavailable. Check your project access and try again."
+        : pane && (pane.events?.unavailable || !pane.events || !agent)
+          ? "This pane is unavailable. Check its client and server settings."
+          : null,
     agentBlockedReason:
       agent?.blockedReason ??
       (!agent ? "Select an agent to connect this event." : null),

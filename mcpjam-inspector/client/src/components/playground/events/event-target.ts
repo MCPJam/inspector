@@ -48,7 +48,9 @@ export async function readCatalog(
   const page = async (cursor?: string) => {
     if (!pane?.environmentId) return loadEventsCatalog(serverName, cursor);
     if (!server || !projectId || !pane.hostId)
-      throw new Error("Check the environment and try again.");
+      throw new Error(
+        "Couldn’t load events. Check the environment’s client and server, then try again.",
+      );
     if (server.source === "plugin")
       throw new Error(
         "Plugin servers don’t support event subscriptions. Choose a project server.",
