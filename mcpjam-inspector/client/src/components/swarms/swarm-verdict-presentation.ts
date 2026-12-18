@@ -70,6 +70,16 @@ export function swarmAttemptExecution(
   return outcome === "queued" ? "pending" : outcome;
 }
 
+const gradeLabels = {
+  passed: "Goal met",
+  failed: "Goal not met",
+  gradingFailed: "Grading failed",
+  unavailable: "Grading unavailable",
+  inconclusive: "Inconclusive",
+  grading: "Grading",
+};
+export type SwarmGradeKey = keyof typeof gradeLabels;
+
 export function sessionStatusPresentation(
   outcome: SwarmAttemptCellOutcome,
   verdict?: SwarmSessionVerdict,
@@ -77,32 +87,48 @@ export function sessionStatusPresentation(
 ) {
   const execution = swarmAttemptExecution(outcome, verdict, errorCode);
   const { label, Icon } = executionDisplay[execution];
-  if (execution === "running") {
-    return { label, Icon, iconClassName: "animate-spin motion-reduce:animate-none" };
+  if (execution === "pending" || execution === "running") {
+    const iconClassName =
+      execution === "running" ? "animate-spin motion-reduce:animate-none" : undefined;
+    return { label, execution, executionLabel: label, grade: null, gradeKey: null, Icon, iconClassName };
   }
-  if (execution === "pending") return { label, Icon };
   if (execution === "canceled") {
-    return { label: `${label} · Not graded`, Icon };
+    return {
+      label: `${label} · Not graded`,
+      execution,
+      executionLabel: label,
+      grade: "Not graded",
+      gradeKey: null,
+      Icon,
+    };
   }
-  let grade = "Not graded";
-  if (verdict?.verdict === "passed") grade = "Goal met";
-  else if (verdict?.verdict === "failed") grade = "Goal not met";
+  let gradeKey: SwarmGradeKey | null = null;
+  if (verdict?.verdict === "passed") gradeKey = "passed";
+  else if (verdict?.verdict === "failed") gradeKey = "failed";
   else if (
     verdict?.reason === "judgeErrored" ||
     verdict?.reason === "criteriaGradingErrored"
   ) {
-    grade = "Grading failed";
+    gradeKey = "gradingFailed";
   } else if (verdict?.reason === "gradingUnavailable") {
-    grade = "Grading unavailable";
+    gradeKey = "unavailable";
   } else if (verdict?.verdict === "inconclusive") {
-    grade = "Inconclusive";
+    gradeKey = "inconclusive";
   } else if (
     verdict?.grading.state === "queued" ||
     verdict?.grading.state === "running"
   ) {
-    grade = "Grading";
+    gradeKey = "grading";
   }
-  return { label: `${label} · ${grade}`, Icon };
+  const grade = gradeKey ? gradeLabels[gradeKey] : "Not graded";
+  return {
+    gradeKey,
+    label: `${label} · ${grade}`,
+    execution,
+    executionLabel: label,
+    grade,
+    Icon,
+  };
 }
 export function verdictBadge(verdict?: SwarmSessionVerdict) {
   return {
