@@ -181,7 +181,7 @@ it("uses the connector read for the hold, and rejects receipts from another leas
     turnId: "turn",
   });
   expect(service.read).toHaveBeenCalledTimes(1);
-  const args = { marker: "fixture" };
+  const args = { marker: "fixture", nested: { $ref: "#/example" } };
   const call = {
     ...keys,
     held: true,
@@ -210,7 +210,14 @@ it("uses the connector read for the hold, and rejects receipts from another leas
     action: "recordBatch",
     connectorId: hold.connectorId,
     leaseId: keys.leaseId,
-    calls: [{ jsonrpcId: "9", args, argsHash: row.argsHash, toolName: "echo" }],
+    calls: [
+      {
+        jsonrpcId: "9",
+        argsJson: JSON.stringify(args),
+        argsHash: row.argsHash,
+        toolName: "echo",
+      },
+    ],
   });
   const refused = {
     ...row,
@@ -228,13 +235,24 @@ it("uses the connector read for the hold, and rejects receipts from another leas
     state: "error",
   });
   service.read
-    .mockResolvedValueOnce({ entries: [row, other], cursor: "next" })
+    .mockResolvedValueOnce({
+      entries: [{ ...row, argsJson: JSON.stringify(args) }, other],
+      cursor: "next",
+    })
     .mockResolvedValueOnce({ entries: [], cursor: "end" })
     .mockResolvedValueOnce({ entries: [refused], cursor: null });
-  expect(await gate.forTurn(keys.leaseId, keys.turnId)).toEqual([row, refused]);
+  expect(await gate.forTurn(keys.leaseId, keys.turnId)).toEqual([
+    { ...row, arguments: args },
+    refused,
+  ]);
   expect(service.read.mock.calls.slice(1)).toEqual([
     [{ action: "webToolCallPage", turnId: keys.turnId }],
     [{ action: "webToolCallPage", turnId: keys.turnId, cursor: "next" }],
     [{ action: "webToolCallPage", turnId: keys.turnId, cursor: "end" }],
   ]);
+  service.read.mockResolvedValueOnce({
+    entries: [{ ...row, argsJson: "{" }],
+    cursor: null,
+  });
+  await expect(gate.forTurn(keys.leaseId, keys.turnId)).rejects.toThrow();
 });
