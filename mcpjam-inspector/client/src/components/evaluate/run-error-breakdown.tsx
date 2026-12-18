@@ -11,7 +11,7 @@ import type {
 } from "./run-error-breakdown-model";
 
 const CAUSE_STEPS: Record<RunErrorCause, string> = {
-  notStarted: "Fix the setup problem.",
+  notStarted: "Review the recorded error below and update your suite setup.",
   serverUnreachable: "Check that your MCP server is running and reachable.",
   serverError: "Inspect the failing trace and your MCP server logs.",
   testInput: "Update the tool inputs saved in the failing test case.",
