@@ -55,7 +55,11 @@ const table = loadFixtureTable(
   z.object({
     ...tableHeader,
     gap: z.string(),
-    awaitingRuling: z.object({ id: z.string() }),
+    ruling: z.object({
+      id: z.string(),
+      decidedOn: z.string(),
+      reading: z.string(),
+    }),
     fixtures: z.array(Fixture).min(1),
   })
 );
@@ -100,9 +104,13 @@ function optionsOf(fixture: Fixture): ExtensionTasksFixtureOptions {
 }
 
 describe("tasks-get-status-valid replays the Lean-checked table", () => {
-  it("names the transition gap and the open question", () => {
+  it("names the transition gap and the ruling that scopes it", () => {
     expect(table.check).toBe(ID);
-    expect(table.awaitingRuling.id).toBe("TASK-A1");
+    expect(table.ruling).toEqual({
+      id: "TASK-A1",
+      decidedOn: "2026-12-18",
+      reading: "2025-11-25-only",
+    });
     expect(table.gap).toContain("No check grades status transitions");
   });
 

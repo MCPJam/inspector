@@ -54,11 +54,7 @@ import { legacyInitializeVersion } from "./legacy-initialize-version.js";
 import { gradeToolOutputSchemas } from "./tool-output-schema.js";
 import { runLegacyToolOutputSchemaCheck } from "./legacy-tool-output-schema.js";
 import { readUnsupportedVersionData } from "./unsupported-version-data.js";
-import {
-  headerMismatchAwaitsRuling,
-  markAwaitingRuling,
-  subscriptionAckAwaitsRuling,
-} from "./awaiting-ruling.js";
+import { firstTaggedBeforeAck } from "./subscription-ack-order.js";
 import {
   SERVER_INFO_META_KEY,
   isWellFormedIdentity,
@@ -331,7 +327,7 @@ const MODERN_CHECK_METADATA = {
     category: "protocol",
     title: "Protocol Version Header Mismatch",
     description:
-      "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020.",
+      "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020, or -32022 from a server that doesn't support the header's revision.",
   },
   "modern-method-header-mismatch": {
     id: "modern-method-header-mismatch",
@@ -569,7 +565,7 @@ const MODERN_CHECK_METADATA = {
     category: "transport",
     title: "Subscription Acknowledgement Ordering",
     description:
-      "A subscriptions/listen stream acknowledges before it emits any notification.",
+      "A subscriptions/listen stream acknowledges before it sends any other message carrying the subscription's ID.",
   },
   "modern-subscription-filter-and-tagging": {
     id: "modern-subscription-filter-and-tagging",
@@ -1652,33 +1648,31 @@ async function runProtocolVersionHeaderMismatchCheck(
     );
   }
 
+  // PVH-A1 (ruled 18 Dec): a server that supports only the envelope's
+  // revision meets the unsupported-version MUST too, and the spec gives no
+  // order, so -32022 passes like -32020.
   const { problems, error } = checkRejection(result, {
     status: 400,
-    code: HEADER_MISMATCH,
+    code:
+      jsonRpcError(result)?.code === UNSUPPORTED_PROTOCOL_VERSION
+        ? UNSUPPORTED_PROTOCOL_VERSION
+        : HEADER_MISMATCH,
   });
 
-  const graded =
-    problems.length > 0
-      ? failedResult(
-          meta,
-          Date.now() - startedAt,
-          `Mismatched MCP-Protocol-Version header was not rejected as required: ${problems.join(
-            "; "
-          )}`,
-          rejectionDetails(result, error)
-        )
-      : passedResult(
-          meta,
-          Date.now() - startedAt,
-          rejectionDetails(result, error)
-        );
-  return headerMismatchAwaitsRuling(result.status, error?.code)
-    ? markAwaitingRuling(
-        graded,
-        "PVH-A1",
-        "The server refused with HTTP 400 and -32022 (unsupported protocol version) rather than -32020 (header mismatch)"
+  return problems.length > 0
+    ? failedResult(
+        meta,
+        Date.now() - startedAt,
+        `Mismatched MCP-Protocol-Version header was not rejected as required (HTTP 400 with -32020, or -32022): ${problems.join(
+          "; "
+        )}`,
+        rejectionDetails(result, error)
       )
-    : graded;
+    : passedResult(
+        meta,
+        Date.now() - startedAt,
+        rejectionDetails(result, error)
+      );
 }
 
 async function runMethodHeaderMismatchCheck(
@@ -3429,21 +3423,20 @@ async function runSubscriptionAckOrderingCheck(
     );
   }
 
-  const graded = passedResult(meta, Date.now() - startedAt, {
+  const early = firstTaggedBeforeAck(observation, ackIndex);
+  if (early) {
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `Server sent ${early.method} carrying the subscription's ID before ${SUBSCRIPTION_ACK_METHOD} (message at frame ${early.index}, acknowledgement at frame ${ackIndex})`,
+      details
+    );
+  }
+
+  return passedResult(meta, Date.now() - startedAt, {
     ...details,
     notificationCount: notifications.length,
   });
-  return subscriptionAckAwaitsRuling(
-    observation,
-    ackIndex,
-    firstNotification?.index
-  )
-    ? markAwaitingRuling(
-        graded,
-        "SUB-A1",
-        `A message carrying the subscription's ID arrived before ${SUBSCRIPTION_ACK_METHOD}, though no change notification did`
-      )
-    : graded;
 }
 
 async function runSubscriptionFilterAndTaggingCheck(

@@ -4,6 +4,7 @@
  * `request`.
  */
 import type { EvalBacktestDraft } from "../contract/eval-backtest.js";
+import type { PlatformBenchmarkPlan } from "./eval-benchmarks.js";
 import { MockServerClient } from "./mock-client.js";
 import type {
   PlatformReviewAnchor,
@@ -76,6 +77,7 @@ type PreviewPin = { kind: "preview"; serverId: string; buildId: string; catalogH
 export type BenchmarkApprovalRef = { projectId:string;requestId:string };
 export type BenchmarkApproval = BenchmarkApprovalRef & {
   selection?: {
+    skillScope?: PlatformBenchmarkPlan["skillScope"];
     suiteId: string;
     caseIds: string[];
     environmentIds: string[];
@@ -94,7 +96,7 @@ export type BenchmarkApproval = BenchmarkApprovalRef & {
 
 export abstract class ReviewClient extends MockServerClient {
   requestBenchmarkApproval(
-    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];verificationOf?:string;limitMicros?:number;approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
+    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];skillScope?:PlatformBenchmarkPlan["skillScope"];verificationOf?:string;limitMicros?:number;approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
     options?:Options
   ):Promise<BenchmarkApprovalRef>{
     return this.request("POST", `${project(projectId)}/benchmark-approvals`, { body }, options);
