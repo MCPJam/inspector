@@ -1,11 +1,28 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as mount, screen, waitFor } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider, useSearchParams } from "react-router";
+import { PreviewNavigation, previewEditorSearch } from "../preview-navigation";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ScenarioEditor } from "../scenario-editor";
 import { journeySources, readJourneySources, type Revision } from "../authoring-api";
 
 const { save, query, useQueries } = vi.hoisted(() => ({ save: vi.fn(), query: vi.fn(), useQueries: vi.fn() }));
+vi.mock("@/components/ui/sidebar", async (original) => ({
+  ...(await original<object>()),
+  useSidebar: () => ({ isMobile: false }),
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function render(element: React.ReactElement) {
+  const router = createMemoryRouter([{ path: "*", element }], {
+    initialEntries: ["/evaluate/preview?goal=goal-1&revision=r1"],
+  });
+  return { ...mount(<RouterProvider router={router} />), router };
+}
 vi.mock("convex/react", () => ({
   useMutation: () => save,
   useConvex: () => ({ query, url: "https://example.convex.cloud" }),
@@ -52,6 +69,89 @@ beforeEach(() => {
   useQueries.mockReset().mockReturnValue({});
   vi.mocked(readJourneySources).mockReset();
   vi.mocked(readJourneySources).mockResolvedValue(journeySources(goal, persona));
+});
+
+function EditorRoute() {
+  const [params, setParams] = useSearchParams();
+  const revision = params.get("revision");
+  return (
+    <>
+      <PreviewNavigation projectId="project" access={{ preview: true, experiments: true }} />
+      {revision && (
+        <ScenarioEditor
+          key={revision}
+          projectId="project"
+          goal={goal}
+          revision={{ ...original, _id: revision }}
+          persona={persona}
+          onBack={() => setParams({})}
+          onSaved={(id) => setParams(previewEditorSearch(params, goal._id, id), { replace: true })}
+        />
+      )}
+    </>
+  );
+}
+
+function editJourney() {
+  const user = userEvent.setup();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+  const view = render(<EditorRoute />);
+  const title = screen.getByLabelText("Journey name");
+  fireEvent.change(title, { target: { value: "Edited journey" } });
+  const exit = () => {
+    screen.getByRole("link", { name: "Coverage" }).focus();
+    return user.keyboard("{Enter}");
+  };
+  return { ...view, title, exit, user, confirm, alert };
+}
+
+it("keeps the draft on keyboard Cancel and leaves only after discard", async () => {
+  const { title, exit, confirm, router } = editJourney();
+  await exit();
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(title).toBeVisible();
+  expect(title).toHaveValue("Edited journey");
+  expect(router.state.location.search).toContain("revision=r1");
+  confirm.mockReturnValue(true);
+  await exit();
+  expect(router.state.location.search).toBe("?tab=coverage");
+  expect(title).not.toBeInTheDocument();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("blocks exit during a save, permits its revision replace and guards subsequent edits", async () => {
+  const pending = Promise.withResolvers<{ revisionId: string }>();
+  save.mockReturnValue(pending.promise);
+  const { user, exit, confirm, alert, router } = editJourney();
+  await user.click(screen.getByRole("button", { name: "Save journey" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await exit();
+  expect(alert).toHaveBeenCalledOnce();
+  expect(router.state.location.search).toContain("revision=r1");
+  await act(async () => pending.resolve({ revisionId: "r2" }));
+  expect(router.state.location.search).toContain("revision=r2");
+  expect(router.state.historyAction).toBe("REPLACE");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenCalledOnce();
+  await user.type(screen.getByLabelText("Journey name"), " again");
+  await user.click(screen.getByRole("button", { name: "Back to Preview" }));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Journey name")).toHaveValue("Hotel search again");
+});
+
+it("does not replace the destination after the editor unmounts mid-save", async () => {
+  const pending = Promise.withResolvers<{ revisionId: string }>();
+  save.mockReturnValue(pending.promise);
+  const { user, unmount, router } = editJourney();
+  const navigation = vi.spyOn(router, "navigate");
+  await user.click(screen.getByRole("button", { name: "Save journey" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  unmount();
+  await router.navigate("/other");
+  await act(async () => pending.resolve({ revisionId: "r2" }));
+  expect(router.state.location.pathname).toBe("/other");
+  expect(navigation).toHaveBeenCalledTimes(1);
 });
 
 it("warns which case data will be replaced before writing an explicitly selected pin", async () => {

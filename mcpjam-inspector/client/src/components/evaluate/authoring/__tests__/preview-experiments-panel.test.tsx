@@ -8,6 +8,7 @@ import { PreviewExperimentsPanel } from "../preview-experiments-panel";
 
 const state = vi.hoisted(() => ({
   enabled: true,
+  mockReads: vi.fn(),
   navigate: vi.fn(),
   query: vi.fn(),
   mutate: vi.fn(),
@@ -19,12 +20,17 @@ vi.mock("@/lib/app-route-context", () => ({
 vi.mock("convex/react", () => ({
   useQuery: (ref: never, args: unknown) =>
     state.query(getFunctionName(ref), args),
-  useQueries: () => ({}),
+  useQueries: (queries: Record<string, {query: never; args: {mockId?: string}}>) => {
+    for (const {query, args} of Object.values(queries)) {
+      if (args.mockId) state.mockReads(getFunctionName(query), args);
+    }
+    return {};
+  },
   useMutation: () => state.mutate,
 }));
 vi.mock("@/lib/feature-flags", () => ({
   useFeatureFlagEnabled: (key: string) =>
-    key === "climbs-enabled" && state.enabled,
+    key === "mock-servers-enabled" || (key === "climbs-enabled" && state.enabled),
 }));
 vi.mock("@/lib/app-navigation", async (orig) => ({
   ...(await orig<object>()),
@@ -84,6 +90,7 @@ const detail: ClimbDetail = {
 
 beforeEach(() => {
   state.enabled = true;
+  state.mockReads.mockClear();
   state.navigate.mockReset();
   state.query.mockReset().mockImplementation((name) => {
     if (name === "climbs:listForProject")
@@ -129,6 +136,33 @@ it("keeps keyboard selection, baseline, round evidence and Back in the project",
   expect(state.navigate).toHaveBeenLastCalledWith(
     `${base}/preview?tab=experiments&benchmark=s1`,
   );
+});
+
+it.each([
+  ["pending", undefined],
+  ["stale", null],
+  ["different project", { ...detail, climb: { ...detail.climb, projectId: "other" } }],
+  ["different Benchmark", { ...detail, climb: { ...detail.climb, suiteId: "other" } }],
+  ["different climb", { ...detail, climb: { ...detail.climb, _id: "other" } }],
+] as const)("skips linked mock reads when %s, including after access changes", (_, unavailable) => {
+  const view = () => (
+    <MemoryRouter initialEntries={[`${base}/preview?tab=experiments&benchmark=s1&climb=c1&signIn=m1`]}>
+      <PreviewExperimentsPanel projectId={projectId} suiteId="s1" climbId="c1" />
+    </MemoryRouter>
+  );
+  const deny = () => state.query.mockImplementation(name => name === "climbs:get" ? unavailable : undefined);
+  deny();
+  const { rerender } = render(view());
+  expect(state.mockReads).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
+  state.query.mockImplementation(name => name === "climbs:get" ? detail : undefined);
+  rerender(view());
+  expect(state.mockReads).toHaveBeenCalledWith("climbs:get", { climbId: "c1", mockId: "m1" });
+  state.mockReads.mockClear();
+  deny();
+  rerender(view());
+  expect(state.mockReads).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
 });
 
 it("recovers from denied access without showing a decision", () => {

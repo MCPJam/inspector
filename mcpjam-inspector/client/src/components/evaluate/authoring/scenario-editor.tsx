@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useConvex, useMutation } from "convex/react";
 import isEqual from "fast-deep-equal";
 import { useConvexAccessToken } from "@/hooks/use-convex-access-token";
+import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { convexErrMessage } from "@/lib/convex-error";
 import { ArrowLeft, Check, Save } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -89,17 +90,23 @@ export function ScenarioEditor({
       (step) => step.kind !== "prompt" || step.prompt.trim(),
     );
   const canSave = !saving && valid && !invalidDraft && sources && (!savedRevision || dirty);
-  const back = () => {
-    if (
-      (!dirty && !invalidDraft) ||
-      window.confirm("Leave this journey without saving your changes?")
-    )
-      onBack();
-  };
+  const editor = useRef<HTMLDivElement>(null);
+  const savedId = useRef<string | null>(null);
+  useUnsavedChangesGuard(
+    dirty || invalidDraft || saving,
+    undefined,
+    "Leave this journey without saving your changes?",
+    saving,
+    (current, next, action) =>
+      action === "REPLACE" && current.pathname === next.pathname &&
+      savedId.current !== null &&
+      new URLSearchParams(next.search).get("revision") === savedId.current,
+    "Wait for this journey to finish saving before leaving.",
+  );
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 px-6 py-6">
+    <div ref={editor} className="mx-auto w-full max-w-4xl space-y-6 px-6 py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="ghost" size="sm" onClick={back} disabled={saving}>
+        <Button variant="ghost" size="sm" onClick={onBack} disabled={saving}>
           <ArrowLeft />
           Back to Preview
         </Button>
@@ -147,6 +154,8 @@ export function ScenarioEditor({
                   idempotencyKey: retry.current.key,
                 });
                 retry.current = undefined;
+                if (!editor.current) return;
+                savedId.current = result.revisionId;
                 onSaved(result.revisionId);
               } catch (cause) {
                 const message = convexErrMessage(
@@ -161,6 +170,7 @@ export function ScenarioEditor({
                     : message,
                 );
               } finally {
+                savedId.current = null;
                 setSaving(false);
               }
             }}
