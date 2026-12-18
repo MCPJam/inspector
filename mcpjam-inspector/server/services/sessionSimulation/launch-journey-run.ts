@@ -695,7 +695,7 @@ async function createAndStartJourneyRun(
         // the pinned snapshot rather than the host's current live config.
         // Secrets/headers stay live-resolved by the authorize batch.
         const connection = buildHostConnectionPins(host, WEB_STREAM_TIMEOUT_MS);
-        const { manager, serverNamesById } = await createAuthorizedManager(
+        const { manager } = await createAuthorizedManager(
           deps.callerContext,
           // Per-SESSION: `managerFactory` runs once per session attempt,
           // and the authorize batch it drives resolves live credentials —
@@ -756,8 +756,7 @@ async function createAndStartJourneyRun(
         // used by normal requests, and populates the SDK's tool cache before
         // `prepareChatV2` runs. The manager remains owned by this session and
         // is disposed only after the session finishes.
-        const connectedServerNames = serverIds.map(id => serverNamesById?.[id]?.trim() || id);
-        hooks?.onConnecting?.(connectedServerNames);
+        hooks?.onConnecting?.();
         try {
           await Promise.all(
             serverIds.map((serverId) => manager.listTools(serverId)),
