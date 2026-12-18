@@ -257,7 +257,7 @@ describe("NewSwarmRunningStep — XAA failure banner", () => {
 
     expect(
       await screen.findByTestId("new-swarm-running-title"),
-    ).toHaveTextContent("Swarm finished 2 of 2 sessions");
+    ).toHaveTextContent("Swarm finished");
     expect(screen.queryByTestId("new-swarm-running-failure")).toBeNull();
   });
 

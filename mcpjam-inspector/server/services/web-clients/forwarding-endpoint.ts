@@ -30,6 +30,8 @@ import {
   nativeResponseHeaders,
 } from "../../utils/harness/forwarding/native-wire.js";
 import { webClientsRelay } from "./public-origin.js";
+import { GATE_COPY, decide, paramsOf, toolUseIdOf } from "./forwarding-gate.js";
+import { trackExchange } from "./forwarding-exchange.js";
 import { logger } from "../../utils/logger.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import type {
@@ -44,7 +46,6 @@ import {
   webClientsEnabledFor,
 } from "./endpoint-auth.js";
 import {
-  connectorTag,
   webClientRecorder,
   webClientScope,
   type WebClientRecorder,
@@ -70,13 +71,11 @@ import {
   hashPayload,
   webClientToolCallLedger,
   type DurableToolCallLedger,
-  type LedgerState,
   type ToolCallLedger,
 } from "./tool-call-ledger.js";
 import { publishTurnCall, turnCallOf, turnOutcomeOf } from "./turn-calls.js";
 import {
   webClientTurnWindows,
-  type TurnWindow,
   type TurnWindowStore,
 } from "./turn-windows.js";
 
@@ -116,20 +115,13 @@ const REFUSED = -32000;
 const SOURCE = "web-clients.forwarding";
 
 const COPY = {
-  noTurn:
-    "No MCPJam run is using this connector, so the tool call was not sent. Start a run in MCPJam, then send the prompt again.",
-  denied:
-    "MCPJam's tool approval did not allow this call, so it was not sent. Change the approval in MCPJam, then send the prompt again.",
-  approvalFailed:
-    "MCPJam could not check this tool call, so it was not sent. Send the prompt again.",
+  noTurn: GATE_COPY.noTurn,
   notRecorded:
     "MCPJam could not record this tool call, so it was not sent. Send the prompt again.",
   unknownOutcome:
     "MCPJam could not tell whether this project's MCP server ran this tool call. Check what the tool did before you send the prompt again.",
   roundedNumber:
     "This tool call has a number MCPJam can't check exactly, so it was not sent. Send the number as a string instead.",
-  noToolName:
-    "This tool call names no tool, so it was not sent. Send it again with a tool name.",
   batchHeld:
     "This request was not sent because a tool call in the same batch was refused. Send it again on its own.",
   invalid:
@@ -182,18 +174,6 @@ function bearerToken(header: string | undefined): string | undefined {
 
 function isToolCall(message: RpcMessage): message is RpcRequest {
   return isRequest(message) && message.method === "tools/call";
-}
-
-function paramsOf(message: RpcMessage): Record<string, unknown> {
-  return isRecord(message.params) ? message.params : {};
-}
-
-/** claude.ai's id for the model's tool use, on every call it makes. */
-function toolUseIdOf(params: Record<string, unknown>): string | undefined {
-  const value = isRecord(params._meta)
-    ? params._meta["claudecode/toolUseId"]
-    : undefined;
-  return typeof value === "string" && value ? value : undefined;
 }
 
 const META = "io.modelcontextprotocol/";
@@ -348,42 +328,6 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     return { connector, userId: verified.userId };
   };
 
-  /** Undefined when the call may go; otherwise the reason it may not. */
-  const decide = async (
-    connectorId: string,
-    window: TurnWindow | undefined,
-    call: RpcRequest,
-    userId: string | undefined,
-  ): Promise<string | undefined> => {
-    if (!window) return COPY.noTurn;
-    const params = paramsOf(call);
-    if (typeof params.name !== "string" || !params.name) return COPY.noToolName;
-    const toolUseId = toolUseIdOf(params);
-    let decision;
-    try {
-      decision = await window.approve({
-        connectorId,
-        turnId: window.turnId,
-        jsonrpcId: call.id,
-        toolName: params.name,
-        arguments: params.arguments,
-        ...(toolUseId ? { toolUseId } : {}),
-        ...(userId ? { userId } : {}),
-      });
-    } catch (error) {
-      reportRouteFailure("Web connector tool approval failed", error, {
-        source: SOURCE,
-        hop: "mcpjam_internal",
-      });
-      return COPY.approvalFailed;
-    }
-    if (!decision.allow) return decision.reason.trim() || COPY.denied;
-    // The turn may have ended while the approval was pending.
-    return turns.active(connectorId)?.turnId === window.turnId
-      ? undefined
-      : COPY.noTurn;
-  };
-
   /** `turnOpen` is set when the request carries tool calls, which go only under their turn. */
   const send = async (
     target: UpstreamTarget,
@@ -449,7 +393,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       body.messages.some((message) => message.method === "subscriptions/listen");
     const refusals = new Map<RpcId, string>();
     for (const call of body.messages.filter(isToolCall)) {
-      const reason = await decide(connectorId, window, call, args.userId);
+      const reason = await decide(turns, connectorId, window, call, args.userId);
       if (reason) refusals.set(call.id, reason);
     }
     // A refused batch has no forwarded entries. Keep its frames in Logs
@@ -509,62 +453,12 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       return answerAll(body, () => COPY.noUpstream, REFUSED, 502, frame);
     }
 
-    type Outcome = Parameters<ToolCallLedger["settle"]>[1];
-    const outcomeOf = (
-      state: Exclude<LedgerState, "forwarded">,
-      upstreamStatus?: number,
-      resultHash?: string,
-    ): Outcome => ({
-      state,
-      ...(upstreamStatus ? { upstreamStatus } : {}),
-      ...(resultHash ? { resultHash } : {}),
-    });
-    /** A call sent on and not settled yet, with the answer seen for it if the ledger refused that. */
-    type Pending = { entryId: string; durableId?: string; seen?: Outcome };
-    const warn = (what: string, error: unknown) =>
-      logger.warn(`[web-clients] ${what}`, {
-        connector: connectorTag(connectorId),
-        message: error instanceof Error ? error.message : String(error),
-      });
-    const release = () =>
-      target
-        .release?.()
-        .catch((error: unknown) =>
-          warn("the upstream connection was not released", error),
-        );
-    const settleDurable = (durableId: string | undefined, outcome: Outcome) => {
-      // An unsettled record reads as ambiguous: the safe direction for recovery.
-      if (durableId)
-        deps.durableLedger
-          ?.settle(durableId, outcome)
-          .catch((error: unknown) => warn("a call was not settled durably", error));
-    };
-    const pending = new Map<RpcId, Pending>();
-    /** Whether the ledger here took the outcome. */
-    const settle = (call: Pending, outcome: Outcome): boolean => {
-      let recorded = true;
-      try {
-        ledger.settle(call.entryId, outcome);
-      } catch (error) {
-        recorded = false;
-        warn("a forwarded call could not be settled", error);
-      }
-      // The durable copy keeps its first outcome, so it is sent only that one.
-      settleDurable(call.durableId, outcome);
-      call.durableId = undefined;
-      return recorded;
-    };
-    let finished = false;
-    const finish = (state: "lost" | "error", upstreamStatus?: number) => {
-      if (finished) return;
-      finished = true;
-      // An answer the ledger refused earlier is offered again before "lost".
-      for (const call of pending.values())
-        settle(call, call.seen ?? outcomeOf(state, upstreamStatus));
-      pending.clear();
-      void release();
-    };
-
+    const { finish, receive, refuse, track } = trackExchange(
+      connectorId,
+      target,
+      ledger,
+      deps.durableLedger,
+    );
     // Recorded before anything is sent, so a call lost mid-flight stays on
     // record as uncertain, and recovery after a restart reads the durable copy.
     const calls = body.messages.filter(isToolCall).map((call) => {
@@ -585,13 +479,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     const durableIds: Array<string | undefined> = [];
     // Recorded but never sent: each record gets the error the vendor gets.
     const refuseCalls = (reason: string) => {
-      const settling = new Set(
-        Array.from(pending.values(), (call) => call.durableId),
-      );
-      finish("error");
-      for (const durableId of durableIds)
-        if (!settling.has(durableId))
-          settleDurable(durableId, { state: "error" });
+      refuse(durableIds);
       return answerAll(
         body,
         (id) => (callIds.has(id) ? reason : COPY.batchHeld),
@@ -626,7 +514,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
           id: entryIds.get(call.jsonrpcId),
           ...(durableId ? { durableId } : {}),
         });
-        pending.set(call.jsonrpcId, { entryId: entry.id, durableId });
+        track(call.jsonrpcId, entry.id, durableId);
       });
     } catch (error) {
       reportRouteFailure("Web connector call could not be recorded", error, {
@@ -712,18 +600,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       kind: bodyKind(response.headers.get("content-type")),
       onMessage: (message) => {
         frame("receive", message);
-        const id = answerId(message);
-        const call = id === undefined ? undefined : pending.get(id);
-        if (id === undefined || call === undefined || !isRecord(message))
-          return;
-        const failed = "error" in message;
-        call.seen ??= outcomeOf(
-          failed ? "error" : "result",
-          status,
-          hashPayload(failed ? message.error : message.result),
-        );
-        // Only once the ledger took it: the exchange's end offers it again.
-        if (settle(call, call.seen)) pending.delete(id);
+        receive(message, status);
       },
       onEnd: () => finish("lost", status),
     });

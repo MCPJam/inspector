@@ -84,6 +84,17 @@ describe("describeProviderRateLimit", () => {
 });
 
 describe("describeSwarmAttemptFailure", () => {
+  it("points to Replay when the session has recorded app interactions", () => {
+    const error = describeSwarmAttemptFailure(
+      "Error: View is unavailable",
+      undefined,
+      "Your provider",
+      undefined,
+      "session-with-replay",
+    );
+    expect(error.oneLine).toContain("Open Replay to review recorded interactions.");
+  });
+
   it.each([SPONSORSHIP_REJECTED_MESSAGE, SPONSORSHIP_UNCONFIRMED_MESSAGE])(
     "preserves the recorded billing guidance after a sponsorship rejection",
     (message) => {
