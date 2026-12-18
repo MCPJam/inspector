@@ -161,17 +161,16 @@ export function resolveChatSelection(args: {
 
 function streamModelMatches(selection: ModelSelection, model: RailModel): boolean {
   // The picker saves custom:<slug>/<name> but streams custom:<slug>:<name>.
-  // Only qualify the generic provider when the resolved route agrees with both.
+  // Playground omits the generic provider, but still supplies the resolved key.
   const row =
-    selection.source === "org" && model.provider &&
-    (model.provider === "custom" || selection.modelId.startsWith("custom:"))
+    selection.source === "org"
       ? /^(custom:[^:/]+):(.+)$/.exec(String(model.id))
       : null;
   if (!row) return Boolean(routingSelectionForModel(selection, model));
 
   const [, providerKey, name] = row;
   if (
-    model.provider !== "custom" ||
+    (model.provider !== undefined && model.provider !== "custom") ||
     model.orgProvider?.providerKey !== providerKey ||
     selection.modelId !== `${providerKey}/${name}`
   ) {
