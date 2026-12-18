@@ -97,6 +97,7 @@ export interface PlatformBenchmarkPlan {
       repetition: number;
       reason?: string;
       maximumMicros: number | null;
+      testAccount?: string;
       preview?: z.infer<typeof preview>;
       mock?: { mockId: string; version: number };
       estimate?: {

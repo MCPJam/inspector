@@ -6298,7 +6298,7 @@ const runLocalIteration = async ({
     stepState.reviewedToolChecks = reviewedToolChecks;
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
-    const stepOutcome = await executeStepsWithClientControls({
+    const driveIteration = () => executeStepsWithClientControls({
       setupFailure: capture?.setupFailure,
       steps,
       state: stepState,
@@ -6337,6 +6337,12 @@ const runLocalIteration = async ({
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
+    const fixture = recorder?.benchmarkJourney?.fixture;
+    if (fixture && (!recorder || !iterationId)) throw new Error("Missing Journey iteration.");
+    const execution = fixture && recorder && iterationId
+      ? await fixture.execute(String(recorder.runId), String(iterationId), abortSignal ?? new AbortController().signal, driveIteration)
+      : { value: await driveIteration(), missed: false };
+    const stepOutcome = execution.value;
     if (!resolvedExecution.harness) {
       await recordClimbToolObservation(
         recorder, iterationId, mcpClientManager, toolDeclarations, selectedServers,
@@ -6350,6 +6356,7 @@ const runLocalIteration = async ({
     stepResults = [...buildStepResultRecords(stepState, steps), ...frozenSkippedStepResults(test)];
     // §2: interact / widget-assert failures → the scripted-check gate below.
     stepScriptedFailures = buildStepScriptedCheckFailures(stepState);
+    if (execution.missed) stepScriptedFailures.push({ toolName: "complete_first", reason: "The first task was not completed as requested." });
     // The executor's own report comes first. A turn the engine saw cancelled
     // is cancelled whether or not the run's signal happens to read that way
     // from here — re-reading the signal is a second source of truth for a fact
@@ -8469,7 +8476,9 @@ const runHostedIterationWithBrowser = async (
     const fixture = recorder?.benchmarkJourney?.fixture;
     if (fixture) {
       if (!recorder || !iterationId) throw new Error("Missing Journey iteration.");
-      result = await fixture.execute(String(recorder.runId), String(iterationId), abortSignal ?? new AbortController().signal, driveIteration);
+      const execution = await fixture.execute(String(recorder.runId), String(iterationId), abortSignal ?? new AbortController().signal, driveIteration);
+      result = execution.value;
+      if (execution.missed) hostedStepScriptedFailures.push({ toolName: "complete_first", reason: "The first task was not completed as requested." });
     } else {
       result = await driveIteration();
     }
@@ -8552,7 +8561,7 @@ const runHostedIterationWithBrowser = async (
       );
   hostedStepSkippedSteps = stepState.skippedSteps;
   hostedStepResults = buildStepResultRecords(stepState, steps);
-  hostedStepScriptedFailures = buildStepScriptedCheckFailures(stepState);
+  hostedStepScriptedFailures.push(...buildStepScriptedCheckFailures(stepState));
 
   // Fold widget→host tool calls into each turn's actual-call set once (see the
   // local path) so a single "tool was called" check covers widget-initiated

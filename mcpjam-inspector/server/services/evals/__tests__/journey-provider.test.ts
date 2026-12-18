@@ -8,6 +8,47 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it.each(["miss", "quarantine", "transport", "decode", "readback"])(
+  "separates a clean miss from provider failures: %s",
+  async (scenario) => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://some.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-only-inspector-service-token");
+    const fixture = hostedFixture({
+      serverId: "server",
+      authorizationDigest: "a".repeat(64),
+    });
+    const sentinel = "PRIVATE_FIXTURE_SENTINEL";
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      const { action } = JSON.parse(String(init.body));
+      if (action === "claim") {
+        if (scenario === "transport") throw new Error(sentinel);
+        if (scenario === "decode") return new Response(sentinel);
+        return Response.json("lease");
+      }
+      if (action === "outcome")
+        return scenario === "readback"
+          ? new Response(sentinel)
+          : Response.json(false);
+      if (action === "restoration" && scenario === "quarantine")
+        return Response.json(false);
+      return Response.json(true);
+    });
+    const run = fixture.execute(
+      "run",
+      "iteration",
+      new AbortController().signal,
+      async () => "done",
+    );
+    if (scenario === "miss") {
+      await expect(run).resolves.toEqual({ value: "done", missed: true });
+    } else {
+      await expect(run).rejects.toThrow(
+        /^Could not verify the disposable test account\. Review the Journey before retrying\.$/,
+      );
+    }
+  },
+);
+
 it.each([false, true])(
   "offers only one task through MCP and verifies recovery (revoked: %s)",
   async (revoked) => {
@@ -52,7 +93,10 @@ it.each([false, true])(
           requestInit: { headers: { Authorization: "user" } },
         }),
       ).toThrow();
-      await manager.connectToServer("server", fixture.bind({ url, requestInit: { headers: {} } }));
+      await manager.connectToServer(
+        "server",
+        fixture.bind({ url, requestInit: { headers: {} } }),
+      );
       const inventory = await manager.listTools("server");
       expect(inventory.tools.map((t) => t.name)).toEqual(["complete_first"]);
       const execute = () =>
@@ -75,7 +119,8 @@ it.each([false, true])(
       if (revoked) await expect(execute()).rejects.toThrow();
       else
         expect(await execute()).toMatchObject({
-          content: [{ type: "text", text: "First task completed." }],
+          missed: false,
+          value: { content: [{ type: "text", text: "First task completed." }] },
         });
       await expect(execute()).rejects.toThrow();
       expect(actions).toEqual([

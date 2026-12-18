@@ -145,6 +145,12 @@ export const reviewedJourneyCapabilitySchema = z.union([
 ]);
 
 export const estimateEvalJourneySchema = z.strictObject({
+  testAccount: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Review a disposable test account in Agents. Requires a separate spending approval."
+    ),
   suiteId: id,
   caseId: id,
   revisionId: id,
@@ -155,9 +161,18 @@ const reviewedSelection = {
   selection: estimateEvalJourneySchema.extend({ projectId: id }),
 };
 export const runEvalJourneySchema = estimateEvalJourneySchema.extend({
+  allowanceId: id.optional().describe("Member-approved allowance for a disposable test account."),
   reviewedCapability: z.union([
     reviewedJourneyCapabilitySchema.options[0].extend(reviewedSelection),
     reviewedJourneyCapabilitySchema.options[1].extend(reviewedSelection),
+    z.strictObject({
+      ...reviewedSelection,
+      available: z.literal(true),
+      testAccount: id,
+      maximumMicros: z.number().int().nonnegative(),
+      planHash: z.string().regex(/^[a-f0-9]{64}$/),
+      inputHash: z.string().regex(/^[a-f0-9]{64}$/),
+    }),
   ]),
   idempotencyKey: id.max(256),
   confirmSpend: z.literal(true),

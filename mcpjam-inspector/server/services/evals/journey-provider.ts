@@ -79,7 +79,7 @@ export function hostedFixture(pin: FixturePin) {
       iterationId: string,
       signal: AbortSignal,
       run: () => Promise<T>,
-    ): Promise<T> {
+    ): Promise<{ value: T; missed: boolean }> {
       if (started || signal.aborted) unavailable();
       started = true;
       let lease: string | undefined;
@@ -104,9 +104,9 @@ export function hostedFixture(pin: FixturePin) {
             "Content-Type": "application/json",
             "x-fixture-proof": proof,
           },
-        });
+        }).catch(unavailable);
         if (!response.ok) unavailable();
-        return response.json();
+        return response.json().catch(unavailable);
       }
       const id = await post("claim");
       if (typeof id !== "string" || !id) unavailable();
@@ -115,11 +115,18 @@ export function hostedFixture(pin: FixturePin) {
         if ((await post(action)) !== true) unavailable();
       };
       let result: { value: T } | undefined;
+      let observed: boolean | undefined;
+      let writePending = false;
       const verdict = await runFixtureIteration(
         {
           seed: () => requireSuccess("seed"),
           checkBaseline: async () => (await post("baseline")) === true,
-          checkOutcome: async () => (await post("outcome")) === true,
+          checkOutcome: async () => {
+            const checked = await post("outcome");
+            if (typeof checked !== "boolean") unavailable();
+            observed = checked;
+            return checked;
+          },
           restore: () => requireSuccess("restore"),
           checkRestoration: async () => {
             for (let i = 0; i < 12; i++) {
@@ -133,10 +140,12 @@ export function hostedFixture(pin: FixturePin) {
         async () => {
           write = async () => {
             write = undefined;
+            writePending = true;
             if (signal.aborted) unavailable();
             await requireSuccess("authorize");
             if (signal.aborted) unavailable();
             await requireSuccess("complete_first");
+            writePending = false;
           };
           try {
             result = { value: await run() };
@@ -145,9 +154,15 @@ export function hostedFixture(pin: FixturePin) {
           }
         },
       );
-      if (!result || verdict.outcome !== "verified" || !verdict.restored)
+      if (
+        !result ||
+        writePending ||
+        observed === undefined ||
+        !verdict.restored ||
+        verdict.outcome !== (observed ? "verified" : "failed")
+      )
         unavailable();
-      return result.value;
+      return { value: result.value, missed: !observed };
     },
   };
 }
