@@ -21,7 +21,7 @@ export function projectDispatch(
   if (!record(request)) return;
   const tools = Array.isArray(request.tools) ? request.tools : undefined;
   const attempt: Attempt = { id, entries: [] };
-  if (tools?.length === 0) attempt.empty = true;
+  let hasDefinitions = tools !== undefined;
   let remaining = 4096;
   function add(kind: Entry[0], name: unknown) {
     if (
@@ -67,8 +67,12 @@ export function projectDispatch(
       for (const nested of tool.tools)
         define(nested, tool.name, kind === "deferred");
     } else {
+      const builtIn =
+        tool.type === "function" || tool.type === "custom"
+          ? undefined
+          : tool.type;
       const name =
-        tool.name ?? (record(tool.function) ? tool.function.name : tool.type);
+        tool.name ?? (record(tool.function) ? tool.function.name : builtIn);
       add(
         kind,
         namespace !== undefined && typeof name === "string"
@@ -78,12 +82,30 @@ export function projectDispatch(
     }
   }
   for (const tool of tools ?? []) define(tool);
+  let budget = 2048;
+  // Codex can send definitions as Responses input items instead of top-level
+  // tools. Never descend into messages, tool outputs or argument payloads.
+  if (wire === "openai" && Array.isArray(request.input)) {
+    for (const item of request.input) {
+      if (attempt.partial) break;
+      if (--budget < 0) {
+        attempt.partial = true;
+        break;
+      }
+      if (!record(item) || item.type !== "additional_tools") continue;
+      hasDefinitions = true;
+      if (!Array.isArray(item.tools)) {
+        attempt.partial = true;
+        break;
+      }
+      for (const tool of item.tools) define(tool);
+    }
+  }
   // A namespace can hold no tools, which leaves nothing to list.
-  if (tools?.length && !attempt.entries.length && !attempt.partial)
+  if (hasDefinitions && !attempt.entries.length && !attempt.partial)
     attempt.empty = true;
 
   // Only Anthropic content blocks and one level of tool_result content.
-  let budget = 2048;
   function visit(value: unknown, nested = false) {
     if (!Array.isArray(value)) return;
     for (const block of value) {
@@ -107,7 +129,7 @@ export function projectDispatch(
       if (record(message)) visit(message.content);
     }
   }
-  return tools || attempt.entries.length ? attempt : undefined;
+  return hasDefinitions || attempt.entries.length ? attempt : undefined;
 }
 
 // Reserve both gap flags before admitting a whole entry or attempt.

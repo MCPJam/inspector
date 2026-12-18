@@ -11,6 +11,10 @@ import { logger } from "../logger.js";
 import type { HarnessId } from "./registry.js";
 import { harnessPinnedVersion } from "@/shared/harness-model-support";
 import { capturesModelDispatch } from "@/shared/harness-descriptors";
+import {
+  connectionServesHarnessApi,
+  harnessWireApi,
+} from "@/shared/harness-connection-api";
 import type { ModelReasoningEffort, ModelSelection } from "@mcpjam/sdk/browser";
 import { bearerHeader, getConvexHttpUrl } from "./harness-broker-http.js";
 import {
@@ -344,7 +348,10 @@ export async function startHarnessModelBroker(args: {
     ...(sessionGrantOrigin ? { sessionGrantOrigin } : {}),
     ...(proof && !orgUpstream &&
     payload.runId === args.runId &&
-    payload.protocol === "anthropic" &&
+    connectionServesHarnessApi(
+      { providerKey: payload.protocol },
+      harnessWireApi(args.harnessId),
+    ) &&
     typeof payload.claudeCaptureHandle === "string" &&
     payload.claudeCaptureHandle.trim().length > 0
       ? { claudeCaptureHandle: payload.claudeCaptureHandle }

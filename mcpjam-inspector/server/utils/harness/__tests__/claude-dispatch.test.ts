@@ -44,7 +44,7 @@ it("keeps protocol references without claiming empty definitions", () => {
 // Tool shapes that Codex 0.163.0 and Copilot CLI 1.0.92 send to /v1/responses.
 it("lists OpenAI tools, including a namespace and a built-in", () => {
   const request = {
-    input: [{ content: [{ type: "tool_reference", tool_name: "Read" }] }],
+    messages: [{ content: [{ type: "tool_reference", tool_name: "Read" }] }],
     tools: [
       { type: "function", name: "exec_command", strict: false },
       {
@@ -71,6 +71,43 @@ it("lists OpenAI tools, including a namespace and a built-in", () => {
   });
 });
 
+it("reads Codex additional_tools only from OpenAI input items", () => {
+  const item = {
+    type: "additional_tools",
+    role: "developer",
+    tools: [
+      {
+        type: "namespace",
+        name: "functions",
+        tools: [
+          { type: "custom", name: "exec" },
+          { type: "function", name: "wait" },
+        ],
+      },
+    ],
+  };
+  const input = [
+    { type: "message", role: "user", content: [item] },
+    { type: "tool_search_output", tools: [{ name: "skip" }] },
+    item,
+    { ...item, tools: [{ type: "web_search" }] },
+  ];
+  const project = (tools?: unknown[]) =>
+    projectDispatch(JSON.stringify({ tools, input }), "a", "openai");
+  const entries = [
+    ["inline", "functions.exec"],
+    ["inline", "functions.wait"],
+    ["inline", "web_search"],
+  ];
+  expect(project()).toEqual({ id: "a", entries });
+  expect(project([])).toEqual({ id: "a", entries });
+  expect(project([{ type: "function", name: "echo" }])?.entries).toEqual([
+    ["inline", "echo"],
+    ...entries,
+  ]);
+  expect(projectDispatch(JSON.stringify({ input }), "a")).toBeUndefined();
+});
+
 it("reports what it cannot name as a gap", () => {
   const project = (tools: unknown[], wire?: "openai") =>
     projectDispatch(JSON.stringify({ tools }), "a", wire);
@@ -81,6 +118,8 @@ it("reports what it cannot name as a gap", () => {
     empty: true,
   });
   expect(project([namespace], "openai")?.partial).toBe(true);
+  expect(project([{ type: "function" }], "openai")?.partial).toBe(true);
+  expect(project([{ type: "custom" }], "openai")?.partial).toBe(true);
   expect(
     project([{ ...namespace, tools: [{ ...namespace, tools: [] }] }], "openai")
       ?.partial,
