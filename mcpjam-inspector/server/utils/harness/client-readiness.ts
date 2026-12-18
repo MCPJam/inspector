@@ -1,4 +1,19 @@
-export type Inventory = { name: string; status: string; listed: boolean };
+export type Inventory = {
+  name: string;
+  status: string;
+  listed: boolean;
+  httpStatus?: number;
+  rpcCode?: number;
+};
+
+function describeStatus({ status, listed, httpStatus, rpcCode }: Inventory) {
+  if (status === "connected" && !listed) return "tools pending";
+  if (status === "failed") {
+    if (httpStatus !== undefined) return `failed: HTTP ${httpStatus}`;
+    if (rpcCode !== undefined) return `failed: JSON-RPC ${rpcCode}`;
+  }
+  return status;
+}
 
 export function inventoryDecision(servers: Inventory[]) {
   let waiting = false;
@@ -17,10 +32,7 @@ export class ServerNotConnected extends Error {
   constructor(client: string, servers: Inventory[]) {
     super(
       `${client} could not load tools from all selected servers: ${servers
-        .map(
-          ({ name, status, listed }) =>
-            `${name} (${status === "connected" && !listed ? "tools pending" : status})`,
-        )
+        .map((server) => `${server.name} (${describeStatus(server)})`)
         .join(", ")}.`,
     );
   }

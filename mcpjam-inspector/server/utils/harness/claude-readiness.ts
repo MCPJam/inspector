@@ -13,12 +13,17 @@ async function runMonitoredTurn(start, turn) {
     return reply => {
       let call;
       try { call = JSON.parse(body); } catch { return; }
+      if (call?.method === "initialize") {
+        if (reply.statusCode !== 200) pages.set(key, { httpStatus: reply.statusCode });
+        return;
+      }
       if (call?.method !== "tools/list") return;
       const previous = pages.get(key);
       const page = { count: 0, complete: false };
       pages.set(key, page);
       if (reply.statusCode !== 200) {
         page.failed = true;
+        page.httpStatus = reply.statusCode;
         return;
       }
       if (call.params?.cursor != null) {
@@ -32,6 +37,7 @@ async function runMonitoredTurn(start, turn) {
         if (response?.id !== call.id || response.jsonrpc !== "2.0") return;
         if (response.error || !Array.isArray(response.result?.tools)) {
           page.failed = true;
+          if (Number.isSafeInteger(response.error?.code)) page.rpcCode = response.error.code;
           return;
         }
         page.count += response.result.tools.length;
@@ -80,7 +86,8 @@ const waitForTools = `  if (turn.input) {
           const page = turn.pages.get(name);
           const listed = Array.isArray(row?.tools) && (mcpServers[name].type === "sdk" ||
             (page?.complete === true && (page.count === 0 || row.tools.length > 0)));
-          return { name, status: page?.failed ? "failed" : row?.status ?? "pending", listed };
+          return { name, status: page?.failed ? "failed" : row?.status ?? "pending", listed,
+            httpStatus: page?.httpStatus, rpcCode: page?.rpcCode };
         });
         const snapshot = JSON.stringify(servers);
         if (snapshot !== prior) {
