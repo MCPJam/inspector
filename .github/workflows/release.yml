@@ -191,6 +191,7 @@ jobs:
             const workflowId = "deploy-staging.yml";
             const { owner, repo } = context.repo;
             const headSha = context.sha;
+            const discoveryDeadline = Date.now() + 5 * 60 * 1000;
             const deadline = Date.now() + 45 * 60 * 1000;
             const workspace = process.env.GITHUB_WORKSPACE;
             const { checkVersionCommitBetween } =
@@ -239,15 +240,19 @@ jobs:
               }
               if (ownFailure) {
                 core.setFailed(
-                  `Deploy Staging failed on ${headSha}: ${ownFailure}. Fix or re-run it, then retry the release with Retry release in Soundcheck.`
+                  `Deploy Staging cannot qualify ${headSha}: ${ownFailure}. Verify that exact build before retrying release.`
                 );
+                return;
+              }
+              const active = runs.find((run) => run.status !== "completed");
+              if (!active && Date.now() > discoveryDeadline) {
+                core.setFailed(`No eligible staging run for ${headSha} after five minutes. Check for a superseded push; a later build does not verify this release.`);
                 return;
               }
               if (Date.now() > deadline) {
                 core.setFailed(`No green Deploy Staging run on ${headSha} or its version-only parent within 45 minutes.`);
                 return;
               }
-              const active = runs.find((run) => run.status !== "completed");
               core.info(active
                 ? `Deploy Staging is running on ${active.head_sha}: ${active.html_url}`
                 : `No green Deploy Staging run on ${headSha} yet; checking again in 30s.`);

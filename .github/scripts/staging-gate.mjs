@@ -28,8 +28,8 @@ export async function selectStagingRun(github, repo, runs, headSha, versionParen
       const holds = await stagingHolds(github, repo, run);
       if (!holds.length) return { green: run };
       if (sha === headSha) return { ownFailure: holds.join("; ") };
-    } else if (sha === headSha && run.conclusion === "failure") {
-      return { ownFailure: run.html_url };
+    } else if (sha === headSha && run.status === "completed") {
+      return { ownFailure: (run.conclusion || "no conclusion") + " " + run.html_url };
     }
   }
   return {};

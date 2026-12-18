@@ -74,6 +74,24 @@ test("verified webapp releases require successful jobs, not just a green staging
   }
 });
 
+test("a superseded push fails promptly, even beside a green replacement", async () => {
+  const { selectStagingRun } = await import("./staging-gate.mjs");
+  for (const conclusion of ["cancelled", "skipped", "stale", "timed_out"]) {
+    const runs = [{ ...green, head_sha: "later" }, { ...green, conclusion }, green];
+    const { github } = fixture({ staging: runs });
+    const result = await selectStagingRun(github, context.repo, runs, sha, "later");
+    assert.equal(result.green, undefined);
+    assert.match(result.ownFailure, new RegExp(conclusion));
+    await assert.rejects(waitForMain({
+      check: () => checkMain(github, context.repo), attempts: 41,
+      onHold: assert.fail, sleep: assert.fail,
+    }), new RegExp(conclusion));
+  }
+  const { github } = fixture();
+  const running = { ...green, status: "in_progress", conclusion: null };
+  assert.deepEqual(await selectStagingRun(github, context.repo, [running, green], sha), {});
+});
+
 test("only the checked SHA or its proven version parent counts", async () => {
   const { selectStagingRun } = await import("./staging-gate.mjs");
   const { github } = fixture();

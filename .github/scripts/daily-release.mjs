@@ -40,14 +40,17 @@ export async function checkMain(github, repo) {
   if (staging?.conclusion === "success") {
     holds.push(...await stagingHolds(github, repo, staging));
   }
-  return { sha, holds };
+  const superseded = staging?.status === "completed" &&
+    ["cancelled", "skipped", "stale", "timed_out"].includes(staging.conclusion);
+  return { sha, holds, superseded };
 }
 
 export async function waitForMain({ check, onHold, sleep, attempts }) {
   for (let i = 0; i < attempts; i++) {
-    const { sha, holds } = await check();
+    const { sha, holds, superseded } = await check();
     if (!holds.length) return sha;
     const reason = sha.slice(0, 9) + " · " + holds.join(" · ");
+    if (superseded) throw new Error("Daily release blocked on " + reason);
     if (!i) await onHold(reason);
     if (i === attempts - 1) throw new Error("Daily release blocked on " + reason);
     await sleep();
