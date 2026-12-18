@@ -18,6 +18,11 @@
  * profile's `openRulings` in a new profile version. `decision.profileVersion`
  * names that version, so a report says which rulings it was graded under.
  *
+ * STANDING RULINGS that need no entry here, because no check grades an answer
+ * differently under them, are recorded in the Lean models: R0 (an answer from
+ * a login wall, gateway or proxy in front of the server gives no verdict),
+ * S237-A1, CACHE-A1 and TASK-A1, all ruled on 18 Dec.
+ *
  * Pure data, no Node built-ins: exported from the browser entry.
  */
 
@@ -54,6 +59,13 @@ export const CONFORMANCE_RULINGS = [
       "When the MCP-Protocol-Version header names 2025-11-25 and the request body names 2026-07-28, may a server that supports only 2026-07-28 answer -32022 (unsupported version) instead of -32020 (header mismatch)?",
     currentReading: "mismatch-first",
     alternative: "either-code",
+    decision: {
+      decidedOn: "2026-12-18",
+      reading: "either-code",
+      reason:
+        "A server that supports only the envelope's revision meets both MUSTs at once and the spec gives no order, so either code at HTTP 400 passes.",
+      profileVersion: "2026-12-18.1",
+    },
   },
   {
     id: "SUB-A1",
@@ -62,6 +74,13 @@ export const CONFORMANCE_RULINGS = [
       "Does a log or progress message carrying the subscription's ID before the acknowledgement break the rule, or only a change notification?",
     currentReading: "changes-only",
     alternative: "strict",
+    decision: {
+      decidedOn: "2026-12-18",
+      reading: "strict",
+      reason:
+        "The sentence says the first message carrying the subscription's ID, and request-scoped notifications belong on the request's own stream.",
+      profileVersion: "2026-12-18.1",
+    },
   },
 ] as const satisfies readonly ConformanceRuling[];
 

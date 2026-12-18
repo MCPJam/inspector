@@ -427,6 +427,7 @@
 .:UNREACHABLE_TARGET_FAILURE	app-internal
 .:UNVERIFIED_CONFIDENTIAL_CIMD_CLIENT_NAME	app-internal
 .:UnsupportedModelSelectionError	not-applicable undocumented
+.:VERIFIED_CONFORMANCE_CHECKS	not-applicable undocumented
 .:WIDGET_BASE_CSS	app-internal
 .:WireObservationRecorder	not-applicable undocumented
 .:WireSchemaValidator	not-applicable undocumented
@@ -1269,6 +1270,7 @@
 .:validateUrl	app-internal
 .:validateXaaTokenExchangeGrant	not-applicable undocumented
 .:validateXaaTokenExchangeSubject	not-applicable undocumented
+.:verifiedConformanceCheck	not-applicable undocumented
 .:verifyCorpusLock	app-internal
 .:verifyDigest	app-internal
 .:verifyMockSamlAssertion	not-applicable undocumented
@@ -1573,6 +1575,7 @@ browser:TaskLifecycleEngine	not-applicable JavaScript runtime entry point
 browser:UNAUTHENTICATED_PROBE_STEP	not-applicable JavaScript runtime entry point
 browser:UNAUTHORIZED_CHALLENGE_TRIGGERS	not-applicable JavaScript runtime entry point
 browser:UNKNOWN_TASK_ERROR_CODE	not-applicable JavaScript runtime entry point
+browser:VERIFIED_CONFORMANCE_CHECKS	not-applicable JavaScript runtime entry point
 browser:XAA_AS_METADATA_NAMES	not-applicable JavaScript runtime entry point
 browser:XAA_CLIENT_AUTH_METHODS	not-applicable JavaScript runtime entry point
 browser:XAA_DEBUG_CLIENT_ID_METADATA_URL	not-applicable JavaScript runtime entry point
@@ -1970,6 +1973,7 @@ browser:validateDirectoryTestPlan	not-applicable JavaScript runtime entry point
 browser:validateEmbeddedClientRequest	not-applicable JavaScript runtime entry point
 browser:validateModelSelection	not-applicable JavaScript runtime entry point
 browser:validateTaskOverrides	not-applicable JavaScript runtime entry point
+browser:verifiedConformanceCheck	not-applicable JavaScript runtime entry point
 browser:verifyDigest	not-applicable JavaScript runtime entry point
 browser:verifySkillMarkdown	not-applicable JavaScript runtime entry point
 browser:withDirectoryFlowDefaults	not-applicable JavaScript runtime entry point
