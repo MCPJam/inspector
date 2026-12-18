@@ -4921,6 +4921,7 @@ export function useServerState({
         const errorMessage =
           error instanceof Error ? error.message : "Unknown error";
         if (isStaleOp(formData.name, token)) return;
+        stopSignInClock(formData.name);
         // A throw after `markPending` (registry OAuth config lookup, OAuth
         // init) is terminal too; a pending marker would turn the next 401
         // into a false "still returns 401 after OAuth".
@@ -4963,6 +4964,7 @@ export function useServerState({
       nextOpToken,
       requestAutoOAuthAuthorization,
       startSignInClock,
+      stopSignInClock,
     ],
   );
 
