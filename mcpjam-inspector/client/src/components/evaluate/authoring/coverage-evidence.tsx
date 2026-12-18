@@ -1,4 +1,5 @@
 import { usePaginatedQuery } from "convex/react";
+import { Link, useLocation } from "react-router";
 import {
   makeFunctionReference,
   type PaginationOptions,
@@ -77,6 +78,7 @@ export function BenchmarkEvidence({
   result: Comparison;
   head?: ScenarioHead;
 }) {
+  const { pathname } = useLocation();
   const {
     benchmarkId,
     revision,
@@ -114,15 +116,17 @@ export function BenchmarkEvidence({
               {iterations.map(
                 ({ runId, iterationId, caseId, passed, observedAt }, index) => (
                   <div key={iterationId}>
-                    <a
+                    <Link
                       className="block py-1 underline"
-                      href={scopeNavigationTarget(
+                      to={scopeNavigationTarget(
                         buildEvaluatePath({
                           type: "run-detail",
                           suiteId: benchmarkId,
                           runId,
-                          resultPage: { caseKey: caseId, iterationId },
+                          testCaseId: caseId,
+                          iteration: iterationId,
                         }),
+                        pathname,
                       )}
                     >
                       Iteration {index + 1}:{" "}
@@ -132,7 +136,7 @@ export function BenchmarkEvidence({
                           ? "Met"
                           : "Not met"}{" "}
                       ({date.format(observedAt)})
-                    </a>
+                    </Link>
                     {passed === undefined && (
                       <p className="text-muted-foreground">
                         No goal grade for this iteration. Open the run to see

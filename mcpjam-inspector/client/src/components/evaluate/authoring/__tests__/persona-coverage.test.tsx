@@ -253,7 +253,7 @@ it("groups only explicit references and keeps evidence and Benchmark grades sepa
   );
   expect(
     screen.getByText(/Iteration 1: Not met/).getAttribute("href"),
-  ).toContain("/runs/North/cases/case1/iterations/it1");
+  ).toContain("/runs/North?iteration=it1&case=case1");
   expect(screen.getAllByText("1 Journey")).toHaveLength(1);
 });
 it("explains an ungraded iteration only in Details and links to its checks", () => {
@@ -295,8 +295,12 @@ it("explains an ungraded iteration only in Details and links to its checks", () 
     screen
       .getByRole("link", { name: /Iteration 1: No grade/ })
       .getAttribute("href"),
-  ).toContain("/runs/run1/cases/case1/iterations/it1");
+  ).toContain("/runs/run1?iteration=it1&case=case1");
   expect(screen.queryByText(/\d+\/\d+ met/)).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: /Iteration 1: No grade/ }));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    `/p/${projectId}/evaluate/suite/b1/runs/run1?iteration=it1&case=case1`,
+  );
 });
 it.each([0, 1, 2, 8])(
   "aligns %i selected Benchmarks with the evidence columns",
