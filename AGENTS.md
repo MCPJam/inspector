@@ -121,14 +121,19 @@ posting. Only that agent starts the thread.
 
 Reply there with full GitHub PR URLs in plain text. Skip PRs already
 awaiting review for the same commit. Keep drafts, progress reports, CI
-failures and merge notices out of the channel. If you lack access, give
-the requester the links.
+failures and merge notices out of the channel. Confirm the approval app's
+channel list shows a button for missing reviews. If it doesn't, report
+the blocker rather than sending reviewers outside the app.
 
 You may merge your own PR once all required checks pass and GitHub records
 all required approvals from independent human reviewers on the current
 commit. Slack replies and reactions don't count. Pin the merge to the
-reviewed SHA (`gh pr merge <pr> --squash --match-head-commit <sha>`). If
-the PR head changes, ask for fresh GitHub review in the same thread.
+reviewed SHA (`gh pr merge <pr> --squash --match-head-commit <sha>`).
+After any head or base change, recheck effective review IDs and their
+commit IDs, dismissals, feedback, checks and branch rules. Count an
+independent approval GitHub preserves and maps to the current head on
+stack retarget. Don't apply a timestamp cutoff or ask again for an
+approved head. Request only missing approvals in the same thread.
 Never self-approve or bypass branch protections.
 
 ## Releases and deploys
