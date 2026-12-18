@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ScriptedStep } from "@/shared/scripted-steps";
 import type { HarnessPresentation } from "../../../../shared/unattended-workspace";
 import { entryControls, readAppControls } from "../app-controls";
-import { listWorkspaceEntries, workspaceEntryFor, type WorkspaceEntry } from "../host-controls";
+import { listWorkspaceEntries, openWorkspaceEntry, workspaceEntryFor, type WorkspaceEntry } from "../host-controls";
 
 const presentation = (entries: NonNullable<HarnessPresentation["appCatalog"]>["servers"]): HarnessPresentation => ({
   sharedWorkspace: { id: "workspace" },
@@ -92,5 +92,33 @@ describe("readAppControls with the run page's entries", () => {
     expect(entryControls(harness(undefined, 1), "workspace")).toEqual([
       { toolCallId: "workspace", role: "button", name: "App 0", scope: "host" },
     ]);
+  });
+});
+
+describe("openWorkspaceEntry", () => {
+  const step: ScriptedStep = { kind: "click", target: { scope: "host", role: { role: "button", name: "Parts library", exact: true } } };
+  const entry: WorkspaceEntry = {
+    role: "button", name: "Parts library", intent: { kind: "open-app", serverId: "parts", toolName: "library", entrypoint: "global" },
+  };
+
+  it("refuses with no screenshot left, and opens nothing", async () => {
+    const open = vi.fn(async () => {});
+    expect(await openWorkspaceEntry(step, entry, { screenshotsLeft: () => false, open, screenshot: async () => "png" }))
+      .toMatchObject({ ok: false, note: "screenshot_budget_exceeded" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("keeps an open whose App's render took the last screenshot, and takes no step screenshot", async () => {
+    let left = 1;
+    const screenshot = vi.fn(async () => "png");
+    const result = await openWorkspaceEntry(step, entry, {
+      screenshotsLeft: () => left > 0,
+      // The App's render captures its own screenshot.
+      open: async () => { left -= 1; },
+      screenshot,
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(result.screenshotBase64).toBeUndefined();
+    expect(screenshot).not.toHaveBeenCalled();
   });
 });

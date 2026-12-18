@@ -938,6 +938,7 @@ export async function createBrowserSessionContext(
         toolCallId,
         step,
         priorWidgetToolCalls: accumulated,
+        widgetCheck: true,
       });
       if (res.widgetToolCalls.length) accumulated.push(...res.widgetToolCalls);
       const followUps = secrets.scrub(res.followUps);

@@ -11,6 +11,7 @@ import type { HarnessPresentation, RunWorkspaceIntent } from "../../../../shared
 import {
   isChromiumInstalled,
   McpAppBrowserHarness,
+  WIDGET_CHECK_OPENS_NO_APP,
   type BrowserActionSpec,
   type McpAppBrowserHarnessOptions,
 } from "../../mcp-app-browser-harness";
@@ -251,6 +252,14 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("the persona or a script opens the sidebar'
       .toMatchObject({ ok: false, note: "no_rendered_widget" });
     expect(onWorkspaceIntent).toHaveBeenCalledTimes(3);
   }, 30_000);
+
+  it("refuses a widget check's click on an entry, which would wait on the launch running the check", async () => {
+    const { harness, onWorkspaceIntent } = makeHarness();
+    expect(await harness.runScriptedStep({
+      toolCallId: "app", step: hostClick("button", "Parts library"), widgetCheck: true,
+    })).toMatchObject({ ok: false, reason: WIDGET_CHECK_OPENS_NO_APP, widgetToolCalls: [] });
+    expect(onWorkspaceIntent).not.toHaveBeenCalled();
+  });
 
   it("lists no entries where the page can't open Apps", async () => {
     const { harness } = makeHarness({ canOpenWorkspaceApps: false });

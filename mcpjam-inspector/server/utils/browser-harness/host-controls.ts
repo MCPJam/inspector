@@ -52,13 +52,14 @@ export function workspaceEntryFor(entries: readonly WorkspaceEntry[], step: Scri
  * failed to, so the next step sees it; a failure is the step's reason.
  */
 export async function openWorkspaceEntry(step: ScriptedStep, entry: WorkspaceEntry, io: {
-  screenshotsLeft: boolean;
+  /** Read twice: the App's own render can take the last screenshot. */
+  screenshotsLeft: () => boolean;
   open: (intent: RunAppOpenIntent) => Promise<void>;
   screenshot: () => Promise<string | undefined>;
 }): Promise<ScriptedStepResult> {
   const started = Date.now();
   const empty = { step, widgetToolCalls: [], followUps: [] };
-  if (!io.screenshotsLeft) {
+  if (!io.screenshotsLeft()) {
     return {
       ...empty, ok: false, reason: "per-iteration screenshot budget exhausted",
       elapsedMs: 0, note: "screenshot_budget_exceeded",
@@ -72,6 +73,8 @@ export async function openWorkspaceEntry(step: ScriptedStep, entry: WorkspaceEnt
   }
   return {
     ...empty, ok: !reason, ...(reason ? { reason } : {}),
-    screenshotBase64: await io.screenshot(), elapsedMs: Date.now() - started,
+    // An open whose render took the last screenshot still succeeded.
+    screenshotBase64: io.screenshotsLeft() ? await io.screenshot() : undefined,
+    elapsedMs: Date.now() - started,
   };
 }

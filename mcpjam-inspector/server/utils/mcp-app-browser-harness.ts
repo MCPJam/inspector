@@ -217,6 +217,8 @@ const MAX_RETAINED_WIDGETS = 12;
 /** Per-step Playwright action/assertion timeout. Bounds a failing locator so a
  *  bad selector fails the step instead of hanging the whole run. */
 const SCRIPTED_STEP_TIMEOUT_MS = 4_000;
+/** Why a widget check's host click on a sidebar or side panel entry fails. */
+export const WIDGET_CHECK_OPENS_NO_APP = "A widget check can't open an App from the sidebar. Open it from a script or persona step.";
 
 /** Result of one scripted interaction step (PR: Widget interaction checks). */
 export interface ScriptedStepResult {
@@ -1660,13 +1662,19 @@ export class McpAppBrowserHarness {
     timeoutMs?: number;
     /** Ends the wait for the app's tool calls early, as an agent step's deadline does; calls still running are reported. */
     signal?: AbortSignal;
+    /** A widget check's step, which runs while its App's render, and maybe its launch, is still open. */
+    widgetCheck?: boolean;
   }): Promise<ScriptedStepResult> {
     // A host step on a sidebar or side panel entry needs no mounted App, and
     // stays out of the view queue, which the App it opens replaces.
     const entry = workspaceEntryFor(this.workspaceEntries(), input.step);
+    if (entry && input.widgetCheck) {
+      // Opening it would queue behind the launch that is running this check.
+      return Promise.resolve({ step: input.step, ok: false, reason: WIDGET_CHECK_OPENS_NO_APP, widgetToolCalls: [], followUps: [], elapsedMs: 0 });
+    }
     if (entry) {
       return openWorkspaceEntry(input.step, entry, {
-        screenshotsLeft: this.screenshotCount < this.budgets.totalScreenshotsPerIteration,
+        screenshotsLeft: () => this.screenshotCount < this.budgets.totalScreenshotsPerIteration,
         open: (intent) => this.openWorkspaceIntent(intent),
         screenshot: () => this.actionScreenshot(),
       }).then((result) => this.withWorkspaceRecording(result));
