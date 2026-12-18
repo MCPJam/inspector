@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getSelfHostedBaseUrl,
   resolveDeploymentOrigin,
 } from "../deployment-origin";
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   delete window.__MCP_RUNTIME_CONFIG__;
 });
 
@@ -150,17 +151,16 @@ describe("resolveDeploymentOrigin", () => {
     ).toBe("https://gcp.mcpjam.com");
   });
 
-  it("falls back to browser origin when server publicOrigin is unset", () => {
+  it("falls back to window.location.origin when server publicOrigin is unset", () => {
     window.__MCP_RUNTIME_CONFIG__ = {};
-    expect(
-      resolveDeploymentOrigin({
-        windowOrigin: "https://staging.example.com",
-        hostedMode: true,
-      }),
-    ).toEqual({
+    vi.stubGlobal("location", { origin: "https://staging.example.com" });
+    expect(resolveDeploymentOrigin({ hostedMode: true })).toEqual({
       kind: "self-hosted-https",
       origin: "https://staging.example.com",
       apiUrl: "https://staging.example.com/api/v1",
     });
+    expect(getSelfHostedBaseUrl({ hostedMode: true })).toBe(
+      "https://staging.example.com",
+    );
   });
 });

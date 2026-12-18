@@ -103,7 +103,7 @@ export function resolveDeploymentOrigin(options?: {
 
 /**
  * Value for `MCPJAM_BASE_URL` in SDK setup snippets, or `undefined` when the
- * SDK's default (`https://app.mcpjam.com`) should be used.
+ * deployment is MCPJam Cloud or local/non-hosted so snippets omit it.
  */
 export function getSelfHostedBaseUrl(options?: {
   publicOrigin?: string | null;

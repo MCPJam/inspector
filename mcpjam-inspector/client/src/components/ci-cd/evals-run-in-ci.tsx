@@ -57,13 +57,13 @@ export function EvalsRunInCi({
           <AlertTitle>CI/CD needs an HTTPS address</AlertTitle>
           <AlertDescription>
             <p>
-              GitHub Actions connects only over HTTPS, and this install is
-              served at{" "}
+              The MCPJam evals action connects only over HTTPS, and this install
+              is served at{" "}
               <code className="font-mono text-xs">{deployment.origin}</code>.
             </p>
             <p>
               Serve MCPJam over HTTPS, or set{" "}
-              <code className="font-mono text-xs">MCPJAM_PUBLIC_ORIGIN</code> to
+              <code className="font-mono text-xs">MCPJAM_HOSTED_ORIGIN</code> to
               its HTTPS address, then restart MCPJam and reload this page.
             </p>
           </AlertDescription>

@@ -27,7 +27,7 @@ export interface InspectorClientRuntimeConfig {
   sandboxOrigin?: string;
   /** Present only under `MCPJAM_PLATFORM_AGENT=off`: the browser then hides the agent. */
   platformAgentDisabled?: boolean;
-  /** Explicit public origin (`MCPJAM_PUBLIC_ORIGIN` or `MCPJAM_INSPECTOR_PUBLIC_URL`). */
+  /** Explicit public origin (`MCPJAM_HOSTED_ORIGIN`, `MCPJAM_PUBLIC_ORIGIN`, or `MCPJAM_INSPECTOR_PUBLIC_URL`). */
   publicOrigin?: string;
 }
 
@@ -131,30 +131,16 @@ function normalizeUrlOrigin(url: string | undefined): string | undefined {
   }
 }
 
-function normalizeHttpOrigin(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return undefined;
-    }
-    return parsed.origin;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Values last reported as invalid, so a bad one is logged once rather than per document. */
 const reportedPublicOrigins = new Map<string, string>();
 
 function parsePublicOriginEnv(name: string): string | undefined {
   const raw = getNonEmptyEnv(name);
   if (!raw) return undefined;
-  const origin = normalizeHttpOrigin(raw);
+  const origin = sandboxOriginOf(raw) ?? undefined;
   if (!origin && reportedPublicOrigins.get(name) !== raw) {
     reportedPublicOrigins.set(name, raw);
-    const warning = `[runtime-config] ${name} is not an http(s) origin, so it is ignored. Set it to one like https://mcpjam.example.com.`;
+    const warning = `[runtime-config] ${name} is not an http(s) origin, so setup snippets fall back to the next configured origin or the browser URL. Set it to one like https://mcpjam.example.com.`;
     appLogger.warn(warning);
     printForOperator(warning);
   }
@@ -163,6 +149,7 @@ function parsePublicOriginEnv(name: string): string | undefined {
 
 function getRuntimePublicOrigin(): string | undefined {
   return (
+    parsePublicOriginEnv("MCPJAM_HOSTED_ORIGIN") ??
     parsePublicOriginEnv("MCPJAM_PUBLIC_ORIGIN") ??
     parsePublicOriginEnv("MCPJAM_INSPECTOR_PUBLIC_URL")
   );
