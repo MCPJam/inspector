@@ -70,7 +70,11 @@ function runsFor(subject: HostComparisonSubject) {
 }
 
 export function modelVisibilityShareLabel(subject: HostComparisonSubject, part: Part) {
-  return runsFor(subject).map((run) => {
+  return runLabel(runsFor(subject), part);
+}
+
+function runLabel(runs: Run[], part: Part) {
+  return runs.map((run) => {
     const path = run.path === "direct" ? "Direct" : "Code (full value)";
     const evidence = run.evidence === "captured-input" ? "Captured" : EVIDENCE[run.evidence];
     const readings = [...caseReadings(run, part)].map(([reading, cases]) =>
@@ -124,6 +128,31 @@ function RunEvidence({ runs, part }: { runs: Run[]; part: Part }) {
   );
 }
 
+function visibilityGroups(subjects: HostComparisonSubject[], pi?: Run[]) {
+  const clients = subjects.map((subject) => ({
+    hostId: subject.hostId,
+    hostName: subject.hostName,
+    runs: runsFor(subject),
+  }));
+  const tested = clients.filter(({ runs }) => runs.length > 0);
+  if (pi?.length) tested.push({ hostId: "pi", hostName: "Pi", runs: pi });
+  return { tested, untested: clients.filter(({ runs }) => !runs.length) };
+}
+
+export function modelVisibilitySnapshotRows(
+  subjects: HostComparisonSubject[],
+  part: Part,
+  pi?: Run[],
+) {
+  // The agent caps rows, so keep the evidence cards ahead of untested presets.
+  const { tested, untested } = visibilityGroups(subjects, pi);
+  return [...tested, ...untested].map(({ hostName, runs }) => ({
+    hostName,
+    supportLevel: runs.length ? "observed" : "untested",
+    supportLabel: runLabel(runs, part) || "Untested",
+  }));
+}
+
 export function ModelVisibilityResults({
   subjects,
   part,
@@ -133,8 +162,7 @@ export function ModelVisibilityResults({
   part: Part;
   pi?: Run[];
 }) {
-  const tested = subjects.filter((subject) => runsFor(subject).length > 0);
-  const untested = subjects.filter((subject) => runsFor(subject).length === 0);
+  const { tested, untested } = visibilityGroups(subjects, pi);
   return (
     <section aria-label="Model visibility evidence" className="mt-5 grid gap-3">
       <p className="text-sm text-muted-foreground">
@@ -145,15 +173,9 @@ export function ModelVisibilityResults({
         {tested.map((subject) => (
           <li key={subject.hostId} className="rounded-lg border border-border bg-card p-4 text-card-foreground">
             <h2 className="mb-2 font-semibold">{subject.hostName}</h2>
-            <ModelVisibilityCell subject={subject} part={part} />
+            <RunEvidence runs={subject.runs} part={part} />
           </li>
         ))}
-        {pi?.length ? (
-          <li className="rounded-lg border border-border bg-card p-4 text-card-foreground">
-            <h2 className="mb-2 font-semibold">Pi</h2>
-            <RunEvidence runs={pi} part={part} />
-          </li>
-        ) : null}
       </ul>
       {untested.length > 0 && (
         <details className="rounded-lg border border-border px-4 py-3 text-sm">

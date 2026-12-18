@@ -31,7 +31,7 @@ import { CaniuseShareDialog } from "./CaniuseShareDialog";
 import { extensionFieldId } from "./caniuse-extension-probes";
 import {
   ModelVisibilityResults,
-  modelVisibilityShareLabel,
+  modelVisibilitySnapshotRows,
 } from "./caniuse-model-visibility";
 
 const GROUPS = [
@@ -140,14 +140,7 @@ export function CaniuseCapabilityPage({
         slice: selected && selected !== "any" ? selected : null,
         rows:
           kind?.kind === "model-visibility"
-            ? clients.map((subject) => {
-                const label = modelVisibilityShareLabel(subject, kind.part);
-                return {
-                  hostName: subject.hostName,
-                  supportLevel: label ? "observed" : "untested",
-                  supportLabel: label || "Untested",
-                };
-              })
+            ? modelVisibilitySnapshotRows(clients, kind.part, source.piModelVisibility)
             : coverage?.rows.map(({ subject, status }) => ({
                 hostName: subject.hostName,
                 supportLevel: status,

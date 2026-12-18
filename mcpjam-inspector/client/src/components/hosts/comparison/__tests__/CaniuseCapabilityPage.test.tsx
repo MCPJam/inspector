@@ -28,7 +28,7 @@ function renderCapability(slug: string, search = "") {
 }
 
 describe("CaniuseCapabilityPage", () => {
-  it("includes Codex observations and untested clients in the agent snapshot", async () => {
+  it("includes observed clients before untested clients in the bounded agent snapshot", async () => {
     renderCapability("model-visibility-for-content");
     expect(await readSurfaceSnapshot("host-compare")).toMatchObject({
       ok: true,
@@ -36,6 +36,12 @@ describe("CaniuseCapabilityPage", () => {
         hosts: expect.arrayContaining([
           expect.objectContaining({
             host: expect.stringMatching(/^Codex( Web)?$/),
+            support: "observed",
+            label: expect.stringMatching(/Direct · Captured.*\nCode \(full value\) · Captured/),
+          }),
+          expect.objectContaining({ host: "Grokbot", support: "observed" }),
+          expect.objectContaining({
+            host: "Pi",
             support: "observed",
             label: expect.stringMatching(/Direct · Captured.*\nCode \(full value\) · Captured/),
           }),
