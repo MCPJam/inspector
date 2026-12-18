@@ -94,7 +94,7 @@ export async function publicationClear(
         return false;
       // npm view and changesets read the packument. A version endpoint alone
       // can be ahead of it, and a 404 alone may be a registry outage.
-      const key = name.replace("/", "%2f");
+      const key = name.replaceAll("/", "%2f");
       const [exact, metadata] = await Promise.all([
         registry(key + "/" + version),
         registry(key)
