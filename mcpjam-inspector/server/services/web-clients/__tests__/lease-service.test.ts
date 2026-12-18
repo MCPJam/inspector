@@ -127,6 +127,20 @@ it("keeps the granted generation on each journal, renewal and release command", 
     state: "sent",
     settledBy: "ack",
   });
+  // A stop before the click is the reconciler's finding, not an acknowledgement.
+  service.apply.mockResolvedValueOnce({
+    ok: false,
+    reason: "stale_generation",
+  });
+  await expect(journal.notSent?.("turn")).rejects.toThrow();
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "settleSend",
+    ...ref,
+    sendKey: "turn",
+    state: "not_sent",
+    settledBy: "reconciler",
+    evidenceRef: "stopped_before_click",
+  });
   service.apply.mockResolvedValueOnce({ ok: true, status: "closed" });
   expect(await desk.release(ref.leaseId)).toBe("released");
   expect(desk.identity.attemptId).not.toBe(request.attemptId);

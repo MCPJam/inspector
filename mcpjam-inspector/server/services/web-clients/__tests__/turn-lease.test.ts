@@ -134,7 +134,14 @@ it("settles a stop before dispatch as not sent", async () => {
     }),
   ).rejects.toThrow();
   expect(client.observations).toEqual([]);
-  expect([...sends.values()]).toMatchObject([{ state: "not_sent" }]);
+  // Not the driver's acknowledgement of a send: a finding, with its evidence.
+  expect([...sends.values()]).toMatchObject([
+    {
+      state: "not_sent",
+      settledBy: "reconciler",
+      evidenceRef: "stopped_before_click",
+    },
+  ]);
   expect(await desk.release(leaseId)).toBe("released");
 });
 it("reopens a lost acknowledgement through a fresh journal without resending", async () => {
