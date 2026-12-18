@@ -13,8 +13,23 @@ and backslashes are the only characters JSON needs escaped.
 
 namespace Conformance
 
+private def hexDigit (n : Nat) : Char :=
+  if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+
+/-- A JSON string literal. The quote, the backslash and every control character
+below U+0020 are escaped: a raw tab or newline inside a string is invalid JSON. -/
 def jsonString (s : String) : String :=
-  "\"" ++ ((s.replace "\\" "\\\\").replace "\"" "\\\"") ++ "\""
+  let escape (c : Char) : String :=
+    if c = '"' then "\\\""
+    else if c = '\\' then "\\\\"
+    else if c = '\n' then "\\n"
+    else if c = '\r' then "\\r"
+    else if c = '\t' then "\\t"
+    else if c.toNat < 32 then
+      "\\u00" ++ String.singleton (hexDigit (c.toNat / 16))
+        ++ String.singleton (hexDigit (c.toNat % 16))
+    else String.singleton c
+  "\"" ++ String.join (s.toList.map escape) ++ "\""
 
 def jsonOption {α : Type} (render : α → String) : Option α → String
   | some value => render value

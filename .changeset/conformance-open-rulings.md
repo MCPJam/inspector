@@ -2,4 +2,4 @@
 "@mcpjam/sdk": minor
 ---
 
-Conformance no longer scores an answer while MCPJam's ruling on how to grade it is open. Two answers are affected: a mismatched `MCP-Protocol-Version` header refused with HTTP 400 and -32022, and a log or progress message tagged with a subscription before its acknowledgement. The check still runs and shows its grade, the result carries `awaitingRuling`, and the `mcp-protocol` profile moves to 2026-12-17.1. `CONFORMANCE_RULINGS` lists the open questions.
+Add `CONFORMANCE_RULINGS`, the record of spec questions MCPJam rules on, with each ruling's date, chosen reading and reason. While a ruling is open, an answer it decides is graded by the current reading, marked `awaitingRuling` on the check result and left out of the score. `ConformanceProfile.openRulings` lists the open rulings, and the profile stamp's `awaitingRuling` maps each affected check to its ruling.

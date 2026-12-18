@@ -30,6 +30,15 @@
       "expected": "passed"
     },
     {
+      "id": "json-tab-before-parameter",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "application/json\t; charset=utf-8",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
       "id": "json-upper-case",
       "protocolVersion": "2026-07-28",
       "status": 200,

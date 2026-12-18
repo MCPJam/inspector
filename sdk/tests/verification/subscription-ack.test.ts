@@ -30,6 +30,7 @@ const Mode = z.enum([
   "notification-before-ack",
   "no-ack",
   "silent",
+  "log-no-ack",
   "log-on-stream",
   "log-before-ack",
   "error-status-stream",
@@ -116,7 +117,7 @@ describe("modern-subscription-ack-precedes-notifications replays the Lean-checke
       table.fixtures
         .filter((fixture) => fixture.contested)
         .map((fixture) => fixture.id)
-    ).toEqual(["log-before-ack"]);
+    ).toEqual(["log-without-ack", "log-before-ack"]);
   });
 
   it.each(table.fixtures)(

@@ -45,9 +45,9 @@
       "advice": false,
       "model": "sdk/verification/Conformance/SubscriptionAck.lean",
       "table": "sdk/verification/fixtures/subscription-ack.json",
-      "tableSha256": "50d8a4a1a778370a715f7c4d7efc9281ae6a2792bc84e373c5bf0fd9021404f3",
-      "fixtures": 9,
-      "contested": 1,
+      "tableSha256": "4f7086326c07f83e56d45aed13faee118b20342bfe8d2b48dccaada8581a5512",
+      "fixtures": 10,
+      "contested": 2,
       "rules": [
         "core-2026-07-28/basic/patterns/subscriptions:ba33b0e1",
         "core-2026-07-28/basic/patterns/subscriptions:f96346d7"
@@ -58,8 +58,8 @@
       "advice": false,
       "model": "sdk/verification/Conformance/PostResponseContentType.lean",
       "table": "sdk/verification/fixtures/post-response-content-type.json",
-      "tableSha256": "89478a6f9caeb208ee2063a1c0a5578b02570fc0c7186be50ef7e1fa339b21e2",
-      "fixtures": 15,
+      "tableSha256": "873cc31214d8f5aceb71b6b7575dc0bc518e1d76a944121e0b84a8919751ec6b",
+      "fixtures": 16,
       "contested": 0,
       "rules": [
         "core-2025-11-25/basic/transports:12f2a9d2",

@@ -31,8 +31,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const HERE = new URL("..", import.meta.url).pathname;
+const HERE = fileURLToPath(new URL("..", import.meta.url));
 const LOCK = JSON.parse(readFileSync(join(HERE, "sources.lock.json"), "utf8"));
 const OUT = join(HERE, "inventory");
 const FIXTURES = join(HERE, "fixtures");
