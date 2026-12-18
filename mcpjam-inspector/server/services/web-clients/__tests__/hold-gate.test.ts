@@ -14,7 +14,9 @@ const hold: ConnectorHold = {
   leaseId: "lease",
   runId: "run",
   turnId: "turn",
-  state: "active",
+  status: "active",
+  serverId: "echo",
+  openedAt: 0,
   approval: { requireToolApproval: false, answer: "deny" },
 };
 
@@ -30,7 +32,7 @@ it.skipIf(!(await isChromiumInstalled()) && !process.env.CI)(
       first: { holdGate: gate },
       second: { holdGate: gate },
       async afterDisconnect() {
-        holds.set(connectorId, { ...hold, state: "held" });
+        holds.set(connectorId, { ...hold, status: "held" });
       },
     });
     expect(result.calls).toHaveLength(1);
@@ -101,7 +103,10 @@ it("never falls back to a local window and records refusals", async () => {
   await call();
   holds.set(connectorId, {
     ...hold,
-    policy: { mode: "default", denied: {}, known: [], unknownTool: "deny" },
+    approval: {
+      ...hold.approval,
+      policy: { mode: "default", denied: {}, known: [], unknownTool: "deny" },
+    },
   });
   await call();
   expect(fetchUpstream).not.toHaveBeenCalled();
