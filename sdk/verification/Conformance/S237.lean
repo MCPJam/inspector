@@ -161,9 +161,9 @@ theorem no_answer_gives_no_verdict : grade .nothing = .couldNotRun := rfl
 `tools/list` can answer `-32601` before it reads `_meta`; every 2026-07-28
 server serves `server/discover`.
 
-Reading S237-A1, awaiting Marcelo's ruling: the spec does not say whether a
+Ruling S237-A1 (Marcelo, 18 Dec): keep. The spec does not say whether a
 server must check `_meta` before it checks the method, so a `-32601` here is
-neither a pass nor a fail. -/
+neither a pass nor a fail, and the probe asks again with `server/discover`. -/
 def fallsBack : Answer → Bool
   | .serverError _ code => code == methodNotFound
   | _ => false

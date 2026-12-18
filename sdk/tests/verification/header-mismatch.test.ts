@@ -1,9 +1,8 @@
 /**
  * `modern-protocol-version-header-mismatch` against the fixture table Lean
- * checked (`sdk/verification/Conformance/HeaderMismatch.lean`). The rule is
- * awaiting a ruling (PVH-A1): the table's `expected` is the verdict under the
- * reading the SDK uses today, and `contested` marks the fixtures a ruling
- * would change. A fetch stub answers the probe that carries the mismatched
+ * checked (`sdk/verification/Conformance/HeaderMismatch.lean`). The table's
+ * `expected` is the verdict under ruling PVH-A1 (18 Dec: either code), and
+ * `contested` marks the fixture the two readings grade differently. A fetch stub answers the probe that carries the mismatched
  * `MCP-Protocol-Version` header with the fixture's answer and serves
  * everything else.
  */
@@ -41,7 +40,7 @@ const Fixture = z.object({
   answer: Answer,
   expected: Verdict,
   contested: z.boolean(),
-  ifEitherCode: Verdict,
+  ifMismatchFirst: Verdict,
 });
 type Fixture = z.infer<typeof Fixture>;
 
@@ -49,9 +48,10 @@ const table = loadFixtureTable(
   "header-mismatch.json",
   z.object({
     ...tableHeader,
-    awaitingRuling: z.object({
+    ruling: z.object({
       id: z.string(),
-      currentReading: z.string(),
+      decidedOn: z.string(),
+      reading: z.string(),
       alternative: z.string(),
     }),
     fixtures: z.array(Fixture).min(1),
@@ -134,15 +134,16 @@ function stubFor(fixture: Fixture): typeof fetch {
 }
 
 describe("modern-protocol-version-header-mismatch replays the Lean-checked table", () => {
-  it("is the table for this check, awaiting ruling PVH-A1", () => {
+  it("is the table for this check, graded by ruling PVH-A1 (either code)", () => {
     expect(table.check).toBe(ID);
-    // The SDK's open ruling names the same readings the Lean model does.
+    // The SDK records the same decision the Lean model grades by.
     const ruling = conformanceRuling("PVH-A1");
     expect(ruling.checkId).toBe(ID);
-    expect(table.awaitingRuling).toEqual({
+    expect(table.ruling).toEqual({
       id: ruling.id,
-      currentReading: ruling.currentReading,
-      alternative: ruling.alternative,
+      decidedOn: ruling.decision?.decidedOn,
+      reading: ruling.decision?.reading,
+      alternative: ruling.currentReading,
     });
     expect(
       table.fixtures
@@ -152,7 +153,7 @@ describe("modern-protocol-version-header-mismatch replays the Lean-checked table
   });
 
   it.each(table.fixtures)(
-    "$id: the SDK reaches the verdict Lean checked, unscored only if contested",
+    "$id: the SDK reaches the verdict Lean checked, and scores it",
     async (fixture) => {
       const result = await new MCPConformanceTest({
         serverUrl: "http://localhost/mcp",
@@ -164,13 +165,9 @@ describe("modern-protocol-version-header-mismatch replays the Lean-checked table
       }).run();
       const check = result.checks.find((entry) => entry.id === ID);
       expect(verdict(check)).toBe(fixture.expected);
-      // Exactly the answers a ruling would change are marked and unscored.
-      expect(check?.awaitingRuling).toBe(
-        fixture.contested ? "PVH-A1" : undefined
-      );
-      expect(result.profile?.pendingCheckIds.includes(ID)).toBe(
-        fixture.contested
-      );
+      // The ruling is made, so no answer awaits it and every one is scored.
+      expect(check?.awaitingRuling).toBeUndefined();
+      expect(result.profile?.pendingCheckIds).not.toContain(ID);
     }
   );
 });

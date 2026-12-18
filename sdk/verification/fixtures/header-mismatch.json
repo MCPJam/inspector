@@ -17,10 +17,11 @@
       "excerptSha256": "17ef77f7b9dd0f890514b21ba678e2ddcd0e45b88c81d2eb3634577559ad338a"
     }
   ],
-  "awaitingRuling": {
+  "ruling": {
     "id": "PVH-A1",
-    "currentReading": "mismatch-first",
-    "alternative": "either-code"
+    "decidedOn": "2026-12-18",
+    "reading": "either-code",
+    "alternative": "mismatch-first"
   },
   "fixtures": [
     {
@@ -33,7 +34,7 @@
       },
       "expected": "passed",
       "contested": false,
-      "ifEitherCode": "passed"
+      "ifMismatchFirst": "passed"
     },
     {
       "id": "rejects-400-unsupported-version",
@@ -43,9 +44,9 @@
         "status": 400,
         "code": -32022
       },
-      "expected": "failed",
+      "expected": "passed",
       "contested": true,
-      "ifEitherCode": "passed"
+      "ifMismatchFirst": "failed"
     },
     {
       "id": "header-mismatch-over-http-200",
@@ -57,7 +58,7 @@
       },
       "expected": "failed",
       "contested": false,
-      "ifEitherCode": "failed"
+      "ifMismatchFirst": "failed"
     },
     {
       "id": "rejects-400-invalid-request",
@@ -69,7 +70,7 @@
       },
       "expected": "failed",
       "contested": false,
-      "ifEitherCode": "failed"
+      "ifMismatchFirst": "failed"
     },
     {
       "id": "rejects-400-invalid-params",
@@ -81,7 +82,7 @@
       },
       "expected": "failed",
       "contested": false,
-      "ifEitherCode": "failed"
+      "ifMismatchFirst": "failed"
     },
     {
       "id": "serves-the-request",
@@ -92,7 +93,7 @@
       },
       "expected": "failed",
       "contested": false,
-      "ifEitherCode": "failed"
+      "ifMismatchFirst": "failed"
     },
     {
       "id": "bare-400",
@@ -103,7 +104,7 @@
       },
       "expected": "failed",
       "contested": false,
-      "ifEitherCode": "failed"
+      "ifMismatchFirst": "failed"
     },
     {
       "id": "login-wall-401",
@@ -114,7 +115,7 @@
       },
       "expected": "could-not-run",
       "contested": false,
-      "ifEitherCode": "could-not-run"
+      "ifMismatchFirst": "could-not-run"
     },
     {
       "id": "gateway-502",
@@ -125,7 +126,7 @@
       },
       "expected": "could-not-run",
       "contested": false,
-      "ifEitherCode": "could-not-run"
+      "ifMismatchFirst": "could-not-run"
     },
     {
       "id": "revision-2025-11-25",
@@ -137,7 +138,7 @@
       },
       "expected": "not-applicable",
       "contested": false,
-      "ifEitherCode": "not-applicable"
+      "ifMismatchFirst": "not-applicable"
     }
   ]
 }

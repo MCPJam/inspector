@@ -20,7 +20,7 @@ export const planEvalBenchmarkOperation = {
   name: "plan_eval_benchmark",
   title: "Plan a Benchmark",
   description:
-    "Review every requested case, pinned revision, environment, repetition, grading, estimate and exclusion before spending. Omit caseIds and environmentIds for all.",
+    "Review cases, pins, environments, grading, estimates and exclusions before spending. Omit caseIds and environmentIds for all. New eligible Journeys discover server skills automatically. Use excludedSkillUris for exclusions. To resume, pass the saved skillScope unchanged or set discoverSkills to false for a plan without skills.",
   readOnly: true,
   permalink,
   inputSchema: planInput,
@@ -41,7 +41,7 @@ export const runEvalBenchmarkOperation = {
   name: "run_eval_benchmark",
   title: "Run a reviewed Benchmark",
   description:
-    "Use the exact reviewed hashes, pins and approved allowance. Only approve narrowing with explicit user permission. Repeat with the same requestKey until complete. Read each result with get_eval_run.",
+    "Use the reviewed hashes, pins, skillScope if present and approved allowance. Only approve narrowing with explicit user permission. Repeat with the same requestKey until complete. Read each result with get_eval_run.",
   readOnly: false,
   risk: "spend",
   permalink,
