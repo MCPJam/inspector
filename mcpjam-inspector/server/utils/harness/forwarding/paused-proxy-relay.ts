@@ -1,4 +1,5 @@
 import type { HarnessMcpJson } from "../mcp-config.js";
+import { relayCodes } from "../client-readiness.js";
 import { MAX_SEALED_PLAINTEXT_BYTES } from "../harness-proxy-limits.js";
 
 function isRelayProxyEntry(entry: HarnessMcpJson["mcpServers"][string]) {
@@ -42,9 +43,10 @@ async function mcpjamOpenPausedMcpRelay(config, observeList) {
       reply.on("error", () => res.destroy());
       reply.pipe(res);
     });
-    upstream.on("error", () => {
+    upstream.on("error", error => {
       if (res.headersSent || res.destroyed) return res.destroy();
-      observe?.({ statusCode: 502 });
+      const relayCode = ${JSON.stringify(relayCodes)}.includes(error.code) ? error.code : "UNKNOWN";
+      observe?.({ statusCode: 502, relayCode });
       res.writeHead(502).end();
     });
     res.on("close", () => upstream.destroy());

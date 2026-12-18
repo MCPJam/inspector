@@ -14,7 +14,7 @@ async function runMonitoredTurn(start, turn) {
       let call;
       try { call = JSON.parse(body); } catch { return; }
       if (call?.method === "initialize") {
-        if (reply.statusCode !== 200) pages.set(key, { httpStatus: reply.statusCode });
+        if (reply.statusCode !== 200) pages.set(key, { httpStatus: reply.statusCode, relayCode: reply.relayCode });
         return;
       }
       if (call?.method !== "tools/list") return;
@@ -24,6 +24,7 @@ async function runMonitoredTurn(start, turn) {
       if (reply.statusCode !== 200) {
         page.failed = true;
         page.httpStatus = reply.statusCode;
+        page.relayCode = reply.relayCode;
         return;
       }
       if (call.params?.cursor != null) {
@@ -87,7 +88,7 @@ const waitForTools = `  if (turn.input) {
           const listed = Array.isArray(row?.tools) && (mcpServers[name].type === "sdk" ||
             (page?.complete === true && (page.count === 0 || row.tools.length > 0)));
           return { name, status: page?.failed ? "failed" : row?.status ?? "pending", listed,
-            httpStatus: page?.httpStatus, rpcCode: page?.rpcCode };
+            httpStatus: page?.httpStatus, rpcCode: page?.rpcCode, relayCode: page?.relayCode };
         });
         const snapshot = JSON.stringify(servers);
         if (snapshot !== prior) {
