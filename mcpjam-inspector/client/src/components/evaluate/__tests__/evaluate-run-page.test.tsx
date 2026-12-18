@@ -89,7 +89,7 @@ describe("EvaluateRunPage", () => {
       [{}, "couldn’t verify the reset"],
     ] satisfies [Partial<NonNullable<EvalSuiteRun["fixtureCleanup"]>>, string][]) {
       rerender(page({ ...receipt, phase: "quarantined", ...failure }));
-      const notice = screen.getByText(/Account quarantined/);
+      const notice = screen.getByText(/This account is paused because/);
       expect(notice).toHaveTextContent(message);
       expect(notice).toHaveTextContent(
         "Ask the project owner to verify the reset before using this account again.",
