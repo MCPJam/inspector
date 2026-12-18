@@ -8477,9 +8477,18 @@ const runHostedIterationWithBrowser = async (
     const fixture = recorder?.benchmarkJourney?.fixture;
     if (fixture) {
       if (!recorder || !iterationId) throw new Error("Missing Journey iteration.");
-      const execution = await fixture.execute(String(recorder.runId), String(iterationId), abortSignal ?? new AbortController().signal, driveIteration);
-      result = execution.value;
-      if (execution.missed) hostedStepScriptedFailures.push({ toolName: "complete_first", reason: "The first task was not completed as requested." });
+      try {
+        const execution = await fixture.execute(String(recorder.runId), String(iterationId), abortSignal ?? new AbortController().signal, driveIteration);
+        result = execution.value;
+        if (execution.missed) hostedStepScriptedFailures.push({ toolName: "complete_first", reason: "The first task was not completed as requested." });
+      } catch {
+        result = {
+          state: stepState,
+          setupFailure: true,
+          errorSource: "setup",
+          iterationError: "Could not verify the test account. Review the Journey before retrying.",
+        };
+      }
     } else {
       result = await driveIteration();
     }
