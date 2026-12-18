@@ -426,7 +426,7 @@ export function GoalCoverage({
                       scope="col"
                       className="sticky left-0 min-w-56 bg-background py-3 font-medium"
                     >
-                      {byGoal ? "Goal / persona" : "Persona / goal"}
+                      Goal / persona
                     </th>
                     {["UI", "API", "MCP", "Journeys"].map((label) => (
                       <th

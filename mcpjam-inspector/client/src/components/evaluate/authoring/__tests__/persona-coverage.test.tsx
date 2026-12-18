@@ -347,6 +347,7 @@ it("defaults to distinct goal IDs even for matching titles under one persona", a
   );
   await user.click(screen.getByText("By persona"));
   expect(screen.getByRole("status")).toHaveTextContent("by=persona");
+  expect(screen.getByRole("columnheader", { name: "Goal / persona" })).toBeVisible();
   await user.click(screen.getByText("By goal"));
   expect(screen.getAllByRole("link", { name: "Bob" })).toHaveLength(2);
   await user.click(screen.getAllByRole("button", { name: "New Journey" })[1]);
