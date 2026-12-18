@@ -227,8 +227,8 @@ it("groups only explicit references and keeps evidence and Benchmark grades sepa
   expect(
     screen.getByRole("link", { name: "docs.example.org" }),
   ).toHaveAttribute("href", "https://docs.example.org/ui");
-  expect(screen.getByText("Possible gap").closest("dl")).toHaveTextContent(
-    /UIObserved.*APIPossible gap.*MCPUnknown/,
+  expect(screen.getByText("Gap flagged").closest("dl")).toHaveTextContent(
+    /UIObserved.*APIGap flagged.*MCPUnknown/,
   );
   const ids = ["North", "South"];
   rerender(panel(undefined, "Exhausted", [head], people, goals, ids));

@@ -40,7 +40,7 @@ export function useCoverage(
 
 const labels = {
   observed: "Observed",
-  possibleGap: "Possible gap",
+  possibleGap: "Gap flagged",
   unknown: "Unknown",
   notPinned: "Not pinned",
   notRun: "Not run",
