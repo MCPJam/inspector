@@ -7,6 +7,8 @@ import { Hono } from "hono";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { previewCatalogHash } from "../climb-target.js";
 import {
   getDefaultClientCapabilities,
   MCPClientManager,
@@ -511,6 +513,13 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
       body: "Read routing.md.", files: [{ path: "routing.md", content: "Alpha" }],
     }],
   });
+  const tools = [{ name: "lookup", inputSchema: { type: "object" as const }, annotations: { readOnlyHint: true } }];
+  const preview = { kind: "preview", serverId: "orders", buildId: "1.0.0", catalogHash: previewCatalogHash(tools) };
+  const source = {
+    ...eligible,
+    skillEndpointDigest: canonicalDigest({ url: String(server.url), authMethod: "none" }),
+    cells: [{ ...pin, environmentId: "env", preview }],
+  };
   const resolve = vi.spyOn(environments, "resolveHostedSuiteEnvironment").mockResolvedValue({
     hostId: "host", selectedServerIds: ["orders"],
     environmentRef: { environmentId: "env", revision: 1, name: "Orders" },
@@ -518,19 +527,22 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
   const host = vi.spyOn(hosts, "loadSuiteHostConfig").mockResolvedValue({ name: "pinned" });
   const open = vi.spyOn(hosted, "createManualHostedConnection").mockImplementation(async () => {
     const manager = new MCPClientManager();
+    vi.spyOn(manager, "listTools").mockResolvedValue({ tools });
     await manager.connectToServer("orders", {
       url: server.url,
       clientCapabilities: withSkillsExtensionCapability(getDefaultClientCapabilities()),
     });
+    expect(manager.getInitializationInfo("orders")?.serverVersion?.version).toBe(preview.buildId);
     return { manager, body: {}, convexAuthToken: "delegated" };
   });
   query.mockImplementation(async (_, { skillScope }) => skillScope
-    ? { ...eligible, inputHash: "d".repeat(64), skillScope }
-    : eligible);
+    ? { ...source, inputHash: "d".repeat(64), skillScope }
+    : source);
   try {
     const excludedSkillUris = ["skill://orders/lookup/routing.md"];
     const planned = await api.planEvalBenchmark({ projectId, body: { ...selection, excludedSkillUris } });
     expect(planned).not.toHaveProperty("skillDiscoveryEligible");
+    expect(planned).not.toHaveProperty("skillEndpointDigest");
     expect(planned.skillScope).toMatchObject({
       environmentId: "env", accountRef: "server:orders", excludedUris: excludedSkillUris,
       skills: [{ uri: server.uriFor("orders/lookup") }],
@@ -540,7 +552,7 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
     expect(host).toHaveBeenCalledWith(expect.anything(), suiteId, "host");
     expect(open.mock.calls[0][3]).toMatchObject({
       advertiseSkillsExtension: true, pluginComputerRuntime: false,
-      hostConfig: { name: "pinned" }, mockPin: { mockServerId: "orders", mockVersion: 2 },
+      hostConfig: { name: "pinned" }, lazyConnect: true,
     });
     const { skillScope, inputHash, planHash, pins } = planned;
     const body = { ...selection, skillScope, inputHash, planHash };
@@ -562,6 +574,8 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
     server.editFile("orders/lookup", "routing.md", "Beta");
     await expect(api.requestBenchmarkApproval({ projectId, ...body })).rejects.toMatchObject({ status: 409 });
     await expect(api.planEvalBenchmark({ projectId, body: saved.selection! })).rejects.toMatchObject({ status: 409 });
+    query.mockResolvedValueOnce({ ...source, skillEndpointDigest: "c".repeat(64) });
+    await expect(api.planEvalBenchmark({ projectId, body: selection })).rejects.toMatchObject({ status: 409 });
     expect(mutation).toHaveBeenCalledTimes(2);
     expect(server.received.filter((r) => r.method === "skills/list")).toHaveLength(5);
     expect(server.received.some((r) => r.method === "resources/read")).toBe(false);
