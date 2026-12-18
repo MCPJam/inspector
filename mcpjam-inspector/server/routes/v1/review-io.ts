@@ -8,6 +8,9 @@ import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { createConvexClient } from "./convex-client.js";
 
 const fn = {
+  approval: makeFunctionReference<"query">("evalRunStarts:approvalStatus"),
+  evidence: makeFunctionReference<"mutation">("reviewQueue:searchEvidence"),
+  status: makeFunctionReference<"mutation">("reviewQueue:decisionStatus"),
   queue: makeFunctionReference<"query">("reviewQueue:getForRun"),
   addNote: makeFunctionReference<"mutation">("sessionNotes:add"),
   updateNote: makeFunctionReference<"mutation">("sessionNotes:update"),
@@ -30,6 +33,27 @@ const client = async (c: Context) =>
 
 export const readQueue = async (c: Context, runId: string, projectId: string) =>
   (await client(c)).query(fn.queue, { runId, projectId });
+
+export const readApprovalStatus = async (
+  c: Context,
+  args: { projectId: string; planHash: string; allowanceId: string },
+) => (await client(c)).query(fn.approval, args);
+
+export const readReviewEvidence = async (
+  c: Context,
+  args: { projectId: string; suiteId: string; runId: string; sessionId: string },
+) => (await client(c)).mutation(fn.evidence, args);
+
+export const readReviewStatus = async (
+  c: Context,
+  args: {
+    projectId: string;
+    suiteId: string;
+    runId: string;
+    findingId: string;
+    decidedAt?: number;
+  },
+) => (await client(c)).mutation(fn.status, args);
 
 export const readNotes = async (
   c: Context,
@@ -73,6 +97,7 @@ export const writeFindings = async (
   args: {
     runId: string;
     findings: unknown[];
+    suiteId?: string;
     viaClient: string;
     projectId: string;
   },

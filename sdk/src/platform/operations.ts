@@ -186,6 +186,15 @@ import {
   updateSessionNoteOperation,
 } from "./review-operations.js";
 import {
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  adoptEvalJourneyOperation,
+} from "./eval-journey-operations.js";
+import {
   createSubmitClimbRoundOperation,
   getClimbChangesOperation,
   getClimbOperation,
@@ -3701,6 +3710,7 @@ const evalSuiteScopedInput = z.object({
 export type ListEvalSuiteRunsInput = z.infer<typeof evalSuiteScopedInput>;
 
 export type ListEvalSuiteRunsResult = {
+  historyCoverage: "bounded";
   project: SelectedProjectInfo;
   suite: { id: string; name: string | null };
   items: PlatformEvalRun[];
@@ -3717,7 +3727,7 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
   name: "list_eval_suite_runs",
   title: "List MCPJam eval suite runs",
   description:
-    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has, from any suite in the project when none was named (`latestFinishedRunSuite` says which).",
+    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has, from any suite in the project when none was named (`latestFinishedRunSuite` says which). This is a bounded history without continuation. Missing entries do not establish absence.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     [
@@ -3759,6 +3769,7 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
     return {
       project: toSelectedProjectInfo(project),
       suite: { id: suite.id, name: suite.name },
+      historyCoverage: "bounded",
       items,
       ...(elsewhere
         ? {
@@ -6154,7 +6165,7 @@ const updateEvalSuiteInput = z
           .max(100)
           .optional()
           .describe(
-            "Verdict policy v2 only: trials per case unless the case overrides it. On a legacy suite, sending this together with passThreshold UPGRADES the suite to policy v2; neither alone is accepted there."
+            "Verdict policy v2 only: trials per case unless the case overrides it. On a legacy suite, this operation rejects repetitions even with passThreshold. Use the API to change the grading criterion."
           ),
         passThreshold: z
           .number()
@@ -13721,6 +13732,34 @@ const goalJudgeInput = z
     { message: "Provide at least one judge field." }
   );
 
+const GOAL_TEXT_MAX_CHARS = 1000;
+const GOAL_NAME_MAX_CHARS = 120;
+const SWARM_NAME_MAX_CHARS = 120;
+const goalTextField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_TEXT_MAX_CHARS,
+    `goal: must be at most ${GOAL_TEXT_MAX_CHARS} characters`
+  );
+const goalNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_NAME_MAX_CHARS,
+    `name: must be at most ${GOAL_NAME_MAX_CHARS} characters`
+  );
+const swarmNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    SWARM_NAME_MAX_CHARS,
+    `name: must be at most ${SWARM_NAME_MAX_CHARS} characters`
+  );
+
 const createGoalInput = z.object({
   project: z
     .string()
@@ -13728,16 +13767,11 @@ const createGoalInput = z.object({
     .min(1)
     .optional()
     .describe(PROJECT_SELECTOR_DESCRIPTION),
-  goal: z
-    .string()
-    .trim()
-    .min(1)
-    .max(4000)
-    .describe(
-      "What the persona is trying to accomplish. Drives the whole run."
-    ),
+  goal: goalTextField.describe(
+    "What the persona is trying to accomplish. Drives the whole run."
+  ),
   persona: z.string().trim().min(1).describe("Persona id to run as."),
-  name: z.string().trim().min(1).max(200).optional(),
+  name: goalNameField.optional(),
   swarm: z
     .string()
     .trim()
@@ -13830,8 +13864,8 @@ export const createGoalOperation: PlatformOperation<
 };
 
 const updateGoalInput = goalSelectorInput.extend({
-  name: z.string().trim().min(1).max(200).optional(),
-  goal: z.string().trim().min(1).max(4000).optional(),
+  name: goalNameField.optional(),
+  goal: goalTextField.optional(),
   environmentIds: z
     .union([z.array(z.string().min(1)).min(1), z.null()])
     .optional()
@@ -13842,7 +13876,7 @@ const updateGoalInput = goalSelectorInput.extend({
     .boolean()
     .optional()
     .describe(
-      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Replacing iterations/maxTurns without this field clears it; send its current value to preserve it. Use a test account."
+      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Replacing iterations/maxTurns without this field keeps its current value; send false with iterations and maxTurns to turn it off. Use a test account."
     ),
   judge: goalJudgeInput
     .nullable()
@@ -15598,16 +15632,11 @@ const createJourneyInput = z.object({
     .min(1)
     .optional()
     .describe(PROJECT_SELECTOR_DESCRIPTION),
-  goal: z
-    .string()
-    .trim()
-    .min(1)
-    .max(4000)
-    .describe(
-      "What the persona is trying to accomplish. Drives the whole run."
-    ),
+  goal: goalTextField.describe(
+    "What the persona is trying to accomplish. Drives the whole run."
+  ),
   persona: z.string().trim().min(1).describe("Persona id to run as."),
-  name: z.string().trim().min(1).max(200).optional(),
+  name: goalNameField.optional(),
   swarm: z
     .string()
     .trim()
@@ -15694,8 +15723,8 @@ export const createJourneyOperation: PlatformOperation<
 };
 
 const updateJourneyInput = journeySelectorInput.extend({
-  name: z.string().trim().min(1).max(200).optional(),
-  goal: z.string().trim().min(1).max(4000).optional(),
+  name: goalNameField.optional(),
+  goal: goalTextField.optional(),
   environmentIds: z
     .union([z.array(z.string().min(1)).min(1), z.null()])
     .optional()
@@ -15706,7 +15735,7 @@ const updateJourneyInput = journeySelectorInput.extend({
     .boolean()
     .optional()
     .describe(
-      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Replacing sessionsPerTarget/maxTurns without this field clears it; send its current value to preserve it. Use a test account."
+      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Replacing sessionsPerTarget/maxTurns without this field keeps its current value; send false with sessionsPerTarget and maxTurns to turn it off. Use a test account."
     ),
 });
 
@@ -15883,7 +15912,7 @@ const createSwarmInput = z.object({
     .min(1)
     .optional()
     .describe(PROJECT_SELECTOR_DESCRIPTION),
-  name: z.string().trim().min(1).max(200),
+  name: swarmNameField,
   description: z.string().max(SWARM_DESCRIPTION_MAX_CHARS).optional(),
   environmentIds: z.array(z.string().min(1)).min(1).optional(),
   // `create_swarm` keeps its name through the goal rename, so it has no
@@ -15976,7 +16005,7 @@ export const createSwarmOperation: PlatformOperation<
 };
 
 const updateSwarmInput = swarmSelectorInput.extend({
-  name: z.string().trim().min(1).max(200).optional(),
+  name: swarmNameField.optional(),
   description: z
     .union([z.string().max(SWARM_DESCRIPTION_MAX_CHARS), z.null()])
     .optional(),
@@ -16003,7 +16032,7 @@ const updateSwarmInput = swarmSelectorInput.extend({
     .boolean()
     .optional()
     .describe(
-      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Replacing iterations/maxTurns without this field clears it; send its current value to preserve it. Use a test account."
+      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Replacing iterations/maxTurns without this field keeps its current value; send false with iterations and maxTurns to turn it off. Use a test account."
     ),
 });
 
@@ -16017,7 +16046,7 @@ export const updateSwarmOperation: PlatformOperation<
   name: "update_swarm",
   title: "Update an MCPJam swarm container",
   description:
-    "Edit a swarm container. iterations (deprecated alias: sessionsPerTarget, not both) and maxTurns must be sent together — they are one config object upstream.",
+    "Edit a swarm container. iterations (deprecated alias: sessionsPerTarget, not both) and maxTurns must be sent together — they are one config object upstream; setupWrites requires that pair.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -19927,6 +19956,13 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  adoptEvalJourneyOperation,
   getEvalIterationOriginOperation,
   cancelEvalRunOperation,
   waiveEvalGateOperation,

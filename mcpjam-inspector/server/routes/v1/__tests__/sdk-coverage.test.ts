@@ -152,6 +152,9 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/mock-forwarding-policy": "getMockForwardingPolicy",
   "put /projects/{projectId}/mock-forwarding-policy": "setMockForwardingPolicy",
   "get /projects/{projectId}/eval-runs/{runId}/review-queue": "getReviewQueue",
+  "get /projects/{projectId}/eval-runs/{runId}/review-evidence": "searchReviewEvidence",
+  "get /projects/{projectId}/eval-runs/{runId}/review-status": "getReviewStatus",
+  "get /projects/{projectId}/eval-approval-status": "getApprovalStatus",
   "get /projects/{projectId}/session-notes": "listSessionNotes",
   "post /projects/{projectId}/session-notes": "addSessionNote",
   "patch /projects/{projectId}/session-notes/{noteId}": "updateSessionNote",
@@ -424,6 +427,19 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "getEvalIterationTrace",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin":
     "getEvalIterationOrigin",
+  "post /projects/{projectId}/eval-benchmarks/plan": "planEvalBenchmark",
+  "post /projects/{projectId}/eval-benchmarks/run": "runEvalBenchmark",
+  "post /projects/{projectId}/eval-benchmarks/pin": "pinEvalBenchmarkJourney",
+  "get /projects/{projectId}/eval-journeys": "listEvalJourneys",
+  "post /projects/{projectId}/eval-journeys/estimate": "estimateEvalJourney",
+  "post /projects/{projectId}/eval-journeys/run": "runEvalJourney",
+  "post /projects/{projectId}/eval-journeys": "saveEvalJourney",
+  "get /projects/{projectId}/eval-journeys/revisions/{revisionId}":
+    "getEvalJourneyRevision",
+  "get /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey":
+    "getEvalJourneyPin",
+  "put /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey":
+    "adoptEvalJourney",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/steps":
     "getEvalRunSteps",
 

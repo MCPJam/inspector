@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ConvexError } from "convex/values";
 import { Button } from "@mcpjam/design-system/button";
 import { DialogFooter } from "@mcpjam/design-system/dialog";
@@ -7,6 +7,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@mcpjam/design-system/select";
 import { useJourneyRunLaunch } from "@/components/evals/use-eval-handlers";
+import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
+import { environmentLabelsById } from "@/lib/environment-label";
 import type { EvalSuite } from "@/components/evals/types";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { formatRunCostEstimate, useJourneyRunCostEstimate } from "@/hooks/use-run-cost-estimate";
@@ -21,7 +23,7 @@ import {
 } from "@/lib/evals/journey-run-selection";
 
 const launchRefusals = new Map([
-  ["JOURNEY_STALE_PIN", "The Benchmark case changed. Go back and choose a pinned case."],
+  ["JOURNEY_STALE_PIN", "The Benchmark changed. Go back and review the Journey revision."],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading is unavailable. Choose another environment or restore grading."],
   ["JOURNEY_ACCESS_DENIED", "You don’t have access to run this Journey. Ask a project admin for access."],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "This setup doesn’t support this Journey. Choose another environment or scripted Journey."],
@@ -75,7 +77,13 @@ export function JourneyRunReview({
     legacyCase: caseChecks?.successPredicates,
     suppressedSuiteStandardCheckIds: caseChecks?.suppressedSuiteStandardCheckIds,
   })?.length);
-  const environments = useProjectEnvironments(canReview ? projectId : null, { includeAdhoc: true });
+  const reviewProjectId = canReview ? projectId : null;
+  const environments = useProjectEnvironments(reviewProjectId, { includeAdhoc: true });
+  const labelContext = useEnvironmentLabelContext(reviewProjectId, environments);
+  const labels = useMemo(
+    () => environmentLabelsById(environments ?? [], labelContext),
+    [environments, labelContext],
+  );
   const targets = environments?.filter((row) => suite.environmentIds?.includes(row.environmentId));
   const scope = journeyRunAttemptScope(projectId, suite._id, caseId, revisionId);
   const [attempt, setAttempt] = useState(() => readJourneyRunAttempt(scope));
@@ -96,7 +104,7 @@ export function JourneyRunReview({
   const blockedReason = !hosted
     ? "Open this Journey on hosted MCPJam to run it."
     : !pinned
-      ? "This case no longer uses the selected revision. Go back and choose a pinned case."
+      ? "This Benchmark no longer uses the selected revision. Go back and review the Journey."
       : !targets
         ? "Loading Benchmark environments…"
         : !targets.length
@@ -176,7 +184,7 @@ export function JourneyRunReview({
             <SelectContent>
               {targets?.map((row) => (
                 <SelectItem key={row.environmentId} value={row.environmentId}>
-                  {row.name}
+                  {labels.get(row.environmentId)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -190,7 +198,7 @@ export function JourneyRunReview({
           {target && (
             <div>
               <dt className="text-muted-foreground">Target</dt>
-              <dd className="break-words">{target.name} · revision {target.revision}</dd>
+              <dd className="break-words">{labels.get(target.environmentId)} · revision {target.revision}</dd>
               {capability && (
                 <dd>{"reference" in capability
                   ? `Reference ${capability.reference.version}`
@@ -219,7 +227,7 @@ export function JourneyRunReview({
         {canReview && !awaitingConfirmation && !hasEffectiveChecks &&
           isModelFree(steps) && steps.some((step) => step.kind === "toolCall") && (
             <p className="text-sm text-muted-foreground">
-              Without case or Benchmark checks, this Journey must display a widget to pass.
+              Without Journey or Benchmark checks, this Journey must display a widget to pass.
             </p>
           )}
         {capability && !awaitingConfirmation && (

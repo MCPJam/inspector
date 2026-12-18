@@ -17,12 +17,19 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/components/evals/use-eval-handlers", () => ({
   useJourneyRunLaunch: () => mocks,
 }));
+vi.mock("@/components/project-environments/use-environment-label-context", () => ({
+  useEnvironmentLabelContext: () => ({
+    hostName: (id: string) => id === "host-1" ? "Checkout client" : undefined,
+    modelName: (id: string) => id === "model-1" ? "Standard" : "Fast",
+  }),
+}));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: (projectId: string, options?: { includeAdhoc?: boolean }) => [
     { environmentId: "env-a", name: "Standalone sandbox", revision: 2 },
     { environmentId: "env-b", name: "Other environment", revision: 1 },
     ...(projectId === "project-1" && options?.includeAdhoc ? [
-      { environmentId: "composed", name: "Saved composition", revision: 3 },
+      { environmentId: "fast", origin: "adhoc", hostId: "host-1", modelId: "model-2", revision: 1 },
+      { environmentId: "composed", origin: "adhoc", hostId: "host-1", modelId: "model-1", revision: 3 },
       { environmentId: "unrelated", name: "Other composition", revision: 4 },
     ] : []),
   ],
@@ -93,7 +100,7 @@ const toolSteps: TestStep[] = [{
   toolName: "search",
   arguments: { location: "Paris" },
 }];
-const widgetDefaultHint = "Without case or Benchmark checks, this Journey must display a widget to pass.";
+const widgetDefaultHint = "Without Journey or Benchmark checks, this Journey must display a widget to pass.";
 
 it("explains the widget default only while reviewing a pinned tool-only Journey", async () => {
   const view = render(<JourneyRunReview {...props} steps={toolSteps} />);
@@ -139,11 +146,13 @@ it("explains the widget default when the case explicitly clears Benchmark checks
   expect(screen.getByText(widgetDefaultHint)).toBeVisible();
 });
 
-it("quotes and launches only the composition saved on this Benchmark", async () => {
-  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["composed"] }} />);
+it("distinguishes unnamed Benchmark targets and quotes and launches the selected one", async () => {
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["fast", "composed"] }} />);
   await userEvent.click(screen.getByRole("combobox"));
-  expect(screen.getAllByRole("option")).toHaveLength(1);
-  await userEvent.click(screen.getByRole("option", { name: "Saved composition" }));
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("option", { name: "Checkout client · Fast" })).toBeVisible();
+  await userEvent.click(screen.getByRole("option", { name: "Checkout client · Standard" }));
+  expect(screen.getByText("Checkout client · Standard · revision 3")).toBeVisible();
   const composed = { ...selection, environmentId: "composed" };
   expect(mocks.quote.mock.lastCall).toEqual([composed, 3, 0]);
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
@@ -157,6 +166,7 @@ it("shows the quote before Run and submits the same selection once", async () =>
   expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   await chooseTarget();
   expect(screen.getByText("Revision 1")).toBeVisible();
+  expect(screen.getByText("Standalone sandbox · revision 2")).toBeVisible();
   expect(screen.getByText(/Required · 80% threshold/)).toBeVisible();
   expect(screen.getByText(/12 credits/)).toBeVisible();
   expect(screen.getByText(/can write to its isolated mock/)).toBeVisible();
@@ -313,7 +323,7 @@ it("requires a fresh estimate and explicit Run with the same key after a lookup 
 
 it.each([
   ["JOURNEY_ACCESS_DENIED", "access"],
-  ["JOURNEY_STALE_PIN", "case changed"],
+  ["JOURNEY_STALE_PIN", "Benchmark changed"],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
   ["JOURNEY_ISOLATION_BUSY", /^This environment is busy\. Wait for the other run to finish or choose another environment\.$/],
   ["JOURNEY_ISOLATION_UNAVAILABLE", /^Couldn’t set up isolation for this environment\. Choose another environment or try again later\.$/],

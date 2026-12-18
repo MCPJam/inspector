@@ -15,7 +15,7 @@ import {
 } from "@mcpjam/sdk/contract";
 import { z } from "zod";
 import type { ToolSet } from "ai";
-import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
+import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
 import { emulatedPersonaApprovalResult } from "../../utils/emulated-approval-trace.js";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
@@ -118,6 +118,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
   manager: Pick<MCPClientManager, "listTools">;
   selectedServerIds: readonly string[];
   driver?: PersonaClientDriver;
+  blockModelOnlyCalls?: boolean;
   requireToolApproval: boolean;
   onApprovalUnanswered?: (tool: { serverId: string; toolName: string }) => void;
   turnSignal?: () => AbortSignal | undefined;
@@ -142,7 +143,9 @@ export function createPersonaWidgetToolCallPolicy(options: {
       cacheMode: "bypass",
       signal,
     });
-    if (!tool || isVisibleToModelOnly(tool._meta)) return unavailableWidgetTool();
+    if (!tool || isWidgetToolBlocked(tool._meta, options.blockModelOnlyCalls)) {
+      return unavailableWidgetTool();
+    }
 
     const invocationId = crypto.randomUUID();
     if (

@@ -26,11 +26,13 @@ import { assertNativeDiscovery } from "../utils/harness/native-discovery.js";
 import { mergeViewToolEvidence } from "./evals/view-tool-evidence.js";
 import { evalWidgetServerCall } from "./evals/view-tool-policy.js";
 import { evalToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { buildHostConnectionPins } from "./host-connection-pins";
 import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
   InvalidClientProfileError,
   resolveBrowserHostCapabilities,
+  resolveBrowserWidgetSettings,
 } from "../utils/browser-host-capabilities";
 import { projectWorkspaceTranscript, workspacePresentationHostConfig } from "../../shared/unattended-workspace";
 import { resolveEvalRunAttachments } from "../utils/computers/control-plane-client.js";
@@ -41,6 +43,7 @@ import { ConvexError } from "convex/values";
 import { assertOrgModelAllowed } from "@mcpjam/sdk/model-factory";
 import { buildGuardedOrgModel } from "../utils/guarded-org-model.js";
 import { modelWorkloadFor } from "../utils/model-workload.js";
+import { resolvePairedPin } from "./evals/paired-pin";
 import { listBaseServers } from "../utils/mcp-connections.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { isCreditExhaustion } from "../../shared/credit-exhaustion.js";
@@ -79,6 +82,8 @@ import {
   type MultiTurnEvaluationResult,
   type UsageTotals,
 } from "./evals/types";
+import { journeyPrompts, journeyVerdictTurns } from "./evals/journey-recording";
+import { hasRequiredToolChecks } from "./evals/pinned-call-grading";
 import { buildEvalIterationVerdict } from "./evals/iteration-verdict";
 import {
   assessAgentActivity,
@@ -88,6 +93,8 @@ import { parseBrowserToolPolicy } from "./evals/browser-tool-policy.js";
 import {
   collectToolAnnotations,
   collectToolDeclarations,
+  declarationsToToolInventory,
+  toTranscriptToolInventory,
 } from "./evals/transcript-evidence";
 import { browserApprovalDeliveryFor } from "./evals/browser-tool-policy.js";
 import { evalBoxFilesystemIsReachable } from "./evals/eval-box-access";
@@ -312,9 +319,10 @@ import {
   prepareChatV2,
   type PrepareChatV2Result,
 } from "../utils/chat-v2-orchestration.js";
-import type {
-  LocalEvalTurnAcc,
-  LocalEvalTurnSinks,
+import {
+  localTraceMessages,
+  type LocalEvalTurnAcc,
+  type LocalEvalTurnSinks,
 } from "./evals/drive-local-eval-turn.js";
 import { sanitizeForConvexTransport } from "./evals/convex-sanitize.js";
 import { emitPinnedTurnSse } from "./evals/pinned-turn-sse.js";
@@ -1746,7 +1754,15 @@ function resolvePinnedServerKey(
   environment: RunEvalSuiteOptions["config"]["environment"] | undefined,
   selectedServers: string[],
   mcpClientManager: MCPClientManager,
+  recorder: SuiteRunRecorder | null | undefined,
 ): string | undefined {
+  if (recorder?.experiment?.pair) {
+    const target = resolvePairedPin(recorder, pinned);
+    return target && selectedServers.includes(target) &&
+      listBaseServers(mcpClientManager).includes(target) &&
+      mcpClientManager.getConnectionStatus(target) === "connected"
+      ? target : undefined;
+  }
   const connected = new Set(selectedServers);
   const candidates = [pinned.serverId, pinned.serverName].filter(
     (ref): ref is string => !!ref,
@@ -2987,9 +3003,12 @@ const runHostedIteration = async (
     model: params.test.model,
     mcpClientManager: params.mcpClientManager,
     injectOpenAiCompat: params.injectOpenAiCompat,
-    hostCapabilities: resolveBrowserHostCapabilities(
+    ...resolveBrowserWidgetSettings(
       params.suiteHostConfig,
       params.test.hostConfigOverride,
+    ),
+    contextDelivery: shouldDeliverModelContext(
+      params.test.hostConfigOverride?.mcpProfile ?? params.suiteHostConfig?.mcpProfile,
     ),
     ...(pinnedRenderTimeoutMs
       ? { renderTimeoutMs: pinnedRenderTimeoutMs }
@@ -5322,9 +5341,9 @@ const runLocalIteration = async ({
   budgets,
   iterationDeadlineAt = Date.now() + budgets.unitTimeoutMs,
   sandboxWait,
-  // Suite-level raw set retained for `toolSignals`; per-iteration tool prep
-  // is delegated to prepareChatV2 below.
-  tools: _suiteTools,
+  // Suite-level raw set retained for `toolSignals` and model-free fallback;
+  // per-iteration tool prep for model cases is delegated to prepareChatV2 below.
+  tools: suiteTools,
   selectedServers,
   mcpClientManager,
   recorder,
@@ -5601,7 +5620,11 @@ const runLocalIteration = async ({
   // is carried out-of-band via `withSystemPrefix` (SSE) + persistence. Pinned
   // fields stay empty/false here (streaming quick-run rejects pinned/model-free
   // up front in `streamTestCase` until PR5).
+  const reviewedModelFree = recorder?.reviewedBenchmarkCell && !caseNeedsModel && !test.frozenRun;
   const acc: LocalEvalTurnAcc = {
+    ...(reviewedModelFree
+      ? { pinnedTrace: new Map<ModelMessage, ModelMessage[]>() }
+      : {}),
     conversationMessages: [],
     capturedSpans: [],
     requestPayloads: [],
@@ -5665,9 +5688,12 @@ const runLocalIteration = async ({
     ...(caseNeedsModel ? { model: test.model } : {}),
     mcpClientManager,
     injectOpenAiCompat,
-    hostCapabilities: resolveBrowserHostCapabilities(
+    ...resolveBrowserWidgetSettings(
       suiteHostConfig,
       test.hostConfigOverride,
+    ),
+    contextDelivery: shouldDeliverModelContext(
+      test.hostConfigOverride?.mcpProfile ?? suiteHostConfig?.mcpProfile,
     ),
     ...(pinnedRenderTimeoutMs
       ? { renderTimeoutMs: pinnedRenderTimeoutMs }
@@ -5710,12 +5736,17 @@ const runLocalIteration = async ({
   // Maps account-routed calls back to the server's tools. Declared out here
   // because the catch below records a failed turn's calls too.
   let accountRouting: AccountRouting | undefined;
+  const reviewedToolChecks =
+    reviewedModelFree &&
+    !test.probeConfig &&
+    hasRequiredToolChecks(resolvedSteps);
   // A required assertion replaces the legacy render check. Advisory assertions
   // cannot decide the verdict. Frozen prompt cases keep their original grading
   // even though replay turns are pinned.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun?.hasPromptSteps &&
+    : !reviewedToolChecks &&
+        !test.frozenRun?.hasPromptSteps &&
         !resolvedSteps.some(isRequiredAssertStep) &&
         isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
@@ -6102,6 +6133,7 @@ const runLocalIteration = async ({
           environment,
           selectedServers,
           mcpClientManager,
+          recorder,
         ),
       prepared,
       llmModel,
@@ -6187,7 +6219,43 @@ const runLocalIteration = async ({
       buildSinks: makeSinks,
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
-    const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+    const stepState = createStepExecutionState({
+      ...toolDeclarations,
+      accountRouting,
+      getToolInventory: () => {
+        if (prepared?.allTools) {
+          return toTranscriptToolInventory(
+            selectionDiscoveryForFinish
+              ? narrowToolsToAdvertised(
+                  prepared.allTools,
+                  selectionDiscoveryForFinish.progressivePlan,
+                  selectionDiscoveryForFinish.discoveryState,
+                )
+              : prepared.allTools,
+            collectToolAnnotations(mcpClientManager, selectedServers),
+            toolDeclarations,
+          );
+        }
+        const captured = collectToolDeclarations(
+          mcpClientManager,
+          selectedServers,
+        );
+        if (
+          captured.declarationsCaptured === "complete" ||
+          (captured.toolDeclarations?.length ?? 0) > 0
+        ) {
+          return declarationsToToolInventory(captured.toolDeclarations);
+        }
+        return Object.keys(suiteTools).length > 0
+          ? toTranscriptToolInventory(
+              suiteTools,
+              collectToolAnnotations(mcpClientManager, selectedServers),
+              captured,
+            )
+          : undefined;
+      },
+    });
+    stepState.reviewedToolChecks = reviewedToolChecks;
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
     const stepOutcome = await executeStepsWithClientControls({
@@ -6204,7 +6272,7 @@ const runLocalIteration = async ({
       inputAnswers: caseInputAnswers(test, mcpClientManager),
       onClientDecision: (span) => acc.capturedSpans.push(span),
       resolveDeniedToolServer: (step) =>
-        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
+        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager, recorder),
       isAborted: localIsAborted,
       // PR5: per-step status → SSE (keyed by stepId for per-card ticking).
       ...(emit
@@ -6442,7 +6510,7 @@ const runLocalIteration = async ({
       passed,
       evaluation,
       usage: usageFinal,
-      messages: acc.conversationMessages,
+      messages: localTraceMessages(acc),
       // Same gate as the `model` field above: a model-free case reaches this
       // runner with a DISPLAY-ONLY sentinel (`executeTestCase` hands it a
       // `pinned-only` definition and never resolves a real id), and attributing
@@ -6805,7 +6873,7 @@ const runLocalIteration = async ({
       passed: false,
       evaluation,
       usage: copyUsageTotals(acc.accumulatedUsage),
-      messages: failMessages,
+      messages: localTraceMessages(acc, failMessages),
       // Gated exactly as on the success path: a model-free case carries a
       // DISPLAY-ONLY sentinel, and a case that throws mid-iteration must not be
       // attributed to a model it never called just because it failed rather
@@ -8037,7 +8105,15 @@ const runHostedIterationWithBrowser = async (
   const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
   // and each turn records the vendor's window, joined into the iteration's video.
   const webTurnVideos = isWebClientRuntimeId(resolvedExecution.harness) ? createWebTurnVideos() : undefined;
+  const benchmark = !isModelFreeCase(test) && (recorder?.benchmarkJourney || recorder?.experiment?.pair);
+  if (benchmark && (!iterationId || steps.some((step) => step.kind !== "prompt")))
+    throw new Error("Choose a hosted Journey with a scripted prompt prefix.");
+  const prefix = benchmark ? journeyPrompts(steps) : [];
   const hostedHandlers = buildHostedStepHandlers({
+    ...(benchmark && recorder && iterationId && { benchmarkIteration: {
+      recorder, benchmark: recorder.benchmarkJourney, runId: String(recorder.runId), iterationId: String(iterationId),
+      prompts: prefix,
+    } }),
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
     ...(webTurnSteps ? { webTurnSteps } : {}),
     ...(webTurnVideos ? { webTurnVideos } : {}),
@@ -8212,14 +8288,8 @@ const runHostedIterationWithBrowser = async (
       iterationCalls,
     },
     buildSinks: hostedBuildSinks,
-    // Same closure shape the local step handlers use (see runLocalIteration).
     resolvePinnedServerKey: (pinned) =>
-      resolvePinnedServerKey(
-        pinned,
-        environment,
-        selectedServers,
-        mcpClientManager,
-      ),
+      resolvePinnedServerKey(pinned, environment, selectedServers, mcpClientManager, recorder),
     pinnedToolErrors,
     ...(emit
       ? {
@@ -8232,13 +8302,29 @@ const runHostedIterationWithBrowser = async (
       : {}),
   });
   const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
-  const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+  const stepState = createStepExecutionState({
+    ...toolDeclarations,
+    accountRouting,
+    getToolInventory: () =>
+      toTranscriptToolInventory(
+        narrowToolsToAdvertised(
+          prepared.allTools,
+          prepared.progressivePlan,
+          prepared.discoveryState,
+        ),
+        collectToolAnnotations(mcpClientManager, selectedServers),
+        toolDeclarations,
+      ),
+  });
   let result: Awaited<ReturnType<typeof executeSteps>>;
   let evidenceFailed = false;
   try {
     result = await executeStepsWithClientControls({
       setupFailure: capture?.setupFailure,
-      steps,
+      // The bounded driver consumes the entire prefix and continuation once.
+      steps: benchmark
+        ? [steps[0] ?? { id: "simulation", kind: "prompt", prompt: "" }]
+        : steps,
       state: stepState,
       browser: webTurnSteps ? webTurnSteps.route(browser) : browser,
       handlers: capture?.observe(hostedHandlers) ?? hostedHandlers,
@@ -8255,7 +8341,7 @@ const runHostedIterationWithBrowser = async (
           capturedSpanPromptIndices.set(span, span.promptIndex);
       },
       resolveDeniedToolServer: (step) =>
-        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
+        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager, recorder),
       isAborted,
       ...(emit
         ? {
@@ -8415,7 +8501,9 @@ const runHostedIterationWithBrowser = async (
     accountRouting,
     pinnedCalls: stepState.pinnedCalls,
     clientDecisions: stepState.clientDecisionLog?.decisions,
-    promptTurns,
+    promptTurns: benchmark
+      ? journeyVerdictTurns(promptTurns, prefix.length, traceMessagePromptIndices)
+      : promptTurns,
     toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
     isNegativeTest: test.isNegativeTest,
     matchOptions: test.matchOptions,
