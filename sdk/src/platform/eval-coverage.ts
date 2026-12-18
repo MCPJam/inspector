@@ -90,10 +90,14 @@ export const getEvalCoverageOperation = {
   inputSchema,
   async execute({ project: selector, ...query }, context) {
     const { project } = await resolveProjectOrThrow(context, selector);
-    return context.client.getEvalCoverage(
+    const page = await context.client.getEvalCoverage(
       { projectId: project.id, ...query },
       { signal: context.signal }
     );
+    // Text-only MCP hosts see a clipped prefix of large pages.
+    return page.nextCursor === undefined
+      ? page
+      : { nextCursor: page.nextCursor, ...page };
   },
 } satisfies PlatformOperation<
   z.infer<typeof inputSchema>,
