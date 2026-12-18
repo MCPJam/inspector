@@ -168,7 +168,7 @@ body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
   border-bottom-color: var(--primary);
 }
 
-.dark .caniuse-glow {
+.dark.caniuse-site .caniuse-glow {
   background-image: radial-gradient(
     ellipse at 16% 110%,
     color-mix(in oklab, var(--primary) 18%, transparent),
