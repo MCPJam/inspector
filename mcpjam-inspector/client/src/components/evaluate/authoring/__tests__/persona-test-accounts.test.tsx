@@ -52,12 +52,13 @@ const scope = {
 };
 const guest = { connectionId: "guest-id", label: "Guest" };
 const member = { connectionId: "member-id", label: "Member" };
+const traveler = { connectionId: "traveler-id", label: "Traveler" };
 const server = {
   serverId: "hotels",
   serverName: "Hotels",
   status: "ready",
   selected: guest,
-  choices: [guest, member],
+  choices: [guest, member, traveler],
 };
 const get = "testSuiteAccountSelections:getPersonaAccounts";
 const set = "testSuiteAccountSelections:setPersonaAccount";
@@ -86,7 +87,7 @@ beforeEach(() => {
             canEdit: true,
             servers: [
               args.suiteId === "second"
-                ? { ...server, selected: member }
+                ? { ...server, selected: traveler }
                 : server,
             ],
           },
@@ -132,7 +133,12 @@ it("keeps one persona's selections separate across Benchmarks and saves referenc
   await choose("Benchmark", "Search");
   expect(screen.queryByText("Guest")).toBeNull();
   await choose("Environment", "Sandbox");
-  expect(screen.getByText("Member")).toBeVisible();
+  expect(mocks.read).toHaveBeenLastCalledWith(get, {
+    ...scope,
+    suiteId: "second",
+  });
+  expect(screen.getByText("Traveler")).toBeVisible();
+  expect(screen.queryByText("Member")).toBeNull();
   await clear();
   expect(mocks.save).toHaveBeenLastCalledWith(set, {
     ...scope,
