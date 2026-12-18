@@ -45,14 +45,12 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   judge: "suite grading model keys",
   lc: "canvas builder option strings",
   match: "suite grading model keys",
-  md: "Tailwind responsive class names",
   mode: "tool choice picker values",
   node: "Node built-in module specifiers in test fixtures",
   preset: "host capability catalog preset ids",
   read: "OAuth scope names",
   route: "case scorecard and case spine keys",
   scenario: "raw data export section keys",
-  sm: "Tailwind responsive class names",
   style: "eval helper fallback labels",
   swarm: "raw data export section keys",
   toolCalls: "suite grading model keys",
@@ -101,6 +99,7 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "testSuites:findSuiteRunByIdempotencyKey":
     "Recovers a signed-in member’s Journey from its original launch key. Agent launches check replay internally.",
   "climbRounds:setDecision": "Only a member overrules a round.",
+  "reviewQueue:similarSessions": "Only a reviewer compares sessions from their own notes after revealing outcomes.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
   "eventSubscriptions:access":
