@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  headerMismatchAwaitsRuling,
-  markAwaitingRuling,
-  subscriptionAckAwaitsRuling,
-} from "../../src/mcp-conformance/checks/awaiting-ruling.js";
+import { markAwaitingRuling } from "../../src/mcp-conformance/checks/awaiting-ruling.js";
+import { firstTaggedBeforeAck } from "../../src/mcp-conformance/checks/subscription-ack-order.js";
 import type { ListenObservation } from "../../src/mcp-conformance/raw-listen.js";
 import type { MCPCheckResult } from "../../src/mcp-conformance/types.js";
 import { SUBSCRIPTION_ID_META_KEY } from "../../src/mcp-client-manager/subscription-coordinator.js";
@@ -41,69 +38,42 @@ function observed(messages: Array<Record<string, unknown>>): ListenObservation {
   };
 }
 
-function awaits(messages: Array<Record<string, unknown>>): boolean {
-  const ackIndex = messages.findIndex((entry) => entry.method === ACK);
-  const change = messages.findIndex((entry) => entry.method === CHANGE);
-  return subscriptionAckAwaitsRuling(
+function early(messages: Array<Record<string, unknown>>) {
+  return firstTaggedBeforeAck(
     observed(messages),
-    ackIndex,
-    change === -1 ? undefined : change
+    messages.findIndex((entry) => entry.method === ACK)
   );
 }
 
-describe("PVH-A1: which answers await the ruling", () => {
-  it.each([
-    [400, -32022, true],
-    [400, -32020, false],
-    [400, -32602, false],
-    [400, undefined, false],
-    [200, -32022, false],
-  ])("HTTP %s with %s → %s", (status, code, expected) => {
-    expect(headerMismatchAwaitsRuling(status, code)).toBe(expected);
-  });
-});
-
-describe("SUB-A1: which streams await the ruling", () => {
-  it("a log tagged with the subscription before the acknowledgement", () => {
+describe("SUB-A1 (strict): the first tagged message before the acknowledgement", () => {
+  it("finds a log tagged with the subscription before the acknowledgement", () => {
     expect(
-      awaits([message("notifications/message"), message(ACK), message(CHANGE)])
-    ).toBe(true);
+      early([message("notifications/message"), message(ACK), message(CHANGE)])
+    ).toEqual({ index: 0, method: "notifications/message" });
   });
 
-  it("the same, with the id stamped as a string", () => {
-    expect(awaits([message("notifications/progress", "7"), message(ACK)])).toBe(
-      true
-    );
-  });
-
-  it("not an untagged message before the acknowledgement: it carries no subscription ID", () => {
-    expect(awaits([untagged("notifications/message"), message(ACK)])).toBe(
-      false
-    );
-  });
-
-  it("not a message tagged with another subscription", () => {
-    expect(awaits([message("notifications/message", 8), message(ACK)])).toBe(
-      false
-    );
-  });
-
-  it("not a change notification before the acknowledgement: both readings fail it", () => {
+  it("finds one stamped with the id as a string", () => {
     expect(
-      awaits([message("notifications/message"), message(CHANGE), message(ACK)])
-    ).toBe(false);
+      early([message("notifications/progress", "7"), message(ACK)])
+    ).toEqual({ index: 0, method: "notifications/progress" });
   });
 
-  it("not a stream with no acknowledgement", () => {
-    expect(awaits([message("notifications/message"), message(CHANGE)])).toBe(
-      false
-    );
+  it("ignores an untagged message: it carries no subscription ID", () => {
+    expect(
+      early([untagged("notifications/message"), message(ACK)])
+    ).toBeUndefined();
   });
 
-  it("not an acknowledgement first", () => {
-    expect(awaits([message(ACK), message("notifications/message")])).toBe(
-      false
-    );
+  it("ignores a message tagged with another subscription", () => {
+    expect(
+      early([message("notifications/message", 8), message(ACK)])
+    ).toBeUndefined();
+  });
+
+  it("finds nothing when the acknowledgement comes first", () => {
+    expect(
+      early([message(ACK), message("notifications/message")])
+    ).toBeUndefined();
   });
 });
 

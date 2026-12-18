@@ -7,6 +7,20 @@ import { Hono } from "hono";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { buildMock, NO_REAL_SERVER } from "@mcpjam/sdk/mocks";
+import { dispatchMockInProcess } from "../../../utils/mock-servers.js";
+import { getMockInProcessHandler, registerMockInProcessHandler } from "../../../services/mock/registry.js";
+import { previewCatalogHash } from "../climb-target.js";
+import {
+  getDefaultClientCapabilities,
+  MCPClientManager,
+  withSkillsExtensionCapability,
+} from "@mcpjam/sdk";
+import { startSkillsFixture } from "../../../../../sdk/tests/support/skills-fixture.js";
+import * as hosted from "../../web/auth.js";
+import * as environments from "../../web/evals-suite-environment.js";
+import * as hosts from "../../../services/evals/compat-runtime.js";
 import * as tokens from "../../../utils/v1-convex-token.js";
 import v1Routes from "../index.js";
 
@@ -480,6 +494,192 @@ it("uses scoped Benchmark operations without forwarding unreviewed launch fields
     request: { projectId, ...request },
   });
   expect(mutation).toHaveBeenCalledTimes(1);
+});
+
+const selection = { suiteId, repetitions: 1, caseIds: [caseId], environmentIds: ["env"] };
+const pin = { testCaseId: caseId, evalScenarioRevisionId: revisionId };
+const eligible = {
+  skillDiscoveryEligible: true,
+  environmentIds: selection.environmentIds,
+  planHash: "a".repeat(64),
+  inputHash: "b".repeat(64),
+  pins: [pin],
+  cells: [{ ...pin, environmentId: "env", mock: { mockId: "orders", version: 2 } }],
+};
+
+it("plans and rechecks an approved Journey on the pinned connection without prefetching files", async () => {
+  vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  const api = client("fixture-agent");
+  const tools = [{ name: "lookup", inputSchema: { type: "object" as const }, annotations: { readOnlyHint: true as const } }];
+  const server = await startSkillsFixture({
+    tools,
+    skills: [{
+      root: "orders/lookup", name: "lookup", description: "Find an order.",
+      body: "Read routing.md.", files: [{ path: "routing.md", content: "Alpha" }],
+    }],
+  });
+  const preview = { kind: "preview", serverId: "orders", buildId: "1.0.0", catalogHash: previewCatalogHash(tools) };
+  const source = {
+    ...eligible,
+    skillEndpointDigest: canonicalDigest({ url: String(server.url), authMethod: "none" }),
+    cells: [{ ...pin, environmentId: "env", preview }],
+  };
+  const resolve = vi.spyOn(environments, "resolveHostedSuiteEnvironment").mockResolvedValue({
+    hostId: "host", selectedServerIds: ["orders"],
+    environmentRef: { environmentId: "env", revision: 1, name: "Orders" },
+  });
+  const host = vi.spyOn(hosts, "loadSuiteHostConfig").mockResolvedValue({ name: "pinned" });
+  const open = vi.spyOn(hosted, "createManualHostedConnection").mockImplementation(async () => {
+    const orders = {
+      url: server.url,
+      clientCapabilities: withSkillsExtensionCapability(getDefaultClientCapabilities()),
+    };
+    const authorizedServerConfigs = { orders };
+    const manager = new MCPClientManager(authorizedServerConfigs, { lazyConnect: true });
+    return { manager, authorizedServerConfigs, body: {}, convexAuthToken: "delegated" };
+  });
+  query.mockImplementation(async (_, { skillScope }) => skillScope
+    ? { ...source, inputHash: "d".repeat(64), skillScope }
+    : source);
+  try {
+    const excludedSkillUris = ["skill://orders/lookup/routing.md"];
+    const planned = await api.planEvalBenchmark({ projectId, body: { ...selection, excludedSkillUris } });
+    expect(planned).not.toHaveProperty("skillDiscoveryEligible");
+    expect(planned).not.toHaveProperty("skillEndpointDigest");
+    expect(planned.skillScope).toMatchObject({
+      environmentId: "env", accountRef: "server:orders", excludedUris: excludedSkillUris,
+      skills: [{ uri: server.uriFor("orders/lookup") }],
+    });
+    expect(resolve).toHaveBeenCalledWith(expect.anything(), { projectId, environmentId: "env" },
+      { suiteServerSkills: false, journeyServerId: "orders" });
+    expect(host).toHaveBeenCalledWith(expect.anything(), suiteId, "host");
+    expect(open.mock.calls[0][3]).toMatchObject({
+      advertiseSkillsExtension: true, pluginComputerRuntime: false,
+      hostConfig: { name: "pinned" }, lazyConnect: true,
+    });
+    const { skillScope, inputHash, planHash, pins } = planned;
+    const body = { ...selection, skillScope, inputHash, planHash };
+    const ref = { projectId, requestId: "request" };
+    mutation.mockResolvedValueOnce(ref);
+    expect(await api.requestBenchmarkApproval({ projectId, ...body })).toEqual(ref);
+    expect(mutation.mock.calls[0][1]).toEqual({
+      request: { projectId, ...selection, skillScope }, inputHash, planHash,
+    });
+    mutation.mockResolvedValueOnce({ ...ref, selection: { ...selection, skillScope }, status: "active", pins });
+    const saved = await api.getBenchmarkApproval(ref);
+    expect(saved.selection).toEqual({ ...selection, skillScope });
+    expect(await api.planEvalBenchmark({ projectId, body: saved.selection! })).toEqual(planned);
+    query.mockResolvedValueOnce({ complete: true, runs: [] });
+    await api.runEvalBenchmark({ projectId, body: {
+      ...body, pins, requestKey: "same", allowanceId: "approved", confirmSpend: true,
+    } });
+    expect(query.mock.calls.at(-1)?.[1].request).toEqual({ ...selection, projectId, skillScope });
+    server.editFile("orders/lookup", "routing.md", "Beta");
+    await expect(api.requestBenchmarkApproval({ projectId, ...body })).rejects.toMatchObject({ status: 409 });
+    await expect(api.planEvalBenchmark({ projectId, body: saved.selection! })).rejects.toMatchObject({ status: 409 });
+    const beforeMismatch = server.received.length;
+    query.mockResolvedValueOnce({ ...source, skillEndpointDigest: "c".repeat(64) });
+    await expect(api.planEvalBenchmark({ projectId, body: selection })).rejects.toMatchObject({ status: 409 });
+    expect(server.received).toHaveLength(beforeMismatch);
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(server.received.filter((r) => r.method === "skills/list")).toHaveLength(5);
+    expect(server.received.filter((r) => r.method === "tools/list")).toHaveLength(5);
+    expect(server.received.some((r) => r.method === "resources/read")).toBe(false);
+  } finally {
+    await server.close();
+  }
+});
+
+it("uses the pinned in-process mock and refuses changed files or a different served version", async () => {
+  vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  const api = client("fixture-agent");
+  const ordersMock = (text: string) => buildMock({
+    resources: {
+      "skill://orders/SKILL.md": {
+        text: "---\nname: orders\ndescription: Check an order.\n---\nRead routing.md.",
+        mimeType: "text/markdown",
+      },
+      "skill://orders/routing.md": { text, mimeType: "text/markdown" },
+    },
+  }, NO_REAL_SERVER);
+  let handler = ordersMock("Alpha");
+  let version = 2;
+  const requests: string[] = [];
+  vi.spyOn(environments, "resolveHostedSuiteEnvironment").mockResolvedValue({
+    hostId: "host", selectedServerIds: ["orders"],
+    environmentRef: { environmentId: "env", revision: 1, name: "Orders" },
+  });
+  vi.spyOn(hosts, "loadSuiteHostConfig").mockResolvedValue({ name: "pinned" });
+  vi.spyOn(hosted, "createManualHostedConnection").mockImplementation(async (_, _body, _schema, options) => {
+    expect(options?.mockPin).toEqual({ mockServerId: "orders", mockVersion: 2 });
+    expect(options?.journeyBinding?.run).toBeNull();
+    const clientCapabilities = withSkillsExtensionCapability(getDefaultClientCapabilities());
+    const orders = dispatchMockInProcess(
+      { url: "https://mock.mcpjam.invalid/orders", clientCapabilities },
+      {
+        ok: true, oauthAccessToken: "fixture-grant",
+        serverConfig: { mock: { mockId: "orders", version: 2, contentHash: "a".repeat(64), grantExpiresAt: Date.now() + 60_000 } },
+      },
+      { timeoutMs: 9000, clientCapabilities },
+      {
+        caller: { authMethod: "workos_api_key", workosUserId: "owner", mcpjamOrganizationId: "org" },
+        bearerToken: "fixture", projectId, pinnedVersion: options?.mockPin?.mockVersion,
+        journeyBinding: options?.journeyBinding, advertiseSkillsExtension: true,
+        reauthorize: vi.fn(),
+      },
+    );
+    const authorizedServerConfigs = { orders };
+    const manager = new MCPClientManager(authorizedServerConfigs, { lazyConnect: true });
+    return { manager, authorizedServerConfigs, body: {}, convexAuthToken: "delegated" };
+  });
+  query.mockImplementation(async (_, { skillScope }) => skillScope
+    ? { ...eligible, inputHash: "d".repeat(64), skillScope }
+    : eligible);
+  const previous = getMockInProcessHandler();
+  registerMockInProcessHandler(async (id, request, context) => {
+    expect(id).toBe("orders");
+    expect(context.pinnedVersion).toBe(2);
+    if (request.method === "POST") requests.push((await request.clone().json()).method);
+    const response = await handler.fetch(request);
+    const headers = new Headers(response.headers);
+    headers.set("x-mcpjam-mock-version", String(version));
+    return new Response(response.body, { status: response.status, headers });
+  });
+  try {
+    const plan = () => api.planEvalBenchmark({ projectId, body: { ...selection, discoverSkills: true } });
+    const { skillScope, planHash, inputHash } = await plan();
+    expect(skillScope?.skills[0].files).toHaveLength(2);
+    const request = () => api.requestBenchmarkApproval({ projectId, ...selection, skillScope, planHash, inputHash });
+    const ref = { requestId: "e".repeat(32) };
+    mutation.mockResolvedValueOnce(ref);
+    expect(await request()).toEqual(ref);
+    handler = ordersMock("Beta");
+    await expect(request()).rejects.toMatchObject({ status: 409 });
+    version = 3;
+    await expect(plan()).rejects.toMatchObject({ status: 409 });
+    expect(mutation).toHaveBeenCalledTimes(1);
+    expect(requests).not.toContain("resources/read");
+    expect(requests.filter((method) => method === "skills/list")).toHaveLength(3);
+  } finally {
+    registerMockInProcessHandler(previous);
+  }
+});
+
+it("skips discovery for old, disabled, blocked or narrowed selections and refuses explicit scope loss", async () => {
+  vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  const api = client();
+  const open = vi.spyOn(hosted, "createManualHostedConnection");
+  for (const patch of [{ skillDiscoveryEligible: undefined }, { blocked: "no" }, { requiresNarrowing: true }]) {
+    query.mockResolvedValue({ ...eligible, ...patch });
+    const result = await api.planEvalBenchmark({ projectId, body: selection });
+    expect(result).not.toHaveProperty("skillScope");
+    await expect(api.planEvalBenchmark({ projectId, body: { ...selection, discoverSkills: true } }))
+      .rejects.toMatchObject({ status: 409 });
+  }
+  query.mockResolvedValue(eligible);
+  await api.planEvalBenchmark({ projectId, body: { ...selection, discoverSkills: false } });
+  expect(query.mock.calls.at(-1)?.[1]).toEqual({ ...selection, projectId });
+  expect(open).not.toHaveBeenCalled();
 });
 
 it("returns a narrowing conflict without starting a Benchmark", async () => {
