@@ -72,8 +72,9 @@ function formatRecordedErrors(breakdown: RunErrorBreakdown): {
   const sections = breakdown.groups
     .filter((group) => group.errors.length > 0)
     .map((group) => {
+      // Formatted for ErrorCard's collapsed, copyable rawMessage detail block.
       const lines = group.errors.map(
-        (entry) => `- ${entry.message} (${resultCount(entry.count)})`,
+        (entry) => `${entry.message} (${resultCount(entry.count)})`,
       );
       return `${group.title}:\n${lines.join("\n")}`;
     });
