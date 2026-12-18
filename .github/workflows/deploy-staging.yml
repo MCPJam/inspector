@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: staging
@@ -107,6 +108,24 @@ jobs:
             MCPJAM_ALLOW_WILDCARD_ORIGINS=true \
             VITE_ENVIRONMENT=staging \
             MCPJAM_INSPECTOR_PUBLIC_URL="$STAGING_APP_URL"
+
+      - name: Bind smoke verification to this staging build
+        env:
+          VERIFIER: ${{ vars.STAGING_GUEST_PUBLIC_KEY }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module <<'NODE'
+          import { createPublicKey } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+          const verifier = process.env.VERIFIER;
+          if (verifier && createPublicKey({ key: Buffer.from(verifier, "base64"), type: "spki", format: "der" }).asymmetricKeyType !== "ed25519")
+            throw Error("Expected an Ed25519 public key");
+          const file = "mcpjam-inspector/server/utils/staging-guest.ts";
+          const source = readFileSync(file, "utf8");
+          const stamped = source.replace('{ sha: "", verifier: "" }', JSON.stringify({ sha: process.env.GITHUB_SHA, verifier }));
+          if (source === stamped) throw Error("Missing staging build marker");
+          writeFileSync(file, stamped);
+          NODE
 
       # Capture the most recent deployment id before we trigger a new one so
       # the wait step below can detect when *our* deploy appears (instead of

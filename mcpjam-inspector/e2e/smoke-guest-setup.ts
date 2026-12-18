@@ -50,7 +50,9 @@ export default async function smokeGuestSetup(config: FullConfig) {
   });
   let saved = false;
   try {
+    const proof = deployed && process.env.STAGING_GUEST_PROOF;
     const response = await client.post("/api/web/guest-session", {
+      ...(proof ? { headers: { "x-mcpjam-staging-proof": proof } } : {}),
       data: {},
       maxRedirects: 0,
     });
@@ -58,6 +60,12 @@ export default async function smokeGuestSetup(config: FullConfig) {
       throw new Error(
         `Smoke guest setup was refused (HTTP ${response.status()}).`,
       );
+    if (
+      proof &&
+      response.headers()["x-mcpjam-staging-attempt"] !==
+        `${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}`
+    )
+      throw new Error("Staging did not confirm isolated guest capacity.");
     await client.storageState({ path: storageState });
     await chmod(storageState, 0o600);
     saved = true;

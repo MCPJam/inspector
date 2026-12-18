@@ -48,6 +48,7 @@ export type GuestSessionFetchContext = {
   // Convex falls back to cookie-only guest limits instead of a shared unknown
   // IP bucket.
   ipHash?: string | null;
+  stagingAttempt?: string;
 };
 
 export type GuestSessionRequestBody = {
@@ -157,6 +158,8 @@ function buildForwardedHeaders(
   // should receive this deployment's service token.
   if (authority.kind === "backend") {
     Object.assign(headers, guestIpForwardHeaders(context?.ipHash));
+    if (context?.stagingAttempt)
+      headers["x-mcpjam-staging-attempt"] = context.stagingAttempt;
   }
   return headers;
 }
@@ -265,7 +268,7 @@ export async function fetchGuestSession(
   timeoutMs: number = DEFAULT_GUEST_FETCH_TIMEOUT_MS,
 ): Promise<GuestSessionFetchResult> {
   const authority = authorityOrNull();
-  if (!authority) {
+  if (!authority || (context?.stagingAttempt && authority.kind !== "backend")) {
     return {
       kind: "error",
       status: 503,
@@ -284,6 +287,19 @@ export async function fetchGuestSession(
 
   try {
     const response = await fetch(authority.sessionUrl, init);
+    if (
+      response.ok &&
+      context?.stagingAttempt &&
+      response.headers.get("x-mcpjam-staging-attempt") !==
+        context.stagingAttempt
+    ) {
+      return {
+        kind: "error",
+        status: 503,
+        setCookies: [],
+        reason: "bad_payload",
+      };
+    }
     const setCookies = readSetCookies(response.headers);
 
     // 204 is the upstream's explicit "no guest exists" signal and is always
