@@ -302,6 +302,7 @@ function DiscoveryDialog({
               disabled={busy}
               onClick={() => {
                 setError("");
+                setPersona(reviewedPersonaId);
                 setManual(true);
                 setScope(undefined);
               }}

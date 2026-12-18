@@ -106,3 +106,18 @@ it.each(["complete", "unavailable", "interrupted"])(
     expect(screen.getByLabelText("Goal")).toBeEnabled();
   },
 );
+
+it("carries the resumed persona into manual entry", () => {
+  sessionStorage.setItem("pending-goal-search:member:project", "pending");
+  read.mockReturnValue({ ...result, personaId: bob._id });
+  render(actions());
+  fireEvent.click(screen.getByText("Explore goals"));
+  fireEvent.click(screen.getByText("Add manually"));
+  fireEvent.change(screen.getByLabelText("Goal"), {
+    target: { value: "Find orders" },
+  });
+  fireEvent.click(screen.getByText("Review goal"));
+  expect(explore).toHaveBeenCalledWith(
+    expect.objectContaining({ personaId: bob._id }),
+  );
+});
