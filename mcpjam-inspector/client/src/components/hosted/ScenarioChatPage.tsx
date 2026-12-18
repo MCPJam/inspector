@@ -62,6 +62,7 @@ import { gateMcpToolResultImageRenderingByModelVisibility } from "@/lib/client-c
 import { ScenarioHostCapabilitiesOverrideProvider } from "@/contexts/scenario-client-capabilities-override-context";
 import { ActiveMcpProfileProvider } from "@/contexts/active-mcp-profile-context";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { ScenarioSurfaceProvider } from "@/contexts/scenario-surface-context";
 import { WebManagedServersProvider } from "@/contexts/web-managed-servers-context";
 import { ScenarioHostOnboardingOverlays } from "@/components/hosted/ScenarioHostOnboardingOverlays";
@@ -415,6 +416,7 @@ export function ScenarioChatPage({
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
   const taskOwnerId = useTaskOwnerId();
   const themeMode = usePreferencesStore((s) => s.themeMode);
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
   // The embedded Preview iframe is same-origin, so it shares the tab's
   // sessionStorage with the outer dashboard. Reading or writing the scenario
@@ -1573,6 +1575,7 @@ export function ScenarioChatPage({
             <ActiveHostCapsResolverScope
               activeHost={null}
               hostStyle={hostStyle}
+              servers={appServers}
             >
               <ScenarioSurfaceProvider value={true}>
                 {/* Redeemed sessions: servers are Convex-resolved, so MCP

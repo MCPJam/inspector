@@ -12,11 +12,11 @@
  */
 import { HOSTED_MODE } from "@/lib/config";
 import {
-  getApiAuthorizationHeader,
   renewSessionBearer,
   resetTokenCache,
   shouldRetryApiAuth401,
 } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { getConvexSiteUrl } from "@/lib/convex-site-url";
 import { forceRefreshGuestSession } from "@/lib/guest-session";
 import { track } from "@/lib/analytics";

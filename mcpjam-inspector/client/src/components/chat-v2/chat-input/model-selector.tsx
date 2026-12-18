@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { defaultFilter } from "cmdk";
 import { Check, ChevronRight, TriangleAlert, X } from "lucide-react";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
-import { track } from "@/lib/analytics";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Popover,
@@ -454,6 +454,7 @@ export function ModelSelector({
   onPromotePickedEntry,
 }: ModelSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const { track } = useClientPageServices().telemetry;
   // The row whose efforts are open to the side. `focus` is set when it was
   // opened by a pick (click or Enter), not by hover, so the keyboard moves in.
   const [effortRow, setEffortRow] = useState<{
