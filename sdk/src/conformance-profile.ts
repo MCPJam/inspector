@@ -50,15 +50,23 @@ import {
   MCP_TASKS_CHECK_IDS,
   type MCPTasksCheckId,
 } from "./tasks-conformance/types.js";
+import {
+  MCP_APPS_CHECK_IDS,
+  type MCPAppsCheckId,
+} from "./apps-conformance/types.js";
 
 export const CONFORMANCE_CHECKER_VERSION = readSdkVersion();
 
 /**
  * Profiles are per-SUITE, because the suites have independent inventories and
  * independent reasons to move. Pooling them under one id would make a tasks
- * check addition bump the protocol denominator.
+ * check addition bump the protocol denominator. Every extension gets its own.
  */
-export const CONFORMANCE_PROFILE_IDS = ["mcp-protocol", "mcp-tasks"] as const;
+export const CONFORMANCE_PROFILE_IDS = [
+  "mcp-protocol",
+  "mcp-tasks",
+  "mcp-apps",
+] as const;
 
 export type ConformanceProfileId = (typeof CONFORMANCE_PROFILE_IDS)[number];
 
@@ -340,9 +348,38 @@ const MCP_TASKS_PROFILE: ConformanceProfile = {
   ] satisfies MCPTasksCheckId[],
 };
 
+/**
+ * `mcp-apps` v2026-12-17.1: every check the Apps suite ships, graded against
+ * the Apps extension (`io.modelcontextprotocol/ui`) at its 2026-01-26
+ * revision.
+ *
+ * Every MCP extension gets its own profile, so an Apps check added or
+ * promoted never moves the protocol or Tasks denominator. A server is scored
+ * on it only when it advertises Apps: otherwise the suite is not applicable
+ * and contributes nothing.
+ *
+ * The first version scores what the suite scored before it had a profile (an
+ * empty unscored list), so no Apps score moves; results now carry the full
+ * stamp instead of a bare `pendingCheckIds`.
+ */
+const MCP_APPS_PROFILE: ConformanceProfile = {
+  id: "mcp-apps",
+  version: "2026-12-17.1",
+  scored: [
+    "ui-tool-metadata-valid",
+    "ui-listed-resources-valid",
+    "ui-resources-readable",
+    "ui-resource-mime-type-valid",
+    "ui-resource-contents-valid",
+    "ui-resource-meta-valid",
+    "ui-tool-result-content-present",
+  ] satisfies MCPAppsCheckId[],
+};
+
 const PROFILES: Record<ConformanceProfileId, ConformanceProfile> = {
   "mcp-protocol": MCP_PROTOCOL_PROFILE,
   "mcp-tasks": MCP_TASKS_PROFILE,
+  "mcp-apps": MCP_APPS_PROFILE,
 };
 
 export function conformanceProfile(
@@ -550,6 +587,7 @@ export function buildConformanceProfileStamp(input: {
 const INVENTORIES: Record<ConformanceProfileId, readonly string[]> = {
   "mcp-protocol": MCP_CHECK_IDS,
   "mcp-tasks": MCP_TASKS_CHECK_IDS,
+  "mcp-apps": MCP_APPS_CHECK_IDS,
 };
 
 /** Every check id the profile's inventory can produce that it does not score. */
