@@ -60,6 +60,43 @@ function makeRun(
 const hostNamesById = new Map<string, string | null>([["host-1", "Claude"]]);
 
 describe("EvaluateRunPage", () => {
+  it("shows cleanup independently of the failed Journey without offering a retry", () => {
+    const page = (fixtureCleanup?: EvalSuiteRun["fixtureCleanup"]) => (
+      <EvaluateRunPage
+        run={makeRun({ _id: "run", fixtureCleanup })}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+      >
+        Journey failed
+      </EvaluateRunPage>
+    );
+    const { rerender } = render(page());
+    expect(screen.queryByText("Cleanup:")).toBeNull();
+    const receipt = { reference: "reset", startedAt: 100, ageMs: 20 };
+    rerender(page({ ...receipt, phase: "verifying" }));
+    expect(screen.getByText("Checking reset…")).toBeVisible();
+    rerender(page({ ...receipt, phase: "verified" }));
+    expect(screen.getByText("Reset verified")).toBeVisible();
+    expect(screen.getByText("Journey failed")).toBeVisible();
+    for (const [failure, message] of [
+      [{ reason: "timeout" }, "the account reset timed out"],
+      [{ reason: "readback" }, "MCPJam couldn’t verify the test account was reset"],
+      [{ failedAssertions: ["recovery_deadline"] }, "the account reset timed out"],
+      [{ failedAssertions: ["first_unfinished"] }, "MCPJam couldn’t verify the first task was reset"],
+      [{ failedAssertions: ["second_unfinished"] }, "MCPJam couldn’t verify the second task was reset"],
+      [{}, "MCPJam couldn’t verify the test account was reset"],
+    ] satisfies [Partial<NonNullable<EvalSuiteRun["fixtureCleanup"]>>, string][]) {
+      rerender(page({ ...receipt, phase: "quarantined", ...failure }));
+      const notice = screen.getByText(/This account is paused because/);
+      expect(notice.textContent).toBe(
+        `Cleanup: This account is paused because ${message}. Ask the project owner to verify that both tasks are back in their original unfinished state before using this account again.`,
+      );
+      expect(screen.queryByRole("button", { name: /repair|retry|replay/i })).toBeNull();
+    }
+  });
+
   it("cancels only the pinned run and routes its Climb action through Journey eligibility", async () => {
     const onCancelRun = vi.fn();
     const run = makeRun({

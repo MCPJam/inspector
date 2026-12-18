@@ -51,6 +51,9 @@ describe("authFetch bearer on the eval chain routes", () => {
   }
 
   for (const path of [
+    "/api/v1/projects/proj_1/eval-journeys/estimate",
+    "/api/v1/projects/proj_1/eval-journeys/run",
+    "/api/v1/projects/proj_1/eval-benchmarks/run",
     // D9 — the canonical decision summary the run view renders.
     "/api/v1/projects/proj_1/eval-runs/run_1/decision-summary",
     // D5c — stage analytics, both the suite page and the run-scoped reader.
@@ -90,6 +93,9 @@ describe("authFetch bearer on the eval chain routes", () => {
   });
 
   for (const path of [
+    "/api/v1/projects/proj_1/eval-journeys/save",
+    "/api/v1/projects/proj_1/eval-benchmarks/pin",
+    "/api/v1/projects/proj_1/eval-journeys/run/extra",
     // The blanket prefix these patterns exist to avoid: a sibling
     // project-scoped route must NOT inherit the UI's bearer.
     "/api/v1/projects/proj_1/eval-runs/run_1",
