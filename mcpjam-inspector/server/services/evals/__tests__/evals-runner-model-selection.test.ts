@@ -350,6 +350,44 @@ describe("eval runner reads saved model selections", () => {
     });
   });
 
+  it.each([true, false])(
+    "streams a custom org selection with requireOrgKeys=%s",
+    async (requireOrgKeys) => {
+      const providerKey = "custom:acme";
+      const model = "custom:acme:team/model";
+      const selection: ModelSelection = {
+        modelId: "custom:acme/team/model",
+        source: "org",
+        connectionRef: { kind: "orgProvider", id: "orgprov_acme" },
+        nativeModelId: model,
+        fallback: { provider: "none", model: "none" },
+      };
+      const projectId = `project-custom-${requireOrgKeys}`;
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith("/stream/org/resolve")
+          ? Response.json({ ok: true, runtimeLocation: "cloud", providerKey })
+          : createBackendStreamResponse(),
+      );
+      await run(
+        { model, provider: "custom", selection },
+        {
+          orgModelConfigTarget: { projectId },
+          orgModelConfig: {
+            aiKeyPolicy: { requireOrgKeys },
+            providers: [
+              { providerKey, modelIds: ["team/model"], policyEligibility: { eligible: true } },
+            ],
+          },
+        },
+      );
+      const expected = { projectId, providerKey, model, modelSelection: selection };
+      expect(requestTo("/stream/org/resolve")).toMatchObject(expected);
+      expect(requestTo("/stream/org")).toMatchObject(expected);
+      expect(requestTo("/stream")).toBeNull();
+      expect(createLlmModelMock).not.toHaveBeenCalled();
+    },
+  );
+
   describe("a STORED legacy selection (own key only)", () => {
     const LEGACY = { source: "legacy" as const, modelId: SAME_ID };
 
