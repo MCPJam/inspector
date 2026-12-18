@@ -130,7 +130,7 @@ describe("vendor page steps", () => {
       viewToolName: "read_view",
       fields: { label: "Client" },
     });
-    expect(outcome).toEqual({ ok: false, reason: "View tool checks need a newer MCPJam version." });
+    expect(outcome).toEqual({ ok: false, reason: "MCPJam can't run view tool checks yet." });
     expect(recorded).toEqual([]);
   });
 

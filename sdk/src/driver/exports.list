@@ -3928,6 +3928,7 @@ predicates:canonicalizeCheckRoles	not-applicable legacy predicates; Python expos
 predicates:casePredicatesSchema	not-applicable legacy predicates; Python exposes evaluators
 predicates:checkRole	not-applicable legacy predicates; Python exposes evaluators
 predicates:checkSeverity	not-applicable legacy predicates; Python exposes evaluators
+predicates:describeAnswer	app-internal
 predicates:describeMatchExpectation	not-applicable legacy predicates; Python exposes evaluators
 predicates:evaluatePredicate	not-applicable legacy predicates; Python exposes evaluators
 predicates:evaluatePredicates	not-applicable legacy predicates; Python exposes evaluators
