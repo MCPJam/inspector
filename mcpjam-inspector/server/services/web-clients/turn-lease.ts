@@ -28,14 +28,59 @@ export function turnLeaseDeadline(startedAt: number): number {
   return startedAt + TURN_LEASE_MAX_MS;
 }
 
-export function grantError(answer: GrantFailure) {
-  const message =
-    answer.outcome === "wait" && answer.holding?.status === "held"
-      ? "A previous send is still unsettled. Ask a project admin to review it."
-      : answer.outcome === "wait"
-        ? "The requested session is busy. Try again later."
-        : "This attempt cannot start. Check the target and start a new run.";
-  return new RealUiError({ kind: "turn_running", step: "connector", message });
+/*
+ * Placeholder copy, here and in this file's other messages: the UI document
+ * for held connector sets gives the final wording. The front desk is off by
+ * default, so no one sees these strings until then.
+ */
+
+/** Who holds the set, as a run's message names them. */
+function holderName(runId: string | undefined) {
+  if (!runId) return "Another run";
+  return runId === "playground" ? "A Playground chat" : `Run ${runId}`;
+}
+
+/** How long the set has been held, in words. */
+export function heldFor(since: number, now: number) {
+  const minutes = Math.floor(Math.max(0, now - since) / 60_000);
+  if (minutes < 1) return "less than a minute";
+  if (minutes < 120) return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  return `${Math.floor(minutes / 60)} hours`;
+}
+
+function grantMessage(answer: GrantFailure, now: number) {
+  switch (answer.outcome) {
+    case "ended":
+      return "This attempt's hold on its connectors ended before the turn finished. Start the run again.";
+    case "unsupported":
+      return answer.reason === "deadline_passed"
+        ? "This run ran out of time before its connectors were free. Start the run again."
+        : "MCPJam can't reserve this run's servers on this account. Check the run's client, account and servers, then start it again.";
+    case "wait": {
+      if (answer.reason === "account_not_signed_in")
+        return "The run's account is signed out. Sign it in again, then send again.";
+      if (answer.reason === "runner_unavailable")
+        return "No browser is free for this run. Send again in a few minutes.";
+      const { holding } = answer;
+      const account = answer.reason === "account_busy";
+      const what = account ? "this account" : "these connectors";
+      if (!holding) return `Another run is using ${what}. Send again when it finishes.`;
+      const holder = holderName(holding.runId);
+      const time = heldFor(holding.since, now);
+      return holding.status === "held"
+        ? `${holder} has held ${what} for ${time} because its send was never confirmed. Ask a project admin to release ${account ? "it" : "them"}, then send again.`
+        : `${holder} has been using ${what} for ${time}. Send again when it finishes.`;
+    }
+  }
+}
+
+/** Why the front desk gave the turn no lease; its message says what to do next. */
+export function grantError(answer: GrantFailure, now = Date.now()) {
+  return new RealUiError({
+    kind: "grant_refused",
+    step: "connector",
+    message: grantMessage(answer, now),
+  });
 }
 
 type Granted = Extract<LeaseAnswer, { outcome: "granted" }>;

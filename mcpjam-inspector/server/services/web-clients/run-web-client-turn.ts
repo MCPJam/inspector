@@ -391,6 +391,7 @@ export async function runWebClientTurn(
       }
       if (answer.outcome !== "granted") {
         release.grantFailure = answer;
+        // Placeholder copy, as for the grant's other refusals (`turn-lease.ts`).
         if (answer.outcome === "wait" && answer.reason === "account_not_signed_in")
           throw needsSignIn("signed_out", "sign_in_check", "Sign in to the account to resume the run.");
         throw grantError(answer);

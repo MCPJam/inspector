@@ -36,7 +36,7 @@ import {
 import { runWebClientTurn, webTurnApprover, type WebTurnApproval } from "../run-web-client-turn";
 import { createInMemoryWebReconnectBackend } from "../recovery/in-memory-backend";
 import { runRecoverableWebTurn } from "../recovery/turn-recovery";
-import { turnLeaseDeadline } from "../turn-lease";
+import { grantError, turnLeaseDeadline } from "../turn-lease";
 import {
   setWebClientEnvironment,
   type WebClientEnvironment,
@@ -163,6 +163,11 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(result).toMatchObject({
       ok: false,
       grantFailure: { reason: "connector_busy", holding: { runId: "earlier" } },
+      // The run is told which run holds the set, and who can release it.
+      failure: {
+        kind: "grant_refused",
+        message: expect.stringMatching(/^Run earlier has held these connectors for .+ Ask a project admin/),
+      },
     });
     expect(env.turnGate.open).not.toHaveBeenCalled();
     expect(openBrowser).not.toHaveBeenCalled();
@@ -927,5 +932,16 @@ describe("a turn on a connector another run holds", () => {
     expect(webClientFailureEvidenceOf(new WebClientRunError(busy, "stopped"))).toEqual({ source: "web_client", code: "turn_running" });
     // Only a stop on the page is evidence; any other error says nothing about whose it was.
     expect(webClientFailureEvidenceOf(new Error("the server failed"))).toBeUndefined();
+  });
+
+  it("says what the front desk's refusal says, with nothing added", async () => {
+    const { webClientFailureMessage } = await import("../web-client-harness-turn");
+    const held = grantError({
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: Date.now(), runId: "run-a" },
+    });
+    expect(webClientFailureMessage("Claude web", held.failure)).toBe(held.failure.message);
+    expect(webClientFailureMessage("Claude web", held.failure)).not.toContain("Wait for it to finish");
   });
 });

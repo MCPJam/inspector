@@ -5,6 +5,8 @@ import { lateCallAfterClick } from "../../../test/support/web-clients/late-call.
 import { isChromiumInstalled } from "../../../utils/browser-rendering-setup.js";
 import { leaseJournal, type LeaseRequest } from "../front-desk.js";
 import {
+  grantError,
+  heldFor,
   keptTurnLease,
   startTurnLease,
   turnLeaseDeadline,
@@ -159,6 +161,50 @@ it("takes a new lease for the try after a stop before the click ended the last",
   expect(second.lease.leaseId).not.toBe(first.lease.leaseId);
   expect(kept.take(secondInput, second, connectors)).not.toBe(lease);
   expect(await kept.release()).toBe("released");
+});
+it("refuses a grant with its own kind, naming the run that holds the set and for how long", () => {
+  const now = 20 * 60_000;
+  const held = grantError(
+    {
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: now - 12 * 60_000, runId: "run-a" },
+    },
+    now,
+  );
+  expect(held.failure).toEqual({
+    kind: "grant_refused",
+    step: "connector",
+    message:
+      "Run run-a has held these connectors for 12 minutes because its send was never confirmed. Ask a project admin to release them, then send again.",
+  });
+  expect(
+    grantError(
+      {
+        outcome: "wait",
+        reason: "account_busy",
+        holding: { status: "active", since: now - 30_000, runId: "playground" },
+      },
+      now,
+    ).failure.message,
+  ).toBe(
+    "A Playground chat has been using this account for less than a minute. Send again when it finishes.",
+  );
+  expect(
+    grantError({ outcome: "wait", reason: "connector_busy" }, now).failure
+      .message,
+  ).toBe("Another run is using these connectors. Send again when it finishes.");
+  for (const answer of [
+    { outcome: "ended", leaseId: "lease", status: "closed" },
+    { outcome: "unsupported", reason: "deadline_passed" },
+    { outcome: "unsupported", reason: "requirement_unavailable" },
+  ] as const)
+    expect(grantError(answer, now).failure).toMatchObject({
+      kind: "grant_refused",
+      message: expect.stringMatching(/[Ss]tart (the run|it) again\.$/),
+    });
+  expect(heldFor(0, 3 * 60 * 60_000)).toBe("3 hours");
+  expect(heldFor(0, 60_000)).toBe("1 minute");
 });
 it("prevents dispatch when renewal fails", async () => {
   vi.useFakeTimers({ now: 0 });
