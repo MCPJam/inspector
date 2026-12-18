@@ -53,16 +53,30 @@ const refused = row.extend({
     .optional(),
 });
 const rows = z.array(z.discriminatedUnion("state", [forwarded, refused]));
+const historyPage = z.object({ entries: rows, cursor: z.string().nullable() });
 
 export function serviceCalls(
   service: WebClientService,
 ): Pick<HoldGate, "forTurn"> {
   return {
     async forTurn(leaseId, turnId) {
-      const result = rows.parse(
-        await service.read({ action: "findWebToolCalls", turnId }),
-      );
-      return result.filter((r) => r.leaseId === leaseId && r.turnId === turnId);
+      const result: z.infer<typeof rows> = [];
+      let cursor: string | null = null;
+      do {
+        const page = historyPage.parse(
+          await service.read({
+            action: "webToolCallPage",
+            turnId,
+            ...(cursor === null ? {} : { cursor }),
+          }),
+        );
+        for (const row of page.entries) {
+          if (row.leaseId === leaseId && row.turnId === turnId)
+            result.push(row);
+        }
+        cursor = page.cursor;
+      } while (cursor !== null);
+      return result;
     },
   };
 }

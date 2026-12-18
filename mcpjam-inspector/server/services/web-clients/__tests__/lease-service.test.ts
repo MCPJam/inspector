@@ -203,6 +203,14 @@ it("uses the connector read for the hold, and rejects receipts from another leas
     id: "receipt",
     state: "error",
   });
-  service.read.mockResolvedValueOnce([row, other, refused]);
+  service.read
+    .mockResolvedValueOnce({ entries: [row, other], cursor: "next" })
+    .mockResolvedValueOnce({ entries: [], cursor: "end" })
+    .mockResolvedValueOnce({ entries: [refused], cursor: null });
   expect(await gate.forTurn(keys.leaseId, keys.turnId)).toEqual([row, refused]);
+  expect(service.read.mock.calls.slice(1)).toEqual([
+    [{ action: "webToolCallPage", turnId: keys.turnId }],
+    [{ action: "webToolCallPage", turnId: keys.turnId, cursor: "next" }],
+    [{ action: "webToolCallPage", turnId: keys.turnId, cursor: "end" }],
+  ]);
 });
