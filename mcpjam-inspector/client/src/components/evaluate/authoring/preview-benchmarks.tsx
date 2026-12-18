@@ -183,7 +183,10 @@ function BenchmarkDetail({
     { id: "runs", label: "Runs", Icon: History },
     { id: "experiments", label: "Experiments", Icon: FlaskConical },
   ];
-  const cases = useQuery(benchmarkApi.cases, { suiteId: suite._id });
+  const cases = useQuery(
+    benchmarkApi.cases,
+    active === "journeys" ? { suiteId: suite._id } : "skip",
+  );
   const queries = useMemo(
     () =>
       Object.fromEntries(

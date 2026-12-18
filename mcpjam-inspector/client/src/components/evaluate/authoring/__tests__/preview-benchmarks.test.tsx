@@ -16,21 +16,26 @@ import type { Revision } from "../authoring-api";
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
+  revisionRead: vi.fn(),
   revisions: {},
   create: vi.fn(),
   navigate: vi.fn(),
   runDialog: vi.fn(),
 }));
 vi.mock("convex/react", () => ({
-  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
-    mocks.read(getFunctionName(ref)),
-  useQueries: () => mocks.revisions,
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
+    args === "skip" ? undefined : mocks.read(getFunctionName(ref)),
+  useQueries: (queries: object) => {
+    if (Object.keys(queries).length) mocks.revisionRead(queries);
+    return mocks.revisions;
+  },
   useMutation: () => mocks.create,
   usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
 }));
+vi.mock("@/lib/feature-flags", () => ({ useFeatureFlagEnabled: () => true }));
 vi.mock("@/lib/app-navigation", async (original) => ({
   ...(await original<typeof import("@/lib/app-navigation")>()),
   useAppNavigate: () => mocks.navigate,
@@ -232,6 +237,25 @@ it("opens a Benchmark by keyboard without taking over the latest run link", asyn
     "page",
   );
   expect(screen.queryByText("Add a Journey")).toBeNull();
+});
+
+it.each([
+  ["runs", "No runs yet."],
+  ["experiments", "No experiments yet"],
+])("opens %s without reading Journey pins or revisions", (tab, expected) => {
+  mocks.read.mockImplementation(name => {
+    if (name === "testSuites:listTestCases") throw new Error("Journey reads denied");
+    if (name === "testSuites:getTestSuitesOverview") return [{suite}];
+    return [];
+  });
+  render(
+    <MemoryRouter initialEntries={[`/evaluate/preview?benchmark=benchmark&tab=${tab}`]}>
+      <PreviewBenchmarks {...props()} benchmarkId={suite._id} showExperiments />
+    </MemoryRouter>
+  );
+  expect(screen.getByText(expected, {exact:false})).toBeVisible();
+  expect(mocks.read).not.toHaveBeenCalledWith("testSuites:listTestCases");
+  expect(mocks.revisionRead).not.toHaveBeenCalled();
 });
 
 it("does not open a Benchmark from another project", () => {

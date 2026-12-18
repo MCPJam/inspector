@@ -22,6 +22,7 @@ import {
   getClimb,
   getProjectServers,
   stopClimb,
+  type ClimbDetail,
   type LeftOutFinding,
   type RunContext,
 } from "./climb-api";
@@ -48,14 +49,7 @@ import {
   useMockSignIn,
 } from "./ClimbSignInNotice";
 
-export function ClimbPage({
-  climbId,
-  projectId,
-  linkMockId,
-  onLinkDone,
-  preview,
-  suiteId,
-}: {
+type ClimbPageProps = {
   preview?: boolean;
   suiteId?: string;
   climbId: string;
@@ -64,16 +58,65 @@ export function ClimbPage({
   linkMockId?: string;
   /** Drops the link's mock from the address once rounds can run. */
   onLinkDone?: () => void;
-}) {
+};
+
+export function ClimbPage(props: ClimbPageProps) {
+  const { climbId, projectId, preview, suiteId } = props;
   const navigate = useAppNavigate();
-  const result = useQuery(getClimb, { climbId });
-  const detail =
-    preview &&
-    (result?.climb.projectId !== projectId || result?.climb.suiteId !== suiteId)
-      ? undefined
-      : result;
+  const detail = useQuery(getClimb, { climbId });
   const backToExperiments = () =>
     navigate(previewClimbPath(projectId, undefined, undefined, suiteId));
+
+  if (detail === undefined) {
+    return (
+      <div className="flex flex-col gap-3 p-6" role="status" aria-label="Loading climb">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
+  }
+  if (
+    preview &&
+    (!suiteId ||
+      detail?.climb._id !== climbId ||
+      detail.climb.projectId !== projectId ||
+      detail.climb.suiteId !== suiteId)
+  ) {
+    return (
+      <EmptyState
+        icon={Mountain}
+        title="Choose an experiment from this Benchmark"
+        description="The linked experiment isn't available here. Check that you opened the right project and Benchmark."
+      >
+        <Button variant="outline" onClick={backToExperiments}>
+          Back to Experiments
+        </Button>
+      </EmptyState>
+    );
+  }
+  return (
+    <ClimbContent
+      key={climbId}
+      {...props}
+      detail={detail}
+      backToExperiments={backToExperiments}
+    />
+  );
+}
+
+function ClimbContent({
+  climbId,
+  projectId,
+  linkMockId,
+  onLinkDone,
+  preview,
+  detail,
+  backToExperiments,
+}: ClimbPageProps & {
+  detail: ClimbDetail;
+  backToExperiments: () => void;
+}) {
+  const navigate = useAppNavigate();
   const reason = useSoftQuery<string | null>(
     "climbs:findingReason",
     preview && detail?.climb.objective ? { projectId, climbId } : "skip",
@@ -103,28 +146,6 @@ export function ClimbPage({
   const signedInFromLink = Boolean(linkMockId) && roundsCanRun;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const openDetails = ready ? () => setDetailsOpen(true) : undefined;
-
-  if (preview && result !== undefined && !detail) {
-    return (
-      <EmptyState
-        icon={Mountain}
-        title="Choose an experiment from this Benchmark"
-        description="The linked experiment isn't available here. Check that you opened the right project and Benchmark."
-      >
-        <Button variant="outline" onClick={backToExperiments}>
-          Back to Experiments
-        </Button>
-      </EmptyState>
-    );
-  }
-  if (detail === undefined) {
-    return (
-      <div className="flex flex-col gap-3 p-6" role="status" aria-label="Loading climb">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    );
-  }
   const { climb, baseline, rounds } = detail;
   const changes = rounds.filter((r) => r.kind === "change");
   const baselineRound = rounds.find((r) => r.kind === "baseline");
