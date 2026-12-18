@@ -69,6 +69,9 @@ import {
   type SuiteFileRunProblem,
 } from "./errors.js";
 import { assertImportedToolReferences } from "./import-gate.js";
+import type { SuiteFileCaseEngine } from "./case-engine.js";
+import { baseCaseRun } from "./case-run-base.js";
+import { executeCaseOnAppEngine } from "./engine-case.js";
 import {
   attributingModelFactory,
   isTerminalRefusal,
@@ -131,15 +134,20 @@ type LanguageModelFactory = (
 /**
  * The runner's injectable seams.
  *
- * @internal For the SDK's and the CLI's own tests: a deterministic model
- * double, a manager factory. There is no production switch, flag or
- * environment variable that reaches these — `runSuiteFile` always uses the
- * real model factory and a fresh manager.
+ * `caseEngine` is how `mcpjam test` runs each case on the MCPJam app's own
+ * eval engine (`@mcpjam/inspector/eval-engine`); without it, cases run on the
+ * SDK's `EvalTest`.
+ *
+ * @internal The rest are for the SDK's and the CLI's own tests: a
+ * deterministic model double, a manager factory. There is no production
+ * switch, flag or environment variable that reaches those — `runSuiteFile`
+ * always uses the real model factory and a fresh manager.
  */
 export type SuiteFileRunnerRuntime = {
   createLanguageModel?: LanguageModelFactory;
   createClientManager?: () => MCPClientManager;
   now?: () => number;
+  caseEngine?: SuiteFileCaseEngine;
 };
 
 /**
@@ -782,60 +790,6 @@ async function executeCases(args: {
   return { outcomes, termination, issues };
 }
 
-function importEvidence(
-  planned: PlannedCase,
-  startedAt: number
-): SuiteFileCaseRun["import"] {
-  const claim = planned.testCase.import;
-  if (!claim || (claim.status !== "exact" && claim.status !== "approximated"))
-    return undefined;
-  const decision = planned.importDecision;
-  return {
-    status: claim.status,
-    ...(claim.sourceCaseKey !== undefined
-      ? { sourceCaseKey: claim.sourceCaseKey }
-      : {}),
-    ...(decision?.status === "approved_approximation"
-      ? {
-          approval: {
-            reason: decision.reason,
-            approvedAt: new Date(startedAt).toISOString(),
-            actor: "local-invocation" as const,
-          },
-        }
-      : {}),
-  };
-}
-
-function baseCaseRun(
-  planned: PlannedCase,
-  startedAt: number
-): Omit<
-  SuiteFileCaseRun,
-  "state" | "iterations" | "evaluationConfigHash" | "scorerIds"
-> {
-  const { testCase, model } = planned;
-  const imported = importEvidence(planned, startedAt);
-  return {
-    caseId: testCase.id,
-    title: testCase.title,
-    ...(testCase.intent !== undefined ? { intent: testCase.intent } : {}),
-    ...(testCase.kind !== undefined ? { kind: testCase.kind } : {}),
-    isNegativeTest: testCase.isNegativeTest,
-    declaredModel: model.declaredModel,
-    ...(model.declaredProvider !== undefined
-      ? { declaredProvider: model.declaredProvider }
-      : {}),
-    effectiveModel: model.effectiveModel,
-    rail: model.rail,
-    provider: model.provider,
-    configuredIterations: testCase.iterations,
-    passThreshold: testCase.passThreshold,
-    judge: planned.judge,
-    ...(imported ? { import: imported } : {}),
-  };
-}
-
 function notStartedCase(
   planned: PlannedCase,
   status: "cancelled" | "skipped",
@@ -907,6 +861,19 @@ async function executeCase(args: {
   const forward = () => caseController.abort(args.runSignal.reason);
   args.runSignal.addEventListener("abort", forward, { once: true });
   if (args.runSignal.aborted) forward();
+  if (args.runtime.caseEngine) {
+    try {
+      return await executeCaseOnAppEngine({
+        ...args,
+        engine: args.runtime.caseEngine,
+        caseController,
+        base: baseCaseRun(planned, args.startedAt),
+        buildBaseModel: args.runtime.createLanguageModel ?? createModelFromString,
+      });
+    } finally {
+      args.runSignal.removeEventListener("abort", forward);
+    }
+  }
 
   // Contexts in the order EvalTest cloned executors, and by the prompt results
   // each clone returned — the link from an `IterationResult` back to the gate

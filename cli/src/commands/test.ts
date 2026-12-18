@@ -7,7 +7,6 @@ import {
   formatLocalEvalRunSummary,
   loadEvalSuiteFile,
   renderStructuredRunJson,
-  runSuiteFile,
   type RunSuiteFileOptions,
   type SuiteFileAuthRequired,
   type SuiteFileRunProgressEvent,
@@ -22,6 +21,7 @@ import {
   readProviderKeys,
 } from "../lib/local-credentials.js";
 import { resolveLocalServerBindings } from "../lib/local-server-bindings.js";
+import { loadAppEvalEngine } from "../lib/app-eval-engine.js";
 import {
   LOCAL_TEST_EXIT,
   recordLocalTestOutcome,
@@ -328,7 +328,7 @@ export function registerTestCommand(
   const command = program
     .command("test")
     .description(
-      "Run a suite file locally against your MCP servers (BYOK or MCPJam-hosted inference). Results are never uploaded."
+      "Run a suite file locally against your MCP servers on MCPJam's eval engine (BYOK or MCPJam-hosted inference). Results are never uploaded."
     )
     .argument(
       "<file>",
@@ -371,9 +371,12 @@ export function registerTestCommand(
     )
     .option(
       "--iteration-timeout <ms>",
-      "Per-iteration execution timeout in milliseconds (default 120000)"
+      "Per-iteration execution timeout in milliseconds (default: the app's, 10 minutes)"
     )
-    .option("--max-steps <n>", "Model steps per prompt (default 10)")
+    .option(
+      "--max-steps <n>",
+      "No longer supported: suites run with the app's step limit"
+    )
     .option(
       "--reporter <format>",
       "Write a report to stdout: json-summary, junit-xml, or html"
@@ -417,10 +420,11 @@ export function registerTestCommand(
               "--iteration-timeout"
             )
           : undefined;
-      const maxSteps =
-        options.maxSteps !== undefined
-          ? parsePositiveInteger(options.maxSteps, "--max-steps")
-          : undefined;
+      if (options.maxSteps !== undefined) {
+        throw usageError(
+          "--max-steps no longer applies: mcpjam test runs suites on MCPJam's eval engine, with the app's step limit per turn. Remove the flag and run the suite again."
+        );
+      }
       const caseIds =
         options.case && options.case.length > 0 ? options.case : undefined;
       const { text } = readSuiteFile(file, cwd);
@@ -507,7 +511,6 @@ export function registerTestCommand(
           ...(approvals ? { importApprovals: approvals } : {}),
           ...(concurrency !== undefined ? { concurrency } : {}),
           ...(iterationTimeoutMs !== undefined ? { iterationTimeoutMs } : {}),
-          ...(maxSteps !== undefined ? { maxSteps } : {}),
           setupTimeoutMs: globalOptions.timeout,
           signal: controller.signal,
           // Progress is always stderr, so stdout stays one document.
@@ -516,9 +519,14 @@ export function registerTestCommand(
             describeCloudCredential(options, { env }).credential.source
           ),
         };
-        const runner = dependencies.runtime
-          ? createSuiteFileRunner(dependencies.runtime)
-          : { run: runSuiteFile };
+        const runner = createSuiteFileRunner({
+          ...dependencies.runtime,
+          caseEngine:
+            dependencies.runtime?.caseEngine ??
+            (await loadAppEvalEngine({
+              ...(iterationTimeoutMs !== undefined ? { iterationTimeoutMs } : {}),
+            })),
+        });
         try {
           result = await runner.run(text, runOptions);
         } catch (error) {

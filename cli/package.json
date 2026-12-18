@@ -20,12 +20,13 @@
     "package:reports": "node scripts/package-reports.mjs",
     "bundle:skills": "node scripts/generate-skills-bundle.mjs",
     "test": "npm run build -w @mcpjam/sdk && npm run test:fast",
-    "pretest:fast": "npm run build",
+    "pretest:fast": "npm run build && npm run build:eval-engine -w @mcpjam/inspector",
     "test:fast": "node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "@mcpjam/inspector": "^3.31.0",
     "@mcpjam/sdk": "^12.5.0",
     "@modelcontextprotocol/server": "2.3.1",
     "commander": "^14.0.3",

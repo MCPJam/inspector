@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { MockLanguageModelV3 } from "ai/test";
+import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { main } from "../src/index.js";
 import { sha256HexOfBuffer } from "../src/lib/eval-run-file.js";
 import { captureProcessOutput, telemetryDisabled } from "./support/cli-run.js";
@@ -45,53 +45,101 @@ type PromptMessage = {
 };
 
 let callCounter = 0;
+type StreamPart =
+  Awaited<ReturnType<MockLanguageModelV3["doStream"]>>["stream"] extends ReadableStream<infer Part>
+    ? Part
+    : never;
+type Generated = {
+  content: Array<
+    | { type: "text"; text: string }
+    | { type: "tool-call"; toolCallId: string; toolName: string; input: string }
+  >;
+  finishReason: { unified: "stop" | "tool-calls"; raw: undefined };
+  usage: {
+    inputTokens: {
+      total: number;
+      noCache: number;
+      cacheRead: undefined;
+      cacheWrite: undefined;
+    };
+    outputTokens: { total: number; text: number; reasoning: undefined };
+  };
+  warnings: [];
+};
+
+/**
+ * A scripted model for both call shapes: the SDK's runner generated, and the
+ * app's eval engine (which `mcpjam test` now runs) streams the same answer.
+ */
 function scripted(script: (userText: string, afterTool: boolean) => Step) {
-  return new MockLanguageModelV3({
-    doGenerate: async (options) => {
-      const prompt = options.prompt as unknown as PromptMessage[];
-      let lastUser = -1;
-      prompt.forEach((message, index) => {
-        if (message.role === "user") lastUser = index;
-      });
-      const user = prompt[lastUser];
-      const userText = !user
-        ? ""
-        : typeof user.content === "string"
-        ? user.content
-        : user.content.map((part) => part.text ?? "").join("");
-      const afterTool = prompt
-        .slice(lastUser + 1)
-        .some((message) => message.role === "tool");
-      const step = script(userText, afterTool);
-      if ("error" in step) throw step.error;
-      const usage = {
-        inputTokens: {
-          total: 1,
-          noCache: 1,
-          cacheRead: undefined,
-          cacheWrite: undefined,
-        },
-        outputTokens: { total: 1, text: 1, reasoning: undefined },
-      };
-      if ("toolCalls" in step) {
-        return {
-          content: step.toolCalls.map((call) => ({
-            type: "tool-call" as const,
-            toolCallId: `call_${++callCounter}`,
-            toolName: call.toolName,
-            input: JSON.stringify(call.input ?? {}),
-          })),
-          finishReason: { unified: "tool-calls" as const, raw: undefined },
-          usage,
-          warnings: [],
-        };
-      }
+  const generate = (options: { prompt: unknown }): Generated => {
+    const prompt = options.prompt as unknown as PromptMessage[];
+    let lastUser = -1;
+    prompt.forEach((message, index) => {
+      if (message.role === "user") lastUser = index;
+    });
+    const user = prompt[lastUser];
+    const userText = !user
+      ? ""
+      : typeof user.content === "string"
+      ? user.content
+      : user.content.map((part) => part.text ?? "").join("");
+    const afterTool = prompt
+      .slice(lastUser + 1)
+      .some((message) => message.role === "tool");
+    const step = script(userText, afterTool);
+    if ("error" in step) throw step.error;
+    const usage = {
+      inputTokens: {
+        total: 1,
+        noCache: 1,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 1, text: 1, reasoning: undefined },
+    };
+    if ("toolCalls" in step) {
       return {
-        content: [{ type: "text" as const, text: step.text }],
-        finishReason: { unified: "stop" as const, raw: undefined },
+        content: step.toolCalls.map((call) => ({
+          type: "tool-call" as const,
+          toolCallId: `call_${++callCounter}`,
+          toolName: call.toolName,
+          input: JSON.stringify(call.input ?? {}),
+        })),
+        finishReason: { unified: "tool-calls" as const, raw: undefined },
         usage,
         warnings: [],
       };
+    }
+    return {
+      content: [{ type: "text" as const, text: step.text }],
+      finishReason: { unified: "stop" as const, raw: undefined },
+      usage,
+      warnings: [],
+    };
+  };
+  return new MockLanguageModelV3({
+    doGenerate: async (options) => generate(options),
+    doStream: async (options) => {
+      const generated = generate(options);
+      const chunks: StreamPart[] = [{ type: "stream-start", warnings: [] }];
+      generated.content.forEach((part, index) => {
+        if (part.type === "text") {
+          chunks.push(
+            { type: "text-start", id: `t${index}` },
+            { type: "text-delta", id: `t${index}`, delta: part.text },
+            { type: "text-end", id: `t${index}` }
+          );
+        } else {
+          chunks.push(part);
+        }
+      });
+      chunks.push({
+        type: "finish",
+        finishReason: generated.finishReason,
+        usage: generated.usage,
+      });
+      return { stream: simulateReadableStream({ chunks }) };
     },
   });
 }
