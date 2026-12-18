@@ -84,6 +84,7 @@ export type WebConnectorEndpointDeps = {
   resolver: WebConnectorResolver;
   turns?: TurnWindowStore;
   holdGate?: HoldGate;
+  gateFor?: (connector: WebConnector) => HoldGate | undefined;
   ledger?: ToolCallLedger;
   /**
    * The backend's ledger. When set, a call goes upstream only after it is
@@ -385,7 +386,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
   }): Promise<Response> => {
     const { request, connector, body } = args;
     const connectorId = connector.connectorId;
-    const gate = deps.holdGate;
+    const gate = deps.gateFor?.(connector) ?? deps.holdGate;
     const hold = gate?.resolvedHold(connector);
     const window = gate
       ? heldWindow(connector, hold)
