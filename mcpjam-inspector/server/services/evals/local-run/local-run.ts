@@ -54,6 +54,8 @@ export type LocalRun = {
   iterations(): LocalIterationRow[];
   /** How the runner finalized the run, once it has. */
   finalStatus(): Parameters<SuiteRunRecorder["finalize"]>[0] | undefined;
+  /** Why `beforeIteration` refused an iteration, once it has. */
+  refusal(): string | undefined;
 };
 
 export type CreateLocalRunOptions = {
@@ -64,7 +66,9 @@ export type CreateLocalRunOptions = {
   signal?: AbortSignal;
   /**
    * Runs as each iteration starts, before any model call. A throw refuses
-   * that iteration (the CLI's metering refusal, for example).
+   * that iteration (the CLI's metering refusal, for example): its row is
+   * `skipped`, with the refusal as its error, as the app skips an iteration
+   * it has no credits for.
    */
   beforeIteration?: (row: { testCaseId: string; iterationNumber: number }) => Promise<void>;
 };
@@ -85,6 +89,7 @@ export function createLocalRun(options: CreateLocalRunOptions): LocalRun {
   );
   const byId = new Map(rows.map((row) => [row._id, row]));
   let finalized: Parameters<SuiteRunRecorder["finalize"]>[0] | undefined;
+  let refusal: string | undefined;
 
   const rowFor = (testCaseId: string | undefined, iterationNumber: number) => {
     const row = rows.find(
@@ -105,12 +110,21 @@ export function createLocalRun(options: CreateLocalRunOptions): LocalRun {
     suiteId: options.suiteId,
     async startIteration(args) {
       const row = rowFor(args.testCaseId, args.iterationNumber);
-      row.status = "running";
       row.startedAt = args.startedAt;
-      await options.beforeIteration?.({
-        testCaseId: row.testCaseId,
-        iterationNumber: row.iterationNumber,
-      });
+      try {
+        await options.beforeIteration?.({
+          testCaseId: row.testCaseId,
+          iterationNumber: row.iterationNumber,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        refusal ??= message;
+        row.status = "skipped";
+        row.update = { status: "skipped", error: message };
+        row.endedAt = Date.now();
+        throw error;
+      }
+      row.status = "running";
       return row._id;
     },
     async finishIteration(args) {
@@ -178,5 +192,6 @@ export function createLocalRun(options: CreateLocalRunOptions): LocalRun {
     runBackend,
     iterations: () => [...rows],
     finalStatus: () => finalized,
+    refusal: () => refusal,
   };
 }

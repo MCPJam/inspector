@@ -82,7 +82,44 @@ function notesModel() {
   });
 }
 
-function suiteCase(steps: string): ResolvedEvalSuiteFileCase {
+/** Buys milk when asked, and keeps what the tool answered. */
+function buyModel(toolResults: string[]) {
+  return new MockLanguageModelV4({
+    doStream: async ({ prompt }) => {
+      const messages = prompt as unknown as PromptMessage[];
+      const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+      const tool = messages.slice(lastUser + 1).find((m) => m.role === "tool");
+      if (tool) toolResults.push(JSON.stringify(tool.content));
+      const chunks = tool ? say("Done.") : call("buy_milk", {});
+      return { stream: simulateReadableStream({ chunks: chunks as never[] }) };
+    },
+  });
+}
+
+/** Starts a model call that never finishes until it is aborted. */
+function hangingModel(onCall: () => void) {
+  return new MockLanguageModelV4({
+    doStream: async ({ abortSignal }) => {
+      onCall();
+      return {
+        stream: new ReadableStream({
+          start(stream) {
+            abortSignal?.addEventListener(
+              "abort",
+              () => stream.error(abortSignal.reason ?? new Error("aborted")),
+              { once: true },
+            );
+          },
+        }),
+      };
+    },
+  });
+}
+
+function suiteCase(
+  steps: string,
+  { iterations = 2, extra = "" }: { iterations?: number; extra?: string } = {},
+): ResolvedEvalSuiteFileCase {
   const loaded = loadEvalSuiteFile(`schemaVersion: "2"
 mode: agentWorkflow
 reportingMode: standard
@@ -96,13 +133,13 @@ defaults:
   judge:
     enabled: false
   model: anthropic/claude-haiku-4.5
-  iterations: 2
+  iterations: ${iterations}
   passThreshold: 1
   validity: {}
 cases:
   - id: c1
     title: reads the note
-    steps:
+${extra}    steps:
 ${steps}`);
   if (!loaded.ok) throw new Error(JSON.stringify(loaded.findings));
   return loaded.resolved.enabledCases[0]!;
@@ -163,6 +200,7 @@ describe("runSuiteFileCaseLocally", () => {
     expect(result.limits).toEqual({
       maxStepsPerTurn: 20,
       iterationTimeoutMs: 600_000,
+      iterationConcurrency: 1,
     });
     expect(backendAttempts).toEqual([]);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -199,11 +237,14 @@ describe("runSuiteFileCaseLocally", () => {
     expect(backendAttempts).toEqual([]);
   });
 
-  it("records an iteration the caller refused before it ran, and runs no model for it", async () => {
-    const testCase = suiteCase(`      - id: s1
+  it("skips an iteration the caller refused before it ran, and every later one, with the refusal", async () => {
+    const testCase = suiteCase(
+      `      - id: s1
         kind: prompt
         prompt: Read note 1
-`);
+`,
+      { iterations: 3 },
+    );
     const createModel = vi.fn(() => notesModel());
     const result = await runSuiteFileCaseLocally({
       testCase,
@@ -212,14 +253,87 @@ describe("runSuiteFileCaseLocally", () => {
       manager,
       serverIds: ["notes"],
       beforeIteration: async (iterationNumber) => {
-        if (iterationNumber === 2) throw new Error("out of credits");
+        if (iterationNumber === 2) throw new Error("Platform billing is unavailable.");
       },
     });
 
-    expect(result.iterations[0]).toMatchObject({ status: "completed" });
-    expect(result.iterations[1]?.status).not.toBe("completed");
-    expect(result.iterations[1]?.passed).toBe(false);
+    expect(result.iterations.map(({ status, passed, error }) => ({ status, passed, error }))).toEqual([
+      { status: "completed", passed: true, error: undefined },
+      { status: "skipped", passed: false, error: "Platform billing is unavailable." },
+      { status: "skipped", passed: false, error: "Platform billing is unavailable." },
+    ]);
     expect(createModel).toHaveBeenCalledTimes(1);
+    expect(backendAttempts).toEqual([]);
+  });
+
+  it("answers a server's question with the case's saved reply", async () => {
+    const testCase = suiteCase(
+      `      - id: s1
+        kind: prompt
+        prompt: Buy milk
+      - id: a1
+        kind: assert
+        assertion:
+          type: toolCalledAtLeastOnce
+          toolName: buy_milk
+`,
+      {
+        iterations: 1,
+        extra: `    inputAnswers:
+      - tool: buy_milk
+        action: accept
+        content:
+          confirm: true
+`,
+      },
+    );
+    const toolResults: string[] = [];
+    const result = await runSuiteFileCaseLocally({
+      testCase,
+      model: { id: "claude-haiku-4.5", provider: "anthropic" },
+      createModel: () => buyModel(toolResults),
+      manager,
+      serverIds: ["notes"],
+    });
+
+    expect(result.iterations).toHaveLength(1);
+    expect(result.iterations[0]).toMatchObject({ status: "completed", passed: true });
+    // The tool saw the reply: what it answered reached the model.
+    const answered = toolResults.join("\n").replace(/\\/g, "");
+    expect(answered).toContain('"action":"accept"');
+    expect(answered).toContain('"confirm":true');
+    // The reply connection is the case's own; the caller's stays as it was.
+    expect(manager.listServers()).toEqual(["notes"]);
+    expect(backendAttempts).toEqual([]);
+  });
+
+  it("stops at once when the caller cancels", async () => {
+    const testCase = suiteCase(`      - id: s1
+        kind: prompt
+        prompt: Read note 1
+`);
+    const controller = new AbortController();
+    let markCalled!: () => void;
+    const called = new Promise<void>((resolve) => (markCalled = resolve));
+    const running = runSuiteFileCaseLocally({
+      testCase,
+      model: { id: "claude-haiku-4.5", provider: "anthropic" },
+      createModel: () => hangingModel(markCalled),
+      manager,
+      serverIds: ["notes"],
+      signal: controller.signal,
+    });
+    await called;
+    const abortedAt = Date.now();
+    controller.abort();
+    const result = await running;
+
+    // Not at the next status poll (10 s), nor after the stop's grace (30 s).
+    expect(Date.now() - abortedAt).toBeLessThan(5_000);
+    expect(result.iterations.map((iteration) => iteration.status)).toEqual([
+      "cancelled",
+      "cancelled",
+    ]);
     expect(backendAttempts).toEqual([]);
   });
 });

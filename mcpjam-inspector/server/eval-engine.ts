@@ -6,7 +6,10 @@
  * `server/index.ts` starts a listening server, and this must not.
  */
 
-import type { SuiteFileCaseEngine } from "@mcpjam/sdk";
+import {
+  SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION,
+  type SuiteFileCaseEngine,
+} from "@mcpjam/sdk";
 import { runSuiteFileCaseLocally } from "./services/evals/local-run/run-case-locally.js";
 import { silenceLoggerForEmbeddedUse } from "./utils/logger.js";
 
@@ -14,7 +17,11 @@ import { silenceLoggerForEmbeddedUse } from "./utils/logger.js";
 // no Sentry or Axiom event leaves its process.
 silenceLoggerForEmbeddedUse();
 
-/** Bumped when the engine's contract with its callers changes. */
-export const EVAL_ENGINE_CONTRACT_VERSION = 1;
+/**
+ * The engine contract this build speaks: the SDK's, bundled in at build time,
+ * so a caller on another SDK version can tell (`mcpjam test` checks it).
+ */
+export const EVAL_ENGINE_CONTRACT_VERSION: number =
+  SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION;
 
 export const runSuiteFileCase: SuiteFileCaseEngine = runSuiteFileCaseLocally;

@@ -15,6 +15,7 @@ export type {
   SuiteFileCaseEngineIteration,
   SuiteFileCaseEngineResult,
 } from "./case-engine.js";
+export { SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION } from "./case-engine.js";
 export {
   SuiteFileRunError,
   SUITE_FILE_RUN_ERROR_CODES,

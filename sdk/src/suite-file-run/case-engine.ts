@@ -18,6 +18,13 @@ import type { MCPClientManager } from "../mcp-client-manager/index.js";
 import type { EvalSuiteFileToolPolicy } from "../contract/suite-file.js";
 import type { ResolvedEvalSuiteFileCase } from "../suite-file-loader.js";
 
+/**
+ * The version of this contract. An engine exports the version it was built
+ * against (`EVAL_ENGINE_CONTRACT_VERSION`), and a caller runs only an engine
+ * whose version matches its own. Bumped when the contract changes.
+ */
+export const SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION = 1 as const;
+
 export type SuiteFileCaseEngineInput = {
   testCase: ResolvedEvalSuiteFileCase;
   /** The model the caller planned for the case, on its own key or its lease. */
@@ -38,10 +45,12 @@ export type SuiteFileCaseEngineInput = {
   iterationTimeoutMs?: number;
   /** Iterations of the case in flight at once. Absent: one. */
   iterationConcurrency?: number;
+  /** Stops the case at once: what is in flight is cancelled, nothing more starts. */
   signal?: AbortSignal;
   /**
    * Runs as each iteration starts, before its first model call. A throw
-   * refuses that iteration; the engine records it failed with the error.
+   * refuses that iteration: the engine records it, and every iteration it
+   * had not started yet, `skipped` with the error.
    */
   beforeIteration?: (iterationNumber: number) => Promise<void>;
 };
@@ -68,7 +77,12 @@ export type SuiteFileCaseEngineIteration = {
 export type SuiteFileCaseEngineResult = {
   iterations: SuiteFileCaseEngineIteration[];
   /** The limits the engine ran the case under, for the report. */
-  limits?: { maxStepsPerTurn: number; iterationTimeoutMs: number };
+  limits?: {
+    maxStepsPerTurn: number;
+    iterationTimeoutMs: number;
+    /** Iterations it ran at once, after its own cap. */
+    iterationConcurrency?: number;
+  };
 };
 
 export type SuiteFileCaseEngine = (
