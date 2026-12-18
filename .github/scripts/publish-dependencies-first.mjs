@@ -28,6 +28,7 @@ export function publishFirst(
     attempts = 91,
     intervalMs = 10_000,
     now = () => performance.now(),
+    canPublish = false,
   } = {}
 ) {
   const visible = (timeout) => {
@@ -45,6 +46,12 @@ export function publishFirst(
     );
   };
   if (visible(READ_TIMEOUT_MS)) return "already-published";
+  if (!canPublish)
+    throw new Error(
+      `Cannot rule out earlier publication of ${name}@${version}; refusing to republish. ` +
+      "Check prior publish steps and exact registry visibility. If all writes were skipped, " +
+      "use a fresh release preflight. Otherwise have a registry maintainer reconcile the write before recovery."
+    );
   const result = run([
     "publish",
     "--workspace",
@@ -89,13 +96,31 @@ export function publishDependenciesFirst(readVersion, publish = publishFirst) {
   return DEPENDENCIES_FIRST.map(({ name, dir }) => [name, publish(name, readVersion(dir))]);
 }
 
+export function permitsWrite(name, version, env) {
+  const proof = JSON.parse(env.FIRST_PUBLICATIONS || "{}");
+  return (
+    Number.isSafeInteger(proof.run) &&
+    proof.run > 0 &&
+    Number.isSafeInteger(proof.attempt) &&
+    proof.attempt > 0 &&
+    String(proof.run) === env.GITHUB_RUN_ID &&
+    String(proof.attempt) === env.GITHUB_RUN_ATTEMPT &&
+    Array.isArray(proof.permitted) &&
+    proof.permitted.includes(`${name}@${version}`)
+  );
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const readVersion = (dir) =>
     JSON.parse(readFileSync(new URL(`../../${dir}/package.json`, import.meta.url), "utf8")).version;
-  for (const [name, outcome] of publishDependenciesFirst(readVersion)) {
+  const publish = (name, version) =>
+    publishFirst(name, version, undefined, undefined, {
+      canPublish: permitsWrite(name, version, process.env),
+    });
+  for (const [name, outcome] of publishDependenciesFirst(readVersion, publish)) {
     console.log(`${name}: ${outcome}`);
   }
 }
