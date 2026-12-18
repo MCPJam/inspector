@@ -92,7 +92,7 @@ export function Candidate({
   if (previous)
     return (
       <p role="status">
-        {previous.goalId ? "Saved" : "Rejected"} · {item.name ?? item.goal}
+        {previous.goalId ? "Saved" : `Rejected · ${item.name ?? item.goal}`}
       </p>
     );
   const selected = review.goals.find(

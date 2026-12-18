@@ -16,6 +16,7 @@ import {
 import { RouterProvider } from "react-router/dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PersonaCoverage } from "../persona-coverage";
+import { Candidate } from "../goal-discovery-review";
 import { EvalsAuthoring } from "../evals-authoring";
 import type { Goal, ScenarioHead } from "../authoring-api";
 
@@ -432,4 +433,38 @@ it("opens goal discovery from Coverage without starting a search", () => {
   fireEvent.click(screen.getByRole("button", { name: "Explore goals" }));
   expect(screen.getByRole("dialog")).toBeVisible();
   expect(screen.getByRole("button", { name: "Search public pages" })).toBeDisabled();
+});
+
+it("offers one manual entry alongside Explore on Coverage", () => {
+  renderWorkspace("?tab=coverage");
+  expect(screen.getByRole("button", { name: "Add goal" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Explore goals" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "New goal" })).toBeNull();
+});
+
+it("does not confirm an edited goal with its original wording", () => {
+  const item = { id: "s1", goal: "Export events", matches: [], sources: [] };
+  const scope = { projectId, requestId: "r1" };
+  const review = {
+    personaId: "one",
+    outcome: "manual",
+    matching: "unknown",
+    inventory: "unknown",
+    suggestions: [item],
+    goals: [],
+    observations: [],
+    sources: [],
+    decisions: [],
+  };
+  const { rerender } = render(
+    <Candidate item={item} scope={scope} review={review} />,
+  );
+  fireEvent.change(screen.getByLabelText("Goal to save"), {
+    target: { value: "Export events with timestamps" },
+  });
+  const decisions = [{ suggestionId: item.id, goalId: "g1" }];
+  rerender(
+    <Candidate item={item} scope={scope} review={{ ...review, decisions }} />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(/^Saved$/);
 });

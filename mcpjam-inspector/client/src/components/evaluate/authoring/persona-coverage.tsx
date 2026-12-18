@@ -152,9 +152,10 @@ export function PersonaCoverage(props: Props) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {!isPersonas && props.headerActions}
             {isPersonas || !personas.length ? (
               newPersona
+            ) : props.headerActions ? (
+              props.headerActions
             ) : (
               <PersonaPickerPopover
                 personas={personas}
