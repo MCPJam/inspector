@@ -46,7 +46,7 @@ export function showLimitToast(
 ): string | number {
   const resolved = resolveLimitPresentation(refusal, viewer);
   const fn = resolved.tone === "error" ? toast.error : toast.warning;
-  const Icon = resolved.tone === "error" ? AlertCircle : AlertTriangle;
+  const Icon = resolved.tone === "error" ? CircleAlert : AlertTriangle;
   const iconTone =
     resolved.tone === "error" ? "text-destructive" : "text-warning";
   let toastId: string | number = "";
