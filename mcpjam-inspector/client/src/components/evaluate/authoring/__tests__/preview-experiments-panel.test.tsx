@@ -158,7 +158,7 @@ it("withholds a linked climb belonging to a different project", () => {
     <PreviewExperimentsPanel suiteId="s1" projectId="other" climbId="c1" />,
   );
   expect(
-    screen.getByText("Experiment unavailable in this Benchmark"),
+    screen.getByText("Choose an experiment from this Benchmark"),
   ).toBeVisible();
   expect(screen.queryByText("More failures")).toBeNull();
 });
@@ -186,6 +186,7 @@ it("does not claim an empty history after a capped project read", () => {
   );
   render(<PreviewExperimentsPanel suiteId="older" projectId={projectId} />);
   expect(screen.getByText(/100 newest project experiments/)).toBeVisible();
+  expect(screen.getByText("Open older experiments from their direct links")).toBeVisible();
   expect(screen.queryByText("No experiments yet")).toBeNull();
 });
 
@@ -199,7 +200,7 @@ it("withholds a sibling Benchmark's list rows and linked decisions", () => {
     <PreviewExperimentsPanel suiteId="s2" projectId={projectId} climbId="c1" />,
   );
   expect(
-    screen.getByText("Experiment unavailable in this Benchmark"),
+    screen.getByText("Choose an experiment from this Benchmark"),
   ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
 });
