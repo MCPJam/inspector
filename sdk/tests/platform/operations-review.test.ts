@@ -1,5 +1,6 @@
 import { requestBenchmarkApprovalOperation, getBenchmarkApprovalOperation } from "../../src/platform/benchmark-approval-operations.js";
 import { describe, expect, it, vi } from "vitest";
+import { derivePermalinksFor } from "../../src/platform/permalinks.js";
 import {
   getReviewStatusOperation,
   getApprovalStatusOperation,
@@ -118,6 +119,22 @@ describe("review operations", () => {
     const result = await run(getExperimentDecisionOperation, input, client);
     expect(result).toMatchObject({ verdict, decidedBy, nextAction });
     expect(result).toHaveProperty("measurement", { assessment });
+  });
+
+  it("opens Review from session evidence before a finding exists", async () => {
+    const input = { project: PROJECT.id, suiteId: "suite", runId: "run", sessionId: "s" };
+    const { client } = clientWith({
+      [`GET ${BASE}/eval-runs/run/review-evidence`]: {
+        projectId: PROJECT.id, suiteId: "suite", runId: "run", current: [], previous: [],
+      },
+    });
+    const result = await run(searchReviewEvidenceOperation, input, client);
+    const [link] = derivePermalinksFor(searchReviewEvidenceOperation, result, input, {
+      appOrigin: "https://app.mcpjam.com",
+    });
+    expect(link?.path).toBe(
+      `/evaluate/suite/suite/runs/run?view=review&previewTab=benchmarks&benchmark=suite&project=${PROJECT.id}`
+    );
   });
 
   it("reopens only the named direct-objective round and distinguishes a rule from a member", async () => {

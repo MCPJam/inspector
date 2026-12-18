@@ -446,12 +446,23 @@ describe("tools listed per caller", () => {
   );
 
   it.each([
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", true],
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", false],
+    ["evals-preview climbs eval-experiment-launch mock-servers", "run-a-versioned-experiment", "start_experiment", true],
+    ["evals-preview climbs eval-experiment-launch mock-servers", "run-a-versioned-experiment", "start_experiment", false],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", true],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", false],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", false],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", false],
     ["session-review", "review-an-mcp-run", "get_review_queue", true],
     ["session-review", "review-an-mcp-run", "get_review_queue", false],
     ["climbs", "climb-an-mcp-server", "get_climb", true],
     ["climbs", "climb-an-mcp-server", "get_climb", false],
   ] as const)("matches %s guide %s to %s (enabled: %s)", async (feature, guide, tool, enabled) => {
-    const keys = enabled ? [feature] : [];
+    const keys = feature.split(" ");
+    if (!enabled) keys.pop();
     const uri = `skill://mcpjam/${guide}/SKILL.md`;
     const env = makeEnv({ guestAccess: "mixed" });
     stubOutboundFetch({
@@ -478,9 +489,53 @@ describe("tools listed per caller", () => {
       if (visible) {
         expect(manifest.result.skill.uri).toBe(uri);
         expect(manifest.result.cacheScope).toBe("private");
-        expect(file.result.contents[0].text).toContain(tool);
-        if (feature === "climbs") {
-          expect(file.result.contents[0].text).toContain("Keeping a change selects it for review.");
+        const guideText = file.result.contents[0].text;
+        expect(guideText).toContain(tool);
+        if (guide === "climb-an-mcp-server") {
+          expect(guideText).toContain("Keeping a change selects it for review.");
+        }
+        if (guide === "resume-benchmark-review") {
+          expect(guideText).toContain("current support, not verification history");
+          expect(guideText).toContain("bounded history");
+          expect(guideText).toContain("Suggested from this finding");
+          expect(guideText).toContain("Only the member can choose **Save to Benchmark**");
+          expect(guideText).toMatch(
+            /original `runId` and exact `decidedAt`.*Set only `outcomeRunId`/s,
+          );
+          expect(guideText).toContain("advisory.iterations");
+          expect(guideText).toContain("mark the evidence incomplete");
+          expect(guideText).toContain("Only a member can verify a fix");
+        }
+        if (guide === "run-a-versioned-experiment") {
+          expect(guideText).toContain("even for registered Preview builds");
+          expect(guideText).toMatch(
+            /start_experiment.*plan_eval_benchmark.*approvedPreview.*request_benchmark_approval.*get_benchmark_approval.*submit_experiment_round.*kind: "baseline".*kind: "change"/s,
+          );
+          expect(guideText).toContain("Never pass a pair to `run_eval_benchmark`");
+          expect(guideText).toContain("original allowance");
+          expect(guideText).toContain("settled `controlRunId`");
+          const mock = guideText.split("## Compare linked mock versions")[1];
+          expect(mock).toContain("same mock `serverId`");
+          expect(mock).toContain("original allowance without `limitMicros`");
+          expect(mock).toMatch(
+            /unchanged selection.*planHash.*inputHash.*only to `request_benchmark_approval`.*approvedMock.*same requester.*get_benchmark_approval.*top-level `approvedMock`.*submit_experiment_round.*kind: "baseline".*measured control.*kind: "change".*controlRunId/s,
+          );
+        }
+        if (guide === "run-a-benchmark") {
+          expect(guideText).toContain("only on the original request");
+          expect(guideText).toContain("requestKey: originalRequestId");
+          expect(guideText).toContain("requestKey: verificationRequestId");
+          expect(guideText).toContain("Never replace an existing key");
+          expect(guideText).toContain("project alone cannot list pending requests");
+          expect(guideText).toContain('status: "running"');
+          expect(guideText).toContain('nextAction: "wait"');
+          expect(guideText).toContain("Do not re-plan or launch");
+          expect(guideText).toContain("revoked");
+          expect(guideText).toContain("original plan hash");
+          expect(guideText).toContain("new verification request ID");
+          expect(guideText).toContain("new approved plan and input hashes");
+          expect(guideText).toContain("verificationOf: originalRequestId");
+          expect(guideText).toContain("same approved spending limit");
         }
       } else {
         expect(manifest.error.code).toBe(-32602);
