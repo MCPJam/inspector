@@ -255,7 +255,8 @@ export function useRuntime(
             ? {
                 ...binding,
                 enabled: false,
-                notice: "Subscription unavailable. Reconnect the event.",
+                notice:
+                  "This event is disconnected. Select Connect event to add it again.",
               }
             : binding;
       });
@@ -769,7 +770,7 @@ export function useRuntime(
       pane?.environmentId && !enabled && !accessError
         ? "Managed events are unavailable. Check your project access and try again."
         : pane && (pane.events?.unavailable || !pane.events || !agent)
-          ? "This pane is unavailable. Check its client and server settings."
+          ? "This pane is unavailable. Check its connection settings."
           : null,
     agentBlockedReason:
       agent?.blockedReason ??
