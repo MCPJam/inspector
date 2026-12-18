@@ -349,6 +349,7 @@ import {
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { normalizeFinishReason } from "@/shared/eval-trace";
 import {
+  classifyEmptyStepCause,
   describeEmptyStepFailure,
   hasSettledToolCallThisPrompt,
   isMcpjamOwnedEmptyStep,
@@ -5434,6 +5435,7 @@ async function processOneStep(ctx: StepContext): Promise<{
             // budget reasoning from a provider outage, or say which model.
             modelId,
             outputTokens: stepUsage?.outputTokens,
+            emptyStepCause: classifyEmptyStepCause(emptyStepFacts),
             ownedByMcpjam: emptyStepOwnedByMcpjam,
           },
           ...(failureCapture

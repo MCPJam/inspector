@@ -25,6 +25,21 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
     "unknown",
   ],
   contentType: ["application/json", "text/event-stream", "text/html"],
+  emptyStepCause: [
+    "explained",
+    "output_tokens_zero",
+    "output_tokens_positive",
+    "usage_missing",
+  ],
+  finishReason: [
+    "stop",
+    "length",
+    "content-filter",
+    "tool-calls",
+    "error",
+    "other",
+    "unknown",
+  ],
   origin: ["user_server", "user_config", "mcpjam", "ambiguous"],
 };
 
@@ -45,6 +60,7 @@ export function rebuildSentryFacts(
   for (const [key, min, max] of [
     ["fieldCount", 0, 1000],
     ["httpStatus", 100, 599],
+    ["outputTokens", 0, 1_000_000],
     ["port", 1, 65535],
   ] as const) {
     const value = input[key];

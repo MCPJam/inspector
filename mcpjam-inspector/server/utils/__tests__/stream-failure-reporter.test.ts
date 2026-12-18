@@ -54,6 +54,45 @@ describe("stream failure reporter", () => {
     const [requestName, requestPayload] = requestEvent.mock.calls[0];
     expect(buildStrictLogRow(requestName, {}, requestPayload).reason).toBe(row.reason);
   });
+
+  it("forwards bounded empty-step diagnostics onto route.operation.failed", () => {
+    const event = failure({
+      hop: "mcpjam_internal",
+      context: {
+        finishReason: "stop",
+        outputTokens: 50,
+        emptyStepCause: "output_tokens_positive",
+        raw: "PRIVATE_SENTINEL",
+      },
+    });
+    createRequestStreamFailureReporter({} as never, "chat")(event);
+    const [name, payload] = requestEvent.mock.calls[0];
+    expect(payload).toMatchObject({
+      finishReason: "stop",
+      outputTokens: 50,
+      emptyStepCause: "output_tokens_positive",
+    });
+    const row = buildStrictLogRow(name, {}, payload);
+    expect(row).toMatchObject({
+      finishReason: "stop",
+      outputTokens: 50,
+      emptyStepCause: "output_tokens_positive",
+    });
+    expect(JSON.stringify(row)).not.toContain("PRIVATE_SENTINEL");
+
+    const invalid = failure({
+      context: {
+        finishReason: "PRIVATE_SENTINEL",
+        outputTokens: -1,
+        emptyStepCause: "PRIVATE_SENTINEL",
+      },
+    });
+    createSystemStreamFailureReporter("chat")(invalid);
+    const [, invalidPayload] = systemEvent.mock.calls[0];
+    expect(invalidPayload).not.toHaveProperty("finishReason");
+    expect(invalidPayload).not.toHaveProperty("outputTokens");
+    expect(invalidPayload).not.toHaveProperty("emptyStepCause");
+  });
   it("classifies first, then emits the typed event with the EFFECTIVE origin", () => {
     const report = createRequestStreamFailureReporter({} as never, "chat")(
       failure(),
