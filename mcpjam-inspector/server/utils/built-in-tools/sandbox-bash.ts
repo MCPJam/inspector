@@ -246,5 +246,3 @@ export function buildSandboxBashTool(
 export const EVAL_BASH_TOOL_NAME = SANDBOX_BASH_TOOL_NAME;
 /** @deprecated Renamed {@link buildSandboxBashTool}. */
 export const buildEvalBashTool = buildSandboxBashTool;
-/** @deprecated Renamed {@link SandboxBashToolOptions}. */
-export type EvalBashToolOptions = SandboxBashToolOptions;
