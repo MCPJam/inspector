@@ -298,6 +298,8 @@ test("passes a case over a real stdio server and prints one JSON report", async 
   assert.equal(report.metadata.execution.runner, "mcpjam-app");
   assert.equal(report.metadata.execution.settings.maxSteps, 20);
   assert.equal(report.metadata.execution.settings.iterationTimeoutMs, 600_000);
+  // No host named: the app's default client, as a file suite runs there.
+  assert.equal(report.metadata.execution.settings.temperature, 0.7);
   assert.deepEqual(ws.calls(), ["read_note"]);
   // A stdio entry without cwd runs in the invocation directory.
   assert.equal(readFileSync(ws.cwdFile, "utf8"), ws.dir);
@@ -510,7 +512,7 @@ test("--host claude-code emulates the template on the app's engine, never the re
   assert.deepEqual(ws.calls(), ["read_note"]);
 });
 
-test("--iteration-timeout reaches the app's engine; --max-steps is refused (exit 2)", async () => {
+test("--iteration-timeout reaches the app's engine up to its limit; --max-steps is ignored with a warning", async () => {
   const timed = await runTest(workspace(suite(CASES.read)), [
     "--iteration-timeout",
     "90000",
@@ -522,11 +524,19 @@ test("--iteration-timeout reaches the app's engine; --max-steps is refused (exit
   assert.equal(report.metadata.execution.settings.iterationTimeoutMs, 90_000);
 
   const ws = workspace(suite(CASES.read));
-  const refused = await runTest(ws, ["--max-steps", "5"]);
-  assert.equal(refused.result.exitCode, 2, refused.stderr);
-  assert.match(refused.stdout + refused.stderr, /--max-steps no longer applies/);
-  assert.equal(refused.starts.length, 0);
+  const tooLong = await runTest(ws, ["--iteration-timeout", "7200001"]);
+  assert.equal(tooLong.result.exitCode, 2, tooLong.stderr);
+  assert.match(tooLong.stdout + tooLong.stderr, /--iteration-timeout can be at most 7200000 ms/);
+  assert.equal(tooLong.starts.length, 0);
   assert.deepEqual(ws.calls(), []);
+
+  const ignored = await runTest(workspace(suite(CASES.read)), ["--max-steps", "5"]);
+  assert.equal(ignored.result.exitCode, 0, ignored.stderr);
+  const ignoredReport = JSON.parse(ignored.stdout) as {
+    metadata: { warnings: string[]; execution: { settings: { maxSteps: number } } };
+  };
+  assert.equal(ignoredReport.metadata.execution.settings.maxSteps, 20);
+  assert.match(ignoredReport.metadata.warnings.join(" "), /maxSteps was ignored/);
 });
 
 test("test --help documents the local contract", async () => {

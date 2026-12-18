@@ -13,6 +13,7 @@ import {
   type SuiteFileRunResult,
   type SuiteFileRunnerRuntime,
 } from "@mcpjam/sdk";
+import { platformExecutionBudgetCeilings } from "@mcpjam/sdk/contract";
 import { Command } from "commander";
 import { resolveHostFromOptions } from "../lib/host-resolve.js";
 import {
@@ -215,9 +216,12 @@ type AiSdkWarningLog = {
  *   `anthropic/claude-haiku-4.5` (the MCPJam rail's), so it fires on every
  *   hosted-inference run, and no flag or file setting in `mcpjam test` can
  *   change it.
+ * - A model ignoring the temperature of the app's default client, which the
+ *   file never set (`fileSetsTemperature: false`), as it does in the app.
  */
 export function isUnactionableAiSdkWarning(
-  warning: AiSdkWarningLog["warnings"][number]
+  warning: AiSdkWarningLog["warnings"][number],
+  { fileSetsTemperature = true }: { fileSetsTemperature?: boolean } = {}
 ): boolean {
   if (
     warning.type === "compatibility" &&
@@ -225,10 +229,12 @@ export function isUnactionableAiSdkWarning(
   ) {
     return true;
   }
+  if (!fileSetsTemperature && warning.feature === "temperature") return true;
+  const text = warning.message ?? warning.details;
   return (
-    typeof warning.message === "string" &&
+    typeof text === "string" &&
     /is unknown\. The max output tokens have been limited to/.test(
-      warning.message
+      text
     )
   );
 }
@@ -241,14 +247,14 @@ export function isUnactionableAiSdkWarning(
  * reads there. Each distinct warning is printed once; the ones nobody can act
  * on are dropped (see {@link isUnactionableAiSdkWarning}).
  */
-function routeAiSdkWarnings(quiet: boolean): () => void {
+function routeAiSdkWarnings(quiet: boolean, settings: { fileSetsTemperature: boolean }): () => void {
   const holder = globalThis as { AI_SDK_LOG_WARNINGS?: unknown };
   const previous = holder.AI_SDK_LOG_WARNINGS;
   const seen = new Set<string>();
   holder.AI_SDK_LOG_WARNINGS = (log: AiSdkWarningLog) => {
     if (quiet) return;
     for (const warning of log.warnings ?? []) {
-      if (isUnactionableAiSdkWarning(warning)) continue;
+      if (isUnactionableAiSdkWarning(warning, settings)) continue;
       const text =
         warning.message ??
         (warning.feature
@@ -375,7 +381,7 @@ export function registerTestCommand(
     )
     .option(
       "--max-steps <n>",
-      "No longer supported: suites run with the app's step limit"
+      "Ignored: suites run with the app's step limit per turn"
     )
     .option(
       "--reporter <format>",
@@ -420,11 +426,21 @@ export function registerTestCommand(
               "--iteration-timeout"
             )
           : undefined;
-      if (options.maxSteps !== undefined) {
+      const { unitTimeoutMs: maxIterationTimeoutMs } =
+        platformExecutionBudgetCeilings("evals");
+      if (
+        iterationTimeoutMs !== undefined &&
+        iterationTimeoutMs > maxIterationTimeoutMs
+      ) {
         throw usageError(
-          "--max-steps no longer applies: mcpjam test runs suites on MCPJam's eval engine, with the app's step limit per turn. Remove the flag and run the suite again."
+          `--iteration-timeout can be at most ${maxIterationTimeoutMs} ms (2 hours), the app's limit. Lower it and run the suite again.`
         );
       }
+      // The SDK reports it ignored in the run's warnings.
+      const maxSteps =
+        options.maxSteps !== undefined
+          ? parsePositiveInteger(options.maxSteps, "--max-steps")
+          : undefined;
       const caseIds =
         options.case && options.case.length > 0 ? options.case : undefined;
       const { text } = readSuiteFile(file, cwd);
@@ -449,7 +465,8 @@ export function registerTestCommand(
       };
       process.on("SIGINT", onSignal);
       process.on("SIGTERM", onSignal);
-      const restoreWarnings = routeAiSdkWarnings(globalOptions.quiet);
+      const fileSetsTemperature = loaded.ok && loaded.resolved.defaults.temperature !== undefined;
+      const restoreWarnings = routeAiSdkWarnings(globalOptions.quiet, { fileSetsTemperature });
 
       let result: SuiteFileRunResult;
       let servers: RunSuiteFileOptions["servers"] = {};
@@ -511,6 +528,7 @@ export function registerTestCommand(
           ...(approvals ? { importApprovals: approvals } : {}),
           ...(concurrency !== undefined ? { concurrency } : {}),
           ...(iterationTimeoutMs !== undefined ? { iterationTimeoutMs } : {}),
+          ...(maxSteps !== undefined ? { maxSteps } : {}),
           setupTimeoutMs: globalOptions.timeout,
           signal: controller.signal,
           // Progress is always stderr, so stdout stays one document.
@@ -522,10 +540,7 @@ export function registerTestCommand(
         const runner = createSuiteFileRunner({
           ...dependencies.runtime,
           caseEngine:
-            dependencies.runtime?.caseEngine ??
-            (await loadAppEvalEngine({
-              ...(iterationTimeoutMs !== undefined ? { iterationTimeoutMs } : {}),
-            })),
+            dependencies.runtime?.caseEngine ?? (await loadAppEvalEngine()),
         });
         try {
           result = await runner.run(text, runOptions);

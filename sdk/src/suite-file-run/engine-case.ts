@@ -21,6 +21,9 @@ import {
   type EvalTrialObservation,
   type EvalV2IterationEvidence,
 } from "../contract/verdict-aggregate.js";
+import { projectStageDerivation } from "../contract/stage-derivation.js";
+import { STAGE_MEASUREMENTS_METADATA_KEY } from "../contract/stage-measurements.js";
+import { DEFAULT_TEMPERATURE_V2 } from "../host-config/defaults.js";
 import type { EvalRunContext } from "../eval-run-start.js";
 import {
   EvalBillingError,
@@ -59,14 +62,7 @@ import type {
 const MAX_ERROR_CHARS = 2000;
 
 const LIFECYCLE: ReadonlySet<string> = new Set([
-  "pending",
-  "running",
-  "completed",
-  "failed",
-  "setup_failed",
-  "timed_out",
-  "cancelled",
-  "skipped",
+  "pending", "running", "completed", "failed", "setup_failed", "timed_out", "cancelled", "skipped",
 ]);
 
 export type EngineCaseOutcome = {
@@ -82,10 +78,7 @@ export type EngineCaseOutcome = {
 export type ExecuteCaseOnEngineArgs = {
   engine: SuiteFileCaseEngine;
   planned: PlannedCase;
-  base: Omit<
-    SuiteFileCaseRun,
-    "state" | "iterations" | "evaluationConfigHash" | "scorerIds"
-  >;
+  base: Omit<SuiteFileCaseRun, "state" | "iterations" | "evaluationConfigHash" | "scorerIds">;
   manager: MCPClientManager;
   serverIds: readonly string[];
   hostConfig?: Record<string, unknown>;
@@ -120,9 +113,7 @@ function sanitizeError(error: string | undefined): string | undefined {
     : redacted;
 }
 
-function lifecycleOf(
-  status: string
-): SuiteFileIterationEvidence["status"] {
+function lifecycleOf(status: string): SuiteFileIterationEvidence["status"] {
   return (LIFECYCLE.has(status) ? status : "failed") as SuiteFileIterationEvidence["status"];
 }
 
@@ -144,11 +135,9 @@ type ScoreRow = {
   rationale?: string;
 };
 
-function scoreRows(metadata: Record<string, unknown> | undefined): {
-  scores: SuiteFileIterationEvidence["scores"];
-  hash?: string;
-  scorerIds: string[];
-} {
+type ScoreSummary = { scores: SuiteFileIterationEvidence["scores"]; hash?: string; scorerIds: string[] };
+
+function scoreRows(metadata: Record<string, unknown> | undefined): ScoreSummary {
   const config = metadata?.evaluationConfig as
     | { hash?: unknown; definitions?: Array<{ scorerId?: unknown; role?: unknown }> }
     | undefined;
@@ -182,10 +171,7 @@ function scoreRows(metadata: Record<string, unknown> | undefined): {
 }
 
 /** The calls the app's tool policy gate refused (`metadata.policyBlocks`). */
-function policyBlocksOf(
-  caseId: string,
-  iteration: SuiteFileCaseEngineIteration
-): SuiteFileToolPolicyBlock[] {
+function policyBlocksOf(caseId: string, iteration: SuiteFileCaseEngineIteration): SuiteFileToolPolicyBlock[] {
   const blocks = iteration.metadata?.policyBlocks;
   if (!Array.isArray(blocks)) return [];
   return blocks.flatMap((block: Record<string, unknown>) =>
@@ -213,9 +199,7 @@ function policyBlocksOf(
  * The first sign-in challenge the app recorded for the iteration's tool calls
  * (`metadata.toolAuthChallenges`, `evals/tool-auth-challenges.ts`).
  */
-function authRequiredOf(
-  iteration: SuiteFileCaseEngineIteration
-): SuiteFileAuthRequired | undefined {
+function authRequiredOf(iteration: SuiteFileCaseEngineIteration): SuiteFileAuthRequired | undefined {
   const records = iteration.metadata?.toolAuthChallenges;
   if (!Array.isArray(records) || records.length === 0) return undefined;
   const first = records[0] as {
@@ -239,6 +223,18 @@ function authRequiredOf(
   };
 }
 
+/** The stage chain the app wrote atop the row's metadata, shaped as the SDK path reports it. */
+function stageOf(
+  metadata: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  const stage = projectStageDerivation(metadata);
+  if (Object.keys(stage).length === 0) return undefined;
+  const measurements = metadata?.[STAGE_MEASUREMENTS_METADATA_KEY];
+  return measurements !== undefined
+    ? { ...stage, [STAGE_MEASUREMENTS_METADATA_KEY]: measurements }
+    : stage;
+}
+
 function observe(
   caseId: string,
   iteration: SuiteFileCaseEngineIteration,
@@ -257,7 +253,7 @@ function observe(
   });
   const { scores, hash, scorerIds } = scoreRows(iteration.metadata);
   const error = sanitizeError(iteration.error);
-  const stage = iteration.metadata?.stage;
+  const stage = stageOf(iteration.metadata);
   const authRequired = authRequiredOf(iteration);
   const evidence: SuiteFileIterationEvidence = {
     iterationNumber: iteration.iterationNumber,
@@ -274,9 +270,7 @@ function observe(
     })),
     policyBlocks: policyBlocksOf(caseId, iteration),
     scores,
-    ...(stage && typeof stage === "object"
-      ? { stage: stage as Record<string, unknown> }
-      : {}),
+    ...(stage ? { stage } : {}),
     ...(authRequired ? { authRequired } : {}),
     durationMs: iteration.durationMs,
     tokens: {
@@ -295,7 +289,7 @@ export async function executeCaseOnEngine(
   const caseId = planned.testCase.id;
   const total = planned.testCase.iterations;
   const issues: SuiteFileRunIssue[] = [];
-  let billingRefused = false;
+  let billingRefusal: string | undefined;
   let completed = 0;
   const result = await args
     .engine({
@@ -310,19 +304,15 @@ export async function executeCaseOnEngine(
       serverIds: args.serverIds,
       ...(args.hostConfig ? { hostConfig: args.hostConfig } : {}),
       ...(args.toolPolicy ? { toolPolicy: args.toolPolicy } : {}),
-      ...(args.iterationTimeoutMs !== undefined
-        ? { iterationTimeoutMs: args.iterationTimeoutMs }
-        : {}),
-      ...(args.iterationConcurrency !== undefined
-        ? { iterationConcurrency: args.iterationConcurrency }
-        : {}),
+      ...(args.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: args.iterationTimeoutMs } : {}),
+      ...(args.iterationConcurrency !== undefined ? { iterationConcurrency: args.iterationConcurrency } : {}),
       signal: args.signal,
       beforeIteration: async (iterationNumber) => {
         try {
           await args.payIteration?.(iterationNumber);
         } catch (error) {
           if (error instanceof EvalBillingError) {
-            billingRefused = true;
+            billingRefusal ??= error.message;
             args.onStop("billing");
           }
           throw error;
@@ -355,20 +345,25 @@ export async function executeCaseOnEngine(
     );
     const iteration: SuiteFileCaseEngineIteration = recorded ?? {
       iterationNumber,
-      status: billingRefused ? "skipped" : "failed",
+      status: billingRefusal !== undefined ? "skipped" : "failed",
       passed: false,
-      ...(billingRefused ? {} : { error: "the case could not be executed" }),
+      error: billingRefusal ?? "the case could not be executed",
       toolCalls: [],
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
       durationMs: 0,
     };
-    // A refused call ran, and failed with a named cause; never a server failure.
+    // The refusal stopped the iterations it cancelled, and names the cause of
+    // a failure that has none; an iteration that failed on its own keeps its
+    // own error. Never a server failure.
     const withRefusal =
       refusal.error !== undefined && iteration.status !== "completed"
         ? {
             ...iteration,
             status: iteration.status === "cancelled" ? "failed" : iteration.status,
-            error: refusal.error,
+            error:
+              iteration.status === "cancelled" || iteration.error === undefined
+                ? refusal.error
+                : iteration.error,
           }
         : iteration;
     const observed = observe(caseId, withRefusal, refusal.kind);
@@ -397,12 +392,12 @@ export async function executeCaseOnEngine(
       ...(iterations.length === 1 ? { iterationNumber: iterations[0] } : {}),
     });
   }
-  if (billingRefused) {
+  if (billingRefusal !== undefined) {
     issues.push({
       code: "BILLING_REFUSED",
       phase: "execution",
       category: "billing",
-      message: `The case could not be executed: MCPJam refused to meter an iteration for ${planned.model.effectiveModel}; the remaining work was not started.`,
+      message: `The case could not be executed: MCPJam did not meter an iteration for ${planned.model.effectiveModel} (${billingRefusal}); the remaining work was not started.`,
       caseId,
     });
   }
@@ -450,30 +445,36 @@ export type AppEngineCaseArgs = {
     options: CreateModelOptions
   ) => ReturnType<typeof createModelFromString>;
   caseController: AbortController;
+  /** The caller's own iteration timeout (`RunSuiteFileOptions`), if it set one. */
+  iterationTimeoutMs?: number;
   progress: (event: SuiteFileRunProgressEvent) => void;
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 };
 
 /**
- * The client config the engine runs the case under: the emulated template,
- * then the file's defaults the hosted suite stores on its client config
- * (`defaultConfig` in the CLI's file sync).
- *
- * `--host` emulates a template and never starts the real client, so a
- * template's real runtime (`harness`, and the `computer` it runs on) is left
- * out: the case runs on the app's own engine with the template's handshake
- * and settings.
+ * The client a file suite runs on in the app when it names none: the project's
+ * default client as the backend seeds it. Edits made to it in the app are not read.
  */
-function hostConfigFor(plan: SuiteFilePlan): Record<string, unknown> | undefined {
+export const APP_DEFAULT_CLIENT: Readonly<Record<string, unknown>> = {
+  hostStyle: "claude",
+  temperature: DEFAULT_TEMPERATURE_V2,
+};
+
+/**
+ * The client config the engine runs the case under: the emulated template or
+ * the app's default client, then the file's own defaults, as a hosted file
+ * suite stores them. `--host` never starts the real client, so a template's
+ * runtime (`harness`, and the `computer` it runs on) is left out.
+ */
+export function hostConfigFor(plan: SuiteFilePlan): Record<string, unknown> {
   const { systemPrompt, temperature } = plan.settings;
-  if (!plan.host && systemPrompt === undefined && temperature === undefined) {
-    return undefined;
-  }
-  const emulated: Record<string, unknown> = plan.host ? { ...plan.host.json } : {};
-  delete emulated.harness;
-  delete emulated.computer;
+  const client: Record<string, unknown> = plan.host
+    ? { ...plan.host.json }
+    : { ...APP_DEFAULT_CLIENT };
+  delete client.harness;
+  delete client.computer;
   return {
-    ...emulated,
+    ...client,
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
     ...(temperature !== undefined ? { temperature } : {}),
   };
@@ -504,17 +505,16 @@ export async function executeCaseOnAppEngine(
   const prompts = planned.testCase.steps.filter(
     (step) => step.kind === "prompt"
   );
-  const hostConfig = hostConfigFor(plan);
   return executeCaseOnEngine({
     engine: args.engine,
     planned,
     base: args.base,
     manager: args.manager,
     serverIds: plan.targetServers,
-    ...(hostConfig ? { hostConfig } : {}),
+    hostConfig: hostConfigFor(plan),
     ...(plan.toolPolicy ? { toolPolicy: plan.toolPolicy } : {}),
-    // The app's own iteration limit applies; a caller that set one passes it
-    // to its engine itself (`mcpjam test --iteration-timeout`).
+    // The app's own iteration limit applies unless the caller set one.
+    ...(args.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: args.iterationTimeoutMs } : {}),
     iterationConcurrency: plan.settings.concurrency,
     buildModel,
     modelOptions: {

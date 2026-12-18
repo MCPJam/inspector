@@ -69,9 +69,12 @@ import {
   type SuiteFileRunProblem,
 } from "./errors.js";
 import { assertImportedToolReferences } from "./import-gate.js";
-import type { SuiteFileCaseEngine } from "./case-engine.js";
+import type {
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineResult,
+} from "./case-engine.js";
 import { authRequiredIssueMessage, baseCaseRun } from "./case-run-base.js";
-import { executeCaseOnAppEngine } from "./engine-case.js";
+import { executeCaseOnAppEngine, hostConfigFor } from "./engine-case.js";
 import {
   attributingModelFactory,
   isTerminalRefusal,
@@ -268,7 +271,7 @@ type IterationContext = {
 type CaseOutcome = {
   run: SuiteFileCaseRun;
   /** Set when the case ran on a case engine: the limits it reported. */
-  limits?: { maxStepsPerTurn: number; iterationTimeoutMs: number };
+  limits?: SuiteFileCaseEngineResult["limits"];
   observations: EvalTrialObservation[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
@@ -301,6 +304,11 @@ async function executeSuiteFile(
   }
 
   const warnings = [...plan.warnings];
+  if (runtime.caseEngine && options.maxSteps !== undefined) {
+    warnings.push(
+      "maxSteps was ignored: the cases ran on MCPJam's eval engine, which applies the app's step limit per turn."
+    );
+  }
   let observerFailed = false;
   const progress = (event: SuiteFileRunProgressEvent) => {
     if (!options.onProgress) return;
@@ -630,6 +638,7 @@ async function executeSuiteFile(
       runSignal: runController.signal,
       userSignal: options.signal,
       providerBaseUrls: options.inference.baseUrls,
+      ...(options.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: options.iterationTimeoutMs } : {}),
       progress,
       startedAt,
     });
@@ -712,6 +721,7 @@ async function executeSuiteFile(
       },
       snapshot,
       warnings: warnings.map((warning) => secrets.scrub(warning)),
+      onEngine: runtime.caseEngine !== undefined,
       startedAt,
       now,
     });
@@ -740,6 +750,8 @@ async function executeCases(args: {
   runSignal: AbortSignal;
   userSignal: AbortSignal | undefined;
   providerBaseUrls: CreateModelOptions["baseUrls"] | undefined;
+  /** The caller's own iteration timeout, for a case engine. */
+  iterationTimeoutMs?: number;
   progress: (event: SuiteFileRunProgressEvent) => void;
   startedAt: number;
 }): Promise<{
@@ -830,6 +842,7 @@ async function executeCase(args: {
   runtime: SuiteFileRunnerRuntime;
   runSignal: AbortSignal;
   providerBaseUrls: CreateModelOptions["baseUrls"] | undefined;
+  iterationTimeoutMs?: number;
   startedAt: number;
   progress: (event: SuiteFileRunProgressEvent) => void;
   onStop: (kind: SuiteFileRefusalAttribution) => void;
@@ -1231,6 +1244,8 @@ function finalize(args: {
   executed: Awaited<ReturnType<typeof executeCases>>;
   snapshot: ToolPolicySnapshot | undefined;
   warnings: string[];
+  /** The cases ran on a case engine (the app's), not the SDK's `EvalTest`. */
+  onEngine: boolean;
   startedAt: number;
   now: () => number;
 }): SuiteFileRunResult {
@@ -1293,9 +1308,11 @@ function finalize(args: {
       : plan.host?.json.systemPrompt
         ? "host"
         : "default";
+  // On the app's engine with no host, the case ran on the app's default client.
+  const client = args.onEngine ? hostConfigFor(plan) : plan.host?.json;
   const temperature =
     plan.settings.temperature ??
-    (plan.host ? (plan.host.json.temperature ?? null) : null);
+    (typeof client?.temperature === "number" ? client.temperature : null);
   const clientInfo = plan.host?.connection.clientInfo as
     { name?: unknown; version?: unknown } | undefined;
   const engineLimits = executed.outcomes.find((outcome) => outcome.limits)?.limits;
@@ -1303,7 +1320,7 @@ function finalize(args: {
     execution: {
       mode: "local" as const,
       engine: "emulated" as const,
-      ...(engineLimits ? { runner: "mcpjam-app" as const } : {}),
+      ...(args.onEngine ? { runner: "mcpjam-app" as const } : {}),
       host: {
         templateId: plan.host?.id ?? null,
         ...(clientInfo && typeof clientInfo.name === "string"
@@ -1339,7 +1356,8 @@ function finalize(args: {
         transport: transportOf(plan.bindings[name]!.config),
       })),
       settings: {
-        concurrency: plan.settings.concurrency,
+        concurrency:
+          engineLimits?.iterationConcurrency ?? plan.settings.concurrency,
         iterationTimeoutMs:
           engineLimits?.iterationTimeoutMs ?? plan.settings.iterationTimeoutMs,
         maxSteps: engineLimits?.maxStepsPerTurn ?? plan.settings.maxSteps,
