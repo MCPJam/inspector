@@ -85,7 +85,7 @@ import {
   type UsageTotals,
 } from "./evals/types";
 import { journeyPrompts, journeyVerdictTurns } from "./evals/journey-recording";
-import { journeySkillSession } from "./evals/benchmark-driver.js";
+import { journeySkillSession, reviewedJourneyProject } from "./evals/benchmark-driver.js";
 import { hasRequiredToolChecks } from "./evals/pinned-call-grading";
 import { buildEvalIterationVerdict } from "./evals/iteration-verdict";
 import {
@@ -4513,6 +4513,14 @@ export const runEvalSuiteWithAiSdk = async ({
     spanFields: (serverId, seen) => setupSpanFields(mcpClientManager, serverId, seen),
   });
   try {
+    // Skill preparation queries dispatch before the first hosted turn.
+    if (recorder?.benchmarkJourney) {
+      reviewedJourneyProject(
+        recorder.benchmarkJourney,
+        orgModelConfigTarget && ("projectId" in orgModelConfigTarget ? orgModelConfigTarget.projectId : null),
+        ...tests.map((test) => "projectId" in test ? test.projectId : undefined),
+      );
+    }
     // Inside the setup `try`: reading a job token whose renewal was refused
     // throws, and the catch below is what marks the precreated rows failed.
     const harnessRuntimeVenue = requestedHarnessRuntimeVenue ??

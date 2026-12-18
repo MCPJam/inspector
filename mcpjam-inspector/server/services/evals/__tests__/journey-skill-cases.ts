@@ -229,6 +229,8 @@ export function registerJourneySkillTests(
       "follow-up",
       "stop",
       "revoked",
+      "wrong project",
+      "wrong billing project",
       "bad receipt",
       "moved during read",
       "revoked during read",
@@ -276,6 +278,10 @@ export function registerJourneySkillTests(
           }),
       );
       const ctx = params({
+        ...(mode === "wrong project" && { projectId: "other" }),
+        ...(mode === "wrong billing project" && {
+          extraBodyFields: { projectId: "other" },
+        }),
         mcpClientManager: manager,
         selectedServers: [serverId],
         prepared: await skills.prepare(0),
@@ -347,6 +353,7 @@ export function registerJourneySkillTests(
           ...dispatch,
           launch: { ...launch, inputHash: "changed" },
         });
+      query.mockClear();
       const result = driveBenchmark(ctx, {
         benchmark: recorder.benchmarkJourney,
         recorder,
@@ -355,6 +362,13 @@ export function registerJourneySkillTests(
         prompts,
         skills,
       });
+      if (mode.endsWith("project")) {
+        await expect(result).rejects.toThrow("Review the Journey");
+        expect(query).not.toHaveBeenCalled();
+        expect(engine).not.toHaveBeenCalled();
+        expect(order).toEqual([]);
+        return;
+      }
       if (mode === "revoked" || mode === "bad receipt") {
         await expect(result).rejects.toThrow();
         expect(order).toEqual(mode === "revoked" ? [] : ["fixed", "post"]);

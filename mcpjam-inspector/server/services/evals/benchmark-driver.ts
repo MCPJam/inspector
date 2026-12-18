@@ -143,6 +143,19 @@ export function journeySkillSession(
   };
 }
 
+export function reviewedJourneyProject(
+  benchmark: NonNullable<BenchmarkIteration["benchmark"]>,
+  ...targets: unknown[]
+) {
+  const { projectId } = benchmark.review.request;
+  if (
+    !projectId?.trim() ||
+    targets.some((id) => id !== undefined && id !== projectId)
+  )
+    throw new Error("Review the Journey project before retrying.");
+  return projectId;
+}
+
 export async function driveBenchmark(
   ctx: Parameters<typeof hostedJourneyDriver>[0],
   iteration: BenchmarkIteration,
@@ -184,12 +197,22 @@ async function executeBenchmark(
   }
   if (!!benchmark.review.request.skillScope !== !!skills)
     throw new Error("Review the Journey skills before retrying.");
+  const projectId = reviewedJourneyProject(
+    benchmark,
+    ctx.projectId,
+    ctx.extraBodyFields?.projectId,
+  );
   const read = (phase: Phase, turn: number) =>
     readDispatch(benchmark, runId, iterationId, phase, turn);
   const plan = await read(prompts.length ? "fixed" : "simulation", 0);
   const result = await runBoundedJourney({
     ...plan,
-    ...hostedJourneyDriver(ctx, plan.snapshot, undefined, skills),
+    ...hostedJourneyDriver(
+      { ...ctx, reviewedProjectId: projectId },
+      plan.snapshot,
+      undefined,
+      skills,
+    ),
     signal: ctx.abortSignal ?? new AbortController().signal,
     prompts,
     authorizeTurn: async ({ phase, turn }) => {
