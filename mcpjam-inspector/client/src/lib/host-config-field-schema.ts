@@ -721,8 +721,13 @@ const SANDBOX_PERMISSION_FIELDS: ReadonlyArray<HostConfigFieldDef> =
       path: `mcpProfile.apps.sandbox.permissions.allow.${key}`,
       description: `Grant the app iframe ${key} access.`,
       kind: { kind: "boolean" },
-      read: (cfg) =>
-        Boolean(mcpProfile(cfg)?.apps?.sandbox?.permissions?.allow?.[key]),
+      read: (cfg) => {
+        const permissions = mcpProfile(cfg)?.apps?.sandbox?.permissions;
+        // `resource-declared` grants every permission the widget declares
+        // (see `resolveSandboxPermissions`), so it has no allow list to read.
+        if (permissions?.mode === "resource-declared") return true;
+        return Boolean(permissions?.allow?.[key]);
+      },
     })
   );
 

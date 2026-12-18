@@ -501,6 +501,32 @@ describe("values a catalog row left out", () => {
   });
 });
 
+describe("sandbox permission rows", () => {
+  it("reads resource-declared mode as granting every permission", () => {
+    // Copilot Desktop grants whatever the widget declares, so it stores no
+    // allow list; that must not read as a refusal.
+    const declared = makeConfig({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: { sandbox: { permissions: { mode: "resource-declared" } } },
+      },
+    } as Partial<HostConfigDtoV2>);
+    expect(fieldById("sandboxPerm.microphone").read(declared)).toBe(true);
+    const custom = makeConfig({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: {
+          sandbox: {
+            permissions: { mode: "custom", allow: { clipboardWrite: true } },
+          },
+        },
+      },
+    } as Partial<HostConfigDtoV2>);
+    expect(fieldById("sandboxPerm.microphone").read(custom)).toBe(false);
+    expect(fieldById("sandboxPerm.clipboardWrite").read(custom)).toBe(true);
+  });
+});
+
 describe("CSP subtype rows", () => {
   it("reads the preset's answers when the row stores no override", () => {
     // The sandbox proxy enforces the RESOLVED matrix, so a Goose row with no
