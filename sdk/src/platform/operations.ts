@@ -4411,6 +4411,8 @@ export type RunEvalTargetResult =
       error: { code: string; message: string; recovery?: CreditRecovery };
       /** A credit refusal a person must clear: the call that re-launches it. */
       resume?: EvalResumeInstruction;
+      /** This launch replayed a key already refused for credits: no call to offer. */
+      stillBlocked?: true;
     };
 
 export type RunEvalSuiteResult = {
@@ -4999,6 +5001,13 @@ export const runEvalSuiteOperation: PlatformOperation<
     const nameById = new Map(
       plan.targets.map((target) => [target.id, target.name])
     );
+    // A target that returned its existing run, or was refused under its old
+    // key, shows the whole launch was a replay of the group key.
+    const replayed = group.targets.some((entry) =>
+      entry.status === "failed"
+        ? entry.error.idempotentReplay === true
+        : entry.deduped === true
+    );
     const targets: RunEvalTargetResult[] = group.targets.map((entry) => {
       const id = entry.target.namedHostId ?? entry.target.environmentId ?? "";
       const host = entry.target.namedHostId
@@ -5025,7 +5034,7 @@ export const runEvalSuiteOperation: PlatformOperation<
                 },
               }
             : {}),
-          ...failedTargetCreditFields(entry.error, refused),
+          ...failedTargetCreditFields(entry.error, refused, replayed),
         };
       }
       return {

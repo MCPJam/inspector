@@ -94,8 +94,15 @@ interface Fixture {
   /** Target ids whose grouped launch should come back as a failed entry. */
   groupFailures?: Record<
     string,
-    { code: string; message: string; recovery?: unknown }
+    {
+      code: string;
+      message: string;
+      recovery?: unknown;
+      idempotentReplay?: boolean;
+    }
   >;
+  /** Target ids whose grouped launch returns the run its key already started. */
+  groupDeduped?: string[];
   /** Model a single launch credits refuse with this recovery. */
   singleRefusal?: unknown;
   /** Model a server with no grouped-launch endpoint. */
@@ -289,6 +296,7 @@ function makeClient(fixture: Fixture = {}) {
           status: "started",
           runId: `run-${index + 1}`,
           runStatus: "running",
+          ...(fixture.groupDeduped?.includes(id) ? { deduped: true } : {}),
           servers: [{ id: "server-saved", name: "Saved" }],
           environment: entryTarget.environmentId
             ? { id: entryTarget.environmentId, name: "Staging", revision: 4 }
@@ -1075,6 +1083,127 @@ describe("run_eval_suite target selection", () => {
         },
       },
     });
+  });
+
+  it("offers no call when a group replay finds a target still refused", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupFailures: {
+        "env-prod": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: true,
+        },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "suite-1",
+        environments: ["env-stg", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    expect(result.outcome).toBe("partial");
+    expect(result.targets[1]).toEqual({
+      status: "failed",
+      environment: { id: "env-prod", name: "Prod", revision: null },
+      error: { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      stillBlocked: true,
+    });
+  });
+
+  it("offers no call for a first refusal when a sibling's run is deduped", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupDeduped: ["env-stg"],
+      groupFailures: {
+        "env-prod": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: false,
+        },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "suite-1",
+        environments: ["env-stg", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    expect(result.targets[0]).toMatchObject({
+      status: "started",
+      deduped: true,
+    });
+    expect(result.targets[1]).toEqual({
+      status: "failed",
+      environment: { id: "env-prod", name: "Prod", revision: null },
+      error: { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      stillBlocked: true,
+    });
+  });
+
+  it("offers no call for a sibling's first refusal during a group replay", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({
+        hosts: [
+          { id: "host-claude", name: "Claude" },
+          { id: "host-chatgpt", name: "ChatGPT" },
+          { id: "host-cursor", name: "Cursor" },
+        ],
+      }),
+      groupFailures: {
+        "host-chatgpt": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: true,
+        },
+        "host-cursor": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: false,
+        },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke", allAttached: true, idempotencyKey: "group-key" },
+      { client },
+    );
+    const failed = result.targets.filter(
+      (target) => target.status === "failed",
+    );
+    expect(failed).toHaveLength(2);
+    for (const target of failed) {
+      expect(target).toMatchObject({ stillBlocked: true });
+      expect(target).not.toHaveProperty("resume");
+    }
   });
 
   it("pins an allAttached replay to the targets it launched, not later attachments", async () => {
