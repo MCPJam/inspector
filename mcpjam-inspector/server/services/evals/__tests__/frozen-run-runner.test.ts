@@ -4,6 +4,7 @@
 import { LOCAL_EVAL_MODEL } from "../../../test/support/local-eval-model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const renders = vi.hoisted(() => vi.fn(() => [] as { toolName: string; status: string }[]));
 const streamTextMock = vi.hoisted(() => vi.fn());
 const generateTextMock = vi.hoisted(() => vi.fn());
 const createLlmModelMock = vi.hoisted(() => vi.fn());
@@ -32,7 +33,7 @@ vi.mock("../../browser-session-context", () => ({
     viewTools: {},
     viewToolCalls: [],
     setWidgetToolCallPolicy: () => {},
-    widgetRenderObservations: [],
+    widgetRenderObservations: renders(),
     browserInteractionSteps: [],
     scriptedCheckFailures: [],
     mountedWidgetToolName: null,
@@ -55,6 +56,8 @@ vi.mock("../../browser-session-context", () => ({
   })),
 }));
 
+import { ConvexHttpClient } from "convex/browser";
+import { startSuiteRunWithRecorder } from "../recorder";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner";
 
 const TOOLS = [
@@ -92,7 +95,6 @@ describe("a frozen run in the runner", () => {
 
   function run(steps: unknown[], extra: Record<string, unknown> = {}, options: Record<string, unknown> = {}) {
     return runEvalSuiteWithAiSdk({
-      ...options,
       mode: "frozen",
       suiteId: "suite-1",
       runId: null,
@@ -121,6 +123,7 @@ describe("a frozen run in the runner", () => {
       mcpClientManager: mcpClientManager as any,
       testCaseId: "case-1",
       suiteHostConfig: { requireToolApproval: true },
+      ...options,
     } as any);
   }
 
@@ -130,6 +133,307 @@ describe("a frozen run in the runner", () => {
     );
     return call?.[1] as Record<string, any>;
   }
+
+  describe("paired pinned calls", () => {
+    async function paired(
+      kind: "baseline" | "change",
+      preview: boolean,
+      serverName: string,
+      serverId?: string,
+      ambiguous = false,
+    ) {
+      const original = "original";
+      const version = kind === "baseline" ? 1 : 2;
+      const target = (v: number) =>
+        preview
+          ? {
+              kind: "preview" as const,
+              serverId: v === 1 ? original : "srv-1",
+              buildId: "build" + v,
+              catalogHash: "catalog",
+            }
+          : { kind: "mock" as const, serverId: "srv-1", mockVersion: v };
+      const request = {
+        version: 1 as const,
+        kind,
+        climbId: "climb",
+        baselineRunId: "source",
+        parentRunId: "source",
+        requestKey: "key",
+        mockServerId: "srv-1",
+        mockVersion: preview ? 0 : version,
+        summary: "Reviewed arm",
+        removals: [],
+        pair: {
+          planHash: "plan",
+          control: target(1),
+          candidate: target(2),
+          ...(kind === "change" && { controlRunId: "control" }),
+        },
+      };
+      const steps = [
+        {
+          id: "call",
+          kind: "toolCall",
+          serverName,
+          ...(serverId && { serverId }),
+          toolName: "search",
+          arguments: { query: "MCPJam" },
+        },
+        {
+          id: "check",
+          kind: "assert",
+          assertion: {
+            type: "toolResultContains",
+            toolName: "search",
+            needle: "Lima",
+          },
+        },
+      ];
+      const frozen = structuredClone(steps);
+      const client = new ConvexHttpClient("https://example.convex.cloud");
+      vi.spyOn(client, "mutation").mockResolvedValue({
+        runId: "run",
+        experimentOrigin: { ...request, serverId: original },
+        testCases: [{ _id: "case", title: "Search", steps, models: [] }],
+      });
+      vi.spyOn(client, "action").mockImplementation(convexClient.action);
+      vi.spyOn(client, "query").mockResolvedValue({
+        configSnapshot: {
+          environment: {
+            serverBindings: [
+              { serverName: "Fixed search", projectServerId: original },
+              ...(ambiguous
+                ? [{ serverName: " FIXED SEARCH ", projectServerId: "other" }]
+                : []),
+            ],
+          },
+        },
+      });
+      const { recorder, config } = await startSuiteRunWithRecorder({
+        suiteId: "suite",
+        convexClient: client,
+        experiment: {
+          serverId: original,
+          request,
+          register: async () => ({ number: version, ownsExecution: true }),
+        },
+      });
+      recorder.startIteration = async () => "iter-1";
+      recorder.finalize = vi.fn();
+      await run(steps, config.tests[0], {
+        runId: "run",
+        mode: undefined,
+        recorder,
+        suiteHostConfig: {},
+      });
+      expect(config.tests[0].steps).toEqual(frozen);
+      expect(request.pair.planHash).toBe("plan");
+      expect(createLlmModelMock).not.toHaveBeenCalled();
+    }
+    it.each([
+      ["baseline", false, "Fixed search"],
+      ["change", false, "  FIXED SEARCH  "],
+      ["change", false, "original"],
+      ["change", true, "Fixed search"],
+      ["change", true, "Fixed search", "original"],
+    ] as const)(
+      "dispatches %s (registered: %s) for %s",
+      async (kind, preview, label, id) => {
+        await paired(kind, preview, label, id);
+        expect(mcpClientManager.executeTool).toHaveBeenCalledOnce();
+        expect(mcpClientManager.executeTool.mock.calls[0]).toEqual(
+          expect.arrayContaining(["srv-1", "search", { query: "MCPJam" }]),
+        );
+        expect(finalized().result).toBe("passed");
+      },
+    );
+    it("does not call a disconnected candidate", async () => {
+      mcpClientManager.getConnectionStatus.mockReturnValue("disconnected");
+      try {
+        await paired("change", true, "Fixed search");
+        expect(mcpClientManager.executeTool).not.toHaveBeenCalled();
+      } finally {
+        mcpClientManager.getConnectionStatus.mockReturnValue("connected");
+      }
+    });
+    it.each([
+      ["Fixed search", undefined, true],
+      ["Fixed search", "other", false],
+      ["Flights", undefined, false],
+      ["unrelated", undefined, false],
+    ] as const)(
+      "refuses %s (id %s, ambiguous %s)",
+      async (label, id, ambiguous) => {
+        await paired("change", true, label, id, ambiguous);
+        expect(mcpClientManager.executeTool).not.toHaveBeenCalled();
+        expect(finalized().result).toBe("failed");
+      },
+    );
+  });
+
+  describe.each(["ordinary", "journey"])("reviewed %s", (kind) => {
+    const call = {
+      id: "echo",
+      kind: "toolCall",
+      serverName: "Flights",
+      toolName: "echo",
+      arguments: { text: "qa-B" },
+    };
+    const output = { type: "toolResultContains", needle: "qa-B" };
+    const clean = { type: "noToolErrors" };
+    async function trial(
+      checks: unknown[],
+      caseCheck = false,
+      reviewed = true,
+    ) {
+      const steps = [
+        call,
+        ...checks.map((assertion, i) => ({
+          id: "check" + i,
+          kind: "assert",
+          assertion,
+        })),
+      ];
+      const client = new ConvexHttpClient("https://example.convex.cloud");
+      vi.spyOn(client, "mutation").mockResolvedValue({
+        runId: "run",
+        configSnapshot: { defaultPredicates: [] },
+        testCases: [
+          {
+            _id: kind,
+            title: "Echo",
+            steps,
+            models: [],
+            ...(caseCheck && {
+              predicates: { mode: "replace", list: [clean] },
+            }),
+          },
+        ],
+      });
+      vi.spyOn(client, "action").mockImplementation(convexClient.action);
+      vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-test-service");
+      const pins = [{ testCaseId: "journey", evalScenarioRevisionId: "rev" }];
+      const { config, recorder } = await startSuiteRunWithRecorder({
+        suiteId: "suite",
+        convexClient: client,
+        ...(reviewed && {
+          benchmark: {
+            subject: "member",
+            admissionClient: client,
+            binding: { run: null, bearer: () => "" },
+            cellIndex: kind === "journey" ? 0 : 1,
+            review: {
+              request: {
+                suiteId: "suite",
+                projectId: "project",
+                repetitions: 1,
+              },
+              requestKey: "test",
+              allowanceId: "budget",
+              planHash: "plan",
+              inputHash: "input",
+              pins: [...pins, { testCaseId: "ordinary" }],
+            },
+          },
+        }),
+        ...(kind === "journey" && {
+          scenarioSelection: { runner: "scripted-v1", pins },
+        }),
+      }).finally(() => vi.unstubAllEnvs());
+      expect(config.tests[0].steps).toEqual(steps);
+      expect(config.tests[0].successPredicates ?? []).toEqual(
+        caseCheck ? [clean] : [],
+      );
+      recorder.startIteration = async () => "iter-1";
+      recorder.finalize = vi.fn();
+      await run(steps, config.tests[0], {
+        runId: "run",
+        mode: undefined,
+        recorder,
+        suiteHostConfig: {},
+      });
+      expect(mcpClientManager.executeTool).toHaveBeenCalledOnce();
+      expect(createLlmModelMock).not.toHaveBeenCalled();
+      return finalized();
+    }
+
+    it.each([true, false])(
+      "grades actual output with case check %s",
+      async (caseCheck) => {
+        mcpClientManager.executeTool.mockResolvedValueOnce({
+          content: [{ type: "text", text: "qa-B" }],
+        });
+        const finish = await trial([output, clean], caseCheck);
+        expect(finish.metadata.stepResults).toMatchObject([
+          { status: "ok" },
+          { status: "ok" },
+          { status: "ok" },
+        ]);
+        expect(
+          finish.metadata.predicates.map(
+            (r: { predicate: { type: string } }) => r.predicate.type,
+          ),
+        ).toEqual([
+          ...(caseCheck ? ["noToolErrors"] : []),
+          "toolResultContains",
+          "noToolErrors",
+        ]);
+        expect(finish.result).toBe("passed");
+      },
+    );
+    it.each([true, false])(
+      "rejects wrong output with case check %s",
+      async (caseCheck) => {
+        const finish = await trial([output, clean], caseCheck);
+        expect(finish.result).toBe("failed");
+        expect(finish.metadata.stepResults[1].status).toBe("fail");
+      },
+    );
+    it("grades an explicitly named result", async () => {
+      mcpClientManager.executeTool.mockResolvedValueOnce({
+        content: [{ type: "text", text: "qa-B" }],
+      });
+      expect(
+        (
+          await trial([
+            { ...output, toolName: "echo", role: "required" },
+            clean,
+          ])
+        ).result,
+      ).toBe("passed");
+    });
+    it("rejects an empty needle", async () => {
+      expect((await trial([{ ...output, needle: "" }])).result).toBe("failed");
+    });
+    it("does not count an advisory check as required", async () => {
+      expect((await trial([{ ...clean, role: "advisory" }])).result).toBe(
+        "failed",
+      );
+    });
+    it.each([true, false])(
+      "rejects failed calls with case check %s",
+      async (caseCheck) => {
+        mcpClientManager.executeTool.mockRejectedValueOnce(new Error("failed"));
+        expect((await trial([output, clean], caseCheck)).result).toBe("failed");
+      },
+    );
+    it("keeps the widget check for a real probe", async () => {
+      const finish = await trial([{ type: "widgetRendered" }]);
+      expect(finish.result).toBe("failed");
+      expect(finish.metadata.stepResults[1].status).toBe("fail");
+    });
+    it("passes a probe when the widget renders", async () => {
+      renders.mockReturnValueOnce([{ toolName: "echo", status: "rendered" }]);
+      expect((await trial([{ type: "widgetRendered" }])).result).toBe("passed");
+    });
+    it("does not pass an unchecked call", async () => {
+      expect((await trial([])).result).toBe("failed");
+    });
+    it("preserves legacy render defaults", async () => {
+      expect((await trial([clean], false, false)).result).toBe("failed");
+    });
+  });
 
   it("replays the recorded calls with their approvals and spends no model tokens", async () => {
     await run(

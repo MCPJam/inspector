@@ -89,7 +89,7 @@ import { HOSTED_MODE } from "../config";
 import { isBlockedEgressHost } from "./hosted-egress-guard";
 import { logger } from "./logger";
 import {
-  isVisibleToModelOnly,
+  isWidgetToolBlocked,
   RESOURCE_READS_DISABLED_MESSAGE,
 } from "@mcpjam/sdk/widget-runtime";
 
@@ -344,6 +344,7 @@ export interface McpAppBrowserHarnessOptions {
     name: string,
     args: Record<string, unknown>,
     isCurrentView?: () => boolean,
+    widgetId?: string,
   ) => Promise<unknown>;
   /** Read through the authenticated connection that produced the widget. */
   readResource: (
@@ -364,6 +365,7 @@ export interface McpAppBrowserHarnessOptions {
     Promise<Array<"model" | "app"> | undefined>;
   /** Host capabilities advertised in ui/initialize. Sensible default below. */
   hostCapabilities?: Record<string, unknown>;
+  blockModelOnlyCalls?: boolean;
   hostInfo?: { name: string; version: string };
   viewport?: { width: number; height: number };
   budgets?: Partial<HarnessBudgets>;
@@ -938,7 +940,7 @@ export class McpAppBrowserHarness {
           if (!(this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES).serverTools) {
             return { error: "Tool calls are disabled for this host" };
           }
-          if (isVisibleToModelOnly({ ui: { visibility } })) {
+          if (isWidgetToolBlocked({ ui: { visibility } }, this.opts.blockModelOnlyCalls)) {
             return { error: `Tool "${payload.name}" is not callable by apps (visibility: model-only)` };
           }
           const startedAt = Date.now();
@@ -951,6 +953,7 @@ export class McpAppBrowserHarness {
               payload.name,
               payload.args,
               isCurrentView,
+              payload.widgetId,
             );
             completeRecording(true);
             record = {

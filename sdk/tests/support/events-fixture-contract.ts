@@ -179,6 +179,7 @@ export interface EventsFixtureHandle {
   truncateLog: (keepLast: number) => void;
   /** Open push streams, by request id. */
   openStreams: () => number;
+  terminateStreams: () => Promise<void>;
   /** Destroy every open HTTP response — a server dropping its streams. */
   dropStreams: () => void;
   close: () => Promise<void>;

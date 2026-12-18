@@ -276,7 +276,8 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
     if (!enabled || !hosted || !projectId) return;
     let disposed = false;
     let source: EventSource | null = null;
-    let timers: Array<ReturnType<typeof setTimeout>> = [];
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const pending: EventsFeedEntryView[] = [];
     let token: EventsViewerTokenResponse | null = null;
     let failuresWithoutOpen = 0;
     // Viewer-token failures back off on their own count: they say nothing
@@ -285,11 +286,18 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
     let tokenFailures = 0;
 
     const later = (fn: () => void, ms: number) => {
-      timers.push(setTimeout(fn, ms));
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        fn();
+      }, ms);
+      timers.add(timer);
     };
     const clearTimers = () => {
       for (const timer of timers) clearTimeout(timer);
-      timers = [];
+      timers.clear();
+    };
+    const flushEntries = () => {
+      if (pending.length) ingestEntries(pending.splice(0));
     };
     const closeStream = () => {
       if (source) {
@@ -337,9 +345,11 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
     };
 
     const connect = async (freshToken: boolean) => {
+      if (disposed) return;
+      // Advance the replay cursor before replacing the stream.
+      flushEntries();
       clearTimers();
       closeStream();
-      if (disposed) return;
       setStatus((previous) =>
         previous === "live" ? "reconnecting" : "connecting",
       );
@@ -390,7 +400,11 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
         if (source !== stream || disposed) return;
         if (!opened) markOpen();
         const entry = normalizeFeedEntry(parseData(event.data));
-        if (entry) ingestEntries([entry]);
+        if (!entry) return;
+        // A replay can deliver many messages in one task. Notify React and
+        // the traffic logger once per burst, not once per message.
+        pending.push(entry);
+        if (pending.length === 1) later(flushEntries, 0);
       };
       const on = (name: string, handler: (data: unknown) => void) => {
         stream.addEventListener?.(name, (event: Event) => {
@@ -402,7 +416,10 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
         const gap = parseGap(data);
         if (gap) addGap(gap);
       });
-      on("dispatch", applyDispatchUpdate);
+      on("dispatch", (data) => {
+        flushEntries();
+        applyDispatchUpdate(data);
+      });
       // The inbox asks for a resync from our last seq; the token still holds.
       on("resync", () => void connect(false));
       // Token expired, or the viewer epoch was bumped: re-authorize (which

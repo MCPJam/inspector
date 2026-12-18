@@ -343,6 +343,7 @@ function narrowMatcherTurn(
     const value = turn[key];
     return Array.isArray(value) ? value : undefined;
   };
+  const comparisons = turn.argumentComparisons;
   return {
     ...(typeof turn.promptIndex === "number"
       ? { promptIndex: turn.promptIndex }
@@ -354,6 +355,19 @@ function narrowMatcherTurn(
     ...(list("unexpected") ? { unexpected: list("unexpected") } : {}),
     ...(list("argumentMismatches")
       ? { argumentMismatches: list("argumentMismatches") }
+      : {}),
+    ...(typeof comparisons === "object" &&
+    comparisons !== null &&
+    "expected" in comparisons &&
+    typeof comparisons.expected === "number" &&
+    "compared" in comparisons &&
+    typeof comparisons.compared === "number"
+      ? {
+          argumentComparisons: {
+            expected: comparisons.expected,
+            compared: comparisons.compared,
+          },
+        }
       : {}),
   };
 }
@@ -1046,6 +1060,7 @@ export function buildIterationFinishParams(args: {
         status,
         error,
         stepError: args.stepError,
+        timeout: iterationMetadataBase.timeout,
       }),
       ...buildIterationMetadata(evaluation as never),
       // Written for EVERY trial, from the same helper the `noEndingQuestion`
@@ -1098,6 +1113,8 @@ export function buildIterationFinishParams(args: {
 }
 
 export type FinalizeEvalIterationParams = {
+  incompleteSkillListing?: boolean;
+  incompleteToolListing?: boolean;
   convexClient: ConvexHttpClient;
   /** Native Suite attempt epoch; absent for quick, web and non-native runs. */
   attemptId?: string;
@@ -1329,7 +1346,9 @@ export async function finalizeEvalIteration(
   const iterationStatus = status;
   // The TASK verdict, independent of the lifecycle above: `completed` +
   // `failed` is a run that worked and a case that did not.
-  const result = passed ? "passed" : "failed";
+  const result = params.incompleteSkillListing || params.incompleteToolListing
+    ? "pending"
+    : passed ? "passed" : "failed";
 
   // PR-2 eval→chatSessions fanout: write the transcript as per-turn rows
   // BEFORE calling updateTestIteration. The fanout no longer fires the

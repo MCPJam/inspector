@@ -13,10 +13,7 @@
  * Mounted WITHOUT `bearerAuthMiddleware` (the token is the auth);
  * `sessionAuthMiddleware` already bypasses `/api/web/*`.
  *
- * Transport: mirrors `adapter-http`'s raw-spec shape that the Phase-0 spike
- * proved Claude Code's `type:"http"` client speaks — POST → single
- * `application/json`; the optional GET returns a minimal server-stream the
- * client probes then closes; no `Mcp-Session-Id` (stateless).
+ * Stateless Streamable HTTP: JSON by default, or SSE for eligible tool calls.
  */
 import {
   createInputAnswerResolver,
@@ -105,6 +102,7 @@ import {
   isHarnessEvidenceConfigured,
 } from "../../utils/harness/harness-evidence-client.js";
 import type { ToolCallEvidenceHook } from "../../services/mcp-http-bridge.js";
+import { postStreamCancellation, replyToHarnessMcpPost } from "./harness-mcp-post-stream.js";
 
 const harnessMcp = new Hono();
 
@@ -386,411 +384,410 @@ async function handle(c: any) {
     cancelSessionCall(session.laneId, serverId, cancelled);
     return c.body("Accepted", 202);
   }
-  const call =
-    session &&
-    body.method &&
-    (typeof body.id === "string" || typeof body.id === "number")
-      ? trackSessionCall(session.laneId, serverId, body.id)
-      : undefined;
+  const run = async (streamSignal?: AbortSignal) => {
+    const call =
+      session &&
+      body.method &&
+      (typeof body.id === "string" || typeof body.id === "number")
+        ? trackSessionCall(session.laneId, serverId, body.id)
+        : undefined;
 
-  // Rebuild the user's authorized connection server-side via the acting-as
-  // service-token exchange (no browser bearer in the sandbox). Convex baked the
-  // verified identity into the token; Convex also access-checked the server at
-  // mint time, so membership authorization here is the project-ownership path.
-  const caller: ManagerCallerContext = {
-    authMethod: "workos_api_key",
-    workosUserId: claims.externalId,
-    mcpjamOrganizationId: claims.orgId,
-  };
+    // Rebuild the user's authorized connection server-side via the acting-as
+    // service-token exchange (no browser bearer in the sandbox). Convex baked the
+    // verified identity into the token; Convex also access-checked the server at
+    // mint time, so membership authorization here is the project-ownership path.
+    const caller: ManagerCallerContext = {
+      authMethod: "workos_api_key",
+      workosUserId: claims.externalId,
+      mcpjamOrganizationId: claims.orgId,
+    };
 
-  try {
-    // An eval's iteration may have replies for a server that asks; they are
-    // read here, before the connection that declares the capability.
-    const pinnedReplies =
-      claims.runId && claims.iterationId
-        ? await loadPinnedInputAnswers({
-            runId: claims.runId,
-            iterationId: claims.iterationId,
-            proxyToken: sealed?.token ?? presentedToken,
-            serverId,
-          })
-        : [];
-    const inputAnswers = pinnedReplies.length
-      ? createInputAnswerResolver({ answers: pinnedReplies })
-      : undefined;
-    const createAuthorized = async () => {
-      const input = inputAnswers ? undefined : await createHarnessMcpInput({
-        chatSessionId: sealed?.chatSessionId, capabilities: sealed?.profile?.clientCapabilities,
-        serverId, projectId: claims.projectId, externalId: claims.externalId, organizationId: claims.orgId,
-      });
-      try {
-        const created = await createAuthorizedManager(
-          caller, "", claims.projectId, [serverId],
-          sealed?.profile?.timeout ?? HARNESS_MCP_TIMEOUT_MS,
-          undefined, sealed?.profile?.clientCapabilities,
-          {
-            ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
-            ...(sealed?.swarmMcpTraffic ? {
-              swarmMcpTraffic: sealed.swarmMcpTraffic,
-              ...(sealed.swarmMcpTraffic.connectionId
-                ? { connectionIds: { [serverId]: sealed.swarmMcpTraffic.connectionId } }
-                : {}),
-            } : {}),
-            ...(inputAnswers ? { inputAnswers } : {}),
-            ...harnessMcpInputOptions(input),
-          // Per-server XAA works on the harness proxy (configured servers
-          // mint instead of 500ing). KNOWN LIMITATION: the host's
-          // enterprise-managed POLICY is NOT enforced here — the harness
-          // token's claims carry projectId/serverId but not the host, so an
-          // unconfigured `auto` server on a policy host takes the discover
-          // ladder in a harness turn instead of 409ing. Fix by threading the
-          // host policy (or hostId) into the harness token claims.
-          xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
-          // Publish the sandbox's MCP traffic into the in-process rpc-log bus
-          // so a live harness turn ON THIS INSTANCE can forward it into the
-          // Playground Logs panel (see bridgeHarnessRpcLogsToCollector), and
-          // the local-mode Logs SSE/buffer sees it too. Observation-only —
-          // never affects the proxy result: the bus isolates subscribers, and
-          // this guard is the belt-and-suspenders so no logging failure can
-          // reach the RPC try/catch below.
-          //
-          // COMP-21: ALSO enqueue the frame to the shared Convex sink (batched,
-          // best-effort) so a turn streaming from ANOTHER instance can pull it —
-          // cross-instance fan-in on the scaled hosted plane. The enqueue never
-          // throws to here (own try/catch inside), and the sink no-ops when
-          // Convex isn't configured (single-instance / self-hosted).
-          rpcLogger: ({ direction, message, serverId: sid }) => {
-            const timestamp = new Date().toISOString();
-            try {
-              rpcLogBus.publish({
+    try {
+      // An eval's iteration may have replies for a server that asks; they are
+      // read here, before the connection that declares the capability.
+      const pinnedReplies =
+        claims.runId && claims.iterationId
+          ? await loadPinnedInputAnswers({
+              runId: claims.runId,
+              iterationId: claims.iterationId,
+              proxyToken: sealed?.token ?? presentedToken,
+              serverId,
+            })
+          : [];
+      const inputAnswers = pinnedReplies.length
+        ? createInputAnswerResolver({ answers: pinnedReplies })
+        : undefined;
+      const createAuthorized = async () => {
+        const input = inputAnswers ? undefined : await createHarnessMcpInput({
+          chatSessionId: sealed?.chatSessionId, capabilities: sealed?.profile?.clientCapabilities,
+          serverId, projectId: claims.projectId, externalId: claims.externalId, organizationId: claims.orgId,
+        });
+        try {
+          const created = await createAuthorizedManager(
+            caller, "", claims.projectId, [serverId],
+            sealed?.profile?.timeout ?? HARNESS_MCP_TIMEOUT_MS,
+            undefined, sealed?.profile?.clientCapabilities,
+            {
+              ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
+              ...(sealed?.swarmMcpTraffic ? {
+                swarmMcpTraffic: sealed.swarmMcpTraffic,
+                ...(sealed.swarmMcpTraffic.connectionId
+                  ? { connectionIds: { [serverId]: sealed.swarmMcpTraffic.connectionId } }
+                  : {}),
+              } : {}),
+              ...(inputAnswers ? { inputAnswers } : {}),
+              ...harnessMcpInputOptions(input),
+            // Per-server XAA works on the harness proxy (configured servers
+            // mint instead of 500ing). KNOWN LIMITATION: the host's
+            // enterprise-managed POLICY is NOT enforced here — the harness
+            // token's claims carry projectId/serverId but not the host, so an
+            // unconfigured `auto` server on a policy host takes the discover
+            // ladder in a harness turn instead of 409ing. Fix by threading the
+            // host policy (or hostId) into the harness token claims.
+            xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
+            // Publish the sandbox's MCP traffic into the in-process rpc-log bus
+            // so a live harness turn ON THIS INSTANCE can forward it into the
+            // Playground Logs panel (see bridgeHarnessRpcLogsToCollector), and
+            // the local-mode Logs SSE/buffer sees it too. Observation-only —
+            // never affects the proxy result: the bus isolates subscribers, and
+            // this guard is the belt-and-suspenders so no logging failure can
+            // reach the RPC try/catch below.
+            //
+            // COMP-21: ALSO enqueue the frame to the shared Convex sink (batched,
+            // best-effort) so a turn streaming from ANOTHER instance can pull it —
+            // cross-instance fan-in on the scaled hosted plane. The enqueue never
+            // throws to here (own try/catch inside), and the sink no-ops when
+            // Convex isn't configured (single-instance / self-hosted).
+            rpcLogger: ({ direction, message, serverId: sid }) => {
+              const timestamp = new Date().toISOString();
+              try {
+                rpcLogBus.publish({
+                  serverId: sid,
+                  direction,
+                  timestamp,
+                  message,
+                });
+              } catch (error) {
+                logger.warn(
+                  `[harness-mcp] rpc log publish failed serverId=${sid}: ${
+                    error instanceof Error ? error.message : error
+                  }`,
+                );
+              }
+              enqueueHarnessRpcLog({
                 serverId: sid,
+                projectId: claims.projectId,
+                organizationId: claims.orgId,
                 direction,
-                timestamp,
+                loggedAt: timestamp,
                 message,
               });
-            } catch (error) {
-              logger.warn(
-                `[harness-mcp] rpc log publish failed serverId=${sid}: ${
-                  error instanceof Error ? error.message : error
-                }`,
-              );
-            }
-            enqueueHarnessRpcLog({
-              serverId: sid,
-              projectId: claims.projectId,
-              organizationId: claims.orgId,
-              direction,
-              loggedAt: timestamp,
-              message,
-            });
+            },
+            // The header half of the same traffic, onto the same bus. Without
+            // this a harness turn's Logs panel shows frames and no headers,
+            // which from 2026-07-28 is the half that explains a
+            // `-32020 HeaderMismatch`. Same observation-only contract as
+            // `rpcLogger`: guarded, and a failure can never reach the RPC.
+            //
+            // NOT enqueued to the Convex sink: that shape carries JSON-RPC
+            // frames only, so cross-instance harness turns still get frames
+            // without headers. Widening the sink is a backend change; this at
+            // least closes the same-instance case rather than leaving the bus
+            // branch unexercised.
+            httpLogger: (exchange) => {
+              try {
+                rpcLogBus.publish({
+                  kind: "http",
+                  serverId: exchange.serverId,
+                  timestamp: new Date().toISOString(),
+                  exchange,
+                });
+              } catch (error) {
+                logger.warn(
+                  `[harness-mcp] http log publish failed serverId=${
+                    exchange.serverId
+                  }: ${error instanceof Error ? error.message : error}`,
+                );
+              }
+            },
           },
-          // The header half of the same traffic, onto the same bus. Without
-          // this a harness turn's Logs panel shows frames and no headers,
-          // which from 2026-07-28 is the half that explains a
-          // `-32020 HeaderMismatch`. Same observation-only contract as
-          // `rpcLogger`: guarded, and a failure can never reach the RPC.
-          //
-          // NOT enqueued to the Convex sink: that shape carries JSON-RPC
-          // frames only, so cross-instance harness turns still get frames
-          // without headers. Widening the sink is a backend change; this at
-          // least closes the same-instance case rather than leaving the bus
-          // branch unexercised.
-          httpLogger: (exchange) => {
-            try {
-              rpcLogBus.publish({
-                kind: "http",
-                serverId: exchange.serverId,
-                timestamp: new Date().toISOString(),
-                exchange,
-              });
-            } catch (error) {
-              logger.warn(
-                `[harness-mcp] http log publish failed serverId=${
-                  exchange.serverId
-                }: ${error instanceof Error ? error.message : error}`,
-              );
-            }
-          },
-        },
-      );
-        const manager = "manager" in created ? created.manager : created;
-        if ("serverNamesById" in created) {
-          input?.setServerNames(created.serverNamesById);
+        );
+          const manager = "manager" in created ? created.manager : created;
+          if ("serverNamesById" in created) {
+            input?.setServerNames(created.serverNamesById);
+          }
+          return { manager, authorized: created, dispose: input?.dispose };
+        } catch (error) {
+          await input?.dispose();
+          throw error;
         }
-        return { manager, authorized: created, dispose: input?.dispose };
-      } catch (error) {
-        await input?.dispose();
-        throw error;
-      }
-    };
-    const turnKey =
-      turn || session
-        ? [
-            claims.userId,
-            claims.projectId,
-            serverId,
-            session?.turnId ?? JSON.stringify(turn),
-            JSON.stringify(sealed?.profile ?? null),
-            JSON.stringify(sealed?.swarmMcpTraffic ?? null),
-            sealed?.chatSessionId ?? "",
-          ].join("|")
-        : undefined;
-    if (body.method === LISTEN_METHOD && isJsonRpcId(body.id)) {
-      const { manager, dispose } = await createAuthorized();
-      const refused = await checkTurn?.();
-      if (refused) {
-        await dispose?.();
-        await manager.disconnectAllServers();
-        return refused;
-      }
-      return c.body(
-        relayListenStream({
-          id: body.id,
-          params: (body as { params?: unknown }).params,
-          serverId,
-          manager,
-          managerScope: "dedicated",
-          caller: listenCaller,
-          cancelKey: listenKey(body.id),
-          maxMs: HARNESS_MCP_STREAM_MAX_MS,
-          ...(turnKey ? { onChange: () => discardTurnManager(turnKey) } : {}),
-          ...(checkTurn
-            ? { stillAuthorized: async () => (await checkTurn()) === undefined }
-            : {}),
-          onEnd: () => {
-            void dispose?.();
-            void manager.disconnectAllServers().catch((error: unknown) =>
-              logger.debug("[harness-mcp] relayed listen: disconnect failed", {
-                error: error instanceof Error ? error.name : "unknown",
-              }),
-            );
-          },
-        }),
-        200,
-        {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache",
-          Connection: "keep-alive",
-          "X-Accel-Buffering": "no",
-        },
-      );
-    }
-    const onManager = async <T>(
-      fn: (manager: MCPClientManager, connection?: TurnConnection) => Promise<T>,
-    ) => {
-      if (turnKey) return withTurnManager(turnKey, createAuthorized, fn);
-      const { authorized, dispose } = await createAuthorized();
-      try {
-        return await withManager(Promise.resolve(authorized), fn);
-      } finally {
-        await dispose?.();
-      }
-    };
-    const response = await onManager(
-      async (manager, connection) => {
-        // Connecting to a slow server can outlive the message that requested
-        // it, and a request on the turn's reused connection was first checked
-        // before its body arrived. Checked again here, just before it runs.
-        const refused = await checkTurn?.();
-        if (refused) return refused;
-        // Enforce `toolPolicy` BEFORE the bridge: a denied call must never
-        // reach `executeTool`. Only `tools/call` is gated, `tools/list` stays
-        // unfiltered, and a block is a success envelope carrying the marker —
-        // see `harness-proxy-policy-enforcement.ts`.
-        if (sealed) {
-          const block = evaluateHarnessProxyToolPolicy({
-            body,
-            policyServerId: serverId,
-            policy: sealed.policy,
-            hasServer: (id) => manager.hasServer(id),
-          });
-          if (block) {
-            logger.info(
-              `[harness-mcp] tool policy blocked serverId=${serverId} tool=${block.marker.toolName} reason=${block.marker.reason}`,
-            );
-            // Report the refusal to the RUN, not just to the model: the harness
-            // adapter flattens this result's content blocks to a bare string, so
-            // the `_meta` marker cannot be the accounting mechanism. The proxy
-            // knows it blocked — deliver that on the same channel a
-            // cross-instance scope step-up uses, correlated by the turn id every
-            // generated `.mcp.json` entry already carries.
-            const event: HarnessPolicyBlockEvent = {
+      };
+      const turnKey =
+        turn || session
+          ? [
+              claims.userId,
+              claims.projectId,
               serverId,
-              toolName: block.marker.toolName,
-              reason: block.marker.reason,
-              classification: block.marker.classification,
-              at: Date.now(),
-            };
-            const deliveredLocally = publishHarnessPolicyBlock(
-              correlationId,
-              event,
-            );
-            if (
-              !deliveredLocally &&
-              correlationId &&
-              isRpcLogSinkConfigured()
-            ) {
-              const relay = buildCrossInstanceHarnessPolicyBlockMessage(
+              session?.turnId ?? JSON.stringify(turn),
+              JSON.stringify(sealed?.profile ?? null),
+              JSON.stringify(sealed?.swarmMcpTraffic ?? null),
+              sealed?.chatSessionId ?? "",
+            ].join("|")
+          : undefined;
+      if (body.method === LISTEN_METHOD && isJsonRpcId(body.id)) {
+        const { manager, dispose } = await createAuthorized();
+        const refused = await checkTurn?.();
+        if (refused) {
+          await dispose?.();
+          await manager.disconnectAllServers();
+          return refused;
+        }
+        return c.body(
+          relayListenStream({
+            id: body.id,
+            params: (body as { params?: unknown }).params,
+            serverId,
+            manager,
+            managerScope: "dedicated",
+            caller: listenCaller,
+            cancelKey: listenKey(body.id),
+            maxMs: HARNESS_MCP_STREAM_MAX_MS,
+            ...(turnKey ? { onChange: () => discardTurnManager(turnKey) } : {}),
+            ...(checkTurn
+              ? { stillAuthorized: async () => (await checkTurn()) === undefined }
+              : {}),
+            onEnd: () => {
+              void dispose?.();
+              void manager.disconnectAllServers().catch((error: unknown) =>
+                logger.debug("[harness-mcp] relayed listen: disconnect failed", {
+                  error: error instanceof Error ? error.name : "unknown",
+                }),
+              );
+            },
+          }),
+          200,
+          {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
+          },
+        );
+      }
+      const onManager = async <T>(
+        fn: (manager: MCPClientManager, connection?: TurnConnection) => Promise<T>,
+      ) => {
+        if (turnKey) return withTurnManager(turnKey, createAuthorized, fn);
+        const { authorized, dispose } = await createAuthorized();
+        try {
+          return await withManager(Promise.resolve(authorized), fn);
+        } finally {
+          await dispose?.();
+        }
+      };
+      const response = await onManager(
+        async (manager, connection) => {
+          // Connecting to a slow server can outlive the message that requested
+          // it, and a request on the turn's reused connection was first checked
+          // before its body arrived. Checked again here, just before it runs.
+          const refused = await checkTurn?.();
+          if (refused) return refused;
+          streamSignal?.throwIfAborted();
+          // Enforce `toolPolicy` BEFORE the bridge: a denied call must never
+          // reach `executeTool`. Only `tools/call` is gated, `tools/list` stays
+          // unfiltered, and a block is a success envelope carrying the marker —
+          // see `harness-proxy-policy-enforcement.ts`.
+          if (sealed) {
+            const block = evaluateHarnessProxyToolPolicy({
+              body,
+              policyServerId: serverId,
+              policy: sealed.policy,
+              hasServer: (id) => manager.hasServer(id),
+            });
+            if (block) {
+              logger.info(
+                `[harness-mcp] tool policy blocked serverId=${serverId} tool=${block.marker.toolName} reason=${block.marker.reason}`,
+              );
+              // Report the refusal to the RUN, not just to the model: the harness
+              // adapter flattens this result's content blocks to a bare string, so
+              // the `_meta` marker cannot be the accounting mechanism. The proxy
+              // knows it blocked — deliver that on the same channel a
+              // cross-instance scope step-up uses, correlated by the turn id every
+              // generated `.mcp.json` entry already carries.
+              const event: HarnessPolicyBlockEvent = {
+                serverId,
+                toolName: block.marker.toolName,
+                reason: block.marker.reason,
+                classification: block.marker.classification,
+                at: Date.now(),
+              };
+              const deliveredLocally = publishHarnessPolicyBlock(
                 correlationId,
                 event,
               );
-              if (relay) {
-                enqueueHarnessRpcLog({
-                  serverId,
-                  projectId: claims.projectId,
-                  organizationId: claims.orgId,
-                  direction: "receive",
-                  loggedAt: new Date().toISOString(),
-                  message: relay,
-                });
-                // Flush now rather than on the ~1s batch timer: the turn may
-                // finish before a batched frame would ever be written.
-                await flushHarnessRpcLogs();
+              if (
+                !deliveredLocally &&
+                correlationId &&
+                isRpcLogSinkConfigured()
+              ) {
+                const relay = buildCrossInstanceHarnessPolicyBlockMessage(
+                  correlationId,
+                  event,
+                );
+                if (relay) {
+                  enqueueHarnessRpcLog({
+                    serverId,
+                    projectId: claims.projectId,
+                    organizationId: claims.orgId,
+                    direction: "receive",
+                    loggedAt: new Date().toISOString(),
+                    message: relay,
+                  });
+                  // Flush now rather than on the ~1s batch timer: the turn may
+                  // finish before a batched frame would ever be written.
+                  await flushHarnessRpcLogs();
+                }
               }
+              return block.response;
             }
-            return block.response;
           }
-        }
-        const isToolCall = body.method === "tools/call";
-        const liveness =
-          isToolCall && checkTurn ? watchProxyTurn(checkTurn) : undefined;
-        // Tool replies from this bridge are JSON. Losing that HTTP request is
-        // not a legacy cancellation notification or a modern SSE stream close.
-        const signal = liveness
-          ? AbortSignal.any([liveness.signal, ...(call ? [call.signal] : [])])
-          : call?.signal;
-        const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
-          signal, toolCallTimeoutMs: sealed?.toolCallTimeoutMs,
-          caseApproval: proxyCaseToolApproval(sealed, claims, boundTurnId),
-          ...(boundTurnId ? { proxyDenialScope: { plane: "hosted", turnId: boundTurnId } } : {}),
-          respectToolCancellationPolicy: true,
-          downstreamProtocolVersion: downstreamProtocolVersionOf(body),
-          // This request's manager is still connecting: answer the handshake
-          // from the server's real connection, not a stand-in. The listen
-          // relay above is what keeps a 2026-07-28 handshake from stalling.
-          awaitConnect: true,
-          // Inert unless this token carries an authorized eval scope AND the
-          // harness named a turn — so playground traffic and capture-off runs
-          // pay nothing and behave identically.
-          ...(evidenceHook ? { toolCallEvidence: evidenceHook } : {}),
-          // Bridge failures answer 200 with a JSON-RPC error envelope —
-          // invisible to http.request.failed; this is their typed record.
-          failureReporter: createRequestStreamFailureReporter(c, "harness-mcp"),
-          onToolCallError: async (context) => {
-            const info = scopeStepUpInfoFromToolError(context);
-            if (!info) return;
-            const event = {
-              ...info,
-              ...(boundTurnId ? { boundTurnId } : {}),
-              ...(context.claudeToolUseId ? { claudeToolUseId: context.claudeToolUseId } : {}),
-              ...(context.toolName ? { toolName: context.toolName } : {}),
-              ...(Object.prototype.hasOwnProperty.call(context, "toolInput")
-                ? { toolInput: context.toolInput }
-                : {}),
-            };
-            const deliveredLocally = publishHarnessScopeStepUp(
-              correlationId,
-              event,
-            );
-            if (
-              deliveredLocally ||
-              !correlationId ||
-              !isRpcLogSinkConfigured()
-            ) {
-              return;
-            }
+          const isToolCall = body.method === "tools/call";
+          const liveness =
+            isToolCall && checkTurn ? watchProxyTurn(checkTurn) : undefined;
+          const modernStream = postStreamCancellation(c, streamSignal);
+          const signals = [liveness?.signal, call?.signal, modernStream].filter(
+            (signal): signal is AbortSignal => signal !== undefined,
+          );
+          const signal = signals.length ? AbortSignal.any(signals) : undefined;
+          const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
+            signal, toolCallTimeoutMs: sealed?.toolCallTimeoutMs,
+            caseApproval: proxyCaseToolApproval(sealed, claims, boundTurnId),
+            ...(boundTurnId ? { proxyDenialScope: { plane: "hosted", turnId: boundTurnId } } : {}),
+            respectToolCancellationPolicy: true,
+            downstreamProtocolVersion: downstreamProtocolVersionOf(body),
+            // This request's manager is still connecting: answer the handshake
+            // from the server's real connection, not a stand-in. The listen
+            // relay above is what keeps a 2026-07-28 handshake from stalling.
+            awaitConnect: true,
+            // Inert unless this token carries an authorized eval scope AND the
+            // harness named a turn — so playground traffic and capture-off runs
+            // pay nothing and behave identically.
+            ...(evidenceHook ? { toolCallEvidence: evidenceHook } : {}),
+            // Bridge failures answer 200 with a JSON-RPC error envelope —
+            // invisible to http.request.failed; this is their typed record.
+            failureReporter: createRequestStreamFailureReporter(c, "harness-mcp"),
+            onToolCallError: async (context) => {
+              const info = scopeStepUpInfoFromToolError(context);
+              if (!info) return;
+              const event = {
+                ...info,
+                ...(boundTurnId ? { boundTurnId } : {}),
+                ...(context.claudeToolUseId ? { claudeToolUseId: context.claudeToolUseId } : {}),
+                ...(context.toolName ? { toolName: context.toolName } : {}),
+                ...(Object.prototype.hasOwnProperty.call(context, "toolInput")
+                  ? { toolInput: context.toolInput }
+                  : {}),
+              };
+              const deliveredLocally = publishHarnessScopeStepUp(
+                correlationId,
+                event,
+              );
+              if (
+                deliveredLocally ||
+                !correlationId ||
+                !isRpcLogSinkConfigured()
+              ) {
+                return;
+              }
 
-            const relay = buildCrossInstanceHarnessScopeStepUpMessage(
-              correlationId,
-              event,
-            );
-            if (!relay) return;
-            enqueueHarnessRpcLog({
-              serverId,
-              projectId: claims.projectId,
-              organizationId: claims.orgId,
-              direction: "receive",
-              loggedAt: new Date().toISOString(),
-              message: relay,
-            });
-            await flushHarnessRpcLogs();
-            // The live turn polls once per second. Hold only this actionable
-            // error response briefly so the remote replica can suspend before
-            // the harness sees a failure and asks the model to narrate it.
-            await new Promise((resolve) =>
-              setTimeout(
-                resolve,
-                CROSS_INSTANCE_SCOPE_STEP_UP_DELIVERY_GRACE_MS,
-              ),
-            );
-          },
+              const relay = buildCrossInstanceHarnessScopeStepUpMessage(
+                correlationId,
+                event,
+              );
+              if (!relay) return;
+              enqueueHarnessRpcLog({
+                serverId,
+                projectId: claims.projectId,
+                organizationId: claims.orgId,
+                direction: "receive",
+                loggedAt: new Date().toISOString(),
+                message: relay,
+              });
+              await flushHarnessRpcLogs();
+              // The live turn polls once per second. Hold only this actionable
+              // error response briefly so the remote replica can suspend before
+              // the harness sees a failure and asks the model to narrate it.
+              await new Promise((resolve) =>
+                setTimeout(
+                  resolve,
+                  CROSS_INSTANCE_SCOPE_STEP_UP_DELIVERY_GRACE_MS,
+                ),
+              );
+            },
+          });
+          const resolver = inputAnswerResolverOf(manager);
+          const params = body.params as { name?: unknown } | undefined;
+          const tool = body.method === "tools/call" && typeof params?.name === "string"
+            ? params.name
+            : undefined;
+          const reqSignal = streamSignal ?? c.req.raw.signal;
+          const inputSignal =
+            signal && reqSignal
+              ? AbortSignal.any([signal, reqSignal])
+              : signal ?? reqSignal;
+          try {
+            const runDispatch = () =>
+              withHarnessMcpInputSignal(inputSignal, dispatch);
+            const reply = resolver && tool
+              ? await withInputAnswerResolverScope(resolver, () =>
+                  withToolCallScope({ tool, serverId }, runDispatch),
+                )
+              : await runDispatch();
+            // A failed request may have lost the upstream session; the next one
+            // builds the turn's connection again.
+            if (connection && reply && "error" in reply) connection.discard();
+            return reply;
+          } finally {
+            liveness?.stop();
+          }
+        },
+      );
+      if (response instanceof Response) return response;
+      // The upstream tool can settle before the revocation check. Recheck before replying.
+      const finished = await checkTurn?.();
+      if (finished) return finished;
+      return response;
+    } catch (e: any) {
+      // Report the real cause server-side (classified — the old bare
+      // logger.error paged Sentry unconditionally), but NEVER leak internal
+      // exception text to the sandbox — return a generic JSON-RPC error so the
+      // client can recover. HTTP status stays 200, so this reporter call is
+      // the failure's only typed record.
+      try {
+        createRequestStreamFailureReporter(c, "harness-mcp")({
+          message: `[harness-mcp] proxy error serverId=${serverId}`,
+          error: e,
+          source: "web.harness-mcp.proxy",
+          hop: "user_server_hop",
+          transport: "rpc_envelope",
+          // The masked response below is always a -32000; carry it so these
+          // stay queryable alongside the bridge's own failures.
+          errorCode: "-32000",
+          context: { serverId },
         });
-        const resolver = inputAnswerResolverOf(manager);
-        const params = body.params as { name?: unknown } | undefined;
-        const tool = body.method === "tools/call" && typeof params?.name === "string"
-          ? params.name
-          : undefined;
-        const reqSignal = c.req.raw.signal;
-        const inputSignal =
-          signal && reqSignal
-            ? AbortSignal.any([signal, reqSignal])
-            : signal ?? reqSignal;
-        try {
-          const runDispatch = () =>
-            withHarnessMcpInputSignal(inputSignal, dispatch);
-          const reply = resolver && tool
-            ? await withInputAnswerResolverScope(resolver, () =>
-                withToolCallScope({ tool, serverId }, runDispatch),
-              )
-            : await runDispatch();
-          // A failed request may have lost the upstream session; the next one
-          // builds the turn's connection again.
-          if (connection && reply && "error" in reply) connection.discard();
-          return reply;
-        } finally {
-          liveness?.stop();
-        }
-      },
-    );
-    if (response instanceof Response) return response;
-    // The upstream tool can settle before the revocation check. Recheck before replying.
-    const finished = await checkTurn?.();
-    if (finished) return finished;
-    // Notification (no id) → 202 Accepted, no body.
-    if (!response) return c.body("Accepted", 202);
-    return c.json(response);
-  } catch (e: any) {
-    // Report the real cause server-side (classified — the old bare
-    // logger.error paged Sentry unconditionally), but NEVER leak internal
-    // exception text to the sandbox — return a generic JSON-RPC error so the
-    // client can recover. HTTP status stays 200, so this reporter call is
-    // the failure's only typed record.
-    try {
-      createRequestStreamFailureReporter(c, "harness-mcp")({
-        message: `[harness-mcp] proxy error serverId=${serverId}`,
-        error: e,
-        source: "web.harness-mcp.proxy",
-        hop: "user_server_hop",
-        transport: "rpc_envelope",
-        // The masked response below is always a -32000; carry it so these
-        // stay queryable alongside the bridge's own failures.
-        errorCode: "-32000",
-        context: { serverId },
-      });
-    } catch {
-      // Telemetry must never change the masked response.
+      } catch {
+        // Telemetry must never change the masked response.
+      }
+      return {
+          jsonrpc: "2.0",
+          id: body?.id ?? null,
+          error: { code: -32000, message: "harness proxy error" },
+      };
+    } finally {
+      call?.done();
     }
-    return c.json(
-      {
-        jsonrpc: "2.0",
-        id: body?.id ?? null,
-        error: { code: -32000, message: "harness proxy error" },
-      },
-      200
-    );
-  } finally {
-    call?.done();
-  }
+  };
+  return replyToHarnessMcpPost(c, body, { sealed, evalRun: claims.runId }, run);
 }
 
 harnessMcp.all("/:serverId", handle);

@@ -80,6 +80,7 @@ function describeRecordedReason(
     errorMessage,
     errorCode,
     providerLabelForModelId(modelId),
+    0,
   );
   if (
     errorMessage?.trim() ||

@@ -39,16 +39,16 @@ describe("JudgeAnswerRow", () => {
     expect(screen.queryByText("Did it accomplish the goal?")).toBeNull();
     expect(screen.getByTestId("judge-answer-word").textContent).toBe("Yes");
     expect(screen.getByText("82% · GPT 5.4 Mini")).toBeTruthy();
-    expect(screen.getByText("Advisory")).toBeTruthy();
+    expect(screen.getByText("Report only")).toBeTruthy();
     expect(screen.queryByTestId("verdict-card")).toBeNull();
   });
 
   it("marks an advisory verdict with a chip that explains it", () => {
     render(<JudgeAnswerRow state={scored} />);
-    expect(screen.getByText("Advisory")).toBeTruthy();
+    expect(screen.getByText("Report only")).toBeTruthy();
     expect(
       screen.getByLabelText(
-        "Advisory: Shown on the result. Never fails the iteration.",
+        "Report only: The result is shown and the iteration verdict stays the same.",
       ),
     ).toBeTruthy();
     expect(
@@ -56,9 +56,9 @@ describe("JudgeAnswerRow", () => {
     ).toBeNull();
   });
 
-  it("says Required when the suite earned one", () => {
+  it("says Must pass when the judge gates the verdict", () => {
     render(<JudgeAnswerRow state={{ ...scored, gating: true }} />);
-    expect(screen.getByText("Required")).toBeTruthy();
+    expect(screen.getByText("Must pass")).toBeTruthy();
   });
 
   it("distinguishes a near miss from a flat no", () => {

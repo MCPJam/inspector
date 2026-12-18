@@ -11,6 +11,16 @@ import {
   LOCAL_WEBHOOK_FAILURE_CATEGORIES,
   LOCAL_WEBHOOK_RECEIVER_KINDS,
 } from "./local-webhook-telemetry";
+import {
+  BILLING_BACKEND_CODES,
+  BILLING_ERROR_ACTIONS,
+  BILLING_ERROR_ACTIVITIES,
+  BILLING_ERROR_CODES,
+  BILLING_ERROR_DISPLAYS,
+  BILLING_ERROR_PLANS,
+  BILLING_ERROR_ROLES,
+  BILLING_LIMIT_KINDS,
+} from "./billing-error-event";
 
 export const TELEMETRY_POLICY_HEADER = "x-mcpjam-telemetry-policy";
 
@@ -135,7 +145,26 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     ...AUTO_OAUTH_PROMPT,
     decision: ["continue", "not_now", "dismiss", "superseded"],
   },
+  // Desktop and shared-link sessions are strict; without these entries their
+  // billing refusals would be dropped. The organization group never leaves.
+  billing_error_shown: {
+    error_code: BILLING_ERROR_CODES,
+    backend_code: BILLING_BACKEND_CODES,
+    limit_kind: BILLING_LIMIT_KINDS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
+    display: BILLING_ERROR_DISPLAYS,
+    plan: BILLING_ERROR_PLANS,
+    role: BILLING_ERROR_ROLES,
+  },
+  billing_error_action: {
+    error_code: BILLING_ERROR_CODES,
+    action: BILLING_ERROR_ACTIONS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
+  },
   $pageview: {},
+  host_catalog_degraded: {},
   $pageleave: {},
 };
 
@@ -171,11 +200,15 @@ export function telemetryRouteTemplate(value: unknown): string {
 export function rebuildStrictPostHogEvent(
   value: unknown,
   actorId?: string,
+  landingHost?: string,
 ): { event: string; properties: Record<string, unknown> } | null {
   if (typeof value !== "object" || value === null) return null;
   const event = value as Record<string, unknown>;
   if (typeof event.event !== "string" || !Object.hasOwn(CATALOG, event.event))
     return null;
+  // The relay supplies the request host independently of the event payload.
+  const caniuse = landingHost === "caniuse.dev" || landingHost === "www.caniuse.dev";
+  if (event.event === "host_catalog_degraded" && !caniuse) return null;
   const source =
     typeof event.properties === "object" && event.properties !== null
       ? (event.properties as Record<string, unknown>)
@@ -211,6 +244,12 @@ export function rebuildStrictPostHogEvent(
     } else if (typeof candidate === "string" && rule.includes(candidate)) {
       properties[key] = candidate;
     }
+  }
+  if (
+    caniuse &&
+    (event.event === "$pageview" || event.event === "host_catalog_degraded")
+  ) {
+    properties.$host = landingHost;
   }
   if (event.event === "$pageview" || event.event === "$pageleave") {
     properties.$pathname = telemetryRouteTemplate(

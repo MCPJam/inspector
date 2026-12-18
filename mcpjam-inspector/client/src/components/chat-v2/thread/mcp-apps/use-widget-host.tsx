@@ -306,6 +306,7 @@ export function useWidgetHost(): WidgetHostImpl {
       profileKey: stableStringifyJson(activeMcpProfile ?? null),
       profileSandbox: activeMcpProfile?.apps?.sandbox,
       profileAppTools: activeMcpProfile?.apps?.appTools,
+      blockModelOnlyCalls: activeMcpProfile?.apps?.blockModelOnlyCalls,
       profileHostInfo: activeMcpProfile?.apps?.uiInitialize?.hostInfo,
       draftHostContext,
       isPlaygroundActive,

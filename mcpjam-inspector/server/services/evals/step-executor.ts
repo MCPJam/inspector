@@ -26,7 +26,10 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  */
 
 import type { ModelMessage } from "ai";
-import type { TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
+import type {
+  TranscriptToolDeclaration,
+  TranscriptToolInventoryEntry,
+} from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
   buildIterationTranscript,
@@ -65,7 +68,11 @@ import {
   type PinnedCallRecord,
 } from "./pinned-call-grading";
 import type { PinnedCallEvidence } from "./pinned-turn";
-import { extractTranscriptEvidence } from "./transcript-evidence";
+import {
+  annotateToolCallsWithInventoryKeys,
+  extractTranscriptEvidence,
+  withPinnedDeclarationInventory,
+} from "./transcript-evidence";
 import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
 import { runAgentStep, type AgentStepBrowser } from "./agent-step/driver";
@@ -132,6 +139,7 @@ export interface StepExecutionState {
    * calls are not the agent's (see `pinned-call-grading.ts`).
    */
   pinnedCalls: PinnedCallRecord[];
+  reviewedToolChecks?: boolean;
   /**
    * Trace spans the engine recorded for the steps run so far. With `messages`
    * they are the evidence result and timing checks read — the same two
@@ -159,6 +167,7 @@ export interface StepExecutionState {
    */
   toolDeclarations?: TranscriptToolDeclaration[];
   declarationsCaptured?: "complete" | "partial" | "absent";
+  getToolInventory?: () => TranscriptToolInventoryEntry[] | undefined;
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
   /** The decisions channel so far (live); absent where the runner can't see it. */
@@ -174,7 +183,12 @@ export interface SkippedStep {
   reason: string;
 }
 
-type DeclarationField = "toolDeclarations" | "declarationsCaptured" | "accountRouting" | "connectionKeys";
+type DeclarationField =
+  | "toolDeclarations"
+  | "declarationsCaptured"
+  | "getToolInventory"
+  | "accountRouting"
+  | "connectionKeys";
 export function createStepExecutionState(
   declarations: Pick<StepExecutionState, DeclarationField> = {},
 ): StepExecutionState {
@@ -375,14 +389,27 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
+  const toolInventory = withPinnedDeclarationInventory(
+    state.getToolInventory?.(),
+    state.toolDeclarations,
+    state.pinnedCalls,
+  );
+  const toolCalls = annotateToolCallsWithInventoryKeys(
+    state.toolCalls,
+    { messages: state.messages },
+    state.accountRouting,
+    state.pinnedCalls,
+    toolInventory,
+  );
   const transcript = buildIterationTranscript({
-    toolCalls: state.toolCalls,
+    toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
     toolCallTimings: evidence.toolCallTimings,
     timingsCaptured: evidence.timingsCaptured,
     toolDeclarations: state.toolDeclarations,
     declarationsCaptured: state.declarationsCaptured,
+    ...(toolInventory !== undefined ? { toolInventory } : {}),
     ...(finalAssistantMessage !== undefined ? { finalAssistantMessage } : {}),
     usage:
       state.usage.inputTokens ||
@@ -577,6 +604,7 @@ function recordSkippedSteps(
  * verdict stays correct: a halted run can't have passed the steps it never ran.
  */
 export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutorResult> {
+  if (args.setupFailure) return notRun(args, args.setupFailure);
   const secrets = await resolveCaseSecrets({
     steps: args.steps,
     ...(args.inputAnswers && { inputAnswers: args.inputAnswers }),
@@ -601,6 +629,7 @@ function notRun(args: ExecuteStepsArgs, reason: string, from = 0): StepExecutorR
 }
 
 export type ExecuteStepsArgs = {
+  setupFailure?: string;
   steps: TestStep[];
   state: StepExecutionState;
   browser: Pick<
@@ -858,7 +887,7 @@ async function runSteps(
       });
       const callsBefore = state.toolCalls.length;
       applyOutcome(state, outcome, turnOrdinal);
-      recordPinnedCall(state, { step, stepIndex, outcome, callsBefore });
+      recordPinnedCall(state, { step, stepIndex, turnOrdinal, outcome, callsBefore });
       if (outcome.cancelled)
         return { state, cancelled: true, setupFailure: false };
       if (outcome.iterationError) {

@@ -26,6 +26,7 @@ import {
   getMcpJamStyleVariables,
 } from "./mcpjam-style.js";
 import { getMistralStyleVariables } from "./mistral-style.js";
+import { githubCopilotTemplate } from "./github-copilot.js";
 import { getVscodeStyleVariables } from "./vscode-style.js";
 import {
   GOOSE_FONT_CSS,
@@ -39,7 +40,21 @@ import { MCPJAM_EVENTS_EXTENSION_ID } from "../events-support.js";
 import { MCPJAM_TRACE_CONTEXT_EXTENSION_ID } from "../trace-context-policy.js";
 import { OPENCODE_TEMPLATE } from "./opencode-template.js";
 import { claudeMobileTemplates } from "./claude-mobile-templates.js";
+import { retiredTemplateError } from "./retired.js";
 import { chatgptMobileTemplates } from "./chatgpt-mobile-templates.js";
+
+// Regular ChatGPT web and desktop share the same handshake. Each new
+// template needs its own settings so edits cannot leak across clients.
+function chatgptCapabilities() {
+  return {
+    extensions: {
+      [MCP_UI_EXTENSION_ID]: { mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE] },
+      "openai/elicitation": { userVerification: {} },
+    },
+    elicitation: { form: {}, url: {} },
+    experimental: { "openai/visibility": { enabled: true } },
+  };
+}
 
 type HostThemeMode = "light" | "dark";
 
@@ -168,6 +183,55 @@ const CLAUDE_HOST_STYLE_VARIABLES: Record<string, string> = {
     "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
 };
 
+// Claude web and Claude Code Desktop (runs 8ARR-KAM0 and
+// TNWX-C66B): 21 neutral greys in place of the warm ones above. Only those
+// two templates use them; the rest keep the older greys until re-probed.
+const CLAUDE_NEUTRAL_HOST_STYLE_VARIABLES: Record<string, string> = {
+  ...CLAUDE_HOST_STYLE_VARIABLES,
+  "--color-background-primary":
+    "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
+  "--color-background-secondary":
+    "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
+  "--color-background-tertiary":
+    "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
+  "--color-background-inverse":
+    "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
+  "--color-background-ghost":
+    "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
+  "--color-background-disabled":
+    "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
+  "--color-text-primary":
+    "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
+  "--color-text-secondary":
+    "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
+  "--color-text-tertiary":
+    "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
+  "--color-text-inverse":
+    "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
+  "--color-text-ghost":
+    "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
+  "--color-text-disabled":
+    "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
+  "--color-border-primary":
+    "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
+  "--color-border-secondary":
+    "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
+  "--color-border-tertiary":
+    "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
+  "--color-border-inverse":
+    "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
+  "--color-border-ghost":
+    "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
+  "--color-border-disabled":
+    "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
+  "--color-ring-primary":
+    "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
+  "--color-ring-secondary":
+    "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
+  "--color-ring-inverse":
+    "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
+};
+
 // @font-face block claude.ai injects via hostContext.styles.css.fonts.
 // Templates use `apps.sandbox.csp.mode: "declared"`, so font URLs load
 // based on the resource's own `_meta.ui.csp` (font-src) declaration —
@@ -253,12 +317,11 @@ export const HOST_TEMPLATE_IDS = [
   "chatgpt-desktop",
   "chatgpt-ios",
   "chatgpt-android",
-  "chatgpt-work",
-  "chatgpt-work-desktop",
   "mistral",
   "goose",
   "slack",
   "cursor",
+  "github-copilot",
   "copilot-cli",
   "cursor-cli",
   "codex",
@@ -639,7 +702,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // right side based on the iframe's `color-scheme` — no JS-side
         // theme threading required here.
         styles: {
-          variables: CLAUDE_HOST_STYLE_VARIABLES,
+          variables: CLAUDE_NEUTRAL_HOST_STYLE_VARIABLES,
           css: { fonts: CLAUDE_FONTS_CSS },
         },
       };
@@ -724,9 +787,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
                 "form-action": ["'self'"],
               },
             },
+            // The declared microphone and clipboard write both
+            // came back `declared-denied`.
             permissions: {
               mode: "custom",
-              allow: { clipboardWrite: true },
+              allow: {},
             },
             // sandboxAttrs — from live capture of real claude.ai's outer
             // and inner iframes (both carry `allow-scripts allow-same-origin
@@ -740,8 +805,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             sameOriginAppIframe: true,
             // allowFeatures — non-spec Permissions Policy entries on the
             // OUTER iframe. Claude's outer grants `fullscreen *; clipboard-
-            // write *`; clipboard-write is the spec permission (lives in
-            // `permissions.allow` above), fullscreen is the non-spec extra
+            // write *`; clipboard-write is the spec permission (see
+            // `permissions` above), fullscreen is the non-spec extra
             // captured here. The inner iframe trims fullscreen out (see
             // sandbox-proxy.html: inner gets spec-4 only), matching real
             // claude.ai's outer-grants / inner-trims pattern.
@@ -755,6 +820,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
+          // Run 8ARR-KAM0: a widget call to a model-only tool
+          // was refused (-32600).
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             // The 2026-09-02 capture reports a uniform 12px inset on every edge.
             safeAreaInsets: true,
@@ -766,10 +834,15 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            // The widget listed all 17 server resources.
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            // The model saw neither context update on its next turn.
+            contextDelivery: false,
             message: true,
-            sandboxPermissions: true,
+            // Declared permissions are denied; see sandbox.permissions.
+            sandboxPermissions: false,
             // From Claude's embedded-sites doc, not a probe: the origins a
             // view declares in `_meta.ui.csp.frameDomains` load once a
             // Verified listing or the user allows them
@@ -806,7 +879,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             resourcePrefersBorder: true,
             downloadFile: true,
             requestTeardown: false,
-            widgetDisplayModeRequests: "accept",
+            // Asked for fullscreen, the widget got inline. A request
+            // made after the user picks a mode was not tried.
+            widgetDisplayModeRequests: "decline",
           },
         },
       };
@@ -1188,9 +1263,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           [MCP_UI_EXTENSION_ID]: { mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE] },
         },
       };
-      // Claude Desktop's `ui/initialize` advertise without `downloadFile`.
+      // From `ui/initialize`; `downloadFile` is advertised.
       base.hostCapabilitiesOverride = {
         openLinks: {},
+        downloadFile: {},
         serverTools: { listChanged: true },
         serverResources: { listChanged: true },
         logging: {},
@@ -1211,7 +1287,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // Sent, all four 0; Claude Desktop sends 12.
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
         styles: {
-          variables: CLAUDE_HOST_STYLE_VARIABLES,
+          variables: CLAUDE_NEUTRAL_HOST_STYLE_VARIABLES,
           css: { fonts: CLAUDE_FONTS_CSS },
         },
       };
@@ -1262,6 +1338,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
+          // Run TNWX-C66B: a widget call to a model-only tool
+          // was refused (-32600).
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -1270,10 +1349,15 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            // The widget listed all 17 server resources.
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            // The model saw neither context update on its next turn.
+            contextDelivery: false,
             message: true,
-            sandboxPermissions: true,
+            // Declared permissions are denied; see sandbox.permissions.
+            sandboxPermissions: false,
             // From Claude's embedded-sites doc, as on the claude-desktop
             // template. The probe's declared origin was blocked because nobody
             // allowed it.
@@ -1291,8 +1375,21 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               font: true,
               media: true,
             },
-            toolResult: { structuredContent: true },
-            downloadFile: false,
+            // All five content kinds reached the widget unchanged.
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+            // Correction: advertised in `hostCapabilities`.
+            downloadFile: true,
+            // Asked for fullscreen, the widget got inline.
+            widgetDisplayModeRequests: "decline",
           },
         },
       };
@@ -1456,15 +1553,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         progressiveToolDiscovery: true,
       });
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
-      // Real ChatGPT advertises an `experimental.openai/visibility` flag on top
-      // of the SDK-default MCP UI extension. Keep the default extension block
-      // (mime types) intact; only add the openai-specific experimental key.
-      base.clientCapabilities = {
-        ...base.clientCapabilities,
-        experimental: {
-          "openai/visibility": { enabled: true },
-        },
-      };
+      base.clientCapabilities = chatgptCapabilities();
       // Override the preset advertise to match what real ChatGPT publishes in
       // ui/initialize. `sandbox` is intentionally omitted — host-config-v2's
       // canonicalizer strips it from the override anyway (sandbox is per-
@@ -1499,19 +1588,15 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         },
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
       };
-      // Host-level MCP profile: identify as openai-mcp during MCP
-      // initialize, and lock the iframe CSP down to the same connect/resource
+      // Lock the iframe CSP down to the same connect/resource
       // domain set real ChatGPT publishes. `mode: "declared"` keeps each
       // resource's own CSP authoritative; `restrictTo` intersects on top so
       // an MCP app can never reach a domain ChatGPT itself wouldn't allow.
       base.mcpProfile = {
         profileVersion: 1,
-        // MCPJam policy, never sent to a server: personal ChatGPT receives no
-        // MCP Events (OpenAI: Events work only in Work chats). Saved as `{}`,
-        // not left out, so caniuse.dev shows "none" rather than "Not yet
-        // tested".
+        // MCPJam's default delivery policy, independent of the server handshake.
         extensions: {
-          [MCPJAM_EVENTS_EXTENSION_ID]: {},
+          [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
         },
         mcpProtocolVersion: "auto",
         // The 2026-08-24 prober capture (2026-07-28 lane) walked `nextCursor`
@@ -1532,7 +1617,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           // Stored in the established connection-profile envelope. The
           // runtime sends initialize only when a 2025 protocol is selected.
-          clientInfo: { name: "openai-mcp", version: "1.0.0" },
+          clientInfo: { name: "openai-mcp (Codex)", version: "1.0.0" },
         },
         apps: {
           // Match the backend Web preset and current product availability:
@@ -1556,6 +1641,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             hostInfo: { name: "chatgpt", version: "unknown" },
           },
           mcpAppsOverrides: {
+            toolInfo: false,
             // 2026-09-29 capture (ChatGPT web): insets sent (all 0), and
             // only inline + fullscreen offered — no pip.
             safeAreaInsets: true,
@@ -1625,6 +1711,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               // violation on every connect and resource load when undeclared.
               // Undeclared frame origins are blocked too.
               cspDirectives: {
+                "base-uri": ["'none'"],
                 "frame-src": ["'self'", "data:", "blob:"],
               },
             },
@@ -1693,13 +1780,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         progressiveToolDiscovery: true,
       });
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
-      // Same client as ChatGPT on the web.
-      base.clientCapabilities = {
-        ...base.clientCapabilities,
-        experimental: {
-          "openai/visibility": { enabled: true },
-        },
-      };
+      base.clientCapabilities = chatgptCapabilities();
       base.hostCapabilitiesOverride = {
         openLinks: {},
         serverTools: {},
@@ -1722,9 +1803,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
-        // MCPJam policy: no MCP Events, as on the `chatgpt` template.
+        // MCPJam's default delivery policy, independent of the server handshake.
         extensions: {
-          [MCPJAM_EVENTS_EXTENSION_ID]: {},
+          [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
         },
         mcpProtocolVersion: "auto",
         // From OpenAI's published Apps SDK auth docs, as on the chatgpt
@@ -1732,7 +1813,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         toolResultAuthChallenge: "prompt",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-          clientInfo: { name: "openai-mcp", version: "1.0.0" },
+          clientInfo: { name: "openai-mcp (Codex)", version: "1.0.0" },
         },
         apps: {
           // Mentions and the file extensions are available in the desktop
@@ -1740,9 +1821,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           pluginExtensions: { enabled: true },
           // The desktop build the Codex app also runs on.
           uiInitialize: {
-            hostInfo: { name: "chatgpt", version: "26.1103.60933" },
+            hostInfo: { name: "chatgpt", version: "26.1212.21740" },
           },
           mcpAppsOverrides: {
+            toolInfo: false,
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
             hostContextChanged: true,
@@ -1752,8 +1834,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             logging: true,
             updateModelContext: true,
             message: true,
-            // `hostCapabilities.sandbox` carries `csp` only.
-            sandboxPermissions: false,
+            sandboxPermissions: true,
+            widgetDisplayModeRequests: "accept",
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -1768,8 +1850,17 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               font: true,
               media: true,
             },
-            toolResult: { structuredContent: true },
-            downloadFile: false,
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
+            downloadFile: true,
           },
           compatRuntime: {
             openaiApps: true,
@@ -1789,153 +1880,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               mode: "declared",
               // Same baseline as the chatgpt template.
               cspDirectives: {
+                "base-uri": ["'none'"],
                 "frame-src": ["'self'", "data:", "blob:"],
               },
             },
-            // Microphone and clipboard write both read `declared-denied`.
-            permissions: { mode: "custom", allow: {} },
-            browserStorage: {
-              localStorage: true,
-              sessionStorage: true,
-              indexedDB: true,
-            },
-            sandboxAttrs: [
-              "allow-forms",
-              "allow-popups",
-              "allow-popups-to-escape-sandbox",
-            ],
-            sameOriginAppIframe: true,
-          },
-        },
-      };
-      return base;
-    },
-  },
-  ...chatgptMobileTemplates(),
-  {
-    id: "chatgpt-work",
-    label: "ChatGPT Work",
-    description:
-      "ChatGPT's work mode on the web: the Codex connector, ChatGPT's widget host.",
-    seed: (opts) => {
-      const base = emptyHostConfigInputV2({
-        hostStyle: "chatgpt-work",
-        modelId: "openai/gpt-6-luna",
-        temperature: 0.7,
-        requireToolApproval: false,
-        progressiveToolDiscovery: true,
-      });
-      const theme = opts?.theme ?? DEFAULT_SEED_THEME;
-      // The Codex connector's handshake: form elicitation, the OpenAI form
-      // extension and the Skybridge MIME type.
-      base.clientCapabilities = {
-        extensions: {
-          [MCP_UI_EXTENSION_ID]: {
-            mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE, "text/html+skybridge"],
-          },
-          "openai/elicitation": { form: {} },
-        },
-        experimental: {
-          "openai/visibility": { enabled: true },
-        },
-        elicitation: { form: {} },
-      };
-      base.hostCapabilitiesOverride = {
-        openLinks: {},
-        serverTools: {},
-        serverResources: {},
-        logging: {},
-        message: {},
-        updateModelContext: {},
-      };
-      base.hostContext = {
-        theme,
-        displayMode: "inline",
-        availableDisplayModes: ["inline", "fullscreen"],
-        containerDimensions: { height: 400, maxWidth: 768 },
-        locale: "en-US",
-        timeZone: "America/Los_Angeles",
-        userAgent: "chatgpt",
-        platform: "web",
-        deviceCapabilities: { touch: false, hover: true },
-        safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
-      };
-      base.mcpProfile = {
-        profileVersion: 1,
-        // MCPJam policy, never sent to a server: ChatGPT Work receives MCP
-        // Events by webhook only (CHATGPT_PROFILE in the SDK).
-        extensions: {
-          [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
-        },
-        mcpProtocolVersion: "auto",
-        // From OpenAI's published Apps SDK auth docs, as on the chatgpt
-        // template.
-        toolResultAuthChallenge: "prompt",
-        initialize: {
-          supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-          clientInfo: { name: "openai-mcp (Codex)", version: "1.0.0" },
-        },
-        apps: {
-          // The chatgpt web preset.
-          pluginExtensions: {
-            capabilities: {
-              fileResources: false,
-              fileViewers: false,
-              localFiles: false,
-              mentions: false,
-            },
-            enabled: true,
-          },
-          modelContextPolicy: { ...CHATGPT_MODEL_CONTEXT_POLICY },
-          uiInitialize: {
-            hostInfo: { name: "chatgpt", version: "unknown" },
-          },
-          mcpAppsOverrides: {
-            safeAreaInsets: true,
-            availableDisplayModes: ["inline", "fullscreen"],
-            hostContextChanged: true,
-            openLinks: true,
-            serverTools: true,
-            serverResources: true,
-            logging: true,
-            updateModelContext: true,
-            message: true,
-            sandboxPermissions: true,
-            cspFrameDomains: true,
-            cspBaseUriDomains: true,
-            cspConnectDomains: {
-              fetch: true,
-              xhr: true,
-              websocket: true,
-            },
-            cspResourceDomains: {
-              script: true,
-              stylesheet: true,
-              image: true,
-              font: true,
-              media: true,
-            },
-            toolResult: { structuredContent: true },
-            downloadFile: true,
-          },
-          compatRuntime: {
-            openaiApps: true,
-            // Same shim as the chatgpt template: only the height form is
-            // missing.
-            openaiAppsOverrides: {
-              notifyIntrinsicHeight: false,
-            },
-          },
-          sandbox: {
-            csp: {
-              mode: "declared",
-              // Same baseline as the chatgpt template.
-              cspDirectives: {
-                "frame-src": ["'self'", "data:", "blob:"],
-              },
-            },
-            // Both granted when declared while every never-declared foil was
-            // denied.
             permissions: {
               mode: "custom",
               allow: { microphone: true, clipboardWrite: true },
@@ -1957,146 +1905,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
-  {
-    id: "chatgpt-work-desktop",
-    label: "ChatGPT Work Desktop",
-    description:
-      "ChatGPT's work mode in the desktop app: the Codex connector, the desktop widget host.",
-    seed: (opts) => {
-      const base = emptyHostConfigInputV2({
-        hostStyle: "chatgpt-work-desktop",
-        modelId: "openai/gpt-6-luna",
-        temperature: 0.7,
-        requireToolApproval: false,
-        progressiveToolDiscovery: true,
-      });
-      const theme = opts?.theme ?? DEFAULT_SEED_THEME;
-      // The Codex connector's handshake, as on the chatgpt-work template.
-      base.clientCapabilities = {
-        extensions: {
-          [MCP_UI_EXTENSION_ID]: {
-            mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE, "text/html+skybridge"],
-          },
-          "openai/elicitation": { form: {} },
-        },
-        experimental: {
-          "openai/visibility": { enabled: true },
-        },
-        elicitation: { form: {} },
-      };
-      base.hostCapabilitiesOverride = {
-        openLinks: {},
-        serverTools: {},
-        serverResources: {},
-        logging: {},
-        message: {},
-        updateModelContext: {},
-      };
-      base.hostContext = {
-        theme,
-        displayMode: "inline",
-        availableDisplayModes: ["inline", "fullscreen"],
-        containerDimensions: { height: 400, maxWidth: 768 },
-        locale: "en-US",
-        timeZone: "America/Los_Angeles",
-        userAgent: "chatgpt",
-        platform: "desktop",
-        deviceCapabilities: { touch: false, hover: true },
-        safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
-      };
-      base.mcpProfile = {
-        profileVersion: 1,
-        // MCPJam policy: webhook-only MCP Events, as on the `chatgpt-work`
-        // template.
-        extensions: {
-          [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
-        },
-        mcpProtocolVersion: "auto",
-        // From OpenAI's published Apps SDK auth docs, as on the chatgpt
-        // template.
-        toolResultAuthChallenge: "prompt",
-        initialize: {
-          supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-          clientInfo: { name: "openai-mcp (Codex)", version: "1.0.0" },
-        },
-        apps: {
-          // Mentions and the file extensions are available in the desktop
-          // app, so every extension is on, as on the codex template.
-          pluginExtensions: { enabled: true },
-          // A newer desktop build than the chatgpt-desktop template's.
-          uiInitialize: {
-            hostInfo: { name: "chatgpt", version: "26.1106.51428" },
-          },
-          mcpAppsOverrides: {
-            safeAreaInsets: true,
-            availableDisplayModes: ["inline", "fullscreen"],
-            hostContextChanged: true,
-            openLinks: true,
-            serverTools: true,
-            serverResources: true,
-            logging: true,
-            updateModelContext: true,
-            message: true,
-            // `hostCapabilities.sandbox` carries `csp` only, although
-            // clipboard write is honored.
-            sandboxPermissions: false,
-            cspFrameDomains: true,
-            cspBaseUriDomains: true,
-            cspConnectDomains: {
-              fetch: true,
-              xhr: true,
-              websocket: true,
-            },
-            cspResourceDomains: {
-              script: true,
-              stylesheet: true,
-              image: true,
-              font: true,
-              media: true,
-            },
-            toolResult: { structuredContent: true },
-            downloadFile: false,
-          },
-          compatRuntime: {
-            openaiApps: true,
-            // Same subset as the chatgpt-desktop template.
-            openaiAppsOverrides: {
-              uploadFile: false,
-              selectFiles: false,
-              getFileDownloadUrl: false,
-              requestCheckout: false,
-              setOpenInAppUrl: false,
-              notifyIntrinsicHeight: false,
-            },
-          },
-          sandbox: {
-            csp: {
-              mode: "declared",
-              // Same baseline as the chatgpt template.
-              cspDirectives: {
-                "frame-src": ["'self'", "data:", "blob:"],
-              },
-            },
-            // Clipboard write is granted when declared and refused in the
-            // control run. Microphone is `declared-denied`.
-            permissions: { mode: "custom", allow: { clipboardWrite: true } },
-            browserStorage: {
-              localStorage: true,
-              sessionStorage: true,
-              indexedDB: true,
-            },
-            sandboxAttrs: [
-              "allow-forms",
-              "allow-popups",
-              "allow-popups-to-escape-sandbox",
-            ],
-            sameOriginAppIframe: true,
-          },
-        },
-      };
-      return base;
-    },
-  },
+  ...chatgptMobileTemplates(),
   {
     id: "mistral",
     label: "Mistral",
@@ -2157,15 +1966,24 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // client (verdict `not-sent`), so `refetches` was never asked.
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-          clientInfo: { name: "mcp", version: "0.1.0" },
+          // Run B5VH-PEQZ: Le Chat opened with `server/discover` and sent
+          // this identity. The older legacy `initialize` capture sent `mcp`.
+          clientInfo: {
+            name: "mistral-mcp-client",
+            title: "Mistral AI",
+            version: "1.0",
+          },
         },
         apps: {
           uiInitialize: {
             hostInfo: { name: "Le Chat", version: "1.0.0" },
           },
+          // Run B5VH-PEQZ: a widget call to a model-only tool
+          // was refused (-32603, "not callable by MCP apps").
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
-            // The 2026-09-02 capture omits `hostContext.safeAreaInsets` entirely.
-            safeAreaInsets: false,
+            // Correction: sent, all four 0. The earlier probe omitted it.
+            safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: true,
             toolCancelled: false,
@@ -2175,9 +1993,21 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            // The widget's resources/list failed: -32603.
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            // The model saw both context updates on its next turn.
+            contextDelivery: true,
             message: true,
+            // ui/initialize advertises text and image.
+            messageContent: {
+              text: true,
+              image: true,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: true,
             // Flipped by the 2026-08-25 paired capture. Le Chat ships no
             // baseline allowlist of its own, so every canary that loaded did
@@ -2218,11 +2048,15 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             csp: {
               mode: "declared",
             },
+            // Declared microphone and clipboard write worked while
+            // the undeclared camera and geolocation were denied.
             permissions: {
               mode: "custom",
-              allow: { clipboardWrite: true },
+              allow: { clipboardWrite: true, microphone: true },
             },
             sandboxAttrs: ["allow-forms"],
+            // The App ran on its own web-sandbox.mistralusercontent.com origin.
+            sameOriginAppIframe: true,
             // All three browser storage APIs were readable and writable from
             // inside the widget sandbox.
             browserStorage: {
@@ -2273,12 +2107,14 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // policy and does not appear in the MCP initialize handshake.
       base.progressiveToolDiscovery = true;
 
-      // Goose's captured `ui/initialize` response only advertised
-      // `openLinks`. It rendered the View and supplied rich HostContext,
-      // but did not claim serverTools, resources, logging, message, or
-      // updateModelContext.
+      // Goose accepted text ui/message in MZTT-MB84. Delivery mode is unknown.
+      // serverResources and logging: advertised.
       base.hostCapabilitiesOverride = {
         openLinks: {},
+        serverTools: {},
+        serverResources: {},
+        logging: {},
+        message: { text: {} },
       };
 
       base.hostContext = {
@@ -2289,7 +2125,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
         platform: GOOSE_PLATFORM,
         deviceCapabilities: { touch: false, hover: true },
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
@@ -2307,38 +2143,69 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         },
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
-          clientInfo: { name: "goose-desktop", version: "1.38.0" },
+          clientInfo: { name: "goose-app", version: "1.63.0" },
         },
         apps: {
           uiInitialize: {
             hostInfo: { name: "MCP-UI Host", version: "1.0.0" },
           },
+          // Run AJMB-SK5W: a widget call to a model-only tool
+          // was refused (-32602).
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
+            // Sent, all four 0.
+            safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
             toolCancelled: false,
-            hostContextChanged: false,
+            hostContextChanged: true,
             resourceTeardown: false,
             toolInfo: true,
             openLinks: true,
-            serverTools: false,
-            serverResources: false,
-            logging: false,
+            serverTools: true,
+            // Correction: both advertised in `hostCapabilities`.
+            serverResources: true,
+            // The widget's resources/list got an answer with no resource list.
+            serverResourcesList: false,
+            logging: true,
+            // Not advertised, so `contextDelivery` stays unwritten.
             updateModelContext: false,
-            message: false,
+            message: true,
+            // ui/initialize advertises text only.
+            messageContent: {
+              text: true,
+              image: false,
+              audio: false,
+              resource: false,
+              resourceLink: false,
+            },
             sandboxPermissions: false,
-            cspFrameDomains: false,
-            cspBaseUriDomains: false,
+            // Correction: in the paired run all ten loaded only once
+            // declared (`paired-transition`). The old false values were from
+            // a run before paired runs existed.
+            cspFrameDomains: true,
+            cspBaseUriDomains: true,
             cspConnectDomains: {
-              fetch: false,
-              xhr: false,
+              fetch: true,
+              xhr: true,
+              websocket: true,
             },
             cspResourceDomains: {
-              script: false,
-              stylesheet: false,
-              image: false,
-              font: false,
-              media: false,
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
             },
             resourcePrefersBorder: true,
             downloadFile: false,
@@ -2347,6 +2214,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           },
           compatRuntime: { openaiApps: false },
           sandbox: {
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
               cspDirectives: {
@@ -2710,11 +2578,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           // extensions. The plugin extension host answers
           // `openai/elicitation/create`, so mirror the real client; turning
           // the client's plugin extensions (or forms) off removes both.
-          "openai/elicitation": { form: {} },
+          "openai/elicitation": { form: {}, userVerification: {} },
           "openai/form": {},
         },
-        // Form only: on 2026-10-12 URL elicitation failed with -32600.
-        elicitation: { form: {} },
+        elicitation: { form: {}, url: {} },
+        experimental: { "openai/visibility": { enabled: true } },
       };
       base.hostContext = {
         theme: "dark",
@@ -2747,15 +2615,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           },
         },
         apps: {
-          // Both name and version are now probed: the latest capture
-          // reported `chatgpt` 26.1103.60933 (the backend catalog's `codex`
-          // row). That replaces the ASSUMED 26.928.20710, a deliberate bump
-          // past the then-latest capture to OpenAI's documented minimum
-          // desktop build for the DevDay 2026 extensions (mcp-extensions
-          // patterns.md), which Apps such as Bits & Bolts check before
-          // enabling themselves. The probed build is past that minimum.
           uiInitialize: {
-            hostInfo: { name: "chatgpt", version: "26.1120.50957" },
+            hostInfo: { name: "chatgpt", version: "26.1212.21740" },
           },
           // OpenAI plugin extensions are on by default for Codex; each one
           // can be switched off in the client's Apps tab.
@@ -2774,9 +2635,13 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             },
             // Clipboard write is granted when declared (`paired-transition`);
             // it has not been stable across captures, so re-check it on every
-            // probe. Microphone was `declared-denied`, and on 26.1120.50957
-            // it asked (`prompt`).
-            permissions: { mode: "custom", allow: { clipboardWrite: true } },
+            // probe. In run 7481-N422 (26.1215) microphone worked too (`prompt`);
+            // that run's control was too old to show whether Codex read the
+            // declaration.
+            permissions: {
+              mode: "custom",
+              allow: { clipboardWrite: true, microphone: true },
+            },
             // All three browser storage APIs were readable and writable from
             // inside the widget sandbox. Not an MCP concept — the MCP Apps
             // spec says nothing about storage.
@@ -2789,6 +2654,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             // real origin of its own.
             sameOriginAppIframe: true,
           },
+          // Run 7481-N422: a widget call to a model-only tool
+          // reached the server.
+          blockModelOnlyCalls: false,
           mcpAppsOverrides: {
             // Correction: absent through 2026-09-02; the 2026-09-29 capture
             // (Codex 0.158) sends `hostContext.safeAreaInsets`, all zeros.
@@ -2799,8 +2667,12 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            // The widget's resources/list came back empty.
+            serverResourcesList: false,
             logging: true,
             updateModelContext: true,
+            // The model saw only the latest of two context updates.
+            contextDelivery: true,
             message: true,
             toolInfo: false,
             // Both advertised from 26.1120.50957.
@@ -2914,6 +2786,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
+  githubCopilotTemplate,
   {
     id: "copilot-cli",
     label: "GitHub Copilot CLI",
@@ -3537,7 +3410,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         initialize: {
           // ONE observed negotiation, not a ladder probe.
           supportedProtocolVersions: ["2025-11-25"],
-          clientInfo: { name: "google-adk", version: "2.14.1" },
+          clientInfo: { name: "google-adk", version: "2.16.1" },
         },
         apps: {
           // `ui/initialize` answers the widget runtime name; the product name
@@ -3563,20 +3436,29 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             // while `self.origin` is `https://www.gstatic.com`.
             sameOriginAppIframe: true,
           },
+          // A widget call to a model-only tool was refused with a
+          // generic -32603 and never reached the server.
+          blockModelOnlyCalls: true,
           mcpAppsOverrides: {
             openLinks: true,
             logging: true,
             message: true,
             serverResources: true,
-            // Absent from `hostCapabilities` — a positive signal.
-            serverTools: false,
+            // The widget's resources/list failed: -32601 Method not found.
+            serverResourcesList: false,
+            // Correction: advertised in `hostCapabilities`.
+            serverTools: true,
+            // Absent from `hostCapabilities`, a positive signal rather than a
+            // probe gap, so `contextDelivery` stays unwritten.
             updateModelContext: false,
             downloadFile: false,
             sandboxPermissions: false,
             toolInfo: true,
             // Paired CSP probe: every connect and resource subtype and the
-            // frame directive honored the declaration; `base-uri` refused it.
-            // The host enforces all of this while advertising no sandbox.
+            // frame directive honored the declaration. The host enforces all of
+            // this while advertising no sandbox. Run 2E88-130J read websocket
+            // `declared-blocked` beside passing fetch and xhr; one directive
+            // cannot split, so connect stays as first measured until a re-run.
             cspConnectDomains: { fetch: true, xhr: true, websocket: true },
             cspResourceDomains: {
               script: true,
@@ -3586,8 +3468,20 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               media: true,
             },
             cspFrameDomains: true,
-            cspBaseUriDomains: false,
-            toolResult: { structuredContent: true },
+            // Correction: `base-uri` honored the declaration in run 2E88-130J
+            // (`paired-transition`); the first capture read `declared-blocked`.
+            cspBaseUriDomains: true,
+            // All five content kinds reached the widget unchanged.
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
             resourcePrefersBorder: true,
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             safeAreaInsets: false,
@@ -3769,8 +3663,13 @@ export function seedFromHostTemplate(
   id: HostTemplateId,
   opts?: SeedHostTemplateOptions
 ): SeededHostConfigInput {
+  const error = retiredTemplateError(id);
+  if (error) throw new Error(error);
   const template = HOST_TEMPLATES.find((t) => t.id === id) ?? HOST_TEMPLATES[0];
-  return { ...template.seed(opts), runUnloadedToolCalls: template.id !== "vscode" };
+  return {
+    ...template.seed(opts),
+    runUnloadedToolCalls: template.id !== "vscode",
+  };
 }
 
 export const seedHostTemplate = seedFromHostTemplate;

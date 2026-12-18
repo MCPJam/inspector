@@ -184,6 +184,8 @@ The report opens on its scorecard. Evaluators are grouped by the stage of the [u
 
 When the iteration has a verified chain, a rail on the left lists the six stages, 01 to 06, and the scorecard opens on the stage where the chain broke. Without one, for example while the run is still going, the stages stack in order. **Configure test case evaluators**, under the scorecard, opens the case's evaluators in the case editor.
 
+Judge rows include a **What the judge saw** disclosure showing the message, tool-result, and screenshot counts sent to the judge, along with any omitted or shortened items and their original and sent sizes in KB. When evidence was shortened to fit, a **Graded on shortened evidence** badge appears on the grade. Select **Show exact text** inside the disclosure to inspect the exact text sent to the judge.
+
 {/* Screenshot: iteration report on the Scorecard tab with the stage rail open on Tool call and two evaluator rows showing Expected and Actual */}
 
 ### The trace and other tabs
@@ -198,6 +200,10 @@ The report's other tabs show the same iteration as evidence.
 | Trace | The timeline of turns, model calls and tool calls. |
 | Replay | Rendered MCP App views, when the run recorded them. |
 | Raw | The recorded data as JSON. |
+
+### Tool rename notices
+
+MCPJam keeps valid MCP tool names unchanged and renames a tool only when the model provider or harness rejects it (for example, due to length limits, disallowed characters, or name collisions). When any tool was renamed for an iteration, a warning banner appears above the tabs showing each original name, the model-facing name, and the rule that triggered the rename.
 
 ## Compare runs
 

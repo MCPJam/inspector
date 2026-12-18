@@ -2,7 +2,10 @@ import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, useNavigate } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import { UnavailableOrganizationDialog } from "../UnavailableOrganizationDialog";
+import {
+  isOrganizationRouteMemberAuthenticated,
+  UnavailableOrganizationDialog,
+} from "../UnavailableOrganizationDialog";
 
 type Props = ComponentProps<typeof UnavailableOrganizationDialog>;
 
@@ -150,5 +153,56 @@ describe("UnavailableOrganizationDialog", () => {
     render(<UnavailableOrganizationDialog {...input} />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(input.onContinue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("isOrganizationRouteMemberAuthenticated", () => {
+  it("returns false for a Convex-authenticated hosted guest without a WorkOS user", () => {
+    expect(
+      isOrganizationRouteMemberAuthenticated({
+        isConvexAuthenticated: true,
+        isWorkOsLoading: false,
+        hasWorkOsUser: false,
+        isMemberActor: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("returns false while WorkOS or the Convex member token swap is still settling", () => {
+    expect(
+      isOrganizationRouteMemberAuthenticated({
+        isConvexAuthenticated: true,
+        isWorkOsLoading: true,
+        hasWorkOsUser: true,
+        isMemberActor: true,
+      }),
+    ).toBe(false);
+    expect(
+      isOrganizationRouteMemberAuthenticated({
+        isConvexAuthenticated: true,
+        isWorkOsLoading: false,
+        hasWorkOsUser: true,
+        isMemberActor: false,
+      }),
+    ).toBe(false);
+    expect(
+      isOrganizationRouteMemberAuthenticated({
+        isConvexAuthenticated: true,
+        isWorkOsLoading: false,
+        hasWorkOsUser: true,
+        isMemberActor: undefined,
+      }),
+    ).toBe(false);
+  });
+
+  it("returns true only for a settled WorkOS member", () => {
+    expect(
+      isOrganizationRouteMemberAuthenticated({
+        isConvexAuthenticated: true,
+        isWorkOsLoading: false,
+        hasWorkOsUser: true,
+        isMemberActor: true,
+      }),
+    ).toBe(true);
   });
 });
