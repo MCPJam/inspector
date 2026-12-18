@@ -1,3 +1,4 @@
+import { getFunctionName } from "convex/server";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { createHmac } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
@@ -6,40 +7,63 @@ import { ConvexHttpClient } from "convex/browser";
 import { createSuiteRunRecorder } from "../recorder.js";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
-it("stops the replacement worker before iteration dispatch", async () => {
-  vi.stubEnv("CONVEX_HTTP_URL", "https://some.convex.site");
-  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-only-inspector-service-token");
-  const fixture = hostedFixture({
-    serverId: "server",
-    authorizationDigest: "a".repeat(64),
-  });
-  const convexClient = new ConvexHttpClient("https://some.convex.cloud");
-  vi.spyOn(convexClient, "query").mockResolvedValue({
-    runtimeSummary: { attemptId: "A" },
-  });
-  const mutation = vi
-    .spyOn(convexClient, "mutation")
-    .mockRejectedValue(new Error("Disposable run already started"));
-  const recorder = createSuiteRunRecorder({
-    convexClient,
-    runId: "run",
-    suiteId: "suite",
-    fixture,
-  });
-  await expect(
-    recorder.beginExecutionAttempt?.({
+it.each(["duplicate", "query timeout", "admission timeout"])(
+  "stops dispatch and only settles an unowned or matching startup: %s",
+  async (scenario) => {
+    vi.useFakeTimers();
+    vi.stubEnv("CONVEX_HTTP_URL", "https://some.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-only-inspector-service-token");
+    const fixture = hostedFixture({
+      serverId: "server",
+      authorizationDigest: "a".repeat(64),
+    });
+    const convexClient = new ConvexHttpClient("https://some.convex.cloud");
+    const stalled = new Promise<never>(() => {});
+    vi.spyOn(convexClient, "query").mockImplementation(async () => {
+      if (scenario === "query timeout") return stalled;
+      return scenario === "duplicate"
+        ? { runtimeSummary: { attemptId: "A" } }
+        : {};
+    });
+    const mutation = vi
+      .spyOn(convexClient, "mutation")
+      .mockImplementation(async () => undefined);
+    if (scenario === "admission timeout") mutation.mockReturnValueOnce(stalled);
+    const recorder = createSuiteRunRecorder({
+      convexClient,
+      runId: "run",
+      suiteId: "suite",
+      fixture,
+    });
+    const result = recorder.beginExecutionAttempt?.({
       caseCount: 1,
       repetitionCount: 1,
       renderConcurrencyLimit: 1,
       modelIdentifiers: [],
-    }),
-  ).resolves.toBe(false);
-  expect(mutation).toHaveBeenCalledOnce();
-});
+    });
+    await vi.advanceTimersByTimeAsync(2100);
+    await expect(result).resolves.toBe(false);
+    if (scenario === "duplicate") {
+      expect(mutation).not.toHaveBeenCalled();
+      return;
+    }
+    const [ref, args] = mutation.mock.calls.at(-1)!;
+    expect(getFunctionName(ref)).toBe("testSuites:updateTestSuiteRun");
+    expect(args).toEqual({
+      runId: "run",
+      status: "failed",
+      startupAttemptId:
+        scenario === "admission timeout"
+          ? mutation.mock.calls[0][1]?.attemptId
+          : expect.any(String),
+    });
+  },
+);
 
 it.each(["miss", "quarantine", "transport", "decode", "readback"])(
   "separates a clean miss from provider failures: %s",

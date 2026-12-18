@@ -84,6 +84,10 @@ type IterationStatus = ContractIterationStatus;
 // suite-run finalize so the dashboard can show why a run stopped.
 type RunStopReason = "user_cancelled" | "run_timeout" | "iteration_timeout";
 type ExecutionType = "model" | "model_free" | "harness";
+const failFixtureStartup = makeFunctionReference<
+  "mutation",
+  { runId: string; status: "failed"; startupAttemptId: string }
+>("testSuites:updateTestSuiteRun");
 const failNativeStart = makeFunctionReference<
   "mutation", { iterationId: string; attemptId: string; error: string }, boolean
 >("testSuites:failNativeIterationStart");
@@ -386,6 +390,19 @@ export const createSuiteRunRecorder = ({
       nativeStartRefusals.clear();
       const attemptId = randomUUID();
       requestedAttemptId = attemptId;
+      const stopStartup = async () => {
+        if (!fixture) return;
+        await runRuntimeTelemetry(
+          () =>
+            convexClient.mutation(failFixtureStartup, {
+              runId,
+              status: "failed",
+              startupAttemptId: attemptId,
+            }),
+          "[evals] Failed to settle disposable startup",
+        );
+        return false as const;
+      };
       try {
         const currentRunResult = await runRuntimeTelemetry(
           () =>
@@ -394,10 +411,10 @@ export const createSuiteRunRecorder = ({
         );
         if (!currentRunResult.ok) {
           runtimeAttemptFailure = currentRunResult.error;
-          if (fixture) return false;
-          return;
+          return stopStartup();
         }
         const currentRun = currentRunResult.value;
+        if (fixture && currentRun?.runtimeSummary?.attemptId) return false;
         const beginResult = await runRuntimeTelemetry(
           () =>
             convexClient.mutation("testSuites:beginEvalRuntimeAttempt" as any, {
@@ -412,14 +429,13 @@ export const createSuiteRunRecorder = ({
         );
         if (!beginResult.ok) {
           runtimeAttemptFailure = beginResult.error;
-          if (fixture) return false;
-          return;
+          return stopStartup();
         }
         runtimeAttempt = { attemptId, monotonicStartedAt: performance.now() };
       } catch (error) {
         runtimeAttemptFailure = error;
         warnRuntimeFailure("[evals] Failed to begin runtime telemetry", error);
-        if (fixture) return false;
+        return stopStartup();
       }
     },
     async startIteration({
