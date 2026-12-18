@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { ConvexError } from "convex/values";
 import { Button } from "@mcpjam/design-system/button";
 import { DialogFooter } from "@mcpjam/design-system/dialog";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Label } from "@mcpjam/design-system/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -15,6 +16,7 @@ import { formatRunCostEstimate, useJourneyRunCostEstimate } from "@/hooks/use-ru
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { isModelFree, type TestStep } from "@/shared/steps";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
+import { JOURNEY_TARGET_GUIDANCE } from "@/shared/journey-target-guidance";
 import type { BenchmarkCase } from "./authoring/journey-pin-api";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
@@ -28,11 +30,12 @@ const launchRefusals = new Map([
   ["JOURNEY_ACCESS_DENIED", "You don’t have access to run this Journey. Ask a project admin for access."],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "This setup doesn’t support this Journey. Choose another environment or scripted Journey."],
   ["JOURNEY_ISOLATION_BUSY", "This environment is busy. Wait for the other run to finish or choose another environment."],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", "Couldn’t set up isolation for this environment. Choose another environment or try again later."],
   ["IDEMPOTENCY_CONFLICT", "This request conflicts with an earlier launch. Check the Benchmark run history before starting another run."],
 ]);
 
-function launchRefusal(error: unknown) {
+type ReviewFailure = string | { unsupportedRevision: number };
+
+function launchRefusal(error: unknown, environmentRevision?: number): ReviewFailure | undefined {
   if (!(error instanceof Error)) return;
   const data = error instanceof ConvexError ? error.data : null;
   if (data?.code === "billing_limit_reached" || data?.code === "billing_feature_not_included") {
@@ -41,6 +44,9 @@ function launchRefusal(error: unknown) {
     return getBillingErrorMessage(new ConvexError({ ...data, message }), message);
   }
   if (!("code" in error) || typeof error.code !== "string") return;
+  if (error.code === "JOURNEY_ISOLATION_UNAVAILABLE" && environmentRevision !== undefined) {
+    return { unsupportedRevision: environmentRevision };
+  }
   if (error.code === "JOURNEY_STALE_PIN" && "reason" in error && error.reason === "JOURNEY_CAPABILITY_CHANGED") {
     return "The environment or grading changed. Review the updated estimate before selecting Run.";
   }
@@ -69,6 +75,7 @@ export function JourneyRunReview({
   onResult?: (suiteId: string, runId: string) => void;
 }) {
   const environmentLabel = useId();
+  const environmentError = useId();
   const hosted = isHostedMode();
   const canReview = hosted && pinned;
   const hasEffectiveChecks = Boolean(resolveCaseSuccessPredicates({
@@ -95,12 +102,16 @@ export function JourneyRunReview({
     ? journeyRunSelection(suite._id, target.environmentId, caseId, revisionId)
     : null;
   const [refresh, setRefresh] = useState(0);
-  const quote = useJourneyRunCostEstimate(awaitingConfirmation ? null : selection, target?.revision, refresh);
-  const capability = quote.estimate?.journeyCapability;
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ReviewFailure | null>(null);
+  const rejected = failure !== null && typeof failure !== "string" && failure.unsupportedRevision === target?.revision;
+  const quote = useJourneyRunCostEstimate(awaitingConfirmation || rejected ? null : selection, target?.revision, refresh);
+  const targetUnavailable = !!selection && !awaitingConfirmation &&
+    (rejected || quote.journeyRefusal === "JOURNEY_ISOLATION_UNAVAILABLE");
+  const capability = targetUnavailable ? undefined : quote.estimate?.journeyCapability;
   const [starting, setStarting] = useState(false);
   const lock = useRef(false);
   const launch = useJourneyRunLaunch(projectId, onResult);
+  const estimateRefusal = quote.journeyRefusal && launchRefusals.get(quote.journeyRefusal);
   const blockedReason = !hosted
     ? "Open this Journey on hosted MCPJam to run it."
     : !pinned
@@ -113,7 +124,7 @@ export function JourneyRunReview({
             ? attempt
               ? "The original environment isn’t available. Discard the attempt to choose another."
               : "Choose one environment to review its setup."
-            : quote.error ??
+            : estimateRefusal ?? quote.error ??
               (quote.status === "error" || (quote.status === "ready" && capability?.available !== true)
                 ? "Couldn’t confirm Journey support for this environment. Select Refresh estimate."
                 : quote.estimate?.coverage === "none"
@@ -151,7 +162,7 @@ export function JourneyRunReview({
       if (action === "check") {
         return setFailure("Couldn’t check for the run. Verify your Benchmark access, then select Check for run again.");
       }
-      const refusal = launchRefusal(error);
+      const refusal = launchRefusal(error, target?.revision);
       if (!refusal) return setFailure("Couldn’t confirm the launch. Select Check for run to look it up.");
       // A refused retry doesn't settle the original launch.
       if (attempt) setCheckedKey(attempt.key);
@@ -178,7 +189,12 @@ export function JourneyRunReview({
             }}
             disabled={!targets?.length || starting || !!attempt}
           >
-            <SelectTrigger id={environmentLabel} className="w-full min-w-0">
+            <SelectTrigger
+              id={environmentLabel}
+              className="w-full min-w-0"
+              aria-invalid={targetUnavailable || undefined}
+              aria-describedby={targetUnavailable ? environmentError : undefined}
+            >
               <SelectValue placeholder="Choose an environment" />
             </SelectTrigger>
             <SelectContent>
@@ -189,6 +205,7 @@ export function JourneyRunReview({
               ))}
             </SelectContent>
           </Select>
+          <FieldError id={environmentError}>{targetUnavailable && JOURNEY_TARGET_GUIDANCE}</FieldError>
         </div>
         <dl className="grid gap-2 text-sm">
           <div>
@@ -206,7 +223,7 @@ export function JourneyRunReview({
               )}
             </div>
           )}
-          {selection && !awaitingConfirmation && (
+          {selection && !awaitingConfirmation && !targetUnavailable && (
             <div>
               <dt className="text-muted-foreground">Estimated usage · 1 iteration</dt>
               <dd>{formatRunCostEstimate(quote)}</dd>
@@ -237,7 +254,9 @@ export function JourneyRunReview({
               : "This run can write to its isolated mock. Use test data."}
           </p>
         )}
-        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
+        {typeof failure === "string" && failure !== blockedReason && !targetUnavailable && (
+          <p role="alert" className="text-sm text-destructive">{failure}</p>
+        )}
         {awaitingConfirmation && !starting && !failure && (
           <p role="status" className="text-sm">Select Check for run to see if your launch started.</p>
         )}
@@ -254,7 +273,7 @@ export function JourneyRunReview({
             }}>Discard attempt</Button>
           </div>
         )}
-        {blockedReason && !awaitingConfirmation && (
+        {blockedReason && !awaitingConfirmation && !targetUnavailable && (
           <div className="space-y-2">
             <p role={quote.error ? "alert" : "status"} className="text-sm">
               {blockedReason}

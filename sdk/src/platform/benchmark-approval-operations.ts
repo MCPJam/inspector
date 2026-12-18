@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { planEvalBenchmarkSchema } from "./eval-benchmarks.js";
 import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
@@ -25,6 +26,7 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const request = z.strictObject({
+  skillScope: planEvalBenchmarkSchema.shape.skillScope,
   limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   verificationOf: id.optional(),
   approvedMock: z.strictObject({
@@ -64,7 +66,7 @@ export const requestBenchmarkApprovalOperation: PlatformOperation<
   name: "request_benchmark_approval",
   title: "Request Benchmark approval",
   description:
-    "Send the exact selection and hashes from the reviewed Benchmark plan. Only on the initial request, set limitMicros to the requested cumulative ceiling in millionths of a US dollar. Experiment and verification requests reuse the remaining balance. Save the request ID and check its status. This does not approve, launch or spend.",
+    "Send the exact selection, skillScope if present, and hashes from the reviewed Benchmark plan. Only on the initial request, set limitMicros to the requested cumulative ceiling in millionths of a US dollar. Experiment and verification requests reuse the remaining balance. Save the request ID and check its status. This does not approve, launch or spend.",
   inputSchema: request,
   readOnly: false,
   risk: "none",
