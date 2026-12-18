@@ -335,8 +335,15 @@ describe("eval launch server preflight", () => {
       expect(failure).toMatchObject({ code: "SERVER_UNREACHABLE" });
     });
 
-    it("returns the run a keyed retry started even after its source is gone", async () => {
-      readSourceRun = () => null;
+    it.each([
+      ["is gone", () => null],
+      [
+        "has grown too large to list its cases",
+        () => ({ suiteId: "suite-1", status: "failed" }),
+      ],
+    ])("returns the run a keyed retry started even after its source %s", async (_label, read) => {
+      readSourceRun = read;
+      readResumeSelection = () => null;
       const fallback = mocks.query.getMockImplementation()!;
       mocks.query.mockImplementation(async (name: unknown, args: unknown) =>
         name === "testSuites:findSuiteRunByIdempotencyKey"
@@ -357,7 +364,30 @@ describe("eval launch server preflight", () => {
       expect(prepared).toMatchObject({ runId: "run-1", deduped: true });
     });
 
-    it("leaves a source with no selection to the backend's refusal instead of counting the whole suite", async () => {
+    it.each(["completed", "failed", "cancelled", "timed_out"])(
+      "refuses a %s source too large to list its cases, before the cap is skipped",
+      async (status) => {
+        readSourceRun = () => ({ suiteId: "suite-1", status });
+        readResumeSelection = () => null;
+        const failure = await launch(disconnected(), {
+          resumeFromRunId: "run-stopped",
+        }).catch((error) => error);
+
+        expect(failure).toBeInstanceOf(WebRouteError);
+        expect(failure).toMatchObject({
+          status: 409,
+          message: expect.stringContaining("caseIds"),
+          details: { reason: "RESUME_SOURCE_TOO_LARGE" },
+        });
+        expect(mocks.mutation).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["still running", { status: "running" }],
+      ["that ran live skills", { status: "failed", manualSkills: true }],
+    ])("leaves a source %s to the backend's refusal", async (_label, run) => {
+      readSourceRun = () => ({ suiteId: "suite-1", ...run });
       readResumeSelection = () => null;
       const failure = await launch(disconnected(), {
         resumeFromRunId: "run-stopped",

@@ -3009,7 +3009,9 @@ describe("OrganizationsTab billing", () => {
 
     await waitFor(() => {
       expect(startPlanChange).toHaveBeenCalledWith(
-        expect.stringContaining("/organizations/org-1/billing"),
+        expect.stringContaining(
+          "/organizations/org-1/billing?plan_checkout_target=team_annual",
+        ),
         "team",
         "annual",
         { confirmPaidPlanChange: true },
@@ -3159,6 +3161,12 @@ describe("OrganizationsTab billing", () => {
       const expectedCall =
         openBilling === "portal" ? openPortal : openIntervalChangePortal;
       await waitFor(() => expect(expectedCall).toHaveBeenCalled());
+      if (openBilling === "interval") {
+        expect(openIntervalChangePortal).toHaveBeenCalledWith(
+          expect.stringContaining("plan_checkout_target=team_annual"),
+          "annual",
+        );
+      }
       expect(trackMock).toHaveBeenCalledWith(
         "billing_flow_failed",
         expect.objectContaining({ flow, failure_kind: "popup_blocked" }),

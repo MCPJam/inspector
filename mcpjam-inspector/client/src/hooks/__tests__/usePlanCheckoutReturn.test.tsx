@@ -8,7 +8,7 @@ const { toastSuccessMock, toastInfoMock, billing } = vi.hoisted(() => ({
     status: undefined as
       | { plan: string; billingInterval?: string | null }
       | undefined,
-    byOrg: {} as Record<string, { plan: string }>,
+    byOrg: {} as Record<string, { plan: string; billingInterval?: string }>,
   },
 }));
 
@@ -27,7 +27,17 @@ import {
   PLAN_CHECKOUT_PENDING_MESSAGE,
   PLAN_CHECKOUT_SUCCESS_MESSAGE,
   usePlanCheckoutReturn,
+  withPlanCheckoutTarget,
 } from "../usePlanCheckoutReturn";
+
+/** A finished checkout's params, as the backend returns them. */
+const bought = (plan: "pro" | "team", interval: "monthly" | "annual") => {
+  const url = new URL(
+    withPlanCheckoutTarget("https://app.test/", plan, interval),
+  );
+  url.searchParams.set("plan_checkout", "success");
+  return url.search;
+};
 
 function visit(search: string) {
   window.history.replaceState(null, "", `/organizations/org_1/plans${search}`);
@@ -43,8 +53,8 @@ afterEach(() => {
 
 describe("usePlanCheckoutReturn", () => {
   it("waits for billing to show the new plan before telling the person to go back to their agent", () => {
-    visit("?plan_checkout=success&tab=plans");
-    billing.status = { plan: "free" };
+    visit(`${bought("pro", "monthly")}&tab=plans`);
+    billing.status = { plan: "free", billingInterval: null };
     const { rerender } = renderHook(() => usePlanCheckoutReturn("org_1"));
     expect(toastInfoMock).toHaveBeenCalledWith(
       PLAN_CHECKOUT_PENDING_MESSAGE,
@@ -54,7 +64,7 @@ describe("usePlanCheckoutReturn", () => {
     // The marker is cleared, other params kept, so a reload says nothing.
     expect(window.location.search).toBe("?tab=plans");
 
-    billing.status = { plan: "pro" };
+    billing.status = { plan: "pro", billingInterval: "monthly" };
     rerender();
     expect(toastSuccessMock).toHaveBeenCalledTimes(1);
     expect(toastSuccessMock).toHaveBeenCalledWith(
@@ -63,9 +73,29 @@ describe("usePlanCheckoutReturn", () => {
     );
   });
 
+  it("confirms a plan that billing already shows on the first read", () => {
+    visit(bought("pro", "annual"));
+    billing.status = { plan: "pro", billingInterval: "annual" };
+    const { rerender } = renderHook(() => usePlanCheckoutReturn("org_1"));
+    rerender();
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a cancelled checkout's target and says nothing", () => {
+    visit("?plan_checkout_target=pro_monthly&tab=plans");
+    billing.status = { plan: "pro", billingInterval: "monthly" };
+    renderHook(() => usePlanCheckoutReturn("org_1"));
+    expect(toastInfoMock).not.toHaveBeenCalled();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?tab=plans");
+  });
+
   it("confirms only the organization whose checkout returned", () => {
-    visit("?plan_checkout=success");
-    billing.byOrg = { org_a: { plan: "free" }, org_b: { plan: "pro" } };
+    visit(bought("pro", "monthly"));
+    billing.byOrg = {
+      org_a: { plan: "free" },
+      org_b: { plan: "pro", billingInterval: "monthly" },
+    };
     const { rerender } = renderHook(
       ({ organizationId }) => usePlanCheckoutReturn(organizationId),
       { initialProps: { organizationId: "org_a" } },
@@ -74,13 +104,13 @@ describe("usePlanCheckoutReturn", () => {
     rerender({ organizationId: "org_b" });
     expect(toastSuccessMock).not.toHaveBeenCalled();
 
-    billing.byOrg.org_a = { plan: "pro" };
+    billing.byOrg.org_a = { plan: "pro", billingInterval: "monthly" };
     rerender({ organizationId: "org_b" });
     expect(toastSuccessMock).toHaveBeenCalledTimes(1);
   });
 
   it("waits for a paid organization's plan to change before confirming", () => {
-    visit("?plan_checkout=success");
+    visit(bought("team", "monthly"));
     billing.status = { plan: "pro", billingInterval: "monthly" };
     const { rerender } = renderHook(() => usePlanCheckoutReturn("org_1"));
     rerender();
@@ -93,7 +123,7 @@ describe("usePlanCheckoutReturn", () => {
   });
 
   it("confirms a billing interval change on the same plan", () => {
-    visit("?plan_checkout=success");
+    visit(bought("pro", "annual"));
     billing.status = { plan: "pro", billingInterval: "monthly" };
     const { rerender } = renderHook(() => usePlanCheckoutReturn("org_1"));
     rerender();

@@ -36,6 +36,7 @@ import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
 import { rerunRefusalError } from "./rerun-refusal.js";
 import { resumeRefusalError } from "./resume-refusal.js";
+import { launchServersChangedError } from "./launch-servers-changed.js";
 import { mockSignInRefusalError } from "./mock-sign-in-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
@@ -1097,6 +1098,7 @@ export const startSuiteRunWithRecorder = async ({
     }
     // A mock whose sign-in the person must fix: which one, and what to fix.
     throw (
+      launchServersChangedError(error) ??
       mockSignInRefusalError(error) ??
       codeEvaluatorRunRefusalError(error) ??
       error

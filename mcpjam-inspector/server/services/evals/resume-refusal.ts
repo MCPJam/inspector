@@ -27,6 +27,12 @@ const RESUME_REFUSALS: Record<
     code: ErrorCode.CONFLICT,
     fallback: "The run to resume is still in progress; resume it once it stops.",
   },
+  RESUME_LIVE_SKILLS_UNSUPPORTED: {
+    status: 409,
+    code: ErrorCode.CONFLICT,
+    fallback:
+      "A run with live server skills cannot be resumed. Start a new run instead.",
+  },
   RESUME_SCOPE_CONFLICT: {
     status: 400,
     code: ErrorCode.VALIDATION_ERROR,
@@ -69,4 +75,19 @@ export function resumeSourceNotFoundError(): WebRouteError {
   return new WebRouteError(entry.status, entry.code, entry.fallback, {
     reason: "RESUME_SOURCE_NOT_FOUND",
   });
+}
+
+/**
+ * The answer for a finished source run whose unfinished cases the backend does
+ * not list, because it has too many trials or cases to read at once. Nothing
+ * can check such a resume against the LLM-call cap or plan its accounts, and
+ * the backend would still launch it, so it is refused here.
+ */
+export function resumeSourceTooLargeError(): WebRouteError {
+  return new WebRouteError(
+    409,
+    ErrorCode.CONFLICT,
+    "That run is too large to resume. Start a run with caseIds for the cases you need.",
+    { reason: "RESUME_SOURCE_TOO_LARGE" },
+  );
 }
