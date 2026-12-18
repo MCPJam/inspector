@@ -1,4 +1,15 @@
 import type { MCPClientManager, ConnectionsByServerId } from "@mcpjam/sdk";
+const serverLabels = new WeakMap<MCPClientManager, Record<string, string>>();
+
+export function setManagerServerLabels(manager: MCPClientManager, names: Record<string, string>) {
+  serverLabels.set(manager, names);
+}
+
+export function managerServerLabel(manager: MCPClientManager, id: string) {
+  const names = serverLabels.get(manager);
+  return names && Object.hasOwn(names, id) ? names[id]?.trim() : undefined;
+}
+
 const connections = new WeakMap<MCPClientManager, ConnectionsByServerId>();
 const taskOwners = new WeakMap<MCPClientManager, Map<string, string>>();
 

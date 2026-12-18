@@ -1,9 +1,12 @@
+import { recoveryUpstream } from "./recovery-upstreams.mjs";
 // Loaded only by the isolated next start process in the auth smoke test.
 const realFetch = globalThis.fetch;
 const claimed = new Set();
 let attempt = 1;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
+  const recovery = recoveryUpstream(url, init);
+  if (recovery) return recovery;
   if (url.hostname === "slack.com") {
     if (url.pathname === "/api/reactions.get") {
       return Response.json({

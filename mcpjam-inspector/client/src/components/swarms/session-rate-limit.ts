@@ -57,6 +57,8 @@ import {
 const GENERIC_PROVIDER_LABEL = "Your provider";
 const APP_VIEW_REPLACED =
   /^(?:page\.evaluate:\s*)?(?:Error:\s*)?View replaced; list view tools again\b/i;
+const APP_VIEW_UNAVAILABLE =
+  /^(?:page\.evaluate:\s*)?(?:Error:\s*)?View is unavailable\b/i;
 
 /**
  * Display name of the provider behind a model id, or {@link
@@ -218,6 +220,7 @@ export function describeSwarmAttemptFailure(
   errorCode: string | null | undefined,
   providerLabel: string,
   messageCount?: number,
+  surface: "run-banner" | "session" | "session-with-replay" = "session",
 ): NormalizedError {
   const info = humanizeSwarmAttemptError(rawMessage, errorCode);
   const code = errorCode ?? info.code;
@@ -347,6 +350,24 @@ export function describeSwarmAttemptFailure(
   if (APP_VIEW_REPLACED.test(info.message)) {
     return {
       ...describeAsSlug("swarm/app_view_replaced"),
+      ...diagnostics,
+    };
+  }
+  if (APP_VIEW_UNAVAILABLE.test(info.message)) {
+    const summary = {
+      "run-banner":
+        "The session lost access to the MCP App view. Select a failed session to see its error details.",
+      session:
+        "The session lost access to the MCP App view. Copy the error details for support.",
+      "session-with-replay":
+        "The session lost access to the MCP App view. Open Replay to review recorded interactions.",
+    };
+    return {
+      ...fallback,
+      title: "App view unavailable",
+      oneLine: summary[surface],
+      likelyCauses: [],
+      nextSteps: [],
       ...diagnostics,
     };
   }

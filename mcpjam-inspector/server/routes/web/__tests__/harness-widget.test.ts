@@ -208,6 +208,67 @@ it("does not dispatch a model-only tool from an App", async () => {
   expect(state.gate).not.toHaveBeenCalled();
   expect(state.dispatch).not.toHaveBeenCalled();
 });
+it.each([true, false])("still gates model-only calls with the block off and approval %s", async (approved) => {
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  state.scope.mockResolvedValue({
+    ...await state.scope(),
+    hostConfig: { hostStyle: "claude", mcpProfile: { apps: { blockModelOnlyCalls: false } } },
+  });
+  if (!approved) state.gate.mockRejectedValue(new ExecutionControlError("approval_denied"));
+  const text = await (await request()).text();
+  expect(text).toContain(approved ? '"type":"result"' : '"type":"error"');
+  expect(state.gate).toHaveBeenCalledTimes(1);
+  expect(state.dispatch).toHaveBeenCalledTimes(approved ? 1 : 0);
+});
+it("rechecks a newly enabled widget block after approval", async () => {
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  const scope = await state.scope();
+  state.scope.mockResolvedValue({
+    ...scope,
+    hostConfig: { hostStyle: "claude", mcpProfile: { apps: { blockModelOnlyCalls: false } } },
+  });
+  state.gate.mockImplementation(async ({ dispatch, operation }) => {
+    state.scope.mockResolvedValue(scope);
+    return dispatch(async () => {}, operation);
+  });
+  expect(await (await request()).text()).toContain('"type":"error"');
+  expect(state.gate).toHaveBeenCalledTimes(1);
+  expect(state.dispatch).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("rechecks widget blocking (%s) after continuation approval", async (block) => {
+  const scope = await state.scope();
+  const setBlock = (value: boolean) => state.scope.mockResolvedValue({
+    ...scope,
+    chatSessionId: "chat",
+    hostConfig: {
+      hostStyle: "claude",
+      clientCapabilities: { elicitation: { form: {} } },
+      mcpProfile: { apps: { blockModelOnlyCalls: value } },
+    },
+  });
+  setBlock(false);
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  const send = vi.fn(async () => ({ content: [] }));
+  state.inputGate.mockReturnValueOnce(async ({ send: approvedSend }: { send: () => Promise<unknown> }) => {
+    setBlock(block);
+    return approvedSend();
+  });
+  state.dispatch.mockImplementationOnce(async () => {
+    const aroundLeg: MrtrLegMiddleware = state.collect.mock.calls[0][2].aroundLeg;
+    return aroundLeg({
+      operationId: "widget",
+      round: 1,
+      request: { method: "tools/call", params: { name: "write" } },
+      send,
+    });
+  });
+  const text = await (await request(undefined, "1")).text();
+  expect(state.dispatch).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledTimes(block ? 0 : 1);
+  expect(text).toContain(block ? '"type":"error"' : '"type":"result"');
+});
+
 it("returns the unprojected App result only after the gate dispatches", async () => {
   const response = await request();
   expect(await response.text()).toContain('"_meta":{"private":"widget-only"}');

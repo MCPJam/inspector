@@ -153,6 +153,33 @@ export function liveSkillTarget(
 
 const receipt = z.object({ status: z.enum(["stored", "duplicate"]) });
 
+export async function writeSkillEvidence(scope: {
+  runId: string;
+  iterationId: string;
+  executionAttemptId: string;
+  serverId: string;
+  accountRef?: string;
+}, evidence: PreviewSkillEvidence) {
+  const response = await fetch(
+    new URL("/internal/v1/eval-server-skills/evidence", requireConvexHttpUrl()),
+    {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        ...serviceCredentialHeaders(),
+        "content-type": "application/json",
+      },
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({ ...scope, liveSkillsEnabled: true, evidence }),
+    },
+  );
+  if (!response.ok || !receipt.safeParse(await response.json()).success) {
+    throw unavailable(
+      "Could not record live skill evidence. Check the round before retrying.",
+    );
+  }
+}
+
 // One preparation per iteration. Prompt and widget follow-ups share their
 // trace ordinal. Split only the reads, retaining the same delivered catalog.
 export function previewSkillCapture(
@@ -217,34 +244,7 @@ export function previewSkillCapture(
           turnIndex,
           reads: reads.slice(start, end),
         };
-        const response = await fetch(
-          new URL(
-            "/internal/v1/eval-server-skills/evidence",
-            requireConvexHttpUrl(),
-          ),
-          {
-            method: "POST",
-            redirect: "error",
-            headers: {
-              ...serviceCredentialHeaders(),
-              "content-type": "application/json",
-            },
-            signal: AbortSignal.timeout(15_000),
-            body: JSON.stringify({
-              runId,
-              iterationId,
-              executionAttemptId,
-              serverId,
-              liveSkillsEnabled: true,
-              evidence,
-            }),
-          },
-        );
-        if (!response.ok || !receipt.safeParse(await response.json()).success) {
-          throw unavailable(
-            "Could not record live skill evidence. Check the round before retrying.",
-          );
-        }
+        await writeSkillEvidence({runId, iterationId, executionAttemptId, serverId}, evidence);
         start = end;
       }
     },

@@ -139,6 +139,7 @@ export interface StepExecutionState {
    * calls are not the agent's (see `pinned-call-grading.ts`).
    */
   pinnedCalls: PinnedCallRecord[];
+  reviewedToolChecks?: boolean;
   /**
    * Trace spans the engine recorded for the steps run so far. With `messages`
    * they are the evidence result and timing checks read — the same two

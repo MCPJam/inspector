@@ -233,6 +233,7 @@ type AppsDoc = {
   pluginExtensions?: NonNullable<
     NonNullable<HostConfigMcpProfileV1["apps"]>["pluginExtensions"]
   >;
+  blockModelOnlyCalls?: boolean;
   /**
    * Round-trips with `mcpProfile.apps.modelContextPolicy`, the client's
    * plugin App context budgets. Present only when the client saved one.
@@ -530,6 +531,10 @@ export function appsToJson(draft: HostConfigInputV2): AppsDoc {
   const pluginExtensions = draft.mcpProfile?.apps?.pluginExtensions;
   if (pluginExtensions !== undefined) {
     doc.pluginExtensions = pluginExtensions;
+  }
+  const blockModelOnlyCalls = draft.mcpProfile?.apps?.blockModelOnlyCalls;
+  if (blockModelOnlyCalls !== undefined) {
+    doc.blockModelOnlyCalls = blockModelOnlyCalls;
   }
   const modelContextPolicy = draft.mcpProfile?.apps?.modelContextPolicy;
   if (modelContextPolicy !== undefined) {
@@ -969,6 +974,9 @@ export function applyJsonToDraft(
   if (nextPluginExtensions !== undefined) {
     appsBlock.pluginExtensions = nextPluginExtensions;
   }
+  if (typeof parsed.blockModelOnlyCalls === "boolean") {
+    appsBlock.blockModelOnlyCalls = parsed.blockModelOnlyCalls;
+  }
   const nextModelContextPolicy = parseModelContextPolicyDoc(
     parsed.modelContextPolicy,
   );
@@ -984,19 +992,13 @@ export function applyJsonToDraft(
     ...baseProfile,
     apps: hasApps ? appsBlock : undefined,
   };
-  const hasInitialize =
-    nextProfile.initialize !== undefined &&
-    (nextProfile.initialize.clientInfo !== undefined ||
-      (nextProfile.initialize.supportedProtocolVersions &&
-        nextProfile.initialize.supportedProtocolVersions.length > 0));
-  const profileEmpty = !hasApps && !hasInitialize && !nextProfile.extensions;
 
   return {
     ...prev,
     clientCapabilities: nextCaps,
     hostCapabilitiesOverride: nextOverride,
     hostContext: nextHostContext,
-    mcpProfile: profileEmpty ? undefined : nextProfile,
+    mcpProfile: isMcpProfileEmpty(nextProfile) ? undefined : nextProfile,
   };
 }
 

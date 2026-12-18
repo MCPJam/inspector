@@ -43,7 +43,7 @@ export function launchRuns<TRun extends EvalSuiteRunListItem>(
 }
 
 export function resultCounts(iterations: readonly EvalIteration[]) {
-  const counts = { passed: 0, failed: 0, pending: 0, cancelled: 0, leftRecording: 0 };
+  const counts = { passed: 0, failed: 0, pending: 0, cancelled: 0, setupFailed: 0, leftRecording: 0 };
   for (const iteration of iterations) {
     const result = computeIterationResult(iteration);
     if (result === "passed") counts.passed++;
@@ -51,6 +51,7 @@ export function resultCounts(iterations: readonly EvalIteration[]) {
     else if (result === "cancelled") counts.cancelled++;
     // Finished, but neither passed nor failed: its script is out of date.
     else if (result === "left_recording") counts.leftRecording++;
+    else if (result === "setup_failed") counts.setupFailed++;
     else counts.pending++;
   }
   return counts;
@@ -70,12 +71,18 @@ export function measuredResultCounts(iterations: readonly EvalIteration[]) {
   );
 }
 
+export function passFraction(counts: ReturnType<typeof resultCounts>, size: number) {
+  const total = size - counts.setupFailed;
+  return total ? `${counts.passed}/${total}` : "—";
+}
+
 /** Match the overall result displayed for a case/client/model cell. */
 export function cellResult(iterations: readonly EvalIteration[]) {
   if (!iterations.length) return null;
   const counts = resultCounts(iterations);
   if (counts.pending) return "pending";
   if (counts.failed) return "failed";
+  if (counts.setupFailed) return "setup_failed";
   if (counts.leftRecording) return "left_recording";
   if (counts.cancelled) return "cancelled";
   return "passed";

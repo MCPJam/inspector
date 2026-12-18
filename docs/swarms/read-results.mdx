@@ -20,6 +20,8 @@ Open a run from **Swarms → Overview**. The overview shows findings and session
     A session marked **Didn't run** produced no conversation to assess. Read its reason before drawing a conclusion about your server. For example, if a model was unavailable, fix or change the environment and run again.
 
     In **Findings**, an **Unscored** goal has no result. On a session, **Inconclusive** means that grading couldn't reach a result, and **Not graded** means that the session wasn't graded. Open the session report to see what was recorded.
+
+    Sessions blocked by an unanswered tool or MCP App approval prompt are also excluded from server pass rates and appear as **Didn't run** or **Not graded**. Turn off **Require tool approval** on the client and run the swarm again. Intentional tool denials by a simulated user still count toward grading.
   </Step>
   <Step title="Read the conversation">
     In **Sessions**, pick an example behind the finding. Start with what the persona asked and how the assistant answered. In the task-board example, check whether the answer named the right board, included every blocked task, and called out unassigned items.
