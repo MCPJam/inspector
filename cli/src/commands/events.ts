@@ -20,6 +20,10 @@ import {
   renderEventsConformanceTable,
   runEventsConformanceForCli,
 } from "../lib/events-conformance.js";
+import {
+  assertConformanceTriggerOptions,
+  buildConformanceTrigger,
+} from "../lib/events-conformance-trigger.js";
 import { conformanceExitCode } from "../lib/conformance-exit-code.js";
 import { captureConformanceRunEvent } from "../lib/telemetry.js";
 import { setProcessExitCode, usageError } from "../lib/output.js";
@@ -27,7 +31,6 @@ import {
   addHostOption,
   addRetryOptions,
   addSharedServerOptions,
-  parseJsonRecord,
   parseNonNegativeInteger,
 } from "../lib/server-config.js";
 import {
@@ -340,6 +343,8 @@ export interface EventsConformanceOptions extends EventsTargetOptions {
   eventArgs?: string[];
   triggerTool?: string;
   triggerArgs?: string;
+  triggerUrl?: string;
+  triggerBody?: string;
   waitMs?: number;
   tlsCert?: string;
   tlsKey?: string;
@@ -362,6 +367,7 @@ function registerConformance(events: Command): void {
           .command("conformance")
           .description(
             "Run the profile-aware MCP Events conformance checks (MUST fails, SHOULD warns). " +
+              "The delivery checks need an event published during the run: pass --trigger-tool or --trigger-url. " +
               "Result JSON on stdout, a table on stderr. Exit 0 passed, 1 failed, 3 incomplete.",
           )
           .option(
@@ -380,9 +386,17 @@ function registerConformance(events: Command): void {
           )
           .option(
             "--trigger-tool <name>",
-            "A tool whose call makes the server emit a matching event (needed for the delivery checks)",
+            "A tool whose call makes the server emit a matching event. The delivery checks need a trigger: this or --trigger-url. Not with --trigger-url.",
           )
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
+          .option(
+            "--trigger-url <url>",
+            "POST to this http(s) URL to make the server emit a matching event, for servers that publish from upstream and have no such tool. Not with --trigger-tool.",
+          )
+          .option(
+            "--trigger-body <json>",
+            "JSON object sent as the body of the --trigger-url POST (default: empty body)",
+          )
           .option(
             "--wait-ms <ms>",
             "How long to wait for a delivery after triggering (default 5000)",
@@ -420,10 +434,7 @@ function registerConformance(events: Command): void {
     const eventArguments = parseConformanceEventArguments(options.eventArgs);
     const checkIds = parseConformanceCheckIds(options.checks);
     const receiverPlan = planConformanceReceiver(options);
-    if (options.triggerArgs !== undefined && !options.triggerTool) {
-      throw usageError("--trigger-args requires --trigger-tool.");
-    }
-    const triggerArgs = parseJsonRecord(options.triggerArgs, "--trigger-args") ?? {};
+    assertConformanceTriggerOptions(options);
     if (receiverPlan?.insecure) {
       ctx.warn(
         insecureModeWarning(
@@ -434,47 +445,23 @@ function registerConformance(events: Command): void {
     }
 
     captureConformanceRunEvent("events", "single");
-    const result = await withEventsConnection(options, ctx, (manager, serverId) =>
-      runEventsConformanceForCli({
+    const result = await withEventsConnection(options, ctx, (manager, serverId) => {
+      const triggerEvent = buildConformanceTrigger(options, ctx, { manager, serverId });
+      return runEventsConformanceForCli({
         manager,
         serverId,
         profile: ctx.profile.id,
         ...(receiverPlan ? { receiverPlan } : {}),
         eventArguments,
-        ...(options.triggerTool
-          ? {
-              triggerEvent: async (eventName: string) => {
-                const tool = options.triggerTool!;
-                ctx.status(`Triggering ${eventName} with tool ${tool}...`);
-                try {
-                  const outcome = (await manager.executeTool(
-                    serverId,
-                    tool,
-                    triggerArgs as never,
-                  )) as { isError?: unknown };
-                  if (outcome?.isError === true) {
-                    ctx.warn(`Warning: --trigger-tool ${tool} returned isError: true.`);
-                  }
-                } catch (error) {
-                  // A failed trigger means no delivery: the runner reports the
-                  // delivery checks as could-not-run rather than crashing.
-                  ctx.warn(
-                    `Warning: --trigger-tool ${tool} failed: ${
-                      error instanceof Error ? error.message : String(error)
-                    }`,
-                  );
-                }
-              },
-            }
-          : {}),
+        ...(triggerEvent ? { triggerEvent } : {}),
         ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
         ...(checkIds ? { checkIds } : {}),
         ...(options.heartbeatWaitMs !== undefined
           ? { pushHeartbeatWaitMs: options.heartbeatWaitMs }
           : {}),
         status: ctx.status,
-      }),
-    );
+      });
+    });
 
     writeEventsResult(result, ctx);
     ctx.status(renderEventsConformanceTable(result));
