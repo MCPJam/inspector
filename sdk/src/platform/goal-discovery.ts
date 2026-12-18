@@ -88,6 +88,7 @@ export const exploreEvalGoalsOperation = {
   description:
     "Preview one manual goal for free, or research public product terms using credits only after explicit permission. Never include private context. Reuse requestId on retry. Review before saving.",
   readOnly: false,
+  risk: "spend",
   permalink,
   inputSchema: exploreInput,
   async execute({ project: selector, ...body }, context) {
@@ -130,6 +131,7 @@ export const decideEvalGoalOperation = {
   description:
     "Only after explicit approval of the reviewed suggestion and final goal. Link a project goal or tool only when requested. Never pins or runs a Benchmark.",
   readOnly: false,
+  risk: "none",
   permalink,
   inputSchema: decideInput,
   async execute({ project: selector, ...body }, context) {
