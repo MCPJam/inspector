@@ -93,7 +93,7 @@ async function respond(
   if (!check) throw new Error("Missing skill authorization");
   await check();
   order.push(slot.phase);
-  const run = (key: string, args: Record<string, string>) => {
+  const run = (key: string, args: Record<string, string | string[]>) => {
     const execute = input.tools?.[key]?.execute;
     if (!execute) throw new Error("Missing tool: " + key);
     return execute(args, { toolCallId: key, messages: [], context: {} });
@@ -105,8 +105,23 @@ async function respond(
       k.includes("get_order"),
     );
     if (!key) throw new Error("Missing get_order");
+    const args = { names: [key] };
+    const load = { toolName: "load_mcp_tools", toolCallId: "load" };
+    const value = await run(load.toolName, args);
     expect(JSON.stringify(await run(key, { id: "O-104" }))).toContain("Packed");
-    return "O-104: Packed";
+    return [
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", ...load, input: args }],
+      },
+      {
+        role: "tool",
+        content: [
+          { type: "tool-result", ...load, output: { type: "json", value } },
+        ],
+      },
+      { role: "assistant", content: "O-104: Packed" },
+    ];
   }
   const result = await run("readSkillFile", { name, path: "routing.md" });
   const code = String(result).match(/R-[a-f0-9]{16}/)?.[0];
@@ -282,7 +297,9 @@ async function replay(
     });
     engine.mockImplementation(async (input: RunAssistantTurnOptions) => {
       const content = await respond(input, marker, order);
-      const newMessages = [{ role: "assistant", content }];
+      const newMessages = Array.isArray(content)
+        ? content
+        : [{ role: "assistant", content }];
       return {
         messages: [...input.messages, ...newMessages],
         newMessages,
@@ -320,6 +337,8 @@ async function replay(
       },
     });
     expect(order).toEqual(["fixed", "post", "persona", "simulation", "post"]);
+    const followUp: RunAssistantTurnOptions = engine.mock.calls[2][0];
+    expect(followUp.discoveryState?.loadedToolIds.size).toBe(1);
     const attempt = mutation.mock.calls.find(
       ([key]) => String(key) === "testSuites:beginEvalRuntimeAttempt",
     )?.[1]?.attemptId;
@@ -359,6 +378,7 @@ async function replay(
 
 it("replays pinned Orders A/A/B, refusing stale A before dispatch and recording only assistant turns", async () => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
+  vi.stubEnv("MCPJAM_PROGRESSIVE_TOOLS", "on");
   vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-service");
   const a = await replay(1, "R-a7979663c91c3321");
   expect(await replay(1, "R-a7979663c91c3321")).toEqual(a);

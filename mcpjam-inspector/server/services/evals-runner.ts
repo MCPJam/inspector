@@ -7828,7 +7828,7 @@ const runHostedIterationWithBrowser = async (
           }
         : {}),
       skills: turnSkills.skills,
-      priorMessages: [],
+      priorMessages: messageHistory,
       ...(builtInTools ? { builtInTools } : {}),
     });
     if (recorder?.journeySkillTarget) {
