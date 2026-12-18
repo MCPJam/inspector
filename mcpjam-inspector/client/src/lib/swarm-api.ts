@@ -335,6 +335,9 @@ export interface JourneySessionRow {
   personaRefId?: string;
   /** Parent journey run — required for `buildSwarmPath` session deep links. */
   journeyRunId?: string;
+  swarmRunGroupId?: string;
+  swarmName?: string;
+  runStartedAt?: number;
   journeyRefId?: string;
   status?: string;
   modelId?: string;
@@ -492,6 +495,9 @@ export interface SwarmOverviewTrendPoint {
   passRate: number;
 }
 
+/** A run's place in the backend's page order; a page reads the runs after it. */
+export type SwarmOverviewCursor = { createdAt: number; creationTime: number };
+
 export interface SwarmOverview {
   runs: SwarmOverviewRun[];
   /**
@@ -501,6 +507,11 @@ export interface SwarmOverview {
    */
   swarmRuns: SwarmOverviewSwarmRun[];
   runsConsidered: number;
+  /**
+   * `before` for the next, older page; null on the last page. Absent from a
+   * backend that predates paging, which answers one page.
+   */
+  continueBefore?: SwarmOverviewCursor | null;
   goalCompletion: {
     gradedCount: number;
     passedCount: number;
@@ -728,6 +739,8 @@ export interface SwarmSessionMetricsPoint {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
 }
 
@@ -749,6 +762,8 @@ export interface SwarmSessionMetrics {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
   tokenSampleCount: number;
   trend: SwarmSessionMetricsPoint[];
@@ -842,6 +857,13 @@ export function groupSwarmSessionsByRun(
   rows: JourneySessionRow[],
 ): SwarmSessionRunGroup[] {
   return groupSwarmSessionsByKey(rows, (row) => row.journeyRunId);
+}
+
+/** Separate legacy runs and orphan transcripts when the launch is unknown. */
+export function groupSwarmSessionsByLaunch(rows: JourneySessionRow[]) {
+  return groupSwarmSessionsByKey(rows, (row) =>
+    row.swarmRunGroupId ?? (row.journeyRunId ? `run:${row.journeyRunId}` : `thread:${row.id}`),
+  );
 }
 
 /** Cluster flat session pages by goal (`journeyRefId`, newest group first). */

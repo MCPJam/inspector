@@ -193,7 +193,7 @@ Always disconnect servers when you're done, especially in tests. This cleans up 
 const manager = new MCPClientManager({
   math: {
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-everything"],
+    args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
   },
   asana: {
     url: "https://mcp.asana.com/sse",
@@ -226,12 +226,32 @@ const allTools = await manager.getTools();
 You can call tools without involving an LLM, useful for unit tests:
 
 ```typescript
-// Direct tool execution
-const result = await manager.executeTool("math", "add", { a: 5, b: 3 });
-console.log(result); // 8
+import { assertCallToolResult } from "@mcpjam/sdk";
 
-// Test your server's tools deterministically
-expect(result).toBe(8);
+// `executeTool` can also resolve to a task envelope, and a content block
+// can be an image or a resource, so narrow both before reading the text.
+const result = assertCallToolResult(
+  await manager.executeTool("math", "get-sum", { a: 5, b: 3 }),
+);
+const [block] = result.content;
+if (block.type !== "text") throw new Error("Expected a text block");
+console.log(block.text); // "The sum of 5 and 3 is 8."
+```
+
+In a Vitest or Jest test, assert on `block.text` deterministically:
+
+```typescript
+import { assertCallToolResult } from "@mcpjam/sdk";
+import { expect, test } from "vitest";
+
+test("get-sum adds two numbers", async () => {
+  const result = assertCallToolResult(
+    await manager.executeTool("math", "get-sum", { a: 5, b: 3 }),
+  );
+  const [block] = result.content;
+  if (block.type !== "text") throw new Error("Expected a text block");
+  expect(block.text).toBe("The sum of 5 and 3 is 8.");
+});
 ```
 
 ## Integration with HostRunner

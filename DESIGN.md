@@ -264,6 +264,12 @@ long-running, high-volume information legible rather than to decorate it.
 **Direction: refined minimalism. Cream paper + brown ink + one sharp orange. No
 glassy backdrops, no floaty shadows, sharp warm borders, generous space.**
 
+### Never be arbitrarily unique
+
+Reuse existing components and layouts for the same task across surfaces. When
+you improve a shared pattern, update the places that use it together. Adapt the
+layout where a surface's space or workflow requires it.
+
 ### How to use this file
 
 `design-system/src/tokens.css` is the single source of truth for the palette. The
@@ -356,12 +362,10 @@ drawing. Do not reuse them as a general accent palette.
 **Readiness forms** use MCPJam role tokens in both light and dark mode while
 retaining the directory submission layouts.
 
-**caniuse.dev loads on black.** The server paints caniuse.dev pages black in the
-HTML (`mcpjam-inspector/server/utils/caniuse-meta-tags.ts`), and
-`CaniuseLoadingScreen` keeps that black with a white spinner until the page
-renders. Both run before the caniuse.dev styles load, when role tokens still hold
-the app's light theme, so they use literal black and white. Use them only on
-that loading screen.
+**caniuse.dev follows the browser** unless the visitor chose Light or Dark.
+The server head and loading screen use literal white and black before the site
+palette loads. Keep the Paper and dark roles scoped to the site and its portals.
+The exported comparison image follows the site theme; capability images remain dark.
 
 **Two syntax palettes, and they are not interchangeable.** The `json-*` tokens
 belong to the JSON viewer alone. The `code-*` tokens serve multi-language code —

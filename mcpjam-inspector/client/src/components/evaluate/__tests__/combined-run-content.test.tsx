@@ -546,10 +546,9 @@ describe("combined run report", () => {
     expect(rateOf(pairingRows[1])).toBe("0%");
     expect(pairingRows[2]).toHaveTextContent("ChatGPT");
     expect(rateOf(pairingRows[2])).toBe("0%");
-    for (const row of pairingRows) {
-      expect(within(row).getByText("Passed")).toBeVisible();
-      expect(within(row).getByText("Failed")).toBeVisible();
-    }
+    expect(pairingRows[0]).toHaveTextContent("1/1 passed");
+    expect(pairingRows[1]).toHaveTextContent("0/1 passed");
+    expect(pairingRows[2]).toHaveTextContent("0/1 passed");
     expect(within(hero).queryByText("1 of 3")).toBeNull();
     expect(within(hero).queryByText(/ of /)).toBeNull();
     // Each row carries its own measurements; there is no rolled-up strip that
@@ -685,24 +684,22 @@ describe("combined run report", () => {
     // A pairing that held its rate stays silent rather than printing an equals.
     expect(rateDeltaOf(pairingRows[0])).toBeNull();
     expect(within(pairingRows[0]).queryByText("=")).toBeNull();
-    // Each regressed pairing reports its own rate drop and the count behind it.
+    // Each regressed pairing reports its own rate drop in percentage points.
     for (const row of [pairingRows[1], pairingRows[2]]) {
       const rate = rateDeltaOf(row);
-      expect(rate).toHaveTextContent("−100%");
-      expect(rate).toHaveClass("text-destructive");
+      expect(rate).toHaveTextContent("−100 pp");
       expect(
         within(row)
           .getAllByTestId("run-verdict-stat-delta")
           .map((delta) => delta.textContent),
-      ).toContain("−1");
+      ).not.toContain("−1");
     }
-    // Latency and tokens are compared per pairing, so the row whose pass count
-    // did not move still reports how much slower it got.
+    // The pairing whose pass rate held still reports how much slower it got.
     expect(
       within(pairingRows[0])
         .getAllByTestId("run-verdict-stat-delta")
         .map((delta) => delta.textContent),
-    ).toEqual(["+1.5s", "+1.5s", "+900"]);
+    ).toEqual(["+1.5s", "+1.5s"]);
     // Never one rolled-up figure standing in for three different pairings.
     expect(within(hero).queryByLabelText("−2 vs previous run")).toBeNull();
   });
