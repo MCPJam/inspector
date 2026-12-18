@@ -166,6 +166,23 @@ test("lets only the allowlisted files import playground-tools", async () => {
   );
 });
 
+test("checks shared modules for Playground-tool imports too", async () => {
+  const root = fixture({
+    [PAGE]: "export const page = 1;\n",
+    "client/src/components/playground-tools/index.ts":
+      "export const createPlaygroundTools = () => ({});\n",
+    "shared/tool-bridge.ts":
+      'import { createPlaygroundTools } from "@/components/playground-tools";\nexport const bridge = createPlaygroundTools();\n',
+    "client/src/components/hosted/StudyPage.tsx":
+      'import { bridge } from "@/shared/tool-bridge";\nexport const tools = bridge;\n',
+  });
+  const { toolImports } = await check(root, { toolImporters: [] });
+  assert.deepEqual(
+    toolImports.map(({ from }) => from),
+    ["shared/tool-bridge.ts"],
+  );
+});
+
 test("fails when an entry the guard starts from is gone", async () => {
   const root = fixture({ [PAGE]: "export const page = 1;\n" });
   await assert.rejects(

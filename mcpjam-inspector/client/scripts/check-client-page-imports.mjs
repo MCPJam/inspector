@@ -258,8 +258,10 @@ export async function checkClientPageImports({
     group,
     groupEntries(root, group, entries),
   ]);
+  // `shared/` too: a module there could pass a tool on to any importer.
   const candidates = [
     ...sourceFiles(root, "client/src"),
+    ...sourceFiles(root, "shared"),
     ...sourceFiles(root, "server/utils/browser-harness"),
   ].filter(
     (path) =>
