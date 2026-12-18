@@ -187,4 +187,108 @@ describe("resolveLimitPresentation", () => {
     expect(formatWaitDuration(120_000)).toBe("2m");
     expect(formatWaitDuration(7_200_000)).toBe("2h");
   });
+
+  it("preserves org-specific recovery URLs and falls back to registered billing/plans routes", () => {
+    const declinedWithUrl: LimitRefusal = {
+      version: 2,
+      code: "auto_topup_declined",
+      category: "credits",
+      title: "Card declined",
+      summary: "Update your card to continue.",
+      recovery: {
+        version: 2,
+        primaryAction: "update_card",
+        actor: "owner_or_admin",
+        targetUrl: "https://app.mcpjam.com/organizations/org_123/billing",
+      },
+    };
+    const withUrl = resolveLimitPresentation(declinedWithUrl, {
+      plan: "pro",
+      role: "owner",
+      activity: "evaluate",
+    });
+    expect(withUrl.primaryMove?.url).toBe(
+      "https://app.mcpjam.com/organizations/org_123/billing",
+    );
+
+    const declinedNoUrl: LimitRefusal = {
+      ...declinedWithUrl,
+      recovery: {
+        version: 2,
+        primaryAction: "update_card",
+        actor: "owner_or_admin",
+      },
+    };
+    const fallbackNoOrg = resolveLimitPresentation(declinedNoUrl, {
+      plan: "pro",
+      role: "owner",
+      activity: "evaluate",
+    });
+    expect(fallbackNoOrg.primaryMove?.url).toBe("/billing");
+
+    const fallbackWithOrg = resolveLimitPresentation(declinedNoUrl, {
+      plan: "pro",
+      role: "owner",
+      activity: "evaluate",
+      organizationId: "org_456",
+    });
+    expect(fallbackWithOrg.primaryMove?.url).toBe(
+      "/organizations/org_456/billing",
+    );
+
+    const freeEval = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "free",
+      role: "owner",
+      activity: "evaluate",
+    });
+    expect(freeEval.secondaryMove?.url).toBe("/upgrade");
+
+    const freeEvalWithOrg = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "free",
+      role: "owner",
+      activity: "evaluate",
+      organizationId: "org_456",
+    });
+    expect(freeEvalWithOrg.secondaryMove?.url).toBe(
+      "/organizations/org_456/plans",
+    );
+  });
+
+  it("strips backend-supplied use_byok actions on plan_limit refusals outside Playground", () => {
+    const planLimitWithByok: LimitRefusal = {
+      version: 2,
+      code: "generation_rate_limited",
+      category: "plan_limit",
+      title: "Daily generation limit reached",
+      summary: "Upgrade your plan for higher daily limits.",
+      recovery: {
+        version: 2,
+        primaryAction: "use_byok",
+        secondaryAction: "use_byok",
+        actor: "owner_or_admin",
+      },
+    };
+    const evalOwner = resolveLimitPresentation(planLimitWithByok, {
+      plan: "free",
+      role: "owner",
+      activity: "evaluate",
+    });
+    expect(evalOwner.primaryMove?.action).toBe("upgrade_plan");
+    expect(evalOwner.secondaryMove?.action).toBe("see_plans");
+
+    const evalMember = resolveLimitPresentation(planLimitWithByok, {
+      plan: "free",
+      role: "member",
+      activity: "evaluate",
+    });
+    expect(evalMember.primaryMove?.action).toBe("ask_owner");
+    expect(evalMember.secondaryMove?.action).toBe("copy_message");
+
+    const playgroundOwner = resolveLimitPresentation(planLimitWithByok, {
+      plan: "free",
+      role: "owner",
+      activity: "playground",
+    });
+    expect(playgroundOwner.primaryMove?.action).toBe("use_byok");
+  });
 });

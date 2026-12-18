@@ -106,6 +106,8 @@ export interface LimitViewerContext {
   plan: LimitViewerPlan;
   role: LimitViewerRole;
   activity: LimitActivity;
+  /** Optional organization ID used to build org-scoped billing/plans routes. */
+  organizationId?: string;
   /** Runtime flag from billing status; gates `Buy credits`. */
   topUpEligible?: boolean;
   /** True when the proactive 0-credit SidebarCredits spotlight already fired this reset cycle. */
@@ -256,17 +258,56 @@ function defaultLabelForAction(
   }
 }
 
+function billingUrl(ctx: LimitViewerContext): string {
+  return ctx.organizationId
+    ? `/organizations/${encodeURIComponent(ctx.organizationId)}/billing`
+    : "/billing";
+}
+
+function topUpUrl(ctx: LimitViewerContext): string {
+  return `${billingUrl(ctx)}?topup=open`;
+}
+
+function plansUrl(ctx: LimitViewerContext): string {
+  return ctx.organizationId
+    ? `/organizations/${encodeURIComponent(ctx.organizationId)}/plans`
+    : "/upgrade";
+}
+
+function isBillingRouteAction(action: LimitRefusalAction): boolean {
+  return (
+    action === "update_card" ||
+    action === "raise_budget" ||
+    action === "turn_on_auto_reload" ||
+    action === "view_usage"
+  );
+}
+
+function isBillingTargetUrl(url: string): boolean {
+  return /(?:^|\/)billing(?:[/?#]|$)/.test(url);
+}
+
 function buildMove(
   action: LimitRefusalAction,
   refusal: LimitRefusal,
   ctx: LimitViewerContext,
   labelOverride?: string,
-  urlOverride?: string,
+  fallbackUrl?: string,
 ): ResolvedLimitMove {
+  const recoveryUrl = refusal.recovery.targetUrl;
+  const shouldPreserveRecoveryUrl =
+    Boolean(recoveryUrl) &&
+    (action === refusal.recovery.primaryAction ||
+      (isBillingRouteAction(action) &&
+        recoveryUrl !== undefined &&
+        isBillingTargetUrl(recoveryUrl)));
+
   return {
     action,
     label: labelOverride ?? defaultLabelForAction(action, refusal, ctx),
-    url: urlOverride ?? refusal.recovery.targetUrl,
+    url: shouldPreserveRecoveryUrl
+      ? recoveryUrl
+      : (fallbackUrl ?? recoveryUrl),
   };
 }
 
@@ -296,7 +337,7 @@ export function resolveLimitPresentation(
           refusal,
           ctx,
           "Update card",
-          "/organization/billing",
+          billingUrl(ctx),
         )
       : buildMove("ask_owner", refusal, ctx, "Notify owner");
     const secondaryMove = !manager
@@ -358,7 +399,7 @@ export function resolveLimitPresentation(
           refusal,
           ctx,
           "Open billing",
-          "/organization/billing",
+          billingUrl(ctx),
         ),
         secondaryMove: byok
           ? buildMove("use_byok", refusal, ctx)
@@ -367,7 +408,7 @@ export function resolveLimitPresentation(
               refusal,
               ctx,
               "View usage",
-              "/organization/billing",
+              billingUrl(ctx),
             ),
         tertiaryLink: null,
         suppressDialog: false,
@@ -411,7 +452,7 @@ export function resolveLimitPresentation(
           refusal,
           ctx,
           "View usage",
-          "/organization/billing",
+          billingUrl(ctx),
         ),
         tertiaryLink: null,
         suppressDialog,
@@ -434,7 +475,7 @@ export function resolveLimitPresentation(
           ),
           secondaryMove: byok
             ? buildMove("use_byok", refusal, ctx)
-            : buildMove("see_plans", refusal, ctx, "See plans", "/plans"),
+            : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
           tertiaryLink: null,
           suppressDialog,
         };
@@ -470,11 +511,11 @@ export function resolveLimitPresentation(
               refusal,
               ctx,
               "Buy credits",
-              "/organization/billing?topup=open",
+              topUpUrl(ctx),
             )
           : byok
             ? buildMove("use_byok", refusal, ctx)
-            : buildMove("see_plans", refusal, ctx, "See plans", "/plans");
+            : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx));
         const tertiaryLink =
           canTopUp && ctx.autoReloadOffOnRepeatCycle
             ? buildMove(
@@ -482,7 +523,7 @@ export function resolveLimitPresentation(
                 refusal,
                 ctx,
                 "Or turn on auto-reload with a monthly limit",
-                "/organization/billing",
+                billingUrl(ctx),
               )
             : null;
         return {
@@ -517,14 +558,14 @@ export function resolveLimitPresentation(
             refusal,
             ctx,
             "Buy credits",
-            "/organization/billing?topup=open",
+            topUpUrl(ctx),
           )
         : buildMove(
             "view_usage",
             refusal,
             ctx,
             "View usage",
-            "/organization/billing",
+            billingUrl(ctx),
           );
       const secondaryMove =
         canTopUp && (ctx.autoReloadOff || ctx.autoReloadOffOnRepeatCycle)
@@ -533,7 +574,7 @@ export function resolveLimitPresentation(
               refusal,
               ctx,
               "Turn on auto-reload",
-              "/organization/billing",
+              billingUrl(ctx),
             )
           : byok
             ? buildMove("use_byok", refusal, ctx)
@@ -542,7 +583,7 @@ export function resolveLimitPresentation(
                 refusal,
                 ctx,
                 "View usage",
-                "/organization/billing",
+                billingUrl(ctx),
               );
       return {
         tone: "warning",
@@ -569,23 +610,61 @@ export function resolveLimitPresentation(
   }
 
   // Plan limits (BA-100: native harness trial, generation quota, etc.)
-  const primaryAction =
+  let primaryAction: LimitRefusalAction =
     refusal.recovery.primaryAction === "upgrade_plan" && !manager
       ? "ask_owner"
       : refusal.recovery.primaryAction;
+  if (primaryAction === "use_byok" && !byok) {
+    primaryAction = manager ? "upgrade_plan" : "ask_owner";
+  }
 
-  const secondaryAction =
+  let secondaryAction: LimitRefusalAction | undefined =
     refusal.recovery.secondaryAction ??
     (manager ? "see_plans" : "copy_message");
+  if (secondaryAction === "use_byok" && !byok) {
+    secondaryAction = manager ? "see_plans" : "copy_message";
+  }
+
+  const fallbackUrlForAction = (
+    action: LimitRefusalAction,
+  ): string | undefined => {
+    switch (action) {
+      case "upgrade_plan":
+        return "/upgrade";
+      case "see_plans":
+        return plansUrl(ctx);
+      case "buy_credits":
+        return topUpUrl(ctx);
+      case "update_card":
+      case "raise_budget":
+      case "turn_on_auto_reload":
+      case "view_usage":
+        return billingUrl(ctx);
+      default:
+        return undefined;
+    }
+  };
 
   return {
     tone: "warning",
     title: refusal.title,
     whatHappened: refusal.summary,
-    primaryMove: buildMove(primaryAction, refusal, ctx),
+    primaryMove: buildMove(
+      primaryAction,
+      refusal,
+      ctx,
+      undefined,
+      fallbackUrlForAction(primaryAction),
+    ),
     secondaryMove:
       secondaryAction && secondaryAction !== primaryAction
-        ? buildMove(secondaryAction, refusal, ctx)
+        ? buildMove(
+            secondaryAction,
+            refusal,
+            ctx,
+            undefined,
+            fallbackUrlForAction(secondaryAction),
+          )
         : null,
     tertiaryLink: null,
     retryAfterMs,

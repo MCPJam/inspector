@@ -63,19 +63,30 @@ export function showLimitToast(
           <p className="text-xs leading-relaxed text-muted-foreground">
             {resolved.whatHappened}
           </p>
-          {resolved.primaryMove && (
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 bg-foreground px-2.5 text-xs text-background hover:bg-foreground/90"
-              onClick={() => {
-                onAction?.(resolved.primaryMove!);
-                toast.dismiss(toastId);
-              }}
-            >
-              {resolved.primaryMove.label}
-            </Button>
-          )}
+          {resolved.primaryMove &&
+            (resolved.primaryMove.action === "retry_after_wait" ? (
+              <CooldownRetryButton
+                retryAfterMs={resolved.retryAfterMs ?? 0}
+                variant="default"
+                className="h-7 bg-foreground px-2.5 text-xs text-background hover:bg-foreground/90"
+                onRetry={() => {
+                  onAction?.(resolved.primaryMove!);
+                  toast.dismiss(toastId);
+                }}
+              />
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 bg-foreground px-2.5 text-xs text-background hover:bg-foreground/90"
+                onClick={() => {
+                  onAction?.(resolved.primaryMove!);
+                  toast.dismiss(toastId);
+                }}
+              >
+                {resolved.primaryMove.label}
+              </Button>
+            ))}
         </div>
       ),
     },

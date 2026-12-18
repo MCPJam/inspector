@@ -41,9 +41,12 @@ export function CooldownRetryButton({
     getSecondClockSnapshot,
     getSecondClockSnapshot,
   );
-  const remainingMs = paused
-    ? Math.max(0, retryAfterMs)
-    : Math.max(0, (deadlineSecond - nowSecond) * 1000);
+  const remainingMs =
+    retryAfterMs <= 0
+      ? 0
+      : paused
+        ? Math.max(0, retryAfterMs)
+        : Math.max(0, (deadlineSecond - nowSecond) * 1000);
   const coolingDown = remainingMs > 0;
 
   return (
