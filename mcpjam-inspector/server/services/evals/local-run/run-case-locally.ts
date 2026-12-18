@@ -14,10 +14,10 @@
  */
 
 import { randomUUID } from "node:crypto";
-import {
+import type {
   MCPClientManager,
-  type SuiteFileCaseEngine,
-  type SuiteFileCaseEngineIteration,
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineIteration,
 } from "@mcpjam/sdk";
 import {
   platformExecutionBudgetCeilings,
@@ -70,11 +70,15 @@ function localBudgets(iterationTimeoutMs?: number): ResolvedExecutionBudgets {
  * A case with saved replies (`inputAnswers`) runs on connections of its own
  * that answer the servers' questions with them, as in the app
  * (`local-run-manager.ts`). They reach the same servers with the same configs
- * as the caller's manager; the runner closes them when the case ends.
+ * as the caller's manager, on a manager the caller builds (this process is
+ * the caller's, not a hosted one); the runner closes them when the case ends.
  */
-function answerSavedQuestionsOn(base: MCPClientManager): void {
+function answerSavedQuestionsOn(
+  base: MCPClientManager,
+  createClientManager: () => MCPClientManager,
+): void {
   registerInputAnswerConnection(base, async (answers, serverIds) => {
-    const manager = new MCPClientManager({}, { lazyConnect: true });
+    const manager = createClientManager();
     manager.setElicitationCallback(answers.elicitationCallback);
     registerInputAnswerResolver(manager, answers);
     try {
@@ -189,7 +193,9 @@ export const runSuiteFileCaseLocally: SuiteFileCaseEngine = async (input) => {
   });
   const hostConfig = input.hostConfig ?? null;
   const budgets = localBudgets(input.iterationTimeoutMs);
-  answerSavedQuestionsOn(input.manager);
+  if (input.createClientManager) {
+    answerSavedQuestionsOn(input.manager, input.createClientManager);
+  }
   let runError: string | undefined;
   try {
     await runEvalSuiteWithAiSdk({

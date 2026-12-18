@@ -33,6 +33,12 @@ export type SuiteFileCaseEngineInput = {
   createModel: () => LanguageModel;
   /** Connected to every target server. */
   manager: MCPClientManager;
+  /**
+   * A new manager, not connected, for connections the engine opens itself: a
+   * case with saved replies (`inputAnswers`) answers its servers' questions
+   * on its own. Absent: such a case fails setup.
+   */
+  createClientManager?: () => MCPClientManager;
   /** The target servers' ids in `manager`. */
   serverIds: readonly string[];
   /**

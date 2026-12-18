@@ -293,6 +293,7 @@ describe("runSuiteFileCaseLocally", () => {
       model: { id: "claude-haiku-4.5", provider: "anthropic" },
       createModel: () => buyModel(toolResults),
       manager,
+      createClientManager: () => new MCPClientManager({}, { lazyConnect: true }),
       serverIds: ["notes"],
     });
 
