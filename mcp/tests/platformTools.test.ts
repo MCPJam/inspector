@@ -1142,11 +1142,14 @@ describe("platform tool registration", () => {
       "list_projects",
       "get_eval_run",
       "update_eval_case",
+      "review_eval_goals",
+      "decide_eval_goal",
     ]) {
       expect(annotationsOf(name)?.openWorldHint, name).toBe(false);
     }
     for (const name of [
       "list_server_tools",
+      "explore_eval_goals",
       "call_server_tool",
       "run_eval_case",
       "publish_study",
