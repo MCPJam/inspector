@@ -136,6 +136,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
     legacy ? { climbId } : "skip",
   );
   const [selected, setSelected] = useState<string[]>([]);
+  const [draftVersion, setDraftVersion] = useState(0);
   const catalog = usePreviewBenchmarks(coverage ? projectId : null);
   const benchmarkIds = selected.filter((id) =>
     catalog.data?.some((item) => item.id === id),
@@ -192,7 +193,8 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
     const persona = personas.find((item) => item._id === goal.personaRefId);
     return (
       <ScenarioEditor
-        key={JSON.stringify([goal._id, location.pathname, location.search, location.hash])}
+        key={JSON.stringify([goal._id, revisionId, draftVersion])}
+        onDiscard={() => setDraftVersion((version) => version + 1)}
         projectId={projectId}
         goal={goal}
         revision={revision ?? undefined}
