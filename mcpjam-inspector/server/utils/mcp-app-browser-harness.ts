@@ -344,6 +344,7 @@ export interface McpAppBrowserHarnessOptions {
     name: string,
     args: Record<string, unknown>,
     isCurrentView?: () => boolean,
+    widgetId?: string,
   ) => Promise<unknown>;
   /** Read through the authenticated connection that produced the widget. */
   readResource: (
@@ -952,6 +953,7 @@ export class McpAppBrowserHarness {
               payload.name,
               payload.args,
               isCurrentView,
+              payload.widgetId,
             );
             completeRecording(true);
             record = {

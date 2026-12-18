@@ -1139,6 +1139,88 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([undefined, "claude-code"])("updates the saved turn after a final App reuse with no additional receipt (%s)", async harness => {
+    const args = baseAdapter({ runtime: { harness, requireToolApproval: true } });
+    const executeTool = vi.fn();
+    const control = { toolCallId: "app-call", role: "button", name: "Look up" };
+    createBrowserSessionContextMock.mockReturnValue({
+      ...buildFakeBrowserContext({ computerUse: true }), performClientAction: vi.fn(), startWorkspace: vi.fn(),
+      listPersonaAppControls: async () => [control],
+      clickPersonaAppControl: async () => {
+        await createBrowserSessionContextMock.mock.calls[0]![0].callWidgetTool("server-1", "lookup", {}, () => true, control.toolCallId);
+        return { ok: true };
+      },
+    });
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "lookup", endSession: false })
+      .mockResolvedValueOnce({ message: "", endSession: true, clickIndex: 0 });
+    let client: PersonaClientDriver | undefined;
+    runAssistantTurnMock.mockImplementationOnce(async opts => {
+      await client?.approve("lookup", "server-1", "first");
+      await client?.approve("lookup", "server-1", "app-call");
+      const { callWidgetTool } = createBrowserSessionContextMock.mock.calls[0]![0];
+      for (let i = 0; i < 65; i++) await callWidgetTool("server-1", "lookup", { i }, () => true, control.toolCallId);
+      return {
+        messages: [...opts.messages, { role: "assistant", content: "done" }],
+        assistantMessages: [], toolCalls: [], toolResults: [],
+        turnResult: { state: "finished", dispatch: "not-started" },
+        turnTrace: { ...TURN_TRACE, spans: [{ id: "second", category: "tool", toolCallId: "app-call",
+          name: "lookup", startMs: 0, endMs: 1 }] },
+      };
+    });
+    const result = await runSyntheticHostSession({
+      ...args, enablePersonaAppClicks: true, personaApprovalPresentationAdmitted: true,
+      nextPersonaClientAction: async () => '{"action":"approve"}',
+      preferenceBinding: () => async () => ({ label: "readOnly" }),
+      managerFactory: async driver => {
+        client = driver;
+        const result = await args.managerFactory();
+        return { ...result, manager: Object.assign(result.manager, {
+          executeTool, listTools: async () => ({ tools: [{ name: "lookup" }] }),
+        }) };
+      },
+    });
+    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded" });
+    const traces = persistChatSessionToConvexMock.mock.calls.map(([arg]) => arg.turnTrace!);
+    expect(traces.map(trace => trace.clientActions?.length)).toEqual([1, 1]);
+    expect(traces.map(t => t.spans[0].appApprovalReusesOmitted)).toEqual([1, 2]);
+    expect(traces[0].spans[0].appApprovalReuses).toHaveLength(64);
+    expect(traces[1].spans[0].appApprovalReuses).toEqual(traces[0].spans[0].appApprovalReuses);
+    expect(executeTool).toHaveBeenCalledTimes(66);
+  });
+
+  it("leaves earlier approval notes intact when an App follow-up has no trace", async () => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    browser.drainFollowUps.mockResolvedValueOnce(["second"]);
+    createBrowserSessionContextMock.mockReturnValue({
+      ...browser, performClientAction: vi.fn(), startWorkspace: vi.fn(),
+    });
+    const args = baseAdapter({ runtime: { requireToolApproval: true } });
+    const run = runAssistantTurnMock.getMockImplementation()!;
+    const result = await runSyntheticHostSession({
+      ...args,
+      personaApprovalPresentationAdmitted: true,
+      nextPersonaClientAction: async () => '{"action":"approve"}',
+      preferenceBinding: () => async () => ({ label: "readOnly" }),
+      managerFactory: async driver => {
+        runAssistantTurnMock.mockImplementationOnce(async opts => {
+          await driver?.approve("lookup", "server-1", "first");
+          await driver?.approve("lookup", "server-1", "repeat");
+          return {
+            ...await run(opts),
+            turnTrace: { ...TURN_TRACE, spans: [{ id: "read", category: "tool", toolCallId: "repeat",
+              name: "lookup", startMs: 0, endMs: 1 }] },
+          };
+        }).mockImplementationOnce(async opts => ({ ...await run(opts), turnTrace: undefined }));
+        return args.managerFactory();
+      },
+    });
+    expect(result).toMatchObject({ outcome: "succeeded" });
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    const saved = persistChatSessionToConvexMock.mock.calls.flatMap(([arg]) => arg.turnTrace ?? []);
+    expect(saved).toMatchObject([{ promptIndex: 0, spans: [{ reusedApproval: true }] }]);
+  });
+
   it.each([false, true])("keeps last-click questions on their own prompt (traceless second prompt: %s)", async (traceless) => {
     const context = buildFakeBrowserContext({ computerUse: true });
     const control = { toolCallId: "app-call", role: "button", name: "Save" };

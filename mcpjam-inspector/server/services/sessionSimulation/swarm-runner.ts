@@ -54,6 +54,7 @@ import {
 } from "../../utils/model-selection-settings.js";
 import type { ModelSelection } from "@mcpjam/sdk";
 import type { ModelDefinition } from "@/shared/types";
+import { swarmPreferenceBinding } from "./swarm-preferences.js";
 import {
   captureAndPersistWidgetSnapshotsForSession,
   runSyntheticHostSession,
@@ -1749,6 +1750,7 @@ async function runJourneyFanOut(
             ...(personaClientActions
               ? {
                   enablePersonaAppClicks: true,
+                  preferenceBinding: swarmPreferenceBinding,
                   ...(requiresPersonaApprovals && !harnessTargetBlockedReason
                     ? { personaApprovalPresentationAdmitted: true }
                     : {}),

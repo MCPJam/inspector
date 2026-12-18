@@ -3561,8 +3561,11 @@ export async function runHarnessTurn(
                 const identity = hostExecutedMcp.toolRegistry.get(name);
                 if (!identity || ownHostTools[name] !== hostExecutedMcp.tools[name] ||
                     !selectedServers?.includes(identity.serverId)) return false;
+                const tool = hostExecutedMcp.tools[name] as import("@mcpjam/sdk").ConnectionToolMetadata;
                 return savedApprovalDriver({
                   ...identity,
+                  toolName: tool._mcpToolName ?? identity.toolName,
+                  connectionForInput: tool._connectionForInput,
                   input,
                   invocationId: execution.toolCallId,
                   signal: execution.abortSignal ?? effectiveAbortSignal,

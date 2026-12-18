@@ -1,3 +1,4 @@
+import { swarmApprovalEvidence, type SwarmApprovalEvidence } from "./swarm-approval-evidence";
 import type { PluginWorkspaceRecording } from "./plugin-workspace-recording";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
@@ -122,7 +123,7 @@ export type EvalTraceSpan = {
   clientDenial?: "refused";
   /** Inspector recorded a client refusal at the approval gate. */
   clientRefused?: true;
-} & McpCallSpanFields &
+} & SwarmApprovalEvidence & McpCallSpanFields &
   ToolSkillSpanField;
 
 /**
@@ -647,6 +648,7 @@ export const evalTraceSpanZ = z.object({
     .optional()
     .catch(undefined),
   clientDenial: z.literal("refused").optional().catch(undefined),
+  ...swarmApprovalEvidence.shape,
   clientRefused: z.literal(true).optional().catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z
