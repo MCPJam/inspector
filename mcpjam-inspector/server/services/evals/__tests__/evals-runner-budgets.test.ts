@@ -210,6 +210,12 @@ vi.mock(
     };
   },
 );
+const startPageSpy = vi.hoisted(() =>
+  vi.fn(async (_args: unknown) => undefined as unknown),
+);
+vi.mock("../eval-start-page.js", () => ({
+  openIterationStartPage: (args: unknown) => startPageSpy(args),
+}));
 vi.mock("../../browserd/page-tools-peek.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../browserd/page-tools-peek.js")>()),
   peekPageToolsForChatTurn: (...args: unknown[]) =>
@@ -236,6 +242,7 @@ import {
   type ExecutionBudgetResolution,
 } from "@mcpjam/sdk/contract";
 import { defaultEvalExecutionBudgets } from "../../evals-runner.js";
+import { HarnessInfraSetupError } from "../../../utils/harness/harness-provider-error.js";
 import { EVAL_SANDBOX_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { PLAYGROUND_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { provisionEvalSandbox } from "../../../utils/computers/control-plane-client.js";
@@ -1154,6 +1161,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   async function runPaired(
     answer: "paired" | "terminal-only" = "paired",
     harness?: string,
+    environmentPage?: { startUrl: string },
   ) {
     vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
     vi.stubEnv("MCPJAM_EVAL_ISOLATED_ITERATION_TIMEOUT", "1");
@@ -1269,9 +1277,51 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
         executeTool: vi.fn(),
       },
       executionBudgets: defaultEvalExecutionBudgets(),
+      ...(environmentPage ? { environmentPage } : {}),
     } as any);
     return { row, release, bodies };
   }
+
+  it("opens the environment's page on the desktop and hands Browser that session", async () => {
+    const page = { startUrl: "https://shop.example.com/" };
+    const handle = { bootId: "boot-1" };
+    startPageSpy.mockResolvedValueOnce(handle);
+    const { row } = await runPaired("paired", undefined, page);
+    expect(row.status).toBe("completed");
+    expect(startPageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page,
+        harness: false,
+        browserAdvertised: true,
+        iterationId: "iter-1",
+        projectId: "project-1",
+        box: expect.objectContaining({ sandboxRowId: "row-desktop" }),
+      }),
+    );
+    // Opened BEFORE the one tool read, so the read finds the page's tools.
+    expect(startPageSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      boxSpies.peekPageTools.mock.invocationCallOrder[0]!,
+    );
+    expect(boxSpies.resolveHostTools.mock.calls[0]?.[1]).toMatchObject({
+      browserSessionHandle: handle,
+    });
+  });
+
+  it("records a page that would not open as a set-up failure", async () => {
+    startPageSpy.mockRejectedValueOnce(
+      new HarnessInfraSetupError(
+        "The page https://shop.example.com/ did not open: net::ERR_NAME_NOT_RESOLVED",
+        { source: "sandbox_setup", code: "start_page_failed" },
+      ),
+    );
+    const { row, release } = await runPaired("paired", undefined, {
+      startUrl: "https://shop.example.com/",
+    });
+    expect(row.status).toBe("setup_failed");
+    expect(String(row.error)).toContain("did not open");
+    expect(String(row.errorDetails)).toContain("start_page_failed");
+    expect(release).toHaveBeenCalled();
+  });
 
   it("keeps the shell on the pinned box and Browser on the desktop, and releases both", async () => {
     const { row, release, bodies } = await runPaired();

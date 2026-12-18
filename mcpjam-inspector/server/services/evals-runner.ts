@@ -123,6 +123,8 @@ import {
   HarnessInfraSetupError,
   harnessFailureEvidenceOf,
 } from "../utils/harness/harness-provider-error.js";
+import { openIterationStartPage } from "./evals/eval-start-page.js";
+import type { EvalEnvironmentPage } from "./evals/environment-page.js";
 import {
   buildLocalStepHandlers,
   buildHostedStepHandlers,
@@ -651,6 +653,8 @@ export type RunEvalSuiteOptions = {
    * refusal from blaming an environment selection the reader never made.
    */
   projectEnvironmentUnresolvedReason?: string;
+  /** The page every hosted iteration opens before its first turn (EFTW-128). */
+  environmentPage?: EvalEnvironmentPage;
   modelApiKeys?: Record<string, string>;
   orgModelConfig?: ResolvedOrgModelConfig;
   orgModelConfigTarget?: ResolveOrgModelConfigTarget;
@@ -2529,6 +2533,7 @@ type RunIterationBaseParams = {
    * Absent on a legacy (non-environment) suite run, which grants no secrets.
    */
   projectEnvironmentId?: string;
+  environmentPage?: EvalEnvironmentPage;
   /**
    * Why {@link projectEnvironmentId} is absent on a run that HAS an
    * environment. Set ONLY by the replay path: a replay run inherits the source
@@ -3427,6 +3432,7 @@ const executeTestCase = async (params: {
   /** The run's PROJECT ENVIRONMENT id (see RunEvalSuiteOptions) — the grant
    *  boundary a harness iteration's brokered credential check is scoped to. */
   projectEnvironmentId?: string;
+  environmentPage?: EvalEnvironmentPage;
   /** See {@link RunEvalSuiteOptions.projectEnvironmentUnresolvedReason}. */
   projectEnvironmentUnresolvedReason?: string;
   /** The run's frozen skills (see RunEvalSuiteOptions.pinnedSkillSource). */
@@ -3478,6 +3484,7 @@ const executeTestCase = async (params: {
     harnessRuntimeVenue,
     environment,
     projectEnvironmentId,
+    environmentPage,
     projectEnvironmentUnresolvedReason,
     pinnedSkillSource,
     tasks,
@@ -4118,6 +4125,7 @@ const executeTestCase = async (params: {
         // A `projectEnvironments` doc id, not the servers snapshot above and
         // not a sandbox image — see `RunIterationBaseParams`.
         ...(projectEnvironmentId ? { projectEnvironmentId } : {}),
+        ...(environmentPage ? { environmentPage } : {}),
         ...(projectEnvironmentUnresolvedReason
           ? { projectEnvironmentUnresolvedReason }
           : {}),
@@ -4197,6 +4205,7 @@ const executeTestCase = async (params: {
         // A `projectEnvironments` doc id, not the servers snapshot above and
         // not a sandbox image — see `RunIterationBaseParams`.
         ...(projectEnvironmentId ? { projectEnvironmentId } : {}),
+        ...(environmentPage ? { environmentPage } : {}),
         ...(projectEnvironmentUnresolvedReason
           ? { projectEnvironmentUnresolvedReason }
           : {}),
@@ -4390,6 +4399,7 @@ export const runEvalSuiteWithAiSdk = async ({
   suiteHostConfig,
   harnessRuntimeVenue: requestedHarnessRuntimeVenue,
   projectEnvironmentId,
+  environmentPage,
   projectEnvironmentUnresolvedReason,
   pinnedSkillSource,
   toolPolicy,
@@ -4893,6 +4903,7 @@ export const runEvalSuiteWithAiSdk = async ({
         // The run's PROJECT ENVIRONMENT id — unrelated to `config.environment`
         // above (a servers snapshot) despite the shared word.
         ...(projectEnvironmentId ? { projectEnvironmentId } : {}),
+        ...(environmentPage ? { environmentPage } : {}),
         ...(projectEnvironmentUnresolvedReason
           ? { projectEnvironmentUnresolvedReason }
           : {}),
@@ -7094,6 +7105,7 @@ const runHostedIterationWithBrowser = async (
     // the local runner).
     environment,
     projectEnvironmentId,
+    environmentPage,
     projectEnvironmentUnresolvedReason,
     pinnedSkillSource,
     tasks,
@@ -7391,6 +7403,8 @@ const runHostedIterationWithBrowser = async (
     sandboxBinding?: EvalBoxBinding,
     // The desktop paired with a pinned shell box; Browser alone runs there.
     browserSandboxBinding?: EvalBoxBinding,
+    // Already on the environment's page; the browser tools drive this one.
+    startPageSession?: Awaited<ReturnType<typeof openIterationStartPage>>,
   ) => {
     const browserBox = browserSandboxBinding ?? sandboxBinding;
     // WHAT THE RUN'S OWN PAGE OFFERS. Read from the box this iteration
@@ -7488,6 +7502,9 @@ const runHostedIterationWithBrowser = async (
             ...(browserSandboxBinding ? { browserSandboxBinding } : {}),
             ...(pageToolsSnapshot
               ? { browserPageTools: pageToolsSnapshot }
+              : {}),
+            ...(startPageSession
+              ? { browserSessionHandle: startPageSession }
               : {}),
           }
         : null,
@@ -7789,9 +7806,26 @@ const runHostedIterationWithBrowser = async (
           "tool from this host config, or update the deployment.",
       );
     }
+    // EFTW-128: open the environment's page first, so the tool read in
+    // `buildBuiltInTools` finds its tools; a failure here is a set-up failure.
+    const startPageSession = await openIterationStartPage({
+      page: environmentPage,
+      harness: Boolean(resolvedExecution.harness),
+      browserAdvertised: Boolean(browserApprovalDelivery),
+      box: browserSandboxBinding ?? sandboxBinding,
+      bearer: bearerNow(convexAuthToken),
+      projectId:
+        builtInTarget && "projectId" in builtInTarget
+          ? builtInTarget.projectId
+          : undefined,
+      iterationId: iterationId ? String(iterationId) : undefined,
+      browserProfileId: resolvedExecution.browserProfileId,
+      ...(abortSignal ? { signal: abortSignal } : {}),
+    });
     builtInTools = await buildBuiltInTools(
       sandboxBinding,
       browserSandboxBinding,
+      startPageSession,
     );
 
     const prepareTurn = (previewSkillTarget?: SuiteRunRecorder["previewSkillTarget"]) => prepareChatV2({
