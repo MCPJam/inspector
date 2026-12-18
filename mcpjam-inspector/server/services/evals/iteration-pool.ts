@@ -13,6 +13,10 @@
  */
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { needsEphemeralEvalSandbox } from "./needs-ephemeral-sandbox.js";
+import {
+  hasIterationPhases,
+  type FrozenCodeGrading,
+} from "./sandbox-phases/frozen-config.js";
 
 const ENV_NAME = "MCPJAM_EVAL_ITERATION_CONCURRENCY";
 /**
@@ -39,9 +43,11 @@ export type IterationHost = {
   suiteHostConfig: Record<string, unknown> | null | undefined;
   environment: unknown;
   runId: string | null;
+  codeGrading?: FrozenCodeGrading;
 };
 
 export function bootsIterationBox(args: IterationHost): boolean {
+  if (args.runId && args.codeGrading && hasIterationPhases(args.codeGrading)) return true;
   const host = args.suiteHostConfig ?? {};
   return needsEphemeralEvalSandbox({
     pinnedEnvironmentId: (

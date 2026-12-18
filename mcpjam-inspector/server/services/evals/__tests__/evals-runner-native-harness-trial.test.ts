@@ -301,30 +301,35 @@ async function runHarnessSuite(
 }
 
 describe("a suite run whose organization's trial is used up (2026-11-18)", () => {
-  it("stops asking for boxes and keeps every refusal out of Sentry", async () => {
-    const error = vi.spyOn(logger, "error");
-    const maxConcurrentCases = 4;
-    const { recorder, statuses } = await runHarnessSuite(20, 4, {
-      maxConcurrentCases,
-    });
+  it.each([undefined, 2, 6])(
+    "stops after one wave of terminal refusals (limit %s)",
+    async (maxConcurrentCases) => {
+      const error = vi.spyOn(logger, "error");
+      const { recorder, statuses } = await runHarnessSuite(20, 4, {
+        maxConcurrentCases,
+      });
 
-    // Only the first wave of cases can request a box before the refusal.
-    const refused = provisionBox.mock.calls.length;
-    expect(refused).toBe(maxConcurrentCases);
-    expect(assistantTurn).not.toHaveBeenCalled();
-    // Every other row is skipped; none is left pending or running.
-    expect(statuses).toEqual({ setup_failed: refused, skipped: 80 - refused });
-    expect(error).not.toHaveBeenCalledWith(
-      "[evals] iteration setup failed (prepareChatV2)",
-      expect.anything(),
-    );
-    expect(recorder.finalize).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "failed",
-        notes: expect.stringContaining(SENTENCE),
-      }),
-    );
-  });
+      // Only the first wave of cases can request a box before the refusal.
+      const refused = provisionBox.mock.calls.length;
+      expect(refused).toBe(maxConcurrentCases ?? 4);
+      expect(assistantTurn).not.toHaveBeenCalled();
+      // Every other row is skipped; none is left pending or running.
+      expect(statuses).toEqual({
+        setup_failed: refused,
+        skipped: 80 - refused,
+      });
+      expect(error).not.toHaveBeenCalledWith(
+        "[evals] iteration setup failed (prepareChatV2)",
+        expect.anything(),
+      );
+      expect(recorder.finalize).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: "failed",
+          notes: expect.stringContaining(SENTENCE),
+        }),
+      );
+    },
+  );
 });
 
 describe("a harness eval case whose computer the backend refuses", () => {

@@ -14,6 +14,7 @@ import {
 } from "../../../utils/computers/control-plane-client.js";
 import { attachRunningSandbox } from "../../../utils/computers/attach-sandbox.js";
 import { logger } from "../../../utils/logger.js";
+import { admitSandbox, type SandboxWait } from "../sandbox-admission.js";
 import type { PhaseSandbox } from "./exec.js";
 
 export type PhaseBoxRequest = {
@@ -21,6 +22,8 @@ export type PhaseBoxRequest = {
   /** Required for iteration phases; ignored for run phases. */
   iterationId?: string;
   phase: EvalBoxPhase;
+  /** Cleanup and run-level boxes keep their own bounded clocks. */
+  iteration?: { sandboxWait?: SandboxWait; deadlineAt: number };
   attempt?: number;
   bearer: string;
   /** How long a capacity wait may take; the caller knows its remaining clock. */
@@ -83,7 +86,7 @@ export async function withPhaseBox<T>(
   work: (sandbox: PhaseSandbox) => Promise<T>,
   deps: PhaseBoxDeps = defaultDeps,
 ): Promise<PhaseBoxOutcome<T>> {
-  const provisioned = await deps.provision({
+  const args = {
     runId: request.runId,
     ...(request.iterationId ? { iterationId: request.iterationId } : {}),
     phase: request.phase,
@@ -91,7 +94,10 @@ export async function withPhaseBox<T>(
     bearer: request.bearer,
     timeoutMs: request.timeoutMs,
     ...(request.signal ? { signal: request.signal } : {}),
-  });
+  };
+  const provisioned = request.iteration?.sandboxWait
+    ? await admitSandbox(request.iteration.sandboxWait, args, request.iteration)
+    : await deps.provision(args);
   if (!provisioned.ok) {
     return {
       ok: false,

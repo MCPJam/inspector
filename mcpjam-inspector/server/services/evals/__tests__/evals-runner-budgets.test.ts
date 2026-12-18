@@ -745,7 +745,11 @@ describe.each(["local", "hosted"] as const)(
           ...defaultEvalExecutionBudgets(),
           turnTimeoutMs: options.turnTimeout ? 20 : 1000,
           unitTimeoutMs: 100,
-          runTimeoutMs: options.runDeadline ? 50 : options.capacityAbort ? 120_000 : 1000,
+          runTimeoutMs: options.runDeadline
+            ? 50
+            : options.capacityAbort || options.cancelOnGrant || (options.capacity && options.cancel)
+              ? 120_000
+              : 1000,
         },
       } as any);
       if (options.cancel && options.capacity) {
@@ -825,14 +829,12 @@ describe.each(["local", "hosted"] as const)(
       ]);
     });
 
-    it("persists sandbox capacity exhaustion as a setup failure", async () => {
-      const { rows } = await startRun({ capacity: true });
-      for (const row of rows) {
-        expect(row.status).toBe("setup_failed");
-        expect(row.metadata.timeout.clock).toBe("sandboxCapacity");
-        expect(row.metadata.timeout.budgetMs).toBe(30 * 60_000);
-        expect(row.error).toContain("30 minutes");
-      }
+    it("keeps the run deadline live when every case waits for its first box", async () => {
+      const { rows, recorder } = await startRun({ capacity: true });
+      expect(recorder.finalize).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "timed_out", stopReason: "run_timeout" }),
+      );
+      expect(rows.map((row) => row.status)).not.toContain("setup_failed");
     });
 
     it("bounds a stalled provision request separately from iteration time", async () => {
@@ -1343,6 +1345,7 @@ describe("hosted Browser run with shared sandbox capacity", () => {
     leakFirstBox?: boolean;
     maxConcurrentCases?: number;
     capacity?: number;
+    unavailableMs?: number;
     runTimeoutMs?: number;
   }) {
     vi.useFakeTimers();
@@ -1352,6 +1355,7 @@ describe("hosted Browser run with shared sandbox capacity", () => {
     vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", "test-secret");
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
     const capacity = args.capacity ?? 4;
+    const availableAt = Date.now() + (args.unavailableMs ?? 0);
     const live = new Set<string>();
     const wire = { booted: 0, refused: 0, peak: 0 };
     let nextBox = 0;
@@ -1364,7 +1368,7 @@ describe("hosted Browser run with shared sandbox capacity", () => {
             headers: { "content-type": "application/json", ...headers },
           });
         if (!String(url).endsWith("/evals/sandbox/provision")) return json({});
-        if (live.size >= capacity) {
+        if (Date.now() < availableAt || live.size >= capacity) {
           wire.refused++;
           return json(
             {
@@ -1480,6 +1484,20 @@ describe("hosted Browser run with shared sandbox capacity", () => {
     return { rows, wire, setupFailed, finalize };
   }
 
+  it("starts a browser case after 31 minutes of contention", async () => {
+    const { wire, setupFailed, rows } = await runBrowserSuite({
+      cases: 1,
+      runsPerCase: 1,
+      holdMs: 1000,
+      unavailableMs: 31 * 60_000,
+      runTimeoutMs: 35 * 60_000,
+    });
+    expect(wire.refused).toBeGreaterThan(60);
+    expect(wire.booted).toBe(1);
+    expect(setupFailed).toEqual([]);
+    expect([...rows.values()].map((row) => row.status)).toEqual(["completed"]);
+  });
+
   it("bounds sandbox starts when Max concurrent cases is omitted", async () => {
     const { wire, setupFailed } = await runBrowserSuite({
       cases: 101,
@@ -1488,7 +1506,7 @@ describe("hosted Browser run with shared sandbox capacity", () => {
       holdMs: 1000,
     });
     expect(setupFailed).toEqual([]);
-    expect(wire).toEqual({ booted: 101, refused: 0, peak: 100 });
+    expect(wire).toEqual({ booted: 101, refused: 0, peak: 4 });
   });
 
   it("uses Max concurrent cases above four when capacity is available", async () => {

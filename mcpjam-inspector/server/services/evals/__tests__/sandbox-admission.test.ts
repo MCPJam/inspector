@@ -82,6 +82,32 @@ it("preserves only the unused startup budget across a long capacity queue", asyn
   clock.dispose();
 });
 
+it("waits past 30 minutes for a first box, then shares 30 minutes across later boxes", async () => {
+  const started = Date.now();
+  let availableAt = started + CASE_WAIT_MS + 10_000;
+  vi.stubGlobal("fetch", () => Date.now() < availableAt ? full() : grant());
+  const { launch, admission, clock, lane } = fixture();
+  const first = launch();
+  await vi.advanceTimersByTimeAsync(CASE_WAIT_MS + 10_000);
+  expect(await first).toMatchObject({ ok: true });
+  expect(admission.remainingMs).toBe(CASE_WAIT_MS);
+  expect(clock.remainingMs()).toBe(100);
+
+  availableAt = Date.now() + 10_000;
+  const second = launch();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await second).toMatchObject({ ok: true });
+  expect(admission.remainingMs).toBe(CASE_WAIT_MS - 10_000);
+
+  availableAt = Infinity;
+  const third = launch();
+  await vi.advanceTimersByTimeAsync(CASE_WAIT_MS - 10_000);
+  expect(await third).toMatchObject({ ok: false, error: CAPACITY_TIMEOUT });
+  expect(admission.remainingMs).toBe(0);
+  expect(lane.isWaiting()).toBe(false);
+  clock.dispose();
+});
+
 it("charges uncontended sandbox boot to the run clock", async () => {
   vi.stubGlobal(
     "fetch",
@@ -97,10 +123,11 @@ it("charges uncontended sandbox boot to the run clock", async () => {
   stop();
 });
 
-it("pauses the run when its last active case finishes during backoff", async () => {
+it("pauses the run during later-box backoff when the last active case finishes", async () => {
   const fetch = vi.fn().mockImplementationOnce(full).mockImplementation(grant);
   vi.stubGlobal("fetch", fetch);
-  const { launch, writes, lane, clock } = fixture();
+  const { launch, writes, lane, clock, admission } = fixture();
+  admission.remainingMs = CASE_WAIT_MS;
   const active = await lane.acquire();
   const expire = vi.fn();
   const stop = startRunDeadline(lane, 100, expire);

@@ -35,14 +35,15 @@ type Result = ControlPlaneResult<EvalSandbox>;
 type CaseAdmission = {
   lane: AdmissionLane;
   organizationId: string | undefined;
-  remainingMs: number;
+  /** Starts on the first grant and is shared by all subsequent boxes. */
+  remainingMs?: number;
 };
 
 export function caseAdmission(
   lane: AdmissionLane,
   organizationId: string | undefined,
 ): CaseAdmission {
-  return { lane, organizationId, remainingMs: CASE_WAIT_MS };
+  return { lane, organizationId };
 }
 
 // All cases of a run share its case lane. Give that run one turn in the
@@ -142,14 +143,15 @@ export async function admitSandbox(
   if (!wait) return provisionEvalSandbox(request);
   const { admission, clock } = wait;
   clock.signal.throwIfAborted();
-  if (admission.remainingMs <= 0) return exhausted();
+  // First-box waits use the run signal alone. Never suspend their case
+  // lane: if every case is waiting, that would also pause the run timer.
+  const firstBox = admission.remainingMs === undefined;
+  const budgetMs = admission.remainingMs ?? Infinity;
+  if (budgetMs <= 0) return exhausted();
   const started = Date.now();
-  const deadline = withDeadline(
-    clock.signal,
-    admission.remainingMs,
-    "sandboxCapacity",
-  );
+  const deadline = withDeadline(clock.signal, budgetMs, "sandboxCapacity");
   const resumeIteration = clock.pause();
+  let waiting = false;
   let resumeCase: (() => void) | undefined;
   // The status write is not abortable. Bound the whole operation and retain
   // ownership of a grant that arrives after the runner stopped waiting.
@@ -158,7 +160,7 @@ export async function admitSandbox(
     const result = await provisionEvalSandbox({
       ...request,
       signal: deadline.signal,
-      timeoutMs: admission.remainingMs,
+      timeoutMs: budgetMs,
       admission: {
         bearer: wait.bearer,
         async attempt(work, signal, retry) {
@@ -187,8 +189,9 @@ export async function admitSandbox(
             !signal.aborted
           ) {
             queuedAt = Date.now();
-            if (!resumeCase) {
-              resumeCase = admission.lane.suspend();
+            if (!waiting) {
+              waiting = true;
+              if (!firstBox) resumeCase = admission.lane.suspend();
               if (request.iterationId)
                 await markWaiting(wait, request.iterationId, true);
             }
@@ -202,7 +205,7 @@ export async function admitSandbox(
       return exhausted();
     }
     if (!result.ok && result.status === 503 && result.code === "at_capacity") {
-      admission.remainingMs = 0;
+      if (!firstBox) admission.remainingMs = 0;
       return exhausted();
     }
     return result;
@@ -221,10 +224,9 @@ export async function admitSandbox(
       throw error;
     } finally {
       deadline.dispose();
-      admission.remainingMs = Math.max(
-        0,
-        admission.remainingMs - (Date.now() - started),
-      );
+      if (!firstBox && admission.remainingMs !== 0) {
+        admission.remainingMs = deadline.remainingMs();
+      }
     }
   }
   let result: Result | undefined;
@@ -232,9 +234,9 @@ export async function admitSandbox(
     try {
       result = await acquire(wait);
       clock.signal.throwIfAborted();
-      // Admission ends at grant. Keep the clear ordered before terminal writes
-      // without charging either execution clock or delaying cancellation.
-      if (result.ok && resumeCase && request.iterationId) {
+      // Clear Queued before terminal writes without charging iteration time.
+      if (result.ok && firstBox) admission.remainingMs = CASE_WAIT_MS;
+      if (result.ok && waiting && request.iterationId) {
         let onAbort: (() => void) | undefined;
         const stopped = new Promise<void>((resolve) => {
           onAbort = resolve;

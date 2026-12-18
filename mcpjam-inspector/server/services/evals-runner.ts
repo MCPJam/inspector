@@ -4292,6 +4292,7 @@ const executeTestCase = async (params: {
   return runIterationPool(
     test.runs,
     iterationConcurrencyFor({
+      codeGrading: recorder?.codeGrading,
       hosted: HOSTED_MODE,
       streaming,
       harness: harnessOfHostConfig(suiteHostConfig),
@@ -4952,16 +4953,17 @@ export const runEvalSuiteWithAiSdk = async ({
       : undefined;
     const sandboxLimit = sandboxCaseLimiter({
       runId,
-      cases: tests.length,
+      maxConcurrentCases: budgets.maxConcurrentCases,
       harness,
       harnessRuntimeVenue,
       suiteHostConfig,
       environment: config.environment,
       codeGrading: recorder?.codeGrading,
     });
-    const startCase = (test: EvalTestCase) => sandboxLimit
-      ? sandboxLimit(() => runOne(test), abortController.signal)
-      : runOne(test);
+    const startCase = (test: EvalTestCase) =>
+      sandboxLimit
+        ? sandboxLimit(() => runOne(test), abortController.signal)
+        : runOne(test);
     runPhases = runPhaseContext({
       config: recorder?.codeGrading,
       runId,
@@ -5746,7 +5748,7 @@ const runLocalIteration = async ({
     await releaseEvalSandbox({ sandboxRowId: box.value.sandboxRowId }).catch(() => {});
   };
   // EFTW-90: the run's frozen iteration setup, grading and cleanup.
-  const phases = iterationPhaseContext({ config: recorder?.codeGrading, runId, iterationId, caseId: test.testCaseId ?? testCaseId, bearer: () => bearerNow(convexAuthToken), deadlineAt: iterationDeadlineAt, ...(abortSignal ? { signal: abortSignal } : {}) });
+  const phases = iterationPhaseContext({ sandboxWait, config: recorder?.codeGrading, runId, iterationId, caseId: test.testCaseId ?? testCaseId, bearer: () => bearerNow(convexAuthToken), deadlineAt: iterationDeadlineAt, ...(abortSignal ? { signal: abortSignal } : {}) });
   const localAgentSandboxId = () => (evalSandbox?.ok ? evalSandbox.value.sandboxId : undefined);
   // D7: `prepared` (and its `allTools`) is declared inside the try below, so
   // it is out of scope in the catch's own `buildIterationFinishParams` call.
@@ -7301,6 +7303,7 @@ const runHostedIterationWithBrowser = async (
   let gradingFiles: Awaited<ReturnType<typeof collectDeclaredGradingFiles>>;
   // EFTW-90: the run's frozen iteration setup, grading and cleanup.
   const phases = iterationPhaseContext({
+    sandboxWait,
     config: recorder?.codeGrading,
     runId,
     iterationId,

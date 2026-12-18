@@ -8,10 +8,9 @@ import { caseJobKey, joinCaseJob, startRunDeadline } from "../case-jobs";
 import { createAdmissionLine } from "../admission-line";
 import { createConcurrencyLimiter, sandboxCaseLimiter } from "../run-concurrency";
 
-describe("sandbox case ceiling", () => {
+describe("sandbox case default", () => {
   const suite = {
     runId: "run",
-    cases: 500,
     harness: "claude-code",
     harnessRuntimeVenue: "hosted",
     suiteHostConfig: {},
@@ -26,21 +25,31 @@ describe("sandbox case ceiling", () => {
     expect(sandboxCaseLimiter({ ...suite, harness: undefined })).toBeUndefined();
   });
 
-  it("only adds a gate above the ceiling, including phase-only boxes", () => {
-    expect(sandboxCaseLimiter({ ...suite, cases: 100 })).toBeUndefined();
-    expect(sandboxCaseLimiter(suite)).toBeDefined();
-    expect(
-      sandboxCaseLimiter({
+  it.each([undefined, 2, 6])(
+    "limits phase-only cases per run only when blank (%s)",
+    async (maxConcurrentCases) => {
+      const limit = sandboxCaseLimiter({
         ...suite,
         harness: undefined,
+        maxConcurrentCases,
         codeGrading: {
           scripts: { iterationSetup: "true" },
           codeEvaluators: [],
           grading: {},
         },
-      }),
-    ).toBeDefined();
-  });
+      });
+      const lane = joinCaseJob({ limit: maxConcurrentCases });
+      const counter = { active: 0, peak: 0 };
+      await Promise.all(
+        Array.from({ length: 8 }, () => {
+          const run = () => runCases(lane, 1, counter);
+          return limit ? limit(run) : run();
+        }),
+      );
+      expect(counter.peak).toBe(maxConcurrentCases ?? 4);
+      lane.leave();
+    },
+  );
 });
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
