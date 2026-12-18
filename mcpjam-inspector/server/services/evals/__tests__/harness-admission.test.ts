@@ -5,6 +5,13 @@ vi.mock("../../../utils/harness/local/run-resources.js", () => ({
   isLocalHarnessVenue: (harness: string) => nativeVenue.enabled && harness === "claude-code",
 }));
 
+const rollout = vi.hoisted(() => ({ workspace: true, apps: true, reads: 0 }));
+vi.mock("../../../utils/shared-client-rollout.js", () => ({
+  sharedInterfaceEnabled: async () => (rollout.reads++, rollout.workspace),
+  sharedInterfaceAppsEnabled: async () => (rollout.reads++, rollout.apps),
+}));
+import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import { appCheckLaunchRefusal } from "../app-check-admission";
 import {
   checkEvalExecutionAdmission,
   checkEvalHarnessAdmission,
@@ -913,4 +920,91 @@ it.each([
     serverIds: ["s1"], cases: [{ title: "renders", model, provider }],
     widgetAssertingCaseTitles: ["renders"],
   })).toEqual({ ok: true, harness: id });
+});
+
+describe("App features need MCPJam's client workspace", () => {
+  beforeEach(() => {
+    Object.assign(rollout, { workspace: true, apps: true, reads: 0 });
+  });
+  const open = (entrypoint: "global" | "thread") => ({
+    steps: [{ id: "o", kind: "toolCall", serverName: "Bits & Bolts", toolName: "cad.view", arguments: {}, entrypoint }],
+  });
+  const assertStep = (assertion: Record<string, unknown>) => ({ steps: [{ id: "a", kind: "assert", assertion }] });
+  const VIEW_CONTEXT = { type: "viewContextSent", needle: "M6 bolt" };
+  const ANSWERED = { type: "serverAsked", messageContains: "size", answer: { action: "accept" } };
+  const USES = [
+    ["opens an App from the sidebar", open("global")],
+    ["opens an App from the conversation panel", open("thread")],
+    ["checks what an App's view tool returned", assertStep({ kind: "viewToolReturned", toolName: "cad.view", viewToolName: "read_view", contains: "M6" })],
+    ["checks the context an App sent to the model", assertStep(VIEW_CONTEXT)],
+    ["checks the context an App sent to the model", { successPredicates: [VIEW_CONTEXT] }],
+    ["checks how a form was answered", assertStep(ANSWERED)],
+    ["checks how a form was answered", { successPredicates: [ANSWERED] }],
+  ] as const;
+  const refusal = (harness: string, use: Record<string, unknown>) =>
+    appCheckLaunchRefusal({ hostConfig: { harness }, cases: [{ title: "Open Parts Library", ...use }], bearer: "Bearer t" });
+
+  it("names the case and what it does when its client has a harness", async () => {
+    await expect(refusal("claude-code", open("global"))).resolves.toBe(
+      "Open Parts Library opens an App from the sidebar, which evals can run only on clients without a harness. Choose another client for this suite, or move the case to its own suite.",
+    );
+  });
+
+  it.each(Object.keys(HARNESS_DESCRIPTORS))("refuses every App feature on %s before reading any rollout", async (harness) => {
+    for (const [does, use] of USES) {
+      await expect(refusal(harness, use)).resolves.toBe(
+        `Open Parts Library ${does}, which evals can run only on clients without a harness. Choose another client for this suite, or move the case to its own suite.`,
+      );
+    }
+    expect(rollout.reads).toBe(0);
+  });
+
+  it("reads the client each case runs on, its own override included", async () => {
+    await expect(appCheckLaunchRefusal({
+      hostConfig: { hostStyle: "chatgpt" },
+      cases: [{ title: "Panel", ...open("thread"), hostConfigOverride: { harness: "codex" } }],
+      bearer: "Bearer t",
+    })).resolves.toMatch(/^Panel opens an App from the conversation panel, which/);
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+    [false, false],
+  ])("refuses while the client workspace (%s) or plugin extensions (%s) are off", async (workspace, apps) => {
+    Object.assign(rollout, { workspace, apps });
+    const emulated = (use: Record<string, unknown>) =>
+      appCheckLaunchRefusal({ hostConfig: { hostStyle: "chatgpt" }, cases: [{ title: "c", ...use }], bearer: "Bearer t" });
+    await expect(emulated(open("global"))).resolves.toBe("Opening Apps in evals isn't turned on for this workspace yet.");
+    await expect(emulated(open("thread"))).resolves.toBe("Opening Apps in evals isn't turned on for this workspace yet.");
+    for (const [, use] of USES.slice(2)) {
+      await expect(emulated(use)).resolves.toBe("App checks in evals aren't turned on for this workspace yet.");
+    }
+  });
+
+  it("admits them on a client without a harness while both are on", async () => {
+    for (const [, use] of USES) {
+      await expect(appCheckLaunchRefusal({
+        hostConfig: { hostStyle: "chatgpt" }, cases: [{ title: "c", ...use }], bearer: "Bearer t",
+      })).resolves.toBeUndefined();
+    }
+  });
+
+  it("leaves a case using none of them unchanged, saved replies included, on any client", async () => {
+    rollout.workspace = false;
+    const plain = {
+      title: "Plain",
+      steps: [
+        { id: "t", kind: "toolCall", serverName: "Bits & Bolts", toolName: "cad.view", arguments: { id: 1 } },
+        { id: "a", kind: "assert", assertion: { type: "serverAsked", messageContains: "size" } },
+        { id: "w", kind: "assert", assertion: { type: "widgetRendered", toolName: "cad.view" } },
+      ],
+      successPredicates: [{ type: "noToolErrors" }],
+      inputAnswers: [{ action: "accept", content: { size: "M6" } }],
+    };
+    for (const hostConfig of [{ harness: "claude-code" }, { hostStyle: "chatgpt" }, null]) {
+      await expect(appCheckLaunchRefusal({ hostConfig, cases: [plain], bearer: "Bearer t" })).resolves.toBeUndefined();
+    }
+    expect(rollout.reads).toBe(0);
+  });
 });

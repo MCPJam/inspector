@@ -45,9 +45,9 @@ import type { PrepareChatV2Result } from "../../utils/chat-v2-orchestration.js";
 import {
   buildPinnedTurnAccounting,
   pinnedTraceMessages,
-  runPinnedTurn,
   type PinnedCallEvidence,
 } from "./pinned-turn.js";
+import { runToolCallTurn, type AppEntrypoint } from "./open-app-step.js";
 import type { PinnedTurnSsePayload } from "./pinned-turn-sse.js";
 import { EVAL_WIDGET_MODEL_CONTEXT } from "../../config.js";
 import { withWidgetContextSystemPrompt } from "./widget-interaction-context.js";
@@ -196,6 +196,8 @@ export type LocalModelCallSettled = {
 
 export type DriveLocalEvalTurnParams = {
   expectedQuestions?: number;
+  /** A tool call step's entry point: the client opens its App instead of calling it. */
+  entrypoint?: AppEntrypoint;
   promptIndex: number;
   promptTurn: PromptTurn;
   acc: LocalEvalTurnAcc;
@@ -295,8 +297,9 @@ export async function driveLocalEvalTurn(
     await browser.dismissCarriedWidget();
     const pinned = promptTurn.pinnedToolCall;
     const serverKey = params.resolvePinnedServerKey(pinned);
-    const pinnedResult = await runPinnedTurn({
+    const pinnedResult = await runToolCallTurn({
       pinned,
+      entrypoint: params.entrypoint,
       resolvedServerKey: serverKey,
       mcpClientManager,
       browser,

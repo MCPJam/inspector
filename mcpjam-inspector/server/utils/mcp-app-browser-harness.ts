@@ -324,6 +324,8 @@ export interface RenderWidgetInput {
   };
   /** Keep the widget mounted for subsequent executeAction calls. */
   keepMounted?: boolean;
+  /** Opened from the client's App sidebar or conversation panel, not by a tool call. */
+  entrypoint?: "global" | "thread";
 }
 
 type ResourceReadParams = Parameters<MCPClientManager["readResource"]>[1];
@@ -1242,7 +1244,7 @@ export class McpAppBrowserHarness {
       for (const id of this.mounted.keys()) this.workspaceRecorder.close(id);
       this.mounted.clear();
     }
-    this.workspaceRecorder.open(input.toolCallId);
+    this.workspaceRecorder.open(input.toolCallId, input.entrypoint);
     this.activeWidgetId = input.toolCallId;
     this.mounted.set(input.toolCallId, {
       resourceUri: input.resourceUri,

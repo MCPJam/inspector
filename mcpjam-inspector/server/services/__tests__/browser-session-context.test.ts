@@ -214,6 +214,89 @@ it("opens only an admitted launcher and coalesces a second open into a tab selec
   }
 });
 
+describe("opening an App for an eval step", () => {
+  const meta = {
+    ui: { resourceUri: "ui://library" },
+    "openai/ui": { entrypoints: [{ type: "global" }, { type: "thread" }] },
+  };
+  async function workspace(entrypoints: Array<{ type: string }>, discoverApps = true) {
+    const manager = new MCPClientManager();
+    const tool = {
+      name: "library", inputSchema: { type: "object" as const },
+      _meta: { ...meta, "openai/ui": { entrypoints } },
+    };
+    vi.spyOn(manager, "listTools").mockResolvedValue({ tools: [tool] });
+    vi.spyOn(manager, "getAllToolsMetadata").mockReturnValue({ library: tool._meta });
+    const execute = vi.spyOn(manager, "executeTool");
+    isRenderableMcpAppTool.mockReturnValue(true);
+    renderMcpAppToolResult.mockImplementation(async ({ toolCallId, toolName, serverId }) => ({
+      toolCallId, toolName, serverId, ts: Date.now(), elapsedMs: 4, status: "rendered",
+    }));
+    const policy = vi.fn(async (_serverId: string, name: string): Promise<unknown> =>
+      ({ content: [{ type: "text", text: `${name} ready` }] }));
+    const ctx = await createBrowserSessionContext({ mcpClientManager: manager, callWidgetTool: policy });
+    await ctx.startWorkspace({ host: { hostStyle: "chatgpt" }, servers: [{ id: "parts", name: "Parts" }], discoverApps });
+    return { ctx, execute, policy };
+  }
+  const intent = (entrypoint: "global" | "thread") =>
+    ({ kind: "open-app", serverId: "parts", toolName: "library", entrypoint }) as const;
+
+  it.each(["global", "thread"] as const)(
+    "opens it from the %s entry point through the run's tool policy and resolves once it mounts",
+    async (entrypoint) => {
+      const { ctx, execute, policy } = await workspace([{ type: entrypoint }]);
+      try {
+        expect(ctx.appCatalog?.servers[0]?.entries).toEqual([
+          expect.objectContaining({ kind: entrypoint, toolName: "library" }),
+        ]);
+        const calls: unknown[] = [];
+        const id = await ctx.openApp(intent(entrypoint), (call) => calls.push(call));
+        expect(policy).toHaveBeenCalledExactlyOnceWith("parts", "library", {});
+        expect(execute).not.toHaveBeenCalled();
+        expect(calls).toEqual([{ toolCallId: id, arguments: {}, result: { content: [{ type: "text", text: "library ready" }] } }]);
+        expect(renderMcpAppToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: id, entrypoint, keepMounted: true }));
+        expect(ctx.widgetRenderObservations).toEqual([expect.objectContaining({ toolCallId: id, status: "rendered" })]);
+      } finally {
+        await ctx.dispose();
+      }
+      expect(ctx.appCatalog).toBeUndefined();
+    },
+  );
+
+  it("refuses an entry point the tool doesn't declare without calling it", async () => {
+    const { ctx, policy } = await workspace([{ type: "global" }]);
+    try {
+      await expect(ctx.openApp(intent("thread"))).rejects.toThrow("This App is unavailable.");
+      expect(policy).not.toHaveBeenCalled();
+      expect(renderMcpAppToolResult).not.toHaveBeenCalled();
+    } finally {
+      await ctx.dispose();
+    }
+  });
+
+  it("lists no Apps and opens none while plugin extensions are off", async () => {
+    const { ctx, policy } = await workspace([{ type: "global" }], false);
+    try {
+      expect(ctx.appCatalog).toBeUndefined();
+      await expect(ctx.openApp(intent("global"))).rejects.toThrow("This App is unavailable.");
+      expect(policy).not.toHaveBeenCalled();
+    } finally {
+      await ctx.dispose();
+    }
+  });
+
+  it("shows no App whose opening call the run's tool policy blocked", async () => {
+    const { ctx, policy } = await workspace([{ type: "global" }]);
+    policy.mockResolvedValueOnce({ content: [{ type: "text", text: "Call blocked by tool policy: denyList" }], mcpjamPolicyBlock: true });
+    try {
+      await expect(ctx.openApp(intent("global"))).rejects.toThrow("The tool policy blocked this App's tool. Allow it in the tool policy to open the App.");
+      expect(renderMcpAppToolResult).not.toHaveBeenCalled();
+    } finally {
+      await ctx.dispose();
+    }
+  });
+});
+
 describe("boundFollowUpsForArtifact (R1 durable-artifact bounds)", () => {
   it("passes short follow-ups through unchanged", () => {
     expect(boundFollowUpsForArtifact(["Show my cart"])).toEqual([

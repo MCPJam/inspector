@@ -21,6 +21,7 @@ import { evalSkillUnavailable, observeLatestEvalSkills } from "../../services/ev
 import { assertLazyEvalSkillsSupported } from "../../services/evals/server-skill-artifacts.js";
 import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
+import { appCheckLaunchRefusal } from "../../services/evals/app-check-admission.js";
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
 import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
 import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemeral-sandbox.js";
@@ -3285,6 +3286,14 @@ export async function prepareEvalRun(
       { reason: "HARNESS_UNAVAILABLE", harness: harnessAdmission.harness },
     );
   }
+  // Opening Apps and the App checks need MCPJam's client workspace.
+  const appCheckRefusal = await appCheckLaunchRefusal({
+    hostConfig: suiteHostConfig, cases: config.tests, bearer: bearerNow(convexAuthToken),
+  });
+  if (appCheckRefusal) {
+    await failRunBeforeExecution(convexClient, recorder, runId, { reason: appCheckRefusal });
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, appCheckRefusal, { reason: "EVAL_EXECUTION_UNAVAILABLE" });
+  }
   // A web client's run freezes the web accounts it runs on, before any turn.
   await freezeEvalRunWebAccounts({
     convexClient,
@@ -4095,6 +4104,13 @@ export async function prepareSingleCaseExecution(
         reason: "EVAL_EXECUTION_UNAVAILABLE",
       });
     }
+  }
+  // As on the suite path, on every venue: no harness has the client workspace.
+  const appCheckRefusal = await appCheckLaunchRefusal({
+    hostConfig: liveHostConfig, cases: [test], bearer: convexAuthToken,
+  });
+  if (appCheckRefusal) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, appCheckRefusal, { reason: "EVAL_EXECUTION_UNAVAILABLE" });
   }
 
   // Enforced at the MCP proxy for NATIVE-delivery harness runs (see the suite

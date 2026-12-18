@@ -124,11 +124,6 @@ export type DomWidgetAssertion = Exclude<
 /** Why a `viewToolReturned` assertion fails on a build that can't run it yet. */
 export const VIEW_TOOL_CHECK_UNSUPPORTED = "MCPJam can't run view tool checks yet.";
 
-/** Why a `toolCall` step that opens an App fails on a build that can't open it
- *  yet. Run as a plain call, it could pass without the App ever opening. */
-export const TOOL_CALL_ENTRYPOINT_UNSUPPORTED =
-  "MCPJam can't open an App from the sidebar or conversation panel in evals yet.";
-
 // ── case-level selectors (replace isPinnedTurn / isPinnedOnly / countModelTurns) ─
 type MaybeStep = { kind?: unknown };
 function rawSteps(steps: unknown): MaybeStep[] {

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   PLUGIN_RECORDING_EVENT_LIMIT,
   PLUGIN_RECORDING_INSTANCE_LIMIT,
+  type PluginRecordingFeature,
   type PluginWorkspaceRecordingV2,
 } from "../../shared/plugin-workspace-recording.js";
 
@@ -19,6 +20,7 @@ export class PluginWorkspaceRecorder {
     instance: Instance,
     kind: Event["kind"],
     operationId?: string,
+    feature: PluginRecordingFeature = "app-tool",
   ) {
     this.events.push({
       sequence: ++this.sequence,
@@ -26,11 +28,7 @@ export class PluginWorkspaceRecorder {
       instanceId: instance.instanceId,
       generation: instance.generation,
       ...(operationId
-        ? {
-            operationId,
-            feature: "app-tool" as const,
-            fidelity: "observed" as const,
-          }
+        ? { operationId, feature, fidelity: "observed" as const }
         : {}),
     });
     if (this.events.length > PLUGIN_RECORDING_EVENT_LIMIT) {
@@ -39,7 +37,9 @@ export class PluginWorkspaceRecorder {
     }
   }
 
-  open(key: string) {
+  /** With `entrypoint`, the App was opened from the client's sidebar or panel:
+   * its opening call is recorded under that entry point. */
+  open(key: string, entrypoint?: "global" | "thread") {
     if (this.instances.has(key)) return;
     if (this.instances.size >= PLUGIN_RECORDING_INSTANCE_LIMIT) {
       const closed = [...this.instances].find(([, value]) => !value.visible);
@@ -49,6 +49,7 @@ export class PluginWorkspaceRecorder {
     const instance = { instanceId: randomUUID(), generation: 1, visible: true };
     this.instances.set(key, instance);
     this.append(instance, "opened");
+    if (entrypoint) this.beginCall(key, `${entrypoint}-entrypoint`)(true);
     this.append(instance, "shown");
   }
 
@@ -60,11 +61,11 @@ export class PluginWorkspaceRecorder {
     this.append(instance, "closed");
   }
 
-  beginCall(key: string) {
+  beginCall(key: string, feature?: PluginRecordingFeature) {
     const instance = this.instances.get(key);
     if (!instance?.visible) return () => {};
     const operationId = randomUUID();
-    this.append(instance, "call-started", operationId);
+    this.append(instance, "call-started", operationId, feature);
     let settled = false;
     return (success: boolean) => {
       if (settled) return;
@@ -73,6 +74,7 @@ export class PluginWorkspaceRecorder {
         instance,
         success ? "call-completed" : "call-unknown",
         operationId,
+        feature,
       );
     };
   }
