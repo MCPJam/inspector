@@ -176,6 +176,7 @@ import {
   expireMockSignInOperation,
   listMockSignInsOperation,
 } from "./mock-sign-in-operations.js";
+import { getEvalCoverageOperation } from "./eval-coverage.js";
 import { planEvalBenchmarkOperation, runEvalBenchmarkOperation, pinEvalBenchmarkJourneyOperation } from "./eval-benchmark-operations.js";
 import {
   requestBenchmarkApprovalOperation,
@@ -440,6 +441,8 @@ import type {
 } from "./types.js";
 
 export interface PlatformOperationContext {
+  /** Selected by hosted discovery, never by tool arguments. */
+  previewOrganizationId?: string;
   client: PlatformApiClient;
   signal?: AbortSignal;
   /**
@@ -19834,6 +19837,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getEvalCoverageOperation,
   planEvalBenchmarkOperation,
   runEvalBenchmarkOperation,
   pinEvalBenchmarkJourneyOperation,

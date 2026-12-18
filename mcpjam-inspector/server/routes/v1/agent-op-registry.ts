@@ -3037,6 +3037,7 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Only the hosted workflow sends an exact plan to a member for approval.",
   get_benchmark_approval:
     "Member decisions are resumed by request ID through hosted Preview.",
+  get_eval_coverage: "Goal evidence is available through hosted Preview.",
   plan_eval_benchmark:
     "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
   run_eval_benchmark:
