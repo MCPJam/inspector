@@ -41,6 +41,57 @@ function createServer(name: string): ServerWithName {
 }
 
 describe("OAuthProfileModal", () => {
+  it.each([
+    ["localhost:3000/mcp", "http://localhost:3000/mcp"],
+    ["127.0.0.1:3000/mcp", "http://127.0.0.1:3000/mcp"],
+    ["[::1]:3000/mcp", "http://[::1]:3000/mcp"],
+    ["example.com/mcp", "https://example.com/mcp"],
+    ["localhost.example:8443/mcp", "https://localhost.example:8443/mcp"],
+    ["https://localhost/mcp", "https://localhost/mcp"],
+    ["http://example.com/mcp", "http://example.com/mcp"],
+  ])("shows and saves the resolved URL for %s", async (input, expected) => {
+    const user = userEvent.setup();
+    const { onSave } = renderModal({ server: createServer("target") });
+    const field = screen.getByLabelText(/Server URL/);
+    await user.clear(field);
+    await user.paste(input);
+    await user.tab();
+    expect(field).toHaveValue(expected);
+    await user.click(
+      screen.getByRole("button", { name: "Save configuration" }),
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      formData: expect.objectContaining({ url: expected }),
+      profile: expect.objectContaining({ serverUrl: expected }),
+    });
+  });
+
+  it.each(["ftp://example.com/mcp", "mailto:user@example.com", "/mcp"])(
+    "rejects %s on save and accepts a corrected host without blurring",
+    async (input) => {
+      const user = userEvent.setup();
+      const { onSave } = renderModal({ server: createServer("target") });
+      const field = screen.getByLabelText(/Server URL/);
+      await user.clear(field);
+      await user.paste(input);
+      await user.keyboard("{Enter}");
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /http:\/\/ or https:\/\//,
+      );
+      await user.clear(field);
+      await user.paste("localhost:3000/mcp");
+      await user.keyboard("{Enter}");
+      expect(field).toHaveValue("http://localhost:3000/mcp");
+      expect(onSave).toHaveBeenCalledWith({
+        formData: expect.objectContaining({ url: "http://localhost:3000/mcp" }),
+        profile: expect.objectContaining({
+          serverUrl: "http://localhost:3000/mcp",
+        }),
+      });
+    },
+  );
+
   it.each(["none", "bearer", "xaa", "auto"] as const)(
     "saves the canonical OAuth method when editing a %s target",
     async (authMethod) => {
