@@ -272,6 +272,25 @@ describe("buildStepCheckResults", () => {
     expect(evalV2IterationHasEvaluatorError({ ...contract })).toBe(false);
   });
 
+  it("keeps skipped checks unresolved after a receipt error", () => {
+    const predicate = { type: "toolCalled" as const, toolName: "search" };
+    const reason = "Missing receipts";
+    const rows = buildStepCheckResults(
+      {
+        assertionResults: [{
+          stepId: "a0", stepIndex: 0, passed: false, reason,
+          predicateResult: { predicate, passed: false, reason, status: "error" },
+        }],
+        skippedSteps: [{ stepId: "a1", stepIndex: 1, kind: "assert", reason }],
+      },
+      [
+        { id: "a0", kind: "assert", assertion: predicate },
+        { id: "a1", kind: "assert", assertion: predicate },
+      ],
+    );
+    expect(rows.map((row) => row.status)).toEqual(["error", "error"]);
+  });
+
   it("hides a skipped toolCalledWith check's sensitive values as an evaluated one does, so both declare one scorer", () => {
     const check = {
       type: "toolCalledWith" as const,
