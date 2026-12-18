@@ -206,6 +206,19 @@ describe("Playground Events lifecycle", () => {
       expect.objectContaining({ projectId: "project", serverId: "demo" }),
     );
   });
+  it("keeps a successful subscription visible if the server disconnects during creation", async () => {
+    render(tree());
+    mocks.create.mockImplementationOnce(async () => {
+      mocks.servers.demo.connectionStatus = "disconnected";
+      return { id: "shared-subscription", eventName: "demo.ping", mode: "poll" };
+    });
+    try {
+      await act(add);
+      expect(runtime?.bindings[0]?.subscriptionId).toBe("shared-subscription");
+    } finally {
+      mocks.servers.demo.connectionStatus = "connected";
+    }
+  });
   it("rejects a duplicate binding instead of silently losing new instructions", async () => {
     render(tree());
     await act(add);

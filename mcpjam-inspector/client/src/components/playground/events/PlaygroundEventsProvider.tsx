@@ -8,13 +8,16 @@ import {
 } from "react";
 import { useMutation } from "convex/react";
 import { getFunctionName } from "convex/server";
-import type { EventsSupportHost } from "@mcpjam/sdk/browser";
+import {
+  describeModeRefusal,
+  subscribableModes,
+  type EventsSupportHost,
+} from "@mcpjam/sdk/browser";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import { useEventsEnabledState } from "@/hooks/useEventsEnabled";
 import { useEventsAccess } from "@/hooks/use-events-access";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { isHostedMode } from "@/lib/apis/mode-client";
-import { isRecord } from "@/lib/host-capabilities";
 import {
   EVENT_SUBSCRIPTIONS_API,
   buildHostedEventDescriptor,
@@ -75,35 +78,15 @@ export interface ServerEventCatalog {
   error?: string;
 }
 
-type PlaygroundEventsHost = EventsSupportHost & { hostStyle?: string };
-
-// Codex also sends ChatGPT's hostInfo and clientInfo. Disambiguate using the
-// saved preset, never the Playground's rendering preference or the model.
-const chatGptPresets = new Set([
-  "chatgpt",
-  "chatgpt-desktop",
-  "chatgpt-ios",
-  "chatgpt-android",
-  "chatgpt-work",
-  "chatgpt-work-desktop",
-]);
-
-function requiresTopLevelEvents(host: PlaygroundEventsHost | null) {
-  if (!host?.hostStyle || !chatGptPresets.has(host.hostStyle)) return false;
-  const profile = host.mcpProfile;
-  const apps = isRecord(profile) && profile.apps;
-  const init = isRecord(apps) && apps.uiInitialize;
-  return (
-    isRecord(init) &&
-    isRecord(init.hostInfo) &&
-    init.hostInfo.name === "chatgpt"
-  );
-}
+const CLIENT_LOADING =
+  "Client settings are still loading. Try again in a moment.";
+const CLIENT_CHANGED =
+  "The client changed. Connect the event again for the selected client.";
 
 function useRuntime(
   projectId: string | null,
   activeHostId: string | null,
-  activeHost: PlaygroundEventsHost | null,
+  activeHost: EventsSupportHost | null,
   featureEnabled: boolean,
 ) {
   const state = usePlaygroundStateContext();
@@ -114,13 +97,18 @@ function useRuntime(
   const enabled = featureEnabled && (!hosted || !!access);
   // A chat's subscriptions, from the pane or the agent, are made as the
   // chat's client, so the backend checks the modes that client receives.
-  const host = useEventsHost({
+  const { choice } = useEventsHost({
     hosted,
     projectId: enabled ? projectId : null,
     activeHostId,
     activeHost,
     subscribeAsActiveClient: true,
-  }).choice;
+  });
+  // The client list can resolve before the selected client's full settings.
+  const host =
+    activeHostId !== null && !activeHost && !choice?.missing
+      ? undefined
+      : choice;
   const scope = `${projectId}:${activeHostId}:${enabled}:${access?.scope ?? ""}`;
   const [storedBindings, setBindings] = useState<PlaygroundEventBinding[]>([]);
   const bindings = storedBindings.filter(
@@ -148,29 +136,6 @@ function useRuntime(
     );
   }, [agentScope]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
-  const topLevelOnly = requiresTopLevelEvents(activeHost);
-  const clientLoading = activeHostId !== null && !activeHost && !host?.missing;
-  const forClient = (entry: ServerEventCatalog): ServerEventCatalog => {
-    const { catalog, serverName } = entry;
-    if (clientLoading)
-      return {
-        serverName,
-        error: "Client settings are still loading. Try again in a moment.",
-      };
-    if (
-      !topLevelOnly ||
-      !catalog?.support.declared ||
-      isRecord(catalog.rawCapabilities?.events)
-    ) {
-      return entry;
-    }
-    return {
-      serverName,
-      error: catalog.support.beta
-        ? "ChatGPT can't see events listed only under the Beta key. Add capabilities.events to your server alongside it."
-        : "ChatGPT can't see these events. Add capabilities.events to your server.",
-    };
-  };
   const [loading, setLoading] = useState(false);
   // A soft read: this list only refreshes the status of hosted connections.
   // When it fails, the Playground must stay open.
@@ -181,12 +146,15 @@ function useRuntime(
     enabled && hosted && projectId ? { projectId } : "skip",
   );
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
-  const current = useRef({ bindings, servers: state.servers, scope, forClient });
-  current.current = { bindings, servers: state.servers, scope, forClient };
-  // A dialog or tool call can outlive the profile it started with.
-  const assertDiscoverable = (server: ServerEventCatalog) => {
-    const { error } = current.current.forClient(server);
-    if (error) throw new Error(error);
+  const current = useRef({ bindings, servers: state.servers, scope, host });
+  current.current = { bindings, servers: state.servers, scope, host };
+
+  const currentHost = () => {
+    const latest = current.current;
+    if (latest.scope !== scope || latest.host?.missing)
+      throw new Error(CLIENT_CHANGED);
+    if (!latest.host) throw new Error(CLIENT_LOADING);
+    return latest.host;
   };
   const alive = useRef(true);
   const lifecycle = useRef(0);
@@ -392,13 +360,6 @@ function useRuntime(
     value: SubscribeFormValue,
     options: AddEventOptions,
   ) => {
-    if (
-      !host ||
-      host.missing ||
-      current.current.servers[server.serverName]?.connectionStatus !==
-        "connected"
-    )
-      throw new Error("Reconnect the server before connecting an event.");
     const ownerScope = scope;
     const generation = lifecycle.current;
     const targetAgent = useEventAgentBridge.getState().agent;
@@ -415,21 +376,41 @@ function useRuntime(
     // makes it "busy"; each event turn still checks the agent when it lands.
     if (targetAgent.blockedReason && !options.fromAgent)
       throw new Error(targetAgent.blockedReason);
-    const assertCurrent = () => {
+    const assertOwner = () => {
       if (
         !alive.current ||
         generation !== lifecycle.current ||
         current.current.scope !== ownerScope ||
         useEventAgentBridge.getState().agent?.scope !== targetAgent.scope
       )
-        throw new Error(
-          "The client changed. Connect the event again for the selected client.",
-        );
-      assertDiscoverable(server);
+        throw new Error(CLIENT_CHANGED);
     };
-    assertCurrent();
+    const requireDelivery = () => {
+      assertOwner();
+      const client = currentHost();
+      if (
+        current.current.servers[server.serverName]?.connectionStatus !==
+        "connected"
+      )
+        throw new Error("Reconnect the server before connecting an event.");
+      // A saved client can change modes without changing its ID during a feed read.
+      const available = subscribableModes({
+        host: null,
+        hostModes: client.modes,
+        eventModes: event.delivery,
+        runtime: hosted ? "hosted" : "local",
+      });
+      const reason = describeModeRefusal(
+        value.mode,
+        available,
+        client.name,
+        client.harnessName,
+      );
+      if (reason) throw new Error(reason);
+      return client;
+    };
+    requireDelivery();
     const afterSeq = await watermark();
-    assertCurrent();
     let subscription: EventsSubscriptionView;
     if (hosted) {
       const serverId = resolveHostedEventsServerId(server.serverName);
@@ -438,7 +419,7 @@ function useRuntime(
           "Save the server in this project before connecting an event.",
         );
       const descriptor = await buildHostedEventDescriptor(event);
-      assertCurrent();
+      const client = requireDelivery();
       // The pane and the agent's tools show `error.message`; a backend
       // refusal (such as this event already subscribed under another client)
       // keeps its sentence elsewhere, so pass that sentence on.
@@ -448,7 +429,7 @@ function useRuntime(
         eventName: event.name,
         arguments: value.arguments,
         mode: value.mode,
-        hostId: host.id,
+        hostId: client.id,
         locality: "hosted",
         protocolVersion: server.catalog?.protocolVersion,
         descriptor,
@@ -463,6 +444,7 @@ function useRuntime(
       subscription = hostedSubscriptionRowToView(row);
       feed.refreshToken();
     } else {
+      const client = requireDelivery();
       subscription = await createLocalEventSubscription({
         ...(projectId ? { projectId } : {}),
         serverId: server.serverName,
@@ -470,9 +452,13 @@ function useRuntime(
         arguments: value.arguments,
         mode: value.mode,
         host:
-          host.id === null
+          client.id === null
             ? null
-            : { id: host.id, name: host.name, eventDeliveryModes: host.modes },
+            : {
+                id: client.id,
+                name: client.name,
+                eventDeliveryModes: client.modes,
+              },
         ...(value.receiver ? { receiver: value.receiver } : {}),
         ...(value.maxAgeMs !== undefined ? { maxAgeMs: value.maxAgeMs } : {}),
         ...(value.ttlMs !== undefined ? { ttlMs: value.ttlMs } : {}),
@@ -481,7 +467,8 @@ function useRuntime(
           : {}),
       });
     }
-    assertCurrent();
+    // A disconnect after creation should still leave the connection visible.
+    assertOwner();
     return { subscription, afterSeq, targetAgent, ownerScope };
   };
   /**
@@ -600,7 +587,7 @@ function useRuntime(
         "Select an agent and reconnect the server before connecting a test event.",
       );
     if (target.blockedReason) throw new Error(target.blockedReason);
-    assertDiscoverable(server);
+    currentHost();
     const id = crypto.randomUUID();
     setBindings((previous) => [
       ...previous,
@@ -711,11 +698,18 @@ function useRuntime(
     host,
     hosted,
     bindings,
-    catalogs: clientLoading ? [] : catalogs.map(forClient),
-    loading: loading || clientLoading,
+    catalogs: host ? catalogs : [],
+    loading: loading || !host,
     refresh,
-    loadCatalog: async (name: string) =>
-      current.current.forClient(await loadCatalog(name)),
+    loadCatalog: async (serverName: string): Promise<ServerEventCatalog> => {
+      if (!host) return { serverName, error: CLIENT_LOADING };
+      const entry = await loadCatalog(serverName);
+      if (current.current.scope !== scope)
+        return { serverName, error: CLIENT_CHANGED };
+      return current.current.host
+        ? entry
+        : { serverName, error: CLIENT_LOADING };
+    },
     add,
     retarget,
     /** The live connections, ahead of the next render. */
@@ -752,7 +746,7 @@ export function PlaygroundEventsProvider({
   children: ReactNode;
   projectId: string | null;
   hostId: string | null;
-  host: PlaygroundEventsHost | null;
+  host: EventsSupportHost | null;
 }) {
   const enabled = useEventsEnabledState() === true;
   const runtime = useRuntime(projectId, hostId, host, enabled);

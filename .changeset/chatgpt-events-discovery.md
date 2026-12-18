@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Playground now offers ChatGPT event tools only for servers that declare top-level `capabilities.events` and explains how to update Beta-only servers.
+Playground keeps server events searchable even when a client can only test them. Connect event now checks the selected client's delivery settings before subscribing and hides search when there are no events.

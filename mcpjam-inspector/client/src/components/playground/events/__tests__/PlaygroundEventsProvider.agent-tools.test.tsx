@@ -30,20 +30,19 @@ vi.mock("@/hooks/useEventsEnabled", () => ({
   useEventsEnabledState: () => true,
 }));
 vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: true }),
   useQueries: () => ({}),
   useMutation: () => vi.fn(),
 }));
 vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
   usePlaygroundStateContext: () => ({ servers: mocks.servers }),
 }));
-vi.mock("@/components/events/use-events-host", () => ({
-  useEventsHost: () => ({
-    choice: {
-      id: null,
-      name: "MCPJam (built-in)",
-      modes: ["poll", "push", "webhook"],
-      missing: false,
-    },
+vi.mock("@/hooks/useClients", () => ({
+  useHostList: () => ({
+    hosts: [
+      { hostId: "saved", name: "Saved client", eventDeliveryModes: ["poll"] },
+    ],
+    isLoading: false,
   }),
 }));
 vi.mock("@/components/events/use-events-feed", () => ({
@@ -147,90 +146,134 @@ beforeEach(() => {
 
 describe("Playground event discovery", () => {
   const beta = { extensions: { "io.modelcontextprotocol/events": {} } };
-  it("blocks a stale selection while the saved client loads and after it resolves to ChatGPT", async () => {
-    agentState(null);
-    mocks.catalog.mockResolvedValue({
-      events: [flightEvent],
-      support: { declared: true, beta: true },
-      rawCapabilities: beta,
-    });
-    const catalog = bundledHostCompatCatalog();
-    const view = (id: string | null) => (
+  const catalog = bundledHostCompatCatalog();
+  function savedClient(id: string, style = id) {
+    const client = getCatalogTemplate(catalog, id);
+    if (!client) throw new Error(`Missing client template ${id}`);
+    return { ...client, hostStyle: style };
+  }
+
+  function view(client: ReturnType<typeof savedClient> | null) {
+    return (
       <PlaygroundEventsProvider
         projectId="project"
         hostId="saved"
-        host={id ? getCatalogTemplate(catalog, id) ?? null : null}
+        host={client}
       >
         <Consumer />
       </PlaygroundEventsProvider>
     );
-    const { rerender } = render(view("mcpjam"));
+  }
+
+  it("rechecks the saved modes while the client loads and before creating a subscription", async () => {
+    agentState(null);
+    const { rerender } = render(view(savedClient("mcpjam")));
     await waitFor(() => expect(executor.snapshot()).toBeDefined());
-    const server = runtime!.catalogs[0];
-    const event = server.catalog!.events[0];
+    const server = runtime?.catalogs[0];
+    const event = server?.catalog?.events[0];
+    if (!server || !event) throw new Error("Missing flight event");
     const connect = () =>
-      runtime!.add(server, event, { mode: "webhook", arguments: trip }, "Tell me");
+      runtime?.add(server, event, { mode: "poll", arguments: trip }, "Tell me");
     const pending = connect();
     rerender(view(null));
     expect(executor.snapshot()).toBeUndefined();
+    expect(await runtime?.loadCatalog("flights")).toMatchObject({
+      error: expect.stringContaining("loading"),
+    });
     await expect(connect()).rejects.toThrow("loading");
     await expect(pending).rejects.toThrow("loading");
-    rerender(view("chatgpt"));
-    await expect(connect()).rejects.toThrow("capabilities.events");
+    rerender(view(savedClient("mcpjam")));
+    const inFlight = connect();
+    rerender(view(savedClient("chatgpt")));
+    await expect(inFlight).rejects.toThrow("poll");
+    await expect(connect()).rejects.toThrow("poll");
     expect(mocks.create).not.toHaveBeenCalled();
+    await act(async () => {
+      await runtime?.add(
+        server,
+        event,
+        {
+          mode: "webhook",
+          receiver: { kind: "custom", baseUrl: "https://example.com/events" },
+          arguments: trip,
+        },
+        "Tell me",
+      );
+    });
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "webhook",
+        host: expect.objectContaining({
+          id: "saved",
+          eventDeliveryModes: ["webhook"],
+        }),
+      }),
+    );
   });
 
   it.each([
-    ["chatgpt", beta, false],
-    ["chatgpt-desktop", beta, false],
-    ["chatgpt", { events: {} }, true],
-    ["chatgpt-desktop", { ...beta, events: {} }, true],
-    ["mcpjam", beta, true],
-    ["codex", beta, true],
+    ["chatgpt", beta, ["webhook"]],
+    ["chatgpt-desktop", beta, ["webhook"]],
+    ["chatgpt", { events: {} }, ["webhook"]],
+    ["chatgpt-desktop", { ...beta, events: {} }, ["webhook"]],
+    ["mcpjam", beta, ["poll", "push", "webhook"]],
+    ["chatgpt-ios", beta, []],
+    ["codex", beta, []],
   ] as const)(
-    "%s with %j: visible=%s",
-    async (id, rawCapabilities, visible) => {
+    "keeps %s discovery and delivery independent of style with %j",
+    async (id, rawCapabilities, modes) => {
       agentState(null);
       mocks.catalog.mockResolvedValue({
         events: [flightEvent],
         support: { declared: true, beta: "extensions" in rawCapabilities },
         rawCapabilities,
       });
-      const client = getCatalogTemplate(bundledHostCompatCatalog(), id);
-      expect(client).toBeDefined();
-      await act(async () => {
-        render(
-          <PlaygroundEventsProvider
-            projectId="project"
-            hostId={id}
-            host={client ?? null}
-          >
-            <Consumer />
-          </PlaygroundEventsProvider>,
-        );
-      });
-      expect(!!executor.snapshot()).toBe(visible);
-      const list = await executor.execute(
-        EVENT_AGENT_TOOL_NAMES.listEventTypes,
-        crypto.randomUUID(),
-        { server: "flights" },
+      const { rerender } = render(view(savedClient(id)));
+      await waitFor(() =>
+        expect(runtime?.catalogs[0]?.catalog?.events).toEqual([flightEvent]),
       );
-      expect(list.content[0].text.includes(flightEvent.name)).toBe(visible);
-      await act(async () => {
-        const result = await executor.execute(
-          EVENT_AGENT_TOOL_NAMES.subscribe,
-          crypto.randomUUID(),
-          subscribeInput,
-        );
-        if (!visible) {
-          expect(result.isError).toBe(true);
-          expect(runtime?.catalogs[0].error).toContain("capabilities.events");
-          expect(result.content[0].text).toContain("capabilities.events");
-        }
-      });
-      expect(mocks.create).toHaveBeenCalledTimes(visible ? 1 : 0);
+      expect(runtime?.host?.modes).toEqual(modes);
+      rerender(view(savedClient(id, id === "mcpjam" ? "chatgpt" : "mcpjam")));
+      expect(runtime?.catalogs[0]?.catalog?.events).toEqual([flightEvent]);
+      expect(runtime?.host?.modes).toEqual(modes);
     },
   );
+
+  it("uses the saved delivery modes for named calls on a Beta-only server", async () => {
+    agentState(null);
+    mocks.catalog.mockResolvedValue({
+      events: [flightEvent],
+      support: { declared: true, beta: true },
+      rawCapabilities: beta,
+    });
+    const { rerender } = render(view(savedClient("chatgpt")));
+    await waitFor(() => expect(executor.snapshot()).toBeDefined());
+    const list = await executor.execute(
+      EVENT_AGENT_TOOL_NAMES.listEventTypes,
+      crypto.randomUUID(),
+      { server: "flights" },
+    );
+    expect(list.content[0].text).toContain(flightEvent.name);
+    const subscribe = () =>
+      executor.execute(
+        EVENT_AGENT_TOOL_NAMES.subscribe,
+        crypto.randomUUID(),
+        subscribeInput,
+      );
+    rerender(view(savedClient("codex")));
+    expect((await subscribe()).isError).toBe(true);
+    expect(mocks.create).not.toHaveBeenCalled();
+    rerender(view(savedClient("mcpjam")));
+    await act(async () => {
+      expect((await subscribe()).isError).toBeUndefined();
+    });
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "push",
+        host: expect.objectContaining({ id: "saved" }),
+      }),
+    );
+  });
 });
 
 describe("the agent's subscription is Connect event's subscription", () => {
