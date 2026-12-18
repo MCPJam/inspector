@@ -326,7 +326,7 @@ export function GoalCoverage({
                           {coverage.status === "CanLoadMore"
                             ? "Load more evidence to see this goal."
                             : coverage.status === "Exhausted"
-                              ? "Evidence unavailable"
+                              ? "No evidence returned for this goal. Refresh Coverage to check again."
                               : "Loading evidence…"}
                         </p>
                       ))
