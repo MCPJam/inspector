@@ -13,7 +13,6 @@ import type { EvalCase, EvalIteration, EvalSuiteRun } from "./types";
 import type { EvalRunDecisionChain } from "@mcpjam/sdk/contract";
 
 interface RunTestCaseDetailViewProps {
-  selectedIterationId?: string | null;
   run: EvalSuiteRun;
   testCase: EvalCase | null;
   iterations: EvalIteration[];
@@ -82,7 +81,6 @@ function RunCaseSummaryStrip({
 }
 
 export function RunTestCaseDetailView({
-  selectedIterationId,
   run,
   testCase,
   iterations,
@@ -130,8 +128,6 @@ export function RunTestCaseDetailView({
         {/* Each iteration's trace names the account its tool calls ran on. */}
         <RunAccountsProvider accounts={run.accountsAtRun} testCaseId={tableTestCase._id}>
           <TestCaseIterationsTable
-            key={selectedIterationId}
-            initialIterationId={selectedIterationId}
             testCase={tableTestCase}
             iterations={iterations}
             serverNames={serverNames}

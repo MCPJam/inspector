@@ -1,7 +1,12 @@
 import { buildEvaluatePath } from "@/lib/app-navigation";
 
-export function previewRunPath(suiteId: string, runId: string, from?: "runs") {
-  return `${buildEvaluatePath({ type: "run-detail", suiteId, runId })}?previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}${from ? "&from=runs" : ""}`;
+export function previewRunPath(suiteId: string, runId: string, from?: "runs" | { caseKey: string; iterationId: string }) {
+  const resultPage = typeof from === "object" ? from : undefined;
+  return `${buildEvaluatePath({ type: "run-detail", suiteId, runId, resultPage })}?previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}${from === "runs" ? "&from=runs" : ""}`;
+}
+
+export function isBenchmarkOrigin(origin: ReturnType<typeof previewResultOrigin> | undefined) {
+  return origin?.search.startsWith("previewTab=benchmarks&") === true;
 }
 
 export function previewResultOrigin(search: string, suiteId: string) {

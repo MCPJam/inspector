@@ -6,7 +6,8 @@ import {
   type PaginationResult,
 } from "convex/server";
 import { isSafeExternalLinkUrl } from "@/lib/safe-external-url";
-import { buildEvaluatePath, scopeNavigationTarget } from "@/lib/app-navigation";
+import { previewRunPath } from "./preview-result-navigation";
+import { scopeNavigationTarget } from "@/lib/app-navigation";
 import type { ScenarioHead } from "./authoring-api";
 
 import type { ProjectCoverageRow as CoverageRow } from "@mcpjam/sdk/platform";
@@ -119,12 +120,9 @@ export function BenchmarkEvidence({
                     <Link
                       className="block py-1 underline"
                       to={scopeNavigationTarget(
-                        buildEvaluatePath({
-                          type: "run-detail",
-                          suiteId: benchmarkId,
-                          runId,
-                          testCaseId: caseId,
-                          iteration: iterationId,
+                        previewRunPath(benchmarkId, runId, {
+                          caseKey: caseId,
+                          iterationId,
                         }),
                         pathname,
                       )}

@@ -141,6 +141,7 @@ import { ExportTracesModal } from "./export-traces-modal";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
 import { buildEvalSharePath, buildEvaluatePath, useAppNavigate } from "@/lib/app-navigation";
+import { isBenchmarkOrigin } from "../evaluate/authoring/preview-result-navigation";
 import { useVerifiedPreviewResultOrigin } from "../evaluate/authoring/use-preview-result-origin";
 import { PreviewResultSearch } from "../evaluate/run-result-pages/result-page-links";
 import { useResultNavigation } from "./use-result-navigation";
@@ -2514,7 +2515,7 @@ export function SuiteIterationsView({
               })()
             ) : route.type === "run-detail" &&
               (route.resultPage ||
-                (resultPagesEnabled === true &&
+                ((isBenchmarkOrigin(previewOrigin) || resultPagesEnabled === true) &&
                   (route.testCaseId || route.iteration))) &&
               (suiteDetailOverview || previewOrigin) &&
               !selectedRunState.isUnavailable ? (
@@ -3024,7 +3025,6 @@ export function SuiteIterationsView({
                   />
                 ) : selectedRunTestCaseId && selectedRunDetails ? (
                   <RunTestCaseDetailView
-                    selectedIterationId={selectedIterationId}
                     run={selectedRunDetails}
                     testCase={selectedRunTestCase}
                     iterations={iterationsForSelectedRunTestCase}

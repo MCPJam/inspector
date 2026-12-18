@@ -214,8 +214,22 @@ describe("RunResultPage", () => {
     },
   );
 
-  it.each(["", "previewTab=benchmarks&benchmark=suite"])(
-    "preserves Benchmark metadata on sibling fallback with verified search '%s'",
+  it.each([undefined, false, true])(
+    "opens the exact verified Benchmark iteration with result pages %s",
+    (flag) => {
+      mocks.flag.value = flag;
+      renderPage(
+        { caseKey: "refund", iterationId: "it1" },
+        {},
+        "previewTab=benchmarks&benchmark=suite",
+      );
+      expect(screen.getByText("Iteration 1 of 1")).toBeVisible();
+      expect(mocks.navigateApp).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["", "previewTab=benchmarks&benchmark=other"])(
+    "preserves Benchmark metadata on sibling fallback with unverified search '%s'",
     (verified) => {
       mocks.flag.value = false;
       const hint = "previewTab=benchmarks&benchmark=suite";
