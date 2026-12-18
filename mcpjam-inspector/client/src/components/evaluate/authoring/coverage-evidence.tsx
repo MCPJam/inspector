@@ -87,6 +87,8 @@ export function BenchmarkEvidence({
     graded,
     iterations,
   } = result;
+  const title =
+    head && head.revisionId === result.revisionId ? head.title : undefined;
   return (
     <div className="space-y-1 wrap-anywhere">
       <span className="font-medium tabular-nums">
@@ -98,12 +100,12 @@ export function BenchmarkEvidence({
           {head && head.revision > revision ? ", older pin" : ""}
         </div>
       )}
-      {(environmentName || environmentId || iterations.length > 0 || head) && (
+      {(environmentName || environmentId || iterations.length > 0 || title) && (
         <details>
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
             Details
           </summary>
-          {head && <div>{head.title}</div>}
+          {title && <div>{title}</div>}
           {(environmentName || environmentId) && (
             <div>{environmentName || environmentId}</div>
           )}
