@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { ConvexHttpStatusError } from "../../../routes/v1/convex-read-errors.js";
 import type { ConvexHttpClient } from "convex/browser";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ModelMessage } from "ai";
@@ -173,11 +174,15 @@ describe("finalizeEvalIteration", () => {
   );
 
   test.each([
+    [new ConvexHttpStatusError(502, "Bad Gateway"), 4],
+    [new ConvexHttpStatusError(401, "timeout"), 1],
     ["OptimisticConcurrencyControlFailure", 4],
     ["Function execution timed out (maximum duration: 1s) effort left_recording videoMeta", 4],
     ["ArgumentValidationError: extra field timeout", 1],
   ] as const)("bounds result writes for %s", async (message, count) => {
-    const { client, calls } = makeClient({ updateThrows: new Error(message) });
+    const { client, calls } = makeClient({
+      updateThrows: typeof message === "string" ? new Error(message) : message,
+    });
     await finalizeEvalIteration({
       convexClient: client,
       iterationId: "iter1",
