@@ -354,7 +354,7 @@ export type JourneyManagerFactory = (
   host: PinnedHostExecutionSpec,
   hooks?: {
     /** Called once the factory starts waiting on the host's MCP servers. */
-    onConnecting?: () => void;
+    onConnecting?: (labels: string[]) => void;
     clientDriver?: Parameters<SimulationManagerFactory>[0];
   },
 ) => Promise<{
