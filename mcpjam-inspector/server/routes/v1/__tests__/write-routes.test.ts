@@ -1,6 +1,7 @@
 import "../../../test/support/legacy-api-key-backend.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
 
 // Covers the v1 WRITE surface: tools/call + prompts/get schema validation,
 // the async eval-run POST (mocked prepare/execute seam), the eval read
@@ -110,6 +111,7 @@ import { convexReadFetch } from "../convex-read-errors.js";
 import { createConvexClient } from "../convex-client.js";
 import { createConvexClients } from "../../shared/evals.js";
 import { MAX_RUN_GROUP_TARGETS, parseMaxConcurrentRuns } from "../evals.js";
+import { ErrorCode, WebRouteError } from "../../web/errors.js";
 import {
   __resetHostedModelCatalogForTests,
   __setHostedCatalogForTests,
@@ -160,7 +162,10 @@ const SUITE_DOC = {
 function mockConvexQueries(
   handlers: Record<string, (args: any) => unknown> = {}
 ): void {
-  convexQueryMock.mockImplementation(async (fn: string, args: any) => {
+  convexQueryMock.mockImplementation(async (ref: unknown, args: any) => {
+    // Typed reads pass a function reference rather than its name.
+    const fn =
+      typeof ref === "string" ? ref : getFunctionName(ref as never);
     if (Object.prototype.hasOwnProperty.call(handlers, fn)) {
       return handlers[fn]!(args);
     }
@@ -1038,6 +1043,518 @@ describe("v1 write routes", () => {
         expect(body.message).toContain("Staging");
         expect(body.message).toContain("Prod");
         expect(prepareEvalRunMock).not.toHaveBeenCalled();
+      });
+
+      describe("a resume that names no target", () => {
+        const SOURCE_RUN_ID = "runsrcxxxxxxxxxxxxxxxxxxxxxxxxxx";
+        const RESUMABLE = {
+          "testSuites:getTestSuiteRunResumeSelection": () => ({
+            caseIds: ["case_a"],
+            totalCaseCount: 1,
+          }),
+        };
+        function mockResume(
+          attached: string[],
+          sourceEnvironmentId: string,
+        ): void {
+          mockConvexQueries({
+            ...RESUMABLE,
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              environmentIds: attached,
+            }),
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "failed",
+              configSnapshot: {
+                environmentRef: { environmentId: sourceEnvironmentId },
+              },
+            }),
+            "projectEnvironments:getEnvironment": () => ({
+              environmentId: sourceEnvironmentId,
+              projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              name: "Staging",
+            }),
+            "projectEnvironments:listEnvironments": () => PROJECT_ENVIRONMENTS,
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+        }
+
+        it.each([
+          [
+            "several attached environments",
+            [
+              "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            ],
+          ],
+          [
+            "a different single attachment",
+            ["env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+          ],
+        ])(
+          "runs on the stopped run's environment with %s",
+          async (_label, attached) => {
+            mockHappyCreate();
+            mockResume(attached, "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+
+            const res = await request(
+              makeApp(),
+              "POST",
+              "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+              {
+                suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+                resumeFromRunId: SOURCE_RUN_ID,
+              },
+            );
+
+            expect(res.status).toBe(202);
+            expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+              environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            });
+          },
+        );
+
+        it("keeps a named host that is the suite's only attachment", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            ...RESUMABLE,
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              hostAttachments: [
+                { namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+              ],
+            }),
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "failed",
+              namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              namedHostRequested: true,
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_host"],
+              serverNames: ["host"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          expect(convexQueryMock).toHaveBeenCalledWith(
+            "testSuites:getSuiteRunServerSelection",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            },
+          );
+        });
+
+        it("connects the servers a default-host source ran on", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            ...RESUMABLE,
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+              configSnapshot: {
+                environment: {
+                  servers: ["echo"],
+                  serverBindings: [
+                    { serverName: "echo", projectServerId: "s_echo" },
+                  ],
+                },
+              },
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: [],
+              serverNames: [],
+              source: "none",
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            serverIds: ["s_echo"],
+            serverNames: ["echo"],
+          });
+        });
+
+        it("connects the server ids a public launch left in the snapshot", async () => {
+          // POST /eval-suites with serverIds and no serverNames writes the ids
+          // into environment.servers with no bindings, so the suite has no
+          // saved selection and the run's snapshot carries only those ids.
+          mockHappyCreate();
+          mockConvexQueries({
+            ...RESUMABLE,
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+              configSnapshot: {
+                environment: { servers: ["kd7echoxxxxxxxxxxxxxxxxxxxxxxxxx"] },
+              },
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: [],
+              serverNames: [],
+              source: "none",
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            serverIds: ["kd7echoxxxxxxxxxxxxxxxxxxxxxxxxx"],
+          });
+          expect(convexQueryMock).not.toHaveBeenCalledWith(
+            "testSuites:getSuiteRunServerSelection",
+            expect.anything(),
+          );
+        });
+
+        it("plans accounts for only the cases the resume runs", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+            }),
+            "testSuites:getTestSuiteRunResumeSelection": () => ({
+              caseIds: ["case_b"],
+              totalCaseCount: 2,
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          const planCall = convexQueryMock.mock.calls.find(
+            ([ref]) =>
+              typeof ref !== "string" &&
+              getFunctionName(ref as never).endsWith("getEvalRunAccountPlan"),
+          );
+          expect(planCall?.[1]).toMatchObject({
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            caseIds: ["case_b"],
+          });
+        });
+
+        it("refuses a finished source too large to list its cases before planning accounts", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+            }),
+            "testSuites:getTestSuiteRunResumeSelection": () => null,
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(409);
+          const body = (await res.json()) as { details?: { reason?: string } };
+          expect(body.details?.reason).toBe("RESUME_SOURCE_TOO_LARGE");
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        const KEYED_RUN_ID = "runkeyedxxxxxxxxxxxxxxxxxxxxxxxx";
+        function mockKeyedRetry(
+          suite: Record<string, unknown>,
+          keyedRun: Record<string, unknown>,
+        ): void {
+          mockConvexQueries({
+            "testSuites:getTestSuite": () => suite,
+            // The source is gone; the run the key started is still there.
+            "testSuites:getTestSuiteRun": ({ runId }: { runId: string }) => {
+              if (runId !== KEYED_RUN_ID) {
+                throw new Error("Test suite run not found or unauthorized");
+              }
+              return { ...RUN_DOC, _id: KEYED_RUN_ID, ...keyedRun };
+            },
+            "testSuites:findSuiteRunByIdempotencyKey": () => ({
+              runId: KEYED_RUN_ID,
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: [],
+              serverNames: [],
+              source: "none",
+            }),
+            "projectEnvironments:getEnvironment": () => ({
+              environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              name: "Staging",
+            }),
+            "projectEnvironments:listEnvironments": () => PROJECT_ENVIRONMENTS,
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+        }
+
+        async function postKeyedRetry() {
+          return request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+              idempotencyKey: "resume-retry-1",
+            },
+          );
+        }
+
+        it("returns a keyed retry's run on a suite with no saved selection after its source is deleted", async () => {
+          mockHappyCreate();
+          mockKeyedRetry(SUITE_DOC, {
+            status: "running",
+            configSnapshot: {
+              environment: {
+                servers: ["echo"],
+                serverBindings: [
+                  { serverName: "echo", projectServerId: "s_echo" },
+                ],
+              },
+            },
+          });
+
+          const res = await postKeyedRetry();
+
+          expect(res.status).toBe(202);
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            status: "running",
+            deduped: true,
+            servers: [{ id: "s_echo", name: "echo" }],
+            environment: null,
+          });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it("returns a keyed retry's run on a multi-environment suite after its source is deleted", async () => {
+          mockHappyCreate();
+          mockKeyedRetry(
+            {
+              ...SUITE_DOC,
+              environmentIds: [
+                "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              ],
+            },
+            {
+              status: "running",
+              configSnapshot: {
+                environmentRef: {
+                  environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                },
+              },
+            },
+          );
+
+          const res = await postKeyedRetry();
+
+          expect(res.status).toBe(202);
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            deduped: true,
+            environment: { id: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+          });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it("returns a keyed retry's default-host run after its source is deleted and environments are attached", async () => {
+          mockHappyCreate();
+          mockKeyedRetry(
+            {
+              ...SUITE_DOC,
+              environmentIds: [
+                "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              ],
+            },
+            { status: "running", configSnapshot: {} },
+          );
+
+          const res = await postKeyedRetry();
+
+          expect(res.status).toBe(202);
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            deduped: true,
+            servers: [],
+            environment: null,
+          });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it("refuses a host run whose host was swapped for an environment", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              environmentIds: ["env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+            }),
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "failed",
+              namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            }),
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(400);
+          const body = (await res.json()) as { details?: { reason?: string } };
+          expect(body.details?.reason).toBe("RESUME_HOST_UNAVAILABLE");
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it("refuses a default-host run on a suite that has gained an environment", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              environmentIds: ["env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+            }),
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "failed",
+            }),
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(400);
+          const body = (await res.json()) as { details?: { reason?: string } };
+          expect(body.details?.reason).toBe("RESUME_HOST_UNAVAILABLE");
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it.each([
+          [
+            "the caller cannot read",
+            () => {
+              throw new Error("Test suite run not found or unauthorized");
+            },
+          ],
+          [
+            "belongs to another suite",
+            () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              suiteId: "suite2xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              status: "failed",
+            }),
+          ],
+        ])(
+          "answers RESUME_SOURCE_NOT_FOUND for a source run %s",
+          async (_label, readSourceRun) => {
+            mockHappyCreate();
+            mockConvexQueries({ "testSuites:getTestSuiteRun": readSourceRun });
+
+            const res = await request(
+              makeApp(),
+              "POST",
+              "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+              {
+                suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+                resumeFromRunId: SOURCE_RUN_ID,
+              },
+            );
+
+            expect(res.status).toBe(404);
+            const body = (await res.json()) as {
+              details?: { reason?: string };
+            };
+            expect(body.details?.reason).toBe("RESUME_SOURCE_NOT_FOUND");
+            expect(prepareEvalRunMock).not.toHaveBeenCalled();
+          },
+        );
       });
 
       it("rejects a server override on an environment-based suite", async () => {
@@ -2388,6 +2905,96 @@ describe("v1 write routes", () => {
       expect(body.targets[0]?.error?.message).toMatch(/approximated/);
     });
 
+    it("keeps a credit refusal's recovery on the failed target", async () => {
+      hostSuiteQueries();
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: { disconnectAllServers: vi.fn().mockResolvedValue(undefined) },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      const recovery = {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+        plan: "pro",
+      };
+      // What the recorder throws when the organization cannot pay to start.
+      prepareEvalRunMock.mockRejectedValue(
+        new WebRouteError(403, ErrorCode.FORBIDDEN, "Out of credits.", {
+          reason: "PLATFORM_FEE_REQUIRED",
+          recovery,
+        })
+      );
+
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          targets: [{ namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" }],
+        }
+      );
+
+      expect(res.status).toBe(202);
+      const body = (await res.json()) as {
+        targets: Array<{ error?: Record<string, unknown> }>;
+      };
+      expect(body.targets[0]?.error).toEqual({
+        code: "FORBIDDEN",
+        message: "Out of credits.",
+        recovery,
+      });
+    });
+
+    it("keeps the backend's mark that a target's key was already refused", async () => {
+      hostSuiteQueries();
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: { disconnectAllServers: vi.fn().mockResolvedValue(undefined) },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      const recovery = {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+        plan: "pro",
+      };
+      prepareEvalRunMock.mockRejectedValue(
+        new WebRouteError(403, ErrorCode.FORBIDDEN, "Out of credits.", {
+          reason: "PLATFORM_FEE_REQUIRED",
+          recovery,
+          idempotentReplay: true,
+        })
+      );
+
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          targets: [{ namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" }],
+          idempotencyKey: "group-key",
+        }
+      );
+
+      expect(res.status).toBe(202);
+      const body = (await res.json()) as {
+        targets: Array<{ error?: Record<string, unknown> }>;
+      };
+      expect(body.targets[0]?.error).toEqual({
+        code: "FORBIDDEN",
+        message: "Out of credits.",
+        recovery,
+        idempotentReplay: true,
+      });
+    });
+
     it("refuses a caller-supplied approver on the group body (400, no launch)", async () => {
       hostSuiteQueries();
       mockPendingLaunches();
@@ -3095,6 +3702,43 @@ describe("v1 write routes", () => {
         mockPendingLaunches();
       const replay = (await (
         await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups", body)
+      ).json()) as any;
+      expect(replay.runGroupId).toBe(first.runGroupId);
+      expect(
+        prepareEvalRunMock.mock.calls.map((call) => call[1].idempotencyKey)
+      ).toEqual(firstKeys);
+      await drain(gates2, d2, 2);
+    });
+
+    it("keys an unkeyed group and returns the key, so its replay dedupes", async () => {
+      hostSuiteQueries();
+      const { releaseGates, disconnectAllServers } = mockPendingLaunches();
+      const app = makeApp();
+      const body = {
+        suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+        targets: [
+          { namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" },
+          { namedHostId: "hostchatgptxxxxxxxxxxxxxxxxxxxxx" },
+        ],
+      };
+      const first = (await (
+        await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups", body)
+      ).json()) as any;
+      expect(typeof first.idempotencyKey).toBe("string");
+      const firstKeys = prepareEvalRunMock.mock.calls.map(
+        (call) => call[1].idempotencyKey
+      );
+      expect(new Set(firstKeys).size).toBe(2);
+      await drain(releaseGates, disconnectAllServers, 2);
+      prepareEvalRunMock.mockClear();
+
+      const { releaseGates: gates2, disconnectAllServers: d2 } =
+        mockPendingLaunches();
+      const replay = (await (
+        await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups", {
+          ...body,
+          idempotencyKey: first.idempotencyKey,
+        })
       ).json()) as any;
       expect(replay.runGroupId).toBe(first.runGroupId);
       expect(

@@ -761,6 +761,38 @@ describe("startSuiteRunWithRecorder", () => {
     },
   );
 
+  it("answers a replay whose servers changed with a 409 and what moved", async () => {
+    const { ConvexError } = await import("convex/values");
+    const before = {
+      environmentId: null,
+      hostId: "host-1",
+      servers: [{ name: "Linear", serverId: "s1" }],
+    };
+    const after = { ...before, environmentId: "env-1", hostId: null };
+    const action = vi.fn();
+    const mutation = vi.fn().mockRejectedValue(
+      new ConvexError({
+        code: "LAUNCH_SERVERS_CHANGED",
+        message: "This suite's servers changed.",
+        details: { before, after },
+      }),
+    );
+
+    await expect(
+      startSuiteRunWithRecorder({
+        convexClient: { mutation, action } as any,
+        suiteId: "suite-1",
+        idempotencyKey: "key-1",
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      message: "This suite's servers changed.",
+      details: { reason: "LAUNCH_SERVERS_CHANGED", before, after },
+    });
+    expect(action).not.toHaveBeenCalled();
+  });
+
   it("asks for refusals as values only on a keyed start", async () => {
     const mutation = vi.fn().mockResolvedValue({ runId: "run-1", testCases: [] });
     await startSuiteRunWithRecorder({
@@ -1080,6 +1112,106 @@ describe("createSuiteRunRecorder", () => {
         ([ref]) => ref === "testSuites:recordEvalIterationRuntimeStart",
       ),
     ).toBe(false);
+  });
+
+  it("finalizes a credit stop without its recovery on a backend that predates the field", async () => {
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "ArgumentValidationError: Object contains extra field `creditRecovery` that is not in the validator.",
+        ),
+      )
+      .mockResolvedValue(undefined);
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+    const creditRecovery = {
+      version: 1 as const,
+      reason: "allowance_exhausted" as const,
+      action: "buy_credits" as const,
+      actor: "caller" as const,
+      url: "https://app.mcpjam.com/billing",
+    };
+
+    await recorder.finalize({
+      status: "failed",
+      notes: "Out of MCPJam credits.",
+      creditRecovery,
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[0]).toEqual([
+      "testSuites:updateTestSuiteRun",
+      expect.objectContaining({ status: "failed", creditRecovery }),
+    ]);
+    expect(mutation.mock.calls[1]![1]).toMatchObject({
+      runId: "run-1",
+      status: "failed",
+      notes: "Out of MCPJam credits.",
+    });
+    expect(mutation.mock.calls[1]![1]).not.toHaveProperty("creditRecovery");
+  });
+
+  it("finalizes a credit stop without its recovery when the backend rejects a key inside it", async () => {
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "ArgumentValidationError: Object contains extra field `retryAfterSeconds` that is not in the validator.\nPath: .creditRecovery",
+        ),
+      )
+      .mockResolvedValue(undefined);
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.finalize({
+      status: "failed",
+      notes: "Out of MCPJam credits.",
+      creditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[1]![1]).toMatchObject({
+      runId: "run-1",
+      status: "failed",
+    });
+    expect(mutation.mock.calls[1]![1]).not.toHaveProperty("creditRecovery");
+  });
+
+  it("does not retry a finalize whose failure has nothing to do with the recovery", async () => {
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const mutation = vi.fn().mockRejectedValue(new Error("fetch failed"));
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.finalize({
+      status: "failed",
+      creditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
   });
 
   it("records one attempt and closes timing before uploading iteration results", async () => {
