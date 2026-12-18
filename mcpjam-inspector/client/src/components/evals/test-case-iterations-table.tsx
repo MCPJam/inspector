@@ -26,6 +26,7 @@ import type { EvalCase, EvalIteration } from "./types";
 import type { EvalRunDecisionChain } from "@mcpjam/sdk/contract";
 
 interface TestCaseIterationsTableProps {
+  initialIterationId?: string | null;
   testCase: EvalCase;
   iterations: EvalIteration[];
   onViewRun?: (runId: string) => void;
@@ -75,6 +76,7 @@ function formatDuration(ms: number) {
 }
 
 export function TestCaseIterationsTable({
+  initialIterationId = null,
   testCase,
   iterations,
   onViewRun,
@@ -84,7 +86,7 @@ export function TestCaseIterationsTable({
   sortMode = "failing-first",
   chainFor,
 }: TestCaseIterationsTableProps) {
-  const [openIterationId, setOpenIterationId] = useState<string | null>(null);
+  const [openIterationId, setOpenIterationId] = useState(initialIterationId);
 
   const availableModels = useContext(ModelDisplayNamesContext);
   const sortedIterations = (() => {

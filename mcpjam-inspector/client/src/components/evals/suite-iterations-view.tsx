@@ -3024,6 +3024,7 @@ export function SuiteIterationsView({
                   />
                 ) : selectedRunTestCaseId && selectedRunDetails ? (
                   <RunTestCaseDetailView
+                    selectedIterationId={selectedIterationId}
                     run={selectedRunDetails}
                     testCase={selectedRunTestCase}
                     iterations={iterationsForSelectedRunTestCase}
