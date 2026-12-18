@@ -1,5 +1,6 @@
 import { shouldUseLocalHarness, isLocalHarnessVenue } from "../../utils/harness/local/run-resources.js";
 import { setupLocalHarness, ensureLocalHarnessTarget, localHarnessAccountEnabled, LocalFolderConsentRevokedError, LocalRuntimePreparingError, verifyLocalHarnessMember } from "../../utils/harness/local/readiness.js";
+import { requestAllowsAnalytics } from "../../utils/analytics-consent.js";
 import { DEFAULT_LOCAL_HARNESS_ID, localRuntimeOf } from "../../utils/harness/local/runtimes/index.js";
 import { harnessDisplayName } from "../../../shared/harness-model-support.js";
 import { revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, readLocalHarnessConsentState, acknowledgeLocalHarnessAutoApprove } from "../../utils/harness/local/authorization.js";
@@ -182,8 +183,9 @@ for (const path of ["/setup", "/readiness"] as const) {
             workspaceGrantId: body.workspaceGrantId,
             expect: expectations,
             signal: c.req.raw.signal,
+            analyticsAllowed: requestAllowsAnalytics(c),
           })
-        : await ensureLocalHarnessTarget({ bearer, waitForInstall: false, projectId: body.projectId, scope: "attended", harnessId });
+        : await ensureLocalHarnessTarget({ bearer, waitForInstall: false, projectId: body.projectId, scope: "attended", harnessId, analyticsAllowed: requestAllowsAnalytics(c) });
       const { grantToken, actingUserId: _user, ...target } = ready.target;
       return c.json({ state: "ready", target: { ...target, harnessId }, serverAuthorized: true, expiresAt: ready.expiresAt, grantId: ready.grantId, workspaceDisplayRoot: ready.workspaceDisplayRoot, runtime: ready.runtime, grantedAt: new Date().toISOString() });
     } catch (error) {

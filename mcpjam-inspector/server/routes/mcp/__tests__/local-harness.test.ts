@@ -523,6 +523,19 @@ describe("POST /setup", () => {
   });
 
   it.each([
+    ["denied", false],
+    ["granted", true],
+  ])("hands setup the request's analytics answer: %s", async (choice, analyticsAllowed) => {
+    setupMock.mockRejectedValueOnce(new Error("stop here"));
+    await createApp().request("/api/mcp/local-harness/setup", {
+      method: "POST",
+      headers: { ...AUTH, cookie: `mcpjam-analytics-consent=${choice}` },
+      body: JSON.stringify({ accepted: true, projectId: "project-1" }),
+    });
+    expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ analyticsAllowed }));
+  });
+
+  it.each([
     { workspacePath: "/arbitrary" },
     { workspaceGrantId: "ws_1" },
     { workspaceGrantId: "ws_1", expect: { machineId: "mach_1" } },

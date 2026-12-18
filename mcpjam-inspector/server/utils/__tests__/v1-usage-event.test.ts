@@ -48,6 +48,7 @@ vi.mock("../logger.js", () => ({
 import { requestLogContextMiddleware } from "../../middleware/request-log-context.js";
 import { v1Error, v1OnError } from "../../routes/v1/envelope.js";
 import { resolveSurface } from "../v1-usage-event.js";
+import { ANALYTICS_CONSENT_COOKIE } from "../../../shared/analytics-consent-cookie.js";
 import { z } from "zod";
 import {
   markChatSendCompleted,
@@ -86,7 +87,11 @@ const strictSend = z
   })
   .refine((value) => !(value.environmentId && value.serverIds));
 
-function createApp(auth: Auth) {
+/** `consent` is the caller's analytics choice cookie; `null` sends none. */
+function createApp(
+  auth: Auth,
+  consent: "granted" | "denied" | null = "granted",
+) {
   const app = new Hono();
   app.use("/api/*", requestLogContextMiddleware);
   const v1 = new Hono();
@@ -142,7 +147,15 @@ function createApp(auth: Auth) {
   v1.onError((e, c) => v1OnError(e, c));
   app.route("/api/v1", v1);
   app.get("/api/web/other", (c) => c.json({ ok: true }));
-  return app;
+  return {
+    request(path: string, init: RequestInit = {}) {
+      const headers = new Headers(init.headers);
+      if (consent) {
+        headers.set("cookie", `${ANALYTICS_CONSENT_COOKIE}=${consent}`);
+      }
+      return app.request(path, { ...init, headers });
+    },
+  };
 }
 
 function captured(): Record<string, any> {
@@ -289,6 +302,29 @@ describe("api_v1_request_completed", () => {
     });
     await app.request("/api/v1/built-in-tools/p/definitions");
     expect(captured().properties.organization_id).toBe("org_1");
+  });
+
+  it("drops a caller who declined analytics", async () => {
+    await createApp({ workosUserId: "user_1" }, "denied").request(
+      "/api/v1/built-in-tools/p/definitions",
+    );
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it("drops a caller with no choice from a location that must opt in", async () => {
+    await createApp({ workosUserId: "user_1" }, null).request(
+      "/api/v1/built-in-tools/p/definitions",
+      { headers: { "cf-ipcountry": "DE" } },
+    );
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it("records a caller who allowed analytics", async () => {
+    await createApp({ workosUserId: "user_1" }, "granted").request(
+      "/api/v1/built-in-tools/p/definitions",
+      { headers: { "cf-ipcountry": "DE" } },
+    );
+    expect(captured().event).toBe("api_v1_request_completed");
   });
 
   it("drops a request with no identity", async () => {

@@ -98,7 +98,7 @@ export class LocalAutoApproveConsentRequiredError extends Error {
   constructor() { super("Allow commands without asking before turning Tool Approval off on this computer."); }
 }
 
-export async function setupLocalHarness(args: { bearer: string; projectId: string; workspaceGrantId?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId; expect?: LocalHarnessConsentExpectations; signal?: AbortSignal }) {
+export async function setupLocalHarness(args: { bearer: string; projectId: string; workspaceGrantId?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId; expect?: LocalHarnessConsentExpectations; signal?: AbortSignal; analyticsAllowed?: boolean }) {
   const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
   const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, undefined, harnessId);
   const machineId = await getLocalMachineId();
@@ -130,6 +130,7 @@ export async function setupLocalHarness(args: { bearer: string; projectId: strin
     workspaceGrantId,
     harnessId,
     scope: "attended",
+    analyticsAllowed: args.analyticsAllowed,
     // An explicit setup gesture bypasses background retry backoff.
     trigger: "gesture",
   } satisfies LocalHarnessTargetOptions;
@@ -158,6 +159,8 @@ interface LocalHarnessTargetOptions {
   /** A chat turn: reuse the registration and grant an earlier turn minted for
    *  the same terms while the grant is good (`launch-credentials.ts`). */
   reuseCredentials?: boolean;
+  /** The request's analytics answer; absent when no request is at hand. */
+  analyticsAllowed?: boolean;
 }
 
 export function ensureLocalHarnessTarget(args: LocalHarnessTargetOptions) {
@@ -180,7 +183,7 @@ async function resolveLocalHarnessTarget(
   if (args.scope === "attended" && args.requireToolApproval === false && !authorization?.autoApproveAcknowledgedAt) {
     throw new LocalAutoApproveConsentRequiredError();
   }
-  noteRuntimeMetricsActor(actor.subject);
+  noteRuntimeMetricsActor(actor.subject, args.analyticsAllowed);
   // Selection reads revocations from the cache only. Keep it fresh for an
   // Inspector that runs for days on its desired pack (rate-limited; never
   // awaited here, so a turn is not delayed — the next readiness check sees it).

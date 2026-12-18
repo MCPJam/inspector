@@ -32,11 +32,7 @@ import {
   applyInspectorUserAgent,
   withDefaultUserAgent,
 } from "./utils/outbound-user-agent.js";
-import {
-  getInspectorClientRuntimeConfigScript,
-  loadInspectorEnv,
-  warnOnConvexDevMisconfiguration,
-} from "./env";
+import { loadInspectorEnv, warnOnConvexDevMisconfiguration } from "./env";
 import { startTelemetryCanary } from "./utils/telemetry-canary.js";
 import { initServerSentry } from "./sentry.js";
 import { INSPECTOR_MCP_RETRY_POLICY } from "./utils/mcp-retry-policy";
@@ -258,6 +254,7 @@ import {
 import "./types/hono"; // Type extensions
 import { initXAAIdpKeyPair, setXaaIdpLogger } from "@mcpjam/sdk";
 import { buildHealthMeta } from "./utils/health-payload.js";
+import { injectDocumentConfigScripts } from "./utils/document-head-scripts.js";
 import { createWebReconnectRoutes } from "./services/web-clients/recovery/reconnect-route.js";
 import { mountMockAuthEndpoints } from "./routes/web/mock-auth.js";
 
@@ -930,13 +927,7 @@ if (process.env.NODE_ENV === "production") {
       // response's nonce (see middleware/security-headers.ts).
       const scriptNonce = documentScriptNonce(c);
 
-      const runtimeConfigScript = getInspectorClientRuntimeConfigScript();
-      if (runtimeConfigScript) {
-        htmlContent = htmlContent.replace(
-          "</head>",
-          `${withScriptNonce(runtimeConfigScript, scriptNonce)}</head>`,
-        );
-      }
+      htmlContent = injectDocumentConfigScripts(htmlContent, c, scriptNonce);
 
       // Guest bootstrap blob: mint a guest bearer server-side and inject it so
       // a cold guest boots with a token already in hand (no render-blocking

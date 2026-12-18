@@ -13,6 +13,7 @@ import type { ClientFeatureFlagValues } from "../../shared/client-feature-flags.
 import type { RequestLogContext } from "./log-events.js";
 import { resolveEnvironment } from "./log-events.js";
 import { HOSTED_MODE } from "../config.js";
+import { requestAllowsAnalytics } from "./analytics-consent.js";
 import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry.js";
 import {
   ACTOR_CLIENT_FEATURE_FLAG_KEYS,
@@ -139,8 +140,9 @@ export function fillAnalyticsActorFromBearer(c: Context): void {
 
 /**
  * Capture a server-authoritative event for the actor behind a request.
- * Never throws; silently drops when analytics is disabled or the request
- * has no resolvable actor identity.
+ * Never throws; silently drops when analytics is disabled, the visitor has
+ * not allowed analytics where they must opt in, or the request has no
+ * resolvable actor identity.
  */
 export function captureServerEvent(
   c: Context,
@@ -150,7 +152,7 @@ export function captureServerEvent(
   const ctx = c.var.requestLogContext as RequestLogContext | undefined;
   const distinctId =
     ctx?.userExternalId ?? ctx?.guestExternalId ?? c.get("guestId") ?? null;
-  if (!distinctId) return;
+  if (!distinctId || !requestAllowsAnalytics(c)) return;
 
   captureServerEventForActor(
     {
