@@ -41,9 +41,10 @@ type PlatformOptions = SharedPlatformOptions & {
  */
 async function resolveHandoffAudience(
   context: Pick<CloudClientContext, "client" | "webOrigin">,
+  signal?: AbortSignal,
 ): Promise<{ email: string | null; origin: string }> {
   try {
-    const me = await context.client.getMe();
+    const me = await context.client.getMe({ signal });
     return { email: me.email ?? null, origin: context.webOrigin };
   } catch {
     // An unresolved account drops that half of the sentence, nothing more.
@@ -61,6 +62,29 @@ function describeHandoffAudience(audience: {
   return audience.email
     ? `This link belongs to ${audience.email} on ${host}. Open it in a browser signed in to that account.\n`
     : `This link belongs to the account this CLI is logged into, on ${host}. Open it in a browser signed in to that account — \`mcpjam cloud whoami\` names it.\n`;
+}
+
+/**
+ * The commands that follow or stop a request left running. A request exists
+ * only on the deployment that created it, so a one-off `--api-url` goes on the
+ * line. Credentials never do: a key or header passed as a flag is named, not
+ * printed.
+ */
+function recoveryCommands(
+  connectionRequestId: string,
+  options: SharedPlatformOptions,
+): { status: string; cancel: string; credentialNote: string } {
+  const target = `--request ${connectionRequestId}${
+    options.apiUrl ? ` --api-url ${options.apiUrl}` : ""
+  }`;
+  return {
+    status: `mcpjam cloud projects servers connect-status ${target}`,
+    cancel: `mcpjam cloud projects servers connect-cancel ${target}`,
+    credentialNote:
+      options.apiKey || options.apiHeader?.length
+        ? "Pass the same --api-key and --api-header flags this command used.\n"
+        : "",
+  };
 }
 /**
  * The handoff-first connection flow under `cloud projects servers`: `connect`
@@ -136,6 +160,10 @@ export function registerServerConnectCommands(servers: Command): void {
               : resolved.projectScope,
           },
         );
+        const recovery = recoveryCommands(
+          created.connectionRequestId,
+          platformOptions,
+        );
 
         // For when the CLI stops watching before it knows whether a person is
         // needed. A fresh request is usually still `discovering`, so the wording
@@ -169,8 +197,9 @@ export function registerServerConnectCommands(servers: Command): void {
             }
             writeProjectHint(created.status);
             process.stderr.write(
-              `Follow it with:\n  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
-                `Or stop it with:\n  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`,
+              `Follow it with:\n  ${recovery.status}\n` +
+                `Or stop it with:\n  ${recovery.cancel}\n` +
+                recovery.credentialNote,
             );
           }
           writeResult(withoutSpentHandoff(created), globalOptions.format);
@@ -183,7 +212,10 @@ export function registerServerConnectCommands(servers: Command): void {
         // person keeps a server that connects unattended from sending the user
         // off to sign in.
         let handoffShown = false;
-        const showHandoffIfNeeded = async (status: string) => {
+        const showHandoffIfNeeded = async (
+          status: string,
+          signal?: AbortSignal,
+        ) => {
           if (
             handoffShown ||
             !created.handoffUrl ||
@@ -199,10 +231,14 @@ export function registerServerConnectCommands(servers: Command): void {
             `Open this link to finish connecting:\n  ${created.handoffUrl}\n`,
           );
           process.stderr.write(
-            describeHandoffAudience(await resolveHandoffAudience(context)),
+            describeHandoffAudience(
+              await resolveHandoffAudience(context, signal),
+            ),
           );
           writeProjectHint(status);
-          if (options.browser !== false) {
+          // Ctrl-C during the account lookup means the user stopped watching;
+          // the link above is still theirs to open by hand.
+          if (options.browser !== false && !signal?.aborted) {
             await openUrlInBrowser(created.handoffUrl).catch(() => {
               process.stderr.write(
                 "Could not open a browser automatically — open the link above.\n",
@@ -228,8 +264,9 @@ export function registerServerConnectCommands(servers: Command): void {
           process.stderr.write(
             headline +
               (handoffShown ? "Open the link above to finish it, or:\n" : "") +
-              `  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
-              `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`,
+              `  ${recovery.status}\n` +
+              `  ${recovery.cancel}\n` +
+              recovery.credentialNote,
           );
         };
 
@@ -421,7 +458,7 @@ async function pollConnection(
   timeoutMs: number,
   connectionRequestId: string,
   expiresAt: string | null | undefined,
-  onStatus: (status: string) => Promise<void>,
+  onStatus: (status: string, signal: AbortSignal) => Promise<void>,
 ): Promise<{
   /**
    * Undefined only when Ctrl-C landed during the very first status request, so
@@ -500,7 +537,7 @@ async function pollConnection(
         return { result: lastResult, gaveUp: true };
       }
       lastResult = current;
-      await onStatus(current.status);
+      await onStatus(current.status, interruptController.signal);
 
       if (isTerminalConnectionStatus(current.status)) {
         return { result: current, gaveUp: false };

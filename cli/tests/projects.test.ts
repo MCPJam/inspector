@@ -626,6 +626,9 @@ test("projects status renders a human summary", async () => {
  */
 async function startConnectionFixture(options: {
   created: Record<string, unknown>;
+  /** Stamp `expiresAt` this many ms after the create is served, so the time
+   * the test spends starting up cannot eat into the polling window. */
+  expiresInMs?: number;
   statuses?: Array<Record<string, unknown>>;
   /** The account `/me` reports, or `null` to make the lookup fail. The connect
    * command names it beside the handoff link, because a link is bound to the
@@ -687,7 +690,18 @@ async function startConnectionFixture(options: {
         return;
       }
       res.statusCode = 201;
-      res.end(JSON.stringify(options.created));
+      res.end(
+        JSON.stringify(
+          options.expiresInMs === undefined
+            ? options.created
+            : {
+                ...options.created,
+                expiresAt: new Date(
+                  Date.now() + options.expiresInMs,
+                ).toISOString(),
+              },
+        ),
+      );
       return;
     }
     if (
@@ -805,8 +819,19 @@ test("server connect prints the authorization link even with --no-browser", asyn
     assert.match(run.stderr, /connect\/server\/tok/);
     // `--no-wait` hands back a request id, so it must also say how to follow it
     // — and how to stop it, because a request nobody finishes holds a slot.
-    assert.match(run.stderr, /connect-status --request scr_1/);
-    assert.match(run.stderr, /connect-cancel --request scr_1/);
+    // The request lives on the deployment that made it; the key stays unsaid.
+    assert.ok(
+      run.stderr.includes(
+        `connect-status --request scr_1 --api-url ${fixture.baseUrl}`,
+      ),
+    );
+    assert.ok(
+      run.stderr.includes(
+        `connect-cancel --request scr_1 --api-url ${fixture.baseUrl}`,
+      ),
+    );
+    assert.match(run.stderr, /Pass the same --api-key/);
+    assert.doesNotMatch(run.stderr, /sk_test/);
     assert.equal(run.result.exitCode, 0);
   } finally {
     await fixture.close();
@@ -1086,8 +1111,19 @@ test("server connect exits non-zero when it gave up rather than finished", async
     // watching"; both print a status, so the exit code carries the difference.
     assert.equal(run.result.exitCode, 1);
     assert.match(run.stderr, /Stopped waiting/);
-    assert.match(run.stderr, /connect-status --request scr_1/);
-    assert.match(run.stderr, /connect-cancel --request scr_1/);
+    // The request lives on the deployment that made it; the key stays unsaid.
+    assert.ok(
+      run.stderr.includes(
+        `connect-status --request scr_1 --api-url ${fixture.baseUrl}`,
+      ),
+    );
+    assert.ok(
+      run.stderr.includes(
+        `connect-cancel --request scr_1 --api-url ${fixture.baseUrl}`,
+      ),
+    );
+    assert.match(run.stderr, /Pass the same --api-key/);
+    assert.doesNotMatch(run.stderr, /sk_test/);
   } finally {
     process.exitCode = 0;
     await fixture.close();
@@ -1189,9 +1225,10 @@ test("server connect prints the link once, when the request starts waiting on a 
       connectionRequestId: "scr_1",
       status: "discovering",
       handoffUrl: HANDOFF_URL,
-      // Room for exactly two polls: the 2s backoff fits, the 3s one does not.
-      expiresAt: new Date(Date.now() + 3_000).toISOString(),
     },
+    // Room for exactly two polls: the 2s backoff fits with 2.5s to spare for
+    // the first poll and `/me`, and the 3s one after the second poll never does.
+    expiresInMs: 4_500,
     statuses: [
       { connectionRequestId: "scr_1", status: "awaiting_authorization" },
       { connectionRequestId: "scr_1", status: "awaiting_authorization" },
@@ -1312,8 +1349,19 @@ test("server connect whose first status check fails still prints the request id 
       run.stderr,
       /Could not check request scr_1\. Its current state is unknown\./,
     );
-    assert.match(run.stderr, /connect-status --request scr_1/);
-    assert.match(run.stderr, /connect-cancel --request scr_1/);
+    // The request lives on the deployment that made it; the key stays unsaid.
+    assert.ok(
+      run.stderr.includes(
+        `connect-status --request scr_1 --api-url ${fixture.baseUrl}`,
+      ),
+    );
+    assert.ok(
+      run.stderr.includes(
+        `connect-cancel --request scr_1 --api-url ${fixture.baseUrl}`,
+      ),
+    );
+    assert.match(run.stderr, /Pass the same --api-key/);
+    assert.doesNotMatch(run.stderr, /sk_test/);
   } finally {
     process.exitCode = 0;
     await fixture.close();
