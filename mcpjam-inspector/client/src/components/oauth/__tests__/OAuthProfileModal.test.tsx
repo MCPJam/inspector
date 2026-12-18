@@ -66,7 +66,13 @@ describe("OAuthProfileModal", () => {
     });
   });
 
-  it.each(["ftp://example.com/mcp", "mailto:user@example.com", "/mcp"])(
+  it.each([
+    "ftp://example.com/mcp",
+    "mailto:user@example.com",
+    "/mcp",
+    "./mcp",
+    "../mcp",
+  ])(
     "rejects %s on save and accepts a corrected host without blurring",
     async (input) => {
       const user = userEvent.setup();

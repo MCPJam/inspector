@@ -115,6 +115,7 @@ function normalizeServerUrl(input: string): string | null {
   const secureUrl = `https://${value}`;
   if (!URL.canParse(secureUrl)) return null;
   const { hostname } = new URL(secureUrl);
+  if (/^\.+$/.test(hostname)) return null;
   return ["localhost", "127.0.0.1", "[::1]"].includes(hostname)
     ? `http://${value}`
     : secureUrl;
