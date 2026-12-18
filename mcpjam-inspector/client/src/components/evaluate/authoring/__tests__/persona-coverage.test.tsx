@@ -37,6 +37,7 @@ vi.mock("../scenario-editor", () => ({
   ),
 }));
 vi.mock("convex/react", () => ({
+  useAction: () => vi.fn(),
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     switch (getFunctionName(ref)) {
       case "personas:listPersonas":
@@ -496,4 +497,11 @@ it("uses the saved persona ID after creation, then creates a goal for that perso
       config: { sessionsPerTarget: 1, maxTurns: 10 },
     }),
   );
+});
+
+it("opens goal discovery from Coverage without starting a search", () => {
+  renderWorkspace("?tab=coverage");
+  fireEvent.click(screen.getByRole("button", { name: "Explore goals" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Search public pages" })).toBeDisabled();
 });
