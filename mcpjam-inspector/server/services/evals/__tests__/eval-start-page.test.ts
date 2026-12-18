@@ -112,7 +112,52 @@ describe("openEvalStartPage", () => {
     });
 
     expect(opened.toolsSettled).toBe(false);
-    expect(opened.revision?.revision).toBe(5);
+    // Reads at 250, 500 and 750 ms; none starts at the cap itself.
+    expect(opened.revision?.revision).toBe(4);
+  });
+
+  it("gives each revision read only what is left of the cap", async () => {
+    const browser = fakeBrowser(ok(revision(1)), [
+      ok(revision(2)),
+      ok(revision(2)),
+    ]);
+    await openEvalStartPage({
+      startUrl: URL,
+      ensure: browser.ensure,
+      ...clock(),
+    });
+
+    const readTimeouts = vi
+      .mocked(browser.handle.client.sendCommand)
+      .mock.calls.filter(([command]) => command.action.kind === "observe")
+      .map(([, , options]) => options?.timeoutMs);
+    expect(readTimeouts).toEqual([4_750, 4_500]);
+  });
+
+  it("cuts a stalled revision read off at the cap", async () => {
+    const time = clock();
+    const browser = fakeBrowser(ok(revision(1)));
+    vi.mocked(browser.handle.client.sendCommand).mockImplementation(
+      async (command, _bootId, options) => {
+        if (command.action.kind === "navigate") return ok(revision(1));
+        // A read that never answers: it runs until its own timeout.
+        await time.sleep(options?.timeoutMs ?? 75_000);
+        throw new Error("The operation was aborted due to timeout");
+      },
+    );
+
+    const opened = await openEvalStartPage({
+      startUrl: URL,
+      ensure: browser.ensure,
+      ...time,
+    });
+
+    expect(opened).toEqual({
+      handle: browser.handle,
+      revision: revision(1),
+      toolsSettled: false,
+    });
+    expect(time.now()).toBe(5_000);
   });
 
   it("does not wait on a daemon that cannot report a revision", async () => {

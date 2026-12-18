@@ -112,7 +112,7 @@ export async function openEvalStartPage(
     if (args.signal?.aborted) throw error;
     throw failed(`The browser for this run did not start: ${errorText(error)}`);
   }
-  const send = (action: BrowserAction) =>
+  const send = (action: BrowserAction, timeoutMs?: number) =>
     handle.client.sendCommand(
       {
         commandId: randomUUID(),
@@ -121,7 +121,12 @@ export async function openEvalStartPage(
         action,
       },
       handle.bootId,
-      args.signal ? { signal: args.signal } : undefined,
+      args.signal || timeoutMs !== undefined
+        ? {
+            ...(args.signal ? { signal: args.signal } : {}),
+            ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+          }
+        : undefined,
     );
 
   let opened: BrowserdCommandResponse;
@@ -141,13 +146,18 @@ export async function openEvalStartPage(
   let revision = opened.result.webmcpTools;
   if (!revision) return { handle, toolsSettled: false };
   const deadline = now() + (args.waitMs ?? START_PAGE_TOOL_WAIT_MS);
+  const pollMs = args.pollMs ?? START_PAGE_TOOL_POLL_MS;
   while (now() < deadline) {
-    await sleep(args.pollMs ?? START_PAGE_TOOL_POLL_MS, args.signal);
+    await sleep(Math.min(pollMs, deadline - now()), args.signal);
+    // The cap covers each read too, not only the sleeps between them: a read
+    // that stalls is cut off at the cap, not at the client's own deadline.
+    const left = deadline - now();
+    if (left <= 0) break;
     // A failed read is not a failed page: the page opened, and the tool read
     // that follows reports what is there. A cancelled run still stops here.
     let read: BrowserdCommandResponse;
     try {
-      read = await send({ kind: "observe", mode: "webmcp_revision" });
+      read = await send({ kind: "observe", mode: "webmcp_revision" }, left);
     } catch (error) {
       if (args.signal?.aborted) throw error;
       return { handle, revision, toolsSettled: false };
