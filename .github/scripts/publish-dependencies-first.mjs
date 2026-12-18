@@ -110,21 +110,26 @@ export function permitsWrite(name, version, env) {
   );
 }
 
+export function runPhase(phase, readVersion, env, run = runNpm) {
+  if (phase !== "--verify-only" && phase !== "--publish-eligible")
+    throw new Error("Expected dependency verification or publication phase");
+  return publishDependenciesFirst(readVersion, (name, version) => {
+    const permitted = permitsWrite(name, version, env);
+    // A second read of a verified dependency could fail inside the writer,
+    // making an untouched package look like an uncertain write on retry.
+    if (phase === "--verify-only" && permitted) return "eligible";
+    if (phase === "--publish-eligible" && !permitted) return "read-only";
+    return publishFirst(name, version, run, undefined, { canPublish: permitted });
+  });
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const readVersion = (dir) =>
     JSON.parse(readFileSync(new URL(`../../${dir}/package.json`, import.meta.url), "utf8")).version;
-  const verifyOnly = process.argv.includes("--verify-only");
-  const publish = (name, version) => {
-    const permitted = permitsWrite(name, version, process.env);
-    if (verifyOnly && permitted) return "eligible";
-    return publishFirst(name, version, undefined, undefined, {
-      canPublish: !verifyOnly && permitted,
-    });
-  };
-  for (const [name, outcome] of publishDependenciesFirst(readVersion, publish)) {
+  for (const [name, outcome] of runPhase(process.argv[2], readVersion, process.env)) {
     console.log(`${name}: ${outcome}`);
   }
 }

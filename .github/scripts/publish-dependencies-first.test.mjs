@@ -5,6 +5,7 @@ import {
   publishDependenciesFirst,
   publishFirst as publishDependency,
   permitsWrite,
+  runPhase,
 } from "./publish-dependencies-first.mjs";
 import { firstPublication, readJobs } from "./dependency-publish-evidence.mjs";
 
@@ -243,6 +244,37 @@ test("3.31: canceled before assignment, skipped, then one publish across two att
   assert.equal(execute(proof(1), true), "already-published");
   assert.equal(execute(proof(2)), "published");
   assert.equal(writes, 1);
+});
+
+test("a verified read-only dependency cannot fail a second lookup in the writer", () => {
+  const env = {
+    GITHUB_RUN_ID: "247",
+    GITHUB_RUN_ATTEMPT: "1",
+    FIRST_PUBLICATIONS: JSON.stringify({
+      run: 247, attempt: 1, permitted: ["@mcpjam/sdk@12.5.0"],
+    }),
+  };
+  let reads = 0;
+  const writes = [];
+  const version = (dir) => dir === "sdk" ? "12.5.0" : "1.0.0";
+  const npm = ([cmd, spec, name]) => {
+    if (cmd === "publish") {
+      writes.push(name);
+      return { status: 0 };
+    }
+    if (spec === "@mcpjam/evaluators@1.0.0")
+      return ++reads === 1 ? { status: 0, stdout: '"1.0.0"' } : missing;
+    return writes.length ? { status: 0, stdout: '"12.5.0"' } : missing;
+  };
+  runPhase("--verify-only", version, env, npm);
+  assert.deepEqual(writes, []);
+  runPhase("--publish-eligible", version, env, npm);
+  assert.equal(reads, 1);
+  assert.deepEqual(writes, ["@mcpjam/sdk"]);
+  env.GITHUB_RUN_ATTEMPT = "2";
+  assert.throws(() => runPhase("--verify-only", version, env, npm), /refusing/);
+  runPhase("--publish-eligible", version, env, npm);
+  assert.equal(writes.length, 1);
 });
 
 test("publishes dependency only after an explicit missing-version response", () => {

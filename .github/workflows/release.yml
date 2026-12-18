@@ -1127,7 +1127,7 @@ jobs:
           FIRST_PUBLICATIONS: ${{ needs.preflight.outputs.first_publications }}
 
       - name: Publish the evaluators and the SDK first
-        run: node .github/scripts/publish-dependencies-first.mjs
+        run: node .github/scripts/publish-dependencies-first.mjs --publish-eligible
         env:
           FIRST_PUBLICATIONS: ${{ needs.preflight.outputs.first_publications }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
