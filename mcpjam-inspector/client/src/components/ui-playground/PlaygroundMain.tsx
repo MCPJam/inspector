@@ -10,6 +10,9 @@ import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import { retainInjectedAppOverrides } from "./retain-injected-app-overrides";
+import type { ChatSessionHydration } from "@/hooks/use-chat-session";
+import { usePublishActiveChatSession } from "@/hooks/use-publish-active-chat-session";
 import {
   hasComparisonAuthRecoveryRequest,
   markComparisonColumnSettled,
@@ -104,6 +107,7 @@ import {
 } from "@mcpjam/widget-react";
 import {
   chatOwnerScope,
+  archivedChatAppScope,
   chatOwnerWorkspace,
   globalOwnerWorkspace,
   type ExtensionOwnerIdentity,
@@ -200,6 +204,7 @@ import {
   isRequestBodyTooLargeError,
 } from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
+import { useAppSessionReopenKey } from "@/components/chat-v2/thread/app-session-scope";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
 import { StickToBottom } from "use-stick-to-bottom";
@@ -912,6 +917,7 @@ export function PlaygroundMain({
     setModelContextQueue,
     handleModelContextUpdate,
     restoreModelContext,
+    retainModelContextForMessages,
   ] = useWidgetModelContextQueue();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [traceViewMode, setTraceViewMode] =
@@ -921,6 +927,7 @@ export function PlaygroundMain({
   const [isTakeoverChatOpen, setIsTakeoverChatOpen] = useState(false);
   const [isPreparingServerForSend, setIsPreparingServerForSend] =
     useState(false);
+  const injectedAppScopeRef = useRef<string | null>(null);
   const [injectedToolRenderOverrides, setInjectedToolRenderOverrides] =
     useState<Record<string, ToolRenderOverride>>({});
   const [preludeTraceExecutions, setPreludeTraceExecutions] = useState<
@@ -1607,6 +1614,7 @@ export function PlaygroundMain({
     discardRejectedTurn,
     resetChat,
     startChatWithMessages,
+    appSessionScopeId,
     detachToLocalFork,
     consumePersistReceipt,
     consumeTurnAborted,
@@ -1739,10 +1747,33 @@ export function PlaygroundMain({
       ? { harnessId: previewedHarnessId }
       : null,
     preferredModelId: tester ? null : (previewedHost?.config?.modelId ?? null),
-    onReset: (reason?: ChatSessionResetReason) => {
-      setModelContextQueue([]);
-      setPreludeTraceExecutions([]);
-      setInjectedToolRenderOverrides({});
+    onReset: (
+      reason?: ChatSessionResetReason,
+      hydration?: ChatSessionHydration,
+    ) => {
+      if (reason === "hydrate" && hydration) {
+        retainModelContextForMessages(hydration.messages);
+      } else if (reason !== "conflict-fork") {
+        setModelContextQueue([]);
+      }
+      if (reason !== "conflict-fork") setPreludeTraceExecutions([]);
+      if (
+        reason === "hydrate" &&
+        hydration &&
+        injectedAppScopeRef.current === hydration.appSessionScopeId
+      ) {
+        setInjectedToolRenderOverrides((previous) =>
+          retainInjectedAppOverrides(
+            previous,
+            hydration.messages,
+            hydration.toolRenderOverrides,
+            hydration.persistedSnapshotToolCallIds,
+          ),
+        );
+      } else if (reason !== "conflict-fork") {
+        injectedAppScopeRef.current = null;
+        setInjectedToolRenderOverrides({});
+      }
       if (reason === "servers-changed") {
         return;
       }
@@ -1776,6 +1807,14 @@ export function PlaygroundMain({
     onOAuthRequired(withSingleServerName(parsed.details, selectedServers));
   }, [error, onOAuthRequired, selectedServers]);
 
+  const activeInjectedToolRenderOverrides = useMemo(
+    () =>
+      injectedAppScopeRef.current === appSessionScopeId
+        ? injectedToolRenderOverrides
+        : {},
+    [appSessionScopeId, injectedToolRenderOverrides],
+  );
+
   // The Browser tab lives in the sibling right rail. Publish the current
   // conversation only while this Playground center is mounted; the rail then
   // binds the watched browser to the same durable owner. Clearing is guarded
@@ -1789,9 +1828,6 @@ export function PlaygroundMain({
     (state) =>
       state.restoredSession?.sessionId === chatSessionId &&
       state.restoredSession.origin === "api",
-  );
-  const setActiveChatSessionId = useActiveChatSessionStore(
-    (state) => state.setSessionId,
   );
 
   // Set playground active flag for widget renderers to read
@@ -2021,13 +2057,15 @@ export function PlaygroundMain({
   ) as ThreadThemeMode;
   const themePreset = usePreferencesStore((s) => s.themePreset);
   const effectiveThreadTheme = extractHostTheme(hostContext) ?? globalThemeMode;
-  const extensionScope = useMemo(
-    () =>
-      extensionIdentity && !multiModelEnabled
-        ? chatOwnerScope(extensionIdentity, chatSessionId)
-        : null,
-    [extensionIdentity, chatSessionId, multiModelEnabled],
-  );
+  const appReopenKey = useAppSessionReopenKey(chatSessionId, appSessionScopeId);
+  // Reopening the source starts a new inline workspace at the same address:
+  // the reopen key only makes this a new object.
+  const extensionScope = useMemo(() => {
+    void appReopenKey;
+    return extensionIdentity && !multiModelEnabled
+      ? chatOwnerScope(extensionIdentity, appSessionScopeId)
+      : null;
+  }, [extensionIdentity, appSessionScopeId, multiModelEnabled, appReopenKey]);
   // The servers a hidden environment's plugins add to this chat's turns. Empty
   // unless the chat actually carries them (see `hiddenEnvironmentActive`), so
   // nothing claims a plugin ran on a turn that ran without it.
@@ -2200,7 +2238,8 @@ export function PlaygroundMain({
     extensionScope && extensionIdentity
       ? {
           identity: extensionIdentity,
-          chatId: chatSessionId,
+          chatId: appSessionScopeId,
+          sessionId: chatSessionId,
           servers: extensionServers,
           ...(hiddenEnvironmentActive && hiddenEnvironment.environmentId && hiddenPluginServers.length
             ? { includedPluginTools: { environmentId: hiddenEnvironment.environmentId, serverIds: hiddenPluginServers.map((server) => server.serverId), includeAppOnly: previewedHost?.config?.respectToolVisibility === false } }
@@ -2215,7 +2254,7 @@ export function PlaygroundMain({
           hostRevision: previewedHost?.config?.id,
         }
       : extensionIdentityPending
-        ? { identity: null, chatId: chatSessionId, servers: [], hold: true }
+        ? { identity: null, chatId: appSessionScopeId, servers: [], hold: true }
         : null,
     extensionPorts,
   );
@@ -2238,7 +2277,8 @@ export function PlaygroundMain({
   // App at its top and the footer composer, though it has no messages yet.
   const showsInlineApp =
     useExtensionWorkspaceState(
-      (state) => !!state.chats[chatSessionId]?.apps.some((row) => row.inline),
+      (state) =>
+        !!state.chats[appSessionScopeId]?.apps.some((row) => row.inline),
     ) === true;
   const releaseExtensionChat = useExtensionChatRelease();
   // A global App takes the client area over; closing it returns to the chat.
@@ -2305,6 +2345,7 @@ export function PlaygroundMain({
             extensionScope.projectId,
             extensionScope.hostId,
             extensionScope.pluginWorkspace.workspaceId,
+            appReopenKey,
           ]),
           projectId: extensionScope.projectId,
           hostId: extensionScope.hostId,
@@ -2873,25 +2914,12 @@ export function PlaygroundMain({
   // mode-specific flags around for code that still needs to know
   // WHICH compare grid is up (e.g. the per-column derivation memos).
   const isCompareMode = isMultiModelMode || isMultiHostMode;
-  useEffect(() => {
-    setActiveChatSessionId(chatSessionId);
-    useActiveChatSessionStore.setState({
-      compareActive: isCompareMode,
-      viewOnly: apiSessionViewOnly,
-    });
-    return () => {
-      useActiveChatSessionStore.setState((state) =>
-        state.sessionId === chatSessionId
-          ? { sessionId: null, compareActive: false, viewOnly: false }
-          : state,
-      );
-    };
-  }, [
+  usePublishActiveChatSession(
     chatSessionId,
-    setActiveChatSessionId,
+    appSessionScopeId,
     isCompareMode,
     apiSessionViewOnly,
-  ]);
+  );
   const { isMultiModelLayoutMode, onModelSelectorOpenChange } =
     useModelSelectorLayoutLock(isCompareMode);
 
@@ -3600,16 +3628,17 @@ export function PlaygroundMain({
     historySelectionRequestIdRef,
     composerSend.cancel,
   );
-  // A chat change the user did not choose (`stay`) keeps a dropped prompt.
+  // A chat change the user did not choose (`stay`) keeps a dropped prompt; a
+  // conflict fork (`preserveAppSession`) keeps the App's single pane.
   const cancelPendingHistorySelection = useCallback(
-    ({ stay = false } = {}) => {
+    ({ stay = false, preserveAppSession = false } = {}) => {
       if (!stay) leaveThreadSend();
       historySelectionRequestIdRef.current += 1;
       invalidatePendingReactiveHistoryLoad();
       setLoadingHistorySessionId(null);
       setActiveHistorySessionId(null);
       setLoadedThreadOwnerUserId(null);
-      setViewingHistoryReplay(false);
+      if (!preserveAppSession) setViewingHistoryReplay(false);
       // No persisted conversation is open any more, so there is nothing left to
       // disclose about one — and leaving the flag set would gate sends on a
       // fresh chat the user just started.
@@ -4009,16 +4038,26 @@ export function PlaygroundMain({
   suppressHistoryConflictToastRef.current = suppressHistoryConflictToast;
 
   const detachHistorySession = useCallback(
-    (toastMessage: string, opts?: { silent?: boolean }) => {
+    (
+      toastMessage: string,
+      opts?: { silent?: boolean; preserveAppSession?: boolean },
+    ) => {
       resumedThreadSendBaselineRef.current = null;
-      cancelPendingHistorySelection({ stay: true });
+      cancelPendingHistorySelection({
+        stay: true,
+        preserveAppSession: opts?.preserveAppSession,
+      });
       // The fork re-mints the session id with an empty transcript, so with no
       // active thread the URL restore effect would reopen
       // `?conversation=<old id>` over it. Clear the param first, as
       // `onBeforeBranch` does.
       clearConversationUrlRef.current();
       setPendingDirectVisibility("private");
-      setLoadedThreadOwnerUserId(null);
+      // A conflict fork is this user's own private conversation, not a replay
+      // of the source's owner, so it keeps local execution ("This machine").
+      setLoadedThreadOwnerUserId(
+        opts?.preserveAppSession ? (currentUserForSender?._id ?? null) : null,
+      );
 
       // The eval preview is an ephemeral sandbox: its own Quick Run / replay
       // mutates the session (e.g. a replayed "Add to cart" click fires a tool
@@ -4048,7 +4087,13 @@ export function PlaygroundMain({
       // shown once the fork is confirmed live. `resumedVersion` is cleared by
       // the fork's own hydration, so it survives a fork that never commits.
       void detachToLocalFork(cloneUiMessages(messagesRef.current), {
-        toolRenderOverrides: restoredToolRenderOverrides,
+        preserveAppSession: opts?.preserveAppSession,
+        toolRenderOverrides: {
+          ...restoredToolRenderOverrides,
+          ...(opts?.preserveAppSession
+            ? activeInjectedToolRenderOverrides
+            : {}),
+        },
       })
         .then((fork) => {
           notify(fork ? toastMessage : DETACH_FORK_FAILED_MESSAGE);
@@ -4065,7 +4110,9 @@ export function PlaygroundMain({
     },
     [
       cancelPendingHistorySelection,
+      currentUserForSender?._id,
       isThreadEmpty,
+      activeInjectedToolRenderOverrides,
       restoredToolRenderOverrides,
       detachToLocalFork,
       syncResumedVersion,
@@ -4147,6 +4194,19 @@ export function PlaygroundMain({
     reactiveHistoryWidgetSnapshots,
     resumedVersion,
   ]);
+
+  const currentHistoryTargetRef = useRef({
+    chatSessionId,
+    appSessionScopeId,
+    extensionIdentity,
+    projectId: convexProjectId,
+  });
+  currentHistoryTargetRef.current = {
+    chatSessionId,
+    appSessionScopeId,
+    extensionIdentity,
+    projectId: convexProjectId,
+  };
 
   const refreshCurrentHistorySession = useCallback(
     async ({ retries = 0, markRead = false, isCurrent = () => true } = {}) => {
@@ -4747,11 +4807,20 @@ export function PlaygroundMain({
       // An archived chat's Apps close once it is no longer the shown chat,
       // and its pending extension forms are cancelled once (D6).
       if (action === "archive") {
-        releaseExtensionChat(session.chatSessionId);
-        if (extensionIdentity)
+        // The user may have reopened the source while the archive was pending.
+        const visible = currentHistoryTargetRef.current;
+        let scope: string | null = session.chatSessionId;
+        if (visible.extensionIdentity === extensionIdentity) {
+          releaseExtensionChat(session.chatSessionId);
+          scope = archivedChatAppScope(
+            session.chatSessionId,
+            visible.chatSessionId,
+            visible.appSessionScopeId,
+          );
+        }
+        if (extensionIdentity && scope)
           cancelComposerForms(
-            chatOwnerWorkspace(extensionIdentity, session.chatSessionId)
-              .workspaceId,
+            chatOwnerWorkspace(extensionIdentity, scope).workspaceId,
           );
       }
       if (
@@ -4867,6 +4936,7 @@ export function PlaygroundMain({
     onConflict: () => {
       detachHistorySession(RESUMED_THREAD_CONFLICT_MESSAGE, {
         silent: suppressHistoryConflictToastRef.current,
+        preserveAppSession: true,
       });
     },
     onUnsaved: () => {
@@ -4979,7 +5049,7 @@ export function PlaygroundMain({
   useEffect(() => {
     setTraceViewMode("chat");
     setPreludeTraceExecutions([]);
-  }, [chatSessionId]);
+  }, [appSessionScopeId, appReopenKey]);
 
   // Keyboard shortcut for clear chat (Cmd/Ctrl+Shift+K)
   useEffect(() => {
@@ -5055,6 +5125,9 @@ export function PlaygroundMain({
       );
 
     if (pendingExecution.renderOverride) {
+      // Read through the ref: a scope change must not re-inject this execution.
+      injectedAppScopeRef.current =
+        currentHistoryTargetRef.current.appSessionScopeId;
       setInjectedToolRenderOverrides((prev) => ({
         ...prev,
         [toolCallId]: pendingExecution.renderOverride!,
@@ -5312,11 +5385,16 @@ export function PlaygroundMain({
   const appMessagesUnavailable =
     !extensionScope || isCompareMode || !pluginExtensions.capabilities.messages;
   const pluginMessage = usePluginMessage({
-    threadId: chatSessionId,
-    scope: JSON.stringify([extensionOwnerScope, chatSessionId]),
+    threadId: appSessionScopeId,
+    scope: JSON.stringify([
+      extensionOwnerScope,
+      appSessionScopeId,
+      chatSessionId,
+    ]),
     queue: {
       scope: JSON.stringify([
         extensionOwnerScope,
+        appSessionScopeId,
         chatSessionId,
         extensionScope?.pluginWorkspace.workspaceId,
         composerExecutionTarget,
@@ -5752,6 +5830,8 @@ export function PlaygroundMain({
 
   const handleMultiModelEnabledChange = useCallback(
     (enabled: boolean) => {
+      // A conflict retains the replay pane until the person chooses comparison.
+      if (enabled) setViewingHistoryReplay(false);
       setMultiModelEnabled(enabled);
       // Lightweight mutual exclusion (Phase 4 scope). Flipping multi-
       // model ON force-clears multi-host. Also collapse the host
@@ -5791,6 +5871,7 @@ export function PlaygroundMain({
   // propagates without storage events.
   const handleMultiHostEnabledChange = useCallback(
     (enabled: boolean) => {
+      if (enabled) setViewingHistoryReplay(false);
       setMultiHostEnabled(enabled);
       if (enabled && multiModelEnabled) {
         setMultiModelEnabled(false);
@@ -5923,12 +6004,12 @@ export function PlaygroundMain({
       // Thread. Live overrides from this turn (`injected*`) and the parent
       // (`external*`) win over restored ones for the same toolCallId.
       ...restoredToolRenderOverrides,
-      ...injectedToolRenderOverrides,
+      ...activeInjectedToolRenderOverrides,
       ...externalToolRenderOverrides,
     }),
     [
       restoredToolRenderOverrides,
-      injectedToolRenderOverrides,
+      activeInjectedToolRenderOverrides,
       externalToolRenderOverrides,
     ],
   );
@@ -7498,6 +7579,7 @@ export function PlaygroundMain({
                 <StickToBottom.Content className="flex flex-col min-h-0">
                   <div ref={setInlineAppSlot} />
                   <Thread
+                    appSessionScopeId={appSessionScopeId}
                     harnessStartupPhase={harnessStartupPhase}
                     chatSessionId={chatSessionId}
                     messages={messages}
@@ -7687,6 +7769,7 @@ export function PlaygroundMain({
             <FullscreenChatOverlay
               contextAttachments={sharedChatInputProps.contextAttachments}
               chatSessionId={chatSessionId}
+              appSessionScopeId={appSessionScopeId}
               messages={messages}
               open={isFullscreenChatOpen}
               onOpenChange={setIsFullscreenChatOpen}
@@ -7861,6 +7944,7 @@ export function PlaygroundMain({
             contextAttachments={sharedChatInputProps.contextAttachments}
             contained
             chatSessionId={chatSessionId}
+            appSessionScopeId={appSessionScopeId}
             messages={messages}
             open={isTakeoverChatOpen}
             onOpenChange={setIsTakeoverChatOpen}
@@ -8437,6 +8521,7 @@ export function PlaygroundMain({
                       >
                         <SingleModelTraceDiagnosticsBody
                           chatSessionId={chatSessionId}
+                          appSessionScopeId={appSessionScopeId}
                           activeTraceViewMode={activeTraceViewMode}
                           isThreadEmpty={isThreadEmpty}
                           showLiveTracePending={showLiveTracePending}

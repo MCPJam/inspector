@@ -61,6 +61,7 @@ import type { UIMessage } from "ai";
 import { cn } from "@/lib/utils";
 import type { ModelDefinition } from "@/shared/types";
 import { Thread } from "@/components/chat-v2/thread";
+import { useAppSessionReopenKey } from "@/components/chat-v2/thread/app-session-scope";
 import type { ProjectThreadOwnerAvatar } from "@/components/chat-v2/history/project-thread-owner-avatar";
 import type { ReasoningDisplayMode } from "@/components/chat-v2/thread/parts/reasoning-part";
 import { ErrorBox } from "@/components/chat-v2/error";
@@ -619,6 +620,7 @@ export function MultiModelPlaygroundCard({
     stop,
     error,
     chatSessionId,
+    appSessionScopeId,
     toolsMetadata,
     toolServerMap,
     liveTraceEnvelope,
@@ -679,10 +681,12 @@ export function MultiModelPlaygroundCard({
     runUnloadedToolCalls: hostCapsResolver?.runUnloadedToolCalls,
     respectToolVisibility: hostCapsResolver?.respectToolVisibility,
     modelVisibleMcpToolResults: resolvedModelVisibleMcpToolResults,
-    onReset: () => {
-      setModelContextQueue([]);
+    onReset: (reason) => {
+      if (reason !== "conflict-fork") {
+        setModelContextQueue([]);
+        setInjectedToolRenderOverrides({});
+      }
       setPreludeTraceExecutions([]);
-      setInjectedToolRenderOverrides({});
       setBroadcastId(undefined);
     },
   });
@@ -750,17 +754,34 @@ export function MultiModelPlaygroundCard({
     hiddenEnvironment.blockingError,
   ]);
 
+  const appReopenKey = useAppSessionReopenKey(chatSessionId, appSessionScopeId);
+  const [overrideScope, setOverrideScope] = useState({
+    appSessionScopeId,
+    appReopenKey,
+  });
+  if (
+    overrideScope.appSessionScopeId !== appSessionScopeId ||
+    overrideScope.appReopenKey !== appReopenKey
+  ) {
+    // Drop stale overrides before the new App host renders.
+    setOverrideScope({ appSessionScopeId, appReopenKey });
+    setInjectedToolRenderOverrides({});
+  }
+
+  // Reopening the source starts a fresh workspace at the same persisted address:
+  // the reopen key only makes this a new object.
   const laneScope = useMemo(() => {
-    const pluginWorkspace = laneWorkspaceForSession(chatSessionId);
+    void appReopenKey;
+    const pluginWorkspace = laneWorkspaceForSession(appSessionScopeId);
     return pluginWorkspace && laneIdentity
       ? {
           projectId: laneIdentity.projectId,
           hostId: laneIdentity.hostId,
-          threadId: chatSessionId,
+          threadId: appSessionScopeId,
           pluginWorkspace,
         }
       : null;
-  }, [laneWorkspaceForSession, chatSessionId, laneIdentity]);
+  }, [laneWorkspaceForSession, appSessionScopeId, laneIdentity, appReopenKey]);
   const { pluginServers } = hiddenEnvironment;
   const laneServers = useMemo(() => {
     const servers = extensionBinding?.servers ?? [];
@@ -1139,7 +1160,6 @@ export function MultiModelPlaygroundCard({
     setTraceViewMode("chat");
     setRevealedInChat(false);
     setPreludeTraceExecutions([]);
-    setInjectedToolRenderOverrides({});
   }, [chatSessionId]);
 
   const drainModelContextQueue = useCallback(() => {
@@ -1431,6 +1451,7 @@ export function MultiModelPlaygroundCard({
                 <TraceViewer
                   widgetPolicy={laneWidgetPolicy}
                   chatSessionId={chatSessionId}
+                  appSessionScopeId={appSessionScopeId}
                   trace={traceViewerTrace}
                   model={model}
                   toolsMetadata={toolsMetadata}
@@ -1469,6 +1490,7 @@ export function MultiModelPlaygroundCard({
                 <TraceViewer
                   widgetPolicy={laneWidgetPolicy}
                   chatSessionId={chatSessionId}
+                  appSessionScopeId={appSessionScopeId}
                   trace={traceViewerTrace}
                   model={model}
                   toolsMetadata={toolsMetadata}
@@ -1526,6 +1548,7 @@ export function MultiModelPlaygroundCard({
                 <div className="relative flex-1 min-h-0">
                   <StickToBottom.Content className="flex flex-col min-h-0">
                     <Thread
+                      appSessionScopeId={appSessionScopeId}
                       harnessStartupPhase={harnessStartupPhase}
                       chatSessionId={chatSessionId}
                       messages={messages}
