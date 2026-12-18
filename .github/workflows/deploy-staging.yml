@@ -165,3 +165,5 @@ jobs:
     secrets:
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
       CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      # Actions requires an explicit mapping even for environment-only secrets.
+      STAGING_GUEST_SIGNING_KEY: ${{ secrets.STAGING_GUEST_SIGNING_KEY }}
