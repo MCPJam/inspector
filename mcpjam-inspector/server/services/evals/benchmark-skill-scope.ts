@@ -14,7 +14,9 @@ import {
 import { serverSkillsActive } from "../../utils/server-skills.js";
 import type { PreviewSkillEvidence } from "./preview-skill-turn.js";
 
-/** Only the hosted runner can supply this check against its current grant. */
+/** The runner gets the target from the approved selection, never from the dial config.
+ * Convex checks the endpoint digest or mock version in the Benchmark input hash
+ * before returning the cell. The catalog alone cannot grant access. */
 export interface BenchmarkSkillAccess {
   environmentId: string;
   target: { endpointDigest: string } | { mockVersion: number };
@@ -54,6 +56,9 @@ export function assertBenchmarkSkillTarget(
       !config.accessToken &&
       !config.refreshToken &&
       !config.authProvider &&
+      // Delivered tokens and stored headers are injected inside baseFetch.
+      !config.credentialSource &&
+      config.credentialHeaderNames === undefined &&
       !hasHeaders &&
       canonicalDigest({ url: String(config.url), authMethod: "none" }) ===
         target.endpointDigest

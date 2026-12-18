@@ -283,7 +283,7 @@ describe("reviewed Benchmark skills", () => {
     await expect(read(approved.skills[0].uri)).rejects.toThrow(/server/);
   });
 
-  it("refuses a moved endpoint or bearer header without an account ID", async () => {
+  it("refuses moved endpoints and explicit or delivered credentials without an account ID", async () => {
     const { manager, observe, turn } = await wire();
     const approved = await observe();
     const result = await turn(approved);
@@ -296,6 +296,8 @@ describe("reviewed Benchmark skills", () => {
         requestInit: { headers: { Authorization: "Bearer changed" } },
       },
       { url: endpoint, accessToken: "changed" },
+      { url: endpoint, baseFetch: vi.fn(), credentialSource: "mcpjam-backend" },
+      { url: endpoint, baseFetch: vi.fn(), credentialHeaderNames: ["X-Key"] },
     ]) {
       manager.getServerConfig.mockReturnValue(config);
       await expect(observe()).rejects.toThrow(/connection/);
