@@ -46,6 +46,7 @@ import {
 } from "../../utils/harness/real-ui/drive-turn.js";
 import {
   RealUiError,
+  needsSignIn,
   SENT_STEPS,
   type PendingStep,
   type RealUiFailure,
@@ -348,9 +349,22 @@ export async function runWebClientTurn(
           return { serverId, approval: { ...input.approval, ...(policy ? { policy } : {}) } };
         }),
       };
-      const answer = await desk.request(request);
+      let answer = await desk.request(request);
+      while (
+        answer.outcome === "wait" && answer.holding?.status !== "held" &&
+        (answer.reason === "connector_busy" || answer.reason === "account_busy" || answer.reason === "runner_busy")
+      ) {
+        const remaining = waitUntil - Date.now();
+        if (remaining <= 0) break;
+        await pause(Math.min(remaining, input.connectorPollMs ?? CONNECTOR_POLL_MS), input.signal);
+        input.signal?.throwIfAborted();
+        if (Date.now() >= waitUntil) break;
+        answer = await desk.request(request);
+      }
       if (answer.outcome !== "granted") {
         release.grantFailure = answer;
+        if (answer.outcome === "wait" && answer.reason === "account_not_signed_in")
+          throw needsSignIn("signed_out", "sign_in_check", "Sign in to the account to resume the run.");
         throw grantError(answer);
       }
       lease = startTurnLease(desk, request, answer, serverOfConnector);
