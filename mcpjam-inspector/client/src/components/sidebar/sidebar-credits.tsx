@@ -78,6 +78,7 @@ export function SidebarCredits({
 }: SidebarCreditsProps) {
   const { balance, isLoading } = useCreditBalance({
     organizationId: isGuest ? null : organizationId,
+    includeGuests: isGuest,
   });
   const billingStatus = useOrganizationBillingStatus(
     isGuest ? null : organizationId,
