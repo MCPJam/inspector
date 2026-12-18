@@ -80,9 +80,22 @@ describe("EvaluateRunPage", () => {
     rerender(page({ ...receipt, phase: "verified" }));
     expect(screen.getByText("Reset verified")).toBeVisible();
     expect(screen.getByText("Journey failed")).toBeVisible();
-    rerender(page({ ...receipt, phase: "quarantined", reason: "timeout" }));
-    expect(screen.getByText(/Account quarantined/)).toHaveTextContent("timed out");
-    expect(screen.queryByRole("button", { name: /repair|retry/i })).toBeNull();
+    for (const [failure, message] of [
+      [{ reason: "timeout" }, "timed out"],
+      [{ reason: "readback" }, "couldn’t verify the reset"],
+      [{ failedAssertions: ["recovery_deadline"] }, "timed out"],
+      [{ failedAssertions: ["first_unfinished"] }, "first task"],
+      [{ failedAssertions: ["second_unfinished"] }, "second task"],
+      [{}, "couldn’t verify the reset"],
+    ] satisfies [Partial<NonNullable<EvalSuiteRun["fixtureCleanup"]>>, string][]) {
+      rerender(page({ ...receipt, phase: "quarantined", ...failure }));
+      const notice = screen.getByText(/Account quarantined/);
+      expect(notice).toHaveTextContent(message);
+      expect(notice).toHaveTextContent(
+        "Ask the project owner to verify the reset before using this account again.",
+      );
+      expect(screen.queryByRole("button", { name: /repair|retry|replay/i })).toBeNull();
+    }
   });
 
   it("cancels only the pinned run and routes its Climb action through Journey eligibility", async () => {
