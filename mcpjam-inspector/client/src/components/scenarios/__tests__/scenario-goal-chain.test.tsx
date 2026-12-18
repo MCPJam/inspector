@@ -657,8 +657,13 @@ describe("the Findings tab observes server-owned analysis", () => {
     render(<ScenarioFindingsTab scenarioId="scn-1" />);
 
     const banner = screen.getByTestId("scenario-findings-status");
+    const summaryCard = screen.getByTestId("findings-summary-card");
     expect(banner).toHaveAttribute("data-status", "waiting");
     expect(banner).toHaveTextContent("Waiting for the session to go quiet");
+    expect(
+      banner.compareDocumentPosition(summaryCard) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("keeps reading state while breakdown is still loading for unanalyzed sessions", () => {

@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { AlertTriangle, Clock, Info, Plus, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Info, Plus, RefreshCw, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,10 +33,7 @@ import {
   themesNote,
   type AnalysisStatus,
 } from "@/components/shared/usage-insights/analysis-status";
-import {
-  AnalysisStatusPanel,
-  AnalyzeNowForMembers,
-} from "@/components/shared/usage-insights/analysis-status-panel";
+import { AnalysisStatusPanel } from "@/components/shared/usage-insights/analysis-status-panel";
 import { cn } from "@/lib/utils";
 import { SESSION_FLOW_STAGE_COLORS } from "@/shared/session-flow-print";
 
@@ -573,25 +570,12 @@ export function SessionFlowSankey({
           advertising the button that starts one. The never-analyzed branch
           only serves surfaces that report no analysis and wait to be asked. */}
       {liveBanner ? (
-        <div
-          role="status"
-          className="flex shrink-0 items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground"
-        >
-          {liveBanner.kind === "analyzing" ? (
-            <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
-          ) : (
-            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          )}
-          <span className="min-w-0 flex-1">
-            <span className="font-medium text-foreground">
-              {liveBanner.title}
-            </span>{" "}
-            {liveBanner.body}
-          </span>
-          {liveBanner.action === "analyze_now" && onAnalyzeNow ? (
-            <AnalyzeNowForMembers onAnalyzeNow={onAnalyzeNow} busy={rebuildBusy} />
-          ) : null}
-        </div>
+        <AnalysisStatusPanel
+          variant="banner"
+          status={liveBanner}
+          onAnalyzeNow={onAnalyzeNow}
+          busy={rebuildBusy}
+        />
       ) : !breakdown?.analysis ? (
         <div
           role="status"

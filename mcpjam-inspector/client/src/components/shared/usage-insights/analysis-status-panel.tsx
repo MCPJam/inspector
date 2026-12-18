@@ -60,14 +60,14 @@ export function AnalysisStatusPanel({
         data-testid={testId}
         data-status={status.kind}
         className={cn(
-          "flex shrink-0 items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
+          "flex shrink-0 items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
           className,
         )}
       >
         <Icon
           aria-hidden
           className={cn(
-            "h-3.5 w-3.5 shrink-0",
+            "mt-0.5 h-3.5 w-3.5 shrink-0",
             spinning && "animate-spin",
           )}
         />
