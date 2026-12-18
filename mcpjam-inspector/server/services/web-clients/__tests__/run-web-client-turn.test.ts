@@ -756,6 +756,7 @@ describe("webTurnApprover", () => {
     expect(await webTurnApprover({ requireToolApproval: true, answer: "deny" })(call)).toEqual({
       allow: false,
       reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      refusal: "approval_required",
     });
     expect((await webTurnApprover({ requireToolApproval: true, answer: "person" })(call)).allow).toBe(false);
   });

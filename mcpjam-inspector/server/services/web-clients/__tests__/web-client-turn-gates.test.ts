@@ -179,11 +179,16 @@ describe("the run's tool policy on a web turn", { timeout: 90_000 }, () => {
         serverOf: (connectorId) => (connectorId === CONNECTOR_ID ? "orders" : undefined),
       },
     );
-    expect(await approve(call)).toEqual({ allow: false, reason: "Call blocked by tool policy: denyList" });
+    expect(await approve(call)).toEqual({
+      allow: false,
+      reason: "Call blocked by tool policy: denyList",
+      refusal: "policy_denied",
+    });
     expect(await approve({ ...call, toolName: "list" })).toEqual({ allow: true });
     expect(await approve({ ...call, toolName: "added_later" })).toEqual({
       allow: false,
       reason: "Call blocked by tool policy: unknownAtLaunch",
+      refusal: "policy_denied",
     });
     // A connector the turn can't place under a server has no decision to allow it.
     expect((await approve({ ...call, connectorId: "conn-unknown" })).allow).toBe(false);
@@ -196,7 +201,11 @@ describe("the run's tool policy on a web turn", { timeout: 90_000 }, () => {
       { requireToolApproval: true, answer: "deny" },
       { snapshots: {}, serverOf: () => "orders" },
     );
-    expect(await uncovered(call)).toEqual({ allow: false, reason: SYNTHETIC_SESSION_APPROVAL_DENIAL });
+    expect(await uncovered(call)).toEqual({
+      allow: false,
+      reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      refusal: "approval_required",
+    });
   });
 });
 

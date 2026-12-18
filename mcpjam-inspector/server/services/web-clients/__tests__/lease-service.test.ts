@@ -306,7 +306,8 @@ it("uses the connector read for the hold, and rejects receipts from another leas
   };
   const other = { ...row, leaseId: "other" };
   service.apply.mockResolvedValueOnce([other]).mockResolvedValueOnce([row]);
-  expect(await gate.recordBatch(keys.leaseId, [call])).toBeUndefined();
+  // Rows under another lease: this turn's hold is gone.
+  expect(await gate.recordBatch(keys.leaseId, [call])).toBe("no_hold");
   expect(await gate.recordBatch(keys.leaseId, [call])).toEqual(["receipt"]);
   expect(service.apply).toHaveBeenLastCalledWith({
     action: "recordBatch",
@@ -328,9 +329,10 @@ it("uses the connector read for the hold, and rejects receipts from another leas
     refusal: "not_recorded",
   };
   service.apply.mockResolvedValueOnce([row, refused]);
+  // The ledger's own reason, so the vendor hears it rather than "no run".
   expect(
     await gate.recordBatch(keys.leaseId, [call, { ...call, jsonrpcId: 10 }]),
-  ).toBeUndefined();
+  ).toBe("not_recorded");
   expect(service.apply).toHaveBeenLastCalledWith({
     action: "settleWebToolCall",
     id: "receipt",
@@ -357,4 +359,67 @@ it("uses the connector read for the hold, and rejects receipts from another leas
     cursor: null,
   });
   await expect(gate.forTurn(keys.leaseId, keys.turnId)).rejects.toThrow();
+});
+
+it("records each refused call with the endpoint's reason, and a policy denial's classification", async () => {
+  const service = stub();
+  const keys = { leaseId: ref.leaseId, runId: "run", turnId: "turn" };
+  const gate = serviceGate(service, createBackendToolCallLedger(service), {
+    ...hold,
+    ...keys,
+    status: "active",
+    approval: {
+      ...hold.approval,
+      policy: {
+        mode: "default",
+        denied: { echo: { reason: "denyList", classification: "destructive" } },
+        known: ["echo", "list"],
+        unknownTool: "deny",
+      },
+    },
+  });
+  const call = {
+    ...keys,
+    held: false,
+    connectorId: hold.connectorId,
+    arguments: { marker: "fixture" },
+    jsonrpcId: 9,
+    toolName: "echo",
+    toolUseId: undefined,
+    userId: undefined,
+  };
+  service.apply.mockResolvedValueOnce([]);
+  await gate.refuse([
+    { ...call, refusal: "policy_denied" },
+    // Held back for its batch: its own tool is allowed, so no denial rides along.
+    { ...call, jsonrpcId: 10, toolName: "list", refusal: "not_recorded" },
+  ]);
+  const argsJson = JSON.stringify(call.arguments);
+  const argsHash = hashPayload(call.arguments);
+  expect(service.apply).toHaveBeenCalledWith({
+    action: "recordBatch",
+    connectorId: hold.connectorId,
+    leaseId: keys.leaseId,
+    calls: [
+      {
+        jsonrpcId: "9",
+        toolName: "echo",
+        argsHash,
+        argsJson,
+        refusal: "policy_denied",
+        denial: { reason: "denyList", classification: "destructive" },
+      },
+      {
+        jsonrpcId: "10",
+        toolName: "list",
+        argsHash,
+        argsJson,
+        refusal: "not_recorded",
+      },
+    ],
+  });
+  // Arguments travel as JSON text only, never as an untyped value.
+  const [[command]] = service.apply.mock.calls;
+  for (const sent of (command as { calls: object[] }).calls)
+    expect(sent).not.toHaveProperty("args");
 });

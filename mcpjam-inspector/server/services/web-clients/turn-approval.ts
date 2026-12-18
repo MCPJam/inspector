@@ -57,18 +57,24 @@ export function webTurnApprover(
         return {
           allow: false,
           reason: `${HARNESS_POLICY_BLOCK_TEXT_PREFIX}${decided.reason}`,
+          refusal: "policy_denied",
         };
       }
     }
     // An MCP server's tools sit at the `setting` floor: the switch decides.
     if (!approval.requireToolApproval) return { allow: true };
     if (approval.answer === "deny") {
-      return { allow: false, reason: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+      return {
+        allow: false,
+        reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+        refusal: "approval_required",
+      };
     }
     return {
       allow: false,
       reason:
         "This tool call needs a person's approval, and nobody can answer during this run.",
+      refusal: "approval_required",
     };
   };
 }

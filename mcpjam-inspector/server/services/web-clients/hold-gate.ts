@@ -1,4 +1,4 @@
-import type { GrantHold } from "./front-desk.js";
+import type { GrantHold, Refusal } from "./front-desk.js";
 import type { WebConnector } from "./connectors.js";
 import { paramsOf, toolUseIdOf } from "./forwarding-gate.js";
 import type { RpcRequest } from "./forwarding-wire.js";
@@ -18,12 +18,13 @@ export type HeldCall = ReturnType<typeof heldCall>;
 export interface HoldGate extends Pick<DurableToolCallLedger, "settle"> {
   /** Read the snapshot returned alongside this connector, not a second lookup. */
   resolvedHold(connector: WebConnector): ConnectorHold | undefined;
-  /** Revalidate ownership and record the whole batch atomically. No ids means stale. */
-  recordBatch(
-    leaseId: string,
-    calls: HeldCall[],
-  ): Promise<string[] | undefined>;
-  refuse(calls: Array<HeldCall & { reason: string }>): Promise<void>;
+  /**
+   * Revalidate ownership and record the whole batch atomically: its ids, or
+   * why the ledger refused it (`no_hold` once the hold is gone).
+   */
+  recordBatch(leaseId: string, calls: HeldCall[]): Promise<string[] | Refusal>;
+  /** Record the calls the endpoint refused, each with the endpoint's reason. */
+  refuse(calls: Array<HeldCall & { refusal: Refusal }>): Promise<void>;
   forTurn(
     leaseId: string,
     turnId: string,

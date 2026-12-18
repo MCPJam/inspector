@@ -35,6 +35,8 @@ export const frontDeskNames = {
 
 type Names<K extends keyof typeof frontDeskNames> =
   (typeof frontDeskNames)[K][number];
+/** Why the gate refused a call, as its ledger row records it. */
+export type Refusal = Names<"refusal">;
 type ServerRequest = {
   serverId: string;
   approval: WebTurnApproval & { policy?: ToolPolicySnapshot };
