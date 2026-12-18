@@ -172,10 +172,14 @@ export function compare(base, head = WORKTREE, options = {}) {
   const deltas = Object.fromEntries(RULES.map((rule) => [rule.id, 0]));
   const increases = [];
   let paths = changedPaths(base, head, options);
+  let matchesParent = () => false;
   if (merge) {
-    // A file staged exactly as the merged commit has it adds nothing.
-    const differs = new Set(changedPaths(merge.theirs, head, options));
-    paths = paths.filter((path) => differs.has(path));
+    // A file staged exactly as one parent has it adds nothing, but it can
+    // still drop what the other parent added, and that removal counts.
+    const fromOurs = new Set(paths);
+    const fromTheirs = new Set(changedPaths(merge.theirs, head, options));
+    paths = [...new Set([...fromOurs, ...fromTheirs])];
+    matchesParent = (path) => !fromOurs.has(path) || !fromTheirs.has(path);
   }
   for (const path of paths) {
     const before = countFile(
@@ -185,6 +189,7 @@ export function compare(base, head = WORKTREE, options = {}) {
     const after = countFile(path, readChanged(head, path));
     for (const rule of RULES) {
       const delta = after[rule.id] - before[rule.id];
+      if (delta > 0 && matchesParent(path)) continue;
       deltas[rule.id] += delta;
       if (delta > 0) increases.push({ path, rule: rule.id, delta });
     }

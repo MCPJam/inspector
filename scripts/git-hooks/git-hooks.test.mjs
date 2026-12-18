@@ -396,6 +396,22 @@ describe("a merge where both sides changed the same file", () => {
     assert.equal(result.code, 0, result.stderr);
   });
 
+  it("credits a cast dropped by staging a file as one parent has it", () => {
+    startMerge({
+      base: { "c.ts": plain("c"), "d.ts": plain("d") },
+      ours: { "d.ts": cast("d") },
+      theirs: { "c.ts": cast("c") },
+    });
+    // c.ts as HEAD has it and d.ts as MERGE_HEAD has it each drop a cast.
+    write({
+      "c.ts": plain("c"),
+      "d.ts": plain("d"),
+      "conflict.ts": cast("resolved") + cast("again"),
+    });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
   it("blocks a cast the resolution adds to it or to the conflict", () => {
     startMerge(moves);
     write({
