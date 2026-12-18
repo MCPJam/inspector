@@ -164,6 +164,7 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     activity: BILLING_ERROR_ACTIVITIES,
   },
   $pageview: {},
+  host_catalog_degraded: {},
   $pageleave: {},
 };
 
@@ -199,11 +200,15 @@ export function telemetryRouteTemplate(value: unknown): string {
 export function rebuildStrictPostHogEvent(
   value: unknown,
   actorId?: string,
+  landingHost?: string,
 ): { event: string; properties: Record<string, unknown> } | null {
   if (typeof value !== "object" || value === null) return null;
   const event = value as Record<string, unknown>;
   if (typeof event.event !== "string" || !Object.hasOwn(CATALOG, event.event))
     return null;
+  // The relay supplies the request host independently of the event payload.
+  const caniuse = landingHost === "caniuse.dev" || landingHost === "www.caniuse.dev";
+  if (event.event === "host_catalog_degraded" && !caniuse) return null;
   const source =
     typeof event.properties === "object" && event.properties !== null
       ? (event.properties as Record<string, unknown>)
@@ -239,6 +244,12 @@ export function rebuildStrictPostHogEvent(
     } else if (typeof candidate === "string" && rule.includes(candidate)) {
       properties[key] = candidate;
     }
+  }
+  if (
+    caniuse &&
+    (event.event === "$pageview" || event.event === "host_catalog_degraded")
+  ) {
+    properties.$host = landingHost;
   }
   if (event.event === "$pageview" || event.event === "$pageleave") {
     properties.$pathname = telemetryRouteTemplate(
