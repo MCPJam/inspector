@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  render,
+  render as renderBare,
   screen,
   fireEvent,
   createEvent,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The composer sends its requests through the Inspector's services.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 import userEvent from "@testing-library/user-event";
 import { ChatInput } from "../chat-input";
 import { useState } from "react";

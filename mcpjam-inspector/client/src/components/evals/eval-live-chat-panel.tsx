@@ -209,6 +209,7 @@ export function EvalLiveChatPanel({
       <HostStyledShell
         hostSnapshot={{ hostStyle, hostCapabilitiesOverride, chatUiOverride }}
         activeHost={null}
+        servers={appState.servers}
         themeMode={themeMode}
         className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       >

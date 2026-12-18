@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  render,
+  render as renderBare,
   act,
   screen,
   fireEvent,
   cleanup,
 } from "@testing-library/react";
 import React from "react";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The renderer's host sends its requests through the Inspector's services.
+const render = (ui: React.ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 import {
   CHATGPT_HOST_STYLE,
   CLAUDE_HOST_STYLE,

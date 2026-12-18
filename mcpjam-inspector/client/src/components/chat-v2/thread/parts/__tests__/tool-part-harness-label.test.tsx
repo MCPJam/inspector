@@ -47,7 +47,7 @@ const toolNameState = vi.hoisted(() => ({ name: "bash" }));
 // Dark-launch flag: the pill is part of the local-engine rollout. ON by
 // default so the pill rows test the pill; the flag-off row flips it.
 const flagState = vi.hoisted(() => ({ localComputerEnabled: true }));
-vi.mock("@/hooks/useComputersEnabled", () => ({
+vi.mock("@/hooks/use-local-computer-enabled", () => ({
   useLocalComputerEnabled: () => flagState.localComputerEnabled,
 }));
 // `importOriginal` rather than a bare factory: this module re-exports the

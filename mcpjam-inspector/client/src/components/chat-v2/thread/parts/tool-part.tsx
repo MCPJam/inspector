@@ -29,7 +29,7 @@ import {
 import { UITools, ToolUIPart, DynamicToolUIPart } from "ai";
 
 import { track } from "@/lib/analytics";
-import { useLocalComputerEnabled } from "@/hooks/useComputersEnabled";
+import { useLocalComputerEnabled } from "@/hooks/use-local-computer-enabled";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";

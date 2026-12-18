@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { WidgetHost } from "@mcpjam/widget-react";
 import type { ThreadAppHandle } from "../thread-app-api";
 import { createThreadAppHost, rowPresentation } from "../thread-app-host";
-import * as sessionToken from "@/lib/session-token";
 import * as apiContext from "@/lib/apis/web/context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useSandboxView } from "../../../../../../widget-react/src/use-sandbox-view";
@@ -274,9 +273,11 @@ describe("owned App document admission", () => {
       htmlSha256: "a".repeat(64),
       expiresAt: Date.now() + 2 * 60 * 60_000,
     };
-    const fetch = vi.spyOn(sessionToken, "authFetch").mockImplementation(async (_url, init) =>
+    // The owned document admits through the base host's own `authFetch`.
+    const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json(prepared),
     );
+    const base = { ...host, services: { authFetch: fetch } } as unknown as WidgetHost;
     const owner = {
       ...handle, operationId: "owned-operation", resourceUri: "ui://owned",
       widgetContent: { html: "<p>Retained App</p>" },
@@ -288,43 +289,43 @@ describe("owned App document admission", () => {
     const mounted = renderHook((base: WidgetHost) => {
       const owned = createThreadAppHost(base, owner, "hidden-server", "thread", { projectId: "owner-project" });
       return { services: owned.services, view: useSandboxView({ services: owned.services, request }) };
-    }, { initialProps: host });
+    }, { initialProps: base });
     try {
       await waitFor(() => expect(mounted.result.current.view.result).toEqual(prepared));
       const initial = mounted.result.current.services;
       mounted.rerender({
-        ...host,
-        environment: { ...host.environment, draftHostContext: { theme: "light" } },
-        services: { ...host.services },
+        ...base,
+        environment: { ...base.environment, draftHostContext: { theme: "light" } },
+        services: { ...base.services },
       });
       await act(async () => { await Promise.resolve(); });
       expect(mounted.result.current.services.prepareSandboxView).toBe(initial.prepareSandboxView);
       expect(mounted.result.current.services.releaseSandboxView).toBe(initial.releaseSandboxView);
       expect(mounted.result.current.view.result?.proxyUrl).toBe(prepared.proxyUrl);
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(createThreadAppHost(host, owner, "hidden-server", "thread", { projectId: "other-project" })
+      expect(createThreadAppHost(base, owner, "hidden-server", "thread", { projectId: "other-project" })
         .services.prepareSandboxView).not.toBe(initial.prepareSandboxView);
       mounted.unmount();
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
       expect(fetch.mock.calls[1][1]?.method).toBe("DELETE");
     } finally {
       mounted.unmount();
-      fetch.mockRestore();
     }
   });
 
   it("uses the captured project for a hidden server even when ambient lookup cannot resolve it", async () => {
-    const fetch = vi.spyOn(sessionToken, "authFetch").mockResolvedValue(Response.json({
+    const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({
       admissionId: "owned-view",
       proxyUrl: "http://127.0.0.1:53001/api/apps/mcp-apps/sandbox-proxy",
       htmlSha256: "a".repeat(64),
       expiresAt: Date.now() + 60_000,
     }));
+    const base = { ...host, services: { authFetch: fetch } } as unknown as WidgetHost;
     const lookup = vi.spyOn(apiContext, "buildServerRequest").mockImplementation(() => {
       throw new Error("No ambient server");
     });
     try {
-      const owned = createThreadAppHost(host, {
+      const owned = createThreadAppHost(base, {
         ...handle,
         operationId: "owned-operation",
         resourceUri: "ui://owned",
@@ -342,7 +343,6 @@ describe("owned App document admission", () => {
       });
       expect(lookup).not.toHaveBeenCalled();
     } finally {
-      fetch.mockRestore();
       lookup.mockRestore();
     }
   });
