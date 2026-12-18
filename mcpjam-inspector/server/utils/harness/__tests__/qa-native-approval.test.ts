@@ -11,10 +11,23 @@ describe("Jamroom native approval timing", () => {
     vi.stubEnv("RAILWAY_PROJECT_ID", "d22e50d2-c900-42bd-b10a-8bb405cfbd59");
     vi.stubEnv("RAILWAY_ENVIRONMENT_ID", "467139c3-7214-4a17-9f37-c8752fafe663");
     vi.stubEnv("RAILWAY_SERVICE_NAME", "jr-approval-12345678");
+    vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "template");
+    vi.stubEnv("RAILWAY_SERVICE_ID", "disposable");
   });
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it("recognizes a cloned room environment only on the Jamroom template service", () => {
+    vi.stubEnv("RAILWAY_ENVIRONMENT_ID", "clone");
+    vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "jr-approval-12345678");
+    vi.stubEnv("RAILWAY_SERVICE_NAME", "inspector");
+    const emit = vi.fn();
+    expect(jamroomApprovalTimings(emit)).toBeUndefined();
+    vi.stubEnv("RAILWAY_SERVICE_ID", "75f13196-2f07-457f-81d6-c9517cf554d1");
+    expect(jamroomApprovalTimings(emit)).toBeDefined();
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ stage: "armed" }));
   });
 
   it.each([
