@@ -24,7 +24,12 @@ export function publishFirst(
   run = runNpm,
   sleep = (ms) =>
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
-  { attempts = 91, intervalMs = 10_000, now = () => performance.now() } = {}
+  {
+    attempts = 91,
+    intervalMs = 10_000,
+    now = () => performance.now(),
+    canPublish = false,
+  } = {}
 ) {
   const visible = (timeout) => {
     const result = run(
@@ -41,6 +46,10 @@ export function publishFirst(
     );
   };
   if (visible(READ_TIMEOUT_MS)) return "already-published";
+  if (!canPublish)
+    throw new Error(
+      `Cannot rule out earlier publication of ${name}@${version}; refusing to republish`
+    );
   const result = run([
     "publish",
     "--workspace",
@@ -53,23 +62,18 @@ export function publishFirst(
     throw new Error(
       `${name} publication failed; dependent publication must stop`
     );
-  // A just-published version is not readable the instant `npm publish`
-  // returns. `changeset publish` runs its own `npm info` next, and a 404 there
-  // makes it publish this same version again — which npm rejects (E403) and
-  // fails the release after every other package has already shipped. Return
-  // only once the registry serves the version we just wrote.
-  //
   // Charge reads against the 15-minute wait, reserving one bounded final read.
   const lastPoll = now() + (attempts - 1) * intervalMs;
   const deadline = lastPoll + READ_TIMEOUT_MS;
   for (let i = 0; i < attempts; i++) {
-    const remaining = Math.floor(deadline - now());
+    const started = now();
+    const remaining = Math.floor(deadline - started);
     if (remaining <= 0) break;
     if (visible(Math.min(READ_TIMEOUT_MS, remaining)) && now() <= deadline)
       return "published";
+    if (started >= lastPoll || i === attempts - 1) break;
     const wait = Math.min(intervalMs, lastPoll - now());
-    if (wait <= 0 || i === attempts - 1) break;
-    sleep(wait);
+    if (wait > 0) sleep(wait);
   }
   throw new Error(
     `Published ${name}@${version} but the registry does not serve it yet; dependent publication must stop`
@@ -96,7 +100,15 @@ if (
 ) {
   const readVersion = (dir) =>
     JSON.parse(readFileSync(new URL(`../../${dir}/package.json`, import.meta.url), "utf8")).version;
-  for (const [name, outcome] of publishDependenciesFirst(readVersion)) {
+  const allowed = JSON.parse(process.env.FIRST_PUBLICATIONS || "[]");
+  const publish = (name, version) =>
+    publishFirst(name, version, undefined, undefined, {
+      canPublish:
+        process.env.GITHUB_RUN_ATTEMPT === "1" &&
+        Array.isArray(allowed) &&
+        allowed.includes(`${name}@${version}`),
+    });
+  for (const [name, outcome] of publishDependenciesFirst(readVersion, publish)) {
     console.log(`${name}: ${outcome}`);
   }
 }
