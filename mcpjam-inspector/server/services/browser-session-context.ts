@@ -7,7 +7,7 @@ import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js"
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
 import { createSessionSecrets, type SessionSecrets } from "./browser-session-secrets";
-import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppCatalog, RunAppOpenIntent, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
 import { entryControls, readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
@@ -538,6 +538,16 @@ export async function createBrowserSessionContext(
   let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
   let launcherTail = Promise.resolve();
   const launcherInstances = new Map<string, string>();
+  const launcherKey = (intent: RunAppOpenIntent) =>
+    JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+  // The shown App's own entry would only show it again, and a persona offered
+  // it clicks it again and again, so its controls leave that entry out.
+  const withoutShownEntry = (harness: McpAppBrowserHarness, shown: string) => ({
+    visibleHostAppControl: () => harness.visibleHostAppControl(),
+    captureSnapshot: (toolCallId?: string) => harness.captureSnapshot(toolCallId),
+    workspaceEntries: () => harness.workspaceEntries()
+      .filter(({ intent }) => launcherInstances.get(launcherKey(intent)) !== shown),
+  });
   const retryingServers = new Set<string>();
   const presentation = (): HarnessPresentation => ({
     ...readWorkspacePresentation?.(),
@@ -556,7 +566,7 @@ export async function createBrowserSessionContext(
           throw new Error("This App is unavailable.");
         }
         const harness = ensureWidgetHarness();
-        const scopeKey = JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+        const scopeKey = launcherKey(intent);
         const existing = launcherInstances.get(scopeKey);
         if (existing && await harness.showMountedApp(existing)) return;
         if (!harness.hasRetainedAppCapacity()) throw new Error("Close an App before opening another one.");
@@ -1340,14 +1350,14 @@ export async function createBrowserSessionContext(
     async listPersonaAppControls(): Promise<PersonaAppControl[]> {
       const harness = widgetHarnessRef.current;
       const toolCallId = harness?.getMountedWidgetId();
-      if (harness && toolCallId) return readAppControls(harness, toolCallId);
+      if (harness && toolCallId) return readAppControls(withoutShownEntry(harness, toolCallId), toolCallId);
       // With no App showing, the persona can still open one from the sidebar.
       return harness && workspaceId ? entryControls(harness, workspaceId) : [];
     },
     async listAppControls(toolName) {
       const harness = widgetHarnessRef.current;
       const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
-      if (harness && toolCallId) return readAppControls(harness, toolCallId, true);
+      if (harness && toolCallId) return readAppControls(withoutShownEntry(harness, toolCallId), toolCallId, true);
       // An agent step that names no App can open one from the sidebar.
       const entries = harness && workspaceId && !toolName ? entryControls(harness, workspaceId) : [];
       return entries.length ? entries : null;
