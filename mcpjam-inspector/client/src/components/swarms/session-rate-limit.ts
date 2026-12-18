@@ -200,7 +200,7 @@ function describeWalletLocked(
     title: "MCPJam credits locked",
     oneLine: step,
     likelyCauses: [
-      "This organization's MCPJam credits are locked. Contact MCPJam support to arrange more credits.",
+      `This organization's MCPJam credits are locked. ${step}`,
     ],
     nextSteps: [step],
     rawMessage: step,
