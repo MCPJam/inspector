@@ -372,6 +372,11 @@ function Approval(props: ReviewedProps) {
         This run completes the first task. MCPJam then restores the test account
         and checks the reset.
       </p>
+      {allowanceId && (
+        <p role="status">
+          This run uses an existing $0 approval for this account and plan.
+        </p>
+      )}
       {failed && (
         <p role="alert">
           Couldn’t confirm the approval. Reopen the review to check the plan.
