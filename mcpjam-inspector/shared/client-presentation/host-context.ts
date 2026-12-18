@@ -3,7 +3,8 @@
  * `hostContext` the way the MCP Apps renderer (`widget-react`'s
  * `mcp-apps-renderer.tsx`) builds it on a page with no Playground emulation:
  * the value the client saved where it saved one, its MCP Apps matrix for the
- * display modes and safe areas, and the renderer's fallbacks for the rest.
+ * display modes and safe areas, and fixed defaults for an unsaved theme,
+ * locale and time zone, where the renderer would use the browser's own.
  *
  * It is the host's side of the context, as data a page hands the renderer.
  * Each App still narrows the display modes to its own, and the renderer still
@@ -68,7 +69,8 @@ export function presentedHostContext(client: {
       ? undefined
       : savedInsets(saved.safeAreaInsets);
   return {
-    // A client that saves no theme gets the Inspector's own, light.
+    // Unsaved theme, locale and time zone get fixed defaults, so a run is
+    // reproducible. The Playground's renderer uses the browser's own instead.
     theme: saved.theme === "dark" ? "dark" : "light",
     displayMode: clamp(
       clamp(savedMode ?? "inline", configured),

@@ -113,7 +113,7 @@ describe("resolveClientPresentation", () => {
     });
   });
 
-  it("falls back the way the renderer does when the client saved nothing", () => {
+  it("gives fixed defaults when the client saved nothing", () => {
     expect(resolveClientPresentation({}, "evals").hostContext).toEqual({
       theme: "light",
       displayMode: "inline",
