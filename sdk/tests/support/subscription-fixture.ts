@@ -226,6 +226,8 @@ export type MisbehavingSubscriptionMode =
   | "no-ack"
   /** Opens the stream and sends nothing on it. */
   | "silent"
+  /** Emits a tagged log message and never acknowledges. */
+  | "log-no-ack"
   /** Emits a tagged log message, then the acknowledgement and a notification. */
   | "log-before-ack"
   /** Emits a notification type the subscription never requested. */
@@ -399,7 +401,7 @@ export function createMisbehavingSubscriptionHandler(
         ? [notification, ack]
         : mode === "no-ack"
           ? [notification]
-          : mode === "silent"
+          : mode === "silent" || mode === "log-no-ack"
             ? []
             : [ack, notification];
 
@@ -407,6 +409,7 @@ export function createMisbehavingSubscriptionHandler(
     switch (mode) {
       case "log-on-stream":
       case "log-before-ack":
+      case "log-no-ack":
         extra = {
           jsonrpc: "2.0",
           method: "notifications/message",

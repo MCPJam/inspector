@@ -1,4 +1,5 @@
 import { registerExperimentTests } from "./experiment-journey-cases.js";
+import { registerJourneySkillTests } from "./journey-skill-cases.js";
 import { hostedJourneyDriver, runBoundedJourney } from "../bounded-journey.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
@@ -972,3 +973,4 @@ describe("hosted eval turn engine options", () => {
 });
 
 registerExperimentTests(params, runAssistantTurnMock);
+registerJourneySkillTests(params, runAssistantTurnMock);

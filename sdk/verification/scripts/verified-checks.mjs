@@ -17,8 +17,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const HERE = new URL("..", import.meta.url).pathname;
+const HERE = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURES = join(HERE, "fixtures");
 const INVENTORY = join(HERE, "inventory");
 const MODELS = join(HERE, "Conformance");

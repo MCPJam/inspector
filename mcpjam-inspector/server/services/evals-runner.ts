@@ -85,6 +85,7 @@ import {
   type UsageTotals,
 } from "./evals/types";
 import { journeyPrompts, journeyVerdictTurns } from "./evals/journey-recording";
+import { journeySkillSession, reviewedJourneyProject } from "./evals/benchmark-driver.js";
 import { hasRequiredToolChecks } from "./evals/pinned-call-grading";
 import { buildEvalIterationVerdict } from "./evals/iteration-verdict";
 import {
@@ -4512,6 +4513,14 @@ export const runEvalSuiteWithAiSdk = async ({
     spanFields: (serverId, seen) => setupSpanFields(mcpClientManager, serverId, seen),
   });
   try {
+    // Skill preparation queries dispatch before the first hosted turn.
+    if (recorder?.benchmarkJourney) {
+      reviewedJourneyProject(
+        recorder.benchmarkJourney,
+        orgModelConfigTarget && ("projectId" in orgModelConfigTarget ? orgModelConfigTarget.projectId : null),
+        ...tests.map((test) => "projectId" in test ? test.projectId : undefined),
+      );
+    }
     // Inside the setup `try`: reading a job token whose renewal was refused
     // throws, and the catch below is what marks the precreated rows failed.
     const harnessRuntimeVenue = requestedHarnessRuntimeVenue ??
@@ -7551,6 +7560,7 @@ const runHostedIterationWithBrowser = async (
   let nativeHostConfigId: string | undefined;
   let prepared: PrepareChatV2Result;
   let capture: ReturnType<typeof previewSkillCapture>;
+  let journeySkills: ReturnType<typeof journeySkillSession> | undefined;
   let evalAuthContext: RunAssistantTurnAuthContext;
   try {
     // First, so the failed read records as this iteration's setup failure
@@ -7784,9 +7794,8 @@ const runHostedIterationWithBrowser = async (
       browserSandboxBinding,
     );
 
-    prepared = await withinStartup(harnessDeadlineAt, resolvedExecution.harness,
-      selectedServers.map(id => readinessLabel(mcpClientManager, id, environment)), () => prepareChatV2({
-      ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
+    const prepareTurn = (previewSkillTarget?: SuiteRunRecorder["previewSkillTarget"]) => prepareChatV2({
+      ...(previewSkillTarget ? { previewSkillTarget, abortSignal } : {}),
       mcpClientManager,
       selectedServers,
       serverNames: serverNamesForEval(
@@ -7827,9 +7836,15 @@ const runHostedIterationWithBrowser = async (
           }
         : {}),
       skills: turnSkills.skills,
-      priorMessages: [],
+      priorMessages: messageHistory,
       ...(builtInTools ? { builtInTools } : {}),
-    }));
+    });
+    if (recorder?.journeySkillTarget) {
+      journeySkills = journeySkillSession(recorder, iterationId, journeyPrompts(resolvedSteps).length, mcpClientManager, prepareTurn);
+    }
+    prepared = await withinStartup(harnessDeadlineAt, resolvedExecution.harness,
+      selectedServers.map(id => readinessLabel(mcpClientManager, id, environment)),
+      () => journeySkills ? journeySkills.prepare(0) : prepareTurn(recorder?.previewSkillTarget));
     // PR 4d review fix (Codex P2 / Cursor Medium): same persistence
     // prefix shape as the non-stream backend runner.
     backendEnhancedSystemPromptForPersist = prepared.enhancedSystemPrompt;
@@ -8211,6 +8226,7 @@ const runHostedIterationWithBrowser = async (
   const hostedHandlers = buildHostedStepHandlers({
     ...(benchmark && recorder && iterationId && { benchmarkIteration: {
       recorder, benchmark: recorder.benchmarkJourney, runId: String(recorder.runId), iterationId: String(iterationId),
+      skills: journeySkills,
       prompts: prefix,
     } }),
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),

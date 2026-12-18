@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { markAwaitingRuling } from "../../src/mcp-conformance/checks/awaiting-ruling.js";
-import { firstTaggedBeforeAck } from "../../src/mcp-conformance/checks/subscription-ack-order.js";
+import {
+  firstTaggedBeforeAck,
+  tagMatchesSubscription,
+} from "../../src/mcp-conformance/checks/subscription-ack-order.js";
 import type { ListenObservation } from "../../src/mcp-conformance/raw-listen.js";
 import type { MCPCheckResult } from "../../src/mcp-conformance/types.js";
 import { SUBSCRIPTION_ID_META_KEY } from "../../src/mcp-client-manager/subscription-coordinator.js";
@@ -70,10 +73,44 @@ describe("SUB-A1 (strict): the first tagged message before the acknowledgement",
     ).toBeUndefined();
   });
 
+  it("finds a tagged message when no acknowledgement ever arrived: it came first, so the acknowledgement can't be", () => {
+    expect(early([message("notifications/message")])).toEqual({
+      index: 0,
+      method: "notifications/message",
+    });
+  });
+
+  it("finds nothing on a stream with no acknowledgement and no tagged message", () => {
+    expect(early([untagged("notifications/message")])).toBeUndefined();
+    expect(early([])).toBeUndefined();
+  });
+
   it("finds nothing when the acknowledgement comes first", () => {
     expect(
       early([message(ACK), message("notifications/message")])
     ).toBeUndefined();
+  });
+});
+
+describe("tagMatchesSubscription", () => {
+  it.each([
+    [7, true],
+    ["7", true],
+    [8, false],
+    ["8", false],
+    [undefined, false],
+    [null, false],
+    [true, false],
+    [[7], false],
+  ])("a tag of %j matches subscription 7: %s", (tag, expected) => {
+    expect(tagMatchesSubscription(tag, 7)).toBe(expected);
+  });
+
+  it("does not throw on a tag whose conversion to a string would", () => {
+    // String({ toString: 0 }) throws a TypeError, and a server chooses this value.
+    const hostile: unknown = JSON.parse('{"toString":0}');
+    expect(() => String(hostile)).toThrow(TypeError);
+    expect(tagMatchesSubscription(hostile, 7)).toBe(false);
   });
 });
 

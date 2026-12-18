@@ -18,10 +18,16 @@ message before the acknowledgement fails, as a change notification does
 notifications (`Reading.changesOnly`). Under both readings a change
 notification before the acknowledgement fails (`change_before_ack_fails`).
 
-**Readings the check makes that this file keeps:** a stream that carries
-neither an acknowledgement nor a change notification within the observation
-window shows nothing (could not run), and the acknowledgement is matched by
-method; its tag is another check's rule.
+**A tagged message with no acknowledgement fails.** Under the strict reading
+the acknowledgement can no longer be the first message once another message
+carrying the subscription's ID has arrived, however late the server sends it
+(`strict_message_before_ack_fails`). Only a stream with no such message and no
+acknowledgement shows nothing (could not run). The first version of this model
+reported could not run for a stream that carried only a tagged log; the
+fixture `log-without-ack` pins the fix.
+
+**Reading the check makes that this file keeps:** the acknowledgement is
+matched by method; its tag is another check's rule.
 -/
 
 namespace Conformance.SubscriptionAck
@@ -71,23 +77,28 @@ def grade (r : Reading) : Observation → Verdict
   | .nothingSubscribable => .notApplicable
   | .streamFailed => .couldNotRun
   | .messages ms =>
-    if !ms.contains .ack && !ms.contains .change then .couldNotRun
-    else if !ms.contains .ack then .failed
-    else if (beforeAck ms).any r.forbidsEarly then .failed
-    else .passed
+    if (beforeAck ms).any r.forbidsEarly then .failed
+    else if ms.contains .ack then .passed
+    else .couldNotRun
 
 theorem change_in_beforeAck_forbidden (r : Reading) (ms : List Msg)
     (h : (beforeAck ms).contains .change = true) : (beforeAck ms).any r.forbidsEarly = true := by
   cases r <;> simp_all [Reading.forbidsEarly, List.any_eq_true] <;>
     exact ⟨.change, by simpa using h, by decide⟩
 
-/-- Under either reading, a change notification before the acknowledgement fails. -/
+/-- Under either reading, a change notification before the acknowledgement fails,
+whether or not an acknowledgement ever arrives. -/
 theorem change_before_ack_fails (r : Reading) (ms : List Msg)
-    (hAck : ms.contains .ack = true) (hEarly : (beforeAck ms).contains .change = true) :
+    (hEarly : (beforeAck ms).contains .change = true) :
     grade r (.messages ms) = .failed := by
   have hForbidden := change_in_beforeAck_forbidden r ms hEarly
-  have hMem : Msg.ack ∈ ms := by simpa using hAck
-  simp [grade, hForbidden, hMem]
+  simp [grade, hForbidden]
+
+/-- Under the strict reading, any message that comes first and is not the
+acknowledgement fails, whether or not an acknowledgement ever arrives. -/
+theorem strict_message_before_ack_fails (m : Msg) (hm : m ≠ .ack) (rest : List Msg) :
+    grade .strict (.messages (m :: rest)) = .failed := by
+  cases m <;> simp_all [grade, beforeAck, Reading.forbidsEarly]
 
 /-- Under either reading, an acknowledgement first and then anything passes. -/
 theorem ack_first_passes (r : Reading) (rest : List Msg) :
@@ -105,6 +116,8 @@ inductive Mode where
   | notificationBeforeAck
   | noAck
   | silent
+  /-- A tagged log and no acknowledgement. -/
+  | logNoAck
   | logOnStream
   | logBeforeAck
   | errorStatusStream
@@ -116,6 +129,7 @@ def Mode.wire : Mode → String
   | .notificationBeforeAck => "notification-before-ack"
   | .noAck => "no-ack"
   | .silent => "silent"
+  | .logNoAck => "log-no-ack"
   | .logOnStream => "log-on-stream"
   | .logBeforeAck => "log-before-ack"
   | .errorStatusStream => "error-status-stream"
@@ -127,6 +141,7 @@ def Mode.observe : Mode → Observation
   | .notificationBeforeAck => .messages [.change, .ack]
   | .noAck => .messages [.change]
   | .silent => .messages []
+  | .logNoAck => .messages [.other]
   | .logOnStream => .messages [.ack, .change, .other]
   | .logBeforeAck => .messages [.other, .ack, .change]
   | .errorStatusStream => .streamFailed
@@ -154,6 +169,7 @@ def fixtures : List Fixture := [
   { id := "notification-before-ack", mode := .notificationBeforeAck, expected := .failed },
   { id := "no-ack", mode := .noAck, expected := .failed },
   { id := "silent-stream", mode := .silent, expected := .couldNotRun },
+  { id := "log-without-ack", mode := .logNoAck, expected := .failed, contested := true },
   { id := "log-after-ack", mode := .logOnStream, expected := .passed },
   { id := "log-before-ack", mode := .logBeforeAck, expected := .failed, contested := true },
   { id := "stream-error-status", mode := .errorStatusStream, expected := .couldNotRun },

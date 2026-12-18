@@ -54,7 +54,10 @@ import { legacyInitializeVersion } from "./legacy-initialize-version.js";
 import { gradeToolOutputSchemas } from "./tool-output-schema.js";
 import { runLegacyToolOutputSchemaCheck } from "./legacy-tool-output-schema.js";
 import { readUnsupportedVersionData } from "./unsupported-version-data.js";
-import { firstTaggedBeforeAck } from "./subscription-ack-order.js";
+import {
+  firstTaggedBeforeAck,
+  tagMatchesSubscription,
+} from "./subscription-ack-order.js";
 import {
   SERVER_INFO_META_KEY,
   isWellFormedIdentity,
@@ -3399,10 +3402,23 @@ async function runSubscriptionAckOrderingCheck(
     firstNotificationIndex: firstNotification?.index ?? -1,
   };
 
+  // SUB-A1 (strict): a message carrying the subscription's ID that arrives
+  // before the acknowledgement breaks the rule, and with no acknowledgement
+  // every message came before it.
+  const early = firstTaggedBeforeAck(observation, ackIndex);
+
   if (ackIndex === -1 && notifications.length === 0) {
+    if (early) {
+      return failedResult(
+        meta,
+        Date.now() - startedAt,
+        `Server sent ${early.method} carrying the subscription's ID but never sent ${SUBSCRIPTION_ACK_METHOD}, so the acknowledgement was not the first message`,
+        details
+      );
+    }
     return couldNotRunResult(
       meta,
-      `The ${LISTEN_METHOD} stream carried neither an acknowledgement nor a notification within ${observation.observedMs}ms, so the ordering MUST was never exercised`,
+      `The ${LISTEN_METHOD} stream carried no acknowledgement and no message carrying the subscription's ID within ${observation.observedMs}ms, so the ordering MUST was never exercised`,
       details
     );
   }
@@ -3423,7 +3439,6 @@ async function runSubscriptionAckOrderingCheck(
     );
   }
 
-  const early = firstTaggedBeforeAck(observation, ackIndex);
   if (early) {
     return failedResult(
       meta,
@@ -3466,10 +3481,7 @@ async function runSubscriptionFilterAndTaggingCheck(
     const tag = subscriptionTagOf(message);
     // A server that stamps the id as a string still identifies the stream
     // unambiguously; only a MISSING or DIFFERENT id is a violation.
-    if (
-      tag === undefined ||
-      String(tag) !== String(observation.subscriptionId)
-    ) {
+    if (!tagMatchesSubscription(tag, observation.subscriptionId)) {
       untagged.push({
         index,
         method: message.method ?? "(result)",
