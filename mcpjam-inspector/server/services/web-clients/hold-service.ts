@@ -7,6 +7,7 @@ import type { WebClientService } from "./backend-connector-resolver.js";
 import type { ConnectorHold, HeldCall, HoldGate } from "./hold-gate.js";
 import { frontDeskNames } from "./front-desk.js";
 import { grantHold } from "./lease-service.js";
+import { isRecord } from "./forwarding-wire.js";
 import { hashPayload, type DurableToolCallLedger } from "./tool-call-ledger.js";
 
 const id = z.string().min(1);
@@ -26,7 +27,7 @@ const row = z.object({
   id,
   leaseId: id.optional(),
   held: z.boolean().optional(),
-  args: z.unknown().optional(),
+  argsJson: z.string().optional(),
   turnId: id.optional(),
   runId: id.optional(),
   connectorId: id,
@@ -55,6 +56,14 @@ const refused = row.extend({
 const rows = z.array(z.discriminatedUnion("state", [forwarded, refused]));
 const historyPage = z.object({ entries: rows, cursor: z.string().nullable() });
 
+/** Missing arguments are unknown, not a call with an empty input. */
+export function receiptArguments(argsJson: string | undefined) {
+  if (argsJson === undefined) return {};
+  const value: unknown = JSON.parse(argsJson);
+  if (!isRecord(value)) throw new Error("Invalid tool call arguments.");
+  return { arguments: value };
+}
+
 export function serviceCalls(
   service: WebClientService,
 ): Pick<HoldGate, "forTurn"> {
@@ -71,8 +80,9 @@ export function serviceCalls(
           }),
         );
         for (const row of page.entries) {
-          if (row.leaseId === leaseId && row.turnId === turnId)
-            result.push(row);
+          if (row.leaseId !== leaseId || row.turnId !== turnId) continue;
+          const { argsJson, ...receipt } = row;
+          result.push({ ...receipt, ...receiptArguments(argsJson) });
         }
         cursor = page.cursor;
       } while (cursor !== null);
@@ -112,7 +122,7 @@ export function serviceGate(
       toolName: call.toolName,
       ...(call.toolUseId ? { toolUseId: call.toolUseId } : {}),
       argsHash: hashPayload(call.arguments),
-      args: call.arguments,
+      argsJson: JSON.stringify(call.arguments),
       ...(deny ? refusal(hold, call) : {}),
     }));
     return rows.parse(
