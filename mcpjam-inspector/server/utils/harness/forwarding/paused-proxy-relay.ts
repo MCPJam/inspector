@@ -42,7 +42,11 @@ async function mcpjamOpenPausedMcpRelay(config, observeList) {
       reply.on("error", () => res.destroy());
       reply.pipe(res);
     });
-    upstream.on("error", () => res.headersSent ? res.destroy() : res.writeHead(502).end());
+    upstream.on("error", () => {
+      if (res.headersSent || res.destroyed) return res.destroy();
+      observe?.({ statusCode: 502 });
+      res.writeHead(502).end();
+    });
     res.on("close", () => upstream.destroy());
     req.pipe(upstream);
   });

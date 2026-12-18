@@ -79,12 +79,12 @@ async function fixture(managed = true) {
   const relay = vi.fn((_config, listener: Observe) => {
     observe = listener;
   });
-  const reply = (payload: object) => {
+  const reply = (payload: object, statusCode = 200) => {
     const request = Object.assign(new EventEmitter(), { method: "POST" });
     const receive = observe(request, "proxy");
     request.emit("data", JSON.stringify({ id: 1, method: "tools/list" }));
     const response = Object.assign(new EventEmitter(), {
-      statusCode: 200,
+      statusCode,
       headers: {},
     });
     receive(response);
@@ -208,16 +208,23 @@ it("keeps the prompt blocked when Claude drops every listed tool", async () => {
   await stopped;
 });
 
-it("rejects a failed list even when Claude reports a connected empty inventory", async () => {
+it.each([
+  [401, -32603, "failed: HTTP 401"],
+  [200, -32603, "failed: JSON-RPC -32603"],
+  [200, "sensitive", "failed"],
+] as const)("reports only safe list failures (%s, %s)", async (status, code, reason) => {
   const f = await fixture();
   f.status.mockResolvedValue([
     { name: "proxy", status: "connected", tools: [] },
   ]);
   const pending = expect(f.run()).rejects.toThrow(/proxy/);
   await vi.advanceTimersByTimeAsync(100);
-  f.reply({ error: { code: -32603, message: "fixture" } });
+  f.reply({ error: { code, message: "private" } }, status);
   await vi.advanceTimersByTimeAsync(100);
   await pending;
+  expect(f.gate.failure?.message).toBe(
+    `Claude Code could not load tools from all selected servers: proxy (${reason}).`,
+  );
   expect(f.gate.failure?.code).toBe("server_not_connected");
   expect(f.persona).not.toHaveBeenCalled();
   expect(f.calls).toEqual([]);
