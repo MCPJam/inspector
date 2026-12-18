@@ -3068,6 +3068,20 @@ describe("operation catalog consistency", () => {
     send_feedback: { kind: "bug", summary: "the run page crashes" },
   };
 
+  it("keeps goal research and decisions out of read-only tools", () => {
+    const operation = (name: string) =>
+      ALL_OPERATIONS.find((op) => op.name === name);
+    expect(operation("explore_eval_goals")).toMatchObject({
+      readOnly: false,
+      risk: "spend",
+    });
+    expect(operation("decide_eval_goal")).toMatchObject({
+      readOnly: false,
+      risk: "none",
+    });
+    expect(operation("review_eval_goals")?.readOnly).toBe(true);
+  });
+
   it("keeps tool-safe names and accepts each operation's minimal input", () => {
     expect(Object.keys(MINIMAL_INPUTS).sort()).toEqual(
       ALL_OPERATIONS.map((operation) => operation.name).sort()
