@@ -233,11 +233,14 @@ export function buildEvalIterationVerdict(
   const receiptError = webLedgerIncomplete(messages ?? [])
     ? "The turn's tool call record is incomplete."
     : undefined;
-  const predicateResults = [...casePredicateResults, ...input.turnCheckResults].map(
+  const predicateResults = casePredicateResults.map(
     (result) => receiptError && requiresToolReceipt(result.predicate.type)
       ? { ...result, passed: false, status: "error" as const, reason: receiptError }
       : result,
   );
+
+  // Step checks already used the evidence available in their own scope.
+  predicateResults.push(...input.turnCheckResults);
 
   // Advisory predicate results still persist on `predicateResults` (and
   // project as advisory score rows). `finalizePassedForEval` ignores them,
