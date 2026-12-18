@@ -46,6 +46,7 @@ import { assertLiveSkillRowOpen, failLiveSkillStart, LiveSkillStartError } from 
 import { forgetShadowMismatchRun } from "./shadow-mismatch.js";
 import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
+import { retryIterationWrite } from "./retry-iteration-write.js";
 import { rerunRefusalError } from "./rerun-refusal.js";
 import { mockSignInRefusalError } from "./mock-sign-in-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
@@ -574,16 +575,18 @@ export const createSuiteRunRecorder = ({
           trackRuntimeWrite(
             runRuntimeTelemetry(
               () =>
-                convexClient.mutation(
-                  "testSuites:recordEvalIterationRuntimeEnd" as any,
-                  {
-                    iterationId: params.iterationId,
-                    attemptId: runtimeAttempt.attemptId,
-                    executionType: runtime.executionType,
-                    executionOutcome: params.status,
-                    startOffsetMs: runtime.startOffsetMs,
-                    endOffsetMs,
-                  },
+                retryIterationWrite(() =>
+                  convexClient.mutation(
+                    "testSuites:recordEvalIterationRuntimeEnd" as any,
+                    {
+                      iterationId: params.iterationId,
+                      attemptId: runtimeAttempt.attemptId,
+                      executionType: runtime.executionType,
+                      executionOutcome: params.status,
+                      startOffsetMs: runtime.startOffsetMs,
+                      endOffsetMs,
+                    },
+                  ),
                 ),
               "[evals] Failed to record iteration runtime end",
             ),
