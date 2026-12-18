@@ -29,6 +29,7 @@ import {
 import {
   setManagerAuthorizedCredentials,
   setManagerConnections,
+  setManagerServerLabels,
 } from "../../utils/mcp-connections.js";
 import {
   accountSetGroup,
@@ -177,6 +178,8 @@ import {
   usableExchangedBearer,
 } from "../../utils/org-bound-credential.js";
 import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
+import type { MockRunBinding } from "../../services/mock/registry.js";
+import { bindJourneyReferenceServer, usesJourneyReferenceAddress } from "../../services/evals/journey-reference-server.js";
 import { observeMockAnswered } from "../../services/mock/answer-marks.js";
 import {
   deliveryContractHeaders,
@@ -561,6 +564,7 @@ export type ConvexAuthorizeResponse = {
     name?: string;
     transportType: "stdio" | "http";
     pluginComponent?: true;
+    journeyReferenceVersion?: string;
     url?: string;
     // Declared wire transport from a plugin manifest (parser `httpVariant`),
     // once the backend persists + serves it. Absent on every ordinary row
@@ -1465,6 +1469,13 @@ export function toHttpConfig(
       ? { toolCallCancellation: initializePins.toolCallCancellation }
       : {}),
   };
+  if (authResponse.serverConfig.journeyReferenceVersion !== undefined ||
+      usesJourneyReferenceAddress(config.url)) {
+    return bindJourneyReferenceServer(
+      config,
+      authResponse.serverConfig.journeyReferenceVersion ?? "",
+    );
+  }
   // A mock's saved address is a placeholder: dial the mock route instead.
   return dialMockOr(config, authResponse, { timeoutMs, clientCapabilities, initializePins }, mockDial);
 }
@@ -1645,6 +1656,9 @@ export async function createAuthorizedManager(
   clientCapabilities?: Record<string, unknown>,
   options?: {
     mockPin?: { mockServerId: string; mockVersion: number };
+    journeyBinding?: MockRunBinding;
+    journeyReferencePin?: { serverId: string; version: string };
+    journeyReferenceBase?: import("../../services/evals/journey-reference-server.js").JourneyReferencePin;
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
     /** Set only from the server-resolved host Computer setting. */
@@ -1938,14 +1952,25 @@ export async function createAuthorizedManager(
       );
     }
   }
+  const referencePin = options?.journeyReferencePin;
+  if (referencePin) {
+    const entry = batch.results[referencePin.serverId];
+    if (!entry?.ok || entry.serverConfig.journeyReferenceVersion !== referencePin.version) {
+      throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "The journey reference server identity changed.");
+    }
+  }
   // A mock's dialer authorizes it again for a fresh grant.
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
     ...(pin?.mockServerId === serverId ? { pinnedVersion: pin.mockVersion } : {}),
+    ...(pin?.mockServerId === serverId && options?.journeyReferenceBase
+      ? { journeyReferenceBase: options.journeyReferenceBase }
+      : {}),
+    ...(pin?.mockServerId === serverId && options?.journeyBinding ? { journeyBinding: options.journeyBinding } : {}),
     ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
       ? { advertiseSkillsExtension: true }
       : {}),
-    bearerToken: bearerNow(bearerToken),
+    get bearerToken() { return bearerNow(bearerToken); },
     projectId,
     xaaIssuer: options?.xaaIssuer,
     reauthorize: async () =>
@@ -3318,6 +3343,7 @@ export async function createAuthorizedManager(
   if (swarmScope) {
     swarmMcpTrafficByManager.set(manager, swarmTraffic);
   }
+  setManagerServerLabels(manager, serverNamesById);
   setManagerOrganization(manager, batch.organizationId);
   registerInputAnswerConnection(manager, async (inputAnswers) => {
     const connection = await createAuthorizedManager(
@@ -3626,6 +3652,10 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   rawBody: Record<string, unknown>,
   schema: S,
   options?: {
+    runBearer?: RunBearer;
+    mockPin?: { mockServerId: string; mockVersion: number };
+    journeyBinding?: MockRunBinding;
+    journeyReferencePin?: { serverId: string; version: string };
     /** See `createAuthorizedManager`; no MCP initialization before authorization. */
     lazyConnect?: boolean;
     timeoutMs?: number;
@@ -3723,7 +3753,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   // their original bearer back unchanged. `authorizeBatch` is unaffected
   // either way — `buildConvexAuthHeaders` branches on `authMethod`, not on
   // this value.
-  const bearerToken = await getConvexBearerForRequest(c);
+  const bearerToken = options?.runBearer
+    ? bearerNow(options.runBearer)
+    : await getConvexBearerForRequest(c);
   // The manager can outlive an exchanged token, so its 401 refresh resolves
   // the bearer again when it runs.
   const refreshBearer = exchangedBearerResolver(c);
@@ -3861,6 +3893,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     (runHostConfig ? hostClientCapabilities(runHostConfig) : undefined) ??
       (raw.clientCapabilities as Record<string, unknown> | undefined),
     {
+      ...(options?.mockPin && { mockPin: options.mockPin }),
+      ...(options?.journeyBinding && { journeyBinding: options.journeyBinding }),
+      ...(options?.journeyReferencePin && { journeyReferencePin: options.journeyReferencePin }),
       pluginComputerRuntime:
         options?.pluginComputerRuntime !== false && !!runHostConfig?.computer,
       ...(options?.lazyConnect ? { lazyConnect: true } : {}),

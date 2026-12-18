@@ -206,10 +206,14 @@ describe("goal-run client actions", () => {
     ]);
   });
 
-  it("applies the selected tool approval policy to mounted-app server actions", async () => {
+  it.each([true, false])("keeps mounted-app approvals with widget blocking %s", async (blockModelOnlyCalls) => {
     const manager = {
       listTools: vi.fn(async () => ({
-        tools: [{ name: "effectful", inputSchema: { type: "object" as const } }],
+        tools: [{
+          name: "effectful",
+          inputSchema: { type: "object" as const },
+          _meta: { ui: { visibility: [blockModelOnlyCalls ? "app" : "model"] } },
+        }],
       })),
     };
     const signal = new AbortController().signal;
@@ -221,6 +225,7 @@ describe("goal-run client actions", () => {
       manager,
       selectedServerIds: ["fixture"],
       driver: deniedDriver,
+      blockModelOnlyCalls,
       requireToolApproval: true,
       turnSignal: () => signal,
     });
@@ -234,6 +239,7 @@ describe("goal-run client actions", () => {
 
     const unanswered = createPersonaWidgetToolCallPolicy({
       manager,
+      blockModelOnlyCalls,
       selectedServerIds: ["fixture"],
       requireToolApproval: true,
     });
@@ -244,6 +250,7 @@ describe("goal-run client actions", () => {
 
     const allowed = createPersonaWidgetToolCallPolicy({
       manager,
+      blockModelOnlyCalls,
       selectedServerIds: ["fixture"],
       requireToolApproval: false,
     });

@@ -11,15 +11,17 @@ Open a run from **Swarms → Overview**. The overview shows findings and session
 | **Findings** | Goal results and checks that failed across sessions. Open the sessions behind a finding to see the evidence. |
 | **Insights** | Patterns across conversations. Use **Session flow** to see how goals, behavior, outcomes, and sentiment relate. |
 | **Sessions** | Individual conversations and their reports, including chat, tool calls, and traces. |
-| **Run** | Progress for each persona and target. Open a session from the matrix to inspect it. |
+| **Run** | Progress for each persona and environment. Open a session from the matrix to inspect it. |
 
 ## Trace a missed goal
 
 <Steps>
   <Step title="Check whether the session ran">
-    A session marked **Didn't run** produced no conversation to assess. Read its reason before drawing a conclusion about your server. For example, if a model was unavailable, fix or change the target and run again.
+    A session marked **Didn't run** produced no conversation to assess. Read its reason before drawing a conclusion about your server. For example, if a model was unavailable, fix or change the environment and run again.
 
-    An **Inconclusive** goal result means the available evidence didn't settle whether the user reached the goal. Open the session report to see what was recorded.
+    In **Findings**, an **Unscored** goal has no result. On a session, **Inconclusive** means that grading couldn't reach a result, and **Not graded** means that the session wasn't graded. Open the session report to see what was recorded.
+
+    Sessions blocked by an unanswered tool or MCP App approval prompt are also excluded from server pass rates and appear as **Didn't run** or **Not graded**. Turn off **Require tool approval** on the client and run the swarm again. Intentional tool denials by a simulated user still count toward grading.
   </Step>
   <Step title="Read the conversation">
     In **Sessions**, pick an example behind the finding. Start with what the persona asked and how the assistant answered. In the task-board example, check whether the answer named the right board, included every blocked task, and called out unassigned items.
@@ -31,4 +33,4 @@ Open a run from **Swarms → Overview**. The overview shows findings and session
 
 ## Check a fix
 
-Rerun the goal against the same targets and test data after your change. If a failure is worth checking on every release, [write an eval case](/evaluate/write-a-case) with a representative prompt and the outcome you expect.
+Rerun the goal against the same environments and test data after your change. If a failure is worth checking on every release, [write an eval case](/evaluate/write-a-case) with a representative prompt and the outcome you expect.

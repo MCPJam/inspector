@@ -1,0 +1,52 @@
+import { buildEvaluatePath } from "@/lib/app-navigation";
+
+export function previewRunPath(suiteId: string, runId: string) {
+  return `${buildEvaluatePath({ type: "run-detail", suiteId, runId })}?previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}`;
+}
+
+export function previewResultOrigin(search: string, suiteId: string) {
+  const params = new URLSearchParams(search);
+  if (
+    params.get("previewTab") === "benchmarks" &&
+    params.get("benchmark") === suiteId
+  )
+    return {
+      path: `/evaluate/preview?benchmark=${encodeURIComponent(suiteId)}`,
+      label: "Back to Benchmark",
+      search: `previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}`,
+    };
+  const climb = params.get("climb");
+  if (
+    params.get("previewTab") === "experiments" &&
+    climb &&
+    /^[a-zA-Z0-9_-]+$/.test(climb)
+  )
+    return {
+      path: `/evaluate/preview?tab=experiments&climb=${encodeURIComponent(climb)}`,
+      label: "Back to Climb",
+      search: `previewTab=experiments&climb=${encodeURIComponent(climb)}`,
+    };
+  return null;
+}
+
+export function withPreviewResultOrigin(
+  path: string,
+  origin: NonNullable<ReturnType<typeof previewResultOrigin>>,
+  tabSearch?: string,
+) {
+  const [pathname, search = ""] = path.split("?");
+  const params = new URLSearchParams(search);
+  new URLSearchParams(origin.search).forEach((value, key) =>
+    params.set(key, value),
+  );
+  if (tabSearch && params.get("previewTab") === "benchmarks") {
+    const current = new URLSearchParams(tabSearch);
+    if (current.has("findingId")) {
+      params.set("findingId", current.get("findingId")!);
+      if (current.has("decidedAt")) {
+        params.set("decidedAt", current.get("decidedAt")!);
+      }
+    }
+  }
+  return `${pathname}?${params}`;
+}

@@ -1,4 +1,5 @@
 import { checkSkillConnection, checkSkillRunner, type ManualSkills } from "../../services/evals/experiment-skill-evidence.js";
+import { scriptedJourneySelectionSchema, unsupportedJourneyLaunch, type HostedJourneyLaunch } from "../../services/evals/scripted-journey-launch.js";
 import type {
   EvalAccountPlan,
   EvalAccountSelection,
@@ -370,6 +371,7 @@ export const passCriteriaSchema = z
   }));
 
 export const RunEvalsRequestSchema = z.object({
+  scenarioSelection: scriptedJourneySelectionSchema.optional(),
   projectId: z.string().optional(),
   suiteId: z.string().optional(),
   runAccounts: z.array(z.object({
@@ -697,6 +699,8 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
  * {@link EvalRunProvenance} beside the mutation call that has to honour it.
  */
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
+  benchmark?: import("../../services/evals/benchmark-launch.js").BenchmarkLaunch;
+  journey?: HostedJourneyLaunch;
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
   sharedSkillBearer?: string;
@@ -2618,6 +2622,9 @@ export async function prepareEvalRun(
   request: RunEvalsWithManagerRequest,
   experiment?: import("../../services/evals/recorder.js").RoundLaunch,
 ): Promise<PreparedEvalRun> {
+  if (request.scenarioSelection && ((!request.journey && !request.benchmark) || experiment || !request.suiteId)) {
+    throw unsupportedJourneyLaunch();
+  }
   const {
     suiteId,
     projectId,
@@ -2637,6 +2644,8 @@ export async function prepareEvalRun(
     suiteRerun,
     iterationOverride,
     caseIds,
+    scenarioSelection,
+    journey,
     matchOptionsOverride,
     namedHostId,
     refreshSnapshot,
@@ -2727,7 +2736,10 @@ export async function prepareEvalRun(
     // the backend refuses the launch with `ENV_MODEL_REQUIRED`.) Keeping the
     // check here would make an unattended env-backed rerun the one launch
     // shape that cannot run a suite the interactive UI runs fine.
-    if (!environmentId) {
+    const reviewedModel = experiment?.reviewed?.hostConfig.modelId;
+    const environmentBacked = Boolean(environmentId) ||
+      (typeof reviewedModel === "string" && reviewedModel.trim().length > 0);
+    if (!environmentBacked) {
       assertBareRerunCasesRunnable(
         persistedCases as Parameters<typeof assertBareRerunCasesRunnable>[0],
       );
@@ -2735,7 +2747,7 @@ export async function prepareEvalRun(
     assertSuiteRunWithinCap({
       ...request,
       tests: buildCapEntriesFromPersistedCases(persistedCases ?? [], {
-        environmentBacked: Boolean(environmentId),
+        environmentBacked,
       }),
     });
   } else {
@@ -2892,7 +2904,7 @@ export async function prepareEvalRun(
   // the recorder below. `resolvedSuiteId`/`committedCases`/`failedCases` keep
   // their names so the run record + return below still reference them.
   const { suiteId: resolvedSuiteId, caseUpsert: authoredCaseUpsert } =
-    await authorEvalSuite({
+    (journey || request.benchmark) && suiteId ? { suiteId, caseUpsert: { committed: [], failed: [] } } : await authorEvalSuite({
       hostAttachments: request.hostAttachments,
       convexClient,
       tests,
@@ -2922,10 +2934,10 @@ export async function prepareEvalRun(
     serverNames,
   });
 
-  const launchHostConfig = environmentHostConfig ?? await loadSuiteHostConfig(
+  const launchHostConfig = experiment?.reviewed?.hostConfig ?? environmentHostConfig ?? await loadSuiteHostConfig(
     convexClient, resolvedSuiteId, environmentLaunch?.hostId ?? namedHostId,
   );
-  if (!environmentId && venueProjectId) {
+  if (!experiment?.reviewed && !environmentId && venueProjectId) {
     localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
   let manualStartClient: ConvexHttpClient | undefined;
@@ -3006,6 +3018,9 @@ export async function prepareEvalRun(
     toolSnapshotDebug,
     iterationOverride,
     caseIds,
+    scenarioSelection,
+    journey,
+    benchmark: request.benchmark,
     matchOptionsOverride,
     namedHostId,
     runGroupId,

@@ -4,9 +4,12 @@ import {
   callServerToolOperation,
   sendFeedbackOperation,
   closeTunnelOperation,
-  createEvalSuiteOperation,
   createClientOperation,
+  createEvalSuiteOperation,
+  createGoalOperation,
   createHostOperation,
+  createJourneyOperation,
+  createSwarmOperation,
   cancelEvalRunOperation,
   listEvalCheckReposOperation,
   connectEvalCheckRepoOperation,
@@ -35,6 +38,9 @@ import {
   listEvalSuiteRunsOperation,
   listEvalSuitesOperation,
   updateEvalSuiteOperation,
+  updateGoalOperation,
+  updateJourneyOperation,
+  updateSwarmOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
   listProjectsOperation,
@@ -909,6 +915,16 @@ describe("listEvalSuitesOperation", () => {
 });
 
 describe("listEvalSuiteRunsOperation", () => {
+  it("marks a one-run window as bounded, not complete history", async () => {
+    const { client } = makeClient();
+    const result = await listEvalSuiteRunsOperation.execute(
+      { suite: "smoke", limit: 1 },
+      { client }
+    );
+    expect(result.items).toEqual([RUN]);
+    expect(result.historyCoverage).toBe("bounded");
+  });
+
   it("resolves the suite by name and forwards the limit", async () => {
     const { client, fetchMock } = makeClient();
 
@@ -2554,6 +2570,31 @@ describe("operation catalog consistency", () => {
     end_mock_sign_in: { mock: "m", signIn: "s" },
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
+    plan_eval_benchmark: { project: "p", suiteId: "s", repetitions: 1 },
+    run_eval_benchmark: {
+      project: "p", suiteId: "s", repetitions: 1, planHash: "a".repeat(64),
+      inputHash: "b".repeat(64), pins: [{ testCaseId: "c" }], requestKey: "key",
+      allowanceId: "a", confirmSpend: true,
+    },
+    pin_eval_benchmark_journey: { project: "p", suiteId: "s", revisionId: "v" },
+    search_review_evidence: { project: "p", suiteId: "s", runId: "r", sessionId: "a" },
+    propose_review_evidence: { project: "p", suiteId: "s", runId: "r", title: "t", sessionIds: ["a"] },
+    get_review_status: { project: "p", suiteId: "s", runId: "r", findingId: "f" },
+    request_benchmark_approval: {
+      project: "p", suiteId: "s", repetitions: 1,
+      planHash: "a".repeat(64), inputHash: "b".repeat(64),
+    },
+    get_benchmark_approval: { project: "p", requestId: "r" },
+    get_approval_status: { project: "p", planHash: "h", allowanceId: "a" },
+    get_experiment_decision: { project: "p", suiteId: "s", climbId: "c", runId: "r" },
+    propose_finding_evaluator: { suiteId: "s", runId: "r", findingId: "f", decidedAt: 1, toolName: "lookup" },
+    start_experiment: { runId: "r", serverId: "s", objective: "tokens" },
+    get_finding_resolution: { suiteId: "s", runId: "r", findingId: "f", decidedAt: 1 },
+    submit_experiment_round: {
+      climbId: "c", requestKey: "key", planHash: "h", kind: "baseline", summary: "s",
+      control: { kind: "preview", serverId: "s", buildId: "a", catalogHash: "a".repeat(64) },
+      candidate: { kind: "preview", serverId: "s", buildId: "b", catalogHash: "b".repeat(64) },
+    },
     get_review_queue: { run: "r" },
     list_session_notes: { session: "s" },
     add_session_note: { session: "s", anchor: { kind: "session" }, body: "b" },
@@ -2672,6 +2713,44 @@ describe("operation catalog consistency", () => {
     list_conformance_runs: {},
     get_conformance_report: { run: "r" },
     get_conformance_check: { run: "r", check: "c" },
+    list_eval_journeys: { project: "p" },
+    get_eval_journey_revision: { project: "p", revisionId: "rev" },
+    save_eval_journey: {
+      project: "p",
+      journeyId: "g",
+      expectedHeadRevision: 0,
+      idempotencyKey: "save-journey",
+      caseDefinition: {
+        title: "c",
+        steps: [{ id: "s1", kind: "prompt", prompt: "q" }],
+      },
+    },
+    get_eval_journey_pin: { project: "p", suiteId: "s", caseId: "c" },
+    estimate_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+    },
+    run_eval_journey: {
+      project: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+      confirmSpend: true,
+      idempotencyKey: "one",
+      reviewedCapability: {
+        selection: {
+          projectId: "p", suiteId: "s", caseId: "c", environmentId: "e", revisionId: "r",
+        },
+        available: true,
+        mockId: "m",
+        mockVersion: 1,
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
+    adopt_eval_journey: {
+      project: "p",
+      suiteId: "s",
+      caseId: "c",
+      revisionId: "rev",
+      previous: null,
+      expectedCaseRevisionNumber: 1,
+    },
     list_eval_suites: {},
     list_eval_suite_runs: { suite: "s" },
     list_eval_suite_revisions: { suite: "s" },
@@ -3039,7 +3118,7 @@ describe("operation catalog consistency", () => {
     ).toBe(false);
   });
 
-  it("marks every operation read-only except the run/call/tunnel writes", () => {
+  it("marks catalog reads and writes accurately", () => {
     const writes = new Set([
       // Creates a durable run that dials a third party's server, and — with
       // the opt-in — spends the organization's credits.
@@ -3073,6 +3152,10 @@ describe("operation catalog consistency", () => {
       // plugin package declares, written into it. Neither calls a tool.
       "set_directory_submission_evals",
       "import_directory_submission_test_cases",
+      // Saving advances the Journey head, and adoption sets the case's pin.
+      "save_eval_journey",
+      "adopt_eval_journey",
+      "run_eval_journey",
       "run_eval_suite",
       "run_eval_case",
       "cancel_eval_run",
@@ -3200,6 +3283,12 @@ describe("operation catalog consistency", () => {
       "add_session_note",
       "update_session_note",
       "remove_session_note",
+      "run_eval_benchmark",
+      "pin_eval_benchmark_journey",
+      "request_benchmark_approval",
+      "propose_review_evidence",
+      "start_experiment",
+      "submit_experiment_round",
       "propose_findings",
       "start_climb",
       "submit_climb_round",
@@ -3274,7 +3363,9 @@ describe("operation catalog consistency", () => {
       "send_feedback",
     ]);
     for (const operation of ALL_OPERATIONS) {
-      expect(operation.readOnly).toBe(!writes.has(operation.name));
+      expect(operation.readOnly, operation.name).toBe(
+        !writes.has(operation.name)
+      );
     }
     expect(
       [...writes].filter(
@@ -3861,5 +3952,138 @@ describe("sendFeedbackOperation", () => {
         summary: "nice",
       }).success
     ).toBe(false);
+  });
+});
+
+describe("goal, journey, and swarm text limits", () => {
+  it("enforces 1000-char goal and 120-char name limits with field-naming errors", () => {
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "g".repeat(1000),
+        name: "n".repeat(120),
+        persona: "p1",
+        iterations: 1,
+        maxTurns: 6,
+      }).success
+    ).toBe(true);
+
+    const badGoalCreate = createGoalOperation.inputSchema.safeParse({
+      goal: "g".repeat(1001),
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badGoalCreate.success).toBe(false);
+    if (!badGoalCreate.success) {
+      expect(badGoalCreate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badGoalNameCreate = createGoalOperation.inputSchema.safeParse({
+      goal: "valid",
+      name: "n".repeat(121),
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badGoalNameCreate.success).toBe(false);
+    if (!badGoalNameCreate.success) {
+      expect(badGoalNameCreate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      updateGoalOperation.inputSchema.safeParse({
+        goalId: "g1",
+        goal: "g".repeat(1000),
+        name: "n".repeat(120),
+      }).success
+    ).toBe(true);
+
+    const badGoalUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      goal: "g".repeat(1001),
+    });
+    expect(badGoalUpdate.success).toBe(false);
+    if (!badGoalUpdate.success) {
+      expect(badGoalUpdate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badGoalNameUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      name: "n".repeat(121),
+    });
+    expect(badGoalNameUpdate.success).toBe(false);
+    if (!badGoalNameUpdate.success) {
+      expect(badGoalNameUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    const badJourneyGoalCreate = createJourneyOperation.inputSchema.safeParse({
+      goal: "g".repeat(1001),
+      persona: "p1",
+      sessionsPerTarget: 1,
+      maxTurns: 6,
+    });
+    expect(badJourneyGoalCreate.success).toBe(false);
+    if (!badJourneyGoalCreate.success) {
+      expect(badJourneyGoalCreate.error.issues[0]?.message).toBe(
+        "goal: must be at most 1000 characters"
+      );
+    }
+
+    const badJourneyNameUpdate = updateJourneyOperation.inputSchema.safeParse({
+      journey: "j1",
+      name: "n".repeat(121),
+    });
+    expect(badJourneyNameUpdate.success).toBe(false);
+    if (!badJourneyNameUpdate.success) {
+      expect(badJourneyNameUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      createSwarmOperation.inputSchema.safeParse({
+        name: "s".repeat(120),
+        iterations: 1,
+        maxTurns: 6,
+      }).success
+    ).toBe(true);
+
+    const badSwarmCreate = createSwarmOperation.inputSchema.safeParse({
+      name: "s".repeat(121),
+      iterations: 1,
+      maxTurns: 6,
+    });
+    expect(badSwarmCreate.success).toBe(false);
+    if (!badSwarmCreate.success) {
+      expect(badSwarmCreate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
+
+    expect(
+      updateSwarmOperation.inputSchema.safeParse({
+        swarm: "s1",
+        name: "s".repeat(120),
+      }).success
+    ).toBe(true);
+
+    const badSwarmUpdate = updateSwarmOperation.inputSchema.safeParse({
+      swarm: "s1",
+      name: "s".repeat(121),
+    });
+    expect(badSwarmUpdate.success).toBe(false);
+    if (!badSwarmUpdate.success) {
+      expect(badSwarmUpdate.error.issues[0]?.message).toBe(
+        "name: must be at most 120 characters"
+      );
+    }
   });
 });

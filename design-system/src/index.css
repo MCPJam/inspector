@@ -494,6 +494,18 @@
   --shadow-chrome-tab: var(--shadow-chrome-tab);
 }
 
+/* Keep the icon hues for dark badges and raise lightness for small text. */
+@utility text-result-pass {
+  color: oklch(from var(--success) max(l, 0.74) c h);
+}
+
+@utility text-result-fail {
+  color: color-mix(in oklab, var(--destructive) 60%, var(--foreground));
+  @variant dark {
+    color: oklch(from var(--destructive) max(l, 0.8) c h);
+  }
+}
+
 /* Header button icons tip on hover, as on mcpjam.com. Mark an icon with
    data-chrome-icon inside a button or link to opt in. */
 @layer components {

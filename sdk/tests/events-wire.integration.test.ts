@@ -68,8 +68,8 @@ async function fixture(
   return handle;
 }
 
-async function httpsInbox(): Promise<HttpsInboxHandle> {
-  const handle = await startHttpsInbox();
+async function httpsInbox(options?: Parameters<typeof startHttpsInbox>[0]): Promise<HttpsInboxHandle> {
+  const handle = await startHttpsInbox(options);
   opened.inboxes.push(handle);
   return handle;
 }
@@ -427,6 +427,35 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
     sub = applySubscriptionPatch(sub, retried);
     expect(server.subscriptions()).toHaveLength(1);
     expect(inbox.inbox.slotState(sub.slotId!)?.state).toBe("active");
+  });
+
+  it.each(["saved", "lost"])("pauses an expired callback after a %s commit and resumes on a fresh URL", async (commit) => {
+    const server = await fixture({ misbehavior: { dropSubscribeResponses: 1 } });
+    let now = Date.now();
+    const clock = { now: () => now };
+    const { inbox } = await httpsInbox({ clock, pendingTtlMs: 1000 });
+    const { manager } = await connect(server.url);
+    const coordinator = new EventsCoordinator({
+      clock,
+      rpc: async () => rpcPort(manager),
+      inbox: async () => inbox,
+    });
+    const restart = record({ slotId: "predecessor" });
+    const timeout = await coordinator.step(restart);
+    expect(timeout.action).toBe("failed");
+    const saved = applySubscriptionPatch(restart, timeout);
+    expect(server.subscriptions()).toHaveLength(1);
+    now += 1001;
+    expect(inbox.slotState(saved.slotId!)?.state).toBe("expired");
+
+    const sub = commit === "saved" ? saved : restart;
+    const paused = await coordinator.step({ ...sub, desiredState: "paused" });
+    expect(server.subscriptions()).toHaveLength(0);
+    expect(paused.action).toBe("paused");
+    const resumed = await coordinator.step(applySubscriptionPatch(sub, paused));
+    expect(resumed.action).toBe("subscribed");
+    expect(server.subscriptions()).toHaveLength(1);
+    expect(server.subscriptions()[0]!.url).not.toBe(saved.callbackUrl);
   });
 
   it("records a conflicting server id instead of merging it", async () => {

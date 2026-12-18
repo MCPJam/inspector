@@ -137,6 +137,7 @@ export async function admitSandbox(
   wait: SandboxWait | undefined,
   request: Request,
   phases?: { deadlineAt: number },
+  onCapacityWait?: (ms: number) => void,
 ): Promise<Result> {
   if (!wait) return provisionEvalSandbox(request);
   const { admission, clock } = wait;
@@ -153,6 +154,7 @@ export async function admitSandbox(
   // The status write is not abortable. Bound the whole operation and retain
   // ownership of a grant that arrives after the runner stopped waiting.
   async function provision(wait: SandboxWait): Promise<Result> {
+    let queuedAt: number | undefined;
     const result = await provisionEvalSandbox({
       ...request,
       signal: deadline.signal,
@@ -162,6 +164,10 @@ export async function admitSandbox(
         async attempt(work, signal, retry) {
           const send = () => {
             signal.throwIfAborted();
+            if (queuedAt !== undefined) {
+              onCapacityWait?.(Date.now() - queuedAt);
+              queuedAt = undefined;
+            }
             // Once sent, drain the bounded response even on cancellation:
             // aborting fetch would discard the row ID needed for release.
             return runWithDeadline(
@@ -175,15 +181,17 @@ export async function admitSandbox(
             ? retrySandbox(admission, send, signal)
             : send());
           if (
-            !resumeCase &&
             !response.ok &&
             response.status === 503 &&
             response.code === "at_capacity" &&
             !signal.aborted
           ) {
-            resumeCase = admission.lane.suspend();
-            if (request.iterationId)
-              await markWaiting(wait, request.iterationId, true);
+            queuedAt = Date.now();
+            if (!resumeCase) {
+              resumeCase = admission.lane.suspend();
+              if (request.iterationId)
+                await markWaiting(wait, request.iterationId, true);
+            }
           }
           return response;
         },

@@ -1,3 +1,4 @@
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import { useId, useRef, useState } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -29,6 +30,7 @@ export function CaniuseClientPicker({
   selected: readonly HostComparisonSubject[];
   onChange: (ids: string[]) => void;
 }) {
+  const mode = useCaniuseMode();
   const [picker, setPicker] = useState<string | null>(null);
   const pickerId = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -87,7 +89,7 @@ export function CaniuseClientPicker({
                     aria-describedby={dateId}
                   >
                     <img
-                      src={clientLogo(client)}
+                      src={clientLogo(client, mode)}
                       alt=""
                       className="hidden size-5 shrink-0 rounded object-contain min-[360px]:block md:size-7"
                     />
@@ -137,7 +139,7 @@ export function CaniuseClientPicker({
         </DialogTrigger>
       </div>
       <DialogContent
-        className="dark caniuse-dialog gap-4 border-0 text-foreground"
+        className={`${mode} caniuse-dialog gap-4 border-0 text-foreground`}
         aria-describedby={undefined}
         onCloseAutoFocus={(event) => {
           if (opener.current?.isConnected) {
@@ -176,7 +178,7 @@ export function CaniuseClientPicker({
                       className="gap-3 py-2 data-[disabled=true]:opacity-60"
                     >
                       <img
-                        src={clientLogo(client)}
+                        src={clientLogo(client, mode)}
                         alt=""
                         className="size-9 shrink-0 rounded-md border border-border bg-card object-contain p-1"
                       />

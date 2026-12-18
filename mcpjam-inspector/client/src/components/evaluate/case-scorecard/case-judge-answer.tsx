@@ -15,6 +15,7 @@ import { JudgeAnswerRow } from "./judge-answer-row";
 import { useIterationGoalJudge } from "./use-iteration-goal-judge";
 
 type CaseJudgeAnswerProps = {
+  iterationId?: string;
   goalRole?: "required" | "advisory";
   run: EvalSuiteRun | null;
   /** The platform's answer for this trial. Without one, no row shows. */
@@ -32,6 +33,7 @@ type CaseJudgeAnswerProps = {
 };
 
 export function CaseJudgeAnswer({
+  iterationId,
   goalRole,
   run,
   goalJudge,
@@ -59,6 +61,7 @@ export function CaseJudgeAnswer({
     run?.goalCompletion?.modelUsed;
   return (
     <JudgeAnswerRow
+      iterationId={iterationId}
       inline
       state={state}
       {...(modelUsed ? { model: modelDisplayName(modelUsed, models) } : {})}
@@ -81,6 +84,7 @@ export function IterationCaseJudgeAnswer({
 }: Omit<CaseJudgeAnswerProps, "goalJudge"> & { iterationId: string }) {
   return (
     <CaseJudgeAnswer
+      iterationId={iterationId}
       {...props}
       goalJudge={useIterationGoalJudge(iterationId)}
     />

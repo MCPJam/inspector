@@ -1,4 +1,5 @@
 import { buildEvaluatePath } from "@/lib/app-navigation";
+import { buildProjectPath } from "@/lib/project-route";
 import { modelDisplayName } from "@/lib/model-display-name";
 import { formatDate } from "@/lib/utils";
 import type {
@@ -253,5 +254,20 @@ export const reasonSentence = (code: string) =>
 
 export const roundsLabel = (n: number) => plural(n, "round");
 
-export const runPath = (suiteId: string, runId: string) =>
-  buildEvaluatePath({ type: "run-detail", suiteId, runId });
+export function previewClimbPath(projectId: string, climbId?: string, legacySearch?: string) {
+  const search = new URLSearchParams({ tab: "experiments" });
+  if (climbId) search.set("climb", climbId);
+  // The legacy path selects the climb. Query fields must not open the Journey editor.
+  for (const [key, value] of new URLSearchParams(legacySearch)) {
+    if (!["project", "tab", "climb", "goal", "revision", "case", "benchmark"].includes(key))
+      search.append(key, value);
+  }
+  return buildProjectPath(projectId, `/evaluate/preview?${search}`);
+}
+
+export function runPath(climb: ClimbDoc, runId: string, preview?: boolean) {
+  const path = buildEvaluatePath({ type: "run-detail", suiteId: climb.suiteId, runId });
+  if (!preview) return path;
+  const search = new URLSearchParams({ previewTab: "experiments", climb: climb._id });
+  return buildProjectPath(climb.projectId, `${path}?${search}`);
+}
