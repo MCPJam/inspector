@@ -663,11 +663,11 @@ export type RunEvalSuiteOptions = {
    */
   runBackend?: EvalRunBackend;
   /**
-   * A run on the member's own machine builds its own model (`mcpjam test`):
-   * the caller already chose the rail, its own provider key or its MCPJam
-   * model lease, so every model case runs in this process on the model this
-   * returns, and the runner resolves no credentials of its own. Absent: the
-   * runner's rails (MCPJam `/stream`, org connections, the request's keys).
+   * The caller builds the model (`mcpjam test`: its own key or its MCPJam
+   * lease), so every model case runs in this process on the model this
+   * returns. No rail, saved selection, host model promotion or organization
+   * key policy of the runner's applies; the caller applied its own. Absent:
+   * the runner's rails (MCPJam `/stream`, org connections, the request's keys).
    */
   createModel?: (modelDefinition: ModelDefinition) => LanguageModel;
   /**
@@ -3812,13 +3812,15 @@ const executeTestCase = async (params: {
   // Only an external-account host (Cursor) promotes its model, and its runtime
   // runs the case on the customer's own vendor account: neither MCPJam's spend
   // nor an org provider's. The org's key is checked at launch and at the box.
-  const { modelDefinition: promotedModel, externalAccount } =
-    resolveEvalCaseModelDefinition({ hostConfig: suiteHostConfig, caseModel });
+  // A caller-built model runs as built (see `RunEvalSuiteOptions.createModel`).
+  const { modelDefinition: promotedModel, externalAccount } = createModel
+    ? { modelDefinition: caseModel, externalAccount: false }
+    : resolveEvalCaseModelDefinition({ hostConfig: suiteHostConfig, caseModel });
   // The case's saved selection decides the rail — unless the host promoted
   // its own runtime-chosen model, in which case the case's model (and so its
   // selection) describes nothing that runs.
   const selectionRoute =
-    test.selection && !externalAccount
+    test.selection && !externalAccount && !createModel
       ? resolveEvalSelectionRoute({
           test,
           selection: test.selection,
@@ -3886,7 +3888,7 @@ const executeTestCase = async (params: {
   // runtime with an exported key (the backend exports none). A saved
   // selection was already refused above (`resolveEvalSelectionRoute`); this
   // covers the cases without one.
-  const requireOrgKeys = orgRequiresOwnKeys(orgModelConfig);
+  const requireOrgKeys = !createModel && orgRequiresOwnKeys(orgModelConfig);
   if (requireOrgKeys && isJamModel) {
     throw orgKeysRequiredRefusal({ source: "hosted", model: resolvedModelId });
   }
