@@ -83,6 +83,65 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("projects the reviewed API Journey only on an authorized run read", async () => {
+  const runId = "x".repeat(32);
+  const goalCompletion = { role: "required", threshold: 0.8 };
+  const run = {
+    ...scope,
+    _id: runId,
+    status: "completed",
+    source: "api",
+    configSnapshot: {
+      tests: [
+        {
+          testCaseId: caseId,
+          evalScenarioRevisionId: revisionId,
+          acceptancePolicy: { goalCompletion },
+        },
+      ],
+    },
+  };
+  const api = client();
+  const read = () => api.getEvalRun({ projectId, runId });
+  query.mockResolvedValue(null).mockResolvedValueOnce({
+    ...run,
+    scriptedJourneyRequestKey: "reviewed",
+  });
+  expect((await read()).journey).toEqual({ caseId, revisionId, goalCompletion });
+  expect(query).toHaveBeenCalledWith("testSuites:getTestSuiteRun", { runId });
+
+  const reviewedJourneyPin = { testCaseId: caseId, evalScenarioRevisionId: revisionId };
+  const benchmark = {
+    ...run,
+    benchmarkLaunch: { pins: [reviewedJourneyPin, { testCaseId: "ordinary" }] },
+    configSnapshot: {
+      tests: [
+        { ...run.configSnapshot.tests[0], testCaseId: undefined, _id: caseId },
+      ],
+    },
+  };
+  query.mockResolvedValueOnce({ ...benchmark, reviewedJourneyPin });
+  expect((await read()).journey).toEqual({ caseId, revisionId, goalCompletion });
+  query.mockResolvedValueOnce(benchmark);
+  expect(await read()).not.toHaveProperty("journey");
+  query.mockResolvedValueOnce({
+    ...benchmark,
+    reviewedJourneyPin: { ...reviewedJourneyPin, testCaseId: "ordinary" },
+  });
+  expect(await read()).not.toHaveProperty("journey");
+
+  query.mockResolvedValueOnce(run);
+  expect(await read()).not.toHaveProperty("journey");
+
+  query.mockRejectedValueOnce(
+    new ConvexError({
+      code: "JOURNEY_ACCESS_DENIED",
+      message: "Ask a project member with Evals Preview access to launch this Journey.",
+    }),
+  );
+  await expect(read()).rejects.toMatchObject({ status: 403 });
+});
+
 it("uses the calling bearer for scoped save, pin read, and adoption", async () => {
   mutation.mockResolvedValueOnce(saved).mockResolvedValueOnce({
     evalScenarioRevisionId: revisionId,
@@ -368,4 +427,80 @@ it.each([bearer, "fixture-agent"])("replays as %s without opening another connec
       },
     },
   });
+});
+
+it("uses scoped Benchmark operations without forwarding unreviewed launch fields", async () => {
+  vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  const api = client("fixture-agent");
+  mutation.mockResolvedValueOnce(caseId);
+  await expect(
+    api.pinEvalBenchmarkJourney({ projectId, body: { suiteId, revisionId } }),
+  ).resolves.toEqual({ caseId });
+  expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
+    "testSuites:addJourney",
+  );
+  expect(mutation.mock.calls[0][1]).toEqual({
+    ...scope,
+    revisionId,
+    publicApi: true,
+  });
+  const plan = {
+    planHash: "a".repeat(64),
+    inputHash: "b".repeat(64),
+    pins: [{ testCaseId: caseId, evalScenarioRevisionId: revisionId }],
+  };
+  const request = { suiteId, repetitions: 2 };
+  query.mockResolvedValueOnce(plan);
+  expect(await api.planEvalBenchmark({ projectId, body: request })).toEqual(
+    plan,
+  );
+  expect(getFunctionName(query.mock.calls[0][0])).toBe(
+    "testSuites:planBenchmark",
+  );
+  const review = {
+    ...plan,
+    requestKey: "MCPJam-retry",
+    allowanceId: "approved",
+  };
+  const progress = {
+    ...plan,
+    complete: false,
+    runs: [{ cellIndex: 0, runId: "running", status: "running" }],
+    excluded: [],
+  };
+  query.mockResolvedValueOnce(progress);
+  expect(
+    await api.runEvalBenchmark({
+      projectId,
+      body: { ...request, ...review, confirmSpend: true },
+    }),
+  ).toEqual(progress);
+  expect(query.mock.calls[1][1]).toMatchObject({
+    ...review,
+    request: { projectId, ...request },
+  });
+  expect(mutation).toHaveBeenCalledTimes(1);
+});
+
+it("returns a narrowing conflict without starting a Benchmark", async () => {
+  const reason = "BENCHMARK_NARROWING_REQUIRED";
+  query.mockRejectedValueOnce(new ConvexError({ code: reason }));
+  await expect(client().runEvalBenchmark({
+    projectId,
+    body: {
+      suiteId,
+      repetitions: 1,
+      planHash: "a".repeat(64),
+      inputHash: "b".repeat(64),
+      pins: [{ testCaseId: caseId }],
+      requestKey: "review",
+      allowanceId: "allowance",
+      confirmSpend: true,
+    },
+  })).rejects.toMatchObject({
+    status: 409,
+    code: "CONFLICT",
+    details: { reason },
+  });
+  expect(mutation).not.toHaveBeenCalled();
 });

@@ -1270,3 +1270,5 @@ export * from "./propose-eval-case-operation.js";
 export * from "./propose-eval-cases-operation.js";
 export * from "./eval-journeys.js";
 export * from "./eval-journey-operations.js";
+
+export * from "./eval-benchmarks.js";
