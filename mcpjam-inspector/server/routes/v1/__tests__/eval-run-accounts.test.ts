@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toRunAccountsProjection } from "../eval-run-accounts.js";
+import { toRunAccountsProjection, toCleanupProjection } from "../eval-run-accounts.js";
 
 // Fake values only: example.com addresses and made-up ids.
 const PERSONAL = {
@@ -134,4 +134,14 @@ describe("toRunAccountsProjection", () => {
       ]).accounts ?? [];
     expect(account).not.toHaveProperty("identity");
   });
+});
+
+it("exposes only the authorized cleanup facts", () => {
+  const facts = {
+    reference: "0".repeat(16), phase: "quarantined", reason: "readback",
+    failedAssertions: ["first_unfinished"], startedAt: 50, ageMs: 20, lastVerifiedResetAt: 10,
+  };
+  expect(toCleanupProjection({ ...facts, providerSubject: "private", authorizationDigest: "private" })).toEqual({ fixtureCleanup: facts });
+  expect(toCleanupProjection(undefined)).toEqual({});
+  expect(toCleanupProjection({ ...facts, reason: "private" })).toEqual({});
 });
