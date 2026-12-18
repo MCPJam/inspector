@@ -11,7 +11,7 @@ import {
 export function fixtureHolds() {
   const holds = new Map<string, ConnectorHold>();
   const rows = new Map<string, HeldCall>();
-  const refused: Array<HeldCall & { reason: string }> = [];
+  const refused: Array<Parameters<HoldGate["refuse"]>[0][number]> = [];
   const ledger = createInMemoryToolCallLedger();
   const gate: HoldGate = {
     resolvedHold: (connector) => holds.get(connector.connectorId),
@@ -26,7 +26,7 @@ export function fixtureHolds() {
           current.leaseId !== leaseId ||
           current.turnId !== call.turnId
         )
-          return;
+          return "no_hold";
       }
       return calls.map((call) => {
         const {
