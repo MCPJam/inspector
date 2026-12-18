@@ -191,7 +191,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
     const persona = personas.find((item) => item._id === goal.personaRefId);
     return (
       <ScenarioEditor
-        key={`${goal._id}:${revisionId ?? "new"}`}
+        key={JSON.stringify([goal._id, location.pathname, location.search, location.hash])}
         projectId={projectId}
         goal={goal}
         revision={revision ?? undefined}

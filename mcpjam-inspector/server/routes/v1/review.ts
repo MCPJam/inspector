@@ -5,6 +5,8 @@
  * an agent writes here is marked with the channel it came through.
  */
 import { Hono, type Context } from "hono";
+import { planEvalBenchmarkSchema } from "@mcpjam/sdk/platform";
+import { benchmarkAccess, planBenchmark } from "./benchmark-plan.js";
 import { z } from "zod";
 import { NEW_EXPERIMENT_REQUIRED } from "@/shared/benchmark-approval";
 import { convexErrorData } from "./convex-errors.js";
@@ -127,6 +129,7 @@ const approvalPin = z.strictObject({
   catalogHash: digest,
 });
 const approvalFields = z.strictObject({
+  skillScope: planEvalBenchmarkSchema.shape.skillScope,
   limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   verificationOf: text.optional(),
   approvedMock: z.strictObject({
@@ -148,7 +151,7 @@ const approvalFields = z.strictObject({
   inputHash: digest,
 });
 const resumeFields = z.strictObject({
-  selection: approvalFields.pick({ suiteId: true, approvedPreview: true, caseIds: true, environmentIds: true, repetitions: true })
+  selection: approvalFields.pick({ suiteId: true, approvedPreview: true, skillScope: true, caseIds: true, environmentIds: true, repetitions: true })
     .required({ caseIds: true, environmentIds: true }),
   pins: z.array(z.strictObject({ testCaseId: text, evalScenarioRevisionId: text.optional() })).min(1).max(64),
   approvedMock: approvalFields.shape.approvedMock,
@@ -164,11 +167,20 @@ review.post("/projects/:projectId/benchmark-approvals", async (c) => {
   const projectId = projectIdOf(c);
   const { planHash, inputHash, verificationOf, limitMicros, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
   try {
+    if (selection.skillScope) {
+      if (selection.approvedMock || selection.approvedPreview || verificationOf)
+        throw new WebRouteError(409, ErrorCode.CONFLICT, "Review skills on the original Journey.");
+      const current = await planBenchmark(c, await benchmarkAccess(c), selection);
+      if (current.inputHash !== inputHash || current.planHash !== planHash)
+        throw new WebRouteError(409, ErrorCode.CONFLICT, "Request a new Benchmark plan before approval.");
+      selection.skillScope = current.skillScope;
+    }
     return v1Resource(c, await requestBenchmarkApproval(c, {
       request: { ...selection, projectId }, planHash, inputHash, ...(verificationOf && { verificationOf }),
       ...(limitMicros !== undefined && { limitMicros }),
     }));
   } catch (error) {
+    if (error instanceof WebRouteError) throw error;
     const code = convexErrorData(error)?.code;
     if (code === "EVAL_PAIR_NEW_EXPERIMENT") {
       throw new WebRouteError(409, ErrorCode.CONFLICT, NEW_EXPERIMENT_REQUIRED, { code });
