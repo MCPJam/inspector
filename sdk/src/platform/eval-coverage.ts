@@ -27,6 +27,7 @@ const result = z.object({
     z.object({
       runId: z.string(),
       iterationId: z.string(),
+      caseId: z.string(),
       passed: z.boolean().optional(),
       observedAt: z.number(),
     })

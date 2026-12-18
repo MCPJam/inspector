@@ -46,7 +46,7 @@ evalCoverage.get("/projects/:projectId/eval-coverage", async (c) => {
     limit = 25,
   } = parseWithSchema(evalCoverageQuerySchema, {
     ...query,
-    benchmarkIds: query.benchmarkIds?.split(","),
+    benchmarkIds: c.req.queries("benchmarkIds")?.flatMap((ids) => ids.split(",")),
     limit: query.limit === undefined ? undefined : Number(query.limit),
   });
   for (const id of benchmarkIds) {

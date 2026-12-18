@@ -44,6 +44,7 @@ describe("GET project Coverage", () => {
     const iteration = {
       runId: "run",
       iterationId: "it",
+      caseId: "case",
       observedAt: 42,
       passed: false,
     };
@@ -130,6 +131,7 @@ describe("GET project Coverage", () => {
 
   it.each([
     "limit=0",
+    `benchmarkIds=${projectId}&benchmarkIds=${projectId}`,
     "limit=51",
     "limit=2.5",
     "benchmarkIds=" + Array(9).fill(projectId).join(","),
