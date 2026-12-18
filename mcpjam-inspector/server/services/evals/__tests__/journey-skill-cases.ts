@@ -31,12 +31,7 @@ import { journeyScopeCheck, journeyStepFields } from "../journey-dispatch.js";
 import { observeBenchmarkSkillScope } from "../preview-skill-turn.js";
 import { startSuiteRunWithRecorder } from "../recorder.js";
 
-export function registerJourneySkillTests(
-  params: (
-    overrides: Partial<DriveHostedEvalTurnParams>,
-  ) => DriveHostedEvalTurnParams,
-  engine: Mock,
-) {
+export function ordersJourney() {
   const serverId = "orders";
   const environmentId = "env";
   const runId = "run";
@@ -69,6 +64,16 @@ export function registerJourneySkillTests(
       totalMicros: 40,
     },
   };
+  return { serverId, environmentId, runId, iterationId, pins, target, prompts, launch, dispatch };
+}
+
+export function registerJourneySkillTests(
+  params: (
+    overrides: Partial<DriveHostedEvalTurnParams>,
+  ) => DriveHostedEvalTurnParams,
+  engine: Mock,
+) {
+  const { serverId, environmentId, runId, iterationId, pins, target, prompts, launch, dispatch } = ordersJourney();
   async function fixture() {
     const server = await startSkillsFixture({
       skills: [
