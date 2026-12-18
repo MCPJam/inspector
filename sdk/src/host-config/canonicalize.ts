@@ -118,12 +118,15 @@ const MCP_APPS_CAPABILITY_KEYS = [
   "openLinks",
   "serverTools",
   "serverResources",
+  "serverResourcesList",
   "logging",
   "updateModelContext",
+  "contextDelivery",
   "message",
   "sandboxPermissions",
   "cspFrameDomains",
   "cspBaseUriDomains",
+  "messageContent",
   "cspConnectDomains",
   "cspResourceDomains",
   "resourceCacheTtl",
@@ -1481,6 +1484,13 @@ function canonicalizeMcpProfile(
             MCP_APPS_DISPLAY_MODE_VALUES.filter((m) =>
               seen.has(m)
             ) as McpAppsCapabilities["availableDisplayModes"];
+        } else if (key === "messageContent") {
+          const content = canonicalBooleanCapabilityRecord(
+            "mcpProfile.apps.mcpAppsOverrides.messageContent",
+            value,
+            ["text", "image", "audio", "resource", "resourceLink"]
+          );
+          if (Object.keys(content).length) mcpAppsOverridesOut.messageContent = content;
         } else if (key === "cspConnectDomains") {
           const domains = canonicalBooleanCapabilityRecord(
             "mcpProfile.apps.mcpAppsOverrides.cspConnectDomains",
@@ -1585,6 +1595,14 @@ function canonicalizeMcpProfile(
       appsOut.pluginExtensions = canonicalizePluginExtensions(
         (input.apps as { pluginExtensions?: unknown }).pluginExtensions
       );
+    }
+    const blockModelOnlyCalls = readOptionalBoolean(
+      input.apps,
+      "blockModelOnlyCalls",
+      "mcpProfile.apps"
+    );
+    if (blockModelOnlyCalls !== undefined) {
+      appsOut.blockModelOnlyCalls = blockModelOnlyCalls;
     }
     const modelContextPolicy = (input.apps as { modelContextPolicy?: unknown })
       .modelContextPolicy;

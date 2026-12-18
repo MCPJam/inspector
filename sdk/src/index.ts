@@ -7,6 +7,7 @@
 // The Node resolver for every MCPJam request this entry can make, the IT
 // settings file and its lock included.
 import "./deployment/node-entry.js";
+import "./internal/tool-name-reporter-node.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
@@ -448,6 +449,7 @@ export type {
   ServerSnapshotDependencies,
 } from "./server-snapshot.js";
 export {
+  diffRoundSkills,
   diffServerSnapshots,
   collectAndDiffServerSnapshot,
   buildServerDiffReport,
@@ -987,6 +989,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 export {
   buildConformanceRunReport,

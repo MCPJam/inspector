@@ -6,6 +6,7 @@
  */
 
 export * from "./definition-types.js";
+export * from "./skill-evidence.js";
 export type * from "./auth/types.js";
 export {
   validateMockDefinition,

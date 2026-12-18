@@ -424,15 +424,13 @@ export function useServerForm(
       }
 
       // Set custom OAuth credentials if present (from any source)
-      if (shouldShowClientCredentials) {
-        setUseCustomClientId(true);
-        setClientId(clientIdValue);
-        setClientSecret(clientSecretValue);
-      } else {
-        setUseCustomClientId(false);
-        setClientId("");
-        setClientSecret("");
-      }
+      const initialClientId = shouldShowClientCredentials ? clientIdValue : "";
+      const initialClientSecret = shouldShowClientCredentials
+        ? clientSecretValue
+        : "";
+      setUseCustomClientId(shouldShowClientCredentials);
+      setClientId(initialClientId);
+      setClientSecret(initialClientSecret);
 
       // Initialize env vars for STDIO servers
       let envArray: Array<{ key: string; value: string }> = [];
@@ -494,8 +492,8 @@ export function useServerForm(
         registrationMode: registrationModeValue,
         xaaClientAuth: xaaClientAuthValue,
         useCustomClientId: shouldShowClientCredentials,
-        clientId: clientIdValue,
-        clientSecret: clientSecretValue,
+        clientId: initialClientId,
+        clientSecret: initialClientSecret,
         hasStoredClientSecret: hasStoredClientSecretValue,
         clearClientSecret: false,
         hasStoredBearerToken: hasStoredBearerTokenValue,

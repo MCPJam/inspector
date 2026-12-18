@@ -294,6 +294,9 @@ export interface CreateBrowserSessionContextParams {
   injectOpenAiCompat?: boolean;
   /** Effective capabilities pinned by the selected client profile. */
   hostCapabilities?: Record<string, unknown>;
+  blockModelOnlyCalls?: boolean;
+  /** A host-side policy, separate from the widget's ui/initialize response. */
+  contextDelivery?: boolean;
   /** Log prefix so each surface stays greppable. Defaults to `"evals"`. */
   logScope?: "evals" | "sessionSimulation";
   /** Iteration-level render budget (ms). Applied to the harness when first
@@ -670,9 +673,10 @@ export async function createBrowserSessionContext(
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
+        blockModelOnlyCalls: params.blockModelOnlyCalls,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
-        callTool: (sid, name, args, isCurrentView) => {
-          const call = () => widgetToolCall ? widgetToolCall(sid, name, args, isCurrentView) : mcpClientManager.executeTool(sid, name, args);
+        callTool: (sid, name, args, isCurrentView, widgetId) => {
+          const call = () => widgetToolCall ? widgetToolCall(sid, name, args, isCurrentView, widgetId) : mcpClientManager.executeTool(sid, name, args);
           return appCallContext ? appCallContext(call) : call();
         },
         resolveToolVisibility: (sid, name) =>
@@ -1271,6 +1275,7 @@ export async function createBrowserSessionContext(
     prepareAdvertisedTools,
     scriptedCheckFailures,
     getModelContext() {
+      if (params.contextDelivery === false) return undefined;
       return secrets.scrub(pluginModelContextMessage(
         widgetHarnessRef.current?.getModelContexts() ?? [],
       ));

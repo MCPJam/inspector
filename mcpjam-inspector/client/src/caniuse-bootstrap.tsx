@@ -6,6 +6,10 @@ import { createBrowserRouter, useParams, useRouteError } from "react-router";
 // the input event and controlled search inputs keep their caret.
 import { RouterProvider } from "react-router/dom";
 import { appRoot } from "./app-root";
+import {
+  beginCaniuseCatalogAnalytics,
+  settleCaniuseCatalogAnalytics,
+} from "./lib/host-compat/caniuse-analytics";
 import { initSentry } from "./lib/sentry";
 import { reportCaught } from "./lib/error-reporting";
 import { ErrorBoundary } from "./components/ui/error-boundary";
@@ -45,6 +49,7 @@ const router = createBrowserRouter([
   },
 ]);
 
+beginCaniuseCatalogAnalytics();
 appRoot.render(
   <StrictMode>
     <ErrorBoundary name="caniuse">
@@ -65,8 +70,15 @@ void Promise.all([
       extensions.preloadPosthogBundledExtensions(),
       flags.loadBootstrapFeatureFlags(),
     ]);
-    posthog.init(utils.getPostHogKey(), utils.getPostHogOptions(serverFlags));
+    const sdk = posthog.init(
+      utils.getPostHogKey(),
+      utils.getPostHogOptions(serverFlags),
+    );
+    settleCaniuseCatalogAnalytics(
+      !utils.isPostHogDisabled && sdk.__loaded && !sdk.has_opted_out_capturing(),
+    );
   })
-  .catch((error: unknown) =>
-    reportCaught(error, { source: "caniuse_analytics_bootstrap" }),
-  );
+  .catch((error: unknown) => {
+    settleCaniuseCatalogAnalytics(false);
+    reportCaught(error, { source: "caniuse_analytics_bootstrap" });
+  });

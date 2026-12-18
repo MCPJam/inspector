@@ -227,7 +227,7 @@ describe("useAppState active organization recovery", () => {
     ).toBeUndefined();
   });
 
-  it("recovers a stale stored org to the first owned organization", async () => {
+  it("recovers a stale stored org to the first owner in local mode even with a session hint", async () => {
     localStorage.setItem("active-organization-id:user-1", "org-stale");
 
     const { result } = renderHook(() =>
@@ -238,7 +238,7 @@ describe("useAppState active organization recovery", () => {
         hasOrganizations: true,
         isLoadingOrganizations: false,
         validOrganizations: [
-          { _id: "org-member", myRole: "member" },
+          { _id: "org-member", myRole: "member", isSessionOrganization: true },
           { _id: "org-owned", myRole: "owner" },
         ],
       }),

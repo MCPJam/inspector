@@ -84,6 +84,17 @@ describe("describeProviderRateLimit", () => {
 });
 
 describe("describeSwarmAttemptFailure", () => {
+  it("points to Replay when the session has recorded app interactions", () => {
+    const error = describeSwarmAttemptFailure(
+      "Error: View is unavailable",
+      undefined,
+      "Your provider",
+      undefined,
+      "session-with-replay",
+    );
+    expect(error.oneLine).toContain("Open Replay to review recorded interactions.");
+  });
+
   it.each([SPONSORSHIP_REJECTED_MESSAGE, SPONSORSHIP_UNCONFIRMED_MESSAGE])(
     "preserves the recorded billing guidance after a sponsorship rejection",
     (message) => {
@@ -568,5 +579,36 @@ describe("describeSwarmAttemptFailure declined card", () => {
       "Anthropic",
     );
     expect(result.title).toBe("Update your declined card");
+  });
+});
+
+describe("describeSwarmAttemptFailure MCP queue wait", () => {
+  it("names MCPJam's queue, not a provider or credit limit", () => {
+    const stored = humanizeSwarmAttemptError(
+      'Failed to connect to MCP server "srv_1" using Streamable HTTP. Streamable HTTP error: Version negotiation probe failed: The request was not sent because the MCP server wait exceeded the request budget.',
+    );
+    const result = describeSwarmAttemptFailure(
+      stored.message,
+      stored.code,
+      "OpenAI",
+      0,
+    );
+    expect(result.slug).toBe("swarm/attempt_failed");
+    expect(result.title).toContain("This conversation couldn’t start");
+    expect(result.rawMessage).toContain("Version negotiation probe failed");
+    expect(result.oneLine).toContain("The connection check timed out");
+    expect(result.title).toContain("Run fewer goals at once");
+    expect(result.oneLine).not.toMatch(/srv_1/);
+  });
+
+  it("does not imply a conversation never started for a later request", () => {
+    const result = describeSwarmAttemptFailure(
+      null,
+      "mcp_queue_wait_exhausted",
+      "OpenAI",
+      3,
+    );
+    expect(result.title).toContain("This conversation stopped early");
+    expect(result.oneLine).toContain("A request timed out");
   });
 });

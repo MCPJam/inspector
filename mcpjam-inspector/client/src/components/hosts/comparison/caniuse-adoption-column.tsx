@@ -40,7 +40,7 @@ export function caniuseAdoptionColumn(
     renderFieldLabel: (field: HostConfigFieldDef) => {
       const href = fieldDestination(field);
       return href && (
-        <Link to={href} className="rounded-sm hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+        <Link to={href} className="rounded-sm hover:text-accent-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
           {field.label}{" "}
           <ArrowUpRight aria-hidden className="inline size-3 text-muted-foreground" />
         </Link>
@@ -82,6 +82,15 @@ function AdoptionLink({
   coverage: CapabilityCoverage;
   label?: string;
 }) {
+  if (coverage.isFrameNesting) {
+    const yes = coverage.rows.filter(({ status }) => status === "supported").length;
+    const known = coverage.rows.filter(({ status }) => status !== "untested").length;
+    return (
+      <Link to={path} className="text-xs text-muted-foreground hover:underline">
+        {known ? `${yes} Yes · ${known - yes} No` : "No results"}
+      </Link>
+    );
+  }
   const { full, probed, unpublished, reporting, eventsMode, score } = coverage;
   const percentage = score === null ? "No results" : `${score}%`;
   const detail = score === null
@@ -104,8 +113,8 @@ function AdoptionLink({
           score === null
             ? undefined
             : label
-              ? "text-sm font-bold text-primary"
-              : "text-base font-bold leading-tight text-primary"
+              ? "text-sm font-bold text-accent-foreground"
+              : "text-base font-bold leading-tight text-accent-foreground"
         }
       >
         {percentage}

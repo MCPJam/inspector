@@ -172,6 +172,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { CompareElicitationLane, CompareElicitationQueue } from "./compare-elicitation-queue";
 import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
@@ -189,9 +190,15 @@ import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
+import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
+import {
+  extractLimitBytesFromDetails,
+  extractRejectedChatTurn,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -216,6 +223,7 @@ import {
   MultiModelStartersEmptyLayout,
 } from "@/components/chat-v2/multi-model-starters-empty";
 import { TopupGatedErrorBox as ErrorBox } from "@/components/billing/TopupGatedErrorBox";
+import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { ConfirmChatResetDialog } from "@/components/chat-v2/chat-input/dialogs/confirm-chat-reset-dialog";
 import {
   DETACH_FORK_FAILED_MESSAGE,
@@ -244,6 +252,7 @@ import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-t
 import {
   type FileAttachment,
   attachmentsToFileUIParts,
+  createFileAttachment,
   revokeFileAttachmentUrls,
 } from "@/components/chat-v2/chat-input/attachments/file-utils";
 import { keepUnsent, keepUnsentText } from "@/components/chat-v2/composer-sent";
@@ -314,7 +323,7 @@ import {
   type ComposerExecutionTarget,
   type ConversationExecutionTarget,
 } from "@/lib/conversation-execution-target";
-import { useHarnessBuiltinTools } from "@/hooks/useHarnessBuiltinTools";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { useComputersEnabled } from "@/hooks/useComputersEnabled";
 import { useBrowserTools } from "@/hooks/useBrowserTools";
 import { useComputerAttachmentUpload } from "@/hooks/useComputerAttachmentUpload";
@@ -413,6 +422,7 @@ import {
 import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
+import { claudeRawViewer, matchesClaudeHistory } from "./claude-raw-access";
 import { shouldRunPreview } from "./preview-autorun";
 import { usePlaygroundAutoRun } from "./use-compare-auto-run";
 import {
@@ -567,6 +577,7 @@ function PlaygroundCompareThemeScope({
 
 interface PlaygroundMainProps {
   activeProjectId?: string | null;
+  playgroundFormConsumer?: boolean;
   serverName: string;
   ensureServersReady?: (
     serverNames: string[],
@@ -652,6 +663,8 @@ interface PlaygroundMainProps {
    * may still show when supported.
    */
   hideCenterHeaderChrome?: boolean;
+  /** Horizontal padding for a composer embedded in a panel with its own header. */
+  composerGutter?: string;
   /**
    * When set, auto-send this prompt once on mount (after session bootstrap +
    * server readiness), fired a single time while the thread is still empty.
@@ -744,6 +757,7 @@ type CompareMode = "none" | "model" | "host";
 
 export function PlaygroundMain({
   activeProjectId = null,
+  playgroundFormConsumer = false,
   serverName,
   ensureServersReady,
   onSaveHostContext,
@@ -782,6 +796,7 @@ export function PlaygroundMain({
   onEvalChatHandoffConsumed,
   hideWelcomeHero = false,
   hideCenterHeaderChrome = false,
+  composerGutter,
   autoRunInput,
   onAutoRunStarted,
   onAutoRunSent,
@@ -1106,6 +1121,7 @@ export function PlaygroundMain({
     isAuthenticated: isConvexAuthenticated,
   });
   const projectOrganizationId = activeProject?.organizationId ?? null;
+  const isScenarioSession = Boolean(tester?.hostedContext.scenarioId);
   const hostedOrgModelConfig = useHostedOrgModelConfig({
     projectId: tester?.hostedContext.projectId ?? convexProjectId,
     organizationId: tester?.hostedContext.scenarioId
@@ -1270,12 +1286,9 @@ export function PlaygroundMain({
       previewedHost?.config?.modelVisibleMcpToolResults,
     ],
   );
-  // Native built-in tools for the previewed harness (if any) — fed into the Raw
-  // tab so a harness host's empty `tools` is annotated rather than confusing.
-  // `harnessId` is non-null exactly when this chat executes inside a harness
-  // runtime (Claude Code, Codex), which is what gates the edit affordance below.
-  const { tools: harnessBuiltinTools, harnessId: previewedHarnessId } =
-    useHarnessBuiltinTools(previewedHostId);
+  const previewedHarnessId = previewedHost
+    ? (harnessTargetOfHost(previewedHost)?.harnessId ?? null)
+    : null;
 
   // Hoisted above the local-harness controller below, which needs the acting
   // user: an approval captured by one human does not describe what would
@@ -1535,6 +1548,25 @@ export function PlaygroundMain({
     (...args) => pluginMessageDispatchRef.current(...args),
     [],
   );
+  const { activeMembers: senderActiveMembers } = useProjectMembers({
+    isAuthenticated: isConvexAuthenticated,
+    projectId: convexProjectId ?? null,
+  });
+  const rawActorId = isSignedInMember && !isConvexAuthLoading
+    ? currentUserForSender?._id : undefined;
+  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+    ? claudeRawViewer({
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        rowId: activeHistorySessionId,
+        hostId: previewedHostId,
+        role: senderActiveMembers.find(member =>
+          member.userId === rawActorId && member.projectId === convexProjectId &&
+          member.hasAccess && member.revokedAt == null
+        )?.role,
+        visibility: pendingDirectVisibility,
+      })
+    : undefined;
   const {
     messages,
     setMessages,
@@ -1572,6 +1604,7 @@ export function PlaygroundMain({
     mcpToolsTokenCount,
     mcpToolsTokenCountLoading,
     mcpToolsTokenCountErrors,
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -1580,6 +1613,7 @@ export function PlaygroundMain({
     readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
+    claudeRaw,
     hasTraceSnapshot,
     hasLiveTimelineContent,
     traceViewsSupported,
@@ -1612,6 +1646,8 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    playgroundFormConsumer,
+    claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
@@ -3924,13 +3960,22 @@ export function PlaygroundMain({
     enabled: isConvexAuthenticated && !!activeHistorySessionId && !isStreaming,
   });
 
+  const showLiveClaude = !apiSessionViewOnly && !loadingHistorySessionId &&
+    (isStreaming || !activeHistorySessionId);
+  const claudeHistoryId =
+    claudeRawScope && !apiSessionViewOnly && !loadingHistorySessionId &&
+    !isStreaming && activeHistorySessionId && reactiveHistorySession &&
+    matchesClaudeHistory(reactiveHistorySession, {
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        visibility: pendingDirectVisibility,
+        sessionId: activeHistorySessionId,
+        chatSessionId,
+      }) ? activeHistorySessionId : null;
+
   // Shared-session sender attribution: only active for project-visible
   // threads. Members load via Convex for authenticated users with a
   // projectId; private sessions skip the avatar entirely.
-  const { activeMembers: senderActiveMembers } = useProjectMembers({
-    isAuthenticated: isConvexAuthenticated,
-    projectId: convexProjectId ?? null,
-  });
   const senderProfileByUserId = useMemo(
     () => buildProjectOwnerProfileByUserId(senderActiveMembers),
     [senderActiveMembers],
@@ -4303,6 +4348,7 @@ export function PlaygroundMain({
   const recoveryReads = useRecoveryColumnReads(comparisonRecovery);
   // What a compare column needs to restore its chat and to save its place.
   const multiModelColumnProps = (columnKey: string) => ({
+    playgroundFormConsumer,
     comparisonRecovery: recoveryReads.recoveryFor(columnKey),
     onRecoveryColumnRead: recoveryReads.markRead,
     multiModelPosition: multiModelSessions.positionFor(columnKey),
@@ -6013,6 +6059,20 @@ export function PlaygroundMain({
     skillResults.length > 0 ||
     fileAttachments.length > 0;
 
+  // Claude web or ChatGPT web on this computer waits for its sign-in.
+  const webClientGate = usePlaygroundWebClientGate({
+    hostConfig: previewedHost?.config,
+    compareMode: isCompareMode,
+    chatSessionId,
+    send: (text) => {
+      void composerSend.run(async (signal) => {
+        trackSendMessage({ single_model_send: true });
+        await handleSendFollowUp(text, () => !signal.aborted);
+      });
+    },
+    restore: (text) => composer.setInput(text),
+  });
+
   // Submit handler — the docked composer and the fullscreen overlays reach it
   // through `performComposerSubmit`, one submit at a time.
 
@@ -6047,6 +6107,16 @@ export function PlaygroundMain({
     // opened and was cancelled must leave the draft, the attachments and the
     // prompt/skill results exactly as they were.
     if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
+      return false;
+    }
+    // Only text can wait. The server refuses a file before it opens a browser,
+    // and says why; holding it would send the text without the file.
+    const admission =
+      fileAttachments.length > 0 || !composer.input.trim()
+        ? "send"
+        : await webClientGate.admit(composer.input);
+    if (admission !== "send" || !isCurrent()) {
+      if (admission === "held" && isCurrent()) composer.setInput("");
       return false;
     }
 
@@ -6153,6 +6223,12 @@ export function PlaygroundMain({
         left,
       });
       if (!sent) return false;
+      lastSubmittedExtrasRef.current = {
+        draftText: composerText,
+        files: fileAttachments.map((a) => a.file),
+        mcpPromptResults,
+        skillResults,
+      };
       composerMentions.discard(composerMentions.selections);
       appMessageDraft.discard(draftItems);
       setModelContextQueue(keepUnsent(modelContextQueue));
@@ -6180,6 +6256,7 @@ export function PlaygroundMain({
     ensureSelectedServerReadyForChat,
     ensureThreadReadyForSend,
     ensureComposerLocalConsent,
+    webClientGate.admit,
     isCompareMode,
     displayMode,
     isWidgetFullscreen,
@@ -6466,6 +6543,10 @@ export function PlaygroundMain({
     (errorMessage?.code === UPSTREAM_ERROR_PAGE_CODE ||
       (errorMessage?.code === "user_rate_limit" &&
         errorMessage.limitKind === "concurrency"));
+  const webClientSignInAndSend = webClientGate.signInAndSendAfter(
+    errorMessage?.message,
+    lastUserMessageText,
+  );
   const errorRetryHandler =
     !isCompareMode &&
     lastUserMessageText &&
@@ -6474,6 +6555,37 @@ export function PlaygroundMain({
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
+  const lastSubmittedExtrasRef = useRef<{
+    draftText: string;
+    files: File[];
+    mcpPromptResults: MCPPromptResult[];
+    skillResults: SkillResult[];
+  } | null>(null);
+  const requestTooLargeTurn = useMemo(
+    () =>
+      !isCompareMode && isRequestBodyTooLargeError(errorMessage)
+        ? extractRejectedChatTurn(
+            messages,
+            extractLimitBytesFromDetails(errorMessage?.details),
+          )
+        : null,
+    [errorMessage, isCompareMode, messages],
+  );
+  const handleEditOversizedMessage = useCallback(() => {
+    if (!requestTooLargeTurn?.canEditLastMessage) return;
+    discardRejectedTurn(requestTooLargeTurn.priorMessages);
+    if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
+    const extras = lastSubmittedExtrasRef.current;
+    lastSubmittedExtrasRef.current = null;
+    if (extras && extras.draftText === requestTooLargeTurn.draftText) {
+      if (extras.files.length) setFileAttachments(extras.files.map(createFileAttachment));
+      if (extras.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
+      if (extras.skillResults.length) setSkillResults(extras.skillResults);
+    }
+  }, [composer, discardRejectedTurn, requestTooLargeTurn]);
+  const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
+    ? handleEditOversizedMessage
+    : undefined;
 
   // Starter chips render in both empty states (compare grid and single-model
   // hero), so route by mode like `submitAgentToolPrompt`: compare mode feeds
@@ -6781,7 +6893,9 @@ export function PlaygroundMain({
         }
       : { model: selectedModel },
   );
+  const webClientWaitingLine = webClientGate.waitingLine;
   const composerNotice =
+    webClientWaitingLine ||
     stoppedTurnNotice ||
     multiModelSessions.notice ||
     apiSessionNotice ||
@@ -6791,6 +6905,7 @@ export function PlaygroundMain({
     clientInitNotice ||
     signInNotice ? (
       <div className="flex flex-col gap-2">
+        {webClientWaitingLine}
         {stoppedTurnNotice}
         {multiModelSessions.notice}
         {apiSessionNotice}
@@ -7218,7 +7333,10 @@ export function PlaygroundMain({
               style={{ backgroundColor: hostBackgroundColor }}
             >
               <div
-                className="flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden px-4"
+                className={cn(
+                  "flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden",
+                  composerGutter ?? "px-4",
+                )}
                 data-testid="playground-empty-state-body"
               >
                 <div
@@ -7251,6 +7369,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7261,6 +7380,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7325,6 +7445,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7335,6 +7456,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7474,6 +7596,11 @@ export function PlaygroundMain({
                         : handleEditUserMessage
                     }
                     editDisabled={sendBlocked || needsConversationTargetAck}
+                    disabledEditMessageId={
+                      requestTooLargeTurn?.priorHistoryExceedsLimit
+                        ? requestTooLargeTurn.rejectedMessageId
+                        : undefined
+                    }
                     renderUserMessageActions={
                       !tester && chatSessionId && convexProjectId
                         ? (message) => {
@@ -7519,7 +7646,9 @@ export function PlaygroundMain({
               <div
                 className={cn(
                   "mx-auto w-full max-w-4xl shrink-0",
-                  threadLayoutEmpty ? "px-4 pb-4" : "p-3",
+                  composerGutter
+                    ? cn(composerGutter, "pb-4 pt-3")
+                    : threadLayoutEmpty ? "px-4 pb-4" : "p-3",
                 )}
               >
                 {errorMessage && (
@@ -7527,6 +7656,7 @@ export function PlaygroundMain({
                     <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                       onManageOrgProviders={manageOrgProviders}
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
@@ -7535,6 +7665,11 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onEditLastMessage={requestTooLargeEditHandler}
+                      requestTooLargeHistoryExceeded={
+                        requestTooLargeTurn?.historyExceedsLimit
+                      }
+                      onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
                   </div>
@@ -7845,6 +7980,9 @@ export function PlaygroundMain({
           onConfirm={handleClearChat}
         />
 
+        {!tester && !isMultiModelLayoutMode && (
+          <ToolRenameNotice spans={effectiveLiveTraceEnvelope?.spans} />
+        )}
         <div className="flex-1 min-h-0 overflow-hidden">
           {isMultiModelLayoutMode ? (
             <PlaygroundCompareThemeScope
@@ -7882,6 +8020,7 @@ export function PlaygroundMain({
                         <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                           onManageOrgProviders={manageOrgProviders}
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
@@ -7890,6 +8029,10 @@ export function PlaygroundMain({
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
                             errorMessage.isMCPJamPlatformError
+                          }
+                          onEditLastMessage={requestTooLargeEditHandler}
+                          requestTooLargeHistoryExceeded={
+                            requestTooLargeTurn?.historyExceedsLimit
                           }
                           onResetChat={handleResetAllChats}
                         />
@@ -8318,7 +8461,17 @@ export function PlaygroundMain({
                             entries: requestPayloadHistory,
                             hasUiMessages: !isThreadEmpty,
                           }}
-                          harnessBuiltinTools={harnessBuiltinTools}
+                          claudeRaw={claudeRaw && {
+                            ...claudeRaw,
+                            turns: showLiveClaude
+                              ? claudeRaw.turns
+                              : claudeRaw.turns.map(({ turnId }) => ({ turnId })),
+                            sessionId: claudeHistoryId,
+                            scope: JSON.stringify([
+                              claudeRawScope, compareAuthUser?.id,
+                              chatSessionId, reactiveHistorySession?.version,
+                            ]),
+                          }}
                           rawEmptyTestId="playground-live-raw-pending"
                           timelineEmptyTestId="playground-live-trace-pending"
                           nonRawShellClassName="flex-1 min-h-0 overflow-hidden px-4 py-4"
@@ -8330,6 +8483,7 @@ export function PlaygroundMain({
                                 <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                                   onManageOrgProviders={manageOrgProviders}
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}
@@ -8340,6 +8494,7 @@ export function PlaygroundMain({
                                     errorMessage.isMCPJamPlatformError
                                   }
                                   onRetry={errorRetryHandler}
+                                  onSignInAndSend={webClientSignInAndSend}
                                   onResetChat={handleResetAllChats}
                                 />
                               </div>
@@ -8445,16 +8600,27 @@ export function PlaygroundMain({
         Playground had no elicitation UI at all — a server that asked for input
         here would block until the request timed out with no way to answer.
       */}
-      <ElicitationRequestDialog
-        key={pendingElicitations[0]?.rendezvousId ?? "none"}
-        request={pendingElicitations[0] ?? null}
-        onRespond={async (answer) => {
-          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+      {isCompareMode && playgroundFormConsumer ? (
+        <CompareElicitationLane
+          chatSessionId={chatSessionId}
+          label="Main chat"
+          requests={pendingElicitations}
+          respond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
             kind: "answer", request, action: answer.action, content: answer.content,
-          }));
-        }}
-        loading={elicitationResponding}
-      />
+          }))}
+        />
+      ) : (
+        <ElicitationRequestDialog
+          key={pendingElicitations[0]?.rendezvousId ?? "none"}
+          request={pendingElicitations[0] ?? null}
+          onRespond={async (answer) => {
+            await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+              kind: "answer", request, action: answer.action, content: answer.content,
+            }));
+          }}
+          loading={elicitationResponding}
+        />
+      )}
       <PlaygroundLocalElicitation
         key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
         requests={playgroundLocalElicitation.requests}
@@ -8478,7 +8644,7 @@ export function PlaygroundMain({
   // card) read who is reading it, and the fix, from here.
   return (
     <OrgAiRefusalHandoffProvider value={refusalHandoff}>
-      {surface}
+      <CompareElicitationQueue>{surface}</CompareElicitationQueue>
     </OrgAiRefusalHandoffProvider>
   );
 }

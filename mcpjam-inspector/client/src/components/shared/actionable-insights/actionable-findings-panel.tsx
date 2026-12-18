@@ -319,12 +319,6 @@ export function ActionableFindingsPanel({
   /** The containing surface already reports outcomes and analysis coverage. */
   hideEmpty?: boolean;
 }) {
-  const [showAll, setShowAll] = useState(false);
-  const sorted = useMemo(
-    () => sortFindingsForDisplay(envelope?.findings ?? []),
-    [envelope?.findings],
-  );
-
   if (!envelope) return null;
 
   // Every non-completed state says what it is rather than rendering an empty
@@ -350,6 +344,33 @@ export function ActionableFindingsPanel({
       </p>
     );
   }
+
+  return (
+    <ActionableFindingsList
+      envelope={envelope}
+      findings={envelope.findings}
+      context={context}
+      onOpenSession={onOpenSession}
+      hideEmpty={hideEmpty}
+    />
+  );
+}
+
+export function ActionableFindingsList({
+  envelope,
+  findings,
+  context,
+  onOpenSession,
+  hideEmpty,
+}: {
+  envelope: Pick<InsightsEnvelope, "coverage" | "truncation">;
+  findings: readonly ActionableFinding[];
+  context?: FindingPromptContext;
+  onOpenSession?: (sessionId: string) => void;
+  hideEmpty?: boolean;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const sorted = useMemo(() => sortFindingsForDisplay(findings), [findings]);
 
   if (sorted.length === 0) {
     if (hideEmpty) return null;

@@ -74,7 +74,9 @@ export type RealUiFailure =
         /** The backend no longer knows the run's connector. */
         | "connector_not_found"
         /** `web-clients-enabled` is off for whoever sent the turn. */
-        | "not_enabled";
+        | "not_enabled"
+        /** This machine has no Chromium for the turn yet: installing, failed or missing. */
+        | "browser_not_installed";
       step: RealUiStep;
       message: string;
     };
@@ -500,7 +502,7 @@ export function requirePlaywrightSelectors(driver: PageDriver, step: RealUiStep,
   throw new RealUiError({
     kind: "driver",
     step,
-    message: `MCPJam can't use ${site} in the hosted browser yet. Run this client from the local app.`,
+    message: `MCPJam can't use ${site} in the hosted browser yet. To use it, run npx @mcpjam/inspector@latest on your computer.`,
   });
 }
 
