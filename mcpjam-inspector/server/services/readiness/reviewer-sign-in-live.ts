@@ -338,6 +338,9 @@ export function liveReviewerSignInDeps(input: {
           ...(prepared.clientSecret
             ? { clientSecret: prepared.clientSecret }
             : {}),
+          ...(prepared.tokenEndpointAuthMethod
+            ? { tokenEndpointAuthMethod: prepared.tokenEndpointAuthMethod }
+            : {}),
           ...(prepared.issuer ? { issuer: prepared.issuer } : {}),
           ...(prepared.oauthResourceUrl
             ? { oauthResourceUrl: prepared.oauthResourceUrl }

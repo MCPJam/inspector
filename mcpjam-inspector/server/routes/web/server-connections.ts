@@ -446,6 +446,7 @@ serverConnections.post("/authorize", async (c) => {
       continuationToken: token,
       clientId: prepared.clientId,
       clientSecret: prepared.clientSecret,
+      tokenEndpointAuthMethod: prepared.tokenEndpointAuthMethod,
       codeVerifier: prepared.codeVerifier,
       redirectUri,
       state: prepared.state,

@@ -366,6 +366,37 @@ describe("registering the client", () => {
     expect(body?.token_endpoint_auth_method).toBe("client_secret_post");
   });
 
+  it.each([
+    ["client_secret_basic", "generated-client-secret", "client_secret_basic"],
+    [undefined, "generated-client-secret", "client_secret_post"],
+    ["none", undefined, "none"],
+  ])("preserves the token auth method when registration returns %s", async (
+    method,
+    secret,
+    expected
+  ) => {
+    const prepared = await prepare(
+      fakeFetch({
+        authorizationServer: () =>
+          jsonResponse({
+            ...AS_METADATA,
+            token_endpoint_auth_methods_supported: [
+              "client_secret_basic",
+              "client_secret_post",
+              "none",
+            ],
+          }),
+        register: () =>
+          jsonResponse({
+            client_id: "generated-client-id",
+            client_secret: secret,
+            token_endpoint_auth_method: method,
+          }),
+      })
+    );
+    expect(prepared.tokenEndpointAuthMethod).toBe(expected);
+  });
+
   it("refuses a method it cannot perform instead of registering one", async () => {
     // Registering with a method we cannot use buys a client record and then a
     // failure one step later, at the token exchange, reported as a credential
