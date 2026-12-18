@@ -19,6 +19,7 @@
 // the caller passes; both paths now thread pinned tool errors
 // (`pinnedToolErrors` / `toolErrors`) since hosted runs pinned turns too.
 
+import { webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import {
   evaluateMultiTurnResults,
   type MultiTurnEvaluationResult,
@@ -138,7 +139,7 @@ export interface EvalIterationVerdict {
    * verdict is reflected back. The caller assigns `evaluation.passed = passed`
    * after building its summaries.
    */
-  evaluation: MultiTurnEvaluationResult;
+  evaluation: MultiTurnEvaluationResult & { receiptError?: string };
   /** The fully-gated pass/fail. */
   passed: boolean;
   /** `[…case-level, …per-turn]` — the persisted `metadata.predicates` ordering. */
@@ -149,6 +150,15 @@ export interface EvalIterationVerdict {
    */
   platformGates: PlatformGateEvidence;
 }
+
+const receiptChecks = new Set([
+  "toolCalledWith", "toolCalledAtLeastOnce", "toolNeverCalled", "onlyToolsCalled",
+  "firstToolWas", "noToolErrors", "toolLatencyUnder", "toolResultContains",
+  "toolResultMatchesSchema", "toolResultSizeUnder", "argumentsMatchToolSchema",
+  "toolInputMatches", "toolResultMatches", "noRepeatedIdenticalCall",
+  "toolCallCountUnder", "toolCalledBefore", "noDeprecatedToolCalled",
+  "noDestructiveToolCalled", "toolErrorNamesInput", "fullPageHasContinuation",
+]);
 
 export function buildEvalIterationVerdict(
   input: EvalIterationVerdictInput,
@@ -226,13 +236,23 @@ export function buildEvalIterationVerdict(
 
   // Case-level + per-turn (scope-tagged) results gate AND persist together, in
   // `[case, …per-turn]` order (NOT execution order).
-  const predicateResults = [...casePredicateResults, ...input.turnCheckResults];
+  const messages = Array.isArray(input.trace)
+    ? input.trace
+    : typeof input.trace === "object" ? input.trace?.messages : undefined;
+  const receiptError = webLedgerIncomplete(messages ?? [])
+    ? "The turn's tool call record is incomplete."
+    : undefined;
+  const predicateResults = [...casePredicateResults, ...input.turnCheckResults].map(
+    (result) => receiptError && receiptChecks.has(result.predicate.type)
+      ? { ...result, passed: false, status: "error" as const, reason: receiptError }
+      : result,
+  );
 
   // Advisory predicate results still persist on `predicateResults` (and
   // project as advisory score rows). `finalizePassedForEval` ignores them,
   // so a Warn/Report failure never fails the hosted trial.
   let passed = finalizePassedForEval({
-    matchPassed: evaluation.passed,
+    matchPassed: !receiptError && evaluation.passed,
     trace: input.trace,
     iterationError: input.iterationError,
     failOnToolError: input.failOnToolError,
@@ -268,7 +288,7 @@ export function buildEvalIterationVerdict(
   }
 
   return {
-    evaluation,
+    evaluation: receiptError ? { ...evaluation, passed: false, receiptError } : evaluation,
     passed,
     predicateResults,
     platformGates: {

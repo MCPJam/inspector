@@ -111,6 +111,7 @@ export type WebClientTurnInput = {
   /** Process defaults unless a test or a durable store supplies its own. */
   turnWindows?: TurnWindowStore;
   ledger?: ToolCallLedger;
+  receipts?: import("./turn-calls.js").TurnReceiptReader;
   pageModule?: RealUiPageModule;
   stepTimeoutMs?: number;
   replyTimeoutMs?: number;
@@ -205,6 +206,7 @@ export type WebClientTurnResult =
       startedAt: number;
       endedAt: number;
       page: RealUiTurnResult;
+      ledgerUnread?: boolean;
       toolCalls: WebToolCall[];
       /** Present when the turn asked for evidence. */
       evidence?: WebTurnEvidence;
@@ -333,13 +335,24 @@ export async function runWebClientTurn(
   let recording: ScreenRecording | undefined;
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
-  const wireCalls = (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) =>
-    matchWebToolCalls({
-      wire: ledger.forTurn(turnId),
+  let unread = false;
+  const wireCalls = (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) => {
+    const reader = input.receipts ?? ledger;
+    let wire;
+    try {
+      wire = reader.forTurn(turnId);
+    } catch {
+      logger.warn("[web-clients] turn receipts unavailable");
+      wire = null;
+    }
+    unread = wire === null;
+    return matchWebToolCalls({
+      wire: wire ?? [],
       conversation,
       serverOfConnector: (connectorId) => serverOfConnector.get(connectorId),
       blocked,
     });
+  };
   try {
     const account = await env.resolveAccount({ projectId: input.projectId, vendor });
     webAccountId = account.webAccountId;
@@ -484,6 +497,7 @@ export async function runWebClientTurn(
       endedAt: Date.now(),
       page,
       toolCalls: wireCalls(page.conversation.toolCalls),
+      ...(unread ? { ledgerUnread: true } : {}),
       ...(evidence ? { evidence } : {}),
       ...(held ? { held } : {}),
     };
