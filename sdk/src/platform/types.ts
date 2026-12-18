@@ -3207,6 +3207,8 @@ export interface PlatformEnvironment {
    * drafts are rejected — promote first). Applies to eval runs today.
    */
   sandboxImageId?: string;
+  /** The page this environment's evals open before their first turn. */
+  page?: PlatformEnvironmentPage;
   /** Pass back as `expectedRevision` on the next mutation. */
   revision: number;
   /** Archived environments cannot be edited or launched until restored. */
@@ -3325,6 +3327,21 @@ export interface PlatformEnvironmentCreateBody {
   pluginVersionIds?: string[];
   /** Project-shared `PlatformImage` id to pin; omit for the default image. */
   sandboxImageId?: string;
+  /** A public page for this environment's evals. Needs `environmentPage`. */
+  page?: PlatformEnvironmentPage;
+}
+
+/**
+ * The public page an environment's evals open before their first turn, so the
+ * agent is offered the page's WebMCP tools from its first step.
+ */
+export interface PlatformEnvironmentPage {
+  /** An `https://` address on a public host, with no username or password. */
+  startUrl: string;
+  /** Page tools a run may call, each `webmcp:<the site's own tool name>`. */
+  approvedTools?: string[];
+  /** Whether the agent may click and type on the page. Absent means off. */
+  allowInteraction?: boolean;
 }
 
 /**
@@ -3358,6 +3375,8 @@ export interface PlatformEnvironmentUpdateBody {
   pluginVersionIds?: string[] | null;
   /** New sandbox-image pin, or null to clear it. Omit to leave unchanged. */
   sandboxImageId?: string | null;
+  /** A new page (replaced whole), or `null` to clear it. */
+  page?: PlatformEnvironmentPage | null;
 }
 
 /**
@@ -3407,6 +3426,8 @@ export interface PlatformEnvironmentCapabilities {
    * the flag is the contract — and it is why the backend half ships first.
    */
   secretGrants?: boolean;
+  /** `page` is accepted on create and update. Absent/false on older backends. */
+  environmentPage?: boolean;
 }
 
 /** Body for the archive/restore sub-actions — the precondition only. */

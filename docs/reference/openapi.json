@@ -25311,6 +25311,33 @@
           }
         }
       },
+      "EnvironmentPage": {
+        "type": "object",
+        "description": "The public web page this environment's evals open. Each eval iteration's browser opens `startUrl` before the first turn, so the agent is offered the page's WebMCP tools from its first step. Stored in one normalized spelling.",
+        "required": [
+          "startUrl"
+        ],
+        "properties": {
+          "startUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "An `https://` address on a public host, with no username or password in it."
+          },
+          "approvedTools": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "pattern": "^webmcp:.+"
+            },
+            "description": "Page tools a run may call, each written `webmcp:` followed by the name the site gives the tool, such as `webmcp:search`. Sorted, without duplicates."
+          },
+          "allowInteraction": {
+            "type": "boolean",
+            "description": "Whether the agent may click and type on the page. Absent means off."
+          }
+        }
+      },
       "EnvironmentSecretSelection": {
         "type": "object",
         "description": "Which PROJECT SECRETS a run launched from this environment receives: ids only. The environment is the GRANT BOUNDARY: absent means no secrets, and there is no \"all of them\" mode. Cannot be empty; clear the field instead (send `null` on update) to revoke the grant.\n\nMembership is not delivery. A `sharing: user` secret selected here reaches ONLY sessions its owner started; every other member's run of this environment silently does not receive it, and that rule is re-checked live at launch rather than baked into the selection.",
@@ -25388,6 +25415,9 @@
           },
           "secretSelection": {
             "$ref": "#/components/schemas/EnvironmentSecretSelection"
+          },
+          "page": {
+            "$ref": "#/components/schemas/EnvironmentPage"
           },
           "revision": {
             "type": "integer",
@@ -26450,6 +26480,10 @@
           "secretGrants": {
             "type": "boolean",
             "description": "`secretSelection` is accepted on environment create, update and ensure-adhoc, so an environment can carry a credential grant. Absent or false on older deployments, which reject the unknown field with a validation error that names no field. Check this before sending a grant."
+          },
+          "environmentPage": {
+            "type": "boolean",
+            "description": "`page` is accepted on environment create and update. Absent or false on older deployments, which reject the unknown field. Check this before sending one."
           }
         }
       },

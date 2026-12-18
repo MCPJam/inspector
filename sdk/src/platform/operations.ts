@@ -17,6 +17,10 @@ import {
   resolutionError,
   operationInputError,
 } from "./resource-selectors.js";
+import {
+  assertEnvironmentPageSupported,
+  environmentPageInput,
+} from "./environment-page.js";
 import { gradingPolicyFromPlatformSuiteSettings } from "../eval-grading-policy.js";
 import { planEvalGradingPolicyEdit } from "../contract/grading-policy.js";
 import {
@@ -11654,6 +11658,7 @@ const createEnvironmentInput = z.object({
     .describe(
       "Optional sandbox image to pin: eval runs in this environment boot a fresh sandbox from it. Must be project-shared; personal drafts are rejected."
     ),
+  page: environmentPageInput.optional(),
 });
 export type CreateEnvironmentInput = z.infer<typeof createEnvironmentInput>;
 
@@ -11684,6 +11689,9 @@ export const createEnvironmentOperation: PlatformOperation<
         project.id,
         signal
       );
+    }
+    if (input.page) {
+      await assertEnvironmentPageSupported(client, project.id, signal);
     }
     return client.createEnvironment(
       {
@@ -11717,6 +11725,7 @@ export const createEnvironmentOperation: PlatformOperation<
           ...(input.sandboxImageId !== undefined
             ? { sandboxImageId: input.sandboxImageId }
             : {}),
+          ...(input.page !== undefined ? { page: input.page } : {}),
         },
       },
       { signal }
@@ -12248,6 +12257,12 @@ const updateEnvironmentInput = z
       .describe(
         "New sandbox-image pin (project-shared image id), or null to clear it and use the default image. Omit to leave unchanged."
       ),
+    page: environmentPageInput
+      .nullable()
+      .optional()
+      .describe(
+        "A new page for this environment's evals (replaced whole), or null to clear it. Omit to leave unchanged."
+      ),
   })
   .refine(
     (value) =>
@@ -12261,10 +12276,11 @@ const updateEnvironmentInput = z
       value.skillSelection !== undefined ||
       value.secretSelection !== undefined ||
       value.pluginVersionIds !== undefined ||
-      value.sandboxImageId !== undefined,
+      value.sandboxImageId !== undefined ||
+      value.page !== undefined,
     {
       message:
-        "Provide at least one of `name`, `description`, `hostId`, `serverAttachmentId`, `modelId`, `modelSelection`, `reasoningEffort`, `skillSelection`, `secretSelection`, `pluginVersionIds`, or `sandboxImageId` to update.",
+        "Provide at least one of `name`, `description`, `hostId`, `serverAttachmentId`, `modelId`, `modelSelection`, `reasoningEffort`, `skillSelection`, `secretSelection`, `pluginVersionIds`, `sandboxImageId`, or `page` to update.",
     }
   );
 export type UpdateEnvironmentInput = z.infer<typeof updateEnvironmentInput>;
@@ -12276,7 +12292,7 @@ export const updateEnvironmentOperation: PlatformOperation<
   name: "update_project_environment",
   title: "Update an MCPJam project environment",
   description:
-    "Edit a project environment. Only the fields you pass change; pass null for serverAttachmentId, modelId, modelSelection, skillSelection, secretSelection, pluginVersionIds, or sandboxImageId to clear them. `reasoningEffort` edits the effort on the environment's existing model selection (refused when it has none — send `modelSelection`). Requires the current environment revision as `expectedRevision` and project admin.",
+    "Edit a project environment. Only the fields you pass change; pass null for serverAttachmentId, modelId, modelSelection, skillSelection, secretSelection, pluginVersionIds, sandboxImageId, or page to clear them. `reasoningEffort` edits the effort on the environment's existing model selection (refused when it has none — send `modelSelection`). Requires the current environment revision as `expectedRevision` and project admin.",
   readOnly: false,
   permalink: derivePermalinks((result) => [environmentRef(result)]),
   inputSchema: updateEnvironmentInput,
@@ -12370,6 +12386,10 @@ export const updateEnvironmentOperation: PlatformOperation<
       body.pluginVersionIds = input.pluginVersionIds;
     if (input.sandboxImageId !== undefined)
       body.sandboxImageId = input.sandboxImageId;
+    if (input.page) {
+      await assertEnvironmentPageSupported(client, project.id, signal);
+    }
+    if (input.page !== undefined) body.page = input.page;
     return client.updateEnvironment(
       { projectId: project.id, environmentId: environment.id, body },
       { signal }

@@ -433,6 +433,7 @@ export type {
   PlatformEvalSuiteComputerEnvironment,
   PlatformEnvironment,
   PlatformEnvironmentSecretSelection,
+  PlatformEnvironmentPage,
   PlatformJourney,
   PlatformGoal,
   PlatformGoalJudge,
