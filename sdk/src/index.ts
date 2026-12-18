@@ -1226,6 +1226,25 @@ export type {
   TestResult,
 } from "./EvalSuite.js";
 
+// The events an eval run sends to `onEvent`
+export type {
+  EvalCaseFinishEvent,
+  EvalCaseStartEvent,
+  EvalExecutionFinishEvent,
+  EvalIdentityEvent,
+  EvalIterationFinishEvent,
+  EvalIterationRef,
+  EvalIterationStartEvent,
+  EvalObserverCallback,
+  EvalObserverError,
+  EvalRunEvent,
+  EvalRunEventBase,
+  EvalRunFinishEvent,
+  EvalRunStartEvent,
+  EvalRunTermination,
+  EvalSetupEvent,
+} from "./eval-run-event-types.js";
+
 // Eval reporting APIs (DX-first ingestion)
 export {
   reportEvalResults,
