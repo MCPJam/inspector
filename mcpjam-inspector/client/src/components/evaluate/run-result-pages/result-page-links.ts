@@ -63,7 +63,7 @@ export function findTarget(
   );
 }
 
-function resultPath(run: RunRef, resultPage?: RunResultPageRoute): string {
+export function resultPath(run: RunRef, resultPage?: RunResultPageRoute): string {
   const { suiteId, runId, origin } = run;
   const path = buildEvaluatePath({ type: "run-detail", suiteId, runId, resultPage });
   return origin ? withPreviewResultOrigin(path, origin) : path;
