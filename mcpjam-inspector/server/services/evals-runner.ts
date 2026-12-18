@@ -3738,9 +3738,10 @@ const executeTestCase = async (params: {
       };
       outcomes.push(
         await runSingleIteration(
-          (iterationSignal, iterationDeadlineAt, onIterationStarted) =>
+          (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
             runLocalIteration({
               ...modelFreeParams,
+              sandboxWait,
               // The ITERATION's signal, not the run's: this is what makes the
               // budget abort this trial's own work instead of merely ending
               // the wait for it.

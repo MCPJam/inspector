@@ -1346,6 +1346,8 @@ describe("hosted Browser run with shared sandbox capacity", () => {
     maxConcurrentCases?: number;
     capacity?: number;
     unavailableMs?: number;
+    pinnedLast?: boolean;
+    iterationSetup?: string;
     runTimeoutMs?: number;
   }) {
     vi.useFakeTimers();
@@ -1420,10 +1422,32 @@ describe("hosted Browser run with shared sandbox capacity", () => {
         { id: "turn-1", prompt: "Open the page", expectedToolCalls: [] },
       ],
     }));
+    if (args.pinnedLast) {
+      Object.assign(tests[tests.length - 1], {
+        query: "",
+        promptTurns: [],
+        steps: [
+          {
+            id: "pinned",
+            kind: "toolCall",
+            serverName: "srv-1",
+            toolName: "search",
+            arguments: {},
+          },
+        ],
+      });
+    }
     const pending = runEvalSuiteWithAiSdk({
       suiteId: "suite-1",
       runId: "run-1",
       recorder: {
+        codeGrading: args.iterationSetup
+          ? {
+              scripts: { iterationSetup: args.iterationSetup },
+              codeEvaluators: [],
+              grading: {},
+            }
+          : undefined,
         startIteration: vi.fn(async () => {
           const id = `iter-${rows.size + 1}`;
           rows.set(id, { _id: id, status: "pending", result: "pending" });
@@ -1483,6 +1507,20 @@ describe("hosted Browser run with shared sandbox capacity", () => {
     );
     return { rows, wire, setupFailed, finalize };
   }
+
+  it("keeps a pinned case waiting for its first setup box beyond 30 minutes", async () => {
+    const { wire } = await runBrowserSuite({
+      cases: 1,
+      pinnedLast: true,
+      iterationSetup: "true",
+      capacity: 0,
+      runsPerCase: 1,
+      holdMs: 1,
+      runTimeoutMs: 35 * 60_000,
+    });
+    expect(wire.refused).toBeGreaterThan(60);
+    expect(wire.booted).toBe(0);
+  });
 
   it("starts a browser case after 31 minutes of contention", async () => {
     const { wire, setupFailed, rows } = await runBrowserSuite({
