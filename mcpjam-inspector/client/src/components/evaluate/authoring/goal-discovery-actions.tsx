@@ -296,6 +296,17 @@ function DiscoveryDialog({
           </>
         )}
         <DialogFooter>
+          {!manual && error && review instanceof Error && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setConfirmed(false);
+                setScope(undefined);
+              }}
+            >
+              Edit search
+            </Button>
+          )}
           {!manual && (
             <Button
               variant="outline"

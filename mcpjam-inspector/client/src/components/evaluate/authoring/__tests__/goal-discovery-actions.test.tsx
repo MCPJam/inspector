@@ -121,3 +121,16 @@ it("carries the resumed persona into manual entry", () => {
     expect.objectContaining({ personaId: bob._id }),
   );
 });
+it("lets users correct a failed search without resubmitting it", async () => {
+  explore.mockRejectedValue(new Error("Invalid domain"));
+  read.mockReturnValue(new Error("Unavailable"));
+  render(actions());
+  startSearch();
+  fireEvent.click(await screen.findByText("Edit search"));
+  expect(screen.getByLabelText("Public product")).toHaveValue("Cloud Notes");
+  expect(screen.getByLabelText("Public domain")).toHaveValue(
+    "notes.example.com",
+  );
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(explore).toHaveBeenCalledTimes(1);
+});
