@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import { exploreEvalGoalsSchema, reviewEvalGoalsSchema, decideEvalGoalSchema, goalReviewSchema } from "./goal-discovery.js";
 import { evalCoverageQuerySchema, type ProjectCoverageRow } from "./eval-coverage.js";
 import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
 import type {
@@ -3149,6 +3151,30 @@ export class PlatformApiClient extends ReportClient {
       { query: { cursor: params.cursor, limit: params.limit } },
       options
     );
+  }
+
+  exploreEvalGoals(
+    params: { projectId: string; body: z.infer<typeof exploreEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<{requestId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/explore`,
+      { body: exploreEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  reviewEvalGoals(
+    params: { projectId: string; body: z.infer<typeof reviewEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<z.infer<typeof goalReviewSchema>> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/review`,
+      { body: reviewEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  decideEvalGoal(
+    params: { projectId: string; body: z.infer<typeof decideEvalGoalSchema> },
+    options?: RequestOptions
+  ): Promise<{goalId?:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/decide`,
+      { body: decideEvalGoalSchema.parse(params.body) }, options);
   }
 
   getEvalCoverage(

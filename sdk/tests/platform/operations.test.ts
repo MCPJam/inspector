@@ -2571,6 +2571,9 @@ describe("operation catalog consistency", () => {
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
     get_eval_coverage: { project: "p" },
+    explore_eval_goals: { project: "p", requestId: "r",personaId:"a",input:{manualGoal:"Plan"} },
+    review_eval_goals: { project: "p", requestId: "r" },
+    decide_eval_goal: { project: "p", requestId: "r",suggestionId:"manual",decision:{action:"reject"} },
     plan_eval_benchmark: { project: "p", suiteId: "s", repetitions: 1 },
     run_eval_benchmark: {
       project: "p", suiteId: "s", repetitions: 1, planHash: "a".repeat(64),
@@ -3284,6 +3287,8 @@ describe("operation catalog consistency", () => {
       "add_session_note",
       "update_session_note",
       "remove_session_note",
+      "explore_eval_goals",
+      "decide_eval_goal",
       "run_eval_benchmark",
       "pin_eval_benchmark_journey",
       "request_benchmark_approval",

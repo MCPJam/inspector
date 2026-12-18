@@ -3581,6 +3581,13 @@ platform:getEnvironmentCapabilitiesOperation	not-applicable undocumented
 platform:getEnvironmentOperation	app-internal
 platform:getEvalCaseOperation	app-internal
 platform:getEvalCoverageOperation	app-internal
+platform:exploreEvalGoalsOperation	app-internal
+platform:reviewEvalGoalsOperation	app-internal
+platform:decideEvalGoalOperation	app-internal
+platform:exploreEvalGoalsSchema	app-internal
+platform:reviewEvalGoalsSchema	app-internal
+platform:decideEvalGoalSchema	app-internal
+platform:goalReviewSchema	app-internal
 platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
 platform:getEvalIterationOriginOperation	app-internal

@@ -106,6 +106,9 @@ export const NOT_EVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   "set_directory_submission_evals",
   // Hosted Preview workflows are not part of local MCP.
   "get_eval_coverage",
+  "explore_eval_goals",
+  "review_eval_goals",
+  "decide_eval_goal",
   "plan_eval_benchmark",
   "run_eval_benchmark",
   "pin_eval_benchmark_journey",
