@@ -280,7 +280,8 @@ function DiscoveryDialog({
               </details>
             )}
             <p className="text-xs text-muted-foreground">
-              {review.matching === "unknown" && "Goal matches are uncertain. "}
+              {review.matching === "unknown" &&
+                "Check existing goals before saving. "}
               Tool inventory is{" "}
               {review.inventory === "incomplete" ? "incomplete" : "unknown"}.
               Missing tools don’t rule out support.
