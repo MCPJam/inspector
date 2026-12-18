@@ -89,8 +89,11 @@ export const WORKER_SKILL_ROOTS = [
   "skills/mcpjam-eval-import",
   "sdk/skills/create-mcp-eval",
   "sdk/skills/explore-to-sdk-evals",
+  "mcp/skills/run-a-benchmark",
   "mcp/skills/review-an-mcp-run",
+  "mcp/skills/resume-benchmark-review",
   "mcp/skills/climb-an-mcp-server",
+  "mcp/skills/run-a-versioned-experiment",
 ];
 
 /** Files that are never part of a skill. */
