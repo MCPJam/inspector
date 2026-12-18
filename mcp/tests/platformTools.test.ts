@@ -10,6 +10,7 @@ import {
   listProjectsOperation,
   listStudiesOperation,
   proposeEvalCasesOperation,
+  getEvalRunOperation,
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
@@ -1552,6 +1553,41 @@ describe("runPlatformOperation", () => {
         stillBlocked: true,
       });
       expect(result.structuredContent?.error).not.toHaveProperty("resume");
+    });
+
+    it("get_eval_run's resume call names the accounts chosen for the run", async () => {
+      stubPlatformFetch({
+        "/projects": { items: [{ id: "proj_1", name: "p1", updatedAt: 1 }] },
+        "/projects/proj_1/eval-runs/run-stopped": {
+          id: "run-stopped",
+          suiteId: "suite_1",
+          status: "failed",
+          creditRecovery: recovery,
+          accounts: [
+            {
+              serverId: "srv_1",
+              accountId: "acct_1",
+              name: "QA",
+              kind: "project",
+              cases: [{ testCaseId: "case_1", source: "run" }],
+            },
+          ],
+        },
+        "/projects/proj_1/eval-runs/run-stopped/iterations": { items: [] },
+      });
+      const result = (await runPlatformOperation(
+        fakeToolContext({ bearerToken: "user-jwt" }),
+        getEvalRunOperation,
+        { project: "p1", runId: "run-stopped" } as never
+      )) as ToolResult;
+      expect(result.structuredContent).toMatchObject({
+        resume: {
+          arguments: {
+            idempotencyKey: "resume:run-stopped",
+            accounts: [{ serverId: "srv_1", accountId: "acct_1" }],
+          },
+        },
+      });
     });
 
     it("keeps a credit-stopped run's step and resume call above the text cut", () => {

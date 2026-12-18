@@ -34,7 +34,8 @@ const corpus = JSON.parse(
 ) as { cases: CreditRefusalFixture[] };
 
 async function startRunFixture(
-  fixture: CreditRefusalFixture
+  fixture: CreditRefusalFixture,
+  run: Record<string, unknown> = {}
 ): Promise<{ baseUrl: string; close: () => Promise<void> }> {
   const iteration = {
     id: "iter-1",
@@ -90,6 +91,7 @@ async function startRunFixture(
           createdAt: 1,
           completedAt: 2,
           judges: {},
+          ...run,
         })
       );
       return;
@@ -137,23 +139,31 @@ for (const fixture of corpus.cases) {
   test(`eval status names the recovery for ${fixture.__name}`, async () => {
     const server = await startRunFixture(fixture);
     try {
+      // A person-must-act recovery (anything but `wait`) blocks the run: status
+      // exits 6 and prints a resume command. A `wait` recovery, or none, exits 0.
+      const parsed = fixture.body.recovery
+        ? parseCreditRecovery(fixture.body.recovery)
+        : undefined;
+      const blocked = parsed !== undefined && parsed.action !== "wait";
+      const expectedExit = blocked ? 6 : 0;
       const human = await captureProcessOutput(() =>
         main(statusArgv(server.baseUrl, "human"), {
           telemetry: telemetryDisabled,
         })
       );
-      assert.equal(human.result.exitCode, 0, human.stderr);
+      assert.equal(human.result.exitCode, expectedExit, human.stderr);
       const json = await captureProcessOutput(() =>
         main(statusArgv(server.baseUrl, "json"), {
           telemetry: telemetryDisabled,
         })
       );
-      assert.equal(json.result.exitCode, 0);
+      assert.equal(json.result.exitCode, expectedExit);
       const document = JSON.parse(json.stdout.trim());
 
       if (fixture.expectedRecovery === null) {
         assert.doesNotMatch(human.stdout, /Recovery:/);
         assert.equal(document.creditRecovery, undefined);
+        assert.equal(document.resumeCommand, undefined);
         return;
       }
       assert.ok(
@@ -171,8 +181,226 @@ for (const fixture of corpus.cases) {
         formatCreditRecovery(document.creditRecovery),
         fixture.expectedRecovery
       );
+      if (blocked) {
+        // One resume command, reconstructed from the run record (suite +
+        // project + this run as the source), in both surfaces.
+        assert.match(
+          human.stdout,
+          /Resume: mcpjam cloud eval run .*--resume --resume-from run-credit/
+        );
+        assert.ok(
+          typeof document.resumeCommand === "string" &&
+            document.resumeCommand.includes("--resume-from run-credit"),
+          document.resumeCommand
+        );
+      } else {
+        assert.doesNotMatch(human.stdout, /Resume:/);
+        assert.equal(document.resumeCommand, undefined);
+      }
     } finally {
       await server.close();
     }
   });
 }
+
+test("eval status offers no resume when nothing is left to run", async () => {
+  const fixture = corpus.cases.find((entry) => {
+    const recovery = parseCreditRecovery(entry.body.recovery);
+    return recovery !== undefined && recovery.action !== "wait";
+  })!;
+  // Every unfinished case was deleted: the backend's selection is empty and it
+  // would refuse the resume with RESUME_NOTHING_TO_RESUME.
+  const server = await startRunFixture(fixture, {
+    resumeSelection: { caseIds: [], totalCaseCount: 1 },
+  });
+  try {
+    const human = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "human"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(human.result.exitCode, 0, human.stderr);
+    assert.ok(
+      human.stdout.includes(`Recovery: ${fixture.expectedRecovery}\n`),
+      human.stdout
+    );
+    assert.doesNotMatch(human.stdout, /Resume:/);
+    const json = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "json"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(json.result.exitCode, 0);
+    assert.equal(JSON.parse(json.stdout.trim()).resumeCommand, undefined);
+  } finally {
+    await server.close();
+  }
+});
+
+test("eval status resumes an approved approximation from the suite file", async () => {
+  const fixture = corpus.cases.find((entry) => {
+    const recovery = parseCreditRecovery(entry.body.recovery);
+    return recovery !== undefined && recovery.action !== "wait";
+  })!;
+  // The backend does not carry the approval into a resume, and refuses a
+  // `--suite` resume that reruns the approved case with approval_required.
+  const server = await startRunFixture(fixture, {
+    resumeSelection: { caseIds: ["case-1"], totalCaseCount: 2 },
+    accounts: [
+      {
+        serverId: "srv-1",
+        accountId: "acct-picked",
+        name: "Picked",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+      {
+        serverId: "srv-2",
+        accountId: "acct-suite",
+        name: "Suite",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "suite" }],
+      },
+      {
+        serverId: "srv-3",
+        name: "Default",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+    ],
+    importEligibility: {
+      status: "eligible",
+      gateable: true,
+      importedCaseCount: 1,
+      claimedExactCaseIds: [],
+      approvedApproximationCaseIds: ["case-1"],
+      approvedApproximationReceipts: [
+        {
+          testCaseId: "case-1",
+          approvedBy: "user-1",
+          approvedAt: 1,
+          // Another member's free text: it must never reach a pasted command.
+          reason: "it's \u201Cfine\u201D $(touch pwned) `id`",
+        },
+      ],
+      issues: [],
+    },
+  });
+  try {
+    const human = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "human"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(human.result.exitCode, 6, human.stderr);
+    assert.ok(
+      human.stdout.includes(
+        "Resume: mcpjam cloud eval run --file '<suite-file>' --project proj-alpha --account srv-1=acct-picked --allow-approximated '<case-id>' --approval-reason '<reason>' --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
+      ),
+      human.stdout
+    );
+    assert.match(human.stdout, /Replace <suite-file> with the suite file/);
+    assert.match(human.stdout, /give your own --approval-reason/);
+    const resumeLine = human.stdout
+      .split("\n")
+      .find((line) => line.startsWith("Resume: "));
+    assert.doesNotMatch(resumeLine!, /pwned|`id`|\u201C|it's/);
+    const json = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "json"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(json.result.exitCode, 6);
+    const document = JSON.parse(json.stdout.trim());
+    assert.deepEqual(document.resumeNeedsInput, [
+      "<suite-file>",
+      "<case-id>",
+      "<reason>",
+    ]);
+    assert.ok(document.resumeArgv.includes("--file"), document.resumeCommand);
+    assert.ok(!document.resumeArgv.includes("--suite"), document.resumeCommand);
+    assert.doesNotMatch(
+      JSON.stringify([document.resumeCommand, document.resumeArgv]),
+      /pwned|`id`|\u201C|it's/
+    );
+  } finally {
+    process.exitCode = 0;
+    await server.close();
+  }
+});
+
+test("eval status keeps the --suite resume when no approved case reruns", async () => {
+  const fixture = corpus.cases.find((entry) => {
+    const recovery = parseCreditRecovery(entry.body.recovery);
+    return recovery !== undefined && recovery.action !== "wait";
+  })!;
+  const server = await startRunFixture(fixture, {
+    resumeSelection: { caseIds: ["case-1"], totalCaseCount: 2 },
+    accounts: [
+      {
+        serverId: "srv-1",
+        accountId: "acct-picked",
+        name: "Picked",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+      {
+        serverId: "srv-2",
+        accountId: "acct-suite",
+        name: "Suite",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "suite" }],
+      },
+      {
+        serverId: "srv-3",
+        name: "Default",
+        kind: "project",
+        cases: [{ testCaseId: "case-1", source: "run" }],
+      },
+    ],
+    importEligibility: {
+      status: "eligible",
+      gateable: true,
+      importedCaseCount: 1,
+      claimedExactCaseIds: [],
+      approvedApproximationCaseIds: ["case-2"],
+      approvedApproximationReceipts: [
+        {
+          testCaseId: "case-2",
+          approvedBy: "user-1",
+          approvedAt: 1,
+          reason: "checked by hand",
+        },
+      ],
+      issues: [],
+    },
+  });
+  try {
+    const human = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "human"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(human.result.exitCode, 6, human.stderr);
+    assert.ok(
+      human.stdout.includes(
+        "Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --account srv-1=acct-picked --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
+      ),
+      human.stdout
+    );
+    assert.doesNotMatch(human.stdout, /<suite-file>/);
+    const json = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "json"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    const document = JSON.parse(json.stdout.trim());
+    assert.equal(document.resumeNeedsInput, undefined);
+    assert.deepEqual(document.resume.arguments.accounts, [
+      { serverId: "srv-1", accountId: "acct-picked" },
+    ]);
+  } finally {
+    process.exitCode = 0;
+    await server.close();
+  }
+});
