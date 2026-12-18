@@ -31,6 +31,7 @@ import { redactTelemetryString } from "../telemetry-redaction.js";
 import type {
   SuiteFileCaseEngine,
   SuiteFileCaseEngineIteration,
+  SuiteFileCaseEngineResult,
 } from "./case-engine.js";
 import {
   attributingModelFactory,
@@ -40,8 +41,12 @@ import {
   refusalMessage,
   type ResolvedInferenceCredentials,
 } from "./inference.js";
+import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.js";
+import { reportedChallenge } from "./auth-challenge-observer.js";
+import { authRequiredIssueMessage } from "./case-run-base.js";
 import type { PlannedCase, SuiteFilePlan } from "./preflight.js";
 import type {
+  SuiteFileAuthRequired,
   SuiteFileCaseRun,
   SuiteFileIterationEvidence,
   SuiteFileRefusalAttribution,
@@ -66,6 +71,8 @@ const LIFECYCLE: ReadonlySet<string> = new Set([
 
 export type EngineCaseOutcome = {
   run: SuiteFileCaseRun;
+  /** The limits the engine reported running the case under. */
+  limits?: SuiteFileCaseEngineResult["limits"];
   observations: EvalTrialObservation[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
@@ -202,6 +209,36 @@ function policyBlocksOf(
   );
 }
 
+/**
+ * The first sign-in challenge the app recorded for the iteration's tool calls
+ * (`metadata.toolAuthChallenges`, `evals/tool-auth-challenges.ts`).
+ */
+function authRequiredOf(
+  iteration: SuiteFileCaseEngineIteration
+): SuiteFileAuthRequired | undefined {
+  const records = iteration.metadata?.toolAuthChallenges;
+  if (!Array.isArray(records) || records.length === 0) return undefined;
+  const first = records[0] as {
+    authChallenge?: AuthChallengeSignal;
+    toolName?: unknown;
+    toolCallId?: unknown;
+    serverId?: unknown;
+  };
+  if (!first?.authChallenge || typeof first.toolName !== "string") {
+    return undefined;
+  }
+  return {
+    classification: "authorization_required",
+    ...(typeof first.serverId === "string" ? { server: first.serverId } : {}),
+    toolName: first.toolName,
+    ...(typeof first.toolCallId === "string"
+      ? { toolCallId: first.toolCallId }
+      : {}),
+    challengedCalls: records.length,
+    challenge: reportedChallenge(first.authChallenge),
+  };
+}
+
 function observe(
   caseId: string,
   iteration: SuiteFileCaseEngineIteration,
@@ -221,6 +258,7 @@ function observe(
   const { scores, hash, scorerIds } = scoreRows(iteration.metadata);
   const error = sanitizeError(iteration.error);
   const stage = iteration.metadata?.stage;
+  const authRequired = authRequiredOf(iteration);
   const evidence: SuiteFileIterationEvidence = {
     iterationNumber: iteration.iterationNumber,
     status,
@@ -239,6 +277,7 @@ function observe(
     ...(stage && typeof stage === "object"
       ? { stage: stage as Record<string, unknown> }
       : {}),
+    ...(authRequired ? { authRequired } : {}),
     durationMs: iteration.durationMs,
     tokens: {
       input: iteration.usage.inputTokens,
@@ -300,7 +339,8 @@ export async function executeCaseOnEngine(
         message: `The case could not be executed: ${error instanceof Error ? error.message : String(error)}`,
         caseId,
       });
-      return { iterations: [] as SuiteFileCaseEngineIteration[] };
+      const nothingRan: SuiteFileCaseEngineResult = { iterations: [] };
+      return nothingRan;
     });
 
   const refusal = args.refusalFor();
@@ -338,6 +378,25 @@ export async function executeCaseOnEngine(
     for (const id of observed.scorerIds) scorerIds.add(id);
   }
 
+  // One line per challenged server, as the SDK's own case path reports it.
+  const challenged = new Map<string, { first: SuiteFileAuthRequired; iterations: number[] }>();
+  for (const entry of evidence) {
+    if (!entry.authRequired) continue;
+    const key = entry.authRequired.server ?? "";
+    const seen = challenged.get(key);
+    if (seen) seen.iterations.push(entry.iterationNumber);
+    else challenged.set(key, { first: entry.authRequired, iterations: [entry.iterationNumber] });
+  }
+  for (const { first, iterations } of challenged.values()) {
+    issues.push({
+      code: "AUTHORIZATION_REQUIRED",
+      phase: "execution",
+      category: "authorization",
+      message: authRequiredIssueMessage(first, iterations.length, total),
+      caseId,
+      ...(iterations.length === 1 ? { iterationNumber: iterations[0] } : {}),
+    });
+  }
   if (billingRefused) {
     issues.push({
       code: "BILLING_REFUSED",
@@ -367,6 +426,7 @@ export async function executeCaseOnEngine(
   args.progress({ type: "caseFinish", caseId, state: run.state });
   return {
     run,
+    ...(result.limits ? { limits: result.limits } : {}),
     observations,
     blocks: evidence.flatMap((entry) => entry.policyBlocks),
     refusals: refusal.kind !== undefined ? [refusal.kind] : [],
@@ -395,16 +455,25 @@ export type AppEngineCaseArgs = {
 };
 
 /**
- * The file's defaults the hosted suite stores on its client config
- * (`defaultConfig` in the CLI's file sync), over the emulated template.
+ * The client config the engine runs the case under: the emulated template,
+ * then the file's defaults the hosted suite stores on its client config
+ * (`defaultConfig` in the CLI's file sync).
+ *
+ * `--host` emulates a template and never starts the real client, so a
+ * template's real runtime (`harness`, and the `computer` it runs on) is left
+ * out: the case runs on the app's own engine with the template's handshake
+ * and settings.
  */
 function hostConfigFor(plan: SuiteFilePlan): Record<string, unknown> | undefined {
   const { systemPrompt, temperature } = plan.settings;
   if (!plan.host && systemPrompt === undefined && temperature === undefined) {
     return undefined;
   }
+  const emulated: Record<string, unknown> = plan.host ? { ...plan.host.json } : {};
+  delete emulated.harness;
+  delete emulated.computer;
   return {
-    ...(plan.host ? { ...plan.host.json } : {}),
+    ...emulated,
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
     ...(temperature !== undefined ? { temperature } : {}),
   };

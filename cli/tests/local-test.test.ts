@@ -18,7 +18,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
+import {
+  scriptedLanguageModel,
+  type ScriptedGeneration,
+} from "./support/scripted-language-model.js";
 import { main } from "../src/index.js";
 import { sha256HexOfBuffer } from "../src/lib/eval-run-file.js";
 import { captureProcessOutput, telemetryDisabled } from "./support/cli-run.js";
@@ -45,34 +48,9 @@ type PromptMessage = {
 };
 
 let callCounter = 0;
-type StreamPart =
-  Awaited<ReturnType<MockLanguageModelV3["doStream"]>>["stream"] extends ReadableStream<infer Part>
-    ? Part
-    : never;
-type Generated = {
-  content: Array<
-    | { type: "text"; text: string }
-    | { type: "tool-call"; toolCallId: string; toolName: string; input: string }
-  >;
-  finishReason: { unified: "stop" | "tool-calls"; raw: undefined };
-  usage: {
-    inputTokens: {
-      total: number;
-      noCache: number;
-      cacheRead: undefined;
-      cacheWrite: undefined;
-    };
-    outputTokens: { total: number; text: number; reasoning: undefined };
-  };
-  warnings: [];
-};
 
-/**
- * A scripted model for both call shapes: the SDK's runner generated, and the
- * app's eval engine (which `mcpjam test` now runs) streams the same answer.
- */
 function scripted(script: (userText: string, afterTool: boolean) => Step) {
-  const generate = (options: { prompt: unknown }): Generated => {
+  const generate = (options: { prompt: unknown }): ScriptedGeneration => {
     const prompt = options.prompt as unknown as PromptMessage[];
     let lastUser = -1;
     prompt.forEach((message, index) => {
@@ -118,30 +96,7 @@ function scripted(script: (userText: string, afterTool: boolean) => Step) {
       warnings: [],
     };
   };
-  return new MockLanguageModelV3({
-    doGenerate: async (options) => generate(options),
-    doStream: async (options) => {
-      const generated = generate(options);
-      const chunks: StreamPart[] = [{ type: "stream-start", warnings: [] }];
-      generated.content.forEach((part, index) => {
-        if (part.type === "text") {
-          chunks.push(
-            { type: "text-start", id: `t${index}` },
-            { type: "text-delta", id: `t${index}`, delta: part.text },
-            { type: "text-end", id: `t${index}` }
-          );
-        } else {
-          chunks.push(part);
-        }
-      });
-      chunks.push({
-        type: "finish",
-        finishReason: generated.finishReason,
-        usage: generated.usage,
-      });
-      return { stream: simulateReadableStream({ chunks }) };
-    },
-  });
+  return scriptedLanguageModel(generate);
 }
 
 /** Call the tool the prompt's verb names, then answer. */
@@ -339,6 +294,10 @@ test("passes a case over a real stdio server and prints one JSON report", async 
     { name: "notes", source: ".mcp.json", transport: "stdio" },
   ]);
   assert.equal(report.metadata.upload.requested, false);
+  // Graded by the app's eval engine, under the app's limits.
+  assert.equal(report.metadata.execution.runner, "mcpjam-app");
+  assert.equal(report.metadata.execution.settings.maxSteps, 20);
+  assert.equal(report.metadata.execution.settings.iterationTimeoutMs, 600_000);
   assert.deepEqual(ws.calls(), ["read_note"]);
   // A stdio entry without cwd runs in the invocation directory.
   assert.equal(readFileSync(ws.cwdFile, "utf8"), ws.dir);
@@ -535,6 +494,39 @@ test("removes its signal handlers when the run ends", async () => {
     [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")],
     before
   );
+});
+
+test("--host claude-code emulates the template on the app's engine, never the real client", async () => {
+  const ws = workspace(suite(CASES.read));
+  const run = await runTest(ws, ["--host", "claude-code"]);
+  assert.equal(run.result.exitCode, 0, run.stderr);
+  const report = JSON.parse(run.stdout) as {
+    verdict: string;
+    metadata: { execution: { engine: string; host: { templateId: string | null } } };
+  };
+  assert.equal(report.verdict, "passed");
+  assert.equal(report.metadata.execution.engine, "emulated");
+  assert.equal(report.metadata.execution.host.templateId, "claude-code");
+  assert.deepEqual(ws.calls(), ["read_note"]);
+});
+
+test("--iteration-timeout reaches the app's engine; --max-steps is refused (exit 2)", async () => {
+  const timed = await runTest(workspace(suite(CASES.read)), [
+    "--iteration-timeout",
+    "90000",
+  ]);
+  assert.equal(timed.result.exitCode, 0, timed.stderr);
+  const report = JSON.parse(timed.stdout) as {
+    metadata: { execution: { settings: { iterationTimeoutMs: number } } };
+  };
+  assert.equal(report.metadata.execution.settings.iterationTimeoutMs, 90_000);
+
+  const ws = workspace(suite(CASES.read));
+  const refused = await runTest(ws, ["--max-steps", "5"]);
+  assert.equal(refused.result.exitCode, 2, refused.stderr);
+  assert.match(refused.stdout + refused.stderr, /--max-steps no longer applies/);
+  assert.equal(refused.starts.length, 0);
+  assert.deepEqual(ws.calls(), []);
 });
 
 test("test --help documents the local contract", async () => {

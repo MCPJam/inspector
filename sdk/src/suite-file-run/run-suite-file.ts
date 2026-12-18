@@ -70,7 +70,7 @@ import {
 } from "./errors.js";
 import { assertImportedToolReferences } from "./import-gate.js";
 import type { SuiteFileCaseEngine } from "./case-engine.js";
-import { baseCaseRun } from "./case-run-base.js";
+import { authRequiredIssueMessage, baseCaseRun } from "./case-run-base.js";
 import { executeCaseOnAppEngine } from "./engine-case.js";
 import {
   attributingModelFactory,
@@ -267,6 +267,8 @@ type IterationContext = {
 
 type CaseOutcome = {
   run: SuiteFileCaseRun;
+  /** Set when the case ran on a case engine: the limits it reported. */
+  limits?: { maxStepsPerTurn: number; iterationTimeoutMs: number };
   observations: EvalTrialObservation[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
@@ -815,28 +817,6 @@ function notStartedCase(
   };
 }
 
-/**
- * One line per challenged server and case. Only the challenge's short tokens
- * (`error`, `scope`) are quoted; its free-text description stays on the
- * iteration evidence.
- */
-function authRequiredIssueMessage(
-  first: SuiteFileAuthRequired,
-  challengedIterations: number,
-  totalIterations: number
-): string {
-  const server =
-    first.server !== undefined ? `Server "${first.server}"` : "A target server";
-  const detail = [
-    `${challengedIterations} of ${totalIterations} iteration${totalIterations === 1 ? "" : "s"}`,
-    first.challenge.error,
-    first.challenge.requiredScope !== undefined
-      ? `scope "${first.challenge.requiredScope}"`
-      : undefined,
-  ].filter((part): part is string => part !== undefined);
-  return `${server} asked for sign-in when "${first.toolName}" was called (${detail.join("; ")}). A local run never signs in: bind a credential for ${first.server !== undefined ? `"${first.server}"` : "that server"} and run again.`;
-}
-
 async function executeCase(args: {
   plan: SuiteFilePlan;
   runContext: EvalRunContext;
@@ -1318,10 +1298,12 @@ function finalize(args: {
     (plan.host ? (plan.host.json.temperature ?? null) : null);
   const clientInfo = plan.host?.connection.clientInfo as
     { name?: unknown; version?: unknown } | undefined;
+  const engineLimits = executed.outcomes.find((outcome) => outcome.limits)?.limits;
   const reportInput = {
     execution: {
       mode: "local" as const,
       engine: "emulated" as const,
+      ...(engineLimits ? { runner: "mcpjam-app" as const } : {}),
       host: {
         templateId: plan.host?.id ?? null,
         ...(clientInfo && typeof clientInfo.name === "string"
@@ -1358,8 +1340,9 @@ function finalize(args: {
       })),
       settings: {
         concurrency: plan.settings.concurrency,
-        iterationTimeoutMs: plan.settings.iterationTimeoutMs,
-        maxSteps: plan.settings.maxSteps,
+        iterationTimeoutMs:
+          engineLimits?.iterationTimeoutMs ?? plan.settings.iterationTimeoutMs,
+        maxSteps: engineLimits?.maxStepsPerTurn ?? plan.settings.maxSteps,
         setupTimeoutMs: plan.settings.setupTimeoutMs,
         systemPrompt: systemPromptSource,
         temperature,

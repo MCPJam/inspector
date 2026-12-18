@@ -3,7 +3,7 @@
  */
 
 import type { PlannedCase } from "./preflight.js";
-import type { SuiteFileCaseRun } from "./types.js";
+import type { SuiteFileAuthRequired, SuiteFileCaseRun } from "./types.js";
 
 function importEvidence(
   planned: PlannedCase,
@@ -57,4 +57,26 @@ export function baseCaseRun(
     judge: planned.judge,
     ...(imported ? { import: imported } : {}),
   };
+}
+
+/**
+ * One line per challenged server and case. Only the challenge's short tokens
+ * (`error`, `scope`) are quoted; its free-text description stays on the
+ * iteration evidence.
+ */
+export function authRequiredIssueMessage(
+  first: SuiteFileAuthRequired,
+  challengedIterations: number,
+  totalIterations: number
+): string {
+  const server =
+    first.server !== undefined ? `Server "${first.server}"` : "A target server";
+  const detail = [
+    `${challengedIterations} of ${totalIterations} iteration${totalIterations === 1 ? "" : "s"}`,
+    first.challenge.error,
+    first.challenge.requiredScope !== undefined
+      ? `scope "${first.challenge.requiredScope}"`
+      : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return `${server} asked for sign-in when "${first.toolName}" was called (${detail.join("; ")}). A local run never signs in: bind a credential for ${first.server !== undefined ? `"${first.server}"` : "that server"} and run again.`;
 }
