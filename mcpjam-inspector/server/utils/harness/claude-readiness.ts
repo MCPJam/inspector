@@ -4,8 +4,16 @@ import { pausedProxyRelaySource } from "./forwarding/paused-proxy-relay.js";
 // query's own JSON-RPC exchange; never infer success from another client.
 const monitoredTurn = String.raw`
 async function runMonitoredTurn(start, turn) {
-  if (start.env?.MCPJAM_WAIT_FOR_TOOLS !== "1") return runTurn(start, turn);
   const pages = new Map();
+  // QA only: give the ungated client only the relay endpoints, never the original URLs.
+  if (start.env?.MCPJAM_WAIT_FOR_TOOLS !== "1") {
+    const relay = await mcpjamOpenPausedMcpRelay(start.mcpServers ?? {}, observeList);
+    try {
+      return await runTurn({ ...start, mcpServers: relay?.config ?? {} }, turn);
+    } finally {
+      relay?.close();
+    }
+  }
   function observeList(req, key) {
     if (req.method !== "POST" || turn.released) return;
     let body = "";

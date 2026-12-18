@@ -8,13 +8,13 @@
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "348f235b334dd53e",
+      "identity": "35d3a31c0e200825",
       "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "b9decadd0d7234ea",
+      "identity": "48361556140a32e3",
       "runtimeVersion": "2.1.290"
     },
     {
