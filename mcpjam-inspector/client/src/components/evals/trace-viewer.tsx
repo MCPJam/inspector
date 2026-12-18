@@ -508,7 +508,6 @@ export function TraceViewer({
   );
   const effectiveViewMode = forcedViewMode ?? viewMode;
   const recordedSpans = useMemo(() => getRecordedSpans(trace, true), [trace]);
-  const approvalSummary = useMemo(() => appApprovalSummary(getRecordedSpans(trace)), [trace]);
   // Marked from the trace's own failure records, so the diff reads an
   // identical call after a failed one as its retry, as the verdict did.
   const gradedActualToolCalls = useMemo(
@@ -689,6 +688,11 @@ export function TraceViewer({
       connectedServerIds,
       hideInternalScreenshotCalls,
     ]
+  );
+
+  const approvalSummary = useMemo(
+    () => appApprovalSummary(getRecordedSpans(trace), adaptedTrace.messages),
+    [trace, adaptedTrace.messages],
   );
 
   // Frozen replay: when simply VIEWING a completed run, show the live App from

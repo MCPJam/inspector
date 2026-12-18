@@ -1,4 +1,5 @@
 import type { EvalTraceSpan } from "@/shared/eval-trace";
+import type { AdaptedTraceResult } from "./trace-viewer-adapter";
 
 // A tool result cannot supply this presentation-only key.
 export const approvalNotes = Symbol("swarm approval notes");
@@ -31,13 +32,23 @@ export function swarmApprovalNotes(spans: EvalTraceSpan[]) {
   return notes;
 }
 
-export function appApprovalSummary(spans: EvalTraceSpan[] = []) {
+export function appApprovalSummary(
+  spans: EvalTraceSpan[] | undefined,
+  messages: AdaptedTraceResult["messages"],
+) {
+  if (!spans?.some(span => span.appApprovalReuses?.length || span.appApprovalReusesOmitted)) return "";
+  const linked = new Set<string>();
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if ("toolCallId" in part && approvalNotes in part) linked.add(part.toolCallId);
+    }
+  }
   let omitted = 0;
   let unlinked = 0;
   for (const span of spans) {
     omitted += span.appApprovalReusesOmitted ?? 0;
     for (const action of span.appApprovalReuses ?? []) {
-      if (!action.widgetId) unlinked++;
+      if (!action.widgetId || !linked.has(action.widgetId)) unlinked++;
     }
   }
   return [

@@ -204,6 +204,7 @@ describe("ToolPart approval expansion", () => {
         appApprovalReuses: [
           { invocationId: crypto.randomUUID(), serverId: "s", toolName: "lookup", widgetId: basePart.toolCallId },
           { invocationId: crypto.randomUUID(), serverId: "s", toolName: "unlinked" },
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "launcher", widgetId: crypto.randomUUID() },
         ],
       }),
     }]);
@@ -229,8 +230,9 @@ describe("ToolPart approval expansion", () => {
     expect(Boolean(screen.queryByText(note))).toBe(reuse);
     expect(Boolean(screen.queryByText(`The app called lookup. ${note}`))).toBe(reuse);
     expect(screen.queryByText(`The app called unlinked. ${note}`)).toBeNull();
-    expect(appApprovalSummary(spans)).toBe(reuse
-      ? "This chat doesn’t show 1 app call that used an earlier approval. We didn’t save approval details for 2 app calls."
+    expect(screen.queryByText(`The app called launcher. ${note}`)).toBeNull();
+    expect(appApprovalSummary(spans, messages)).toBe(reuse
+      ? "This chat doesn’t show 2 app calls that used an earlier approval. We didn’t save approval details for 2 app calls."
       : "");
   });
 
