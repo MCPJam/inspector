@@ -1,0 +1,92 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "modern-subscription-ack-precedes-notifications",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/basic/patterns/subscriptions.mdx",
+      "lines": "54-58",
+      "excerptSha256": "0c07c5578cc7b3d4a50b1645f968bafc44c4a751da939df125345061c8b421c4"
+    }
+  ],
+  "awaitingRuling": {
+    "id": "SUB-A1",
+    "currentReading": "changes-only",
+    "alternative": "strict"
+  },
+  "fixtures": [
+    {
+      "id": "ack-then-changes",
+      "protocolVersion": "2026-07-28",
+      "mode": "default",
+      "expected": "passed",
+      "contested": false,
+      "ifStrict": "passed"
+    },
+    {
+      "id": "nothing-subscribable",
+      "protocolVersion": "2026-07-28",
+      "mode": "nothing-subscribable",
+      "expected": "not-applicable",
+      "contested": false,
+      "ifStrict": "not-applicable"
+    },
+    {
+      "id": "notification-before-ack",
+      "protocolVersion": "2026-07-28",
+      "mode": "notification-before-ack",
+      "expected": "failed",
+      "contested": false,
+      "ifStrict": "failed"
+    },
+    {
+      "id": "no-ack",
+      "protocolVersion": "2026-07-28",
+      "mode": "no-ack",
+      "expected": "failed",
+      "contested": false,
+      "ifStrict": "failed"
+    },
+    {
+      "id": "silent-stream",
+      "protocolVersion": "2026-07-28",
+      "mode": "silent",
+      "expected": "could-not-run",
+      "contested": false,
+      "ifStrict": "could-not-run"
+    },
+    {
+      "id": "log-after-ack",
+      "protocolVersion": "2026-07-28",
+      "mode": "log-on-stream",
+      "expected": "passed",
+      "contested": false,
+      "ifStrict": "passed"
+    },
+    {
+      "id": "log-before-ack",
+      "protocolVersion": "2026-07-28",
+      "mode": "log-before-ack",
+      "expected": "passed",
+      "contested": true,
+      "ifStrict": "failed"
+    },
+    {
+      "id": "stream-error-status",
+      "protocolVersion": "2026-07-28",
+      "mode": "error-status-stream",
+      "expected": "could-not-run",
+      "contested": false,
+      "ifStrict": "could-not-run"
+    },
+    {
+      "id": "revision-2025-11-25",
+      "protocolVersion": "2025-11-25",
+      "mode": "default",
+      "expected": "not-applicable",
+      "contested": false,
+      "ifStrict": "not-applicable"
+    }
+  ]
+}

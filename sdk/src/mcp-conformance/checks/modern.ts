@@ -55,6 +55,11 @@ import { gradeToolOutputSchemas } from "./tool-output-schema.js";
 import { runLegacyToolOutputSchemaCheck } from "./legacy-tool-output-schema.js";
 import { readUnsupportedVersionData } from "./unsupported-version-data.js";
 import {
+  headerMismatchAwaitsRuling,
+  markAwaitingRuling,
+  subscriptionAckAwaitsRuling,
+} from "./awaiting-ruling.js";
+import {
   SERVER_INFO_META_KEY,
   isWellFormedIdentity,
   readServerIdentity,
@@ -1652,20 +1657,28 @@ async function runProtocolVersionHeaderMismatchCheck(
     code: HEADER_MISMATCH,
   });
 
-  return problems.length > 0
-    ? failedResult(
-        meta,
-        Date.now() - startedAt,
-        `Mismatched MCP-Protocol-Version header was not rejected as required: ${problems.join(
-          "; "
-        )}`,
-        rejectionDetails(result, error)
+  const graded =
+    problems.length > 0
+      ? failedResult(
+          meta,
+          Date.now() - startedAt,
+          `Mismatched MCP-Protocol-Version header was not rejected as required: ${problems.join(
+            "; "
+          )}`,
+          rejectionDetails(result, error)
+        )
+      : passedResult(
+          meta,
+          Date.now() - startedAt,
+          rejectionDetails(result, error)
+        );
+  return headerMismatchAwaitsRuling(result.status, error?.code)
+    ? markAwaitingRuling(
+        graded,
+        "PVH-A1",
+        "The server refused with HTTP 400 and -32022 (unsupported protocol version) rather than -32020 (header mismatch)"
       )
-    : passedResult(
-        meta,
-        Date.now() - startedAt,
-        rejectionDetails(result, error)
-      );
+    : graded;
 }
 
 async function runMethodHeaderMismatchCheck(
@@ -3416,10 +3429,21 @@ async function runSubscriptionAckOrderingCheck(
     );
   }
 
-  return passedResult(meta, Date.now() - startedAt, {
+  const graded = passedResult(meta, Date.now() - startedAt, {
     ...details,
     notificationCount: notifications.length,
   });
+  return subscriptionAckAwaitsRuling(
+    observation,
+    ackIndex,
+    firstNotification?.index
+  )
+    ? markAwaitingRuling(
+        graded,
+        "SUB-A1",
+        `A message carrying the subscription's ID arrived before ${SUBSCRIPTION_ACK_METHOD}, though no change notification did`
+      )
+    : graded;
 }
 
 async function runSubscriptionFilterAndTaggingCheck(
