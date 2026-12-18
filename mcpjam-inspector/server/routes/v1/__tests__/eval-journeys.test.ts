@@ -8,6 +8,9 @@ import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
 import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { buildMock, NO_REAL_SERVER } from "@mcpjam/sdk/mocks";
+import { dispatchMockInProcess } from "../../../utils/mock-servers.js";
+import { getMockInProcessHandler, registerMockInProcessHandler } from "../../../services/mock/registry.js";
 import { previewCatalogHash } from "../climb-target.js";
 import {
   getDefaultClientCapabilities,
@@ -527,12 +530,13 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
   });
   const host = vi.spyOn(hosts, "loadSuiteHostConfig").mockResolvedValue({ name: "pinned" });
   const open = vi.spyOn(hosted, "createManualHostedConnection").mockImplementation(async () => {
-    const manager = new MCPClientManager();
-    await manager.connectToServer("orders", {
+    const orders = {
       url: server.url,
       clientCapabilities: withSkillsExtensionCapability(getDefaultClientCapabilities()),
-    });
-    return { manager, body: {}, convexAuthToken: "delegated" };
+    };
+    const authorizedServerConfigs = { orders };
+    const manager = new MCPClientManager(authorizedServerConfigs, { lazyConnect: true });
+    return { manager, authorizedServerConfigs, body: {}, convexAuthToken: "delegated" };
   });
   query.mockImplementation(async (_, { skillScope }) => skillScope
     ? { ...source, inputHash: "d".repeat(64), skillScope }
@@ -573,14 +577,91 @@ it("plans and rechecks an approved Journey on the pinned connection without pref
     server.editFile("orders/lookup", "routing.md", "Beta");
     await expect(api.requestBenchmarkApproval({ projectId, ...body })).rejects.toMatchObject({ status: 409 });
     await expect(api.planEvalBenchmark({ projectId, body: saved.selection! })).rejects.toMatchObject({ status: 409 });
+    const beforeMismatch = server.received.length;
     query.mockResolvedValueOnce({ ...source, skillEndpointDigest: "c".repeat(64) });
     await expect(api.planEvalBenchmark({ projectId, body: selection })).rejects.toMatchObject({ status: 409 });
+    expect(server.received).toHaveLength(beforeMismatch);
     expect(mutation).toHaveBeenCalledTimes(2);
     expect(server.received.filter((r) => r.method === "skills/list")).toHaveLength(5);
     expect(server.received.filter((r) => r.method === "tools/list")).toHaveLength(5);
     expect(server.received.some((r) => r.method === "resources/read")).toBe(false);
   } finally {
     await server.close();
+  }
+});
+
+it("uses the pinned in-process mock and refuses changed files or a different served version", async () => {
+  vi.spyOn(tokens, "getConvexBearerForRequest").mockResolvedValue("delegated");
+  const api = client("fixture-agent");
+  const ordersMock = (text: string) => buildMock({
+    resources: {
+      "skill://orders/SKILL.md": {
+        text: "---\nname: orders\ndescription: Check an order.\n---\nRead routing.md.",
+        mimeType: "text/markdown",
+      },
+      "skill://orders/routing.md": { text, mimeType: "text/markdown" },
+    },
+  }, NO_REAL_SERVER);
+  let handler = ordersMock("Alpha");
+  let version = 2;
+  const requests: string[] = [];
+  vi.spyOn(environments, "resolveHostedSuiteEnvironment").mockResolvedValue({
+    hostId: "host", selectedServerIds: ["orders"],
+    environmentRef: { environmentId: "env", revision: 1, name: "Orders" },
+  });
+  vi.spyOn(hosts, "loadSuiteHostConfig").mockResolvedValue({ name: "pinned" });
+  vi.spyOn(hosted, "createManualHostedConnection").mockImplementation(async (_, _body, _schema, options) => {
+    expect(options?.mockPin).toEqual({ mockServerId: "orders", mockVersion: 2 });
+    expect(options?.journeyBinding?.run).toBeNull();
+    const clientCapabilities = withSkillsExtensionCapability(getDefaultClientCapabilities());
+    const orders = dispatchMockInProcess(
+      { url: "https://mock.mcpjam.invalid/orders", clientCapabilities },
+      {
+        ok: true, oauthAccessToken: "fixture-grant",
+        serverConfig: { mock: { mockId: "orders", version: 2, contentHash: "a".repeat(64), grantExpiresAt: Date.now() + 60_000 } },
+      },
+      { timeoutMs: 9000, clientCapabilities },
+      {
+        caller: { authMethod: "workos_api_key", workosUserId: "owner", mcpjamOrganizationId: "org" },
+        bearerToken: "fixture", projectId, pinnedVersion: options?.mockPin?.mockVersion,
+        journeyBinding: options?.journeyBinding, advertiseSkillsExtension: true,
+        reauthorize: vi.fn(),
+      },
+    );
+    const authorizedServerConfigs = { orders };
+    const manager = new MCPClientManager(authorizedServerConfigs, { lazyConnect: true });
+    return { manager, authorizedServerConfigs, body: {}, convexAuthToken: "delegated" };
+  });
+  query.mockImplementation(async (_, { skillScope }) => skillScope
+    ? { ...eligible, inputHash: "d".repeat(64), skillScope }
+    : eligible);
+  const previous = getMockInProcessHandler();
+  registerMockInProcessHandler(async (id, request, context) => {
+    expect(id).toBe("orders");
+    expect(context.pinnedVersion).toBe(2);
+    if (request.method === "POST") requests.push((await request.clone().json()).method);
+    const response = await handler.fetch(request);
+    const headers = new Headers(response.headers);
+    headers.set("x-mcpjam-mock-version", String(version));
+    return new Response(response.body, { status: response.status, headers });
+  });
+  try {
+    const plan = () => api.planEvalBenchmark({ projectId, body: { ...selection, discoverSkills: true } });
+    const { skillScope, planHash, inputHash } = await plan();
+    expect(skillScope?.skills[0].files).toHaveLength(2);
+    const request = () => api.requestBenchmarkApproval({ projectId, ...selection, skillScope, planHash, inputHash });
+    const ref = { requestId: "e".repeat(32) };
+    mutation.mockResolvedValueOnce(ref);
+    expect(await request()).toEqual(ref);
+    handler = ordersMock("Beta");
+    await expect(request()).rejects.toMatchObject({ status: 409 });
+    version = 3;
+    await expect(plan()).rejects.toMatchObject({ status: 409 });
+    expect(mutation).toHaveBeenCalledTimes(1);
+    expect(requests).not.toContain("resources/read");
+    expect(requests.filter((method) => method === "skills/list")).toHaveLength(3);
+  } finally {
+    registerMockInProcessHandler(previous);
   }
 });
 

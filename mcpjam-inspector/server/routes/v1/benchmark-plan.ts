@@ -7,7 +7,7 @@ import type {
 } from "@mcpjam/sdk/platform";
 import { HOSTED_MODE } from "../../config.js";
 import {
-  assertBenchmarkSkillTarget,
+  connectBenchmarkSkillTarget,
   BenchmarkSkillRefusal,
 } from "../../services/evals/benchmark-skill-scope.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
@@ -132,7 +132,7 @@ export async function planBenchmark(
   });
   if (!environment) stale();
   const { suiteId } = selection;
-  const { manager, serverNamesById } = await createManualHostedConnection(
+  const connection = await createManualHostedConnection(
     c,
     body,
     projectServerBatchSchema,
@@ -153,10 +153,16 @@ export async function planBenchmark(
       }),
     },
   );
+  const { manager, serverNamesById, authorizedServerConfigs } = connection;
   try {
     const signal = c.req.raw.signal;
-    signal.throwIfAborted();
-    assertBenchmarkSkillTarget(manager, serverId, target);
+    await connectBenchmarkSkillTarget(
+      manager,
+      serverId,
+      target,
+      authorizedServerConfigs,
+      signal,
+    );
     if (!(await manager.ensureSkillsSupport(serverId)).active) {
       if (required)
         stale("The selected host and server must both support skills.");
