@@ -38,6 +38,7 @@ vi.mock("../../browser-session-context", () => ({
     computerWidgetTools: {},
     viewTools: {},
     viewToolCalls: [],
+    viewContext: [],
     setWidgetToolCallPolicy: () => {},
     widgetRenderObservations: [],
     browserInteractionSteps: [],

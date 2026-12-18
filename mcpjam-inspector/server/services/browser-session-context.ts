@@ -72,12 +72,14 @@ import {
   type ScriptedWidgetCheck,
   type StepAssertion,
 } from "@/shared/scripted-steps";
-import {
-  VIEW_TOOL_CHECK_UNSUPPORTED,
-  type DomWidgetAssertion,
-  type InteractAction,
-  type WidgetAssertion,
+import type {
+  DomWidgetAssertion,
+  InteractAction,
+  WidgetAssertion,
 } from "@/shared/steps";
+import type { TranscriptViewContext } from "@mcpjam/sdk/predicates";
+import { checkViewToolReturned } from "../utils/view-tool-assertion";
+import { viewContextEntries } from "./evals/app-evidence";
 import {
   buildComputerUseTools,
   resolveComputerUseToolVersion,
@@ -368,6 +370,8 @@ export interface BrowserSessionContext {
    */
   drainFollowUps(signal?: AbortSignal): Promise<string[]>;
   getModelContext(): import("ai").ModelMessage | undefined;
+  /** What each App view added to the model requests so far: one entry per view per request, 16 KB a request at most. */
+  readonly viewContext: readonly TranscriptViewContext[];
   /** Runner loop bookkeeping: stamp artifacts with the active prompt turn. */
   setActivePromptIndex(promptIndex: number): void;
   /**
@@ -540,6 +544,7 @@ export async function createBrowserSessionContext(
   };
   const widgetRenderObservations: RunnerWidgetRenderObservation[] = [];
   const browserInteractionSteps: RunnerBrowserInteractionStep[] = [];
+  const viewContext: TranscriptViewContext[] = [];
   // `ui/message` follow-ups emitted by widgets during scripted replay, in
   // capture order. Drained by the runner, which replays each as a new model
   // turn (the run-side analogue of chat's `onSendFollowUp -> sendMessage`).
@@ -1319,10 +1324,18 @@ export async function createBrowserSessionContext(
     scriptedCheckFailures,
     getModelContext() {
       if (params.contextDelivery === false) return undefined;
-      return secrets.scrub(pluginModelContextMessage(
-        widgetHarnessRef.current?.getModelContexts() ?? [],
-      ));
+      const contexts = widgetHarnessRef.current?.getModelContexts() ?? [];
+      const message = secrets.scrub(pluginModelContextMessage(contexts));
+      // Called as the request is made, so this is what the model is sent.
+      if (message) viewContext.push(...viewContextEntries({
+        promptIndex: activePromptIndex,
+        contexts,
+        toolNameOf: (id) => widgetRenderObservations.find((o) => o.toolCallId === id)?.toolName,
+        scrub: secrets.scrub,
+      }));
+      return message;
     },
+    viewContext,
     async drainFollowUps(signal?: AbortSignal): Promise<string[]> {
       const receiptsCompleted = await widgetHarnessRef.current?.waitForFollowUpReceipts(signal);
       if (receiptsCompleted === false) {
@@ -1442,17 +1455,19 @@ export async function createBrowserSessionContext(
       toolName: string,
       assertion: WidgetAssertion,
     ): Promise<WidgetStepOutcome> {
-      if (assertion.kind === "viewToolReturned") {
-        return { ok: false, reason: VIEW_TOOL_CHECK_UNSUPPORTED };
-      }
+      const harness = widgetHarnessRef.current;
       const toolCallId = widgetForTool(toolName);
-      if (!toolCallId) {
+      if (!harness || !toolCallId) {
         return {
           ok: false,
           reason: !workspaceId && mountedWidget
             ? `no mounted widget for tool "${toolName}" (live widget is "${mountedWidget.toolName}")`
             : `no mounted widget for tool "${toolName}"`,
         };
+      }
+      if (assertion.kind === "viewToolReturned") {
+        // An App can show a typed secret back, so its answer is scrubbed.
+        return secrets.scrub(await checkViewToolReturned(harness, toolCallId, assertion));
       }
       return replayWidgetScriptedStep(toolCallId, {
         kind: "assert",

@@ -51,6 +51,7 @@ const harnessInstances: Array<{
   viewTools: {
     list: ReturnType<typeof vi.fn>;
     call: ReturnType<typeof vi.fn>;
+    callForCheck: ReturnType<typeof vi.fn>;
     available: boolean;
   };
   dismissWidget: ReturnType<typeof vi.fn>;
@@ -87,6 +88,7 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
         viewTools: {
           list: vi.fn().mockResolvedValue(null),
           call: vi.fn(),
+          callForCheck: vi.fn(),
           available: false,
         },
         dismissWidget: vi.fn().mockResolvedValue(undefined),
@@ -163,6 +165,8 @@ it.each([undefined, true, false])("gates eval context at the next turn with deli
     expect(options.hostCapabilities).toEqual({ updateModelContext: {} });
     if (contextDelivery === false) expect(ctx.getModelContext()).toBeUndefined();
     else expect(JSON.stringify(ctx.getModelContext())).toContain("context marker");
+    // Only context that was sent is recorded for the checks and the judge.
+    expect(ctx.viewContext).toEqual(contextDelivery === false ? [] : [{ promptIndex: 0, text: "context marker" }]);
   } finally {
     await ctx.dispose();
   }
@@ -1441,14 +1445,21 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect(assertCallArg.priorWidgetToolCalls).toEqual([checkoutCall]);
   });
 
-  it("fails a view tool check cleanly until this build can run one", async () => {
+  it("runs a view tool check against the tool's App, scrubbing a protected secret from its answer", async () => {
     rendered();
     const ctx = await createBrowserSessionContext({
       mcpClientManager: managerWithWidget(),
     });
     ctx.setKeepWidgetsMountedForSteps(true);
     await ctx.renderPinnedToolResult(renderArgs);
-    harnessInstances[0]!.getMountedWidgetId.mockReturnValue("tc-1");
+    ctx.protectSecrets([{ name: "PIN", value: "4417-9921" }]);
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId.mockReturnValue("tc-1");
+    harness.viewTools.list.mockResolvedValue({
+      viewId: "tc-1",
+      tools: [{ name: "read_view", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }],
+    });
+    harness.viewTools.callForCheck.mockResolvedValue({ content: [], structuredContent: { pin: "4417-9921" } });
     runScriptedStepImpl.mockClear();
     await expect(
       ctx.evaluateWidgetAssertion("create_view", {
@@ -1459,9 +1470,12 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      reason: "View tool checks need a newer MCPJam version.",
+      reason: 'read_view\'s answer doesn\'t contain "Checkout". The App answered {"pin":"{{secret:PIN}}"}.',
     });
+    expect(harness.viewTools.callForCheck).toHaveBeenCalledWith("tc-1", "read_view", {}, expect.any(AbortSignal));
+    expect(harness.viewTools.call).not.toHaveBeenCalled();
     expect(runScriptedStepImpl).not.toHaveBeenCalled();
+    expect(ctx.viewToolCalls).toEqual([]);
   });
 
   it("waits up to 15 s for a late app before an interact step, then fails", async () => {

@@ -42,6 +42,7 @@ import type { ServerToolSnapshot } from "../../utils/export-helpers.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
 import type { RunPinnedPluginVersion } from "./run-plugin-snapshot.js";
 import { finalizeEvalIteration } from "./finalize-iteration.js";
+import type { AppEvidence } from "./app-evidence.js";
 import { assertLiveSkillRowOpen, failLiveSkillStart, LiveSkillStartError } from "./live-skill-start.js";
 import { forgetShadowMismatchRun } from "./shadow-mismatch.js";
 import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
@@ -232,6 +233,8 @@ export type SuiteRunRecorder = {
      */
     widgetRenderObservations?: RunnerWidgetRenderObservation[];
     browserInteractionSteps?: RunnerBrowserInteractionStep[];
+    /** The iteration's App evidence. Pure pass-through. */
+    appEvidence?: AppEvidence;
     /**
      * Iteration replay `.webm` bytes. Pure pass-through to
      * `finalizeEvalIteration`, which uploads it (best-effort) alongside the
