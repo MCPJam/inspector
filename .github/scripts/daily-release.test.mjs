@@ -195,6 +195,21 @@ test("a hidden smoke failure wakes the investigation without dispatching", async
   assert.equal(result.sha, undefined);
 });
 
+test("a failed plan or notification preserves only an unclaimed request", async () => {
+  const input = { ...fixture(), context: completion() };
+  input.runs["daily-release.yml"] = [{ ...schedule, conclusion: "failure" }];
+  input.runs["main-tests.yml"] = [{ ...green, conclusion: "failure" }];
+  assert.equal((await checkDaily(input)).sha, undefined);
+  assert.match(await startDaily(input), /Waiting for green main/);
+  assert.equal(input.calls.length, 0);
+  input.runs["main-tests.yml"] = [green];
+  assert.deepEqual(await checkDaily(input), { requestId: 42, sha });
+  await startDaily(input);
+  assert.deepEqual(await checkDaily(input), {});
+  await assert.rejects(startDaily(input), /No matching/);
+  assert.equal(input.calls.length, 1);
+});
+
 test("a stale completion or missing, superseded, cancelled or rerun schedule cannot authorize a start", async () => {
   const input = { ...fixture(), context: completion() };
   assert.deepEqual(await checkDaily({ ...input, context: completion({ head_sha: "old" }) }), {});

@@ -83,8 +83,11 @@ async function pendingRequest(github, context) {
       run.run_attempt !== 1 || !run.created_at) return null;
   if (context.eventName === "schedule") {
     if (run.id !== context.runId) throw new Error("The scheduled release was superseded.");
-  } else if (!trustedCompletion(context) || run.status !== "completed" || run.conclusion !== "success") {
-    return null;
+  } else {
+    // A plan or notification can fail after the schedule records its request.
+    // The marker must still exist and every check will run again before dispatch.
+    if (!trustedCompletion(context) || run.status !== "completed" ||
+        !["success", "failure"].includes(run.conclusion)) return null;
   }
   const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
     ...context.repo, run_id: run.id, name: "pending-daily-release",
