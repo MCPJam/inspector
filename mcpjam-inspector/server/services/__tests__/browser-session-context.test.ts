@@ -1376,7 +1376,7 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      reason: "View tool checks need a newer MCPJam version.",
+      reason: "MCPJam can't run view tool checks yet.",
     });
     expect(runScriptedStepImpl).not.toHaveBeenCalled();
   });
