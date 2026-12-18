@@ -139,7 +139,7 @@ describe("finalizeEvalIteration", () => {
           attempts++;
           if (attempts === 1) {
             if (committed) saved++;
-            throw new Error("Function execution timed out after 1s");
+            throw new Error("Function execution timed out (maximum duration: 1s)");
           }
           if (!saved || !args.onlyIfActive) saved++;
         },
@@ -174,12 +174,15 @@ describe("finalizeEvalIteration", () => {
 
   test.each([
     ["OptimisticConcurrencyControlFailure", 4],
+    ["Function execution timed out (maximum duration: 1s) effort left_recording videoMeta", 4],
     ["ArgumentValidationError: extra field timeout", 1],
   ] as const)("bounds result writes for %s", async (message, count) => {
     const { client, calls } = makeClient({ updateThrows: new Error(message) });
     await finalizeEvalIteration({
       convexClient: client,
       iterationId: "iter1",
+      effort: { questions: 1, approvals: 2, clicks: 3, decisionMs: 450 },
+      status: "left_recording",
       passed: true,
       toolsCalled: [],
       usage: usageZero,
@@ -188,6 +191,13 @@ describe("finalizeEvalIteration", () => {
     expect(
       calls.filter((c) => c.ref === "testSuites:updateTestIteration"),
     ).toHaveLength(count);
+    for (const call of calls.filter((c) => c.ref === "testSuites:updateTestIteration")) {
+      expect(call.args).toMatchObject({
+        onlyIfActive: true,
+        status: "left_recording",
+        effort: { decisionMs: 450 },
+      });
+    }
     expect(calls.at(-1)?.ref).toBe("testSuites:lockEvalSession");
   });
 
@@ -1076,7 +1086,7 @@ describe("finalizeEvalIteration — infra errors", () => {
     });
     expect(sent[0]).toMatchObject({ status: "left_recording", result: "failed", effort });
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toMatchObject({ status: "completed", result: "failed" });
+    expect(sent[1]).toMatchObject({ status: "completed", result: "failed", onlyIfActive: true });
     expect(sent[1]).not.toHaveProperty("effort");
   });
 

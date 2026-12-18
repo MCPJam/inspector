@@ -1219,60 +1219,52 @@ export type FinalizeEvalIterationParams = {
   onRunDeleted?: () => void;
 };
 
-/**
- * The terminal `updateTestIteration` write. A backend that predates
- * `infraError`, `effort` or the `left_recording` status rejects it by name
- * (deploy skew): the row is then written once more without what it named —
- * `left_recording` as the `completed` it was before, a vendor video without
- * its `videoMeta` — rather than left
- * `running` for the stale sweep.
- */
 async function writeIterationResult(
   convexClient: ConvexHttpClient,
   args: Record<string, unknown> & { iterationId: string },
 ): Promise<void> {
-  const send = (payload: typeof args) =>
-    convexClient.action("testSuites:updateTestIteration" as any, payload);
-  try {
-    await retryIterationWrite(() =>
-      send({ ...args, onlyIfActive: true }),
-    ).catch((error: unknown) => {
-      // An old deployment cannot fence a replay. Send the legacy write once.
+  let payload: Record<string, unknown> = { ...args, onlyIfActive: true };
+  for (;;) {
+    const send = () =>
+      convexClient.action("testSuites:updateTestIteration" as any, payload);
+    try {
+      // A backend without the terminal guard cannot safely replay a write.
+      if (payload.onlyIfActive) await retryIterationWrite(send);
+      else await send();
+      return;
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      const message = error.message;
+      if (!message.includes("ArgumentValidationError:")) throw error;
+
+      // Convex can report one unknown field at a time. Each definitive
+      // rejection must remove a field or downgrade the new status.
+      const older = { ...payload };
+      const dropped = ["onlyIfActive", "infraError", "effort"].filter(
+        (field) =>
+          payload[field] !== undefined &&
+          (message.includes("extra field `" + field + "`") ||
+            message.includes("extra field '" + field + "'")),
+      );
+      for (const field of dropped) delete older[field];
       if (
-        error instanceof Error &&
-        /extra field .?onlyIfActive/.test(error.message)
+        payload.status === "left_recording" &&
+        /Path: \.status\s+Value: "left_recording"/.test(message)
       ) {
-        return send(args);
+        older.status = "completed";
+        dropped.push("left_recording");
       }
-      throw error;
-    });
-  } catch (caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
-    const older = { ...args };
-    const dropped = ["infraError", "effort"].filter(
-      (field) => args[field] !== undefined && message.includes(field),
-    );
-    for (const field of dropped) delete older[field];
-    if (
-      args.status === "left_recording" &&
-      message.includes("left_recording")
-    ) {
-      older.status = "completed";
-      dropped.push("left_recording");
+      if (refusedVendorVideoMeta(payload.videoMeta, error)) {
+        delete older.videoMeta;
+        dropped.push("videoMeta");
+      }
+      if (dropped.length === 0) throw error;
+      logger.warn(
+        "[evals] backend rejected newer iteration fields; writing without them",
+        { iterationId: args.iterationId, dropped },
+      );
+      payload = older;
     }
-    if (refusedVendorVideoMeta(args.videoMeta, caught)) {
-      delete older.videoMeta;
-      dropped.push("videoMeta");
-    }
-    if (dropped.length === 0) throw caught;
-    logger.warn(
-      "[evals] backend rejected newer iteration fields; writing without them",
-      {
-        iterationId: args.iterationId,
-        dropped,
-      },
-    );
-    await send(older);
   }
 }
 
