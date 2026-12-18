@@ -30,6 +30,11 @@ import {
 import { evaluateAllHosts } from "../engine";
 import { getHostProfiles } from "../profiles";
 import { HostCatalogProvider, useHostCatalog, resetHostCatalogForTests } from "../use-host-catalog";
+import {
+  beginCaniuseCatalogAnalytics,
+  resetCaniuseAnalyticsForTests,
+  settleCaniuseCatalogAnalytics,
+} from "../caniuse-analytics";
 
 const fetchMock = vi.mocked(fetchHostCompatCatalog);
 
@@ -124,6 +129,7 @@ describe("useHostCatalog", () => {
   });
   afterEach(() => {
     resetHostCatalogForTests();
+    resetCaniuseAnalyticsForTests();
     warnSpy.mockRestore();
   });
 
@@ -148,6 +154,49 @@ describe("useHostCatalog", () => {
     await waitFor(() => expect(result.current.status).toBe("live"));
     expect(result.current.source).toBe("live");
     expect(result.current.version).toBe(5);
+  });
+
+  it.each(["fallback", "error"])(
+    "flushes one early caniuse %s after consent",
+    async (status) => {
+      beginCaniuseCatalogAnalytics();
+      fetchMock.mockResolvedValue(
+        status === "fallback"
+          ? { ...liveResult(0), source: "bundled" }
+          : { ok: false, reason: "network" },
+      );
+      const { result } = renderHook(() => useHostCatalog());
+      renderHook(() => useHostCatalog());
+      await waitFor(() => expect(result.current.status).toBe(status));
+      expect(trackMock).not.toHaveBeenCalled();
+      settleCaniuseCatalogAnalytics(true);
+      settleCaniuseCatalogAnalytics(true);
+      expect(trackMock).toHaveBeenCalledOnce();
+      expect(trackMock).toHaveBeenCalledWith("host_catalog_degraded", {
+        location: "host_catalog",
+      });
+    },
+  );
+
+  it("discards a pending error on opt-out or failed initialization", async () => {
+    beginCaniuseCatalogAnalytics();
+    fetchMock.mockResolvedValue({ ok: false, reason: "network" });
+    const { result } = renderHook(() => useHostCatalog());
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    settleCaniuseCatalogAnalytics(false);
+    settleCaniuseCatalogAnalytics(true);
+    expect(trackMock).not.toHaveBeenCalled();
+  });
+
+  it("captures a late fallback immediately without catalog details", async () => {
+    beginCaniuseCatalogAnalytics();
+    settleCaniuseCatalogAnalytics(true);
+    fetchMock.mockResolvedValue({ ...liveResult(0), source: "bundled" });
+    const { result } = renderHook(() => useHostCatalog());
+    await waitFor(() => expect(result.current.status).toBe("fallback"));
+    expect(trackMock).toHaveBeenCalledWith("host_catalog_degraded", {
+      location: "host_catalog",
+    });
   });
 
   it("exposes fallback status when the proxy served its bundled fallback", async () => {

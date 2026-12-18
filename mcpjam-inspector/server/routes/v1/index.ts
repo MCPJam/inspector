@@ -35,6 +35,9 @@ import resources from "./resources.js";
 import serverSkills from "./server-skills.js";
 import exporter from "./export.js";
 import evals from "./evals.js";
+import evalPersonaAccounts from "./eval-persona-accounts.js";
+import evalCoverage from "./eval-coverage.js";
+import evalJourneys from "./eval-journeys.js";
 import clients from "./clients.js";
 import harness from "./harness.js";
 import builtInTools from "./built-in-tools.js";
@@ -186,6 +189,7 @@ for (const family of ["tools", "resources", "prompts"] as const) {
  * the mounts, so a refused launch reaches no router.
  */
 export const V1_EVAL_LAUNCH_ROUTES = [
+  "/projects/:projectId/climbs/:climbId/launch",
   "/projects/:projectId/eval-runs",
   "/projects/:projectId/eval-run-groups",
   "/projects/:projectId/eval-runs/:runId/rerun",
@@ -226,6 +230,9 @@ v1.route("/", resources);
 v1.route("/", serverSkills);
 v1.route("/", exporter);
 v1.route("/", evals);
+v1.route("/", evalPersonaAccounts);
+v1.route("/", evalCoverage);
+v1.route("/", evalJourneys);
 v1.route("/", readiness);
 // Evaluation report PDFs (guest-DENIED: a report belongs to a project member).
 v1.route("/", reportExport);

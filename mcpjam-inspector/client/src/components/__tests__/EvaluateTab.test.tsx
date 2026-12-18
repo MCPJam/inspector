@@ -4,6 +4,7 @@ import {
   writeEvalServerPreviewDraft,
 } from "../evaluate/eval-server-preview-state";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -1795,6 +1796,40 @@ describe("EvaluateTab", () => {
         error: { code: "unsupported_in_mode" },
       });
       expect(mocks.handleRerun).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["previewTab=benchmarks&benchmark=suite-a", "review", true],
+      ["previewTab=experiments&climb=c1", "review", true],
+      ["", "review", false],
+      ["previewTab=benchmarks&benchmark=suite-a", undefined, false],
+    ] as const)("limits snapshot outcomes for %s in %s", async (hint, view, blind) => {
+      mocks.route.current = { type: "run-detail", suiteId: "suite-a", runId: "r1", view };
+      const run = {
+        _id: "r1", status: "completed", completedAt: 1,
+        summary: { passed: 1, failed: 2, passRate: 33 },
+      };
+      const state = makeQueryState("suite-a");
+      state.sortedSuites[0].latestRun = run;
+      mocks.useEvalQueries.mockReturnValue({ ...state, runsForSelectedSuite: [run] });
+      render(
+        <MemoryRouter initialEntries={[`/evaluate/suite/suite-a/runs/r1?${hint}`]}>
+          <EvaluateTab projectId="ws-1" />
+        </MemoryRouter>,
+      );
+      const snapshot = await readSurfaceSnapshot("evals");
+      expect(snapshot).toMatchObject({ ok: true, data: { currentRun: { id: "r1" } } });
+      if (blind) {
+        expect(JSON.stringify(snapshot)).not.toMatch(/passRate|summary|totals|passed|failed/);
+      } else {
+        expect(snapshot).toMatchObject({ data: {
+          currentRun: { summary: run.summary },
+          suites: expect.arrayContaining([expect.objectContaining({
+            totals: state.sortedSuites[0].totals,
+            latestRun: expect.objectContaining({ passRate: 33 }),
+          })]),
+        } });
+      }
     });
 
     it("snapshot reports redacted suite state — names, ids, quota, and counters only", async () => {

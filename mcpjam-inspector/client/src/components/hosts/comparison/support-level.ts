@@ -14,7 +14,11 @@
  */
 
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
-import { extensionProbeNotes, extensionSupportLevel } from "./caniuse-extension-probes";
+import {
+  extensionProbeNotes,
+  extensionSupportLevel,
+  usesTasksDeclaration,
+} from "./caniuse-extension-probes";
 import type { ExtensionProbeResult } from "@mcpjam/sdk/host-compat";
 import {
   fieldDiverges,
@@ -99,6 +103,9 @@ export function getSupportLevel(
       return map[value] ?? "neutral";
     }
     case "extension-probe":
+      if (field.kind.extension === "tasks" && usesTasksDeclaration(cfg)) {
+        return "supported";
+      }
       return extensionSupportLevel(value as ExtensionProbeResult | undefined);
     case "mode-set": {
       // Aggregate a set of modes into one level: all candidates present →

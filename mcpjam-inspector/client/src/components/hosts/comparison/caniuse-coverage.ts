@@ -77,9 +77,14 @@ export function capabilityCoverage(
   subjects: readonly HostComparisonSubject[],
   slice?: string,
 ) {
+  const isFrameNesting = field.id === "sandbox.doubleIframed";
   const results = capabilityResults(
     field,
-    subjects.filter(({ hostId }) => hostId !== BASELINE),
+    subjects.filter(({ hostId, config }) =>
+      isFrameNesting
+        ? (config as HostConfigDtoWithCatalogFacts).rendersMcpApps === true
+        : hostId !== BASELINE,
+    ),
     slice,
   );
   const { reporting, eventsMode } = results;
@@ -102,6 +107,9 @@ export function capabilityCoverage(
   const published = probedRows.filter(({ status }) => status !== "untested").length;
   return {
     rows,
+    messageField: field.id.startsWith("appsCap.messageContent.") ? field.id : undefined,
+    isContextDelivery: field.id === "appsCap.contextDelivery",
+    isFrameNesting,
     probedRows,
     full,
     probed,
@@ -118,7 +126,8 @@ export function capabilityCoverage(
 
 export type CapabilityCoverage = ReturnType<typeof capabilityCoverage>;
 
-export function capabilityClientAction({ reporting, protocolVersion, eventsMode }: CapabilityCoverage) {
+export function capabilityClientAction({ reporting, protocolVersion, eventsMode, messageField }: CapabilityCoverage) {
+  if (messageField) return "declare this content type";
   if (reporting) return "report a value";
   if (protocolVersion !== null) {
     return protocolVersion ? "support this protocol version" : "list a supported version";

@@ -8,7 +8,11 @@ import {
 } from "react";
 import { useMutation } from "convex/react";
 import { getFunctionName } from "convex/server";
-import type { EventsSupportHost } from "@mcpjam/sdk/browser";
+import {
+  describeModeRefusal,
+  subscribableModes,
+  type EventsSupportHost,
+} from "@mcpjam/sdk/browser";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import { useEventsEnabledState } from "@/hooks/useEventsEnabled";
 import { useEventsAccess } from "@/hooks/use-events-access";
@@ -74,6 +78,11 @@ export interface ServerEventCatalog {
   error?: string;
 }
 
+const CLIENT_LOADING =
+  "Client settings are still loading. Try again in a moment.";
+const CLIENT_CHANGED =
+  "The client changed. Connect the event again for the selected client.";
+
 function useRuntime(
   projectId: string | null,
   activeHostId: string | null,
@@ -88,13 +97,18 @@ function useRuntime(
   const enabled = featureEnabled && (!hosted || !!access);
   // A chat's subscriptions, from the pane or the agent, are made as the
   // chat's client, so the backend checks the modes that client receives.
-  const host = useEventsHost({
+  const { choice } = useEventsHost({
     hosted,
     projectId: enabled ? projectId : null,
     activeHostId,
     activeHost,
     subscribeAsActiveClient: true,
-  }).choice;
+  });
+  // The client list can resolve before the selected client's full settings.
+  const host =
+    activeHostId !== null && !activeHost && !choice?.missing
+      ? undefined
+      : choice;
   const scope = `${projectId}:${activeHostId}:${enabled}:${access?.scope ?? ""}`;
   const [storedBindings, setBindings] = useState<PlaygroundEventBinding[]>([]);
   const bindings = storedBindings.filter(
@@ -132,8 +146,16 @@ function useRuntime(
     enabled && hosted && projectId ? { projectId } : "skip",
   );
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
-  const current = useRef({ bindings, servers: state.servers, scope });
-  current.current = { bindings, servers: state.servers, scope };
+  const current = useRef({ bindings, servers: state.servers, scope, host });
+  current.current = { bindings, servers: state.servers, scope, host };
+
+  const currentHost = () => {
+    const latest = current.current;
+    if (latest.scope !== scope || latest.host?.missing)
+      throw new Error(CLIENT_CHANGED);
+    if (!latest.host) throw new Error(CLIENT_LOADING);
+    return latest.host;
+  };
   const alive = useRef(true);
   const lifecycle = useRef(0);
   const catalogRevision = useRef(0);
@@ -338,13 +360,6 @@ function useRuntime(
     value: SubscribeFormValue,
     options: AddEventOptions,
   ) => {
-    if (
-      !host ||
-      host.missing ||
-      current.current.servers[server.serverName]?.connectionStatus !==
-        "connected"
-    )
-      throw new Error("Reconnect the server before connecting an event.");
     const ownerScope = scope;
     const generation = lifecycle.current;
     const targetAgent = useEventAgentBridge.getState().agent;
@@ -361,16 +376,41 @@ function useRuntime(
     // makes it "busy"; each event turn still checks the agent when it lands.
     if (targetAgent.blockedReason && !options.fromAgent)
       throw new Error(targetAgent.blockedReason);
-    const isCurrent = () =>
-      alive.current &&
-      generation === lifecycle.current &&
-      current.current.scope === ownerScope &&
-      useEventAgentBridge.getState().agent?.scope === targetAgent.scope;
-    const afterSeq = await watermark();
-    if (!isCurrent())
-      throw new Error(
-        "The client changed. Connect the event again for the selected client.",
+    const assertOwner = () => {
+      if (
+        !alive.current ||
+        generation !== lifecycle.current ||
+        current.current.scope !== ownerScope ||
+        useEventAgentBridge.getState().agent?.scope !== targetAgent.scope
+      )
+        throw new Error(CLIENT_CHANGED);
+    };
+    const requireDelivery = () => {
+      assertOwner();
+      const client = currentHost();
+      if (
+        current.current.servers[server.serverName]?.connectionStatus !==
+        "connected"
+      )
+        throw new Error("Reconnect the server before connecting an event.");
+      // A saved client can change modes without changing its ID during a feed read.
+      const available = subscribableModes({
+        host: null,
+        hostModes: client.modes,
+        eventModes: event.delivery,
+        runtime: hosted ? "hosted" : "local",
+      });
+      const reason = describeModeRefusal(
+        value.mode,
+        available,
+        client.name,
+        client.harnessName,
       );
+      if (reason) throw new Error(reason);
+      return client;
+    };
+    requireDelivery();
+    const afterSeq = await watermark();
     let subscription: EventsSubscriptionView;
     if (hosted) {
       const serverId = resolveHostedEventsServerId(server.serverName);
@@ -379,10 +419,7 @@ function useRuntime(
           "Save the server in this project before connecting an event.",
         );
       const descriptor = await buildHostedEventDescriptor(event);
-      if (!isCurrent())
-        throw new Error(
-          "The client changed. Connect the event again for the selected client.",
-        );
+      const client = requireDelivery();
       // The pane and the agent's tools show `error.message`; a backend
       // refusal (such as this event already subscribed under another client)
       // keeps its sentence elsewhere, so pass that sentence on.
@@ -392,7 +429,7 @@ function useRuntime(
         eventName: event.name,
         arguments: value.arguments,
         mode: value.mode,
-        hostId: host.id,
+        hostId: client.id,
         locality: "hosted",
         protocolVersion: server.catalog?.protocolVersion,
         descriptor,
@@ -407,6 +444,7 @@ function useRuntime(
       subscription = hostedSubscriptionRowToView(row);
       feed.refreshToken();
     } else {
+      const client = requireDelivery();
       subscription = await createLocalEventSubscription({
         ...(projectId ? { projectId } : {}),
         serverId: server.serverName,
@@ -414,9 +452,13 @@ function useRuntime(
         arguments: value.arguments,
         mode: value.mode,
         host:
-          host.id === null
+          client.id === null
             ? null
-            : { id: host.id, name: host.name, eventDeliveryModes: host.modes },
+            : {
+                id: client.id,
+                name: client.name,
+                eventDeliveryModes: client.modes,
+              },
         ...(value.receiver ? { receiver: value.receiver } : {}),
         ...(value.maxAgeMs !== undefined ? { maxAgeMs: value.maxAgeMs } : {}),
         ...(value.ttlMs !== undefined ? { ttlMs: value.ttlMs } : {}),
@@ -425,10 +467,8 @@ function useRuntime(
           : {}),
       });
     }
-    if (!isCurrent())
-      throw new Error(
-        "The client changed. Connect the event again for the selected client.",
-      );
+    // A disconnect after creation should still leave the connection visible.
+    assertOwner();
     return { subscription, afterSeq, targetAgent, ownerScope };
   };
   /**
@@ -547,6 +587,7 @@ function useRuntime(
         "Select an agent and reconnect the server before connecting a test event.",
       );
     if (target.blockedReason) throw new Error(target.blockedReason);
+    currentHost();
     const id = crypto.randomUUID();
     setBindings((previous) => [
       ...previous,
@@ -657,10 +698,18 @@ function useRuntime(
     host,
     hosted,
     bindings,
-    catalogs,
-    loading,
+    catalogs: host ? catalogs : [],
+    loading: loading || !host,
     refresh,
-    loadCatalog,
+    loadCatalog: async (serverName: string): Promise<ServerEventCatalog> => {
+      if (!host) return { serverName, error: CLIENT_LOADING };
+      const entry = await loadCatalog(serverName);
+      if (current.current.scope !== scope)
+        return { serverName, error: CLIENT_CHANGED };
+      return current.current.host
+        ? entry
+        : { serverName, error: CLIENT_LOADING };
+    },
     add,
     retarget,
     /** The live connections, ahead of the next render. */

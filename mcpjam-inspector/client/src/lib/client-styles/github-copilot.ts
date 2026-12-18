@@ -1,7 +1,12 @@
 import type { McpUiStyles } from "@modelcontextprotocol/ext-apps/app-bridge";
-import { getGithubCopilotStyleVariables } from "@mcpjam/sdk/host-config/templates";
+import {
+  GITHUB_COPILOT_FONT_CSS,
+  getGithubCopilotStyleVariables,
+} from "@mcpjam/sdk/host-config/templates";
 import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
 import githubCopilotLogoLight from "/github_copilot_logo_light.png";
+import githubDesktopLogoDark from "/github_desktop_logo_dark.png";
+import githubDesktopLogoLight from "/github_desktop_logo_light.png";
 import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import {
   CHATGPT_FONT_CSS,
@@ -14,12 +19,19 @@ import type { HostStyleDefinition } from "./types";
 export function githubCopilotStyles(
   base: HostStyleDefinition["chatUi"],
 ): HostStyleDefinition[] {
-  const chatUi = {
-    ...base,
+  const cliMark = {
     logoSrc: githubCopilotLogoLight,
     logoSrcByTheme: {
       light: githubCopilotLogoLight,
       dark: githubCopilotLogoDark,
+    },
+  };
+  // Desktop uses the GitHub mark. The CLI keeps the Copilot headphones.
+  const desktopMark = {
+    logoSrc: githubDesktopLogoDark,
+    logoSrcByTheme: {
+      light: githubDesktopLogoDark,
+      dark: githubDesktopLogoLight,
     },
   };
   return [
@@ -28,7 +40,7 @@ export function githubCopilotStyles(
       mcp: {
         protocolOverride: UIType.MCP_APPS,
         platform: "desktop",
-        fontCss: "",
+        fontCss: GITHUB_COPILOT_FONT_CSS,
         ...HOST_STYLE_CAPABILITIES["github-copilot"],
         // The bridge type requires a complete palette. Preserve the 69 keys
         // Desktop supplied so apps still exercise their own fallback values.
@@ -38,7 +50,8 @@ export function githubCopilotStyles(
         },
       },
       chatUi: {
-        ...chatUi,
+        ...base,
+        ...desktopMark,
         label: "GitHub Copilot Desktop",
         shortLabel: "GitHub Copilot Desktop",
         pickerDescription: "Inline and fullscreen MCP Apps on macOS",
@@ -54,7 +67,8 @@ export function githubCopilotStyles(
         resolveStyleVariables: getChatGPTStyleVariables,
       },
       chatUi: {
-        ...chatUi,
+        ...base,
+        ...cliMark,
         label: "GitHub Copilot CLI",
         shortLabel: "GitHub Copilot CLI",
         pickerDescription: "GitHub Copilot CLI in a hosted sandbox",

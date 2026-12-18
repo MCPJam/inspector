@@ -9,6 +9,7 @@
 import type { ReactNode } from "react";
 import type { UserValueStage } from "@mcpjam/sdk/contract";
 import { cn } from "@/lib/utils";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 
 export function ScorecardGroupSection({
   stage,
@@ -57,26 +58,12 @@ export function ScorecardGroupSection({
         >
           {label}
           {state ? (
-            <span
+            <ResultBadge
+              tone={state.tone}
               data-testid="scorecard-group-state"
-              className={cn(
-                report
-                  ? "rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                  : "font-normal",
-                state.tone === "failed" &&
-                  (report
-                    ? "bg-destructive/10 text-destructive"
-                    : "text-destructive"),
-                state.tone === "passed" &&
-                  (report ? "bg-success/15 text-foreground" : "text-success"),
-                state.tone === "neutral" &&
-                  (report
-                    ? "bg-muted text-muted-foreground"
-                    : "text-muted-foreground"),
-              )}
             >
               {state.label}
-            </span>
+            </ResultBadge>
           ) : null}
         </h4>
         <p

@@ -303,7 +303,7 @@ describe("abort plumbing", () => {
     expect(sandboxState.run).toHaveBeenLastCalledWith(
       "node client.mjs",
       expect.objectContaining({ envs: expect.objectContaining({
-        NODE_EXTRA_CA_CERTS: "/usr/local/share/ca-certificates/e2b-ca.crt",
+        NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
       }) }),
     );
     await session.run({ command: "node custom.mjs", env: {
@@ -466,6 +466,14 @@ describe("bridge spawn", () => {
       `--bridge-state-dir '${STATE_DIR}'`,
     env: { BRIDGE_WS_PORT: "0", BRIDGE_CHANNEL_TOKEN: "t" },
   };
+
+  it("starts the Node bridge with the sandbox's system CA bundle", async () => {
+    const session = await provider().createSession();
+    await session.spawn(bridgeSpawn);
+    expect(sandboxState.run.mock.calls.at(-1)?.[1]).toMatchObject({
+      envs: { NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
+    });
+  });
 
   it("lets each bridge bind a port of its own", async () => {
     // A bridge outlives its turn. On one fixed port, a chat whose bridge is

@@ -1,3 +1,4 @@
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import {
   useCallback,
   useEffect,
@@ -849,6 +850,7 @@ function ThemeToggleButton() {
 }
 
 export function NotifyButton({ footer = false }: { footer?: boolean }) {
+  const mode = useCaniuseMode();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<
@@ -901,7 +903,7 @@ export function NotifyButton({ footer = false }: { footer?: boolean }) {
         {!footer && <Bell className="size-3.5" />}
         <span>{footer ? "Notify Me" : "Notify"}</span>
       </Button>
-      <DialogContent className={cn("sm:max-w-[420px]", footer && "dark caniuse-dialog border-0 text-foreground")}>
+      <DialogContent className={cn("sm:max-w-[420px]", footer && [mode, "caniuse-dialog border-0 text-foreground"])}>
         {status === "succeeded" ? (
           <>
             <DialogHeader>
@@ -964,6 +966,7 @@ export function NotifyButton({ footer = false }: { footer?: boolean }) {
 }
 
 export function ReportInconsistencyDialog({ footer = false }: { footer?: boolean }) {
+  const mode = useCaniuseMode();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<
@@ -1014,7 +1017,7 @@ export function ReportInconsistencyDialog({ footer = false }: { footer?: boolean
         {!footer && <Flag className="size-3.5" />}
         <span>Report</span>
       </Button>
-      <DialogContent className={cn("sm:max-w-[440px]", footer && "dark caniuse-dialog border-0 text-foreground")}>
+      <DialogContent className={cn("sm:max-w-[440px]", footer && [mode, "caniuse-dialog border-0 text-foreground"])}>
         {status === "succeeded" ? (
           <>
             <DialogHeader>
@@ -1430,6 +1433,7 @@ export function ShareComparisonDialog({
   copyOnShare?: boolean;
   iconOnly?: boolean;
 }) {
+  const mode = useCaniuseMode();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -1485,12 +1489,12 @@ export function ShareComparisonDialog({
       {copyOnShare ? (
         <Tooltip open={!open && (copied || tooltipOpen)} onOpenChange={setTooltipOpen}>
           <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-          <TooltipContent side="top" sideOffset={6} variant="muted" className="dark">
+          <TooltipContent side="top" sideOffset={6} variant="muted" className={mode}>
             {copied ? "Link copied" : "Copy a link to this exact comparison"}
           </TooltipContent>
         </Tooltip>
       ) : trigger}
-      <DialogContent className={cn("sm:max-w-[460px]", copyOnShare && "dark caniuse-dialog border-0 text-foreground")}>
+      <DialogContent className={cn("sm:max-w-[460px]", copyOnShare && [mode, "caniuse-dialog border-0 text-foreground"])}>
         <DialogHeader>
           <DialogTitle>Share this comparison</DialogTitle>
           <DialogDescription>
