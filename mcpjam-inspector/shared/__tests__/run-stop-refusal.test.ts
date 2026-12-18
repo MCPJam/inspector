@@ -141,6 +141,42 @@ describe("runStopRefusal — the harness model proxy", () => {
     });
   });
 
+  // The final admission names every refusal `spend_admission`; only a terminal
+  // one has a step recorded with it.
+  it.each([
+    ["allowance_exhausted", "upgrade_plan", "caller"],
+    ["insufficient_for_request", "buy_credits", "owner_or_admin"],
+    ["budget_reached", "raise_budget", "owner_or_admin"],
+  ])(
+    "stops on a final admission refusal for %s with its step",
+    (reason, action, actor) => {
+      const recovery = { version: 1, reason, action, actor };
+      expect(runStopRefusal(proxyTurn("spend_admission", recovery))).toEqual({
+        recovery,
+      });
+    },
+  );
+
+  it("never carries a purchase step on a budget refused at final admission", () => {
+    const turn = proxyTurn("spend_admission", {
+      version: 1,
+      reason: "budget_reached",
+      action: "buy_credits",
+      actor: "caller",
+    });
+    expect(runStopRefusal(turn)?.recovery?.action).toBe("raise_budget");
+  });
+
+  it("does not stop on a final admission refusal whose step is to wait", () => {
+    const turn = proxyTurn("spend_admission", {
+      version: 1,
+      reason: "holds_committed",
+      action: "wait",
+      actor: "caller",
+    });
+    expect(runStopRefusal(turn)).toBeUndefined();
+  });
+
   it("does not stop on a hold: in-flight credits settle in seconds", () => {
     const turn = {
       message: "API Error: 409",

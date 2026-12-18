@@ -8,6 +8,7 @@ describe("resumeRefusalError", () => {
       ["RESUME_NOTHING_TO_RESUME", 409, ErrorCode.CONFLICT],
       ["RESUME_SOURCE_NOT_FOUND", 404, ErrorCode.NOT_FOUND],
       ["RESUME_SOURCE_STILL_RUNNING", 409, ErrorCode.CONFLICT],
+      ["RESUME_LIVE_SKILLS_UNSUPPORTED", 409, ErrorCode.CONFLICT],
       ["RESUME_SCOPE_CONFLICT", 400, ErrorCode.VALIDATION_ERROR],
     ];
     for (const [code, status, errorCode] of cases) {

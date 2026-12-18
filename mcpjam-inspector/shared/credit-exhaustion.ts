@@ -307,9 +307,31 @@ const spendLimitRecovery = (
 };
 
 /**
- * A refusal that stops a run: credit exhaustion, a spend budget, or a locked
- * wallet, with the step to recover. `undefined` for anything else, a hold
- * included. The step is read only off a refusal already known to be MCPJam's.
+ * The step of a call the harness model proxy refused at its final admission.
+ * `spend_admission` covers a temporary credit hold and a terminal refusal
+ * alike; the proxy records a step only for the terminal one, so a refusal
+ * without one, or whose step is to wait, is a hold and stops nothing.
+ */
+const spendAdmissionRecovery = (value: unknown): CreditRecovery | undefined => {
+  if (isHoldRefusal(value)) return undefined;
+  const refusedAtAdmission = someNested(
+    value,
+    (item) =>
+      !!item &&
+      typeof item === "object" &&
+      (item as Record<string, unknown>).code === "spend_admission",
+  );
+  if (!refusedAtAdmission) return undefined;
+  const recovery = creditRecoveryOfRefusal(value);
+  if (!recovery || recovery.action === "wait") return undefined;
+  return spendLimitStepOf(recovery) ?? recovery;
+};
+
+/**
+ * A refusal that stops a run: credit exhaustion, a spend budget, a locked
+ * wallet, or a terminal refusal at the proxy's final admission, with the step
+ * to recover. `undefined` for anything else, a hold included. The step is read
+ * only off a refusal already known to be MCPJam's.
  */
 export function runStopRefusal(
   value: unknown,
@@ -319,9 +341,10 @@ export function runStopRefusal(
     return recovery ? { recovery } : {};
   }
   const limit = spendLimitOf(value);
-  return limit
-    ? { recovery: spendLimitRecovery(limit, creditRecoveryOfRefusal(value)) }
-    : undefined;
+  const recovery = limit
+    ? spendLimitRecovery(limit, creditRecoveryOfRefusal(value))
+    : spendAdmissionRecovery(value);
+  return recovery && { recovery };
 }
 
 /**

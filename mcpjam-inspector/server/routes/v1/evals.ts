@@ -184,6 +184,7 @@ import {
   resumeKeyStartedRunId,
 } from "../../services/evals/resume-source.js";
 import {
+  keyedResumeReceipt,
   readRunResumeSelection,
   resumeTargetFor,
 } from "./eval-resume.js";
@@ -4927,32 +4928,43 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
       suiteId,
       "preflight",
     );
-    const sourceRun = await readResumeSourceRun(
+    const resumeSource = await readResumeSourceRun(
       convexAuthToken,
       projectId,
       suiteId,
       body.resumeFromRunId,
-    ).catch(async (error: unknown) => {
-      // The backend returns a keyed retry's run before it reads the source,
-      // so a source deleted since the first launch must not refuse it here:
-      // the retry takes the target of the run its key already started.
-      if (
-        !(error instanceof WebRouteError) ||
-        error.details?.reason !== "RESUME_SOURCE_NOT_FOUND"
-      ) {
-        throw error;
-      }
-      const startedRunId = await resumeKeyStartedRunId(
-        createConvexClient(convexAuthToken),
-        body.idempotencyKey,
-        suiteId,
-      );
-      if (!startedRunId) throw error;
-      return readSourceRun(convexAuthToken, projectId, startedRunId);
-    });
+    ).then(
+      (run) => ({ run, keyed: false }),
+      async (error: unknown) => {
+        // The backend returns a keyed retry's run before it reads the source,
+        // so a source deleted since the first launch must not refuse it here.
+        if (
+          !(error instanceof WebRouteError) ||
+          error.details?.reason !== "RESUME_SOURCE_NOT_FOUND"
+        ) {
+          throw error;
+        }
+        const startedRunId = await resumeKeyStartedRunId(
+          createConvexClient(convexAuthToken),
+          body.idempotencyKey,
+          suiteId,
+        );
+        if (!startedRunId) throw error;
+        return {
+          run: await readSourceRun(convexAuthToken, projectId, startedRunId),
+          keyed: true,
+        };
+      },
+    );
+    // A replay executes nothing, so the retry gets the run its key started.
+    // Checking that run's target against the suite as it is now could refuse
+    // a run that already exists.
+    if (resumeSource.keyed) {
+      return v1Resource(c, keyedResumeReceipt(resumeSource.run), 202);
+    }
     Object.assign(
       body,
-      resumeTargetFor(suite, sourceRun, suiteEnvironmentIds(suite)),
+      resumeTargetFor(suite, resumeSource.run, suiteEnvironmentIds(suite)),
     );
   }
 

@@ -1047,11 +1047,18 @@ describe("v1 write routes", () => {
 
       describe("a resume that names no target", () => {
         const SOURCE_RUN_ID = "runsrcxxxxxxxxxxxxxxxxxxxxxxxxxx";
+        const RESUMABLE = {
+          "testSuites:getTestSuiteRunResumeSelection": () => ({
+            caseIds: ["case_a"],
+            totalCaseCount: 1,
+          }),
+        };
         function mockResume(
           attached: string[],
           sourceEnvironmentId: string,
         ): void {
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuite": () => ({
               ...SUITE_DOC,
               environmentIds: attached,
@@ -1114,6 +1121,7 @@ describe("v1 write routes", () => {
         it("keeps a named host that is the suite's only attachment", async () => {
           mockHappyCreate();
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuite": () => ({
               ...SUITE_DOC,
               hostAttachments: [
@@ -1157,6 +1165,7 @@ describe("v1 write routes", () => {
         it("connects the servers a default-host source ran on", async () => {
           mockHappyCreate();
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuiteRun": () => ({
               ...RUN_DOC,
               _id: SOURCE_RUN_ID,
@@ -1201,6 +1210,7 @@ describe("v1 write routes", () => {
           // saved selection and the run's snapshot carries only those ids.
           mockHappyCreate();
           mockConvexQueries({
+            ...RESUMABLE,
             "testSuites:getTestSuiteRun": () => ({
               ...RUN_DOC,
               _id: SOURCE_RUN_ID,
@@ -1278,6 +1288,38 @@ describe("v1 write routes", () => {
           });
         });
 
+        it("refuses a finished source too large to list its cases before planning accounts", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+            }),
+            "testSuites:getTestSuiteRunResumeSelection": () => null,
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(409);
+          const body = (await res.json()) as { details?: { reason?: string } };
+          expect(body.details?.reason).toBe("RESUME_SOURCE_TOO_LARGE");
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
         const KEYED_RUN_ID = "runkeyedxxxxxxxxxxxxxxxxxxxxxxxx";
         function mockKeyedRetry(
           suite: Record<string, unknown>,
@@ -1342,11 +1384,14 @@ describe("v1 write routes", () => {
           const res = await postKeyedRetry();
 
           expect(res.status).toBe(202);
-          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
-            resumeFromRunId: SOURCE_RUN_ID,
-            idempotencyKey: "resume-retry-1",
-            serverIds: ["s_echo"],
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            status: "running",
+            deduped: true,
+            servers: [{ id: "s_echo", name: "echo" }],
+            environment: null,
           });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
         });
 
         it("returns a keyed retry's run on a multi-environment suite after its source is deleted", async () => {
@@ -1372,10 +1417,37 @@ describe("v1 write routes", () => {
           const res = await postKeyedRetry();
 
           expect(res.status).toBe(202);
-          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
-            environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            idempotencyKey: "resume-retry-1",
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            deduped: true,
+            environment: { id: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
           });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it("returns a keyed retry's default-host run after its source is deleted and environments are attached", async () => {
+          mockHappyCreate();
+          mockKeyedRetry(
+            {
+              ...SUITE_DOC,
+              environmentIds: [
+                "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              ],
+            },
+            { status: "running", configSnapshot: {} },
+          );
+
+          const res = await postKeyedRetry();
+
+          expect(res.status).toBe(202);
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            deduped: true,
+            servers: [],
+            environment: null,
+          });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
         });
 
         it("refuses a host run whose host was swapped for an environment", async () => {
