@@ -603,3 +603,13 @@ it("uses the saved persona ID after creation, then creates a goal for that perso
     }),
   );
 });
+
+it("keeps saved HTTP citations readable but not clickable", () => {
+  const url = "http://example.org/legacy";
+  render(panel(undefined, "Exhausted", [head], people, [
+    { ...goals[0], sources: [{ title: "Legacy docs", url }] },
+  ]));
+  fireEvent.click(screen.getByText("View Journeys"));
+  expect(screen.getByText(/Legacy docs/)).toHaveTextContent(url);
+  expect(screen.queryByRole("link", { name: /Legacy docs/ })).toBeNull();
+});

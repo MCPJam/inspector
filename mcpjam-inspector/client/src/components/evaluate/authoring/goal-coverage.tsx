@@ -100,9 +100,8 @@ function GoalRow({
       {profile && goal.name && goal.name !== goal.goal && (
         <p className="wrap-anywhere">{goal.goal}</p>
       )}
-      {goal.sources
-        ?.filter(({ url }) => isSafeExternalLinkUrl(url))
-        .map(({ url, title }, index) => (
+      {goal.sources?.map(({ url, title }, index) =>
+        isSafeExternalLinkUrl(url) ? (
           <a
             key={index}
             href={url}
@@ -112,7 +111,12 @@ function GoalRow({
           >
             {title || url}
           </a>
-        ))}
+        ) : (
+          <span key={index} className="block text-xs wrap-anywhere">
+            {title && title !== url ? `${title}: ` : null}{url}
+          </span>
+        ),
+      )}
       {saved.map((head) => (
         <Button
           key={head.scenarioId}
