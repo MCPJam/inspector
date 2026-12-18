@@ -2,21 +2,22 @@ import type { EvalSuiteRun } from "../evals/types";
 
 type Cleanup = NonNullable<EvalSuiteRun["fixtureCleanup"]>;
 
-function status({ phase, reason, failedAssertions }: Cleanup) {
-  switch (phase) {
+function quarantineReason({ reason, failedAssertions }: Cleanup) {
+  if (reason === "timeout" || failedAssertions?.includes("recovery_deadline"))
+    return "The reset timed out.";
+  if (failedAssertions?.includes("first_unfinished"))
+    return "MCPJam couldn’t verify the first task was reset.";
+  if (failedAssertions?.includes("second_unfinished"))
+    return "MCPJam couldn’t verify the second task was reset.";
+  return "MCPJam couldn’t verify the reset.";
+}
+
+function status(cleanup: Cleanup) {
+  switch (cleanup.phase) {
     case "verified":
       return "Reset verified";
     case "quarantined":
-      if (
-        reason === "timeout" ||
-        failedAssertions?.includes("recovery_deadline")
-      )
-        return "Account quarantined. The reset timed out.";
-      if (failedAssertions?.includes("first_unfinished"))
-        return "Account quarantined. Couldn’t verify the first task was reset.";
-      if (failedAssertions?.includes("second_unfinished"))
-        return "Account quarantined. Couldn’t verify the second task was reset.";
-      return "Account quarantined. Couldn’t verify the reset.";
+      return `Account quarantined. ${quarantineReason(cleanup)} Ask the project owner to verify the reset before using this account again.`;
     case "verifying":
       return "Checking reset…";
     case "restoring":

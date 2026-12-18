@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { ConvexError } from "convex/values";
+import isEqual from "fast-deep-equal";
 import { Button } from "@mcpjam/design-system/button";
 import { DialogFooter } from "@mcpjam/design-system/dialog";
 import { FieldError } from "@mcpjam/design-system/field-error";
@@ -19,7 +20,7 @@ import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import { JOURNEY_TARGET_GUIDANCE } from "@/shared/journey-target-guidance";
 import type { BenchmarkCase } from "./authoring/journey-pin-api";
 import { JourneyTestAccounts } from "./authoring/persona-test-accounts";
-import { TestAccountReview } from "./test-account-review";
+import { TestAccountReview, useTestAccountReview } from "./test-account-review";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
   journeyRunAttemptScope, journeyRunSelection, type JourneyRunAttempt,
@@ -53,6 +54,18 @@ function launchRefusal(error: unknown, environmentRevision?: number): ReviewFail
     return "The environment or grading changed. Review the updated estimate before selecting Run.";
   }
   return launchRefusals.get(error.code);
+}
+
+function isTestAccountScript(steps: TestStep[]) {
+  const [call, check] = steps;
+  if (call?.kind !== "toolCall" || call.toolName !== "complete_first" ||
+    call.approval === "deny" || !isEqual(call.arguments, {})) return false;
+  return steps.length === 1 || (
+    steps.length === 2 && check.kind === "assert" &&
+    isEqual(check.assertion, {
+      type: "toolCalledWith", toolName: call.toolName, args: { args: {} },
+    })
+  );
 }
 
 export function JourneyRunReview({
@@ -111,13 +124,15 @@ export function JourneyRunReview({
   const [failure, setFailure] = useState<ReviewFailure | null>(null);
   const rejected = failure !== null && typeof failure !== "string" && failure.unsupportedRevision === target?.revision;
   const quote = useJourneyRunCostEstimate(awaitingConfirmation || rejected ? null : selection, target?.revision, refresh);
-  const step = steps[0];
-  const accountReview = selection && target && !awaitingConfirmation &&
-    (!attempt || attempt.reviewed) &&
-    steps.length === 1 && step.kind === "toolCall" && step.toolName === "complete_first" &&
-    step.approval !== "deny" && Object.keys(step.arguments).length === 0 &&
+  const candidate = selection && target && !awaitingConfirmation &&
+    (!attempt || attempt.reviewed) && isTestAccountScript(steps) &&
     (attempt?.reviewed || quote.status === "error" || quote.estimate?.coverage === "none" ||
       (quote.status === "ready" && !quote.estimate?.journeyCapability));
+  const accountReview = useTestAccountReview(candidate && target ? {
+    selection: { projectId, suiteId: suite._id, caseId, revisionId, environmentId },
+    environmentRevision: target.revision,
+    revision,
+  } : null);
   const targetUnavailable = !!selection && !awaitingConfirmation && !accountReview &&
     (rejected || quote.journeyRefusal === "JOURNEY_ISOLATION_UNAVAILABLE");
   const capability = targetUnavailable || accountReview || attempt?.reviewed ? undefined : quote.estimate?.journeyCapability;
@@ -268,9 +283,7 @@ export function JourneyRunReview({
         </dl>
         {accountReview && (
           <TestAccountReview
-            selection={{ projectId, suiteId: suite._id, caseId, revisionId, environmentId }}
-            environmentRevision={target.revision}
-            revision={revision}
+            {...accountReview}
             benchmark={benchmarkRun}
             attempt={attempt}
             remember={(next) => {

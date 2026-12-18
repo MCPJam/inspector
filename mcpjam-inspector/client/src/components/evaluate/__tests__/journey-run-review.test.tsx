@@ -115,7 +115,7 @@ it("drops a revoked identity without substituting an account in open preflight",
     selected: { connectionId: "private-id", label: "Test guest" },
   }] } });
   const { rerender } = render(<JourneyRunReview {...props} />);
-  expect(mocks.accounts).not.toHaveBeenCalled();
+  expect(mocks.accounts).not.toHaveBeenCalledWith("testSuiteAccountSelections:getPersonaAccounts", expect.anything());
   await chooseTarget();
   expect(mocks.accounts).toHaveBeenCalledWith("testSuiteAccountSelections:getPersonaAccounts", {
     projectId: "project-1", suiteId: "suite-1", environmentId: "env-a", personaId: "persona-1",
@@ -165,7 +165,12 @@ const details = {
 const input = { suiteId: request.suiteId, caseId: "case-1", revisionId: "r1", environmentId: "env-a", testAccount: true };
 const capability = { ...hashes, available: true, maximumMicros: 0, testAccount: account, selection: { projectId: ref.projectId, ...input } };
 
-async function reviewAccount(benchmarkRun = false, overrides = {}, approval = {}) {
+const check = {
+  id: "check", kind: "assert",
+  assertion: { type: "toolCalledWith", toolName: "complete_first", args: { args: {} } },
+} satisfies TestStep;
+
+async function reviewAccount(benchmarkRun = false, overrides = {}, approval = {}, steps: TestStep[] = scripted) {
   const live = { plan: { ...plan, ...overrides }, approval: { ...details, ...approval } };
   mocks.accounts.mockImplementation((name, args) => ({
     data: args === "skip" ? undefined : name === "testSuites:planBenchmark" ? live.plan :
@@ -184,11 +189,33 @@ async function reviewAccount(benchmarkRun = false, overrides = {}, approval = {}
       { ...hashes, requestKey: body.requestKey, excluded: [], runs: [{ runId: "run", cellIndex: 0 }] } :
       { suiteId: request.suiteId, runId: "run" });
   });
-  const element = () => <JourneyRunReview {...props} steps={scripted} benchmarkRun={benchmarkRun} />;
+  const element = () => <JourneyRunReview {...props} steps={steps} benchmarkRun={benchmarkRun} />;
   const page = render(element());
   await chooseTarget();
   return { live, refresh: () => page.rerender(element()) };
 }
+
+it.each(["JOURNEY_ISOLATION_BUSY", undefined])("keeps ordinary mock retry after quote failure %s", async (journeyRefusal) => {
+  const { refresh } = await reviewAccount(false, { cells: [{ ...cell, testAccount: undefined, mock: { version: 1 } }] });
+  mocks.quote.mockReturnValue({ status: "error", journeyRefusal, error: "Estimate failed" });
+  refresh();
+  expect(screen.queryByText("Review approval")).toBeNull();
+  expect(screen.getByText("Run")).toBeDisabled();
+  mocks.quote.mockReturnValue(quote);
+  await userEvent.click(screen.getByText("Refresh estimate"));
+  expect(screen.getByText("Run")).toBeEnabled();
+});
+
+it.each([false, true])("accepts a matching passive assertion (Benchmark: %s)", async (benchmark) => {
+  await reviewAccount(benchmark, {}, {}, [...scripted, check]);
+  await userEvent.click(screen.getByText("Review approval"));
+  expect(await screen.findByText("Approve $0")).toBeVisible();
+});
+
+it.each([scripted[0], { ...check, assertion: { ...check.assertion, toolName: "other" } }])("refuses extra calls or mismatched assertions %j", async (extra) => {
+  await reviewAccount(false, {}, {}, [...scripted, extra]);
+  expect(screen.queryByText("Review approval")).toBeNull();
+});
 
 it.each([false, true])("requires a reviewed zero-dollar approval before launch (Benchmark: %s)", async (benchmark) => {
   const user = userEvent.setup();
@@ -222,7 +249,8 @@ it.each([
   { cases: [{ ...plan.cases[0], simulation: {} }] }, { cases: [{ ...plan.cases[0], judgeEnabled: true }] },
 ])("never offers approval for an unsupported plan %j", async (overrides) => {
   await reviewAccount(false, overrides);
-  expect(screen.getByRole("alert")).toHaveTextContent("Can’t verify");
+  expect(screen.getByText("Run")).toBeDisabled();
+  expect(screen.getByText("Refresh estimate")).toBeVisible();
   expect(screen.queryByText(account)).toBeNull();
   expect(screen.queryByText("Review approval")).toBeNull();
   expect(mocks.fetch).not.toHaveBeenCalled();
@@ -237,6 +265,20 @@ it("invalidates the approved action on a new input hash with the same label", as
   expect(screen.queryByText("Run Benchmark")).toBeNull();
   expect(screen.getByText("Review approval")).toBeVisible();
   expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("cannot retry a reviewed attempt as an ordinary mock after the account disappears", async () => {
+  const { live } = await reviewAccount(true, {}, { status: "active", allowanceId: "grant" });
+  await userEvent.click(screen.getByText("Review approval"));
+  mocks.fetch.mockRejectedValueOnce(new Error("lost response"));
+  await userEvent.click(await screen.findByText("Run Benchmark"));
+  live.plan.cells = [];
+  mocks.quote.mockReturnValue(quote);
+  mocks.recover.mockResolvedValue(false);
+  await userEvent.click(await screen.findByText("Check for run"));
+  expect(screen.queryByText("Review approval")).toBeNull();
+  expect(screen.getByText("Run")).toBeDisabled();
+  expect(mocks.start).not.toHaveBeenCalled();
 });
 
 it("rechecks the same approval and key on a lookup miss", async () => {
