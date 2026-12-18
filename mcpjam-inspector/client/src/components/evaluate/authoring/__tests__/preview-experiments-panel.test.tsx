@@ -95,7 +95,7 @@ beforeEach(() => {
 
 it("keeps keyboard selection, baseline, round evidence and Back in the project", () => {
   const { rerender } = render(
-    <PreviewExperimentsPanel projectId={projectId} />,
+    <PreviewExperimentsPanel suiteId="s1" projectId={projectId} />,
   );
   expect(state.query).toHaveBeenCalledWith("climbs:listForProject", {
     projectId,
@@ -109,9 +109,11 @@ it("keeps keyboard selection, baseline, round evidence and Back in the project",
     key: "Enter",
   });
   expect(state.navigate).toHaveBeenCalledWith(
-    `${base}/preview?tab=experiments&climb=c1`,
+    `${base}/preview?tab=experiments&benchmark=s1&climb=c1`,
   );
-  rerender(<PreviewExperimentsPanel projectId={projectId} climbId="c1" />);
+  rerender(
+    <PreviewExperimentsPanel suiteId="s1" projectId={projectId} climbId="c1" />,
+  );
   expect(screen.getByText("More failures")).toBeVisible();
   expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
   expect(state.mutate).not.toHaveBeenCalled();
@@ -125,7 +127,7 @@ it("keeps keyboard selection, baseline, round evidence and Back in the project",
   );
   fireEvent.click(screen.getByRole("button", { name: "Back to Experiments" }));
   expect(state.navigate).toHaveBeenLastCalledWith(
-    `${base}/preview?tab=experiments`,
+    `${base}/preview?tab=experiments&benchmark=s1`,
   );
 });
 
@@ -133,7 +135,9 @@ it("recovers from denied access without showing a decision", () => {
   state.query.mockImplementation(() => {
     throw new Error("Access denied");
   });
-  render(<PreviewExperimentsPanel projectId={projectId} climbId="c1" />);
+  render(
+    <PreviewExperimentsPanel suiteId="s1" projectId={projectId} climbId="c1" />,
+  );
   expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
   state.query.mockImplementation((name) => name === "climbs:get" ? detail : undefined);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -150,22 +154,52 @@ it("keeps ordinary Climb and baseline destinations outside Preview", () => {
 });
 
 it("withholds a linked climb belonging to a different project", () => {
-  render(<PreviewExperimentsPanel projectId="other" climbId="c1" />);
-  expect(screen.getByText("Climb unavailable in this project")).toBeVisible();
+  render(
+    <PreviewExperimentsPanel suiteId="s1" projectId="other" climbId="c1" />,
+  );
+  expect(
+    screen.getByText("Experiment unavailable in this Benchmark"),
+  ).toBeVisible();
   expect(screen.queryByText("More failures")).toBeNull();
 });
 
 it("explains how to start when empty and stops reading after flag revocation", () => {
   state.query.mockReturnValue([]);
   const { rerender } = render(
-    <PreviewExperimentsPanel projectId={projectId} />,
+    <PreviewExperimentsPanel suiteId="s1" projectId={projectId} />,
   );
   expect(screen.getByText(/Open a completed run/)).toBeVisible();
   state.enabled = false;
   state.query.mockClear();
-  rerender(<PreviewExperimentsPanel projectId={projectId} climbId="c1" />);
+  rerender(
+    <PreviewExperimentsPanel suiteId="s1" projectId={projectId} climbId="c1" />,
+  );
   expect(screen.getByRole("status")).toHaveTextContent(
     "Climbs are unavailable",
   );
   expect(state.query).not.toHaveBeenCalled();
+});
+
+it("does not claim an empty history after a capped project read", () => {
+  state.query.mockImplementation((name) =>
+    name === "climbs:listForProject" ? Array(100).fill(detail.climb) : [],
+  );
+  render(<PreviewExperimentsPanel suiteId="older" projectId={projectId} />);
+  expect(screen.getByText(/100 newest project experiments/)).toBeVisible();
+  expect(screen.queryByText("No experiments yet")).toBeNull();
+});
+
+it("withholds a sibling Benchmark's list rows and linked decisions", () => {
+  const { rerender } = render(
+    <PreviewExperimentsPanel suiteId="s2" projectId={projectId} />,
+  );
+  expect(screen.getByText("No experiments yet")).toBeVisible();
+  expect(state.query).not.toHaveBeenCalledWith("climbs:get", expect.anything());
+  rerender(
+    <PreviewExperimentsPanel suiteId="s2" projectId={projectId} climbId="c1" />,
+  );
+  expect(
+    screen.getByText("Experiment unavailable in this Benchmark"),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
 });

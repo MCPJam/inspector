@@ -40,6 +40,7 @@ import { useEventsAccess } from "@/hooks/use-events-access";
 import { track } from "@/lib/analytics";
 
 import { NavMain } from "@/components/sidebar/nav-main";
+import { PreviewNavigation } from "@/components/evaluate/authoring/preview-navigation";
 import { ConformanceSpotlight } from "@/components/sidebar/conformance-spotlight";
 import {
   Sidebar,
@@ -897,7 +898,17 @@ export function MCPSidebar({
                     }))}
                     onItemClick={handleNavClick}
                     wrapItem={(url, row) =>
-                      url === "/conformance" ? (
+                      url === "/evaluate/preview" &&
+                      experiments === true &&
+                      activeProject?.sharedProjectId &&
+                      pathname.includes("/evaluate/preview") ? (
+                        <>
+                          {row}
+                          <PreviewNavigation
+                            projectId={activeProject.sharedProjectId}
+                          />
+                        </>
+                      ) : url === "/conformance" ? (
                         <ConformanceSpotlight
                           enabled={announcementsEnabled}
                           servers={conformanceServers}

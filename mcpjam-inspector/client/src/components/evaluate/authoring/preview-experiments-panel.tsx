@@ -7,9 +7,11 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export function PreviewExperimentsPanel({
   projectId,
+  suiteId,
   climbId,
 }: {
   projectId: string;
+  suiteId: string;
   climbId?: string;
 }) {
   const enabled = useFeatureFlagEnabled("climbs-enabled");
@@ -23,7 +25,7 @@ export function PreviewExperimentsPanel({
   }
   return (
     <ErrorBoundary
-      key={`${projectId}:${climbId ?? ""}`}
+      key={`${projectId}:${suiteId}:${climbId ?? ""}`}
       name="preview-climbs"
       fallback={({ error, reset }) => (
         <div className="p-6">
@@ -32,9 +34,14 @@ export function PreviewExperimentsPanel({
       )}
     >
       {climbId ? (
-        <ClimbRouteDetail projectId={projectId} climbId={climbId} preview />
+        <ClimbRouteDetail
+          projectId={projectId}
+          suiteId={suiteId}
+          climbId={climbId}
+          preview
+        />
       ) : (
-        <ClimbList projectId={projectId} preview />
+        <ClimbList projectId={projectId} suiteId={suiteId} preview />
       )}
     </ErrorBoundary>
   );

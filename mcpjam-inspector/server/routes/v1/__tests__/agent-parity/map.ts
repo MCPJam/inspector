@@ -63,6 +63,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * backend function → the operation that covers it.
  */
 export const COVERED: Readonly<Record<string, string>> = {
+  "journeys:listCoverageBenchmarks": "list_eval_suites",
   "testSuites:estimateSuiteRunCredits": "estimate_eval_journey",
   "testSuites:getTestIterationGoalJudge": "list_eval_run_iterations",
 };
