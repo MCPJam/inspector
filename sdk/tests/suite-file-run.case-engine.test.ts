@@ -14,6 +14,7 @@ import {
   type StageResultRow,
 } from "../src/contract/index.js";
 import { createSuiteFileRunner } from "../src/suite-file-run/run-suite-file.js";
+import { MCPClientManager } from "../src/mcp-client-manager/index.js";
 import type {
   SuiteFileCaseEngine,
   SuiteFileCaseEngineInput,
@@ -162,6 +163,8 @@ describe("runSuiteFile on a case engine", () => {
       hostStyle: "claude",
       temperature: 0.7,
     });
+    // The engine opens a case's own connections on a manager the SDK builds.
+    expect(inputs[0]?.createClientManager?.()).toBeInstanceOf(MCPClientManager);
     const execution = result.report.metadata.execution;
     expect(execution.runner).toBe("mcpjam-app");
     expect(execution.settings).toMatchObject({

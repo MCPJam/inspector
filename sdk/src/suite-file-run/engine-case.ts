@@ -80,6 +80,7 @@ export type ExecuteCaseOnEngineArgs = {
   planned: PlannedCase;
   base: Omit<SuiteFileCaseRun, "state" | "iterations" | "evaluationConfigHash" | "scorerIds">;
   manager: MCPClientManager;
+  createClientManager: () => MCPClientManager;
   serverIds: readonly string[];
   hostConfig?: Record<string, unknown>;
   toolPolicy?: EvalSuiteFileToolPolicy;
@@ -301,6 +302,7 @@ export async function executeCaseOnEngine(
       createModel: () =>
         args.buildModel(planned.model.effectiveModel, args.modelOptions),
       manager: args.manager,
+      createClientManager: args.createClientManager,
       serverIds: args.serverIds,
       ...(args.hostConfig ? { hostConfig: args.hostConfig } : {}),
       ...(args.toolPolicy ? { toolPolicy: args.toolPolicy } : {}),
@@ -440,6 +442,7 @@ export type AppEngineCaseArgs = {
   providerBaseUrls: CreateModelOptions["baseUrls"] | undefined;
   runContext: EvalRunContext;
   manager: MCPClientManager;
+  createClientManager: () => MCPClientManager;
   buildBaseModel: (
     model: string,
     options: CreateModelOptions
@@ -451,10 +454,7 @@ export type AppEngineCaseArgs = {
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 };
 
-/**
- * The client a file suite runs on in the app when it names none: the project's
- * default client as the backend seeds it. Edits made to it in the app are not read.
- */
+/** A file suite's client in the app when it names none: the project default client's seed. */
 export const APP_DEFAULT_CLIENT: Readonly<Record<string, unknown>> = {
   hostStyle: "claude",
   temperature: DEFAULT_TEMPERATURE_V2,
@@ -510,6 +510,7 @@ export async function executeCaseOnAppEngine(
     planned,
     base: args.base,
     manager: args.manager,
+    createClientManager: args.createClientManager,
     serverIds: plan.targetServers,
     hostConfig: hostConfigFor(plan),
     ...(plan.toolPolicy ? { toolPolicy: plan.toolPolicy } : {}),

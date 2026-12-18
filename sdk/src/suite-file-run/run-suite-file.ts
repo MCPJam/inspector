@@ -860,6 +860,7 @@ async function executeCase(args: {
         ...args,
         engine: args.runtime.caseEngine,
         caseController,
+        createClientManager: () => args.runtime.createClientManager?.() ?? new MCPClientManager({}, { lazyConnect: true }),
         base: baseCaseRun(planned, args.startedAt),
         buildBaseModel: args.runtime.createLanguageModel ?? createModelFromString,
       });
