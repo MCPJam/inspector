@@ -1654,11 +1654,27 @@ jobs:
                 exit 1
               fi
               visible_version="$(<"$install_dir/npm-view-result")"
-              if [ "$visible_version" = "$INSPECTOR_VERSION" ]; then
-                break
+              if [ "$visible_version" != "$INSPECTOR_VERSION" ]; then
+                echo "::error::npm returned '$visible_version' while checking @mcpjam/inspector@$INSPECTOR_VERSION."
+                exit 1
               fi
-              echo "::error::npm returned '$visible_version' while checking @mcpjam/inspector@$INSPECTOR_VERSION."
-              exit 1
+              # Metadata can propagate before the tarball. Only retry a 404
+              # fetching this exact archive, never a dependency or integrity error.
+              prefix="$(mktemp -d "$install_dir/attempt.XXXXXX")"
+              if npm install --prefix "$prefix" --no-audit --no-fund "@mcpjam/inspector@$INSPECTOR_VERSION" 2>"$install_dir/install-error"; then
+                cat "$install_dir/install-error" >&2
+                break
+              else
+                install_status=$?
+                cat "$install_dir/install-error" >&2
+                archive="https://registry.npmjs.org/@mcpjam/inspector/-/inspector-$INSPECTOR_VERSION.tgz"
+                if ! grep -Fqx "npm error code E404" "$install_dir/install-error" ||
+                   ! grep -Fq "npm error 404 Not Found - GET $archive - " "$install_dir/install-error"; then
+                  exit "$install_status"
+                fi
+                rm -rf "$prefix"
+                echo "::notice::Inspector tarball not yet visible; retrying within the npm visibility deadline."
+              fi
             else
               npm_status=$?
               npm_error="$(<"$install_dir/npm-view-error")"
@@ -1699,7 +1715,6 @@ jobs:
             fi
             sleep "$sleep_seconds"
           done
-          npm install --prefix "$install_dir" --no-audit --no-fund "@mcpjam/inspector@$INSPECTOR_VERSION"
           docker pull "mcpjam/mcp-inspector:v$INSPECTOR_VERSION"
 
   catalog-parity:
