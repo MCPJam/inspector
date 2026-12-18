@@ -63,6 +63,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * backend function → the operation that covers it.
  */
 export const COVERED: Readonly<Record<string, string>> = {
+  "journeys:listCoverageBenchmarks": "list_eval_suites",
   "testSuites:estimateSuiteRunCredits": "estimate_eval_journey",
   "testSuites:getTestIterationGoalJudge": "list_eval_run_iterations",
 };
@@ -156,6 +157,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "swarmJudge:requestSwarmSessionJudge":
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
+  "billing:sendOwnerCreditRequest":
+    "Only a signed-in member can email owners to request credits or an upgrade; scoped credentials cannot send these requests",
   "billing:createOrganizationCheckoutSession":
     "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
   "billing/planChange:previewOrganizationPlanChange":

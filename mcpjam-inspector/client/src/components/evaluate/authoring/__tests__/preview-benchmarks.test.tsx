@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useSearchParams } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PreviewBenchmarks } from "../preview-benchmarks";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
@@ -185,6 +185,55 @@ it("groups exact pinned revisions by their saved Goal and Persona and carries th
     `/p/${projectId}/evaluate/preview?tab=journeys&benchmark=${suite._id}`,
   );
 });
+it("opens a Benchmark by keyboard without taking over the latest run link", async () => {
+  const user = userEvent.setup();
+  mocks.read.mockImplementation((name) =>
+    name.endsWith("getTestSuitesOverview")
+      ? [
+          {
+            suite,
+            latestRun: { _id: "run1", runNumber: 3, status: "completed" },
+          },
+        ]
+      : [],
+  );
+  function Page() {
+    const [params] = useSearchParams();
+    return (
+      <PreviewBenchmarks
+        {...props()}
+        benchmarkId={params.get("benchmark")}
+        showExperiments
+      />
+    );
+  }
+  render(
+    <MemoryRouter>
+      <Page />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("link", { name: /Run #3/ })).toHaveAttribute(
+    "href",
+    expect.stringContaining("/runs/run1?"),
+  );
+  screen.getByRole("link", { name: "Travel" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("link", { name: "Journeys" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(screen.getByRole("link", { name: "Experiments" })).toHaveAttribute(
+    "href",
+    `/p/${projectId}/evaluate/preview?benchmark=benchmark&tab=experiments`,
+  );
+  await user.click(screen.getByRole("link", { name: "Runs" }));
+  expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(screen.queryByText("Add a Journey")).toBeNull();
+});
+
 it("does not open a Benchmark from another project", () => {
   mocks.read.mockReturnValue([{ suite: { ...suite, projectId: "other" } }]);
   render(

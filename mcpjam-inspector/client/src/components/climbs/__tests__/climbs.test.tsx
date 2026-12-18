@@ -963,7 +963,7 @@ describe("Starting a climb", () => {
   it("keeps the finding out of the prompt and the aim off the control", async () => {
     data["climbs:get"] = { ...detail, climb: { ...climb, objective: "tokens" }, rounds: [] };
     data["climbs:findingReason"] = "Repeated private lookup";
-    render(<ClimbPage preview climbId="c1" projectId="p1" />);
+    render(<ClimbPage preview suiteId="s1" climbId="c1" projectId="p1" />);
     expect(queries).toContainEqual(["climbs:findingReason", { projectId: "p1", climbId: "c1" }]);
     expect(screen.getByText("Finding: Repeated private lookup")).toBeTruthy();
     const start = within(screen.getByRole("region", { name: "Start the climb" }));

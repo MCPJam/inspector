@@ -54,8 +54,10 @@ export function ClimbPage({
   linkMockId,
   onLinkDone,
   preview,
+  suiteId,
 }: {
   preview?: boolean;
+  suiteId?: string;
   climbId: string;
   projectId: string;
   /** The mock in the agent's sign-in link (`?signIn=`), if any. */
@@ -65,7 +67,13 @@ export function ClimbPage({
 }) {
   const navigate = useAppNavigate();
   const result = useQuery(getClimb, { climbId });
-  const detail = preview && result?.climb.projectId !== projectId ? undefined : result;
+  const detail =
+    preview &&
+    (result?.climb.projectId !== projectId || result?.climb.suiteId !== suiteId)
+      ? undefined
+      : result;
+  const backToExperiments = () =>
+    navigate(previewClimbPath(projectId, undefined, undefined, suiteId));
   const reason = useSoftQuery<string | null>(
     "climbs:findingReason",
     preview && detail?.climb.objective ? { projectId, climbId } : "skip",
@@ -100,10 +108,10 @@ export function ClimbPage({
     return (
       <EmptyState
         icon={Mountain}
-        title="Climb unavailable in this project"
-        description="Choose a climb from this project or switch projects."
+        title="Experiment unavailable in this Benchmark"
+        description="Choose an experiment from this Benchmark."
       >
-        <Button variant="outline" onClick={() => navigate(previewClimbPath(projectId))}>
+        <Button variant="outline" onClick={backToExperiments}>
           Back to Experiments
         </Button>
       </EmptyState>
@@ -144,7 +152,7 @@ export function ClimbPage({
             variant="ghost"
             size="sm"
             className="-ml-2 w-fit text-muted-foreground"
-            onClick={() => navigate(preview ? previewClimbPath(projectId) : "/climbs")}
+            onClick={preview ? backToExperiments : () => navigate("/climbs")}
           >
             <ArrowLeft /> {preview ? "Back to Experiments" : "Back to climbs"}
           </Button>

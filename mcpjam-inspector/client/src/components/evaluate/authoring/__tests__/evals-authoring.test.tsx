@@ -177,9 +177,7 @@ it("offers a dedicated Personas page with the real creation action", () => {
     </MemoryRouter>,
   );
   expect(screen.getByRole("heading", { name: "Personas" })).toBeVisible();
-  expect(
-    screen.getByRole("navigation", { name: "Evals Preview" }),
-  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Add Benchmark" })).toBeNull();
   expect(screen.getAllByRole("button", { name: "New persona" })).toHaveLength(
     1,
   );
@@ -208,11 +206,79 @@ it("recovers from an exact revision read failure without opening another revisio
   expect(screen.queryByRole("button", { name: "Save journey" })).not.toBeInTheDocument();
 });
 
+it("resolves old experiment links to their Benchmark and preserves sign-in", async () => {
+  mocks.climbs = true;
+  mocks.read.mockImplementation((name) => {
+    if (name === "climbs:get")
+      return { climb: { projectId: PROJECT_ID, suiteId: "s1" } };
+    if (name === "testSuites:getTestSuitesOverview") return [];
+    return [];
+  });
+  function Search() {
+    return <output>{useLocation().search}</output>;
+  }
+  render(
+    <MemoryRouter
+      initialEntries={["/evaluate/preview?tab=experiments&climb=c&signIn=m"]}
+    >
+      <EvalsAuthoring projectId={PROJECT_ID} />
+      <Search />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByText("?tab=experiments&climb=c&signIn=m&benchmark=s1"),
+  ).toBeVisible();
+  expect(mocks.read).not.toHaveBeenCalledWith("climbs:listForProject");
+});
+
+it("keeps comparisons local, opt-in and scoped to the current project and member", () => {
+  let user = "a";
+  const items = [{ id: "s1", name: "Travel" }];
+  mocks.read.mockImplementation((name) => {
+    if (name === "users:getCurrentUser") return { _id: user };
+    if (name === "journeys:listCoverageBenchmarks") return items;
+    return [];
+  });
+  const page = (projectId: string) => (
+    <MemoryRouter initialEntries={["/evaluate/preview?tab=coverage"]}>
+      <EvalsAuthoring projectId={projectId} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(page(PROJECT_ID));
+  const select = () => {
+    expect(screen.queryByText("Travel")).toBeNull();
+    fireEvent.click(screen.getByText("Add Benchmark"));
+    fireEvent.click(screen.getByText("Travel"));
+    fireEvent.click(screen.getByText("Apply"));
+    expect(screen.getByLabelText("Hide Travel column")).toBeVisible();
+  };
+  select();
+  items.push({ id: "s2", name: "Another" });
+  rerender(page(PROJECT_ID));
+  expect(screen.queryByText("Another")).toBeNull();
+  expect(screen.getByLabelText("Hide Travel column")).toBeVisible();
+  user = "b";
+  rerender(page(PROJECT_ID));
+  select();
+  rerender(page("other"));
+  expect(screen.queryByText("Travel")).toBeNull();
+  expect(mocks.read).not.toHaveBeenCalledWith(
+    "testSuites:getTestSuitesOverview",
+  );
+  expect(mocks.decide).not.toHaveBeenCalled();
+});
+
 it("mounts Experiments on refresh only after Climb access resolves", () => {
   mocks.climbs = undefined;
-  mocks.read.mockReturnValue([]);
+  mocks.read.mockImplementation((name) =>
+    name === "testSuites:getTestSuitesOverview"
+      ? [{ suite: { _id: "s1", projectId: PROJECT_ID, name: "Travel" } }]
+      : [],
+  );
   const workspace = () => (
-    <MemoryRouter initialEntries={["/evaluate/preview?tab=experiments"]}>
+    <MemoryRouter
+      initialEntries={["/evaluate/preview?tab=experiments&benchmark=s1"]}
+    >
       <EvalsAuthoring projectId={PROJECT_ID} />
     </MemoryRouter>
   );

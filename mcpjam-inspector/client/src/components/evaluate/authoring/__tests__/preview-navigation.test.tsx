@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PreviewNavigation,
   previewEditorSearch,
@@ -9,50 +9,44 @@ import {
 
 const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
 
-describe("Preview navigation", () => {
-  it("offers project-scoped links with one accessible current page", () => {
-    render(
-      <MemoryRouter>
-        <PreviewNavigation
-          projectId={projectId}
-          activeTab="coverage"
-          personaCount={2}
-          showExperiments
-        />
-      </MemoryRouter>,
-    );
-    for (const [label, suffix] of [
-      ["Benchmarks", ""],
-      ["Personas 2", "/personas"],
-      ["Coverage", "?tab=coverage"],
-      ["Experiments", "?tab=experiments"],
-    ]) {
-      expect(screen.getByRole("link", { name: label })).toHaveAttribute(
-        "href",
-        `/p/${projectId}/evaluate/preview${suffix}`,
-      );
-    }
-    expect(screen.getByRole("link", { current: "page" })).toHaveTextContent(
-      "Coverage",
-    );
-  });
+vi.mock("@/components/ui/sidebar", async (original) => ({
+  ...(await original<object>()),
+  useSidebar: () => ({ isMobile: false }),
+}));
+vi.mock("@/hooks/use-soft-query", () => ({
+  useSoftQuery: () => ({ data: [{ id: "suite", name: "Travel" }] }),
+}));
 
-  it.each([undefined, false])(
-    "withholds Experiments while the gate or panel is unavailable: %s",
-    (showExperiments) => {
+describe("Preview navigation", () => {
+  it.each([
+    ["?tab=coverage&benchmark=suite", "Coverage"],
+    ["/personas?benchmark=suite", "Personas"],
+    ["?benchmark=suite&tab=runs", "Travel"],
+    ["", "Benchmarks"],
+  ])(
+    "keeps only the current project or Benchmark active: %s",
+    (entry, active) => {
+      const base = `/p/${projectId}/evaluate/preview`;
       render(
-        <MemoryRouter>
-          <PreviewNavigation
-            projectId={projectId}
-            activeTab="benchmarks"
-            showExperiments={showExperiments}
-          />
+        <MemoryRouter initialEntries={[base + entry]}>
+          <PreviewNavigation projectId={projectId} />
         </MemoryRouter>,
       );
+      for (const [name, suffix] of [
+        ["Benchmarks", ""],
+        ["Personas", "/personas"],
+        ["Coverage", "?tab=coverage"],
+        ["Travel", "?benchmark=suite"],
+      ]) {
+        expect(screen.getByRole("link", { name })).toHaveAttribute(
+          "href",
+          base + suffix,
+        );
+      }
       expect(
-        screen.queryByRole("link", { name: "Experiments" }),
-      ).not.toBeInTheDocument();
-      expect(screen.getAllByRole("link")).toHaveLength(3);
+        screen.getByRole("link", { current: "page" }),
+      ).toHaveAccessibleName(active);
+      expect(screen.queryByText("Experiments")).toBeNull();
     },
   );
 
@@ -68,31 +62,4 @@ describe("Preview navigation", () => {
     expect(original.has("goal")).toBe(false);
   });
 
-  it("carries only the selected Benchmark across authoring tabs", () => {
-    render(
-      <MemoryRouter
-        initialEntries={[
-          "/evaluate/preview?goal=g1&revision=r1&case=c1&persona=p1",
-        ]}
-      >
-        <PreviewNavigation
-          projectId={projectId}
-          activeTab="benchmarks"
-          benchmarkId="benchmark 1"
-          showExperiments
-        />
-      </MemoryRouter>,
-    );
-    for (const [label, query] of [
-      ["Benchmarks", "benchmark=benchmark+1"],
-      ["Personas", "benchmark=benchmark+1"],
-      ["Coverage", "tab=coverage&benchmark=benchmark+1"],
-      ["Experiments", "tab=experiments"],
-    ]) {
-      const href = screen
-        .getByRole("link", { name: label })
-        .getAttribute("href")!;
-      expect(href.split("?")[1]).toBe(query);
-    }
-  });
 });

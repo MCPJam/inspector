@@ -47,7 +47,7 @@ function ClimbRow({
     climb.changeRounds ??
     detail?.rounds.filter((r) => r.kind === "change").length;
   const open = () => navigate(preview
-    ? previewClimbPath(climb.projectId, climb._id)
+    ? previewClimbPath(climb.projectId, climb._id, undefined, climb.suiteId)
     : `/climbs/${climb._id}`);
   const baseline = runPath(climb, climb.baselineRunId, preview);
   return (
@@ -101,8 +101,21 @@ function ClimbRow({
   );
 }
 
-export function ClimbList({ projectId, preview }: { projectId: string; preview?: boolean }) {
-  const climbs = useQuery(listClimbs, { projectId });
+export function ClimbList({
+  projectId,
+  preview,
+  suiteId,
+}: {
+  projectId: string;
+  preview?: boolean;
+  suiteId?: string;
+}) {
+  const all = useQuery(listClimbs, { projectId });
+  const climbs = preview
+    ? all?.filter(
+        (item) => item.projectId === projectId && item.suiteId === suiteId,
+      )
+    : all;
   const servers = useQuery(getProjectServers, { projectId });
   const nameOf = (id: string) => servers?.find((s) => s._id === id)?.name;
 
@@ -118,21 +131,40 @@ export function ClimbList({ projectId, preview }: { projectId: string; preview?:
       </div>
     );
   }
+  const limited = preview && all?.length === 100;
+  const historyNotice =
+    "Only the 100 newest project experiments were checked. Open an older experiment from its direct link.";
+  if (limited && climbs.length === 0) {
+    return (
+      <EmptyState
+        icon={Mountain}
+        title="No recent experiments for this Benchmark"
+        description={historyNotice}
+      />
+    );
+  }
   if (climbs.length === 0) {
     return (
       <EmptyState
         icon={Mountain}
         title={preview ? "No experiments yet" : "No climbs yet"}
         className={preview ? "py-12" : undefined}
-        description={preview
-          ? "Open a completed run in Benchmarks and choose Climb from this run to test changes on a mock server."
-          : "Ask an agent to start one, or choose Climb from this run on a reviewed eval run."}
+        description={
+          preview
+            ? "Open a completed run in Benchmarks and choose Climb from this run to test changes on a mock server."
+            : "Ask an agent to start one, or choose Climb from this run on a reviewed eval run."
+        }
       />
     );
   }
   return (
     <div className="flex flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold tracking-tight">{preview ? "Experiments" : "Climbs"}</h1>
+      <h1 className="text-xl font-semibold tracking-tight">
+        {preview ? "Experiments" : "Climbs"}
+      </h1>
+      {limited && (
+        <p className="text-sm text-muted-foreground">{historyNotice}</p>
+      )}
       <Table>
         <TableHeader>
           <TableRow>
@@ -146,7 +178,12 @@ export function ClimbList({ projectId, preview }: { projectId: string; preview?:
         </TableHeader>
         <TableBody>
           {climbs.map((c) => (
-            <ClimbRow key={c._id} climb={c} server={nameOf(c.serverId)} preview={preview} />
+            <ClimbRow
+              key={c._id}
+              climb={c}
+              server={nameOf(c.serverId)}
+              preview={preview}
+            />
           ))}
         </TableBody>
       </Table>

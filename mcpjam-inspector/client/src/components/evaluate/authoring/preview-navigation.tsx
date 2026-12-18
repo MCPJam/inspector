@@ -1,65 +1,76 @@
-import { Link } from "react-router";
-import { Badge } from "@mcpjam/design-system/badge";
-import { Button } from "@mcpjam/design-system/button";
+import { Link, useLocation, useSearchParams } from "react-router";
+import { Boxes, Layers, Target, Users } from "lucide-react";
+import {
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { buildProjectPath } from "@/lib/project-route";
 
-export type PreviewTab =
-  "benchmarks" | "personas" | "coverage" | "experiments" | "journeys";
+export function usePreviewBenchmarks(projectId: string | null) {
+  return useSoftQuery<Array<{ id: string; name: string }>>(
+    "journeys:listCoverageBenchmarks",
+    projectId ? { projectId } : "skip",
+  );
+}
 
-const tabs = [
-  { id: "benchmarks", label: "Benchmarks", path: "/evaluate/preview" },
-  { id: "personas", label: "Personas", path: "/evaluate/preview/personas" },
-  { id: "coverage", label: "Coverage", path: "/evaluate/preview?tab=coverage" },
-  {
-    id: "experiments",
-    label: "Experiments",
-    path: "/evaluate/preview?tab=experiments",
-  },
-] as const;
-
-export function PreviewNavigation({
-  projectId,
-  activeTab,
-  personaCount,
-  showExperiments = false,
-  benchmarkId,
-}: {
-  projectId: string;
-  activeTab: PreviewTab;
-  personaCount?: number;
-  showExperiments?: boolean;
-  benchmarkId?: string | null;
-}) {
-  return (
-    <nav
-      aria-label="Evals Preview"
-      className="flex flex-wrap gap-2 border-b pb-3"
-    >
-      {tabs
-        .filter(({ id }) => id !== "experiments" || showExperiments === true)
-        .map(({ id, label, path }) => (
-          <Button
-            key={id}
-            variant={activeTab === id ? "secondary" : "ghost"}
-            size="sm"
-            asChild
+export function PreviewNavigation({ projectId }: { projectId: string }) {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const { data } = usePreviewBenchmarks(projectId);
+  const personas = pathname.endsWith("/personas");
+  const coverage = !personas && params.get("tab") === "coverage";
+  const benchmark = !personas && !coverage ? params.get("benchmark") : null;
+  function entry(
+    label: string,
+    suffix: string,
+    Icon: typeof Boxes,
+    active: boolean,
+  ) {
+    return (
+      <SidebarMenuSubItem key={suffix}>
+        <SidebarMenuSubButton asChild isActive={active}>
+          <Link
+            to={buildProjectPath(projectId, "/evaluate/preview" + suffix)}
+            aria-current={active ? "page" : undefined}
+            title={label}
+            onClick={() => {
+              if (isMobile) setOpenMobile(false);
+            }}
           >
-            <Link
-              to={buildProjectPath(
-                projectId,
-                benchmarkId && id !== "experiments"
-                  ? `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ benchmark: benchmarkId })}`
-                  : path,
-              )}
-              aria-current={activeTab === id ? "page" : undefined}
-            >
-              {label}{" "}
-              {id === "personas" && personaCount !== undefined && (
-                <Badge variant="outline">{personaCount}</Badge>
-              )}
-            </Link>
-          </Button>
-        ))}
+            <Icon />
+            <span>{label}</span>
+          </Link>
+        </SidebarMenuSubButton>
+      </SidebarMenuSubItem>
+    );
+  }
+  return (
+    <nav aria-label="Evals Preview">
+      <SidebarMenuSub className="mr-0 pr-0">
+        <SidebarMenuSubItem className="px-2 py-1 text-xs text-muted-foreground">
+          Project
+        </SidebarMenuSubItem>
+        {entry("Benchmarks", "", Boxes, !personas && !coverage && !benchmark)}
+        {entry("Personas", "/personas", Users, personas)}
+        {entry("Coverage", "?tab=coverage", Target, coverage)}
+        {!!data?.length && (
+          <SidebarMenuSubItem className="px-2 pt-2 text-xs text-muted-foreground">
+            Benchmarks
+          </SidebarMenuSubItem>
+        )}
+        {data?.map(({ id, name }) =>
+          entry(
+            name,
+            "?benchmark=" + encodeURIComponent(id),
+            Layers,
+            benchmark === id,
+          ),
+        )}
+      </SidebarMenuSub>
     </nav>
   );
 }

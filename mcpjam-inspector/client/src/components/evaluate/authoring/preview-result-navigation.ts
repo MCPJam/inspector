@@ -1,7 +1,7 @@
 import { buildEvaluatePath } from "@/lib/app-navigation";
 
-export function previewRunPath(suiteId: string, runId: string) {
-  return `${buildEvaluatePath({ type: "run-detail", suiteId, runId })}?previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}`;
+export function previewRunPath(suiteId: string, runId: string, from?: "runs") {
+  return `${buildEvaluatePath({ type: "run-detail", suiteId, runId })}?previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}${from ? "&from=runs" : ""}`;
 }
 
 export function previewResultOrigin(search: string, suiteId: string) {
@@ -9,12 +9,14 @@ export function previewResultOrigin(search: string, suiteId: string) {
   if (
     params.get("previewTab") === "benchmarks" &&
     params.get("benchmark") === suiteId
-  )
+  ) {
+    const runs = params.get("from") === "runs";
     return {
-      path: `/evaluate/preview?benchmark=${encodeURIComponent(suiteId)}`,
+      path: `/evaluate/preview?benchmark=${encodeURIComponent(suiteId)}${runs ? "&tab=runs" : ""}`,
       label: "Back to Benchmark",
-      search: `previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}`,
+      search: `previewTab=benchmarks&benchmark=${encodeURIComponent(suiteId)}${runs ? "&from=runs" : ""}`,
     };
+  }
   const climb = params.get("climb");
   if (
     params.get("previewTab") === "experiments" &&
