@@ -10,6 +10,7 @@ import {
   type PlatformBenchmarkRun,
 } from "@mcpjam/sdk/platform";
 import type { BenchmarkReview } from "../../services/evals/benchmark-launch.js";
+import { hostedFixture, type FixturePin } from "../../services/evals/journey-provider.js";
 import {
   asJourneyRefusal,
   unsupportedJourneyLaunch,
@@ -39,7 +40,7 @@ const next = makeFunctionReference<
   "query",
   BenchmarkReview,
   PlatformBenchmarkRun & {
-    cell?: PlatformBenchmarkPlan["cells"][number];
+    cell?: PlatformBenchmarkPlan["cells"][number] & { fixture?: FixturePin };
     idempotencyKey?: string;
   }
 >("testSuites:nextBenchmarkCell");
@@ -144,7 +145,8 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
     if (
       !idempotencyKey ||
       cell.reason ||
-      (!cell.mock && !cell.preview)
+      (!cell.mock && !cell.preview && !cell.fixture) ||
+      (cell.fixture && (cell.mock || cell.preview || !evalScenarioRevisionId))
     )
       throw unsupportedJourneyLaunch();
     const { runId, status } = await startHostedEval(
@@ -174,6 +176,7 @@ benchmarks.post(`${base}/run`, refuseWhileDraining("eval_run"), async (c) => {
         admissionClient: convex,
         binding: { run: null, bearer: () => bearer },
         preview: cell.preview,
+        ...(cell.fixture && { fixture: hostedFixture(cell.fixture) }),
         mock: cell.mock && {
           mockServerId: cell.mock.mockId,
           mockVersion: cell.mock.version,

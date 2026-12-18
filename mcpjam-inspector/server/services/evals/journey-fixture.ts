@@ -23,7 +23,7 @@ const isolatedBrowser: ExecuteStepsArgs["browser"] = {
   widgetRenderObservations: [],
   setActivePromptIndex: () => undefined,
   setActiveAuthoredStepId: () => undefined,
-  drainFollowUps: () => [],
+  drainFollowUps: async () => [],
   setKeepWidgetsMountedForSteps: unsupported,
   replayInteractStep: unsupported,
   evaluateWidgetAssertion: unsupported,
