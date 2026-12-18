@@ -4,6 +4,7 @@ import { paramsOf, toolUseIdOf } from "./forwarding-gate.js";
 import type { RpcRequest } from "./forwarding-wire.js";
 import type { DurableToolCallLedger, LedgerEntry } from "./tool-call-ledger.js";
 import { webTurnApprover } from "./turn-approval.js";
+import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 
 export type ConnectorHold = GrantHold & {
   leaseId: string;
@@ -15,6 +16,21 @@ export type ConnectorHold = GrantHold & {
 
 export type HeldCall = ReturnType<typeof heldCall>;
 
+/** A ledger row as a turn reads it back: forwarded, settled, or refused with why. */
+export type HeldRow = (
+  | LedgerEntry
+  | (Omit<LedgerEntry, "state"> & {
+      state: "refused";
+      refusal: Refusal;
+      denial?: Pick<HarnessPolicyBlockRecord, "reason" | "classification">;
+    })
+) & {
+  /** Parsed from the row's JSON text; absent when unknown, as for an upload. */
+  arguments?: Record<string, unknown>;
+  /** The desk keeps these arguments as an upload, which it never serves. */
+  argsInBlob?: true;
+};
+
 export interface HoldGate extends Pick<DurableToolCallLedger, "settle"> {
   /** Read the snapshot returned alongside this connector, not a second lookup. */
   resolvedHold(connector: WebConnector): ConnectorHold | undefined;
@@ -25,21 +41,17 @@ export interface HoldGate extends Pick<DurableToolCallLedger, "settle"> {
   recordBatch(leaseId: string, calls: HeldCall[]): Promise<string[] | Refusal>;
   /** Record the calls the endpoint refused, each with the endpoint's reason. */
   refuse(calls: Array<HeldCall & { refusal: Refusal }>): Promise<void>;
+}
+
+/**
+ * How a turn reads back the calls its lease recorded, with their arguments,
+ * wherever they were forwarded: during the turn and after its lease ends.
+ */
+export interface TurnCalls {
   forTurn(
-    leaseId: string,
+    lease: { leaseId: string; generation: number },
     turnId: string,
-  ): Promise<
-    Array<
-      | LedgerEntry
-      | (Omit<LedgerEntry, "state"> & {
-          state: "refused";
-          denial?: Pick<
-            import("../../utils/harness/harness-proxy-policy-enforcement.js").HarnessPolicyBlockRecord,
-            "reason" | "classification"
-          >;
-        })
-    >
-  >;
+  ): Promise<HeldRow[]>;
 }
 
 export function heldWindow(connector: WebConnector, hold?: ConnectorHold) {

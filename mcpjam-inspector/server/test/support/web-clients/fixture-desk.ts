@@ -152,6 +152,9 @@ export function fixtureDesk(options: { realTime?: boolean } = {}) {
     async release(id) {
       if (!leases.has(id)) return "released";
       if (sending(id)) return "sending";
+      // A call recorded through the service and still unanswered.
+      for (const row of served.values())
+        if (row.leaseId === id && row.state === "forwarded") return "forwarded";
       for (const hold of holds.values()) {
         if (
           hold.leaseId === id &&

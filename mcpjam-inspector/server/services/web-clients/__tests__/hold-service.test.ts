@@ -8,6 +8,7 @@ import { heldCall } from "../hold-gate.js";
 import {
   ARGS_INLINE_BYTES,
   ARGS_MAX_BYTES,
+  serviceCalls,
   serviceGate,
 } from "../hold-service.js";
 
@@ -214,4 +215,36 @@ it("forwards a large call once it is recorded with its upload", async () => {
   await expect
     .poll(() => served.get("row-1"))
     .toMatchObject({ state: "result", args: { blobId: "storage-1" } });
+});
+
+it("reads a turn's calls back through its lease, after the lease ends too", async () => {
+  const { desk, gate, hold, held, service } = await onLease();
+  const small = { message: "fixture", nested: { $ref: "#/a" } };
+  const large = argsOf(ARGS_INLINE_BYTES + 1);
+  const ids = await gate.recordBatch(hold.leaseId, [
+    held(small, 1),
+    held(large, 2),
+  ]);
+  await gate.refuse([{ ...held(small, 3), refusal: "approval_required" }]);
+  // As on the backend, a lease with a call still open is not released.
+  expect(await desk.release(hold.leaseId)).toBe("forwarded");
+  if (!Array.isArray(ids)) throw new Error("Expected the calls recorded");
+  for (const id of ids) await gate.settle(id, { state: "result" });
+  expect(await desk.release(hold.leaseId)).toBe("released");
+  const owner = { projectId: "project", actorUserId: "fixture-user" };
+  const lease = { leaseId: hold.leaseId, generation: 1 };
+  const rows = await serviceCalls(service, owner).forTurn(lease, "turn");
+  expect(rows).toMatchObject([
+    { jsonrpcId: "1", state: "result", arguments: small },
+    { jsonrpcId: "2", state: "result", argsInBlob: true },
+    { jsonrpcId: "3", state: "refused", refusal: "approval_required" },
+  ]);
+  expect(rows[1]).not.toHaveProperty("arguments");
+  // Only the lease's own actor reads them.
+  await expect(
+    serviceCalls(service, { ...owner, actorUserId: "someone" }).forTurn(
+      lease,
+      "turn",
+    ),
+  ).rejects.toThrow();
 });

@@ -4,7 +4,13 @@ import {
 } from "@mcpjam/sdk/contract";
 import { z } from "zod";
 import type { WebClientService } from "./backend-connector-resolver.js";
-import type { ConnectorHold, HeldCall, HoldGate } from "./hold-gate.js";
+import type {
+  ConnectorHold,
+  HeldCall,
+  HeldRow,
+  HoldGate,
+  TurnCalls,
+} from "./hold-gate.js";
 import { frontDeskNames, type Refusal } from "./front-desk.js";
 import { grantHold } from "./lease-service.js";
 import { isRecord, MAX_REQUEST_BYTES } from "./forwarding-wire.js";
@@ -73,18 +79,28 @@ export function receiptArguments(argsJson: string | undefined) {
   return { arguments: value };
 }
 
+/** Who may read a turn's calls: the lease's actor, in the lease's project. */
+export type TurnOwner = { projectId: string; actorUserId: string };
+
+/**
+ * A turn's own calls with their arguments, read through its lease: the
+ * front desk answers the lease's actor in its project, also after the lease
+ * ends. Run-owned arguments come back here and nowhere else.
+ */
 export function serviceCalls(
   service: WebClientService,
-): Pick<HoldGate, "forTurn"> {
+  owner: TurnOwner,
+): TurnCalls {
   return {
-    async forTurn(leaseId, turnId) {
-      const result: z.infer<typeof rows> = [];
+    async forTurn({ leaseId, generation }, turnId) {
+      const result: HeldRow[] = [];
       let cursor: string | null = null;
       do {
         const page = historyPage.parse(
           await service.read({
-            action: "webToolCallPage",
-            turnId,
+            action: "turnCallPage",
+            actorUserId: owner.actorUserId,
+            scope: { projectId: owner.projectId, leaseId, generation, turnId },
             ...(cursor === null ? {} : { cursor }),
           }),
         );
@@ -220,7 +236,6 @@ export function serviceGate(
     throw failed.reason;
   }
   return {
-    ...serviceCalls(service),
     resolvedHold: () => hold,
     settle: ledger.settle,
     async refuse(calls) {
