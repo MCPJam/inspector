@@ -64,9 +64,16 @@ function lowerFirst(value: string): string {
   return value.length > 0 ? value[0].toLowerCase() + value.slice(1) : value;
 }
 
+function pluralizeResetPhrase(value: string): string {
+  const lowered = lowerFirst(value);
+  if (/^resets\b/.test(lowered)) return lowered.replace(/^resets\b/, "reset");
+  if (/^renews\b/.test(lowered)) return lowered.replace(/^renews\b/, "renew");
+  return lowered;
+}
+
 function resetSentence(prefix: string, resetText: string | null): string {
   if (!resetText) return "";
-  return ` Otherwise your ${prefix} ${lowerFirst(resetText)}.`;
+  return ` Otherwise your ${prefix} ${pluralizeResetPhrase(resetText)}.`;
 }
 
 export function resolveCreditSpotlightModel(

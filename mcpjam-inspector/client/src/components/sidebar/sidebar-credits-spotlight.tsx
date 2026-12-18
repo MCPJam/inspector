@@ -376,6 +376,7 @@ export function SidebarCreditsSpotlight({
           <Progress
             value={percent}
             aria-label={meterLabel}
+            aria-valuenow={percent}
             aria-valuetext={`${remaining.toLocaleString()} / ${total.toLocaleString()} left`}
             className="h-1.5 bg-primary/15"
           />
