@@ -34,7 +34,7 @@ export interface VerifiedConformanceCheck {
   tableSha256: string;
   /** How many fixtures the table has. */
   fixtures: number;
-  /** Fixtures whose verdict an open ruling would change. */
+  /** Fixtures the two readings of a spec ruling grade differently, whether it is open or decided. */
   contested: number;
   /** The open ruling those fixtures await, when there is one. */
   awaitingRuling?: string;
