@@ -4,6 +4,8 @@ export interface InspectorClientRuntimeConfig {
   workosClientId?: string;
   workosApiHostname?: string;
   doNotTrack?: boolean;
+  signupCampaignAppOrigin?: string;
+  signupCampaignWebsiteOrigins?: string;
   sandboxOrigin?: string;
   platformAgentDisabled?: boolean;
 }
@@ -14,7 +16,7 @@ declare global {
   }
 }
 
-function getRuntimeConfig(): InspectorClientRuntimeConfig | null {
+export function getRuntimeConfig(): InspectorClientRuntimeConfig | null {
   if (typeof window === "undefined") {
     return null;
   }
@@ -63,6 +65,13 @@ export function getRuntimeWorkosApiHostname(): string | undefined {
  */
 export function getRuntimeSandboxOrigin(): string | undefined {
   return getNonEmptyString(getRuntimeConfig()?.sandboxOrigin);
+}
+
+export function browserAnalyticsOptedOut(): boolean {
+  return getRuntimeDoNotTrack() || (typeof navigator !== "undefined" && (
+    navigator.doNotTrack === "1" ||
+    (navigator as Navigator & {globalPrivacyControl?: boolean}).globalPrivacyControl === true
+  ));
 }
 
 /**
