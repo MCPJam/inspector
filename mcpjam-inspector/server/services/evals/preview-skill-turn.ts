@@ -350,7 +350,7 @@ async function readCatalog(
           files,
           manifestDigest: await fullManifestDigest(skill.resources),
           ...(connection && {
-            metadataDigest: canonicalDigest([skill.name, skill.description]),
+            metadataDigest: canonicalDigest(skill.frontmatter),
           }),
           delivery: "filtered",
         },

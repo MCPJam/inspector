@@ -1,5 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import type { MCPClientManager } from "@mcpjam/sdk";
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import {
+  mockSignInAddressOf,
+  mockTransportOf,
+  servedMockVersion,
+} from "../../utils/mock-servers.js";
 import {
   getManagerConnections,
   managerAccountsAtRun,
@@ -10,6 +16,7 @@ import type { PreviewSkillEvidence } from "./preview-skill-turn.js";
 /** Only the hosted runner can supply this check against its current grant. */
 export interface BenchmarkSkillAccess {
   environmentId: string;
+  target: { endpointDigest: string } | { mockVersion: number };
   authorize: () => Promise<void>;
 }
 
@@ -37,8 +44,35 @@ export class BenchmarkSkillRefusal extends Error {
   }
 }
 
-// The two supported targets have no server credentials. A newly selected
-// account is a different authority, even if it serves identical resources.
+// A bearer header or XAA token need not have a stored connection ID. Check
+// the actual dial configuration as well as the member's current grant.
+export function assertBenchmarkSkillTarget(
+  manager: MCPClientManager,
+  serverId: string,
+  target: BenchmarkSkillAccess["target"],
+) {
+  const config = manager.getServerConfig(serverId);
+  if (config?.url && target) {
+    if ("mockVersion" in target) {
+      // The private in-process transport authenticates with an internal grant.
+      // A mock with a user's own login is a different authority.
+      if (mockTransportOf(config) && !mockSignInAddressOf(config)) return;
+    } else if (
+      !mockTransportOf(config) &&
+      !config.accessToken &&
+      !config.refreshToken &&
+      !config.authProvider &&
+      new Headers(config.requestInit?.headers).keys().next().done &&
+      canonicalDigest({ url: String(config.url), authMethod: "none" }) ===
+        target.endpointDigest
+    )
+      return;
+  }
+  throw new BenchmarkSkillRefusal(
+    "Review the Benchmark server and its connection.",
+  );
+}
+
 export function benchmarkSkillConnection(
   manager: MCPClientManager,
   serverId: string,
@@ -56,12 +90,16 @@ export function benchmarkSkillConnection(
       );
     }
     signal?.throwIfAborted();
+    assertBenchmarkSkillTarget(manager, serverId, access.target);
     const accounts = managerAccountsAtRun(manager);
     if (
       accounts.length !== 1 ||
       accounts[0].serverId !== serverId ||
       accounts[0].connectionIds.length ||
       getManagerConnections(manager)?.[serverId] ||
+      ("mockVersion" in access.target &&
+        servedMockVersion(manager.getServerConfig(serverId)) !==
+          access.target.mockVersion) ||
       !manager.hasServer(serverId) ||
       !serverSkillsActive(manager, serverId)
     ) {

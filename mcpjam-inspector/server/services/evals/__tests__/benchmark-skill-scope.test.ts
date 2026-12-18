@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { canonicalDigest } from "@mcpjam/sdk/contract";
 import {
   getDefaultClientCapabilities,
   MCPClientManager,
@@ -29,8 +30,13 @@ const target = {
   turnIndex: 0,
 } as const;
 
-function setup(manager: MCPClientManager) {
-  const access = { environmentId: "env", authorize: vi.fn(async () => {}) };
+const endpoint = "https://orders.example.com/mcp";
+function setup(manager: MCPClientManager, url = endpoint) {
+  const access = {
+    environmentId: "env",
+    target: { endpointDigest: canonicalDigest({ url, authMethod: "none" }) },
+    authorize: vi.fn(async () => {}),
+  };
   const observe = (excludedUris: string[] = []) =>
     observeBenchmarkSkillScope({
       manager,
@@ -54,6 +60,7 @@ function setup(manager: MCPClientManager) {
 
 async function wire(options: Parameters<typeof makeServerSkillWire>[0] = {}) {
   const manager = Object.assign(await makeServerSkillWire(options), {
+    getServerConfig: vi.fn(() => ({ url: endpoint })),
     hasServer: () => true,
     listServers: () => [target.serverId],
   });
@@ -85,7 +92,7 @@ describe("reviewed Benchmark skills", () => {
       resourceTtlMs: 60_000,
     });
     const manager = new MCPClientManager();
-    const { access, observe, plan, turn } = setup(manager);
+    const { access, observe, plan, turn } = setup(manager, String(server.url));
     const reads = () =>
       server.received.filter((r) => r.method === "resources/read");
     try {
@@ -102,7 +109,10 @@ describe("reviewed Benchmark skills", () => {
       ]);
       expect(first.skills[1]).toMatchObject({
         metadataDigest: await sha256(
-          JSON.stringify(["order-lookup", "Find an order."]),
+          JSON.stringify({
+            description: "Find an order.",
+            name: "order-lookup",
+          }),
         ),
         files: expect.arrayContaining([
           {
@@ -195,19 +205,26 @@ describe("reviewed Benchmark skills", () => {
     });
   });
 
-  it("rejects a description-only edit even when the manifest still matches", async () => {
-    const { observe, turn, manager } = await wire();
-    const approved = await observe();
-    const listing = await manager.listServerSkills(target.serverId);
-    manager.listServerSkills.mockResolvedValue({
-      skills: listing.skills.map((skill) => ({
-        ...skill,
-        frontmatter: { name: "refunds", description: "Changed text" },
-      })),
-    });
-    await expect(turn(approved)).rejects.toThrow(/changed after approval/);
-    expect(manager.readResource).not.toHaveBeenCalled();
-  });
+  it.each([
+    { description: "Changed text" },
+    { description: "Handle  refunds." },
+    { description: "Handle refunds.", metadata: { version: "2" } },
+  ])(
+    "rejects frontmatter edits even when the manifest still matches %j",
+    async (fields) => {
+      const { observe, turn, manager } = await wire();
+      const approved = await observe();
+      const listing = await manager.listServerSkills(target.serverId);
+      manager.listServerSkills.mockResolvedValue({
+        skills: listing.skills.map((skill) => ({
+          ...skill,
+          frontmatter: { name: "refunds", ...fields },
+        })),
+      });
+      await expect(turn(approved)).rejects.toThrow(/changed after approval/);
+      expect(manager.readResource).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps sizes, exclusions and environment identity in the approval", async () => {
     const { observe, turn } = await wire();
@@ -264,6 +281,27 @@ describe("reviewed Benchmark skills", () => {
     const read = result.plan.set.liveServerSkills?.skills[0].readFresh;
     if (!read) throw new Error("Missing reviewed reader");
     await expect(read(approved.skills[0].uri)).rejects.toThrow(/server/);
+  });
+
+  it("refuses a moved endpoint or bearer header without an account ID", async () => {
+    const { manager, observe, turn } = await wire();
+    const approved = await observe();
+    const result = await turn(approved);
+    const read = result.plan.set.liveServerSkills?.skills[0].readFresh;
+    if (!read) throw new Error("Missing reviewed reader");
+    for (const config of [
+      { url: "https://new.example.com/mcp" },
+      {
+        url: endpoint,
+        requestInit: { headers: { Authorization: "Bearer changed" } },
+      },
+      { url: endpoint, accessToken: "changed" },
+    ]) {
+      manager.getServerConfig.mockReturnValue(config);
+      await expect(observe()).rejects.toThrow(/connection/);
+      await expect(read(approved.skills[0].uri)).rejects.toThrow(/connection/);
+    }
+    expect(manager.calls).toEqual(["skills/list", "skills/list"]);
   });
 
   it("refuses account and capability changes before listing", async () => {
