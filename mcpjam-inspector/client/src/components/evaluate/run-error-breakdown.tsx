@@ -16,7 +16,8 @@ const CAUSE_STEPS: Record<RunErrorCause, string> = {
   serverError: "Inspect the failing trace and your MCP server logs.",
   testInput: "Update the tool inputs saved in the failing test case.",
   settings: "Check your suite and workspace settings.",
-  orgProviders: "Connect an AI provider in organization settings.",
+  orgProviders:
+    "Have an organization admin add or reconnect an AI provider in organization settings.",
   platform:
     "If the error repeats, check your AI provider status or contact support.",
   unknown: "Open a failing result below to inspect what failed.",
