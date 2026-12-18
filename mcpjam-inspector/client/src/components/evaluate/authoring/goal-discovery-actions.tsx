@@ -129,7 +129,7 @@ function DiscoveryDialog({
                 "."
               : manual
                 ? "Review the goal before saving. No search or credits required."
-                : "Search public documentation for goals. Only the product, domain and focus go to web search."}
+                : "Enter a public product, domain and optional focus for web search."}
           </DialogDescription>
         </DialogHeader>
         {!scope ? (
