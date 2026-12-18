@@ -68,10 +68,9 @@ import {
   type AppApproval,
   type ApproveAppTool,
 } from "./thread-app-api";
-import { ResultsPanel } from "@/components/tools/ResultsPanel";
-import type { CallToolResult } from "@modelcontextprotocol/client";
 import { createThreadAppHost, rowPresentation } from "./thread-app-host";
 import { RetainedAppErrorAction } from "./RetainedAppErrorAction";
+import { RetainedAppResult } from "./RetainedAppResult";
 import {
   capabilityRefusal,
   guardRetainedAppRequests,
@@ -1946,14 +1945,7 @@ function RetainedAppsBody({
       ))}
       {current?.status === "live" &&
         current.handle?.presentation === "result" && (
-          <div className="min-h-0 flex-1 overflow-auto p-4">
-            <ResultsPanel
-              error=""
-              result={current.result as CallToolResult}
-              structuredContentValid={undefined}
-              serverName={current.server.name}
-            />
-          </div>
+          <RetainedAppResult row={current} handle={current.handle} />
         )}
       <div
         ref={setSurfaceElement}

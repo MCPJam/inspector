@@ -11,9 +11,11 @@
  * one; the walk stops there, so each crossing is one import to replace.
  * `client-page-import-baseline.json` lists today's, each with the PR that
  * removes it. A crossing missing from it fails, and so does an entry that no
- * longer occurs, so the baseline only shrinks.
+ * longer occurs, so the baseline only shrinks. A crossing into a Playground
+ * tool fails whatever the baseline says: the page gets tools only from its
+ * `devtools` handle.
  */
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -39,40 +41,37 @@ export const GROUPS = {
 /** Groups whose folder is still to be written. */
 const NOT_YET_WRITTEN = new Set(["study-frame"]);
 
+/** The handle's own folder, which the page may name only as a type. */
+const TOOLS = "@/components/playground-tools/**";
+const HANDLE =
+  "client/src/components/playground-tools/playground-tools-handle.ts";
+/** The views a mount site passes the handle: the full set, and a replay's. */
+const VIEW_MAPS = [
+  "client/src/components/playground-tools/tool-views.ts",
+  "client/src/components/playground-tools/replay-views.ts",
+];
+
+/** `shared/playground-tool-modules.ts`: where each Playground tool lives. */
+async function loadToolModules() {
+  const file = new URL(
+    "../../shared/playground-tool-modules.ts",
+    import.meta.url,
+  );
+  const { code } = await transform(readFileSync(file, "utf8"), {
+    loader: "ts",
+    format: "esm",
+  });
+  const loaded = await import(
+    `data:text/javascript,${encodeURIComponent(code)}`
+  );
+  return loaded.PLAYGROUND_TOOL_MODULES;
+}
+const PLAYGROUND_TOOL_MODULES = await loadToolModules();
+
 /** `@/` module paths without extension (a folder matches its `index`), or
  *  package names. A trailing `/**` matches everything below. */
 export const FORBIDDEN = {
-  "playground-tool": [
-    "@/components/playground-tools/**",
-    // Today's tools where they live, in `shared/client-surfaces.ts` order.
-    "@/components/evals/trace-view-mode-tabs",
-    "@/components/evals/single-model-trace-diagnostics-body",
-    "@/components/evals/trace-viewer",
-    "@/components/evals/trace-raw-view",
-    "@/components/evals/eval-raw-payload-inspector",
-    "@/components/logger-view",
-    "@/components/chat-v2/chat-input/system-prompt-selector",
-    "@/components/shared/ClientStylePillSelector",
-    "@/components/chat-v2/chat-input/client-selector",
-    "@/components/ui-playground/multi-model-playground-card",
-    "@/components/ui-playground/playground-compare-layout",
-    // The Sandbox tab's workbench UI; the widget host also uses its parsers.
-    "@/components/chat-v2/thread/csp-workbench",
-    "@/components/chat-v2/thread/csp-workbench/CspWorkbench",
-    "@/components/chat-v2/shared/edit-message-action",
-    "@/components/chat-v2/chat-input/context",
-    "@/components/ui-playground/PlaygroundLeft",
-    "@/components/playground/panes/**",
-    "@/components/tools/ResultsPanel",
-    "@/components/chat-v2/shared/save-as-test-case-action",
-    "@/components/ui-playground/repeat-prompt-tip",
-    "@/components/connection/AddServerModal",
-    "@/components/playground/events/PlaygroundEventsPane",
-    "@/components/playground/events/AddPlaygroundEvent",
-    "@/components/chat-v2/history/ChatHistoryRail",
-    "@/components/computer/ComputerTerminal",
-    "@/components/computer/ComputerTerminalPane",
-  ],
+  "playground-tool": [TOOLS, ...Object.values(PLAYGROUND_TOOL_MODULES).flat()],
   convex: ["convex", "convex/**", "@convex-dev/**"],
   auth: [
     "@workos-inc/**",
@@ -106,14 +105,14 @@ export const ALLOWED = [
 /**
  * The only modules (`@/` paths) that may import `playground-tools/**`, so a
  * surface gets a Playground tool only from `createPlaygroundTools`: the
- * surfaces that make their handle where they mount the conversation.
+ * surfaces that make their handle where they mount the conversation. The
+ * Playground makes its handle around its rails and center together.
  */
 export const PLAYGROUND_TOOL_IMPORTERS = [
-  "@/components/playground/PlaygroundCenter",
+  "@/components/playground/PlaygroundTab",
   "@/components/evals/eval-live-chat-panel",
   "@/components/evals/trace-viewer",
 ];
-const TOOLS = "@/components/playground-tools/**";
 
 /** The `@/` id of a root-relative module path, without its extension. */
 function moduleId(path) {
@@ -136,6 +135,14 @@ function forbiddenRule(target, isPackage) {
       (pattern) =>
         pattern.startsWith("@/") !== isPackage && matches(pattern, id),
     ),
+  );
+}
+
+/** The Playground tool whose module `path` is; none for the handle's folder. */
+function toolOf(path) {
+  const id = moduleId(path);
+  return Object.keys(PLAYGROUND_TOOL_MODULES).find((tool) =>
+    PLAYGROUND_TOOL_MODULES[tool].some((pattern) => matches(pattern, id)),
   );
 }
 
@@ -254,9 +261,33 @@ function findCrossings(graph, entries) {
   return [...crossings.values()];
 }
 
-const key = ({ group, from, to }) => `${group}\0${from}\0${to}`;
+/** The first import chain from `start` to a module `hit` accepts, if any. */
+function chainTo(graph, start, hit) {
+  const parent = new Map();
+  const queue = [start];
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const [to, isPackage] of graph.get(queue[i]) ?? []) {
+      if (isPackage || parent.has(to)) continue;
+      parent.set(to, queue[i]);
+      if (hit(to)) {
+        const chain = [to];
+        for (let at = queue[i]; at !== start; at = parent.get(at)) {
+          chain.unshift(at);
+        }
+        return [start, ...chain];
+      }
+      queue.push(to);
+    }
+  }
+}
 
-/** Walks each group and every importer of `playground-tools/**`. */
+const key = ({ group, from, to }) => `${group}\0${from}\0${to}`;
+const isTool = (crossing) => crossing.rule === "playground-tool";
+
+/**
+ * Walks each group, every importer of `playground-tools/**`, the handle and
+ * the view maps its mount sites pass it.
+ */
 export async function checkClientPageImports({
   root = fileURLToPath(new URL("../../", import.meta.url)),
   groups = GROUPS,
@@ -277,8 +308,15 @@ export async function checkClientPageImports({
       !matches(TOOLS, moduleId(path)) &&
       readFileSync(join(root, path), "utf8").includes("playground-tools"),
   );
+  const views = VIEW_MAPS.filter((map) => existsSync(join(root, map)));
+  const handle = existsSync(join(root, HANDLE)) ? [HANDLE] : [];
   const graph = await importGraph(root, [
-    ...new Set([...starts.flatMap(([, files]) => files), ...candidates]),
+    ...new Set([
+      ...starts.flatMap(([, files]) => files),
+      ...candidates,
+      ...views,
+      ...handle,
+    ]),
   ]);
   const crossings = starts.flatMap(([group, files]) =>
     findCrossings(graph, files).map((crossing) => ({ group, ...crossing })),
@@ -292,7 +330,9 @@ export async function checkClientPageImports({
       crossings: crossings.filter((c) => c.group === group).length,
     })),
     crossings,
-    unexpected: crossings.filter((crossing) => !known.has(key(crossing))),
+    unexpected: crossings.filter((c) => !isTool(c) && !known.has(key(c))),
+    // Each fails even when baselined: no entry can admit a Playground tool.
+    tools: crossings.filter(isTool).map((c) => ({ ...c, tool: toolOf(c.to) })),
     stale: baseline.filter((entry) => !found.has(key(entry))),
     toolImports: candidates
       .filter((from) => !toolImporters.includes(moduleId(from)))
@@ -304,7 +344,54 @@ export async function checkClientPageImports({
           )
           .map(([to]) => ({ from, to })),
       ),
+    // A view drawn from a module no tool lists leaves that module open.
+    unlistedViews: views.flatMap((from) =>
+      graph
+        .get(from)
+        .filter(
+          ([to, isPackage]) => !isPackage && !matches(TOOLS, moduleId(to)),
+        )
+        .filter(([to]) => !toolOf(to))
+        .map(([to]) => ({ from, to })),
+    ),
+    // The handle names its views only as types, so loading it loads no tool,
+    // and a view map no view loads back is never half-loaded when used.
+    loads: [
+      ...handle.map((from) =>
+        chainTo(graph, from, (to) => views.includes(to) || !!toolOf(to)),
+      ),
+      ...views.map((map) => chainTo(graph, map, (to) => to === map)),
+    ].filter(Boolean),
   };
+}
+
+/** What the check prints for each failure in a report. */
+export function describeProblems(report) {
+  return [
+    ...report.tools.map(({ tool, to, group, chain }) =>
+      tool
+        ? `Playground tool "${tool}" (${to}) is reachable from ${group}: ${chain.join(" > ")}. Draw it from devtools.view("${tool}"); a Playground tool is never baselined`
+        : `the devtools handle's ${to} is reachable from ${group}: ${chain.join(" > ")}. Import the handle only as a type`,
+    ),
+    ...report.unexpected.map(
+      (c) => `new ${c.rule} crossing in ${c.group}: ${c.chain.join(" > ")}`,
+    ),
+    ...report.stale.map(
+      (e) => `${e.group}: ${e.from} -> ${e.to} no longer occurs; delete it`,
+    ),
+    ...report.toolImports.map(
+      (t) => `${t.from} imports ${t.to}; only PLAYGROUND_TOOL_IMPORTERS may`,
+    ),
+    ...report.unlistedViews.map(
+      (v) =>
+        `${v.from} draws a view from ${v.to}; list it in shared/playground-tool-modules.ts`,
+    ),
+    ...report.loads.map((chain) =>
+      chain[0] === chain.at(-1)
+        ? `${chain[0]} is loaded back by a view it draws: ${chain.join(" > ")}. A view must not import its own view map`
+        : `the devtools handle loads ${chain.at(-1)}: ${chain.join(" > ")}. It imports views only as types; its mount site passes them`,
+    ),
+  ];
 }
 
 async function main() {
@@ -315,17 +402,7 @@ async function main() {
     const count = entries ? `${crossings} crossing(s)` : "no modules yet";
     console.log(`[client-page-imports] ${name}: ${count}`);
   }
-  const problems = [
-    ...report.unexpected.map(
-      (c) => `new ${c.rule} crossing in ${c.group}: ${c.chain.join(" > ")}`,
-    ),
-    ...report.stale.map(
-      (e) => `${e.group}: ${e.from} -> ${e.to} no longer occurs; delete it`,
-    ),
-    ...report.toolImports.map(
-      (t) => `${t.from} imports ${t.to}; only PLAYGROUND_TOOL_IMPORTERS may`,
-    ),
-  ];
+  const problems = describeProblems(report);
   if (problems.length) {
     console.error(
       "[client-page-imports] Reach the surface through the session, ClientPageServices, a page-scoped store or devtools, and keep the baseline exact:",

@@ -1,14 +1,11 @@
-import { PlaygroundEventsPane } from "./events/PlaygroundEventsPane";
 import { usePlaygroundEvents } from "./events/PlaygroundEventsProvider";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Hammer, History, PanelLeftClose, Radio } from "lucide-react";
 import { track } from "@/lib/analytics";
-import { ChatHistoryRail } from "@/components/chat-v2/history/ChatHistoryRail";
 import { PlaygroundServerConnectButton } from "./PlaygroundServerConnectButton";
 import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
-import { PlaygroundLeft } from "@/components/ui-playground/PlaygroundLeft";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import { useHarnessBuiltinTools } from "@/hooks/useHarnessBuiltinTools";
 import {
@@ -17,12 +14,9 @@ import {
 } from "@/hooks/useBrowserTools";
 import { usePreviewedEnvironmentId } from "@/hooks/use-previewed-environment-id";
 import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
-import { EnvironmentToolsPane } from "./panes/EnvironmentToolsPane";
-import { MultiServerToolsPaneInner } from "./panes/MultiServerToolsPane";
 import { usePlaygroundChatHistoryBridge } from "./playground-chat-history-bridge";
 import { PlaygroundAppsSection } from "./PlaygroundAppsSection";
-import { IncludedPluginToolsSection } from "./IncludedPluginToolsSection";
-import { ComparePaneSelect } from "./ComparePaneSelect";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import {
   useSelectedComparePane,
   type ComparePaneOption,
@@ -51,7 +45,14 @@ export function PlaygroundLeftRail({
   onClose?: () => void;
 }) {
   const requestedPanel = useCurrentSearchParam("panel");
-  const events = usePlaygroundEvents();
+  // The Playground's tools come only from its devtools handle.
+  const devtools = useClientPageDevtools();
+  const EventsPane = usePlaygroundEvents()
+    ? devtools?.view("event-test-triggers")
+    : undefined;
+  const ComparePaneSelect = devtools?.view("compare")?.ComparePaneSelect;
+  const IncludedPluginToolsSection =
+    devtools?.view("tool-runs")?.IncludedPluginToolsSection;
   const [activeTab, setActiveTab] = useState<LeftRailTab>(requestedPanel === "events" ? "events" : "tools");
   useEffect(() => { if (requestedPanel === "events") setActiveTab("events"); }, [requestedPanel]);
   // While Compare runs clients, the tools are the selected pane's.
@@ -78,10 +79,19 @@ export function PlaygroundLeftRail({
         <TabButton
           icon={Hammer}
           label="Tools"
-          isActive={activeTab === "tools" || (activeTab === "events" && !events)}
+          isActive={
+            activeTab === "tools" || (activeTab === "events" && !EventsPane)
+          }
           onClick={() => handleTabClick("tools")}
         />
-        {events ? <TabButton icon={Radio} label="Events" isActive={activeTab === "events"} onClick={() => handleTabClick("events")} /> : null}
+        {EventsPane ? (
+          <TabButton
+            icon={Radio}
+            label="Events"
+            isActive={activeTab === "events"}
+            onClick={() => handleTabClick("events")}
+          />
+        ) : null}
         <TabButton
           icon={History}
           label="Sessions"
@@ -102,13 +112,15 @@ export function PlaygroundLeftRail({
         ) : null}
       </div>
       <div className="flex-1 min-h-0">
-        {activeTab === "events" && events ? (
-          <PlaygroundEventsPane />
+        {activeTab === "events" && EventsPane ? (
+          <EventsPane />
         ) : activeTab === "sessions" ? (
           <SessionsBody />
         ) : (
           <div className="flex h-full min-h-0 flex-col">
-            {comparePane ? <ComparePaneSelect selected={comparePane} /> : null}
+            {comparePane && ComparePaneSelect ? (
+              <ComparePaneSelect selected={comparePane} />
+            ) : null}
             <div className="min-h-0 flex-1">
               <ToolsBody
                 previewedHostId={
@@ -118,7 +130,7 @@ export function PlaygroundLeftRail({
                 projectId={projectId ?? null}
               />
             </div>
-            <IncludedPluginToolsSection />
+            {IncludedPluginToolsSection ? <IncludedPluginToolsSection /> : null}
           </div>
         )}
       </div>
@@ -157,6 +169,7 @@ function TabButton({
 
 function SessionsBody() {
   const bridge = usePlaygroundChatHistoryBridge();
+  const ChatHistoryRail = useClientPageDevtools()?.view("sessions");
   if (!bridge) {
     return (
       <div className="flex h-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
@@ -164,7 +177,7 @@ function SessionsBody() {
       </div>
     );
   }
-  return (
+  return ChatHistoryRail ? (
     <ChatHistoryRail
       activeSessionId={bridge.activeSessionId}
       hostStyle={bridge.hostStyle}
@@ -183,7 +196,7 @@ function SessionsBody() {
       onArchiveAllSettled={bridge.onArchiveAllSettled}
       onSessionAction={bridge.onSessionAction}
     />
-  );
+  ) : null;
 }
 
 function ToolsBody({
@@ -197,6 +210,7 @@ function ToolsBody({
   projectId: string | null;
 }) {
   const state = usePlaygroundStateContext();
+  const toolRuns = useClientPageDevtools()?.view("tool-runs");
   const [pendingScope, setPendingScope] = useState<string | null>(null);
   const scope = `${projectId ?? state.activeProjectId}:${comparePane?.paneId}:${previewedHostId}`;
   const handlePendingChange = useCallback(
@@ -244,6 +258,8 @@ function ToolsBody({
   // tools instead.
   const environmentsEnabled = useProjectEnvironmentsEnabled();
   const [storedEnvironmentId] = usePreviewedEnvironmentId(projectId);
+  if (!toolRuns) return null;
+  const { EnvironmentToolsPane, MultiServerToolsPaneInner } = toolRuns;
   // While comparing, the selected pane's environment and its narrowing; the
   // page's own environment rests until single chat.
   const environmentId = !environmentsEnabled
@@ -332,6 +348,9 @@ function ZeroServerToolsBody({
 }) {
   const state = usePlaygroundStateContext();
   const { onConnect } = state;
+  const PlaygroundLeft =
+    useClientPageDevtools()?.view("tool-runs")?.PlaygroundLeft;
+  if (!PlaygroundLeft) return null;
 
   return (
     <>

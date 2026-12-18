@@ -5,8 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
 import { InspectorPageServices } from "@/test/inspector-page-services";
 import { useHostContextStore } from "@/stores/client-context-store";
-import { withDevtools } from "@/test/devtools";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { REPLAY_TOOL_VIEWS } from "@/components/playground-tools/replay-views";
 
 // Mock lucide-react icons
 vi.mock("lucide-react", () => {
@@ -153,7 +154,11 @@ describe("ToolPart display mode controls", () => {
         allowInlineEdit={options?.allowInlineEdit}
       />,
       // The Playground's tools, so minimal mode is what hides them.
-      { wrapper: withDevtools(createPlaygroundTools("playground")) },
+      {
+        wrapper: withDevtools(
+          createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+        ),
+      },
     );
 
   it("shows all display mode buttons enabled when appSupportedDisplayModes is undefined", () => {
@@ -299,7 +304,11 @@ describe("ToolPart display mode controls", () => {
         uiType="mcp-apps"
         recordedWidgetDiagnostics={recorded}
       />,
-      { wrapper: withDevtools(createPlaygroundTools("replays")) },
+      {
+        wrapper: withDevtools(
+          createPlaygroundTools("replays", REPLAY_TOOL_VIEWS),
+        ),
+      },
     );
 
     expect(screen.getByLabelText("Data")).toBeInTheDocument();

@@ -106,6 +106,12 @@ import { APP_OPEN_TIMEOUT_MS } from "@/components/host-workspace/ThreadAppPanel"
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { resolveExtensionCapabilities } from "@/components/host-workspace/extension-owners";
 import { InspectorPageServices } from "@/test/inspector-page-services";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import {
+  createPlaygroundTools,
+  type PlaygroundToolsHandle,
+} from "@/components/playground-tools/playground-tools-handle";
+import { ResultsPanel } from "@/components/tools/ResultsPanel";
 
 // The Inspector's services, which read the stores this test drives.
 const render = (ui: ReactElement) =>
@@ -174,11 +180,14 @@ function Layout({
 const view = (
   chatId: string,
   capabilities?: ExtensionRegistration["capabilities"],
+  devtools?: PlaygroundToolsHandle,
 ) => (
   <TooltipProvider>
-    <ExtensionWorkspaceProvider>
-      <Layout chatId={chatId} capabilities={capabilities} />
-    </ExtensionWorkspaceProvider>
+    <ClientPageDevtoolsProvider value={devtools}>
+      <ExtensionWorkspaceProvider>
+        <Layout chatId={chatId} capabilities={capabilities} />
+      </ExtensionWorkspaceProvider>
+    </ClientPageDevtoolsProvider>
   </TooltipProvider>
 );
 
@@ -329,6 +338,28 @@ describe("Apps in the left rail and the global takeover", () => {
     expect(f.open.mock.calls[0][4]).toBe("quick-action");
     expect(revealSeq).toBeGreaterThan(0);
     expect(owners.global?.apps).toHaveLength(0);
+  });
+
+  it("shows a result-only quick action's result in the Playground's ResultsPanel", async () => {
+    // PlaygroundTab gives its handle to the extension owners it wraps.
+    const playground = createPlaygroundTools("playground", {
+      "results-panel": ResultsPanel,
+    });
+    render(view("chat-1", undefined, playground));
+    fireEvent.click(await screen.findByRole("button", { name: "Import part" }));
+    const rail = screen.getByTestId("rail");
+    expect(
+      await within(rail).findByTestId("quick-action-result"),
+    ).toBeInTheDocument();
+    expect(within(rail).queryByText("library")).toBeNull();
+  });
+
+  it("shows it as the conversation's tool card where no handle carries ResultsPanel", async () => {
+    render(view("chat-1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Import part" }));
+    const rail = screen.getByTestId("rail");
+    expect(await within(rail).findByText("library")).toBeInTheDocument();
+    expect(within(rail).queryByTestId("quick-action-result")).toBeNull();
   });
 
   it("says why when a quick action has no chat to run in, instead of doing nothing", async () => {
