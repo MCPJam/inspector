@@ -10,19 +10,39 @@ export interface PersonaAppControl {
 /** Fields a `type` action fills, listed only for an agent step. */
 const FIELD_ROLES = ["textbox", "searchbox", "spinbutton"];
 
+/** A persona's list holds at most 20 controls; the backend drops a longer one. */
+const MAX_CONTROLS = 20;
+/** The sidebar's and side panel's entries take at most this many of them. */
+const MAX_ENTRY_CONTROLS = 8;
+
 /**
- * The mounted app's named controls (at most 20), with its text fields when
- * `fields` is set. A name that is missing, too long or shared is left out, so
- * each entry resolves to one element. Only names are read, never a value.
+ * The App entries of the run page's sidebar and side panel, as host controls
+ * for the persona, a script or an agent step to open, with or without a
+ * mounted App. `toolCallId` is the App or page a click on one is recorded on.
+ */
+export function entryControls(
+  harness: Pick<McpAppBrowserHarness, "workspaceEntries">,
+  toolCallId: string,
+): PersonaAppControl[] {
+  return harness.workspaceEntries().slice(0, MAX_ENTRY_CONTROLS)
+    .map(({ role, name }) => ({ toolCallId, role, name, scope: "host" }));
+}
+
+/**
+ * The mounted app's named controls, with its text fields when `fields` is
+ * set, then the run page's App entries: at most 20 in all. A name that is
+ * missing, too long or shared is left out, so each entry resolves to one
+ * element. Only names are read, never a value.
  */
 export async function readAppControls(
-  harness: Pick<McpAppBrowserHarness, "visibleHostAppControl" | "captureSnapshot">,
+  harness: Pick<McpAppBrowserHarness, "visibleHostAppControl" | "captureSnapshot" | "workspaceEntries">,
   toolCallId: string,
   fields = false,
 ): Promise<PersonaAppControl[]> {
+  const entries = entryControls(harness, toolCallId);
   const hostControl = await harness.visibleHostAppControl();
   if (hostControl === "Show app")
-    return [{ toolCallId, role: "button", name: hostControl, scope: "host" }];
+    return [{ toolCallId, role: "button", name: hostControl, scope: "host" }, ...entries];
   const { elements } = await harness.captureSnapshot(toolCallId);
   const controls: PersonaAppControl[] = elements
     .flatMap(({ role, ambiguous }) => {
@@ -35,11 +55,11 @@ export async function readAppControls(
       }
       return [{ toolCallId, role: role.role, name: role.name }];
     })
-    .slice(0, hostControl ? 19 : 20);
+    .slice(0, MAX_CONTROLS - entries.length - (hostControl ? 1 : 0));
   if (hostControl) {
     controls.push({ toolCallId, role: "button", name: hostControl, scope: "host" });
   }
-  return controls;
+  return [...controls, ...entries];
 }
 
 /** At most this much of an app's text goes to an agent step's model. */
