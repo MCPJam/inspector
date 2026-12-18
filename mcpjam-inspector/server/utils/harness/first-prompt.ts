@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 import {
   type Inventory,
   inventoryDecision,
+  relayCodes,
   ServerNotConnected,
 } from "./client-readiness.js";
 import { withAbort } from "./forwarding/execution-gate.js";
@@ -19,6 +20,7 @@ const inventory = z.array(
     listed: z.boolean(),
     httpStatus: z.int().min(100).max(999).optional(),
     rpcCode: z.int().optional(),
+    relayCode: z.enum(relayCodes).optional(),
   }),
 );
 

@@ -79,12 +79,13 @@ async function fixture(managed = true) {
   const relay = vi.fn((_config, listener: Observe) => {
     observe = listener;
   });
-  const reply = (payload: object, statusCode = 200) => {
+  const reply = (payload: object, statusCode = 200, relayCode?: string) => {
     const request = Object.assign(new EventEmitter(), { method: "POST" });
     const receive = observe(request, "proxy");
     request.emit("data", JSON.stringify({ id: 1, method: "tools/list" }));
     const response = Object.assign(new EventEmitter(), {
       statusCode,
+      relayCode,
       headers: {},
     });
     receive(response);
@@ -209,17 +210,19 @@ it("keeps the prompt blocked when Claude drops every listed tool", async () => {
 });
 
 it.each([
-  [401, -32603, "failed: HTTP 401"],
-  [200, -32603, "failed: JSON-RPC -32603"],
-  [200, "sensitive", "failed"],
-] as const)("reports only safe list failures (%s, %s)", async (status, code, reason) => {
+  [401, -32603, "failed: HTTP 401", undefined],
+  [502, undefined, "failed: HTTP 502", undefined],
+  [502, undefined, "failed: relay ECONNRESET", "ECONNRESET"],
+  [200, -32603, "failed: JSON-RPC -32603", undefined],
+  [200, "sensitive", "failed", undefined],
+] as const)("reports only safe list failures (%s, %s, %s)", async (status, code, reason, relayCode) => {
   const f = await fixture();
   f.status.mockResolvedValue([
     { name: "proxy", status: "connected", tools: [] },
   ]);
   const pending = expect(f.run()).rejects.toThrow(/proxy/);
   await vi.advanceTimersByTimeAsync(100);
-  f.reply({ error: { code, message: "private" } }, status);
+  f.reply({ error: { code, message: "private" } }, status, relayCode);
   await vi.advanceTimersByTimeAsync(100);
   await pending;
   expect(f.gate.failure?.message).toBe(
