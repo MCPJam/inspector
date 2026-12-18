@@ -225,20 +225,23 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
   });
 
   it("reports an unsettled send without closing the shared connector", async () => {
-    const { desk, clock, holds } = fixtureDesk();
-    clock.advance(Date.now());
-    const env = environment();
-    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
-    env.pageModule = {
-      ...createFixtureWebPageModule(vendor.url),
-      async send() { throw new Error("Disconnected during send"); },
+    // On the turn's own clock, so a slow browser start renews the lease rather than outlive it.
+    const { desk, holds } = fixtureDesk({ realTime: true });
+    const turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const env: WebClientEnvironment = {
+      ...environment(),
+      pageModule: {
+        ...createFixtureWebPageModule(vendor.url),
+        async send() { throw new Error("Disconnected during send"); },
+      },
+      turnGate,
     };
     const result = await turn(ALLOW, env);
     expect(result).toMatchObject({
       ok: false, failure: { kind: "send_ambiguous" }, releasePending: "sending",
     });
     expect(holds.has("conn-orders")).toBe(true);
-    expect(env.turnGate.close).not.toHaveBeenCalled();
+    expect(turnGate.close).not.toHaveBeenCalled();
   });
 
   it("opens a window per connector, reads the ledger and matches calls by tool use id", async () => {
