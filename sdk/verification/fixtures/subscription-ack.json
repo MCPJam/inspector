@@ -58,6 +58,14 @@
       "ifChangesOnly": "could-not-run"
     },
     {
+      "id": "log-without-ack",
+      "protocolVersion": "2026-07-28",
+      "mode": "log-no-ack",
+      "expected": "failed",
+      "contested": true,
+      "ifChangesOnly": "could-not-run"
+    },
+    {
       "id": "log-after-ack",
       "protocolVersion": "2026-07-28",
       "mode": "log-on-stream",

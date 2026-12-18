@@ -12,8 +12,9 @@ same sentence in every revision through 2026-07-28):
 > `Content-Type: text/event-stream`, to initiate an SSE stream, or
 > `Content-Type: application/json`, to return one JSON object.
 
-**What is proved here.** Media types compare without parameters and without
-case, and nothing that merely contains an allowed type passes
+**What is proved here.** Media types compare without parameters, without case
+and without the spaces or tabs HTTP allows before a parameter (RFC 9110
+optional whitespace), and nothing that merely contains an allowed type passes
 (`streamish_fails`); the verdicts split every answer as the rule does; and
 every fixture's hand-written expectation follows from the rule.
 
@@ -35,14 +36,17 @@ def beforeSemicolon : List Char → List Char
   | ';' :: _ => []
   | c :: rest => c :: beforeSemicolon rest
 
+/-- Optional whitespace: a space or a tab, as RFC 9110 allows around a media
+type's parameters. -/
 def dropSpaces : List Char → List Char
   | ' ' :: rest => dropSpaces rest
+  | '\t' :: rest => dropSpaces rest
   | cs => cs
 
 def trimSpaces (cs : List Char) : List Char :=
   (dropSpaces (dropSpaces cs).reverse).reverse
 
-/-- The bare media type: no parameters, no surrounding spaces, lower case. -/
+/-- The bare media type: no parameters, no surrounding spaces or tabs, lower case. -/
 def mediaType (contentType : String) : List Char :=
   (trimSpaces (beforeSemicolon contentType.toList)).map lowerChar
 
@@ -53,6 +57,9 @@ def allowed (contentType : String) : Bool :=
 
 theorem parameters_and_case_ignored :
     allowed "Application/JSON; charset=utf-8" = true := by decide
+
+theorem tab_before_parameters_ignored :
+    allowed "application/json\t; charset=utf-8" = true := by decide
 
 theorem streamish_fails : allowed "text/event-streamish" = false := by decide
 
@@ -134,6 +141,8 @@ def Fixture.verdict (f : Fixture) : Verdict := grade f.answer
 def fixtures : List Fixture := [
   { id := "json", contentType := "application/json", expected := .passed },
   { id := "json-with-charset", contentType := "application/json; charset=utf-8",
+    expected := .passed },
+  { id := "json-tab-before-parameter", contentType := "application/json\t; charset=utf-8",
     expected := .passed },
   { id := "json-upper-case", contentType := "Application/JSON", expected := .passed },
   { id := "event-stream", contentType := "text/event-stream", expected := .passed },
