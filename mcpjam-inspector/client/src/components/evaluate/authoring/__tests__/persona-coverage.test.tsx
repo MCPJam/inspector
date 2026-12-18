@@ -21,6 +21,9 @@ import { EvalsAuthoring } from "../evals-authoring";
 import type { Goal, ScenarioHead } from "../authoring-api";
 
 const mutation = vi.hoisted(() => vi.fn());
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { id: "member" } }),
+}));
 vi.mock("@/hooks/useEvalsPreview", () => ({
   useEvalsPreviewStatus: () => ({ enabled: true }),
 }));
