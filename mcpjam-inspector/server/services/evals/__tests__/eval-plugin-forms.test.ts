@@ -32,3 +32,19 @@ it.each([
   flags[flag] = false;
   expect(await evalPluginForms("bearer", { hostStyle: "chatgpt" })).toBeUndefined();
 });
+
+it("hands the form setup to the connection a suite run opens for a case's saved replies", async () => {
+  const { MCPClientManager } = await import("@mcpjam/sdk");
+  const { openInputAnswerConnection, registerInputAnswerConnection } = await import(
+    "../input-answers.js"
+  );
+  const base = new MCPClientManager({}, { lazyConnect: true });
+  const opened = new MCPClientManager({}, { lazyConnect: true });
+  const reopen = vi.fn(async () => opened);
+  registerInputAnswerConnection(base, reopen);
+  const forms = { host: { hostStyle: "chatgpt" } };
+  await expect(
+    openInputAnswerConnection(base, [{ action: "decline" }], ["server"], forms),
+  ).resolves.toBe(opened);
+  expect(reopen).toHaveBeenCalledWith(expect.anything(), ["server"], forms);
+});
