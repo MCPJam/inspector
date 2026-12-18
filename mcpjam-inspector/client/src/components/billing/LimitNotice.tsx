@@ -36,8 +36,7 @@ export interface LimitNoticeProps {
 
 /**
  * Raises a standard Sonner toast via `@/lib/toast` for background limit stops.
- * Uses the first sentence only so the toast stays compact and aligned with
- * Sonner's native design-system layout (`design-system/src/components/sonner.tsx`).
+ * Left-anchored stacked layout: icon + title inline, body copy below, CTA below.
  */
 export function showLimitToast(
   refusal: LimitRefusal,
@@ -47,18 +46,41 @@ export function showLimitToast(
 ): string | number {
   const resolved = resolveLimitPresentation(refusal, viewer);
   const fn = resolved.tone === "error" ? toast.error : toast.warning;
-  const firstSentence =
-    resolved.whatHappened.split(/(?<=\.)\s+/)[0] ?? resolved.whatHappened;
-  return fn(resolved.title, {
-    description: firstSentence,
-    duration: options?.duration,
-    action: resolved.primaryMove
-      ? {
-          label: resolved.primaryMove.label,
-          onClick: () => onAction?.(resolved.primaryMove!),
-        }
-      : undefined,
-  });
+  const Icon = resolved.tone === "error" ? AlertCircle : AlertTriangle;
+  const iconTone =
+    resolved.tone === "error" ? "text-destructive" : "text-warning";
+  let toastId: string | number = "";
+  toastId = fn(
+    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+      <Icon className={cn("size-4 shrink-0", iconTone)} aria-hidden />
+      <span>{resolved.title}</span>
+    </span>,
+    {
+      icon: null,
+      duration: options?.duration,
+      description: (
+        <div className="mt-1 flex flex-col items-start gap-2.5 text-left">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {resolved.whatHappened}
+          </p>
+          {resolved.primaryMove && (
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 bg-foreground px-2.5 text-xs text-background hover:bg-foreground/90"
+              onClick={() => {
+                onAction?.(resolved.primaryMove!);
+                toast.dismiss(toastId);
+              }}
+            >
+              {resolved.primaryMove.label}
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  );
+  return toastId;
 }
 
 function ActionControl({
