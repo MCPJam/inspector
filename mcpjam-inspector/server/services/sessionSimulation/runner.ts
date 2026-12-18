@@ -906,7 +906,7 @@ export async function runSyntheticHostSession(
     snapshot: ClientActionSnapshot | undefined,
     refusedAppTool?: RefusedAppTool,
   ): Promise<void> => {
-    if (!lastPersistedTurnTrace || !lastPersistedTurnTraceReceipt) return;
+    if (lastPersistedTurnTrace?.promptIndex !== lastPromptIndex || !lastPersistedTurnTraceReceipt) return;
     const updatedTrace: PersistedTurnTrace = {
       ...lastPersistedTurnTrace,
       ...snapshot,

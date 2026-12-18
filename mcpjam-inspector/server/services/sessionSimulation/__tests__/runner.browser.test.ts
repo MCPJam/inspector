@@ -1139,7 +1139,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps questions asked during the last click without starting another assistant turn", async () => {
+  it.each([false, true])("keeps last-click questions on their own prompt (traceless second prompt: %s)", async (traceless) => {
     const context = buildFakeBrowserContext({ computerUse: true });
     const control = { toolCallId: "app-call", role: "button", name: "Save" };
     let clientDriver: PersonaClientDriver | undefined;
@@ -1166,8 +1166,16 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         usage: { inputTokens: 7, outputTokens: 2, totalTokens: 9 },
       },
     }));
+    if (traceless) {
+      context.drainFollowUps.mockResolvedValueOnce(["edit the form"]);
+      runAssistantTurnMock.mockImplementationOnce(async opts => ({
+        messages: [...opts.messages, { role: "assistant", content: "updated" }],
+        turnResult: { state: "finished", dispatch: "not-started" },
+        assistantMessages: [], toolCalls: [], toolResults: [],
+      }));
+    }
     const enqueueClientActions = vi.fn();
-    expect(await runSyntheticHostSession({
+    const session = await runSyntheticHostSession({
       ...args,
       enablePersonaAppClicks: true,
       managerFactory: async (driver) => {
@@ -1186,7 +1194,16 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         return '{"action":"decline"}';
       },
       browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
-    })).toMatchObject({ outcome: "succeeded" });
+    });
+    expect(session, JSON.stringify(session)).toMatchObject({ outcome: "succeeded" });
+    if (traceless) {
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+      expect(enqueueClientActions).toHaveBeenCalledWith(1, {
+        clientActions: [expect.objectContaining({ kind: "question", outcome: "declined" })],
+      });
+      expect(persistChatSessionToConvexMock.mock.calls.filter(([arg]) => arg.turnTrace)).toHaveLength(1);
+      return;
+    }
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
     expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(2);
     const initialTrace = persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace!;
