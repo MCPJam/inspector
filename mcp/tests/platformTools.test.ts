@@ -6,6 +6,7 @@ import {
   compareEvalRunOperation,
   expandComposeModelChoices,
   generateGoalsOperation,
+  getEvalCoverageOperation,
   getPluginVersionOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
@@ -1361,6 +1362,41 @@ describe("runPlatformOperation", () => {
       },
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("paginates oversized Coverage from text alone without clipping structured rows", async () => {
+    const page = {
+      items: [{ goalId: "first", goal: "x".repeat(30_000) }],
+      nextCursor: "page+2",
+    };
+    const last = { items: [{ goalId: "second" }] };
+    vi.stubGlobal("fetch", async (target: URL) => {
+      const url = new URL(target);
+      if (url.pathname.endsWith("/projects")) {
+        return Response.json({
+          items: [{ id: "p", name: "Project", organizationId: "a" }],
+        });
+      }
+      return Response.json(
+        url.searchParams.get("cursor") === page.nextCursor ? last : page,
+      );
+    });
+    const context = {
+      ...fakeToolContext({ bearerToken: "user-jwt" }),
+      previewOrganizationId: "a",
+    };
+    const read = (cursor?: string) =>
+      runPlatformOperation(context, getEvalCoverageOperation, { project: "p", cursor });
+
+    const first = await read();
+    expect(first.structuredContent).toEqual({ ...page, permalinks: [] });
+    const text = first.content[0]!.text;
+    expect(text).toContain("…[truncated");
+    const cursor = /"nextCursor": "([^"]+)"/.exec(text)?.[1];
+    expect(cursor).toBe(page.nextCursor);
+    const second = await read(cursor);
+    expect(second.structuredContent).toEqual({ ...last, permalinks: [] });
+    expect(second.content[0]!.text).not.toContain("nextCursor");
   });
 
   it("caps the model-visible text while keeping structuredContent complete", async () => {
