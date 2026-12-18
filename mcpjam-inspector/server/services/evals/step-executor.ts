@@ -25,6 +25,7 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  * MUST NOT leak into the chatSessions writer.
  */
 
+import { requiresToolReceipt, webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import type { ModelMessage } from "ai";
 import type {
   TranscriptToolDeclaration,
@@ -558,6 +559,17 @@ async function runAssertStep(
       reason: outcome.ok
         ? `widget assertion "${step.assertion.kind}" passed`
         : outcome.reason ?? `widget assertion "${step.assertion.kind}" failed`,
+    });
+    return;
+  }
+  if (requiresToolReceipt(step.assertion.type) && webLedgerIncomplete(state.messages)) {
+    const reason = "The turn's tool call record is incomplete.";
+    state.assertionResults.push({
+      stepId: step.id,
+      stepIndex,
+      passed: false,
+      reason,
+      predicateResult: { predicate: step.assertion, passed: false, status: "error", reason },
     });
     return;
   }

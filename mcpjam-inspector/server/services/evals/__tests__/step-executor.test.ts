@@ -1103,3 +1103,23 @@ describe("step-executor — result and timing checks at an assert step", () => {
     expect(state.assertionResults[1]!.reason).toContain("not");
   });
 });
+
+it("stops before the next prompt when a negative assertion lacks evidence", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolNeverCalled", toolName: "echo" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.predicateResult?.status).toBe("error");
+  expect(state.skippedSteps[0]?.stepId).toBe("next");
+});

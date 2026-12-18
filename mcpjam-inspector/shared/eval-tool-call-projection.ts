@@ -82,6 +82,19 @@ function isUngradedWebClientCall(item: Record<string, unknown>): boolean {
     mark?.webReceipt === false;
 }
 
+const receiptChecks = new Set([
+  "toolCalledWith", "toolCalledAtLeastOnce", "toolNeverCalled", "onlyToolsCalled",
+  "firstToolWas", "noToolErrors", "toolLatencyUnder", "toolResultContains",
+  "toolResultMatchesSchema", "toolResultSizeUnder", "argumentsMatchToolSchema",
+  "toolInputMatches", "toolResultMatches", "noRepeatedIdenticalCall",
+  "toolCallCountUnder", "toolCalledBefore", "noDeprecatedToolCalled",
+  "noDestructiveToolCalled", "toolErrorNamesInput", "fullPageHasContinuation",
+]);
+
+export function requiresToolReceipt(predicateType: string): boolean {
+  return receiptChecks.has(predicateType);
+}
+
 export function webLedgerIncomplete(messages: readonly unknown[]): boolean {
   return messages.some((message) => webClientMark(asRecord(message) ?? {})?.webLedgerIncomplete === true);
 }
