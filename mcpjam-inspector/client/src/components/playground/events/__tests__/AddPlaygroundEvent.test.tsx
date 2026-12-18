@@ -22,7 +22,7 @@ const flightStatus: EventDescriptorView = {
   },
 };
 
-function runtimeWith(host: Runtime["host"]): Runtime {
+function runtimeWith(host: Runtime["host"], event = flightStatus): Runtime {
   const partial: Partial<Runtime> = {
     projectId: "project",
     host,
@@ -42,7 +42,7 @@ function runtimeWith(host: Runtime["host"]): Runtime {
       {
         serverName: "Flights",
         catalog: {
-          events: [flightStatus],
+          events: [event],
           support: { handshakeObserved: true, declared: true, listChanged: false },
         },
       },
@@ -68,6 +68,60 @@ function pickEvent(runtime: Runtime) {
 }
 
 describe("AddPlaygroundEvent", () => {
+  it("shows search only for available events and keeps warnings visible", () => {
+    const runtime = runtimeWith({
+      id: "client",
+      name: "ChatGPT",
+      modes: ["webhook"],
+      missing: false,
+    });
+    const warning = { serverName: "Other", error: "Reconnect this server." };
+    const dialog = (catalogs: Runtime["catalogs"]) => (
+      <AddPlaygroundEvent
+        runtime={{ ...runtime, catalogs }}
+        onClose={vi.fn()}
+      />
+    );
+    const { rerender } = render(dialog([warning]));
+    expect(screen.queryByLabelText("Search event types")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(warning.error);
+
+    rerender(dialog([warning, ...runtime.catalogs]));
+    const input = screen.getByLabelText("Search event types");
+    fireEvent.change(input, { target: { value: "no matches" } });
+    expect(screen.queryByText(flightStatus.name)).toBeNull();
+    expect(input).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(warning.error);
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByText(flightStatus.name)).toBeVisible();
+  });
+
+  it("keeps incompatible events searchable and offers a test without a live subscription", () => {
+    const event = { ...flightStatus, delivery: ["poll"] };
+    const runtime = runtimeWith(
+      { id: "client", name: "ChatGPT", modes: ["webhook"], missing: false },
+      event,
+    );
+    render(<AddPlaygroundEvent runtime={runtime} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Search event types"), {
+      target: { value: "flight" },
+    });
+    fireEvent.click(screen.getByText(event.name));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "ChatGPT receives events by webhook",
+    );
+    fireEvent.change(screen.getByLabelText("Instructions"), {
+      target: { value: "Report delays" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect test event" }));
+    expect(runtime.addTest).toHaveBeenCalledWith(
+      runtime.catalogs[0],
+      event,
+      "Report delays",
+    );
+    expect(runtime.add).not.toHaveBeenCalled();
+  });
+
   it("shows the event's parameters and delivery mode from the first frame after picking it", () => {
     const frames = pickEvent(
       runtimeWith({ id: null, name: "MCPJam (built-in)", modes: ["poll", "push", "webhook"], missing: false }),

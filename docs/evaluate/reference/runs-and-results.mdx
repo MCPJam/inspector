@@ -16,7 +16,7 @@ Shown in the run page header while a client and model pairing has no pass or fai
 | Running | Iterations are executing. |
 | Grading | Every iteration finished, and the run is waiting for its Required judge before it is decided. |
 | Cancelled | Someone clicked **Cancel run**. Stopped iterations are recorded as cancelled, not as failures. |
-| Inconclusive | A per-case suite measured too little to decide, under its evidence requirements. It is neither a pass nor a failure. |
+| Inconclusive | A per-case suite measured too little to decide under its evidence requirements, or every iteration failed server setup before grading (including on a **Suite accuracy** suite), leaving no saved pass rate. It is neither a pass nor a failure. |
 | Completed | The run finished without a stored pass or fail result. |
 
 The verdict at the top of the page reads Passed, Failed, Inconclusive or No verdict. **Cancel run** is offered while a run is Pending, Running or Grading; after that the button is **Run again**.

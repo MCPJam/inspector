@@ -1,4 +1,5 @@
 import { ToolResourceAttachments } from "@/components/host-workspace/file-actions";
+import { approvalNotes } from "@/components/evals/swarm-approval-notes";
 import {
   chatAuthRecoveryFailureMessage,
   useChatAuthRecoveryFailures,
@@ -1264,6 +1265,10 @@ export function ToolPart({
         {approvalStopped ? "Tool approval stopped" : null}
       </span>
       {approvalCard ?? toolCard}
+      {approvalNotes in part && Array.isArray(part[approvalNotes]) &&
+        part[approvalNotes].map((line, index) => (
+          <p key={index} className="text-xs text-muted-foreground">{line}</p>
+        ))}
     </>
   );
 }

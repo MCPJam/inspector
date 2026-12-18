@@ -2685,13 +2685,20 @@ describe("MCPAppsRenderer tool input streaming", () => {
   });
 
   it("locks a permissive replay down when the host actually blocks a subtype", async () => {
-    // Counter-test: Goose blocks every connect subtype, so the emulation MUST
-    // win over the widget's permissive flag. Guards against the fix above
-    // disabling the feature outright.
+    // Counter-test: a profile that blocks a connect subtype MUST win over the
+    // widget's permissive flag. Guards against the fix above disabling the
+    // feature outright. No probed preset blocks one today, so the row's
+    // stored override does.
+    const profile: HostConfigMcpProfileV1 = {
+      profileVersion: 1,
+      apps: { mcpAppsOverrides: { cspConnectDomains: { fetch: false } } },
+    };
     render(
-      <ScenarioHostStyleProvider value="goose">
-        <HostedRenderer {...baseProps} cachedWidgetHtmlUrl="blob:cached" />
-      </ScenarioHostStyleProvider>,
+      <ActiveMcpProfileProvider value={profile}>
+        <ScenarioHostStyleProvider value="goose">
+          <HostedRenderer {...baseProps} cachedWidgetHtmlUrl="blob:cached" />
+        </ScenarioHostStyleProvider>
+      </ActiveMcpProfileProvider>,
     );
     await vi.waitFor(() => {
       expect(sandboxedIframePropsRef.current?.html).toBe(

@@ -1,5 +1,7 @@
 import type { Command } from "commander";
 import {
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
   adoptEvalJourneyOperation,
   getEvalJourneyPinOperation,
   getEvalJourneyRevisionOperation,
@@ -41,6 +43,46 @@ export function registerEvalJourneyCommands(evals: Command): void {
   const journeys = evals
     .command("journeys")
     .description("Manage saved Evals Preview Journeys");
+
+  bindOperation(
+    project(
+      journeys
+        .command("run")
+        .description("Run a reviewed Journey once")
+        .requiredOption(
+          "--json-file <path>",
+          "Journey run body in JSON, or - for stdin",
+        ),
+    ),
+    runEvalJourneyOperation,
+    (options: Options & { jsonFile: string }) =>
+      runEvalJourneyOperation.inputSchema.parse({
+        ...runEvalJourneyOperation.inputSchema
+          .omit({ project: true })
+          .parse(readJsonFlag("--json", undefined, options.jsonFile)),
+        project: selectedProject(options),
+      }),
+  );
+
+  bindOperation(
+    project(
+      journeys
+        .command("estimate")
+        .description("Estimate a pinned Journey")
+        .requiredOption(
+          "--json-file <path>",
+          "Journey estimate body in JSON, or - for stdin",
+        ),
+    ),
+    estimateEvalJourneyOperation,
+    (options: Options & { jsonFile: string }) =>
+      estimateEvalJourneyOperation.inputSchema.parse({
+        ...estimateEvalJourneyOperation.inputSchema
+          .omit({ project: true })
+          .parse(readJsonFlag("--json", undefined, options.jsonFile)),
+        project: selectedProject(options),
+      }),
+  );
 
   bindOperation(
     project(

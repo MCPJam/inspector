@@ -168,12 +168,19 @@ describe("HttpInboxClient", () => {
     expect(await inbox.getSecret(slotId)).toEqual({ secret, state: "pending" });
     await inbox.reconcile(slotId, "sub_1");
     await inbox.unbind(slotId);
+    expect(stub!.requests.at(-1)?.body).toEqual({});
     expect(stub!.requests.at(-1)).toMatchObject({
       method: "POST",
       path: `/admin/i/${stub!.memory.inboxId}/slots/${slotId}/unbind`,
     });
     // Resume's new id binds; it is not a conflict with the unsubscribed one.
     expect(await inbox.reconcile(slotId, "sub_2")).toEqual({ state: "active" });
+  });
+
+  it("tolerates a missing receiver only when replacing it", async () => {
+    const inbox = await client();
+    await expect(inbox.unbind("gone", { replace: true })).resolves.toBeUndefined();
+    await expect(inbox.unbind("gone")).rejects.toMatchObject({ httpStatus: 404 });
   });
 
   it("reads and bumps the viewer epoch", async () => {

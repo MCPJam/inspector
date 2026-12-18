@@ -24,6 +24,7 @@ import {
 } from "@/shared/eval-generation-errors";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
+import { isDeletedServerError } from "../evals/deleted-server-helpers";
 
 export function EvalGenerationWorkspace(
   props: Omit<
@@ -274,6 +275,15 @@ function MemberEvalGenerationWorkspace({
                 disabled={busy}
               >
                 Change generation settings
+              </Button>
+            ) : isDeletedServerError(error) && onChangeServers ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onChangeServers}
+                disabled={busy}
+              >
+                Suite settings
               </Button>
             ) : (
               <Button
