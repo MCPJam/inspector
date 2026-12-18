@@ -25,6 +25,7 @@ import type {
   WebConnector,
   WebConnectorResolver,
 } from "./connectors.js";
+import { resolvedHold } from "./hold-service.js";
 import { connectorTag } from "./forwarding-recorder.js";
 import type { DurableToolCallLedger } from "./tool-call-ledger.js";
 
@@ -113,6 +114,7 @@ const connectorRow = z
     webAccountId: z.string().min(1),
     vendor: z.enum(WEB_CLIENT_VENDORS),
     auth: z.enum(["oauth", "capability"]),
+    hold: resolvedHold.nullable().optional(),
   })
   .nullable();
 const recordedCall = z.object({ id: z.string().min(1) });

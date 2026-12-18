@@ -292,13 +292,24 @@ export async function runWebClientTurn(
   let recording: ScreenRecording | undefined;
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
-  const wireCalls = async (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) =>
-    matchWebToolCalls({
-      wire: lease ? await lease.calls() : desk ? [] : ledger.forTurn(turnId),
+  const wireCalls = async (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) => {
+    const entries = lease ? await lease.calls() : desk ? [] : ledger.forTurn(turnId);
+    for (const entry of entries) {
+      if (entry.state !== "refused" || !entry.denial) continue;
+      const toolCallId = entry.toolUseId ?? entry.id;
+      if (blocked.some((item) => item.toolCallId === toolCallId)) continue;
+      const block = { ...entry.denial, toolName: entry.toolName, toolCallId,
+        at: Date.parse(entry.forwardedAt), serverId: serverOfConnector.get(entry.connectorId) };
+      blocked.push(block);
+      input.toolPolicy?.onBlock?.(block);
+    }
+    return matchWebToolCalls({
+      wire: entries.filter((entry) => entry.state !== "refused"),
       conversation,
       serverOfConnector: (connectorId) => serverOfConnector.get(connectorId),
       blocked,
     });
+  };
   try {
     const account = await env.resolveAccount({ projectId: input.projectId, vendor });
     webAccountId = account.webAccountId;

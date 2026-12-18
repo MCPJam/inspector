@@ -23,7 +23,7 @@ import { openWebClientHostedBrowser } from "./hosted-browser.js";
 import { openWebProfile } from "./recovery/profile-cipher.js";
 import { logger } from "../../utils/logger.js";
 import type { FrontDesk } from "./front-desk.js";
-import type { WebClientEnvironmentFactory, WebTurnContext } from "./web-client-environment.js";
+import type { WebClientEnvironmentFactory } from "./web-client-environment.js";
 
 /** The person a bearer names, as the backend's service calls name them. */
 export async function actorFromBearer(bearer: string): Promise<WebActor | undefined> {
@@ -80,10 +80,7 @@ export function createHostedWebClientEnvironmentFactory(
   options: {
     service?: WebClientService;
     env?: NodeJS.ProcessEnv;
-    frontDesk?: {
-      enabled(flag: "front-desk", actor: WebActor): Promise<boolean>;
-      forTurn(turn: WebTurnContext, actor: WebActor): Promise<FrontDesk>;
-    };
+    frontDesk?: (service: WebClientService, projectId: string, actor: WebActor) => Promise<FrontDesk | undefined>;
   } = {},
 ): WebClientEnvironmentFactory | undefined {
   const service = options.service ?? webClientService(options.env);
@@ -106,10 +103,7 @@ export function createHostedWebClientEnvironmentFactory(
     }
     const bearer = turn.bearer;
     const { convexUrl, serviceToken } = getInternalBackendConfig("Claude web and ChatGPT web");
-    const desk = options.frontDesk;
-    const frontDesk = desk && await desk.enabled("front-desk", actor)
-      ? await desk.forTurn(turn, actor)
-      : undefined;
+    const frontDesk = await options.frontDesk?.(service, turn.projectId, actor);
     return createHostedWebClientEnvironment({
       ...(frontDesk ? { frontDesk } : {}),
       service,

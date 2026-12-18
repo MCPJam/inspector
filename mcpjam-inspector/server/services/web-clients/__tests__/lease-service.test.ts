@@ -1,0 +1,208 @@
+import { expect, it, vi } from "vitest";
+import {
+  createBackendConnectorResolver,
+  createBackendToolCallLedger,
+} from "../backend-connector-resolver.js";
+import { serviceCalls, serviceGate } from "../hold-service.js";
+import { hostedDesk } from "../lease-service.js";
+import { leaseJournal } from "../front-desk.js";
+import { heldWindow } from "../hold-gate.js";
+import { hashPayload } from "../tool-call-ledger.js";
+
+const hold = {
+  connectorId: "fixture",
+  serverId: "server",
+  approval: { answer: "deny" as const, requireToolApproval: false },
+};
+const ref = { leaseId: "first", generation: 4 };
+const actor = { actorExternalId: "member" };
+const account = { webAccountId: "account" };
+const context = { organizationId: "org", actorUserId: "user", enabled: true };
+
+function stub() {
+  const read = vi.fn<(command: Record<string, unknown>) => Promise<unknown>>();
+  const apply = vi.fn<(command: Record<string, unknown>) => Promise<unknown>>();
+  return { read, apply };
+}
+
+it("does not request a grant on a disabled project", async () => {
+  const service = stub();
+  service.read.mockResolvedValue({ actorUserId: "user", enabled: false });
+  expect(
+    await hostedDesk(service, "project", actor, serviceCalls(service)),
+  ).toBeUndefined();
+  expect(service.read).toHaveBeenCalledWith({
+    action: "frontDeskContext",
+    projectId: "project",
+    ...actor,
+  });
+  expect(service.apply).not.toHaveBeenCalled();
+});
+
+it("keeps the granted generation on each journal, renewal and release command", async () => {
+  const service = stub();
+  service.read.mockResolvedValueOnce(context);
+  const desk = await hostedDesk(
+    service,
+    "project",
+    actor,
+    serviceCalls(service),
+  );
+  if (!desk) throw new Error("Expected a desk");
+  service.apply.mockResolvedValueOnce({
+    outcome: "granted",
+    lease: { ...ref, ...account, expiresAt: 2000, holds: [hold] },
+  });
+  const request = {
+    ...desk.identity,
+    ...account,
+    version: 1 as const,
+    projectId: "project",
+    turnId: "turn",
+    runId: "run",
+    target: "claude-web",
+    isolation: "fresh_chat" as const,
+    accountAffinity: "required" as const,
+    deadlineAt: 1000,
+    servers: [{ serverId: hold.serverId, approval: hold.approval }],
+  };
+  expect(await desk.request(request)).toMatchObject({ outcome: "granted" });
+  expect(service.apply).toHaveBeenCalledWith({
+    action: "requestLease",
+    request,
+  });
+  await expect(desk.renew("other")).rejects.toThrow();
+  service.apply.mockResolvedValueOnce({ ok: true, expiresAt: 3000 });
+  await desk.renew(ref.leaseId);
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "renewLease",
+    ...ref,
+  });
+  service.apply.mockResolvedValueOnce({ ok: false, reason: "open_call" });
+  expect(await desk.release(ref.leaseId)).toBe("forwarded");
+  service.apply.mockResolvedValueOnce({
+    ok: false,
+    reason: "stale_generation",
+  });
+  await expect(desk.release(ref.leaseId)).rejects.toThrow();
+  const journal = leaseJournal(desk.journal, ref.leaseId, () => {});
+  const at = new Date(100).toISOString();
+  service.apply.mockResolvedValueOnce({ ok: true, claimed: false });
+  expect(
+    await journal.claim("turn", { at, state: "sending", model: "fixture" }),
+  ).toBe(false);
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "claimSend",
+    ...ref,
+    sendKey: "turn",
+    model: "fixture",
+  });
+  service.read.mockResolvedValueOnce({
+    leaseId: ref.leaseId,
+    sendKey: "turn",
+    at: 100,
+    state: "sending",
+  });
+  expect(await journal.read("turn")).toMatchObject({ at, state: "sending" });
+  expect(service.read).toHaveBeenLastCalledWith({
+    action: "readSend",
+    ...ref,
+    sendKey: "turn",
+  });
+  service.apply.mockResolvedValueOnce({ ok: false, reason: "unsettled_send" });
+  expect(await desk.release(ref.leaseId)).toBe("sending");
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "releaseLease",
+    ...ref,
+  });
+  service.apply.mockResolvedValueOnce({
+    ok: false,
+    reason: "stale_generation",
+  });
+  await expect(journal.write("turn", { at, state: "sent" })).rejects.toThrow();
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "settleSend",
+    ...ref,
+    sendKey: "turn",
+    state: "sent",
+    settledBy: "ack",
+  });
+});
+
+it("uses the connector read for the hold, and rejects receipts from another lease", async () => {
+  const service = stub();
+  const connector = {
+    ...account,
+    connectorId: hold.connectorId,
+    projectId: "project",
+    serverId: hold.serverId,
+    vendor: "claude",
+    auth: "oauth",
+  };
+  const keys = { leaseId: ref.leaseId, runId: "run", turnId: "turn" };
+  service.read.mockResolvedValueOnce({
+    ...connector,
+    hold: { ...hold, ...keys, held: true },
+  });
+  const resolved = await createBackendConnectorResolver(service).resolve(
+    hold.connectorId,
+  );
+  if (!resolved?.hold) throw new Error("Expected hold");
+  const gate = serviceGate(
+    service,
+    createBackendToolCallLedger(service),
+    resolved.hold,
+  );
+  expect(heldWindow(resolved, gate.resolvedHold(resolved))).toMatchObject({
+    turnId: "turn",
+  });
+  expect(service.read).toHaveBeenCalledTimes(1);
+  const args = { marker: "fixture" };
+  const call = {
+    ...keys,
+    held: true,
+    connectorId: hold.connectorId,
+    arguments: args,
+    jsonrpcId: 9,
+    toolName: "echo",
+    toolUseId: undefined,
+    userId: undefined,
+  };
+  const row = {
+    ...keys,
+    connectorId: hold.connectorId,
+    id: "receipt",
+    jsonrpcId: "9",
+    argsHash: hashPayload(args),
+    toolName: "echo",
+    state: "forwarded",
+    forwardedAt: new Date(0).toISOString(),
+  };
+  const other = { ...row, leaseId: "other" };
+  service.apply.mockResolvedValueOnce([other]).mockResolvedValueOnce([row]);
+  expect(await gate.recordBatch(keys.leaseId, [call])).toBeUndefined();
+  expect(await gate.recordBatch(keys.leaseId, [call])).toEqual(["receipt"]);
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "recordBatch",
+    connectorId: hold.connectorId,
+    leaseId: keys.leaseId,
+    calls: [{ jsonrpcId: "9", args, argsHash: row.argsHash, toolName: "echo" }],
+  });
+  const refused = {
+    ...row,
+    id: "denied",
+    state: "refused",
+    refusal: "not_recorded",
+  };
+  service.apply.mockResolvedValueOnce([row, refused]);
+  expect(
+    await gate.recordBatch(keys.leaseId, [call, { ...call, jsonrpcId: 10 }]),
+  ).toBeUndefined();
+  expect(service.apply).toHaveBeenLastCalledWith({
+    action: "settleWebToolCall",
+    id: "receipt",
+    state: "error",
+  });
+  service.read.mockResolvedValueOnce([row, other, refused]);
+  expect(await gate.forTurn(keys.leaseId, keys.turnId)).toEqual([row, refused]);
+});
