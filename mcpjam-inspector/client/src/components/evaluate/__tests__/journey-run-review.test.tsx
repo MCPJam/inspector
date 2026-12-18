@@ -256,12 +256,29 @@ it.each([
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
 
+const activeApproval = "This run uses an existing $0 approval for this account and plan.";
+
+it.each([false, true])("identifies a reused approval before explicit Run (Benchmark: %s)", async (benchmark) => {
+  await reviewAccount(benchmark, {}, { status: "active", allowanceId: "grant" });
+  expect(screen.queryByText(activeApproval)).toBeNull();
+  await userEvent.click(screen.getByText("Review approval"));
+  expect(await screen.findByText(activeApproval)).toBeVisible();
+  expect(screen.queryByText("Approve $0")).toBeNull();
+  expect(mocks.decide).not.toHaveBeenCalled();
+  expect(mocks.open).not.toHaveBeenCalled();
+  expect(mocks.fetch).toHaveBeenCalledTimes(benchmark ? 0 : 1);
+  await userEvent.click(screen.getByText(benchmark ? "Run Benchmark" : "Run Journey"));
+  expect(mocks.open).toHaveBeenCalledExactlyOnceWith(request.suiteId, "run");
+  expect(mocks.decide).not.toHaveBeenCalled();
+});
+
 it("invalidates the approved action on a new input hash with the same label", async () => {
   const { live, refresh } = await reviewAccount(true, {}, { status: "active", allowanceId: "grant" });
   await userEvent.click(screen.getByText("Review approval"));
   expect(await screen.findByText("Run Benchmark")).toBeVisible();
   live.plan.inputHash = "c".repeat(64);
   refresh();
+  expect(screen.queryByText(activeApproval)).toBeNull();
   expect(screen.queryByText("Run Benchmark")).toBeNull();
   expect(screen.getByText("Review approval")).toBeVisible();
   expect(mocks.fetch).not.toHaveBeenCalled();
