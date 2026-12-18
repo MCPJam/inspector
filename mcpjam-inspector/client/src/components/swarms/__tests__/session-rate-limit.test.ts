@@ -316,7 +316,7 @@ describe("describeSwarmAttemptFailure credit recovery", () => {
       {
         ok: false,
         code: "wallet_locked",
-        error: "This organization's MCPJam wallet is locked.",
+        error: "Credit spending is unavailable for this organization. Contact support to resolve.",
         walletLocked: true,
         refusalReason: "wallet_locked",
         recovery: {
@@ -334,7 +334,10 @@ describe("describeSwarmAttemptFailure credit recovery", () => {
     );
     expect(result.title).toBe("MCPJam credits locked");
     expect(result.nextSteps).toEqual([
-      "Contact MCPJam support to arrange more credits.",
+      "Contact MCPJam support to review the wallet lock.",
+    ]);
+    expect(result.likelyCauses).toEqual([
+      "This organization's MCPJam credits are locked. Contact MCPJam support to review the wallet lock.",
     ]);
   });
 
@@ -343,7 +346,7 @@ describe("describeSwarmAttemptFailure credit recovery", () => {
       {
         ok: false,
         code: "wallet_locked",
-        error: "This organization's MCPJam wallet is locked.",
+        error: "Credit spending is unavailable for this organization. Contact support to resolve.",
         refusalReason: "wallet_locked",
         recovery: {
           version: 1,
@@ -357,7 +360,7 @@ describe("describeSwarmAttemptFailure credit recovery", () => {
     expect(
       describeSwarmAttemptFailure(envelope, "wallet_locked", "Anthropic")
         .nextSteps,
-    ).toEqual(["Contact MCPJam support to arrange more credits."]);
+    ).toEqual(["Contact MCPJam support to review the wallet lock."]);
   });
 
   it("tells a paid account to buy credits, link included", () => {
@@ -505,7 +508,7 @@ describe("describeSwarmAttemptFailure stored rows from a refusal with a recovery
       "wallet_locked",
       {
         refusalReason: "wallet_locked",
-        error: "This organization's MCPJam wallet is locked.",
+        error: "Credit spending is unavailable for this organization. Contact support to resolve.",
         recovery: {
           version: 1,
           reason: "wallet_locked",
@@ -514,7 +517,7 @@ describe("describeSwarmAttemptFailure stored rows from a refusal with a recovery
         },
       },
       "MCPJam credits locked",
-      "Contact MCPJam support to arrange more credits.",
+      "Contact MCPJam support to review the wallet lock.",
     ],
   ])("cards a stored %s row by its code", (_label, code, body, title, step) => {
     const result = describeSwarmAttemptFailure(

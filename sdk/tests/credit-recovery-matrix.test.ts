@@ -121,6 +121,20 @@ describe("credit recovery sentence matrix", () => {
     expect(formatCreditRecovery(recovery)).toBe(expected);
   });
 
+  it.each(CREDIT_RECOVERY_ACTORS)(
+    "asks support to review a locked wallet, for %s",
+    (actor) => {
+      expect(
+        formatCreditRecovery({
+          version: 1,
+          reason: "wallet_locked",
+          action: "contact_support",
+          actor,
+        }),
+      ).toBe("Contact MCPJam support to review the wallet lock.");
+    },
+  );
+
   it.each([
     ["free", "Free"],
     ["pro", "Pro"],

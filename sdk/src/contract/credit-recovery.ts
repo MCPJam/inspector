@@ -232,7 +232,10 @@ function stepSentence(recovery: CreditRecovery): string {
     case "ask_admin":
       return "Ask an organization owner or admin to arrange more MCPJam credits.";
     case "contact_support":
-      return "Contact MCPJam support to arrange more credits.";
+      // A locked wallet can still hold credits; support lifts the lock.
+      return recovery.reason === "wallet_locked"
+        ? "Contact MCPJam support to review the wallet lock."
+        : "Contact MCPJam support to arrange more credits.";
     case "wait":
       return "Retry once the MCPJam allowance resets.";
   }
