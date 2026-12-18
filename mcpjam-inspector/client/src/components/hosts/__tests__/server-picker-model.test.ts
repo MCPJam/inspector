@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   findSoloGroup,
+  groupDeletedServerReason,
   isServerStandIn,
   listGroupsForTab,
   resolvePickerSelection,
@@ -393,5 +394,47 @@ describe("resolveServerConnection", () => {
         canConnect: false,
       });
     }
+  });
+});
+
+describe("groupDeletedServerReason", () => {
+  it("returns undefined when all servers are live", () => {
+    expect(
+      groupDeletedServerReason(
+        group("g_live", "Live", ["srv_1", "srv_2"], ["alpha", "beta"]),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("names a single deleted server from deletedServerNames", () => {
+    expect(
+      groupDeletedServerReason({
+        ...group("g_partial", "Partial", ["srv_1", "srv_2"], [
+          "[deleted server]",
+          "beta",
+        ]),
+        deletedServerNames: ["alpha"],
+      }),
+    ).toBe('Server "alpha" was deleted.');
+  });
+
+  it("names multiple deleted servers", () => {
+    expect(
+      groupDeletedServerReason({
+        ...group("g_multi", "Multi", ["srv_1", "srv_2"], [
+          "[deleted server]",
+          "[deleted server]",
+        ]),
+        deletedServerNames: ["alpha", "beta"],
+      }),
+    ).toBe('Servers "alpha" and "beta" were deleted.');
+  });
+
+  it("falls back to [deleted server] placeholders when deletedServerNames is absent", () => {
+    expect(
+      groupDeletedServerReason(
+        group("g_old", "Old", ["srv_1", "srv_2"], ["[deleted server]", "beta"]),
+      ),
+    ).toBe("A server in this group was deleted.");
   });
 });

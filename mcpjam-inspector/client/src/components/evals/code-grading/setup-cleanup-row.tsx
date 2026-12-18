@@ -80,7 +80,6 @@ export function SetupCleanupRow({
       chained={false}
       data-subsection-id="scripts"
       description={`Give each test a fresh starting point. ${SCRIPT_EXAMPLE}`}
-      stackedDescription={`Give each test run a fresh starting point with Bash scripts that run in an MCPJam cloud sandbox, never on your machine. ${SCRIPT_EXAMPLE} ${SCRIPT_TIME_LIMITS}`}
       hint={SETUP_CLEANUP_HINT}
       accessory={accessory}
       {...(note ? { "data-read-only-reason": note } : {})}

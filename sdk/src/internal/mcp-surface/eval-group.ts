@@ -64,6 +64,8 @@ export const EVAL_TOOL_NAMES = [
   "get_eval_journey_revision",
   "save_eval_journey",
   "get_eval_journey_pin",
+  "estimate_eval_journey",
+  "run_eval_journey",
   "adopt_eval_journey",
   "get_eval_iteration_origin",
   "get_eval_run_steps",
@@ -102,6 +104,11 @@ export const NOT_EVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   // A directory submission's evals, part of the directory review flow.
   "get_directory_submission_evals",
   "set_directory_submission_evals",
+  // Hosted Preview workflows are not part of local MCP.
+  "plan_eval_benchmark",
+  "run_eval_benchmark",
+  "pin_eval_benchmark_journey",
+  "propose_finding_evaluator",
 ]);
 
 /**

@@ -138,7 +138,7 @@ function mockConvex(handlers: Record<string, (args: any) => unknown> = {}) {
   convexMutationMock.mockResolvedValue({});
 }
 
-function mockHappyLaunch() {
+function mockHappyLaunch(execute = vi.fn().mockResolvedValue(undefined)) {
   const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
   createAuthorizedManagerMock.mockResolvedValue({
     manager: { disconnectAllServers },
@@ -150,7 +150,7 @@ function mockHappyLaunch() {
     runId: RERUN_ID,
     caseUpsert: { committed: [], failed: [] },
     recorder: { finalize: vi.fn() },
-    execute: vi.fn().mockResolvedValue(undefined),
+    execute,
   });
   return { disconnectAllServers };
 }
@@ -273,6 +273,28 @@ describe("eval rerun routes", () => {
   });
 
   describe("POST …/eval-runs/:runId/rerun", () => {
+    it("starts a third rerun before the first two finish", async () => {
+      const releases: Array<() => void> = [];
+      const { disconnectAllServers } = mockHappyLaunch(
+        vi.fn(() => new Promise<void>((resolve) => releases.push(resolve))),
+      );
+      try {
+        for (let i = 0; i < 3; i++) {
+          const res = await request(
+            "POST",
+            `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}/rerun`,
+            { scope: "failed_cases" },
+          );
+          expect(res.status).toBe(202);
+        }
+      } finally {
+        for (const release of releases) release();
+      }
+      await vi.waitFor(() =>
+        expect(disconnectAllServers).toHaveBeenCalledTimes(3),
+      );
+    });
+
     it("launches a snapshot replay of this run scoped to failed cases", async () => {
       mockHappyLaunch();
       const res = await request(

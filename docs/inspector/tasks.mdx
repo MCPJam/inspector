@@ -15,14 +15,14 @@ MCP tasks let a server return a task ID before a long-running operation finishes
 ## Start a background task
 
 1. Open **Inspect** → **Tools** and select your server.
-2. Pick a tool that supports background execution and enter its arguments. For the 2025-11-25 task utility, enable **Task** or **Execute as task** if the tool offers a choice. Tools marked **Task required** run as tasks automatically. For the Tasks extension, enable **Allow task response** when shown, so the server can respond with a task.
+2. Pick a tool that supports background execution and enter its arguments. For the 2025-11-25 task utility, enable **Task** or **Execute as task** if the tool offers a choice. Tools marked **Task required** run as tasks automatically. For servers on the Tasks extension (SEP-2663, 2026-07-28), **Allow task response** is checked by default so the server can decide whether to return a task or answer synchronously; clear it if you want to disallow task responses.
 3. Run the tool, then open **Inspect** → **Tasks** and select the new task. Match its task ID if several are listed.
 
 ## Follow the task and read its result
 
 - **Working.** Keep automatic refresh on to poll for status updates, or click **Refresh tasks** to check on demand. A local connection can also show live progress when the server sends progress notifications.
 - **Input required.** Open the pending request and answer it when Inspector offers a form. The Tasks extension exposes pending input on the task itself. On the 2025-11-25 task utility, the server sends a separate elicitation request over the live connection.
-- **Completed or failed.** Select the task and inspect **Task Result** for the server's response and any error details.
+- **Completed or failed.** Select the task and inspect **Task Result** for the server's response and any error details. On the 2026-07-28 Tasks extension, a tool result with `isError: true` finishes **Completed** (with the error in **Task Result**); on 2025-11-25, it finishes **Failed**.
 - **Cancel.** Choose **Cancel Task** on an active task to ask the server to stop it. Cancellation is cooperative. Refresh to see whether the server cancelled, completed, or removed the task.
 
 If you see **Tasks not supported**, check that both the server and your connection support the same task protocol. If the task list is empty, check that you selected the server that created the task and that the tool call returned a task ID.

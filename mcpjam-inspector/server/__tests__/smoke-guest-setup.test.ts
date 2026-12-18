@@ -69,6 +69,55 @@ it("mints once and saves the cookie jar and local-access marker for every worker
   });
 });
 
+it("reports only a bounded failure reason and status on signed setup errors", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  const use = { ...config.projects[0].use, baseURL };
+  const staging = { ...config, projects: [{ ...config.projects[0], use }] };
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  vi.stubEnv("STAGING_GUEST_PROOF", "signed");
+  for (const [details, expected] of [
+    [
+      { reason: "upstream_status", upstreamStatus: 403, message: "private" },
+      "; upstream_status 403",
+    ],
+    [{ reason: "private", upstreamStatus: 403 }, ""],
+  ] as const) {
+    client.post.mockResolvedValue({
+      ok: () => false,
+      status: () => 503,
+      json: async () => ({ details, message: "private" }),
+    });
+    await expect(smokeGuestSetup(staging)).rejects.toThrow(
+      new Error(`Smoke guest setup was refused (HTTP 503${expected}).`),
+    );
+  }
+  expect(client.storageState).not.toHaveBeenCalled();
+});
+
+it("sends a staging proof only on the setup POST and requires an acknowledgement", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  const use = { ...config.projects[0].use, baseURL };
+  const staging = { ...config, projects: [{ ...config.projects[0], use }] };
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  vi.stubEnv("STAGING_GUEST_PROOF", "signed");
+  vi.stubEnv("GITHUB_RUN_ID", "11");
+  vi.stubEnv("GITHUB_RUN_ATTEMPT", "2");
+  client.post.mockResolvedValue({ ok: () => true, headers: () => ({}) });
+  await expect(smokeGuestSetup(staging)).rejects.toThrow("isolated");
+  expect(client.storageState).not.toHaveBeenCalled();
+  client.post.mockResolvedValue({
+    ok: () => true,
+    headers: () => ({ "x-mcpjam-staging-attempt": "11:2" }),
+  });
+  await smokeGuestSetup(staging);
+  expect(client.post).toHaveBeenCalledWith("/api/web/guest-session", {
+    headers: { "x-mcpjam-staging-proof": "signed" },
+    data: {},
+    maxRedirects: 0,
+  });
+  expect(client.storageState).toHaveBeenCalledOnce();
+});
+
 it("reports the actual setup refusal without retrying or disabling a limit", async () => {
   client.post.mockResolvedValue({ ok: () => false, status: () => 429 });
   await expect(smokeGuestSetup(config)).rejects.toThrow("HTTP 429");

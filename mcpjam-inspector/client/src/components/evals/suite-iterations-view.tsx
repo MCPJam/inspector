@@ -3,6 +3,10 @@ import { useRunGroupSummaries } from "./use-run-group-summaries";
 import { useSelectedRun } from "./use-selected-run";
 import { JudgeInstructionsEditor } from "./judge-instructions-editor";
 import { SharedSettingsGate } from "@/components/billing/SharedSettingsGate";
+import {
+  formatDeletedServerActionReason,
+  suiteDeletedServerNames,
+} from "./deleted-server-helpers";
 import { ImportDatasetDialog } from "../evaluate/import-dataset-dialog";
 import { SuiteClientsSettings } from "./suite-clients-settings";
 import { SuiteAccountsRow } from "./suite-accounts-row";
@@ -204,7 +208,6 @@ import { SuiteSettingsDeleteButton } from "./suite-settings-delete-button";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import {
   useSuiteSettingsTabs,
-  useSuiteSettingsTabsFlag,
 } from "./suite-settings-tabs";
 import { useSharedAppState } from "@/state/app-state-context";
 import { Button } from "@mcpjam/design-system/button";
@@ -1033,7 +1036,7 @@ export function SuiteIterationsView({
   // every later navigation, ⌘S saves from the run list, and
   // the edits they were told they were leaving behind are still there.
   const settingsTabs = useSuiteSettingsTabs({
-    enabled: useSuiteSettingsTabsFlag() && isEditMode,
+    enabled: isEditMode,
     route,
     suiteId: suite._id,
     toSuiteEdit: navigation.toSuiteEdit,
@@ -2168,6 +2171,19 @@ export function SuiteIterationsView({
           }
           onReconnectServer={routeContext?.reconnectServerWithResult}
           returnedFrom={importReturn}
+          deletedServerReason={(() => {
+            if (generationEnvironmentChoices(suite)?.length) return undefined;
+            if (generationEnvironmentId(suite)) return undefined;
+            const deleted = suiteDeletedServerNames(suite);
+            return deleted.length > 0
+              ? formatDeletedServerActionReason(deleted)
+              : undefined;
+          })()}
+          onOpenSettings={
+            editingDisabled
+              ? undefined
+              : () => navigation.toSuiteEdit(suite._id)
+          }
         />
       )}
       {/* Header */}
@@ -2175,11 +2191,6 @@ export function SuiteIterationsView({
         <div className="shrink-0">
           <SuiteHeader
             settingsTabStrip={settingsTabs.strip}
-            onBackToSuite={
-              settingsTabs.enabled
-                ? undefined
-                : () => navigation.toSuiteOverview(suite._id)
-            }
             settingsActions={
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                 {editingDisabled ? null : draftChanges.length > 0 ? (
@@ -3035,7 +3046,7 @@ export function SuiteIterationsView({
         <div ref={settingsScrollRef} className="flex-1 min-h-0 overflow-auto">
           <div
             className="group/settings mx-auto w-full max-w-5xl space-y-8 px-6 py-8"
-            data-settings-layout={settingsTabs.enabled ? "inline" : undefined}
+            data-settings-layout="inline"
           >
             {settingsTabs.dialog}
             {configLocked ? (

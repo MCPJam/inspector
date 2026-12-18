@@ -1,8 +1,9 @@
 name: Lean verification
 
 # Checks the Lean models of conformance rules in sdk/verification (MACR-65):
-# every proof, the axiom audit, and that the fixture table the SDK replays in
-# sdk/tests/verification is current. The SDK tests that replay the table run
+# every proof, the axiom audit, that the fixture tables the SDK replays in
+# sdk/tests/verification are current, and that the rule inventory and every
+# excerpt a model quotes match the locked spec text. The SDK tests that replay the table run
 # in Tests with everything else and need no Lean. Reporting only, not a
 # required check, until the plan's CI step (I13) decides otherwise.
 
@@ -64,3 +65,22 @@ jobs:
 
       - name: Check every fixture table is current
         run: lake exe export-fixtures --check
+
+      # The spec text the inventory and the models are checked against: each
+      # public repository sources.lock.json names, at its locked commit.
+      - name: Fetch the locked spec sources
+        run: |
+          specs="$RUNNER_TEMP/specs"
+          node -e 'for (const s of require("./sources.lock.json").sources) console.log(s.repo, s.commit)' |
+            sort -u |
+            while read -r repo commit; do
+              dir="$specs/$repo"
+              if [ -d "$dir/.git" ]; then continue; fi
+              git init -q "$dir"
+              git -C "$dir" fetch -q --depth 1 "https://github.com/$repo" "$commit"
+              git -C "$dir" checkout -q FETCH_HEAD
+            done
+          echo "SPECS=$specs" >> "$GITHUB_ENV"
+
+      - name: Check the rule inventory and every quoted excerpt
+        run: node scripts/inventory.mjs --specs "$SPECS" --check
