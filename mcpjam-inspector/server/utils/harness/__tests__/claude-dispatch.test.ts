@@ -40,3 +40,51 @@ it("keeps protocol references without claiming empty definitions", () => {
   expect(projectDispatch(JSON.stringify({ tools: [] }), "b")?.empty).toBe(true);
   expect(projectDispatch(JSON.stringify({ tools: {} }), "c")).toBeUndefined();
 });
+
+// Tool shapes that Codex 0.163.0 and Copilot CLI 1.0.92 send to /v1/responses.
+it("lists OpenAI tools, including a namespace and a built-in", () => {
+  const request = {
+    input: [{ content: [{ type: "tool_reference", tool_name: "Read" }] }],
+    tools: [
+      { type: "function", name: "exec_command", strict: false },
+      {
+        type: "namespace",
+        name: "multi_agent_v1",
+        tools: [
+          { type: "function", name: "spawn_agent" },
+          { type: "function", name: "wait_agent", defer_loading: true },
+        ],
+      },
+      { type: "web_search", external_web_access: true },
+      { type: "function", function: { name: "bash" } },
+    ],
+  };
+  expect(projectDispatch(JSON.stringify(request), "a", "openai")).toEqual({
+    id: "a",
+    entries: [
+      ["inline", "exec_command"],
+      ["inline", "multi_agent_v1.spawn_agent"],
+      ["deferred", "multi_agent_v1.wait_agent"],
+      ["inline", "web_search"],
+      ["inline", "bash"],
+    ],
+  });
+});
+
+it("reports what it cannot name as a gap", () => {
+  const project = (tools: unknown[], wire?: "openai") =>
+    projectDispatch(JSON.stringify({ tools }), "a", wire);
+  const namespace = { type: "namespace", name: "outer" };
+  expect(project([{ ...namespace, tools: [] }], "openai")).toEqual({
+    id: "a",
+    entries: [],
+    empty: true,
+  });
+  expect(project([namespace], "openai")?.partial).toBe(true);
+  expect(
+    project([{ ...namespace, tools: [{ ...namespace, tools: [] }] }], "openai")
+      ?.partial,
+  ).toBe(true);
+  // An Anthropic tool always has a name, so its type never stands in for one.
+  expect(project([{ type: "custom" }])?.partial).toBe(true);
+});

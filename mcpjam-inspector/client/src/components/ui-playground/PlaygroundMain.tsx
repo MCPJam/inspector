@@ -9,7 +9,7 @@ import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
-import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import { capturesModelDispatch, HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import {
   hasComparisonAuthRecoveryRequest,
   markComparisonColumnSettled,
@@ -1554,7 +1554,7 @@ export function PlaygroundMain({
   });
   const rawActorId = isSignedInMember && !isConvexAuthLoading
     ? currentUserForSender?._id : undefined;
-  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+  const claudeRawScope = !tester && capturesModelDispatch(previewedHarnessId)
     ? claudeRawViewer({
         actorId: rawActorId,
         projectId: convexProjectId,

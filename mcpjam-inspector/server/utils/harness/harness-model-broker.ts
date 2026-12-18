@@ -10,6 +10,7 @@ import type { ExecutionScope } from "../execution-scope.js";
 import { logger } from "../logger.js";
 import type { HarnessId } from "./registry.js";
 import { harnessPinnedVersion } from "@/shared/harness-model-support";
+import { capturesModelDispatch } from "@/shared/harness-descriptors";
 import type { ModelReasoningEffort, ModelSelection } from "@mcpjam/sdk/browser";
 import { bearerHeader, getConvexHttpUrl } from "./harness-broker-http.js";
 import {
@@ -224,7 +225,7 @@ export async function startHarnessModelBroker(args: {
   }
 
   const authorization = bearerHeader(args.bearer);
-  const proof = args.claudeCapture && args.harnessId === "claude-code" &&
+  const proof = args.claudeCapture && capturesModelDispatch(args.harnessId) &&
     args.box.kind === "sandbox" && args.modelSelection?.source !== "org" && args.runId
     ? args.claudeEvidence?.bind(url, authorization, args.box.sandboxRowId, args.runId, args.claudeCapture)
     : undefined;
