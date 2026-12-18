@@ -168,8 +168,8 @@ function ReviewBody({
       if (decidedAt === null ||
           (/^[1-9]\d*$/.test(decidedAt) && Number.isSafeInteger(Number(decidedAt)))) {
         const ok = await attempt(
-          "Couldn't check this decision",
-          "Open Review from the Benchmark and try again.",
+          "Couldn't check this decision. Try again.",
+          "If that fails, open Review from the Benchmark.",
           async () => {
             const status = await readStatus({
               projectId, suiteId, runId, findingId,
