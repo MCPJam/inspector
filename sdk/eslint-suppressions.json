@@ -163,14 +163,9 @@
       "count": 1
     }
   },
-  "src/platform/browser-agent-contract.ts": {
-    "prettier/prettier": {
-      "count": 1
-    }
-  },
   "src/platform/climb-operations.ts": {
     "prettier/prettier": {
-      "count": 126
+      "count": 127
     }
   },
   "src/platform/rate-limit-retry.ts": {
@@ -186,9 +181,6 @@
   "src/server-skills.ts": {
     "no-control-regex": {
       "count": 1
-    },
-    "prettier/prettier": {
-      "count": 3
     }
   },
   "src/structured-reporting.ts": {
@@ -237,11 +229,6 @@
   },
   "tests/host-config-tool-visibility.test.ts": {
     "vitest/no-disabled-tests": {
-      "count": 1
-    }
-  },
-  "tests/mcp-conformance/readiness-tool-order.integration.test.ts": {
-    "prefer-const": {
       "count": 1
     }
   },
