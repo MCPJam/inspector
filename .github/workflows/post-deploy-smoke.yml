@@ -219,6 +219,8 @@ jobs:
   # Manual and production checks never enter the signing environment.
   other-e2e:
     needs: smoke
+    permissions:
+      contents: read
     if: (github.workflow_ref != 'MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main' || github.event_name != 'push') && (inputs.run_e2e == true || inputs.run_e2e == 'true')
     runs-on: ubuntu-latest
     continue-on-error: true
