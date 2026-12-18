@@ -447,11 +447,18 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     const longLived =
       request.method === "GET" ||
       body.messages.some((message) => message.method === "subscriptions/listen");
+    const refusals = new Map<RpcId, string>();
+    for (const call of body.messages.filter(isToolCall)) {
+      const reason = await decide(connectorId, window, call, args.userId);
+      if (reason) refusals.set(call.id, reason);
+    }
+    // A refused batch has no forwarded entries. Keep its frames in Logs
+    // without presenting them to turn readers as unconfirmed calls.
     // Each call's ledger id, minted now so its frames carry it from the
     // first: JSON-RPC ids repeat across requests, these never do.
     // A call sent is found by itself, its answer by its JSON-RPC id.
     const entryIds = new Map<unknown, string>();
-    for (const call of body.messages.filter(isToolCall)) {
+    for (const call of refusals.size ? [] : body.messages.filter(isToolCall)) {
       const id = randomUUID();
       entryIds.set(call, id).set(call.id, id);
     }
@@ -482,11 +489,6 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     );
     for (const message of body.messages) frame("send", message);
 
-    const refusals = new Map<RpcId, string>();
-    for (const call of body.messages.filter(isToolCall)) {
-      const reason = await decide(connectorId, window, call, args.userId);
-      if (reason) refusals.set(call.id, reason);
-    }
     if (refusals.size > 0)
       return answerAll(
         body,
