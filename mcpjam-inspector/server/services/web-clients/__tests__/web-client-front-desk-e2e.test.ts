@@ -24,7 +24,17 @@ const serviceToken = process.env.LOCAL_DESK_TOKEN;
 type World = Pick<
   LeaseRequest,
   "actorUserId" | "projectId" | "organizationId" | "webAccountId"
-> & { servers: [string, string, string] };
+> & {
+  servers: [string, string, string];
+  runner: {
+    pool: string;
+    os: string;
+    deviceClass: string;
+    controls: string[];
+    versions: Record<string, string>;
+  };
+  registration: { runnerId: string; sessionToken: string };
+};
 type Snapshot = {
   leases: { status: string; needsHumanAt?: number }[];
   holds: { serverId: string; status: string }[];
@@ -58,10 +68,12 @@ function localService() {
   return { mutation, query, connect };
 }
 
-async function race(order: "web" | "scripted" | "concurrent") {
+async function race(order: "web" | "scripted" | "concurrent", native: boolean) {
   const { mutation, query, connect } = localService();
   const {
     servers: [a, b, c],
+    runner,
+    registration,
     ...identity
   } = await mutation<World>("fixture:seed", {});
   const snapshot = () =>
@@ -82,7 +94,10 @@ async function race(order: "web" | "scripted" | "concurrent") {
     })),
   });
   const web = request("web", [a, b]);
-  const scripted = request("scripted", [b, c]);
+  const scripted = {
+    ...request("scripted", [b, c]),
+    ...(native ? { runner, target: "claude-macos-app" } : {}),
+  };
   const { apply } = connect();
   async function binding() {
     const service = connect();
@@ -98,7 +113,7 @@ async function race(order: "web" | "scripted" | "concurrent") {
   const [webDesk, scriptedDesk] = await Promise.all([binding(), binding()]);
   const grant = (input: LeaseRequest) =>
     (input.runId === web.runId ? webDesk : scriptedDesk).request(input);
-  // The scripted client contends for a web grant, not a native runner.
+  // A desktop label alone does not select a runner.
   expect(await grant({ ...scripted, target: "claude-desktop" })).toEqual({
     outcome: "unsupported",
     reason: "no_runner_for_target",
@@ -117,6 +132,10 @@ async function race(order: "web" | "scripted" | "concurrent") {
   expect(other.outcome).toBe("wait");
   if (answer.outcome !== "granted") throw Error("No winner");
   const { leaseId, generation, expiresAt, holds } = answer.lease;
+  const desktopWon = native && winner === scripted;
+  expect(answer.lease.runnerId).toBe(
+    desktopWon ? registration.runnerId : undefined,
+  );
   const { turnId, runId } = winner;
   const shared = holds.find((h) => h.serverId === b);
   if (!shared) throw Error("Missing shared connector");
@@ -241,20 +260,36 @@ async function race(order: "web" | "scripted" | "concurrent") {
           settledBy: "reconciler",
         }),
   ).toMatchObject({ ok: true });
+  if (desktopWon) {
+    await state("resetting");
+    expect(await grant(loser)).toMatchObject({ outcome: "wait" });
+    expect(
+      await mutation("fixture:reset", {
+        ...registration,
+        leaseId,
+        generation: generation + 1,
+      }),
+    ).toEqual({ accepted: true });
+  }
   for (let i = 0; i < 2; i++)
     expect(await apply({ action: "releaseLease", ...ref })).toMatchObject({
       status: "closed",
     });
   const closed = await state("closed");
-  expect(closed.usage).toMatchObject([{ leaseId, turnId, runId }]);
+  expect(closed.usage).toMatchObject([
+    { leaseId, turnId, runId, target: winner.target },
+  ]);
   expect(closed.sends).toMatchObject([
     { state: "sent", settledBy: admin ? "project_admin" : "reconciler" },
   ]);
   expect(closed.audit).toHaveLength(admin ? 1 : 0);
 }
 
-it.skipIf(!url).each(["web", "scripted", "concurrent"] as const)(
-  "retains the winner across a lost send acknowledgement (%s)",
-  race,
-  60000,
-);
+for (const native of [false, true]) {
+  const target = native ? "registered desktop" : "web control";
+  it.skipIf(!url).each(["web", "scripted", "concurrent"] as const)(
+    target + ": retains the winner across a lost send acknowledgement (%s)",
+    (order) => race(order, native),
+    60000,
+  );
+}
