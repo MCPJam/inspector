@@ -28,12 +28,17 @@ import { Choice, Sources, Candidate } from "./goal-discovery-review";
 type Mode = "public" | "manual";
 export function GoalDiscoveryActions({ projectId }: { projectId: string }) {
   const [mode, setMode] = useState<Mode>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const open = (next: Mode) => (event: React.MouseEvent<HTMLButtonElement>) => {
+    trigger.current = event.currentTarget;
+    setMode(next);
+  };
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setMode("manual")}>
+      <Button size="sm" variant="outline" onClick={open("manual")}>
         Add goal
       </Button>
-      <Button size="sm" onClick={() => setMode("public")}>
+      <Button size="sm" onClick={open("public")}>
         Explore goals
       </Button>
       {mode && (
@@ -41,6 +46,7 @@ export function GoalDiscoveryActions({ projectId }: { projectId: string }) {
           key={projectId}
           projectId={projectId}
           initial={mode}
+          restoreFocus={() => trigger.current?.focus()}
           close={() => setMode(undefined)}
         />
       )}
@@ -51,10 +57,12 @@ export function GoalDiscoveryActions({ projectId }: { projectId: string }) {
 function DiscoveryDialog({
   projectId,
   initial,
+  restoreFocus,
   close,
 }: {
   projectId: string;
   initial: Mode;
+  restoreFocus: () => void;
   close: () => void;
 }) {
   const personas = useQuery(authoringApi.personas, { projectId });
@@ -116,7 +124,13 @@ function DiscoveryDialog({
         if (!open && !busy) close();
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {scope ? "Review goals" : manual ? "Add goal" : "Explore goals"}
