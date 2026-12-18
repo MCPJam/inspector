@@ -48,6 +48,7 @@ describe("OAuthProfileModal", () => {
     ["example.com/mcp", "https://example.com/mcp"],
     ["localhost.example:8443/mcp", "https://localhost.example:8443/mcp"],
     ["https://localhost/mcp", "https://localhost/mcp"],
+    ["https:/example.com/mcp", "https://example.com/mcp"],
     ["http://example.com/mcp", "http://example.com/mcp"],
   ])("shows and saves the resolved URL for %s", async (input, expected) => {
     const user = userEvent.setup();

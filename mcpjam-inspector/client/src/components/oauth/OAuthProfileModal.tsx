@@ -108,17 +108,17 @@ function normalizeServerUrl(input: string): string | null {
 
   // A numeric port makes localhost:3000 a host, not a custom URL scheme.
   const hasScheme = /^[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$))/i.test(value);
+  const candidate = hasScheme ? value : `https://${value}`;
+  if (!URL.canParse(candidate)) return null;
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  if (/^\.+$/.test(parsed.hostname)) return null;
   if (hasScheme) {
-    return /^https?:\/\//i.test(value) && URL.canParse(value) ? value : null;
+    return /^https?:\/\//i.test(value) ? value : parsed.href;
   }
-
-  const secureUrl = `https://${value}`;
-  if (!URL.canParse(secureUrl)) return null;
-  const { hostname } = new URL(secureUrl);
-  if (/^\.+$/.test(hostname)) return null;
-  return ["localhost", "127.0.0.1", "[::1]"].includes(hostname)
+  return ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
     ? `http://${value}`
-    : secureUrl;
+    : candidate;
 }
 
 const describeRegistrationStrategy = (strategy: string): string => {
