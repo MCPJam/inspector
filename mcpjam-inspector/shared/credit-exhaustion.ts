@@ -7,6 +7,16 @@ import {
   statesExhaustion,
 } from "./swarm-attempt-error.js";
 
+/** The code chat gives a refusal after a declined card paused auto-reload. */
+export const AUTO_TOPUP_DECLINED_CODE = "auto_topup_declined";
+
+/** The title every surface gives it: the card, not a limit, is what to fix. */
+export const AUTO_TOPUP_DECLINED_TITLE = "Update your declined card";
+
+/** What every surface says for it, under that title. */
+export const AUTO_TOPUP_DECLINED_MESSAGE =
+  "Your card was declined, so auto-reload is paused. Update your payment method and turn auto-reload back on in Organization \u2192 Billing, or add credits to keep going.";
+
 /** The fields a refusal states itself in; see {@link isHoldRefusal}. */
 const OWN_MESSAGE_KEYS = ["message", "error", "errorMessage"] as const;
 

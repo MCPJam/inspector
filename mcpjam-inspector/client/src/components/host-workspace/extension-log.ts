@@ -1,12 +1,12 @@
-import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
+import type { TelemetrySink } from "@/components/client-workspace/client-page-services";
 
 /**
  * Plain-English diagnostics for plugin extensions, written to the existing
- * Logs panel through the shared plugin-extension helper. No new UI: when
+ * Logs panel through the surface's `log`. No new UI: when
  * something can't work, the user sees a short error where it happened and
  * the reason here.
  */
-export function logExtensionEvent(event: {
+export function logExtensionEvent(log: TelemetrySink["logIssue"], event: {
   serverId: string;
   serverName?: string;
   /** Short event label, e.g. "launch" or "file-viewer". */
@@ -15,7 +15,7 @@ export function logExtensionEvent(event: {
   message: string;
   detail?: Record<string, unknown>;
 }): void {
-  logPluginExtensionIssue({
+  log({
     code: `workspace/${event.label}`,
     message: event.message,
     level: event.level,

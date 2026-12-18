@@ -22,7 +22,7 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
 }));
 vi.mock("../extension-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-log")>()),
-  logExtensionEvent: f.log,
+  logExtensionEvent: (_log: unknown, event: unknown) => f.log(event),
 }));
 vi.mock("../thread-app-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../thread-app-api")>()),

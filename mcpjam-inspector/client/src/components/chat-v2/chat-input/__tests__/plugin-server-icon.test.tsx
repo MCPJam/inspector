@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { fireEvent, render as renderBare, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The connected server's `initialize` icons, by server name.
@@ -10,6 +11,11 @@ vi.mock("@/state/app-state-context", () => ({
 }));
 
 import { PluginServerIcon } from "../plugin-server-icon";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 const png = (name: string) => ({
   url: `https://cdn.test/${name}.png`,

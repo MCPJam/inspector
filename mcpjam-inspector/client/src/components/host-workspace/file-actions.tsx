@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import type { ThreadAppApi, ThreadAppDeclaration } from "./thread-app-api";
 import type { ChooseFileViewer } from "./local-file-host";
 import { logExtensionEvent } from "./extension-log";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 export interface FileResourceReference {
   serverId: string;
@@ -140,6 +141,7 @@ function useFileOpen(
 ) {
   const [menu, setMenu] = useState<ViewerMenu>({ state: "closed" });
   const [failed, setFailed] = useState(false);
+  const { logIssue } = useClientPageServices().telemetry;
   const request = useRef<AbortController | null>(null);
   const binding = JSON.stringify([reference?.serverId, reference?.resourceUri]);
   const live = useRef({ actions, reference });
@@ -184,7 +186,7 @@ function useFileOpen(
         return;
       }
       if (entries.length === 0)
-        logExtensionEvent({
+        logExtensionEvent(logIssue, {
           serverId: reference.serverId,
           label: "file-viewer",
           level: "info",
@@ -195,7 +197,7 @@ function useFileOpen(
     } catch {
       if (controller.signal.aborted || !isCurrent()) return;
       setMenu({ state: "error" });
-      logExtensionEvent({
+      logExtensionEvent(logIssue, {
         serverId: reference.serverId,
         label: "file-viewer",
         level: "error",
