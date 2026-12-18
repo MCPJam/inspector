@@ -2779,6 +2779,13 @@ export function PlaygroundMain({
     multiModelEnabled &&
     !viewingHistoryReplay &&
     !isMultiHostMode;
+  // Editing a card's effort changes its comparison key. Only an explicit
+  // edit carries the conversation forward. Adding another card starts fresh.
+  const [eventChatIds, setEventChatIds] = useState<Record<string, string>>({});
+  const modelEventChatId = useCallback((key: string) =>
+    JSON.stringify(["model", multiModelSessionGeneration, eventChatIds[key] ?? key]),
+    [eventChatIds, multiModelSessionGeneration],
+  );
   const modelPanes = useMemo(
     () => isMultiModelMode ? modelCompareCards.map(({ key, label, model }) => ({
       paneId: `model:${key}`,
@@ -2788,15 +2795,17 @@ export function PlaygroundMain({
       environmentId: null,
       serverNames: null,
       events: {
+        conversationId: modelEventChatId(key),
         client: previewedHost?.config ?? null,
         servers: selectedServers,
         unavailable: previewedHostConfigUnresolved,
       },
     })) : undefined,
-    [isMultiModelMode, modelCompareCards, globalThemeMode, previewedHostId,
+    [isMultiModelMode, modelCompareCards, modelEventChatId, globalThemeMode, previewedHostId,
       previewedHost?.config, selectedServers, previewedHostConfigUnresolved],
   );
   const paneControls = useComparePaneControls({
+    replaying: viewingHistoryReplay,
     modelPanes,
     sections: skillsSection,
     active: isMultiHostMode,
@@ -5728,6 +5737,12 @@ export function PlaygroundMain({
       const next = setCompareCardEffort(compareCards, cardKey, effort);
       if (!next) return;
       compareSeedSourceRef.current[next.key] = cardKey;
+      const fresh = crypto.randomUUID();
+      setEventChatIds((ids) => ({
+        ...ids,
+        [next.key]: ids[cardKey] ?? cardKey,
+        [cardKey]: fresh,
+      }));
       // The replaced card unmounts, perhaps mid-restore; left unsettled, its
       // saved column would bring the old effort back on the next reload.
       markComparisonColumnSettled(convexProjectId ?? "local", {
@@ -8182,6 +8197,7 @@ export function PlaygroundMain({
                           readinessNotice={resolution.pausedReason}
                           onSendReadinessChange={reportCompareReadiness}
                           compareId={column.compareId}
+                          eventConversationId={JSON.stringify(["host", multiModelSessionGeneration, column.compareId])}
                           compareLabel={column.compareLabel}
                           compareKind="host"
                           compareSubLabel={column.compareSubLabel}
@@ -8307,6 +8323,7 @@ export function PlaygroundMain({
                             key={`${multiModelSessionGeneration}:model:${compareId}`}
                             onSendReadinessChange={reportCompareReadiness}
                             compareId={compareId}
+                            eventConversationId={modelEventChatId(compareId)}
                             compareLabel={entry.label}
                             pluginHostResolved={!previewedHostConfigUnresolved}
                             pluginComputerAttached={!!previewedHost?.config?.computer}

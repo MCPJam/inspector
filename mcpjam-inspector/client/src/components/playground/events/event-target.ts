@@ -45,11 +45,12 @@ export async function readCatalog(
   const server = pane?.events?.environmentServers?.find(
     (entry) => entry.name === serverName,
   );
+  let liveDeliveryConfigured: boolean | undefined;
   const page = async (cursor?: string) => {
     if (!pane?.environmentId) return loadEventsCatalog(serverName, cursor);
     if (!server || !projectId || !pane.hostId)
       throw new Error(
-        "Couldn’t load events. Check the environment’s client and server, then try again.",
+        "Couldn’t load events for this pane. Reload Playground and try again.",
       );
     if (server.source === "plugin")
       throw new Error(
@@ -63,7 +64,7 @@ export async function readCatalog(
     if (cursor) query.set("cursor", cursor);
     const result = await webPost<
       unknown,
-      { serverId: string; catalog?: EventsListResponse; error?: string }
+      { serverId: string; catalog?: EventsListResponse; liveDeliveryConfigured?: boolean; error?: string }
     >(
       "/api/web/environments/" +
         encodeURIComponent(pane.environmentId) +
@@ -75,6 +76,7 @@ export async function readCatalog(
       throw new Error(
         result.error ?? "The server changed. Reload events and try again.",
       );
+    liveDeliveryConfigured = result.liveDeliveryConfigured;
     return result.catalog;
   };
   try {
@@ -90,7 +92,7 @@ export async function readCatalog(
     return {
       serverName,
       catalog,
-      ...(server ? { serverId: server.serverId } : {}),
+      ...(server ? { serverId: server.serverId, liveDeliveryConfigured } : {}),
     };
   } catch (error) {
     return {

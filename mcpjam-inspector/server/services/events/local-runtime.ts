@@ -440,7 +440,7 @@ export class LocalEventsRuntime {
       if (next.observedState !== "removed") next.observedState = "removing";
     } else if (
       desiredState === "active" &&
-      ["paused_auth", "error", "terminated"].includes(next.observedState)
+      ["paused", "paused_auth", "error", "terminated"].includes(next.observedState)
     ) {
       if (next.observedState === "terminated" && next.mode === "webhook") {
         // Retain slotId as the predecessor, never reuse its callback or cursor.

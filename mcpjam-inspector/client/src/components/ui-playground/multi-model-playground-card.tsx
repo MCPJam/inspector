@@ -224,6 +224,7 @@ interface MultiModelPlaygroundCardProps {
    * callbacks so two columns running the same default model can't collide.
    */
   compareId: string;
+  eventConversationId?: string;
   /** Visible title rendered in the card header. */
   compareLabel: string;
   compareKind: "model" | "host";
@@ -376,6 +377,7 @@ export function MultiModelPlaygroundCard({
   onRecoveryColumnRead,
   multiModelPosition,
   compareId,
+  eventConversationId,
   compareLabel,
   compareKind,
   playgroundFormConsumer = false,
@@ -467,10 +469,12 @@ export function MultiModelPlaygroundCard({
     ? hostSnapshot.mcpProfile
     : tabRootMcpProfile;
   const [
-    modelContextQueue,
+    ,
     setModelContextQueue,
     handleModelContextUpdate,
-    restoreModelContext,
+    ,
+    drainModelContextQueue,
+    reserveModelContext,
   ] = useWidgetModelContextQueue();
   const resetVersion = useRef(0);
   const [traceViewMode, setTraceViewMode] =
@@ -639,6 +643,8 @@ export function MultiModelPlaygroundCard({
     isStreaming,
     status,
     isSessionBootstrapComplete,
+    submitBlocked,
+    submitBlockReason,
     hiddenEnvironmentActive,
     addToolApprovalResponse,
     startChatWithMessages,
@@ -1154,12 +1160,6 @@ export function MultiModelPlaygroundCard({
     setInjectedToolRenderOverrides({});
   }, [chatSessionId]);
 
-  const drainModelContextQueue = useCallback(() => {
-    const queued = modelContextQueue;
-    setModelContextQueue([]);
-    return queued;
-  }, [modelContextQueue]);
-
   useEffect(() => {
     if (recoveryStatus === "loading") return;
     if (!readyToSend) return;
@@ -1331,37 +1331,38 @@ export function MultiModelPlaygroundCard({
     async (text, isCurrent, eventAtTurn) => {
       if (!isCurrent() || !canInvoke()) return false;
       const version = resetVersion.current;
-      const widgetModelContext = drainModelContextQueue();
-      setBroadcastId(undefined);
-      const accepted = await sendMessage({
-        text,
-        metadata: outgoingSenderMetadata,
-        widgetModelContext,
-        eventAtTurn,
-        isCurrent: () => isCurrent() && canInvoke(),
-      });
-      // A conversation reset discards the old App context, including pending sends.
-      if (version !== resetVersion.current) return accepted;
-      if (!accepted) restoreModelContext(widgetModelContext);
-      else if (recoveryStatus === "failed") setRecoveryStatus("ready");
-      return accepted;
+      const context = reserveModelContext();
+      let accepted = false;
+      try {
+        accepted = await sendMessage({
+          text,
+          metadata: outgoingSenderMetadata,
+          widgetModelContext: context.entries,
+          eventAtTurn,
+          isCurrent: () => isCurrent() && canInvoke(),
+        });
+        if (accepted && version === resetVersion.current) {
+          setBroadcastId(undefined);
+          if (recoveryStatus === "failed") setRecoveryStatus("ready");
+        }
+        return accepted;
+      } finally {
+        context.finish(!accepted && version === resetVersion.current);
+      }
     },
-    [
-      canInvoke,
-      drainModelContextQueue,
-      outgoingSenderMetadata,
-      recoveryStatus,
-      restoreModelContext,
-      sendMessage,
-    ],
+    [canInvoke, reserveModelContext, outgoingSenderMetadata, recoveryStatus, sendMessage],
   );
+  const eventBlock = readinessNotice ||
+    (laneConsent.revoked ? REVOKED_LOCAL_FOLDER_APPROVAL_REASON : modelDrift) ||
+    (hiddenEnvironmentActive && hiddenEnvironment.blockingError) ||
+    (submitBlocked && submitBlockReason);
   usePublishEventAgent({
-    scope: JSON.stringify([eventPaneId, chatSessionId, model.id]),
-    blockedReason: !readyToSend || recoveryStatus === "loading"
+    scope: eventConversationId ?? JSON.stringify([eventPaneId, chatSessionId]),
+    blockedReason: eventBlock || (!readyToSend || submitBlocked || recoveryStatus === "loading"
       ? "Wait for this conversation to finish loading."
       : isStreaming
         ? "This agent is busy. Try again when the turn finishes."
-        : null,
+        : null),
     send: sendEvent,
   }, eventPaneId);
 

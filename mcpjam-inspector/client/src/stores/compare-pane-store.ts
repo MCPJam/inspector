@@ -23,6 +23,7 @@ export interface ComparePaneOption {
   serverNames: string[] | null;
   /** Events use the resolved pane, even when the Tools rail follows the composer. */
   events?: {
+    conversationId?: string;
     client: EventsSupportHost | null;
     servers: readonly string[];
     environmentServers?: { name: string; serverId: string; source: string | null }[];
@@ -37,7 +38,10 @@ interface ComparePaneState {
   /** Client or model panes while Compare is active. */
   panes: ComparePaneOption[];
   selectedPaneId: string | null;
-  publishPanes: (panes: ComparePaneOption[]) => void;
+  // A history preview temporarily hides the live chats from the sidebar.
+  replaying: boolean;
+  eventPanes: ComparePaneOption[];
+  publishPanes: (panes: ComparePaneOption[], replaying?: boolean) => void;
   selectPane: (paneId: string) => void;
 }
 
@@ -49,9 +53,13 @@ interface ComparePaneState {
 export const useComparePaneStore = create<ComparePaneState>((set) => ({
   panes: [],
   selectedPaneId: null,
-  publishPanes: (panes) =>
+  replaying: false,
+  eventPanes: [],
+  publishPanes: (panes, replaying = false) =>
     set((state) => ({
       panes,
+      replaying,
+      eventPanes: replaying ? state.eventPanes : panes,
       selectedPaneId: panes.some((pane) => pane.paneId === state.selectedPaneId)
         ? state.selectedPaneId
         : (panes[0]?.paneId ?? null),

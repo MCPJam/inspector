@@ -98,6 +98,7 @@ const NO_SERVERS: readonly string[] = [];
 
 export function useComparePaneControls({
   active,
+  replaying,
   modelPanes,
   panes,
   resolutions,
@@ -115,6 +116,7 @@ export function useComparePaneControls({
 }: {
   /** Compare is running clients; otherwise the sidebar shows single chat. */
   active: boolean;
+  replaying?: boolean;
   modelPanes?: ComparePaneOption[];
   panes: readonly RecoveryPane[];
   resolutions: readonly PlaygroundClientResolution[];
@@ -280,7 +282,7 @@ export function useComparePaneControls({
       sharedTheme,
     ],
   );
-  useEffect(() => publishPanes(options), [options, publishPanes]);
+  useEffect(() => publishPanes(options, replaying), [options, publishPanes, replaying]);
   useEffect(() => () => publishPanes([]), [publishPanes]);
 
   const pick = useCallback(

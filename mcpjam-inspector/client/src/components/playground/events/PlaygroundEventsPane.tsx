@@ -49,8 +49,9 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
-          disabled={runtime.subscriptionStatusUnavailable || !!runtime.unavailable || !runtime.enabled}
+          disabled={!!runtime.unavailable || !runtime.enabled}
           onClick={() => {
+            void runtime.refresh();
             setAdding(true);
           }}
         >
@@ -123,7 +124,6 @@ export function PlaygroundEventsPane() {
       ) : null}
       {runtime.enabled && adding ? (
         <AddPlaygroundEvent
-          key={runtime.host?.id}
           runtime={runtime}
           onClose={() => setAdding(false)}
         />

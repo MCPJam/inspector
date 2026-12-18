@@ -339,6 +339,61 @@ describe("Compare conversation delivery", () => {
     return { store, one, two, selectSecond, deliver, publish };
   }
 
+  it("suspends single chat in Compare and keeps its own connection on return", async () => {
+    render(tree());
+    await act(add);
+    const id = runtime!.bindings[0].id;
+    const store = useComparePaneStore.getState();
+    act(() => store.publishPanes(panes));
+    expect(runtime!.bindings).toHaveLength(0);
+    expect(mocks.feed.mock.lastCall?.[0].enabled).toBe(false);
+    act(() => store.publishPanes([]));
+    expect(runtime!.bindings[0]).toMatchObject({id, enabled: true});
+  });
+
+  it("suspends a pane during replay and uses the new model in the same chat", async () => {
+    const {one, two, deliver, publish, store} = open();
+    await act(add);
+    act(() => {
+      store.publishPanes([], true);
+      publish(null, first.paneId);
+    });
+    await deliver(43);
+    const updated = vi.fn(async () => true);
+    act(() => {
+      store.publishPanes(panes);
+      publish({scope: "one", send: updated, blockedReason: null}, first.paneId);
+    });
+    expect(runtime!.bindings).toHaveLength(1);
+    act(() => store.selectPane(second.paneId));
+    await deliver(44);
+    expect(updated).toHaveBeenCalledOnce();
+    act(() => store.publishPanes([second]));
+    await deliver(45);
+    expect(updated).toHaveBeenCalledOnce();
+    expect(one).not.toHaveBeenCalled();
+    expect(two).not.toHaveBeenCalled();
+  });
+
+  it("moves the listener on an effort edit but not to an added model", async () => {
+    const {one, two, deliver, publish, store} = open();
+    await act(add);
+    const edited = {...first, paneId: "model:high", events: {...first.events, conversationId:first.paneId}};
+    const added = {...first, events: {...first.events, conversationId:"added"}};
+    const updated = vi.fn(async () => true);
+    act(() => {
+      store.publishPanes([edited, added, second]);
+      publish({scope:"one", send:updated, blockedReason:null}, edited.paneId);
+      publish({scope:"added", send:two, blockedReason:null}, added.paneId);
+      store.selectPane(added.paneId);
+    });
+    expect(runtime!.bindings).toHaveLength(0);
+    await deliver(43);
+    expect(updated).toHaveBeenCalledOnce();
+    expect(one).not.toHaveBeenCalled();
+    expect(two).not.toHaveBeenCalled();
+  });
+
   it("keeps the original listener in the background and detaches only the closed chat", async () => {
     const {store, one, two, selectSecond, deliver} = open();
     await act(add);

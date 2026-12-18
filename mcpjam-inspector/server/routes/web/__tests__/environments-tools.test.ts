@@ -89,6 +89,17 @@ describe("GET /api/web/environments/:id/tools", () => {
   });
 
   const events = "/api/web/environments/env_1/events?projectId=p_1&hostId=host_1&serverId=";
+  it.each(["GET", "POST"])("rejects extra path segments on %s", async (method) => {
+    const { app } = createWebTestApp();
+    for (const path of ["tools/extra", "extra/events", "tools-extra", "other-events"]) {
+      const response = await app.request("/api/web/environments/env_1/" + path + "?projectId=p_1", {
+        method, headers: { Authorization: "Bearer test-token-123" },
+      });
+      expect(response.status, path).toBe(404);
+    }
+    expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+  });
+
   it("reads only the selected environment server and forwards its cursor", async () => {
     const listServerEvents = vi.fn().mockResolvedValue({events: [{name: "created"}]});
     const support = { handshakeObserved: true, declared: true, listChanged: false };
@@ -104,7 +115,7 @@ describe("GET /api/web/environments/:id/tools", () => {
     const response = await get(events + "ps_1&cursor=next");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      serverId: "ps_1", catalog: {events: [{name: "created"}]},
+      serverId: "ps_1", liveDeliveryConfigured: expect.any(Boolean), catalog: {events: [{name: "created"}]},
     });
     expect(listServerEvents).toHaveBeenCalledWith("ps_1", {cursor: "next"});
     expect(createAuthorizedManagerMock).toHaveBeenCalledTimes(1);

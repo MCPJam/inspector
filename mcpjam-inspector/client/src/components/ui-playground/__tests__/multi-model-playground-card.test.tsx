@@ -100,6 +100,8 @@ const mockUseChatSession = {
   dismissUrlElicitationRequired: vi.fn(),
   hiddenEnvironmentActive: false,
   isSessionBootstrapComplete: true,
+  submitBlocked: false,
+  submitBlockReason: undefined,
   // The hook resolves the card's own row; a lazy read because `model` is
   // declared below this mock.
   get selectedModel() {
@@ -459,6 +461,68 @@ describe("MultiModelPlaygroundCard", () => {
     expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ widgetModelContext: reset ? [] : queued }),
     );
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [] }),
+    );
+  });
+
+  it("drains the latest update even from an earlier sender and restores a thrown send", async () => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => { mockUseChatSession.messages = previous; });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const send = eventAgent("model:" + String(model.id))!.send;
+    const context = { structuredContent: { branch: "main" } };
+    act(() => lane.thread.mock.calls.at(-1)![0].onModelContextUpdate("builds", context));
+    mockUseChatSession.sendMessage.mockRejectedValueOnce(new Error("Stop pending")).mockResolvedValueOnce(true);
+    await act(async () => {
+      await expect(send("Check", () => true)).rejects.toThrow("Stop pending");
+    });
+    const expected = expect.objectContaining({widgetModelContext: [{toolCallId: "builds", context}]});
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(expected);
+    await act(async () => { await send("Check", () => true); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(expected);
+  });
+
+  it("explains why a pane cannot send an event", () => {
+    const session = { ...mockUseChatSession };
+    Object.assign(mockUseChatSession, {submitBlocked: true, submitBlockReason: "Sign in first."});
+    onTestFinished(() => { Object.assign(mockUseChatSession, session); });
+    render(<Harness />);
+    expect(eventAgent("model:" + String(model.id))?.blockedReason).toBe("Sign in first.");
+  });
+
+  it("does not restore older app data after another send consumed a newer update", async () => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => { mockUseChatSession.messages = previous; });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const thread = () => lane.thread.mock.calls.at(-1)![0];
+    const update = (branch: string) => act(() =>
+      thread().onModelContextUpdate("builds", { structuredContent: { branch } }),
+    );
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    let refuse!: (value: boolean) => void;
+    mockUseChatSession.sendMessage
+      .mockReturnValueOnce(new Promise<boolean>((resolve) => { refuse = resolve; }))
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    update("A");
+    let pending!: Promise<boolean>;
+    act(() => { pending = send(); });
+    update("B");
+    await act(async () => { await thread().sendFollowUpMessage("new"); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [
+        { toolCallId: "builds", context: { structuredContent: { branch: "B" } } },
+      ] }),
+    );
+    await act(async () => { refuse(false); await pending; });
     await act(async () => { await send(); });
     expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ widgetModelContext: [] }),

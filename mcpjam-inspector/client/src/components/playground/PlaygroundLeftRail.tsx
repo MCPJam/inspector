@@ -106,7 +106,7 @@ export function PlaygroundLeftRail({
           <div className="flex h-full min-h-0 flex-col">
             {comparePane ? <ComparePaneSelect selected={comparePane} /> : null}
             <div className="min-h-0 flex-1">
-              <PlaygroundEventsPane key={events.setupKey} />
+              <PlaygroundEventsPane key={events.draftKey} />
             </div>
           </div>
         ) : activeTab === "sessions" ? (

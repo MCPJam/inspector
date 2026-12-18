@@ -218,6 +218,18 @@ describe("local events routes", () => {
     const paused = await call("POST", `/subscriptions/${id}/state`, { desiredState: "paused" });
     expect(paused.body.subscription.desiredState).toBe("paused");
     expect(paused.body.subscription.generation).toBe(2);
+    await vi.waitFor(async () => {
+      const rows = (await call("GET", "/subscriptions")).body.subscriptions;
+      expect(rows.find((row: EventsSubscriptionView) => row.id === id).observedState).toBe("paused");
+    });
+    await fixture.emit("build.failed", { branch: "main", buildId: "first-resumed" });
+    const resumed = await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+    expect(resumed.body.subscription.observedState).toBe("pending");
+    await vi.waitFor(async () => {
+      expect((await feed()).filter((entry) =>
+        entry.logicalSubscriptionId === id && entry.data?.buildId === "first-resumed",
+      )).toHaveLength(1);
+    }, { timeout: 6000 });
   });
 
   it("accepts every registered profile id, the historical ChatGPT one included", async () => {

@@ -588,7 +588,7 @@ export const EVENT_SUBSCRIPTIONS_API = {
   create: makeFunctionReference<
     "mutation",
     HostedCreateSubscriptionArgs,
-    HostedEventSubscriptionRow
+    HostedEventSubscriptionRow & { resumed?: boolean }
   >("eventSubscriptions:create"),
   setDesiredState: makeFunctionReference<
     "mutation",

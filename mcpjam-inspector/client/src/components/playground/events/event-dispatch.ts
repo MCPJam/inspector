@@ -1,3 +1,4 @@
+import { withPresendSyncTimeout } from "@/lib/chat-history-presend";
 import type {
   EventsFeedEntryView,
   EventsSubscriptionView,
@@ -75,6 +76,14 @@ export function eventTurn(
   });
 }
 
+async function verifyDelivery(check: () => Promise<boolean>) {
+  try {
+    return await withPresendSyncTimeout(check(), 5000, "Event access check");
+  } catch {
+    return false;
+  }
+}
+
 /** One open Playground owns this dispatcher. It never creates hosted agent jobs. */
 export function createEventDispatcher(options: {
   binding: (id: string) => EventBinding | undefined;
@@ -115,7 +124,6 @@ export function createEventDispatcher(options: {
       if (
         disposed ||
         !binding?.enabled ||
-        !acceptsEvents(binding) ||
         entry.kind !== "event" ||
         entry.quarantined ||
         entry.idConflict ||
@@ -139,8 +147,9 @@ export function createEventDispatcher(options: {
       }
       options.received(id, entry);
       const agent = options.agent();
-      const blocked =
-        agent && agent.scope !== binding.agentScope
+      const blocked = !acceptsEvents(binding)
+        ? "This subscription is stopped. Check its status in Events before trying again."
+        : agent && agent.scope !== binding.agentScope
           ? "Agent or conversation changed. Resume this event to connect it here."
           : !options.connected(binding)
             ? "Occurrence skipped. Reconnect the server, then use Trigger event to test with new event data."
@@ -173,19 +182,21 @@ export function createEventDispatcher(options: {
       };
       inFlight = true;
       try {
-        if (
-          binding.subscription &&
-          options.authorize &&
-          (!(await options.authorize(binding)) || !isCurrent())
-        ) {
+        const { authorize } = options;
+        const allowed = !binding.subscription || !authorize ||
+          await verifyDelivery(() => authorize(binding));
+        // A model edit keeps the chat, but replaces its send callback.
+        const current = options.agent();
+        if (disposed || generation !== lifecycle) return false;
+        if (!allowed || !isCurrent() || !current || current.blockedReason) {
           options.result(id, entry, {
             status: "skipped",
-            message:
+            message: (allowed && current?.blockedReason) ||
               "Couldn’t verify this subscription. Check its status in Events.",
           });
           return false;
         }
-        const sent = await agent.send(
+        const sent = await current.send(
           eventTurn(binding, entry),
           isCurrent,
           eventAtTurnFromFeedEntry(entry, binding.subscription?.mode),

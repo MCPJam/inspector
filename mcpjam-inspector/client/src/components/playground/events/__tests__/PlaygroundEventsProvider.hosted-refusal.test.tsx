@@ -18,6 +18,7 @@ const REFUSAL =
 const mocks = vi.hoisted(() => ({
   createHosted: vi.fn(),
   query: vi.fn(),
+  list: undefined as unknown,
   feed: vi.fn(),
   webPost: vi.fn(),
   refreshToken: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock("convex/react", () => ({
     queries.result &&
     getFunctionName(queries.result.query) === "eventSubscriptions:access"
       ? { result: { scope: "own", logicalSubscriptionIds: [] } }
-      : {},
+      : {result: mocks.list},
   useMutation: () => mocks.createHosted,
   useConvex: () => ({ query: mocks.query }),
 }));
@@ -99,6 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useComparePaneStore.getState().publishPanes([]);
   runtime = null;
+  mocks.list = undefined;
   mocks.catalog.mockResolvedValue({
     events: [flightEvent],
     support: { handshakeObserved: true, declared: true, listChanged: false },
@@ -171,6 +173,37 @@ describe("an older backend that rejects a second client", () => {
   });
 });
 
+it("checks hosted single chat even if the list fails and allows tests without a subscription", async () => {
+  mocks.list = new Error("list down");
+  const send = vi.fn(async () => true);
+  useEventAgentBridge.getState().set({scope:"single", blockedReason:null, send});
+  const row = {
+    id: "subscription", logicalId: "qa", mode: "poll", eventName: flightEvent.name,
+    desiredState: "active", observedState: "active", projectId: "project", hostId:"host_mcpjam",
+  };
+  mocks.createHosted.mockResolvedValueOnce(row);
+  render(<PlaygroundEventsProvider projectId="project" hostId="host_mcpjam" host={{}}>
+    <Consumer />
+  </PlaygroundEventsProvider>);
+  await waitFor(() => expect(runtime?.catalogs).toHaveLength(1));
+  await act(async () => {
+    await runtime!.add(runtime!.catalogs[0], flightEvent, {mode:"poll", arguments:{}}, "Report");
+    runtime!.addTest(runtime!.catalogs[0], flightEvent, "Test");
+  });
+  mocks.query.mockResolvedValueOnce(null).mockResolvedValueOnce(row);
+  expect(runtime!.subscriptionStatusUnavailable).toBe(true);
+  const trigger = (index: number) => act(async () => {
+    await runtime!.trigger(runtime!.bindings[index], {});
+  });
+  await trigger(0);
+  expect(send).not.toHaveBeenCalled();
+  await trigger(0);
+  await trigger(1);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(mocks.query).toHaveBeenCalledTimes(2);
+  expect(mocks.query).toHaveBeenCalledWith("get", {subscriptionId:"subscription", forDelivery:true});
+});
+
 it("uses the environment server ID and rechecks access before sending each hosted event", async () => {
   const pane = {
     paneId: "left", label: "QA", hostId: "host_mcpjam", environmentId: "env",
@@ -206,6 +239,12 @@ it("uses the environment server ID and rechecks access before sending each hoste
   expect(mocks.createHosted).toHaveBeenCalledWith(expect.objectContaining({
     hostId: "host_mcpjam", serverId: "qa-server", environmentId: "env",
   }));
+  const id = runtime!.bindings[0].id;
+  mocks.createHosted.mockResolvedValueOnce({...row, resumed:true});
+  await act(async () => {
+    await runtime!.add(runtime!.catalogs[0], flightEvent, {mode:"poll", arguments:{}}, "Recovered");
+  });
+  expect(runtime!.bindings).toMatchObject([{id, instructions:"Recovered"}]);
   const deliver = (seq: number) => act(async () => {
     const feed: UseEventsFeedOptions = mocks.feed.mock.lastCall![0];
     feed.onNewEntries?.([{

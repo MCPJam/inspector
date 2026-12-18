@@ -3,6 +3,7 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -42,14 +43,16 @@ function Publisher({
   enabled,
   pane,
   authorize,
+  suspended,
 }: Target & {
+  suspended: boolean;
   enabled: boolean;
   pane?: ComparePaneOption;
   authorize?: Parameters<typeof useRuntime>[5];
 }) {
   const store = useContext(Context);
   const key = pane?.paneId ?? "";
-  const runtime = useRuntime(projectId, hostId, host, enabled, pane, authorize);
+  const runtime = useRuntime(projectId, hostId, host, enabled, pane, authorize, suspended);
   useLayoutEffect(() => {
     store.setState({ [key]: runtime });
   });
@@ -66,42 +69,25 @@ function Publisher({
   return null;
 }
 
-function ComparePublisher({
-  pane,
-  projectId,
-  enabled,
-  hosted,
-}: {
-  pane: ComparePaneOption;
-  projectId: string | null;
-  enabled: boolean;
-  hosted: boolean;
-}) {
+function ManagedPublisher(props: React.ComponentProps<typeof Publisher>) {
   const convex = useConvex();
   return (
     <Publisher
-      projectId={projectId}
-      hostId={pane.hostId}
-      host={pane.events?.client ?? null}
-      pane={pane}
-      enabled={enabled}
-      authorize={
-        hosted
-          ? async (binding) => {
-              const row = await convex.query(EVENT_SUBSCRIPTIONS_API.get, {
-                subscriptionId: binding.subscriptionId,
-                forDelivery: true,
-              });
-              return (
-                !!row &&
-                row.logicalId === binding.logicalId &&
-                row.projectId === projectId &&
-                (row.hostId ?? null) === pane.hostId &&
-                (row.environmentId ?? null) === pane.environmentId
-              );
-            }
-          : undefined
-      }
+      {...props}
+      authorize={async (binding) => {
+        const row = await convex.query(EVENT_SUBSCRIPTIONS_API.get, {
+          subscriptionId: binding.subscriptionId,
+          forDelivery: true,
+        });
+        return (
+          !!row &&
+          row.logicalId === binding.logicalId &&
+          row.projectId === props.projectId &&
+          (row.hostId ?? null) === props.hostId &&
+          (row.environmentId ?? null) === (props.pane?.environmentId ?? null) &&
+          (!binding.serverId || binding.serverId === row.binding?.serverId)
+        );
+      }}
     />
   );
 }
@@ -111,7 +97,14 @@ export function PlaygroundEventsProvider({
   ...target
 }: Target & { children: ReactNode }) {
   const enabled = useEventsEnabledState() === true;
-  const panes = useComparePaneStore((state) => state.panes);
+  const panes = useComparePaneStore((state) => state.eventPanes);
+  const replaying = useComparePaneStore((state) => state.replaying);
+  const hideSingle = replaying || panes.length > 0;
+  const lastSingle = useRef(target);
+  useLayoutEffect(() => {
+    if (!hideSingle) lastSingle.current = target;
+  });
+  const singleTarget = hideSingle ? lastSingle.current : target;
   const [store] = useState(createRuntimes);
   const hosted = isHostedMode();
   const local = hosted ? [] : panes.filter((pane) => !pane.environmentId);
@@ -123,7 +116,8 @@ export function PlaygroundEventsProvider({
     Object.values(state).some((r) => r?.listener && r.hosted),
   );
   const group = (members: ComparePaneOption[], managedFeed: boolean) => {
-    const single = panes.length === 0 && managedFeed === hosted;
+    const single = managedFeed === hosted;
+    const Publish = managedFeed ? ManagedPublisher : Publisher;
     if (!members.length && !single) return null;
     return (
       <EventSourceProvider
@@ -141,20 +135,22 @@ export function PlaygroundEventsProvider({
         enabled={enabled}
       >
         {single && (
-          <Publisher key={target.hostId} {...target} enabled={enabled} />
+          <Publish key={singleTarget.hostId} {...singleTarget} enabled={enabled} suspended={hideSingle} />
         )}
         {members.map((pane) => (
-          <ComparePublisher
+          <Publish
             key={JSON.stringify([
               target.projectId,
-              pane.paneId,
+              pane.events?.conversationId ?? pane.paneId,
               pane.hostId,
               pane.environmentId,
             ])}
             pane={pane}
             projectId={target.projectId}
             enabled={enabled}
-            hosted={managedFeed}
+            hostId={pane.hostId}
+            host={pane.events?.client ?? null}
+            suspended={replaying}
           />
         ))}
       </EventSourceProvider>

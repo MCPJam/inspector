@@ -69,6 +69,7 @@ export interface AddEventOptions {
   agentScope?: string;
 }
 export interface ServerEventCatalog {
+  liveDeliveryConfigured?: boolean;
   serverId?: string;
   serverName: string;
   catalog?: EventsListResponse;
@@ -87,6 +88,7 @@ export function useRuntime(
   featureEnabled: boolean,
   pane?: ComparePaneOption,
   authorize?: (binding: EventBinding) => Promise<boolean>,
+  suspended = false,
 ) {
   const state = usePlaygroundStateContext();
   const paneId = pane?.paneId;
@@ -116,31 +118,32 @@ export function useRuntime(
     activeHostId,
     enabled,
     access?.scope,
-    paneId,
+    pane?.events?.conversationId ?? paneId,
     pane?.environmentId,
   ]);
   const [storedBindings, setBindings] = useState<PlaygroundEventBinding[]>([]);
   const agent = useEventAgentBridge((state) =>
-    paneId ? state.panes[paneId] : state.agent,
+    suspended ? null : paneId ? state.panes[paneId] : state.agent,
   );
-  const setupKey = JSON.stringify([
-    scope,
-    agent?.scope,
+  const catalogKey = JSON.stringify([
+    projectId, activeHostId, pane?.environmentId,
     pane?.events?.servers,
     pane?.events?.environmentServers,
-    pane?.events?.revision,
     pane?.events?.unavailable,
     pane?.environmentOverrides,
   ]);
   const agentScope = agent?.scope;
+  const setupKey = JSON.stringify([
+    scope, agentScope, catalogKey, pane?.events?.revision, suspended,
+  ]);
   useEffect(() => {
+    if (agentScope === undefined) return;
     if (paneId) {
       setBindings((previous) =>
         previous.filter((binding) => binding.agentScope === agentScope),
       );
       return;
     }
-    if (agentScope === undefined) return;
     setBindings((previous) =>
       previous.map((binding) =>
         binding.enabled && binding.agentScope !== agentScope
@@ -168,20 +171,14 @@ export function useRuntime(
     .filter((binding) => binding.ownerScope === scope && enabled)
     .map((binding) => {
       const row = rows?.find((item) => item._id === binding.subscriptionId);
-      return row
+      return row && row.generation >= (binding.subscription?.generation ?? 0)
         ? { ...binding, subscription: hostedSubscriptionRowToView(row) }
         : binding;
     });
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
-  const current = useRef({
-    bindings,
-    servers,
-    scope,
-    host,
-    setupKey,
-    rowsError,
-  });
-  current.current = { bindings, servers, scope, host, setupKey, rowsError };
+  const snapshot = { bindings, servers, scope, host, setupKey, catalogKey, paneId, suspended };
+  const current = useRef(snapshot);
+  current.current = snapshot;
 
   const currentHost = () => {
     const latest = current.current;
@@ -201,12 +198,11 @@ export function useRuntime(
     dispatcher.current = createEventDispatcher({
       binding: (id) =>
         current.current.bindings.find((binding) => binding.id === id),
-      agent: () => eventAgent(paneId),
+      agent: () => current.current.suspended ? null : eventAgent(current.current.paneId),
       authorize,
       connected: (binding) => {
         const server = current.current.servers[binding.serverName];
         return (
-          !current.current.rowsError &&
           server?.connectionStatus === "connected" &&
           (!binding.serverId ||
             ("serverId" in server && server.serverId === binding.serverId))
@@ -265,7 +261,7 @@ export function useRuntime(
     setBindings(update);
   };
   const listener: Listener | null =
-    enabled && bindings.some((binding) => binding.subscription)
+    enabled && !suspended && bindings.some((binding) => binding.subscription)
       ? {
           onSubscriptionsSnapshot: (rows) => updateSubscriptions(rows, true),
           onSubscription: (subscription) => updateSubscriptions([subscription]),
@@ -327,7 +323,7 @@ export function useRuntime(
 
   const refresh = async () => {
     const revision = ++catalogRevision.current;
-    const ownerScope = current.current.setupKey;
+    const ownerScope = current.current.catalogKey;
     const generation = lifecycle.current;
     setLoading(true);
     const names = Object.keys(current.current.servers).filter(
@@ -337,7 +333,7 @@ export function useRuntime(
     if (
       alive.current &&
       generation === lifecycle.current &&
-      current.current.setupKey === ownerScope &&
+      current.current.catalogKey === ownerScope &&
       catalogRevision.current === revision
     ) {
       setCatalogs(result);
@@ -354,8 +350,8 @@ export function useRuntime(
   const refreshCatalogs = useRef(refresh);
   refreshCatalogs.current = refresh;
   useEffect(() => {
-    if (enabled) void refreshCatalogs.current();
-  }, [connectedServers, setupKey, enabled]);
+    if (enabled && !suspended) void refreshCatalogs.current();
+  }, [connectedServers, catalogKey, enabled, suspended]);
 
   const watermark = async () => {
     const token =
@@ -413,6 +409,8 @@ export function useRuntime(
     const requireDelivery = () => {
       assertOwner();
       const client = currentHost();
+      if (server.liveDeliveryConfigured === false)
+        throw new Error("Live events aren’t set up here. Connect a test event instead.");
       if (
         current.current.servers[server.serverName]?.connectionStatus !==
         "connected"
@@ -437,6 +435,7 @@ export function useRuntime(
     requireDelivery();
     const afterSeq = await watermark();
     let subscription: EventsSubscriptionView;
+    let resumed = false;
     if (hosted) {
       const serverId = pane?.environmentId
         ? pane.events?.environmentServers?.find(
@@ -471,6 +470,7 @@ export function useRuntime(
           ),
         );
       });
+      resumed = row.resumed === true;
       subscription = hostedSubscriptionRowToView(row);
       feed.refreshToken();
     } else {
@@ -499,19 +499,19 @@ export function useRuntime(
     }
     // A disconnect after creation should still leave the connection visible.
     assertOwner();
-    return { subscription, afterSeq, targetAgent, ownerScope };
+    return { subscription, afterSeq, targetAgent, ownerScope, resumed };
   };
   /**
    * Whether this conversation already connects the subscription. Another
    * conversation may connect the same server subscription with its own
    * instructions: connections are per conversation.
    */
-  const alreadyConnected = (
+  const findConnection = (
     subscriptionId: string,
     agentScope: string,
     except?: string,
   ) =>
-    current.current.bindings.some(
+    current.current.bindings.find(
       (binding) =>
         binding.subscriptionId === subscriptionId &&
         binding.agentScope === agentScope &&
@@ -524,9 +524,19 @@ export function useRuntime(
     instructions: string,
     options: AddEventOptions = {},
   ): Promise<PlaygroundEventBinding> => {
-    const { subscription, afterSeq, targetAgent, ownerScope } =
+    const { subscription, afterSeq, targetAgent, ownerScope, resumed } =
       await createSubscription(server, event, value, options);
-    if (alreadyConnected(subscription.id, targetAgent.scope))
+    const existing = findConnection(subscription.id, targetAgent.scope);
+    if (existing && resumed) {
+      dispatcher.current?.invalidate(existing.id);
+      const refreshed = { ...existing, subscription, instructions, afterSeq, notice: undefined };
+      const update = (bindings: PlaygroundEventBinding[]) =>
+        bindings.map((item) => item.id === existing.id ? refreshed : item);
+      current.current.bindings = update(current.current.bindings);
+      setBindings(update);
+      return refreshed;
+    }
+    if (existing)
       throw new Error(
         "This event is already connected. Use Edit instructions to change what the agent should do.",
       );
@@ -575,7 +585,7 @@ export function useRuntime(
       value,
       { fromAgent: true, ...options },
     );
-    if (alreadyConnected(subscription.id, targetAgent.scope, id))
+    if (findConnection(subscription.id, targetAgent.scope, id))
       throw new Error(
         "Another subscription already watches this event with these arguments.",
       );
@@ -622,6 +632,9 @@ export function useRuntime(
       );
     if (target.blockedReason) throw new Error(target.blockedReason);
     currentHost();
+    const live = current.current.servers[server.serverName];
+    if (server.serverId && (!("serverId" in live) || live.serverId !== server.serverId))
+      throw new Error("The server changed. Reload events and try again.");
     const id = crypto.randomUUID();
     setBindings((previous) => [
       ...previous,
@@ -763,15 +776,17 @@ export function useRuntime(
     accessScope: access?.scope,
     subscriptionStatusUnavailable: !!(rowsError || accessError),
     servers,
-    setupKey,
+    draftKey: paneId ? scope : JSON.stringify([scope, agentScope]),
     agentScope,
     pane,
     unavailable:
-      pane?.environmentId && !enabled && !accessError
-        ? "Managed events are unavailable. Check your project access and try again."
-        : pane && (pane.events?.unavailable || !pane.events || !agent)
-          ? "This pane is unavailable. Check its connection settings."
-          : null,
+      suspended ? "Return to the live chat to connect events."
+      : hosted && accessError ? "Couldn’t check access to events. Reload Playground and try again."
+      : hosted && (!projectId || access === null) ? "You don’t have access to events in this project. Ask a project admin for access."
+      : hosted && access === undefined ? "Checking access to events…"
+      : pane && (pane.events?.unavailable || !pane.events || !agent)
+        ? "This pane is unavailable. Check its connection settings."
+        : null,
     agentBlockedReason:
       agent?.blockedReason ??
       (!agent ? "Select an agent to connect this event." : null),

@@ -23,6 +23,9 @@
  * server-side flag would only add a second, drifting gate.
  */
 import { Hono } from "hono";
+import { isEventsBackendConfigured } from "../../services/events/backend-client.js";
+import { getEventsInboxViewerKey } from "../../services/events/config.js";
+import { MIN_VIEWER_KEY_LENGTH } from "../../services/events/viewer-token.js";
 import { parseEnvironmentOverrides } from "../../../shared/execution-target.js";
 import { applyPluginVersionOverride } from "../../services/environments/plugin-override.js";
 import { fetchPluginRuntimeAttribution } from "../../services/environments/plugin-attribution.js";
@@ -132,7 +135,7 @@ environments.get("/:environmentId/preview", async (c) =>
 // Per-server failures are per-server ROWS, not a route failure: an
 // environment with one unreachable server still shows every other server's
 // tools, and the error string doubles as a pre-turn health check.
-environments.on(["GET", "POST"], "/:environmentId/:surface{tools|events}", async (c) =>
+environments.on(["GET", "POST"], "/:environmentId/:surface{(?:tools|events)}", async (c) =>
   handleRoute(c, async () => {
     const environmentId = c.req.param("environmentId");
     const projectId = c.req.query("projectId");
@@ -222,7 +225,11 @@ environments.on(["GET", "POST"], "/:environmentId/:surface{tools|events}", async
           try {
             if (events) {
               const catalog = await readEventCatalog(manager, serverId, c.req.query("cursor"));
-              return { serverId, name, catalog };
+              return {
+                serverId, name, catalog,
+                liveDeliveryConfigured: isEventsBackendConfigured() &&
+                  (getEventsInboxViewerKey()?.length ?? 0) >= MIN_VIEWER_KEY_LENGTH,
+              };
             }
             // Bypass the response cache like every hosted direct-op: this
             // read is the user's "is my environment healthy" signal.
