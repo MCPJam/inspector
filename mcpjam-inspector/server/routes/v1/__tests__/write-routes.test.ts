@@ -1384,11 +1384,14 @@ describe("v1 write routes", () => {
           const res = await postKeyedRetry();
 
           expect(res.status).toBe(202);
-          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
-            resumeFromRunId: SOURCE_RUN_ID,
-            idempotencyKey: "resume-retry-1",
-            serverIds: ["s_echo"],
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            status: "running",
+            deduped: true,
+            servers: [{ id: "s_echo", name: "echo" }],
+            environment: null,
           });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
         });
 
         it("returns a keyed retry's run on a multi-environment suite after its source is deleted", async () => {
@@ -1414,10 +1417,37 @@ describe("v1 write routes", () => {
           const res = await postKeyedRetry();
 
           expect(res.status).toBe(202);
-          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
-            environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            idempotencyKey: "resume-retry-1",
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            deduped: true,
+            environment: { id: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
           });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it("returns a keyed retry's default-host run after its source is deleted and environments are attached", async () => {
+          mockHappyCreate();
+          mockKeyedRetry(
+            {
+              ...SUITE_DOC,
+              environmentIds: [
+                "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              ],
+            },
+            { status: "running", configSnapshot: {} },
+          );
+
+          const res = await postKeyedRetry();
+
+          expect(res.status).toBe(202);
+          expect(await res.json()).toMatchObject({
+            runId: KEYED_RUN_ID,
+            deduped: true,
+            servers: [],
+            environment: null,
+          });
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
         });
 
         it("refuses a host run whose host was swapped for an environment", async () => {

@@ -76,6 +76,34 @@ function snapshotServerSelection(run: RunDoc): {
 }
 
 /**
+ * The 202 receipt for the run a resume's idempotency key already started, in
+ * the shape a launch's replay echoes. A rerun authors no cases, so its
+ * `caseUpsert` is empty.
+ */
+export function keyedResumeReceipt(run: RunDoc) {
+  const { serverIds = [], serverNames } = snapshotServerSelection(run);
+  const environmentRef = run.configSnapshot?.environmentRef;
+  return {
+    runId: String(run._id),
+    suiteId: String(run.suiteId),
+    status: String(run.status),
+    deduped: true,
+    caseUpsert: { committed: [], failed: [] },
+    servers: serverIds.map((id, index) => ({
+      id,
+      ...(serverNames?.[index] ? { name: serverNames[index] } : {}),
+    })),
+    environment: environmentRef?.environmentId
+      ? {
+          id: String(environmentRef.environmentId),
+          name: environmentRef.name,
+          revision: environmentRef.revision,
+        }
+      : null,
+  };
+}
+
+/**
  * The target a resume that names none runs on, picked the way the backend's
  * `resumeTargetOf` picks it: the source run's environment, launched like an
  * ephemeral one when the suite no longer lists it, or the source run's host
