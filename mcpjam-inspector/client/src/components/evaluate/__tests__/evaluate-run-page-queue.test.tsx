@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import { EvaluateRunPage } from "../evaluate-run-page";
 import { buildRunResultsMatrix } from "../run-results-matrix-model";
@@ -208,17 +208,13 @@ describe("EvaluateRunPage queue", () => {
     ).toHaveTextContent("Cancelled");
   });
 
-  it("names the limit and who shares it under the scope line", () => {
+  it("names the limit and who shares it in Run details", () => {
     renderPage(claude, [claude, chatgpt], started);
-    const line = screen.getByTestId("evaluate-run-concurrency");
-    expect(line).toHaveTextContent(
+    expect(screen.queryByTestId("evaluate-run-concurrency")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run details" }));
+    expect(screen.getByTestId("evaluate-run-concurrency")).toHaveTextContent(
       "Max concurrent cases is 1, shared by every client and model in this Run all.",
     );
-    expect(
-      screen
-        .getByTestId("evaluate-run-scope")
-        .compareDocumentPosition(line),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("names the limit for a Run all with one client and model", () => {
@@ -231,6 +227,7 @@ describe("EvaluateRunPage queue", () => {
       },
     });
     renderPage(solo, [solo], started.slice(0, 4));
+    fireEvent.click(screen.getByRole("button", { name: "Run details" }));
     expect(screen.getByTestId("evaluate-run-concurrency")).toHaveTextContent(
       "Max concurrent cases is 2 for this Run all.",
     );

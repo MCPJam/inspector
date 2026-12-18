@@ -1,3 +1,5 @@
+import { appToolsEnabled } from "@/shared/app-resource-capability";
+import { hostSupportsWidgetRendering } from "@/lib/host-capabilities";
 import { UnloadedToolCallsField } from "./UnloadedToolCallsField";
 import { ToolResultStructuredContentField } from "./ToolResultStructuredContentField";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
@@ -293,6 +295,11 @@ export function BehaviorTab({
   const fTemp = hostConfigField("temperature");
   const fApproval = hostConfigField("requireToolApproval");
   const fVisibility = hostConfigField("respectToolVisibility");
+  const fWidgetVisibility = hostConfigField("blockModelOnlyCalls");
+  const widgetCallsEnabled =
+    hostSupportsWidgetRendering(draft.clientCapabilities, {
+      hostStyle: draft.hostStyle,
+    }) && appToolsEnabled(draft);
   const fDirectImages = hostConfigField(
     "modelVisibleMcpToolResults.directContent.image",
   );
@@ -542,6 +549,35 @@ export function BehaviorTab({
               }
               aria-label={fVisibility.label}
               disabled={readOnly || !visibilityState.enforced}
+            />
+          }
+        />
+
+        <FieldRow
+          label={fWidgetVisibility.label}
+          description={
+            widgetCallsEnabled
+              ? fWidgetVisibility.description
+              : "Enable MCP Apps and server tools to allow widget tool calls."
+          }
+          control={
+            <Switch
+              checked={draft.mcpProfile?.apps?.blockModelOnlyCalls ?? true}
+              onCheckedChange={(checked) =>
+                onDraftChange((prev) => ({
+                  ...prev,
+                  mcpProfile: {
+                    profileVersion: 1,
+                    ...prev.mcpProfile,
+                    apps: {
+                      ...prev.mcpProfile?.apps,
+                      blockModelOnlyCalls: checked,
+                    },
+                  },
+                }))
+              }
+              aria-label={fWidgetVisibility.label}
+              disabled={readOnly || !widgetCallsEnabled}
             />
           }
         />

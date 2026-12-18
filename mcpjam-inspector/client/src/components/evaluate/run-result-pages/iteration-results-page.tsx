@@ -1,3 +1,4 @@
+import { CaseAccounts } from "../run-account-facts";
 import type {
   EvalRunDecisionChain,
   EvalRunDecisionDiagnostic,
@@ -63,6 +64,7 @@ export function IterationResultsPage({
           iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
         }
         iterationId={iteration._id}
+        details={<CaseAccounts run={target.run} testCaseId={iteration.testCaseId} />}
         actions={
           <>
             {pager}

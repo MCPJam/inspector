@@ -91,6 +91,47 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("uses the renewed member for a pinned Experiment mock and stops on revocation", async () => {
+    global.fetch = vi.fn(async () => Response.json({
+      results: {
+        mock: {
+          ok: true, role: "member", accessLevel: "project_member", permissions: { chatOnly: false },
+          oauthAccessToken: "stored-token",
+          serverConfig: {
+            transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+            mock: { mockId: "mock", version: 3, contentHash: "a".repeat(64) },
+          },
+        },
+      },
+    }));
+    const caller = { authMethod: "authkit_jwt" as const, workosUserId: "member" };
+    const current = vi.fn(() => "initial");
+    const bearer = { current, last: () => "initial", onRenew: vi.fn() };
+    const handler = vi.fn<MockInProcessHandler>(async () => Response.json({}));
+    registerMockInProcessHandler(handler);
+    try {
+      const result = await createAuthorizedManager(caller, bearer, "project", ["mock"], 1_000, undefined, undefined, {
+        lazyConnect: true, mockPin: { mockServerId: "mock", mockVersion: 3 },
+      });
+      const dispatch = mockTransportOf(result.authorizedServerConfigs?.mock ?? {});
+      if (!dispatch) throw new Error("Expected an in-process mock");
+      const request = () => dispatch("https://fixture.example/mock", { method: "POST", body: "{}" });
+      await request();
+      current.mockReturnValue("fresh");
+      await request();
+      expect(handler.mock.calls.map(([, , door]) => door.bearerToken)).toEqual(["initial", "fresh"]);
+      for (const [, , door] of handler.mock.calls) {
+        expect(door).toMatchObject({ caller, projectId: "project", pinnedVersion: 3 });
+        expect(door).not.toHaveProperty("journeyRun");
+      }
+      current.mockImplementation(() => { throw new Error("revoked"); });
+      await expect(request()).rejects.toThrow("revoked");
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
   it("forwards skill defaults only for an opted-in round on its verified mock version", async () => {
     const authorize = (version: number, advertiseSkillsExtension = false, pinned = true) => {
       global.fetch = vi.fn(async () => Response.json({

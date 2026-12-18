@@ -899,12 +899,20 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(adapter.nextPersonaTurn).toHaveBeenCalledOnce();
   });
 
-  it.each([1, 3])("keeps an App refusal on the originating turn and drops its queued follow-up (maxTurns=%i)", async (maxTurns) => {
+  it.each([
+    { maxTurns: 1, harness: "claude-code" },
+    { maxTurns: 3, harness: "claude-code" },
+    { maxTurns: 1, harness: undefined },
+  ])("keeps an App refusal on the originating turn and drops its queued follow-up ($harness, $maxTurns)", async ({ maxTurns, harness }) => {
     const browser = buildFakeBrowserContext({ computerUse: true });
     createBrowserSessionContextMock.mockReturnValue(browser);
     const manager = new MCPClientManager();
     vi.spyOn(manager, "listTools").mockResolvedValue({
-      tools: [{ name: "submit", inputSchema: { type: "object" } }],
+      tools: [{
+        name: "submit",
+        inputSchema: { type: "object" },
+        _meta: { ui: { visibility: [harness ? "app" : "model"] } },
+      }],
     });
     const dispatch = vi.spyOn(manager, "executeTool");
     const runAssistant = runAssistantTurnMock.getMockImplementation()!;
@@ -915,7 +923,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     });
     browser.drainFollowUps.mockResolvedValueOnce(["The App queued this after trying to submit"]);
     const adapter: SyntheticHostSessionAdapter = baseAdapter({
-      runtime: { harness: "claude-code", requireToolApproval: true },
+      runtime: { harness, requireToolApproval: true, blockModelOnlyCalls: !!harness },
     });
     adapter.maxTurns = maxTurns;
     adapter.nextPersonaClientAction = async () => {

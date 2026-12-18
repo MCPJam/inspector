@@ -65,7 +65,7 @@ const names = new Map([
 ]);
 
 describe("run results matrix", () => {
-  it("links review entries to the same scoped result as the filtered matrix", async () => {
+  it("links failures directly to iterations within the filtered matrix target", async () => {
     const user = userEvent.setup();
     const claude = run("one");
     const cursor = run("two", { namedHostId: "cursor", effectiveModelId: "opus" });
@@ -86,8 +86,8 @@ describe("run results matrix", () => {
         }),
       ],
       hostNamesById: names,
-      caseResultHref: (caseKey: string, target: { key: string } | null) =>
-        "/cases/" + caseKey + "?target=" + (target?.key ?? ""),
+      caseResultHref: (caseKey: string, target: { key: string } | null, id?: string) =>
+        "/cases/" + caseKey + (id ? "/iterations/" + id : "") + "?target=" + (target?.key ?? ""),
       onOpenCaseResult: vi.fn(),
     };
     const { rerender } = render(<RunResultsMatrix {...props} />);
@@ -96,15 +96,15 @@ describe("run results matrix", () => {
       review.compareDocumentPosition(screen.getByRole("table")) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(within(review).getByRole("heading", { name: "Refund order" })).toBeVisible();
+    expect(within(review).getByRole("heading", { name: /Refund order/ })).toBeVisible();
     expect(within(review).getAllByRole("link")).toHaveLength(2);
     const entry = within(review).getByRole("link", { name: /Review Refund order on Claude/ });
     const cell = screen.getByRole("link", { name: /Open Refund order on Claude/ });
-    expect(entry.getAttribute("href")).toBe(cell.getAttribute("href"));
+    expect(entry.getAttribute("href")).toBe(cell.getAttribute("href")?.replace("?", "/iterations/failed-claude?"));
     await user.click(entry);
     await user.click(cell);
     expect(props.onOpenCaseResult).toHaveBeenCalledTimes(2);
-    expect(props.onOpenCaseResult.mock.calls[0]).toEqual(props.onOpenCaseResult.mock.calls[1]);
+    expect(props.onOpenCaseResult.mock.calls[0]).toEqual(["refund", props.onOpenCaseResult.mock.calls[1][1], "failed-claude"]);
 
     rerender(<RunResultsMatrix {...props} modelIds={["sonnet"]} />);
     expect(within(review).getAllByRole("link")).toHaveLength(1);
@@ -711,7 +711,7 @@ describe("run results matrix", () => {
       />,
     );
 
-    const haikuShortcut = { name: "Review Refund order on Claude · haiku, 1 failed" };
+    const haikuShortcut = { name: "Review Refund order on Claude · haiku, iteration 1" };
     const statusFilter = screen.getByRole("combobox", {
       name: "Filter by status",
     });

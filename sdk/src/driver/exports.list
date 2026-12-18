@@ -3532,6 +3532,8 @@ platform:duplicateClientOperation	app-internal
 platform:duplicateHostOperation	not-applicable undocumented
 platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
+platform:estimateEvalJourneyOperation	app-internal
+platform:estimateEvalJourneySchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
@@ -3631,6 +3633,7 @@ platform:getUserTestingSessionOperation	not-applicable undocumented
 platform:getUserTestingSignalsOperation	not-applicable undocumented
 platform:getUserTestingUsageOperation	not-applicable undocumented
 platform:getWaveInsightsOperation	not-applicable undocumented
+platform:hostedSaveEvalJourneySchema	app-internal
 platform:importDirectoryFindingOperation	app-internal
 platform:importDirectorySubmissionTestCasesOperation	app-internal
 platform:importEvalCasesOperation	app-internal
@@ -3716,6 +3719,8 @@ platform:operationFeature	not-applicable undocumented
 platform:patchMockServerOperation	app-internal
 platform:pauseTraceDestinationOperation	app-internal
 platform:permalinkProjectId	not-applicable undocumented
+platform:pinEvalBenchmarkJourneySchema	app-internal
+platform:planEvalBenchmarkSchema	app-internal
 platform:planSwarmRunOperation	app-internal
 platform:platformBrowserToolPolicySchema	app-internal
 platform:platformRefusalHint	app-internal
@@ -3761,11 +3766,15 @@ platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
 platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
+platform:reviewedJourneyCapabilitySchema	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
 platform:rotateStudyLinkOperation	app-internal
 platform:rotateUserTestingLinkOperation	not-applicable undocumented
+platform:runEvalBenchmarkSchema	app-internal
 platform:runEvalCaseOperation	app-internal
+platform:runEvalJourneyOperation	app-internal
+platform:runEvalJourneySchema	app-internal
 platform:runEvalSuiteOperation	app-internal
 platform:runOperationWithPermalinks	app-internal
 platform:saveDirectorySubmissionTestPlanOperation	app-internal
@@ -3942,6 +3951,7 @@ widget-runtime:inlineThenMoveModes	not-applicable widget runtime
 widget-runtime:inlineThenMoveStart	not-applicable widget runtime
 widget-runtime:isVisibleToAppOnly	not-applicable widget runtime
 widget-runtime:isVisibleToModelOnly	not-applicable widget runtime
+widget-runtime:isWidgetToolBlocked	not-applicable widget runtime
 widget-runtime:listViewWebmcpTools	not-applicable widget runtime
 widget-runtime:mcpAppToolResultSchema	not-applicable widget runtime
 widget-runtime:negotiateResourceDisplayModes	not-applicable widget runtime

@@ -1,3 +1,4 @@
+import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
 import type {
   ChatApprovalDecision,
   ChatMessageInput,
@@ -10,6 +11,10 @@ import { widgetSessionPath } from "./widget-session-types.js";
 import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
 import type {
+  EstimateEvalJourneyBody,
+  PlatformEvalJourneyEstimate,
+  RunEvalJourneyBody,
+  PlatformEvalJourneyRun,
   AdoptEvalJourneyBody,
   PlatformEvalJourneyHead,
   PlatformEvalJourneyPin,
@@ -3176,6 +3181,46 @@ export class PlatformApiClient extends ReportClient {
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyPin> {
     return this.request("GET", evalJourneyPinPath(params), {}, options);
+  }
+
+  estimateEvalJourney(
+    params: { projectId: string; body: EstimateEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyEstimate> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body }, options);
+  }
+
+  planEvalBenchmark(
+    params: { projectId: string; body: PlanEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkPlan> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/plan`,
+      { body: params.body }, options);
+  }
+
+  runEvalBenchmark(
+    params: { projectId: string; body: RunEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/run`,
+      { body: params.body, declareLaunch: true }, options);
+  }
+
+  pinEvalBenchmarkJourney(
+    params: { projectId: string; body: PinEvalBenchmarkJourneyBody },
+    options?: RequestOptions
+  ): Promise<{caseId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/pin`,
+      { body: params.body }, options);
+  }
+
+  runEvalJourney(
+    params: { projectId: string; body: RunEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
+      { body: params.body, declareLaunch: true }, options);
   }
 
   adoptEvalJourney(

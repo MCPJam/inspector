@@ -133,6 +133,7 @@ describe("groupHostConfigFields", () => {
       "requireToolApproval",
       "runUnloadedToolCalls",
       "respectToolVisibility",
+      "blockModelOnlyCalls",
       "modelVisibleMcpToolResults.directContent.image",
       "modelVisibleMcpToolResults.embeddedResources.blob.image",
       "modelVisibleMcpToolResults.linkedResources.blob.image",

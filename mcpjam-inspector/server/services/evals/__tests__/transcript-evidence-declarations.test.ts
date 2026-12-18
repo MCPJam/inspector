@@ -19,11 +19,13 @@ import { MCPClientManager } from "@mcpjam/sdk";
 import { buildIterationTranscript, evaluatePredicate } from "@mcpjam/sdk/predicates";
 import { consumeDirectChatTurnHeadless, runDirectChatTurn } from "../../../utils/direct-chat-turn.js";
 import {
+  annotateToolCallsWithInventoryKeys,
   collectToolAnnotations,
   collectToolDeclarations,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
 } from "../transcript-evidence.js";
+import { accountRoutingFromTools } from "../account-routing.js";
 
 const SCHEMA = {
   type: "object",
@@ -306,4 +308,91 @@ it("grades output-schema rejections through the MCP client and AI SDK", async ()
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+describe("multi-account variant inventory fidelity", () => {
+  it("does not inherit base-account annotations when a variant declaration omits annotations", () => {
+    const inventory = toTranscriptToolInventory(
+      {
+        edit__acct_b: {
+          description: "[Account B] Edit record.",
+          inputSchema: jsonSchema({ type: "object", properties: {} }),
+          _mcpToolName: "edit",
+          _connectionId: "conn-b",
+        },
+      },
+      { edit: { readOnlyHint: true } },
+      {
+        connectionKeys: new Map([["conn-b", "key-b"]]),
+        toolDeclarations: [
+          { serverKey: "key-b", name: "edit", description: "Edit record." },
+        ],
+      },
+    );
+    expect(inventory).toEqual([
+      expect.objectContaining({ name: "edit__acct_b", description: "Edit record." }),
+    ]);
+    expect(inventory?.[0]?.annotations).toBeUndefined();
+  });
+
+  it("uses the raw declaration description so leading deprecation notices are not hidden by account prefixes", () => {
+    const inventory = toTranscriptToolInventory(
+      {
+        edit__acct_a: {
+          description: "[Account A] Deprecated: use edit_v2 instead.",
+          inputSchema: jsonSchema({ type: "object", properties: {} }),
+          _mcpToolName: "edit",
+          _connectionId: "conn-a",
+        },
+      },
+      undefined,
+      {
+        connectionKeys: new Map([["conn-a", "key-a"]]),
+        toolDeclarations: [
+          {
+            serverKey: "key-a",
+            name: "edit",
+            description: "Deprecated: use edit_v2 instead.",
+          },
+        ],
+      },
+    );
+    const transcript = buildIterationTranscript({
+      toolCalls: [{ toolName: "edit", inventoryKey: "edit__acct_a", arguments: {} }],
+      toolInventory: inventory,
+    });
+    expect(
+      evaluatePredicate(transcript, { type: "noDeprecatedToolCalled" }),
+    ).toMatchObject({ passed: false });
+  });
+
+  it("does not stamp an ID-less pinned call with a model call's account variant", () => {
+    const routing = accountRoutingFromTools({
+      edit__acct_a: { _mcpToolName: "edit", _connectionId: "conn-a" },
+    });
+    const annotated = annotateToolCallsWithInventoryKeys(
+      [
+        { toolName: "edit", arguments: { pinned: true } },
+        { toolName: "edit", toolCallId: "tc-model-1", arguments: { title: "hi" } },
+      ],
+      {
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "tc-model-1",
+                toolName: "edit__acct_a",
+                input: { title: "hi" },
+              },
+            ],
+          },
+        ],
+      },
+      routing,
+    );
+    expect(annotated[0]?.inventoryKey).toBeUndefined();
+    expect(annotated[1]?.inventoryKey).toBe("edit__acct_a");
+  });
 });

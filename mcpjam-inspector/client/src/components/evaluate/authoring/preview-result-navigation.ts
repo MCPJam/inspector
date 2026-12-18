@@ -32,11 +32,21 @@ export function previewResultOrigin(search: string, suiteId: string) {
 export function withPreviewResultOrigin(
   path: string,
   origin: NonNullable<ReturnType<typeof previewResultOrigin>>,
+  tabSearch?: string,
 ) {
   const [pathname, search = ""] = path.split("?");
   const params = new URLSearchParams(search);
   new URLSearchParams(origin.search).forEach((value, key) =>
     params.set(key, value),
   );
+  if (tabSearch && params.get("previewTab") === "benchmarks") {
+    const current = new URLSearchParams(tabSearch);
+    if (current.has("findingId")) {
+      params.set("findingId", current.get("findingId")!);
+      if (current.has("decidedAt")) {
+        params.set("decidedAt", current.get("decidedAt")!);
+      }
+    }
+  }
   return `${pathname}?${params}`;
 }

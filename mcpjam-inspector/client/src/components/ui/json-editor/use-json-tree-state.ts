@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { jsonChildPath } from "./json-tree-path";
 
 interface UseJsonTreeStateOptions {
   /**
@@ -70,7 +71,7 @@ function getPathsAtDepth(value: unknown, requestedDepth: number): string[] {
     for (const [key, child] of entries) {
       stack.push({
         value: child,
-        path: `${node.path}.${key}`,
+        path: jsonChildPath(node.path, key),
         depth: node.depth + 1,
       });
     }

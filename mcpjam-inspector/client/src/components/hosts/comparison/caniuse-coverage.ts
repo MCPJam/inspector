@@ -104,6 +104,8 @@ export function capabilityCoverage(
   const published = probedRows.filter(({ status }) => status !== "untested").length;
   return {
     rows,
+    messageField: field.id.startsWith("appsCap.messageContent.") ? field.id : undefined,
+    isContextDelivery: field.id === "appsCap.contextDelivery",
     isFrameNesting,
     probedRows,
     full,
@@ -119,7 +121,8 @@ export function capabilityCoverage(
 
 export type CapabilityCoverage = ReturnType<typeof capabilityCoverage>;
 
-export function capabilityClientAction({ reporting, protocolVersion, eventsMode }: CapabilityCoverage) {
+export function capabilityClientAction({ reporting, protocolVersion, eventsMode, messageField }: CapabilityCoverage) {
+  if (messageField) return "declare this content type";
   if (reporting) return "report a value";
   if (protocolVersion !== null) {
     return protocolVersion ? "support this protocol version" : "list a supported version";

@@ -355,6 +355,7 @@ export interface SyntheticHostRuntime {
   clientWorkspaceHost?: NonNullable<RunAppCatalogHost> & { hostContext?: unknown };
   /** Capabilities resolved from the immutable client snapshot. */
   hostCapabilities?: Record<string, unknown>;
+  blockModelOnlyCalls?: boolean;
   modelDefinition: ModelDefinition;
   /**
    * The saved selection behind `modelDefinition`, already checked with
@@ -738,6 +739,8 @@ export async function runSyntheticHostSession(
   const nativeSwarmAppActions = Boolean(
     harness && persist.sourceType === "swarm",
   );
+  // A widget can request an effectful call on either simulation path.
+  const gateWidgetCalls = nativeSwarmAppActions || requireToolApproval;
   let widgetToolCallPolicy:
     | ReturnType<typeof createPersonaWidgetToolCallPolicy>
     | undefined;
@@ -1306,13 +1309,13 @@ export async function runSyntheticHostSession(
         nativeSwarmAppActions && (harness === "codex" || harness === "copilot-cli"),
       mcpClientManager: manager,
       ...(manager &&
-        (clientDriver || nativeSwarmAppActions)
+        (clientDriver || gateWidgetCalls)
         ? {
             callWidgetTool: async (serverId, toolName, args, isCurrentView) => {
               const signal = turnDeadline?.signal;
               const dispatch = () =>
                 manager!.executeTool(serverId, toolName, args, { signal });
-              const call = nativeSwarmAppActions
+              const call = gateWidgetCalls
                 ? widgetToolCallPolicy?.(
                     serverId,
                     toolName,
@@ -1337,6 +1340,7 @@ export async function runSyntheticHostSession(
         : {}),
       logScope: "sessionSimulation",
       hostCapabilities: runtime.hostCapabilities,
+      blockModelOnlyCalls: runtime.blockModelOnlyCalls,
       // Live view: a frame per action, at CAPTURE time. Only wired when this
       // surface has a stream to put it on and the flag is on — absent, the
       // context does no thumbnail work at all.
@@ -1562,11 +1566,12 @@ export async function runSyntheticHostSession(
       });
       // Arm once the first input is accepted. Later inputs can click the
       // previous turn's App inside inputs.next(), under the new deadline.
-      if (nativeSwarmAppActions && manager && !widgetToolCallPolicy) {
+      if (gateWidgetCalls && manager && !widgetToolCallPolicy) {
         widgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
           manager,
           selectedServerIds,
           driver: clientDriver,
+          blockModelOnlyCalls: runtime.blockModelOnlyCalls,
           requireToolApproval,
           onApprovalUnanswered: (tool) => {
             refusedAppTool ??= tool;
@@ -1852,7 +1857,7 @@ export async function runSyntheticHostSession(
         content: extractAssistantText(updatedHistory),
       });
       const settleAppActions = async () => {
-        if (nativeSwarmAppActions && requireToolApproval) {
+        if (requireToolApproval) {
           await Promise.allSettled(pendingWidgetCalls);
         }
         const actions = clientDriver?.takeReceipts();
