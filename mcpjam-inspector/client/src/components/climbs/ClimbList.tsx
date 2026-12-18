@@ -138,8 +138,8 @@ export function ClimbList({
     return (
       <EmptyState
         icon={Mountain}
-        title="No recent experiments for this Benchmark"
-        description={historyNotice}
+        title="Open older experiments from their direct links"
+        description="None of the 100 newest project experiments belong to this Benchmark."
       />
     );
   }
