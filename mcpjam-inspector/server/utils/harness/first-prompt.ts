@@ -17,6 +17,8 @@ const inventory = z.array(
       "pending",
     ]),
     listed: z.boolean(),
+    httpStatus: z.int().min(100).max(999).optional(),
+    rpcCode: z.int().optional(),
   }),
 );
 
