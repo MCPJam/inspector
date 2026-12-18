@@ -16,10 +16,7 @@ import {
   type EvalIdentityOptions,
   type EvalRunContext,
 } from "./eval-run-start.js";
-import type {
-  McpjamAuthContext,
-  McpjamGetAuth,
-} from "./mcpjam-model-lease.js";
+import type { McpjamAuthContext, McpjamGetAuth } from "./mcpjam-model-lease.js";
 import {
   assertEvalCaptureWithinLimit,
   DEFAULT_MAX_CAPTURED_BYTES,
@@ -128,9 +125,7 @@ import { canonicalizeCheckRole } from "./predicates/policy.js";
 
 const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
 
-function toMcpjamFallbackAuth(
-  connection: EvalRunContext["connection"]
-):
+function toMcpjamFallbackAuth(connection: EvalRunContext["connection"]):
   | (McpjamAuthContext & {
       project?: string;
       explicit?: boolean;
@@ -959,7 +954,8 @@ export class EvalTest {
           mcpjam: await awaitWithSignal(
             prepareReportingConfig({
               ...options.mcpjam,
-              apiKey: options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
+              apiKey:
+                options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
             }),
             controller.signal
           ),

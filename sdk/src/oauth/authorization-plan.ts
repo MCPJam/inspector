@@ -105,7 +105,7 @@ export interface ResolvedAuthorizationPlan {
 }
 
 function normalizeProtocolMode(
-  input: Pick<AuthorizationPlanInput, "protocolMode" | "protocolVersion">,
+  input: Pick<AuthorizationPlanInput, "protocolMode" | "protocolVersion">
 ): OAuthProtocolMode {
   if (input.protocolMode) {
     return input.protocolMode;
@@ -118,7 +118,7 @@ function normalizeRegistrationMode(
   input: Pick<
     AuthorizationPlanInput,
     "registrationMode" | "registrationStrategy"
-  >,
+  >
 ): OAuthRegistrationMode {
   if (input.registrationMode) {
     return input.registrationMode;
@@ -128,7 +128,7 @@ function normalizeRegistrationMode(
 }
 
 function resolveProtocolVersion(
-  input: Pick<AuthorizationPlanInput, "protocolMode" | "protocolVersion">,
+  input: Pick<AuthorizationPlanInput, "protocolMode" | "protocolVersion">
 ): OAuthProtocolVersion {
   if (input.protocolVersion) {
     return input.protocolVersion;
@@ -151,7 +151,7 @@ function summarizePlan(
   registrationStrategy: OAuthRegistrationStrategy | undefined,
   blockers: string[],
   warnings: string[],
-  capabilities: AuthorizationPlanCapabilities,
+  capabilities: AuthorizationPlanCapabilities
 ): string {
   if (status === "blocked") {
     return blockers[0] ?? "OAuth authorization is blocked.";
@@ -186,11 +186,9 @@ function summarizePlan(
 
 export function resolveRegistrationStrategies(
   protocolVersion: OAuthProtocolVersion,
-  authServerMetadata: Record<string, unknown> | undefined,
+  authServerMetadata: Record<string, unknown> | undefined
 ): Array<"preregistered" | "dcr" | "cimd"> {
-  const strategies: Array<"preregistered" | "dcr" | "cimd"> = [
-    "preregistered",
-  ];
+  const strategies: Array<"preregistered" | "dcr" | "cimd"> = ["preregistered"];
 
   if (authServerMetadata?.registration_endpoint) {
     strategies.push("dcr");
@@ -208,13 +206,13 @@ export function resolveRegistrationStrategies(
 
 function buildCapabilities(
   protocolVersion: OAuthProtocolVersion,
-  discovery?: AuthorizationDiscoverySnapshot,
+  discovery?: AuthorizationDiscoverySnapshot
 ): AuthorizationPlanCapabilities {
   const registrationStrategies =
     discovery?.registrationStrategies ??
     resolveRegistrationStrategies(
       protocolVersion,
-      discovery?.authorizationServerMetadata,
+      discovery?.authorizationServerMetadata
     );
 
   return {
@@ -228,7 +226,7 @@ function buildCapabilities(
 }
 
 export function resolveAuthorizationPlan(
-  input: AuthorizationPlanInput,
+  input: AuthorizationPlanInput
 ): ResolvedAuthorizationPlan {
   const protocolMode = normalizeProtocolMode(input);
   const protocolVersion = resolveProtocolVersion(input);
@@ -244,15 +242,15 @@ export function resolveAuthorizationPlan(
   const hasClientSecret = Boolean(trimmedClientSecret || input.hasClientSecret);
   const hasAnyPreregisteredCredentialInput = Boolean(
     input.useRegistryOAuthProxy ||
-      trimmedClientId ||
-      trimmedClientSecret ||
-      input.hasClientSecret,
+    trimmedClientId ||
+    trimmedClientSecret ||
+    input.hasClientSecret
   );
   const hasCompletePreregisteredCredentials = Boolean(
     input.useRegistryOAuthProxy ||
-      (authMode === "client_credentials"
-        ? trimmedClientId && hasClientSecret
-        : trimmedClientId),
+    (authMode === "client_credentials"
+      ? trimmedClientId && hasClientSecret
+      : trimmedClientId)
   );
   const hasIncompletePreregisteredCredentials =
     hasAnyPreregisteredCredentialInput && !hasCompletePreregisteredCredentials;
@@ -266,10 +264,7 @@ export function resolveAuthorizationPlan(
 
   let status: ResolvedAuthorizationPlan["status"] = "ready";
   let registrationStrategy: OAuthRegistrationStrategy | undefined;
-  const pushBlocker = (
-    code: AuthorizationPlanBlockerCode,
-    message: string,
-  ) => {
+  const pushBlocker = (code: AuthorizationPlanBlockerCode, message: string) => {
     blockerDetails.push({ code, message });
     blockers.push(message);
   };
@@ -283,13 +278,13 @@ export function resolveAuthorizationPlan(
     if (!input.useRegistryOAuthProxy && !trimmedClientId) {
       pushBlocker(
         "PREREGISTERED_MISSING_CLIENT_ID",
-        "Pre-registered OAuth requires a client ID before the flow can start.",
+        "Pre-registered OAuth requires a client ID before the flow can start."
       );
     }
     if (authMode === "client_credentials" && !hasClientSecret) {
       pushBlocker(
         "PREREGISTERED_MISSING_CLIENT_SECRET",
-        "Client credentials mode requires a client secret for pre-registered OAuth.",
+        "Client credentials mode requires a client secret for pre-registered OAuth."
       );
     }
   } else if (registrationMode === "cimd") {
@@ -297,19 +292,19 @@ export function resolveAuthorizationPlan(
     if (protocolVersion !== "2025-11-25" && protocolVersion !== "2026-07-28") {
       pushBlocker(
         "CIMD_UNSUPPORTED_PROTOCOL",
-        `CIMD registration is not supported for protocol version ${protocolVersion}.`,
+        `CIMD registration is not supported for protocol version ${protocolVersion}.`
       );
     }
     if (authMode === "client_credentials") {
       pushBlocker(
         "CIMD_UNSUPPORTED_AUTH_MODE",
-        "Client credentials mode cannot use Client ID Metadata Documents (CIMD).",
+        "Client credentials mode cannot use Client ID Metadata Documents (CIMD)."
       );
     }
     if (hasDiscovery && !capabilities.supportsCimd) {
       pushBlocker(
         "CIMD_NOT_ADVERTISED",
-        "The authorization server did not advertise Client ID Metadata Document support.",
+        "The authorization server did not advertise Client ID Metadata Document support."
       );
     }
   } else if (registrationMode === "dcr") {
@@ -317,7 +312,7 @@ export function resolveAuthorizationPlan(
     if (hasDiscovery && !capabilities.supportsDcr) {
       pushBlocker(
         "DCR_NOT_ADVERTISED",
-        "The authorization server did not advertise a registration_endpoint required for DCR.",
+        "The authorization server did not advertise a registration_endpoint required for DCR."
       );
     }
   } else if (
@@ -339,7 +334,7 @@ export function resolveAuthorizationPlan(
         warnings.push(
           hasIncompletePreregisteredCredentials
             ? "Emulated client prefers pre-registered credentials, but the configured credentials are incomplete; trying its next mechanism."
-            : "Emulated client prefers pre-registered credentials, but none are configured; trying its next mechanism.",
+            : "Emulated client prefers pre-registered credentials, but none are configured; trying its next mechanism."
         );
         continue;
       }
@@ -349,13 +344,13 @@ export function resolveAuthorizationPlan(
           protocolVersion !== "2026-07-28"
         ) {
           warnings.push(
-            `Emulated client prefers CIMD, which protocol version ${protocolVersion} does not support; trying its next mechanism.`,
+            `Emulated client prefers CIMD, which protocol version ${protocolVersion} does not support; trying its next mechanism.`
           );
           continue;
         }
         if (authMode === "client_credentials") {
           warnings.push(
-            "Emulated client prefers CIMD, which client_credentials mode cannot use; trying its next mechanism.",
+            "Emulated client prefers CIMD, which client_credentials mode cannot use; trying its next mechanism."
           );
           continue;
         }
@@ -367,7 +362,7 @@ export function resolveAuthorizationPlan(
         }
         if (!capabilities.supportsCimd) {
           warnings.push(
-            "Emulated client prefers CIMD, which the authorization server does not advertise; trying its next mechanism.",
+            "Emulated client prefers CIMD, which the authorization server does not advertise; trying its next mechanism."
           );
           continue;
         }
@@ -381,7 +376,7 @@ export function resolveAuthorizationPlan(
       }
       if (!capabilities.supportsDcr) {
         warnings.push(
-          "Emulated client prefers DCR, but the authorization server advertises no registration_endpoint; trying its next mechanism.",
+          "Emulated client prefers DCR, but the authorization server advertises no registration_endpoint; trying its next mechanism."
         );
         continue;
       }
@@ -397,14 +392,14 @@ export function resolveAuthorizationPlan(
       pushBlocker(
         "AUTO_NO_USABLE_REGISTRATION_FLOW",
         `The emulated client's registration preference (${input.registrationPreference.join(
-          " → ",
-        )}) has no mechanism usable against this server.`,
+          " → "
+        )}) has no mechanism usable against this server.`
       );
     }
   } else if (hasIncompletePreregisteredCredentials) {
     pushBlocker(
       "AUTO_INCOMPLETE_PREREGISTERED_CREDENTIALS",
-      preregisteredAutoModeBlocker,
+      preregisteredAutoModeBlocker
     );
   } else if (hasCompletePreregisteredCredentials) {
     registrationStrategy = "preregistered";
@@ -421,7 +416,7 @@ export function resolveAuthorizationPlan(
         : "AUTO_NO_USABLE_REGISTRATION_FLOW",
       authMode === "client_credentials"
         ? "Automatic OAuth could not find a client_credentials-compatible flow. Configure pre-registered credentials or use a server that supports DCR."
-        : "Automatic OAuth could not find a usable CIMD or DCR flow. Configure pre-registered credentials to continue.",
+        : "Automatic OAuth could not find a usable CIMD or DCR flow. Configure pre-registered credentials to continue."
     );
   }
 
@@ -440,7 +435,10 @@ export function resolveAuthorizationPlan(
       hasClientSecret,
     });
     if (!clientAuthMethod.ok) {
-      pushBlocker("PREREGISTERED_MISSING_CLIENT_SECRET", clientAuthMethod.message);
+      pushBlocker(
+        "PREREGISTERED_MISSING_CLIENT_SECRET",
+        clientAuthMethod.message
+      );
       status = "blocked";
     }
   }
@@ -467,8 +465,8 @@ export function resolveAuthorizationPlan(
           }),
         }
       : {}),
-    ...((registrationStrategy === "cimd" ||
-      registrationMode === "cimd") && clientIdMetadataUrl
+    ...((registrationStrategy === "cimd" || registrationMode === "cimd") &&
+    clientIdMetadataUrl
       ? { clientIdMetadataUrl }
       : {}),
     summary: "",
@@ -479,7 +477,7 @@ export function resolveAuthorizationPlan(
     plan.registrationStrategy,
     blockers,
     warnings,
-    capabilities,
+    capabilities
   );
 
   return plan;

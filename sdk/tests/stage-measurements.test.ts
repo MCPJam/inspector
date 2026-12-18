@@ -45,7 +45,7 @@ const chain = (state: StageResultRow["state"] = "passed"): StageResultRow[] =>
   USER_VALUE_STAGES.map((stage) => row(stage, state));
 
 const span = (id: string, startedAt?: unknown, endedAt?: unknown) =>
-  ({ id, startedAt, endedAt } as never);
+  ({ id, startedAt, endedAt }) as never;
 
 describe("reach", () => {
   test("a failed stage was REACHED", () => {
@@ -219,7 +219,9 @@ describe("shape", () => {
     const metadata = {
       stageResults: [
         ...chain("passed").map((stageRow, index) =>
-          index === 2 ? { ...stageRow, evidence: { spanIds: ["sel"] } } : stageRow
+          index === 2
+            ? { ...stageRow, evidence: { spanIds: ["sel"] } }
+            : stageRow
         ),
       ],
       stageAnalyzerVersion: STAGE_ANALYZER_VERSION,

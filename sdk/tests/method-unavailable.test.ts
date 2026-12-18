@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ProtocolError, SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
+import {
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+} from "@modelcontextprotocol/client";
 import { isMethodUnavailableError } from "../src/mcp-client-manager/error-utils";
 describe("method absence classification", () => {
   it("does not hide malformed or unhandled modern results as an empty catalog", () => {

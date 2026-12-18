@@ -38,7 +38,7 @@ const REGISTRATION_STRATEGY_ALIASES: Record<string, RegistrationStrategy> = {
  * callers can fall back to the safe default rather than trusting the wire.
  */
 export function normalizeRegistrationStrategy(
-  value: unknown,
+  value: unknown
 ): RegistrationStrategy | undefined {
   if (typeof value !== "string") return undefined;
   if ((REGISTRATION_STRATEGIES as readonly string[]).includes(value)) {
@@ -53,7 +53,7 @@ export function normalizeRegistrationStrategy(
  * required (e.g. the XAA debugger's run setup).
  */
 export function normalizeRegistrationMode(
-  value: unknown,
+  value: unknown
 ): RegistrationMode | undefined {
   if (value === "auto") return "auto";
   return normalizeRegistrationStrategy(value);
@@ -64,13 +64,7 @@ export function normalizeRegistrationMode(
  * server is XAA-configured and OAuth otherwise — a selection made before the
  * flow starts, never a fallback after a failed attempt.
  */
-export const AUTH_METHODS = [
-  "auto",
-  "oauth",
-  "xaa",
-  "bearer",
-  "none",
-] as const;
+export const AUTH_METHODS = ["auto", "oauth", "xaa", "bearer", "none"] as const;
 
 export type AuthMethod = (typeof AUTH_METHODS)[number];
 

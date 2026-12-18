@@ -58,9 +58,7 @@ function seedManager(options: {
       return options.requestResult;
     },
     callTool: async (params: Record<string, unknown>) => {
-      calls.push(
-        JSON.parse(JSON.stringify({ method: "tools/call", params }))
-      );
+      calls.push(JSON.parse(JSON.stringify({ method: "tools/call", params })));
       return options.callToolResult ?? { content: [] };
     },
     // A task call first checks the tool's `taskSupport` (2025-11-25
@@ -158,7 +156,11 @@ describe("executeTool legacy task wire", () => {
     expect(calls).toEqual([
       {
         method: "tools/call",
-        params: { name: "long_tool", arguments: { a: 1 }, task: { ttl: 60000 } },
+        params: {
+          name: "long_tool",
+          arguments: { a: 1 },
+          task: { ttl: 60000 },
+        },
       },
     ]);
   });
@@ -288,7 +290,10 @@ describe("executeTool legacy task wire", () => {
 
       await manager.executeTool(serverId, "plain_tool", { a: 1 });
       expect(calls).toEqual([
-        { method: "tools/call", params: { name: "plain_tool", arguments: { a: 1 } } },
+        {
+          method: "tools/call",
+          params: { name: "plain_tool", arguments: { a: 1 } },
+        },
       ]);
     }
   });

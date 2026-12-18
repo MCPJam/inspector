@@ -28,9 +28,7 @@ import {
   type MCPServerSurfaceSnapshot,
   type RawHttpCheckContext,
 } from "./types.js";
-import {
-  legacyInitialize,
-} from "./legacy-handshake.js";
+import { legacyInitialize } from "./legacy-handshake.js";
 import {
   SERVER_INFO_META_KEY,
   isWellFormedIdentity,
@@ -563,7 +561,10 @@ async function listedInputSchema(
     startId,
     request: ({ id, cursor }) =>
       rawRequest(ctx, {
-        headers: modernHeaders({ protocolVersion: version, method: "tools/list" }),
+        headers: modernHeaders({
+          protocolVersion: version,
+          method: "tools/list",
+        }),
         body: modernRequestBody({
           id,
           method: "tools/list",
@@ -594,7 +595,10 @@ async function listedInputSchema(
 async function logLevelFilteringAdvice(
   ctx: RawHttpCheckContext
 ): Promise<MCPReadinessOutcome | undefined> {
-  const probe = ownOrShared(ctx.config.logLevelFilteringProbe, ctx.config.logProbe);
+  const probe = ownOrShared(
+    ctx.config.logLevelFilteringProbe,
+    ctx.config.logProbe
+  );
   if (ctx.config.era !== "modern" || !probe) {
     return undefined;
   }

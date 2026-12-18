@@ -125,10 +125,12 @@ export function placeDirectoryResults(
       ? changedStanding
       : changedValues;
     const freshness = input.findingFreshness?.(finding);
-    const staleBecause = [...new Set([
-      ...(placement?.reads ?? []).filter((key) => changedNow.has(key)),
-      ...(freshness?.staleBecause ?? []),
-    ])];
+    const staleBecause = [
+      ...new Set([
+        ...(placement?.reads ?? []).filter((key) => changedNow.has(key)),
+        ...(freshness?.staleBecause ?? []),
+      ]),
+    ];
     const current =
       evidenceStatus === "established" || evidenceStatus === "inconclusive";
     if (current && staleBecause.length > 0) {

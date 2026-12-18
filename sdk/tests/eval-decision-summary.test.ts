@@ -125,7 +125,9 @@ describe("eval decision summary", () => {
         { stage: "userValue", state: "notMeasured", reason: "setupAborted" },
       ],
     });
-    expect(text).toContain("no first failed stage — did not reach the server's stages");
+    expect(text).toContain(
+      "no first failed stage — did not reach the server's stages"
+    );
     expect(text).toContain("failure category setup");
     expect(text).not.toContain("first failed stage connection");
 
@@ -309,11 +311,27 @@ describe("eval decision summary — setup failure reasons", () => {
           reason: "setupAborted",
           evidence: { spanIds: ["run-connect-s1"], predicateReasons: [line] },
         },
-        { stage: "discovery", state: "notReached", reason: "earlierStageFailed" },
-        { stage: "selection", state: "notReached", reason: "earlierStageFailed" },
+        {
+          stage: "discovery",
+          state: "notReached",
+          reason: "earlierStageFailed",
+        },
+        {
+          stage: "selection",
+          state: "notReached",
+          reason: "earlierStageFailed",
+        },
         { stage: "call", state: "notReached", reason: "earlierStageFailed" },
-        { stage: "response", state: "notReached", reason: "earlierStageFailed" },
-        { stage: "userValue", state: "notReached", reason: "earlierStageFailed" },
+        {
+          stage: "response",
+          state: "notReached",
+          reason: "earlierStageFailed",
+        },
+        {
+          stage: "userValue",
+          state: "notReached",
+          reason: "earlierStageFailed",
+        },
       ],
     });
     // The same evidence slot judge reasons use, so the same line renders it.

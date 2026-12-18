@@ -90,8 +90,7 @@ describe("resolvePluginExtensions", () => {
     );
     expect(resolvePluginExtensions({ hostStyle: "codex" }).enabled).toBe(true);
     expect(
-      resolvePluginExtensions({ hostStyle: "mcpjam", harness: "codex" })
-        .enabled
+      resolvePluginExtensions({ hostStyle: "mcpjam", harness: "codex" }).enabled
     ).toBe(true);
     // Claude clients get only the extensions Claude documents: entry points
     // on the web, and display modes everywhere.
@@ -172,7 +171,9 @@ describe("applyPluginExtensionsToClientCapabilities", () => {
   const caps = {
     elicitation: { form: {} },
     extensions: {
-      "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
+      "io.modelcontextprotocol/ui": {
+        mimeTypes: ["text/html;profile=mcp-app"],
+      },
       "openai/elicitation": { form: {} },
       "openai/form": {},
     },
@@ -232,7 +233,10 @@ describe("seed templates", () => {
 
   it("turn plugin extensions on for Codex and ChatGPT and leave others unset", () => {
     for (const template of HOST_TEMPLATES) {
-      const seeded = template.seed() as unknown as Parameters<typeof resolvePluginExtensions>[0] & HostConfigInputV2;
+      const seeded = template.seed() as unknown as Parameters<
+        typeof resolvePluginExtensions
+      >[0] &
+        HostConfigInputV2;
       const resolved = resolvePluginExtensions(seeded);
       const seededOn = [
         "codex",

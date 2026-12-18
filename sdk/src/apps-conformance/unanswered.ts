@@ -37,14 +37,14 @@ export function failedWithoutAnswer(error: unknown): boolean {
 export function unansweredListSkip(
   id: MCPAppsCheckId,
   error: unknown,
-  credentials: ConformanceCredentialSource | undefined,
+  credentials: ConformanceCredentialSource | undefined
 ): MCPAppsCheckResult | undefined {
   if (isAuthorizationRefusal(error)) return loginSkip(id, credentials, error);
   if (!failedWithoutAnswer(error)) return undefined;
   return skippedResult(
     id,
     "could-not-run",
-    `resources/list failed (${errorMessage(error)}), so the listed UI resources were not checked`,
+    `resources/list failed (${errorMessage(error)}), so the listed UI resources were not checked`
   );
 }
 
@@ -64,7 +64,7 @@ export function splitFailedReads(outcomes: MCPAppsResourceReadOutcome[]): {
     (outcome) =>
       isAuthorizationRefusal(outcome.error) ||
       (!clientRejectedContent(outcome.error) &&
-        failedWithoutAnswer(outcome.error)),
+        failedWithoutAnswer(outcome.error))
   );
   return {
     answered: failed.filter((outcome) => !unanswered.includes(outcome)),
@@ -76,7 +76,7 @@ export function splitFailedReads(outcomes: MCPAppsResourceReadOutcome[]): {
 export function unansweredReadsSkip(
   id: MCPAppsCheckId,
   unanswered: MCPAppsResourceReadOutcome[],
-  credentials: ConformanceCredentialSource | undefined,
+  credentials: ConformanceCredentialSource | undefined
 ): MCPAppsCheckResult {
   if (unanswered.every((outcome) => isAuthorizationRefusal(outcome.error))) {
     return loginSkip(id, credentials, unanswered[0]?.error);
@@ -87,6 +87,6 @@ export function unansweredReadsSkip(
   return skippedResult(
     id,
     "could-not-run",
-    `resources/read did not answer for ${reads}, so whether they can be read was not observed`,
+    `resources/read did not answer for ${reads}, so whether they can be read was not observed`
   );
 }

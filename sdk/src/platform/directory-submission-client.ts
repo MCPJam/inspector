@@ -89,7 +89,12 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
   }
 
   listDirectorySubmissions(
-    params: { projectId: string; serverId?: string; flowId?: string; limit?: number },
+    params: {
+      projectId: string;
+      serverId?: string;
+      flowId?: string;
+      limit?: number;
+    },
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformDirectorySubmissionSummary>> {
     const { projectId, ...query } = params;
@@ -107,7 +112,15 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     options?: RequestOptions
   ): View {
     const { projectId, submissionId, expectedRevision } = params;
-    const { answers, confirm, title, plugin, attempt, checkGate, idempotencyKey } = params;
+    const {
+      answers,
+      confirm,
+      title,
+      plugin,
+      attempt,
+      checkGate,
+      idempotencyKey,
+    } = params;
     // `null` is kept, since it clears; `undefined` drops out of the JSON.
     const body = {
       expectedRevision,
@@ -120,7 +133,12 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
       idempotencyKey,
     };
     const target = path(projectId, submissionId);
-    return this.request("PATCH", target, { body, declareLaunch: true }, options);
+    return this.request(
+      "PATCH",
+      target,
+      { body, declareLaunch: true },
+      options
+    );
   }
 
   deleteDirectorySubmission(
@@ -180,9 +198,15 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     params: Scope & PlatformDirectorySubmissionFindingsQuery,
     options?: RequestOptions
   ): Promise<PlatformPage<Finding>> {
-    const { projectId, submissionId, status, step, lane, cursor, limit } = params;
+    const { projectId, submissionId, status, step, lane, cursor, limit } =
+      params;
     const query = { status, step, lane, cursor, limit };
-    return this.request("GET", path(projectId, submissionId, "findings"), { query }, options);
+    return this.request(
+      "GET",
+      path(projectId, submissionId, "findings"),
+      { query },
+      options
+    );
   }
 
   /** One check's stored result, with the observation behind it. */
@@ -191,7 +215,12 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     options?: RequestOptions
   ): Promise<Finding> {
     const findings = path(params.projectId, params.submissionId, "findings");
-    return this.request("GET", `${findings}/${encodeURIComponent(params.checkId)}`, {}, options);
+    return this.request(
+      "GET",
+      `${findings}/${encodeURIComponent(params.checkId)}`,
+      {},
+      options
+    );
   }
 
   /** The pack as a file, JSON unless `format` says otherwise: save `content` as it is. */
@@ -200,7 +229,12 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     options?: RequestOptions
   ): Promise<PlatformDirectorySubmissionExportFile> {
     const target = path(params.projectId, params.submissionId, "export");
-    return this.request("GET", target, { query: { format: params.format } }, options);
+    return this.request(
+      "GET",
+      target,
+      { query: { format: params.format } },
+      options
+    );
   }
 
   /** Recorded events, newest first, at most 100. */
@@ -209,7 +243,12 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     options?: RequestOptions
   ): Promise<PlatformPage<SubmissionEvent>> {
     const { projectId, submissionId, kind, limit } = params;
-    return this.request("GET", path(projectId, submissionId, "events"), { query: { kind, limit } }, options);
+    return this.request(
+      "GET",
+      path(projectId, submissionId, "events"),
+      { query: { kind, limit } },
+      options
+    );
   }
 
   /** Record what happened in the directory, as seen or as relayed. Never a secret's value. */
@@ -218,11 +257,37 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     options?: RequestOptions
   ): Promise<SubmissionEvent> {
     // Picked, not spread: the body is strict, and a wider object would 400.
-    const { projectId, submissionId, kind, reportedOrObserved, state, uncertain } = params;
-    const { directoryLabel, detail, link, reference, evidence, snapshot, finding, idempotencyKey } = params;
+    const {
+      projectId,
+      submissionId,
+      kind,
+      reportedOrObserved,
+      state,
+      uncertain,
+    } = params;
+    const {
+      directoryLabel,
+      detail,
+      link,
+      reference,
+      evidence,
+      snapshot,
+      finding,
+      idempotencyKey,
+    } = params;
     const body = {
-      kind, reportedOrObserved, state, uncertain, directoryLabel, detail,
-      link, reference, evidence, snapshot, finding, idempotencyKey,
+      kind,
+      reportedOrObserved,
+      state,
+      uncertain,
+      directoryLabel,
+      detail,
+      link,
+      reference,
+      evidence,
+      snapshot,
+      finding,
+      idempotencyKey,
     };
     const target = path(projectId, submissionId, "events");
     return this.request("POST", target, { body, declareLaunch: true }, options);
@@ -230,11 +295,18 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
 
   /** The latest snapshot under each label; `compare` adds the diff between two labels' revisions. */
   getDirectorySubmissionSnapshots(
-    params: Scope & { compare?: [DirectorySnapshotLabel, DirectorySnapshotLabel] },
+    params: Scope & {
+      compare?: [DirectorySnapshotLabel, DirectorySnapshotLabel];
+    },
     options?: RequestOptions
   ): Promise<PlatformDirectorySubmissionSnapshotsView> {
     const target = path(params.projectId, params.submissionId, "snapshots");
-    return this.request("GET", target, { query: { compare: params.compare?.join(",") } }, options);
+    return this.request(
+      "GET",
+      target,
+      { query: { compare: params.compare?.join(",") } },
+      options
+    );
   }
 
   /** The saved test plan, or the revision named, with its issues against the server's stored tool list. */
@@ -300,10 +372,22 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     params: Scope & PlatformDirectorySubmissionEvalLinkBody,
     options?: RequestOptions
   ): Promise<PlatformDirectorySubmissionEvalLink> {
-    const { projectId, submissionId, expectedRevision, suiteId, runId, idempotencyKey } = params;
+    const {
+      projectId,
+      submissionId,
+      expectedRevision,
+      suiteId,
+      runId,
+      idempotencyKey,
+    } = params;
     // `null` is kept, since it unlinks; `undefined` drops out of the JSON.
     const body = { expectedRevision, suiteId, runId, idempotencyKey };
-    return this.request("PATCH", path(projectId, submissionId, "evals"), { body }, options);
+    return this.request(
+      "PATCH",
+      path(projectId, submissionId, "evals"),
+      { body },
+      options
+    );
   }
 
   /**
@@ -333,9 +417,10 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
 export function directorySubmissionConflict(
   error: unknown
 ): PlatformDirectorySubmissionConflict | undefined {
-  const details = isPlatformApiError(error) && error.status === 409
-    ? error.details
-    : undefined;
+  const details =
+    isPlatformApiError(error) && error.status === 409
+      ? error.details
+      : undefined;
   if (typeof details?.currentRevision !== "number") return undefined;
   const keys = Array.isArray(details.conflictingKeys)
     ? details.conflictingKeys

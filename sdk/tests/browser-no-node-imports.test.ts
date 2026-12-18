@@ -31,7 +31,7 @@ describe("browser entry Node-import guard", () => {
     "bundles $label with no Node builtin in the graph",
     async ({ path }) => {
       await expectNoNodeBuiltins(new URL(path, import.meta.url));
-    },
+    }
   );
 
   // Guards the guard: a typo'd path or a dropped entry would leave this file

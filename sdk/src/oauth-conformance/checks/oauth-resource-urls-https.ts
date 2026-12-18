@@ -37,7 +37,7 @@ export function nonHttpsResourceServerUrls(urls: ResourceServerUrls): string[] {
   if (!isHttps(urls.serverUrl)) names.push("MCP server URL");
   if (
     [urls.resourceMetadataUrl, urls.resourceMetadataLandingUrl].some(
-      (url) => url !== undefined && !isHttps(url),
+      (url) => url !== undefined && !isHttps(url)
     )
   ) {
     names.push("protected resource metadata URL");
@@ -57,7 +57,7 @@ export function nonHttpsResourceServerUrls(urls: ResourceServerUrls): string[] {
  * so fall back to the last successful metadata response the flow recorded.
  */
 export function advertisedResource(
-  state: Pick<OAuthFlowState, "resourceMetadata" | "httpHistory">,
+  state: Pick<OAuthFlowState, "resourceMetadata" | "httpHistory">
 ): unknown {
   if (state.resourceMetadata) return state.resourceMetadata.resource;
   const response = [...(state.httpHistory ?? [])]
@@ -67,7 +67,7 @@ export function advertisedResource(
         entry.step === "request_resource_metadata" &&
         entry.response !== undefined &&
         entry.response.status >= 200 &&
-        entry.response.status < 300,
+        entry.response.status < 300
     )?.response;
   let body: unknown = response?.body;
   if (typeof body === "string") {

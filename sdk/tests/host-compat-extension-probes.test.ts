@@ -25,7 +25,12 @@ const partialSkills: ExtensionProbeResult = {
   advertised: true,
   checks: [
     { id: "advertised", required: false, outcome: "pass" },
-    { id: "skills/get", required: true, outcome: "fail", note: "used resources/read" },
+    {
+      id: "skills/get",
+      required: true,
+      outcome: "fail",
+      note: "used resources/read",
+    },
   ],
   level: "partial",
   deviations: ["Loads skills through resources/read instead of skills/get."],
@@ -63,7 +68,10 @@ describe("catalog extensionProbeResults", () => {
 
   it.each([
     ["a partial result with no deviation", { deviations: [" "] }],
-    ["a beta result with no flag name", { level: "beta", deviations: [], betaFlag: "" }],
+    [
+      "a beta result with no flag name",
+      { level: "beta", deviations: [], betaFlag: "" },
+    ],
     ["a result with an unparseable test date", { testedAt: "bad-date" }],
   ])("fails the parse on %s", (_label, override) => {
     const parsed = hostCompatCatalogEnvelopeSchema.safeParse(

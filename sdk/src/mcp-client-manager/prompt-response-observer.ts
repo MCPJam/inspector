@@ -40,7 +40,7 @@ export class PromptResponseObserver {
   async request<T>(
     serverId: string,
     capture: RawPromptResultCapture | undefined,
-    operation: () => Promise<T>,
+    operation: () => Promise<T>
   ): Promise<T> {
     if (!capture) return operation();
 
@@ -69,7 +69,7 @@ export class PromptResponseObserver {
   observe(
     serverId: string,
     direction: "send" | "receive",
-    message: unknown,
+    message: unknown
   ): void {
     for (const frame of messagesOf(message)) {
       if (!isRecord(frame)) continue;

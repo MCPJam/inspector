@@ -58,7 +58,12 @@ describe("declared launch context", () => {
       ci: { provider: "github_actions", commitSha: "a1b2c3" },
     });
     const projectId = "p";
-    const selection = { suiteId: "s", caseId: "c", revisionId: "r", environmentId: "e" };
+    const selection = {
+      suiteId: "s",
+      caseId: "c",
+      revisionId: "r",
+      environmentId: "e",
+    };
     await client.estimateEvalJourney({ projectId, body: selection });
     await client.runEvalJourney({
       projectId,
@@ -76,8 +81,9 @@ describe("declared launch context", () => {
       },
     });
     expect(headersOf(fetchMock)[RUN_LAUNCH_HEADERS.ci]).toBeUndefined();
-    expect(JSON.parse(headersOf(fetchMock, 1)[RUN_LAUNCH_HEADERS.ci]!))
-      .toMatchObject({ commitSha: "a1b2c3" });
+    expect(
+      JSON.parse(headersOf(fetchMock, 1)[RUN_LAUNCH_HEADERS.ci]!)
+    ).toMatchObject({ commitSha: "a1b2c3" });
   });
 
   it("rides headers on a run launch", async () => {
@@ -204,8 +210,9 @@ describe("declared launch context", () => {
     await client.startConformanceRun({ projectId: "p1", serverId: "s1" });
     await client.getConformanceRun({ projectId: "p1", runId: "r1" });
 
-    expect(JSON.parse(headersOf(fetchMock, 0)[RUN_LAUNCH_HEADERS.launcher]!))
-      .toEqual(CLI_LAUNCHER);
+    expect(
+      JSON.parse(headersOf(fetchMock, 0)[RUN_LAUNCH_HEADERS.launcher]!)
+    ).toEqual(CLI_LAUNCHER);
     expect(headersOf(fetchMock, 1)).not.toHaveProperty(
       RUN_LAUNCH_HEADERS.launcher
     );
@@ -264,9 +271,11 @@ describe("declared launch context", () => {
     const headers = headersOf(fetchMock);
     // The native constructor throws on any code unit above U+00FF.
     const native = new Headers(headers);
-    expect(
-      JSON.parse(native.get(CLIENT_DECLARATION_HEADER)!)
-    ).toEqual({ kind: "mcp", client: "クライアント 🚀", version: "1.0" });
+    expect(JSON.parse(native.get(CLIENT_DECLARATION_HEADER)!)).toEqual({
+      kind: "mcp",
+      client: "クライアント 🚀",
+      version: "1.0",
+    });
   });
 
   it("sends nothing when the process declared nothing", async () => {

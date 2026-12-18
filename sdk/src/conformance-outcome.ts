@@ -110,7 +110,7 @@ export function decideConformanceOutcome(checks: OutcomeCheckLike[]): {
     return { outcome: "passed" };
   }
   const reasons = Array.from(
-    new Set(unrun.map((check) => check.error?.message ?? "reason unavailable")),
+    new Set(unrun.map((check) => check.error?.message ?? "reason unavailable"))
   );
   return {
     outcome: "incomplete",

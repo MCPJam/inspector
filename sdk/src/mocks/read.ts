@@ -146,7 +146,12 @@ function rowsOf(source: MockReadSource, family: MockFamily): Row[] {
     if (family === "tools" && real) {
       effective = mergeTool(real as Tool, name, entry as MockTool) as Obj;
     } else {
-      const { hidden: _hidden, answer: _answer, params: _params, ...rest } = entry ?? {};
+      const {
+        hidden: _hidden,
+        answer: _answer,
+        params: _params,
+        ...rest
+      } = entry ?? {};
       effective = { ...real, ...rest, [key]: name };
     }
     return {
@@ -188,13 +193,21 @@ export function fitPage<T>(
     });
   };
   let count = 0;
-  while (count < most && (count === 0 || textSize({ ...host.envelope, ...make(count + 1) }) <= MOCK_READ_LIMIT)) {
+  while (
+    count < most &&
+    (count === 0 ||
+      textSize({ ...host.envelope, ...make(count + 1) }) <= MOCK_READ_LIMIT)
+  ) {
     count += 1;
   }
   return make(count);
 }
 
-function listView(source: MockReadSource, s: MockReadSelector, host: MockPageHost): Obj {
+function listView(
+  source: MockReadSource,
+  s: MockReadSelector,
+  host: MockPageHost
+): Obj {
   const family = s.family as MockFamily;
   const needle = s.search?.toLowerCase();
   const rows = rowsOf(source, family).filter(
@@ -210,8 +223,12 @@ function listView(source: MockReadSource, s: MockReadSelector, host: MockPageHos
         name: row.name,
         kind: row.base ? (row.stated ? "edited" : "real") : "added",
         ...(hidden && { hidden: true as const }),
-        ...(typeof row.effective.title === "string" && { title: clip(row.effective.title, 80) }),
-        ...(typeof row.effective.description === "string" && { description: clip(row.effective.description, 160) }),
+        ...(typeof row.effective.title === "string" && {
+          title: clip(row.effective.title, 80),
+        }),
+        ...(typeof row.effective.description === "string" && {
+          description: clip(row.effective.description, 160),
+        }),
       };
     }),
     page: info,
@@ -227,7 +244,9 @@ function shrink(
   rule: { chars: number; depth: number; items: number }
 ): unknown {
   if (typeof value === "string") {
-    return value.length > rule.chars ? { [OMITTED]: "string", length: value.length, path } : value;
+    return value.length > rule.chars
+      ? { [OMITTED]: "string", length: value.length, path }
+      : value;
   }
   if (typeof value !== "object" || value === null) return value;
   const list = Array.isArray(value);
@@ -235,13 +254,24 @@ function shrink(
     ? value.map((v, i) => [String(i), v])
     : Object.entries(value);
   if (path.length >= rule.depth) {
-    return { [OMITTED]: list ? "array" : "object", length: entries.length, path };
+    return {
+      [OMITTED]: list ? "array" : "object",
+      length: entries.length,
+      path,
+    };
   }
-  const shown = entries.slice(0, rule.items).map(([k, v]) => [k, shrink(v, [...path, k], rule)] as const);
+  const shown = entries
+    .slice(0, rule.items)
+    .map(([k, v]) => [k, shrink(v, [...path, k], rule)] as const);
   const more = entries.length - shown.length;
   if (list) {
     const items = shown.map(([, v]) => v);
-    return more > 0 ? [...items, { [OMITTED]: "array", length: more, from: shown.length, path }] : items;
+    return more > 0
+      ? [
+          ...items,
+          { [OMITTED]: "array", length: more, from: shown.length, path },
+        ]
+      : items;
   }
   return {
     ...Object.fromEntries(shown),
@@ -258,7 +288,10 @@ const SHRINK_RULES = [
   { chars: 0, depth: 1, items: 0 },
 ] as const;
 
-function fitShrunk(host: MockPageHost, build: (rule: (typeof SHRINK_RULES)[number]) => Obj): Obj {
+function fitShrunk(
+  host: MockPageHost,
+  build: (rule: (typeof SHRINK_RULES)[number]) => Obj
+): Obj {
   let view = build(SHRINK_RULES[0]);
   for (const rule of SHRINK_RULES) {
     view = build(rule);
@@ -267,7 +300,11 @@ function fitShrunk(host: MockPageHost, build: (rule: (typeof SHRINK_RULES)[numbe
   return view;
 }
 
-function entryView(source: MockReadSource, s: MockReadSelector, host: MockPageHost): Obj | undefined {
+function entryView(
+  source: MockReadSource,
+  s: MockReadSelector,
+  host: MockPageHost
+): Obj | undefined {
   const family = s.family as MockFamily;
   const row = rowsOf(source, family).find((r) => r.name === s.name);
   if (!row) return undefined;
@@ -281,10 +318,14 @@ function entryView(source: MockReadSource, s: MockReadSelector, host: MockPageHo
   }));
 }
 
-function lookup(root: unknown, path: string[]): { found: boolean; value?: unknown } {
+function lookup(
+  root: unknown,
+  path: string[]
+): { found: boolean; value?: unknown } {
   let at = root;
   for (const key of path) {
-    if (Array.isArray(at) && /^\d+$/.test(key) && Number(key) < at.length) at = at[Number(key)];
+    if (Array.isArray(at) && /^\d+$/.test(key) && Number(key) < at.length)
+      at = at[Number(key)];
     else if (isObj(at) && Object.hasOwn(at, key)) at = at[key];
     else return { found: false };
   }
@@ -293,18 +334,32 @@ function lookup(root: unknown, path: string[]): { found: boolean; value?: unknow
 
 /** The JSON characters one UTF-16 unit costs inside a string. */
 function jsonCost(code: number): number {
-  if (code < 0x20) return code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 2 : 6;
+  if (code < 0x20)
+    return code === 8 || code === 9 || code === 10 || code === 12 || code === 13
+      ? 2
+      : 6;
   return code === 0x22 || code === 0x5c ? 2 : 1;
 }
 
 /** One chunk of a string from `offset`: whole characters, at most `limit` JSON characters. */
-export function chunkText(text: string, offset: number, limit = MOCK_CHUNK_LIMIT): { chunk: string; end: number } {
+export function chunkText(
+  text: string,
+  offset: number,
+  limit = MOCK_CHUNK_LIMIT
+): { chunk: string; end: number } {
   let i = offset;
   let cost = 0;
   while (i < text.length) {
     const code = text.charCodeAt(i);
-    const pair = code >= 0xd800 && code <= 0xdbff && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00;
-    const width = pair ? 2 : code >= 0xd800 && code <= 0xdfff ? 6 : jsonCost(code);
+    const pair =
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00;
+    const width = pair
+      ? 2
+      : code >= 0xd800 && code <= 0xdfff
+        ? 6
+        : jsonCost(code);
     if (cost + width > limit && i > offset) break;
     cost += width;
     i += pair ? 2 : 1;
@@ -312,7 +367,11 @@ export function chunkText(text: string, offset: number, limit = MOCK_CHUNK_LIMIT
   return { chunk: text.slice(offset, i), end: i };
 }
 
-function valueView(source: MockReadSource, s: MockReadSelector, host: MockPageHost): Obj | undefined {
+function valueView(
+  source: MockReadSource,
+  s: MockReadSelector,
+  host: MockPageHost
+): Obj | undefined {
   const path = s.path ?? [];
   let statedRoot: unknown;
   let effectiveRoot: unknown;
@@ -338,7 +397,10 @@ function valueView(source: MockReadSource, s: MockReadSelector, host: MockPageHo
   const value = found.value;
   if (typeof value === "string") {
     if (host.offset > value.length) {
-      throw new MockCursorError("malformed", "That cursor points past the end of the value. Read again without a cursor.");
+      throw new MockCursorError(
+        "malformed",
+        "That cursor points past the end of the value. Read again without a cursor."
+      );
     }
     const { chunk, end } = chunkText(value, host.offset);
     const done = end >= value.length;
@@ -358,7 +420,11 @@ function valueView(source: MockReadSource, s: MockReadSelector, host: MockPageHo
   }
   return fitShrunk(host, (rule) => ({
     ...head,
-    type: Array.isArray(value) ? "array" : value === null ? "null" : typeof value,
+    type: Array.isArray(value)
+      ? "array"
+      : value === null
+        ? "null"
+        : typeof value,
     value: shrink(value, path, rule),
   }));
 }
@@ -375,9 +441,14 @@ export function readMockView(
   selector: MockReadSelector,
   host: MockPageHost
 ): Obj | undefined {
-  if (selector.family !== undefined && !MOCK_FAMILIES.includes(selector.family)) return undefined;
-  if (selector.family !== undefined && selector.name === undefined) return listView(source, selector, host);
-  if (selector.path?.length || (selector.family === undefined && selector.name === undefined)) {
+  if (selector.family !== undefined && !MOCK_FAMILIES.includes(selector.family))
+    return undefined;
+  if (selector.family !== undefined && selector.name === undefined)
+    return listView(source, selector, host);
+  if (
+    selector.path?.length ||
+    (selector.family === undefined && selector.name === undefined)
+  ) {
     return valueView(source, selector, host);
   }
   return entryView(source, selector, host);

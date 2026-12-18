@@ -171,8 +171,7 @@ class RawTasksWire {
 
 function inputRequestsOf(task: Record<string, unknown>) {
   return (task.inputRequests ?? undefined) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
 }
 
 /**
@@ -195,11 +194,16 @@ describe("tasks extension wire — negotiation (real client)", () => {
   it("waits for an eager connection before resolving task support", async () => {
     const fixture = await serve();
     const manager = new MCPClientManager({
-      [SERVER_ID]: { url: fixture.url, mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION },
+      [SERVER_ID]: {
+        url: fixture.url,
+        mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+      },
     });
     opened.managers.push(manager);
     expect(manager.getTasksSupport(SERVER_ID).wire).toBe("none");
-    expect(await manager.ensureTasksSupport(SERVER_ID)).toMatchObject({ wire: "extension" });
+    expect(await manager.ensureTasksSupport(SERVER_ID)).toMatchObject({
+      wire: "extension",
+    });
   });
 
   it("resolves the extension wire from the advertised capability", async () => {
@@ -889,8 +893,7 @@ describe("tasks extension wire — declared subscriptions/listen (real client)",
     const declared = (
       listen!.params?._meta as Record<string, unknown> | undefined
     )?.["io.modelcontextprotocol/clientCapabilities"] as
-      | { extensions?: Record<string, unknown> }
-      | undefined;
+      { extensions?: Record<string, unknown> } | undefined;
     expect(declared?.extensions?.[TASKS_EXTENSION_ID]).toEqual({});
 
     // Bounded settle so a hanging listen cannot leak past the test body; the

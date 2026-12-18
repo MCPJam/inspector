@@ -91,7 +91,7 @@ describe("observation envelope validation", () => {
           },
         ],
       }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -102,7 +102,7 @@ describe("observation envelope validation", () => {
   it("refuses another publisher's envelope before looking at ids", () => {
     const parsed = parseDirectoryObservationEnvelope(
       envelope({ readinessKind: "other-readiness" }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -112,7 +112,7 @@ describe("observation envelope validation", () => {
   it("refuses a schema version this build does not understand", () => {
     const parsed = parseDirectoryObservationEnvelope(
       envelope({ observationSchemaVersion: "2" }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -138,11 +138,11 @@ describe("observation envelope validation", () => {
         summary: "x",
         confidence: "low",
         evidenceRefs: [],
-      }),
+      })
     );
     const parsed = parseDirectoryObservationEnvelope(
       envelope({ observations: many }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -156,14 +156,14 @@ describe("observation envelope validation", () => {
           {
             id: "demo.copy",
             summary: "x".repeat(
-              DIRECTORY_OBSERVATION_LIMITS.maxSummaryChars + 1,
+              DIRECTORY_OBSERVATION_LIMITS.maxSummaryChars + 1
             ),
             confidence: "low",
             evidenceRefs: [],
           },
         ],
       }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
   });
@@ -186,7 +186,7 @@ describe("observation envelope validation", () => {
           },
         ],
       }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -205,7 +205,7 @@ describe("observation envelope validation", () => {
           },
         ],
       }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
   });
@@ -213,7 +213,7 @@ describe("observation envelope validation", () => {
   it("refuses an observationKind the schema does not publish", () => {
     const parsed = parseDirectoryObservationEnvelope(
       envelope({ observationKind: "intrusive" }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -230,7 +230,7 @@ describe("observation envelope validation", () => {
     // nothing later can say WHEN a model said this.
     const parsed = parseDirectoryObservationEnvelope(
       envelope({ observedAt }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -243,7 +243,7 @@ describe("observation envelope validation", () => {
   ])("refuses a %s past its cap", (field, cap) => {
     const parsed = parseDirectoryObservationEnvelope(
       envelope({ [field]: "x".repeat(cap + 1) }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -256,7 +256,7 @@ describe("observation envelope validation", () => {
       "past the entry cap",
       Array.from(
         { length: DIRECTORY_OBSERVATION_LIMITS.maxEvidenceRefs + 1 },
-        () => "ref",
+        () => "ref"
       ),
     ],
     [
@@ -275,7 +275,7 @@ describe("observation envelope validation", () => {
           },
         ],
       }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
@@ -288,11 +288,9 @@ describe("observation envelope validation", () => {
     // field that carries no verdict.
     const parsed = parseDirectoryObservationEnvelope(
       envelope({
-        observations: [
-          { id: "demo.copy", summary: "a", confidence: "low" },
-        ],
+        observations: [{ id: "demo.copy", summary: "a", confidence: "low" }],
       }),
-      SCHEMA,
+      SCHEMA
     );
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -326,7 +324,7 @@ describe("observation → finding mapping", () => {
     const [finding] = mapObservationsToFindings(
       parsed.envelope,
       CATALOG,
-      STAMP,
+      STAMP
     );
     expect(finding!.details).toMatchObject({
       modelId: "anthropic/claude-sonnet-4",
@@ -354,7 +352,7 @@ describe("observation → finding mapping", () => {
           },
         ],
       }),
-      SCHEMA,
+      SCHEMA
     );
     if (!parsed.ok) throw new Error("fixture should parse");
     const findings = mapObservationsToFindings(parsed.envelope, CATALOG, STAMP);
@@ -386,7 +384,7 @@ describe("observation → finding mapping", () => {
     const parsed = parseDirectoryObservationEnvelope(envelope(), SCHEMA);
     if (!parsed.ok) throw new Error("fixture should parse");
     expect(mapObservationsToFindings(parsed.envelope, rogue, STAMP)).toEqual(
-      [],
+      []
     );
   });
 
@@ -409,7 +407,7 @@ describe("observation → finding mapping", () => {
     const parsed = parseDirectoryObservationEnvelope(envelope(), SCHEMA);
     if (!parsed.ok) throw new Error("fixture should parse");
     expect(mapObservationsToFindings(parsed.envelope, rogue, STAMP)).toEqual(
-      [],
+      []
     );
   });
 
@@ -422,7 +420,7 @@ describe("observation → finding mapping", () => {
     const parsed = parseDirectoryObservationEnvelope(envelope(), SCHEMA);
     if (!parsed.ok) throw new Error("fixture should parse");
     expect(mapObservationsToFindings(parsed.envelope, narrowed, STAMP)).toEqual(
-      [],
+      []
     );
   });
 });
@@ -440,10 +438,10 @@ describe("observation state", () => {
 
   it("keeps a schema failure distinct from a provider outage", () => {
     expect(observationFailure("invalid-output", "bad json").reason).toBe(
-      "schema_invalid",
+      "schema_invalid"
     );
     expect(observationFailure("provider-failed", "504").reason).toBe(
-      "provider_error",
+      "provider_error"
     );
   });
 });

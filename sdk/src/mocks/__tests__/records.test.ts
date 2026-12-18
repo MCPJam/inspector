@@ -280,9 +280,14 @@ describe("operations", () => {
   });
 
   it("a full scope is a tool error that says to delete records", async () => {
-    const full: MockRecordStore = { execute: async () => ({ ok: false, code: "records_full" }) };
+    const full: MockRecordStore = {
+      execute: async () => ({ ok: false, code: "records_full" }),
+    };
     const client = await connect(ticketMock, { store: full, context: version });
-    const result = await client.callTool({ name: "lookup_ticket", arguments: { id: "123" } });
+    const result = await client.callTool({
+      name: "lookup_ticket",
+      arguments: { id: "123" },
+    });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("10,000 records");
     expect(textOf(result)).toContain("Delete some records");
@@ -291,22 +296,37 @@ describe("operations", () => {
   it("answers a store's refusal with a tool error carrying its message, and any other failure as an error", async () => {
     const refusing: MockRecordStore = {
       execute: async () => {
-        throw new MockRecordRefusedError("This test run was closed. Open a new run.");
+        throw new MockRecordRefusedError(
+          "This test run was closed. Open a new run."
+        );
       },
     };
-    const client = await connect(ticketMock, { store: refusing, context: version });
-    const result = await client.callTool({ name: "lookup_ticket", arguments: { id: "123" } });
+    const client = await connect(ticketMock, {
+      store: refusing,
+      context: version,
+    });
+    const result = await client.callTool({
+      name: "lookup_ticket",
+      arguments: { id: "123" },
+    });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toBe("This test run was closed. Open a new run.");
-    expect(events.map((e) => [e.source, e.refusal])).toEqual([["state", "record_refused"]]);
+    expect(events.map((e) => [e.source, e.refusal])).toEqual([
+      ["state", "record_refused"],
+    ]);
 
     const failing: MockRecordStore = {
       execute: async () => {
         throw new Error("the store is down");
       },
     };
-    const broken = await connect(ticketMock, { store: failing, context: version });
-    await expect(broken.callTool({ name: "lookup_ticket", arguments: { id: "123" } })).rejects.toThrow();
+    const broken = await connect(ticketMock, {
+      store: failing,
+      context: version,
+    });
+    await expect(
+      broken.callTool({ name: "lookup_ticket", arguments: { id: "123" } })
+    ).rejects.toThrow();
   });
 
   it("validates the input against the tool's schema before binding references", async () => {
@@ -871,7 +891,9 @@ describe("validation at save", () => {
 
   it("refuses a seed over the record limit, naming the path, the count and the limit", () => {
     const rows = (from: number, n: number) =>
-      Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${from + i}`, { n: i }]));
+      Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [`k${from + i}`, { n: i }])
+      );
     expect(issuesOf({}, { a: rows(0, MOCK_SEED_MAX_RECORDS) })).toEqual([]);
     const result = validateMockDefinition({
       seed: { a: rows(0, 1500), b: rows(0, 501) },
@@ -880,13 +902,17 @@ describe("validation at save", () => {
       ok: false,
       issues: [{ code: "too_large", path: "seed" }],
     });
-    const message = (result as { issues: Array<{ message: string }> }).issues[0]!.message;
+    const message = (result as { issues: Array<{ message: string }> })
+      .issues[0]!.message;
     expect(message).toContain("2001 records");
     // A value that is not a record is its own issue and does not count toward the limit.
     const notRecords = validateMockDefinition({
       seed: { a: { ...rows(0, MOCK_SEED_MAX_RECORDS), extra: "text" } },
     });
-    expect(notRecords).toMatchObject({ ok: false, issues: [{ code: "invalid_type", path: "seed.a.extra" }] });
+    expect(notRecords).toMatchObject({
+      ok: false,
+      issues: [{ code: "invalid_type", path: "seed.a.extra" }],
+    });
     expect(message).toContain("at most 2000");
   });
 });

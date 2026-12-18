@@ -1,4 +1,8 @@
-import type { CompiledSessionCase, ProposedAssertion, SessionCaseIssueCode } from "./session-case.js";
+import type {
+  CompiledSessionCase,
+  ProposedAssertion,
+  SessionCaseIssueCode,
+} from "./session-case.js";
 
 /**
  * Turns a run's sessions into proposed eval cases (KES-1222): which session
@@ -44,7 +48,9 @@ const BLOCKS_FROZEN: ReadonlySet<RunCaseNoteCode> = new Set<RunCaseNoteCode>([
 ]);
 
 /** The first note that stops a replay, or undefined when the case replays. */
-export function replayBlocker(notes: readonly RunCaseNote[]): RunCaseNote | undefined {
+export function replayBlocker(
+  notes: readonly RunCaseNote[]
+): RunCaseNote | undefined {
   return notes.find((note) => BLOCKS_REPLAY.has(note.code));
 }
 
@@ -66,10 +72,15 @@ export interface PassCandidate {
  * Passes, or failures, in the order they are tried: fewest tool calls first, then the
  * earliest. A session with no count, or no start, sorts after those with one.
  */
-export function orderPasses<T extends PassCandidate>(sessions: readonly T[]): T[] {
-  const last = (value: number | null | undefined) => value ?? Number.POSITIVE_INFINITY;
+export function orderPasses<T extends PassCandidate>(
+  sessions: readonly T[]
+): T[] {
+  const last = (value: number | null | undefined) =>
+    value ?? Number.POSITIVE_INFINITY;
   return [...sessions].sort(
-    (a, b) => last(a.toolCallCount) - last(b.toolCallCount) || last(a.startedAt) - last(b.startedAt)
+    (a, b) =>
+      last(a.toolCallCount) - last(b.toolCallCount) ||
+      last(a.startedAt) - last(b.startedAt)
   );
 }
 
@@ -95,23 +106,35 @@ export interface FinishedSession {
  * judge or a required check, so the frozen goal was gradable.
  */
 export function failedOnEveryClient(
-  run: { targets: readonly TargetRef[]; attempts?: ReadonlyArray<TargetRef & { chatSessionId: string | null }> },
+  run: {
+    targets: readonly TargetRef[];
+    attempts?: ReadonlyArray<TargetRef & { chatSessionId: string | null }>;
+  },
   finished: readonly FinishedSession[]
 ): boolean {
   // Without attempts, nothing ties a session to a targetId: hosts stand for
   // targets. A target with no targetId is its host's legacy target, which its
   // attempts name `host:<hostId>`, as the backend spells it.
-  const key = (ref: TargetRef) => (run.attempts ? (ref.targetId ?? `host:${ref.hostId}`) : ref.hostId);
-  if (finished.some((session) => session.verdict?.verdict !== "failed")) return false;
+  const key = (ref: TargetRef) =>
+    run.attempts ? (ref.targetId ?? `host:${ref.hostId}`) : ref.hostId;
+  if (finished.some((session) => session.verdict?.verdict !== "failed"))
+    return false;
   const failed = new Set(
     finished.map((session) => {
-      const attempt = run.attempts?.find((entry) => entry.chatSessionId === session.chatSessionId);
+      const attempt = run.attempts?.find(
+        (entry) => entry.chatSessionId === session.chatSessionId
+      );
       if (attempt) return key(attempt);
       // A session with no host names no target.
-      return session.hostId === undefined ? undefined : key({ hostId: session.hostId });
+      return session.hostId === undefined
+        ? undefined
+        : key({ hostId: session.hostId });
     })
   );
-  return run.targets.length > 0 && run.targets.every((target) => failed.has(key(target)));
+  return (
+    run.targets.length > 0 &&
+    run.targets.every((target) => failed.has(key(target)))
+  );
 }
 
 /** One rubric criterion as the run froze it. */
@@ -131,7 +154,10 @@ export interface FrozenGoalBlock {
 }
 
 /** Rubric checks a case keeps: the ones that forbid a write. */
-const FORBIDDEN_WRITE_CHECKS = new Set(["toolNeverCalled", "noDestructiveToolCalled"]);
+const FORBIDDEN_WRITE_CHECKS = new Set([
+  "toolNeverCalled",
+  "noDestructiveToolCalled",
+]);
 
 /** The two limits every goal case states (product spec, criterion 7). */
 export const GOAL_CASE_NOTES: readonly RunCaseNote[] = [
@@ -167,7 +193,9 @@ export function assembleRunCase(input: {
   goal?: FrozenGoalBlock;
 }): { case: ProposedRunCaseBody; proposals: ProposedAssertion[] } {
   const { compiled, goal } = input;
-  const routeSteps = new Set(compiled.proposals.map((proposal) => proposal.stepId));
+  const routeSteps = new Set(
+    compiled.proposals.map((proposal) => proposal.stepId)
+  );
   const steps = input.includeRouteAssertions
     ? compiled.case.steps
     : compiled.case.steps.filter((step) => !routeSteps.has(step.id));
@@ -180,7 +208,9 @@ export function assembleRunCase(input: {
       title: compiled.case.title,
       steps,
       ...(goal && {
-        expectedOutput: [goal.goal, goal.judgeNote].filter((text): text is string => !!text?.trim()).join("\n\n"),
+        expectedOutput: [goal.goal, goal.judgeNote]
+          .filter((text): text is string => !!text?.trim())
+          .join("\n\n"),
       }),
       ...(checks.length > 0 && {
         checks: { mode: "extend" as const, list: checks },

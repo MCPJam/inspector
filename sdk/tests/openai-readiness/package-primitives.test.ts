@@ -68,7 +68,7 @@ describe("checkBrandColor grades against BOTH backgrounds", () => {
     expect(result.lightRatio).toBeGreaterThan(1);
     expect(result.darkRatio).toBeGreaterThan(1);
     expect(result.worstRatio).toBe(
-      Math.min(result.lightRatio!, result.darkRatio!),
+      Math.min(result.lightRatio!, result.darkRatio!)
     );
   });
 
@@ -76,7 +76,7 @@ describe("checkBrandColor grades against BOTH backgrounds", () => {
     // The trap: excellent against white, invisible against #212121.
     const result = checkBrandColor("#1A1A1A");
     expect(result.lightRatio).toBeGreaterThan(
-      OPENAI_BRAND_COLOR_CONTRAST.minRatio,
+      OPENAI_BRAND_COLOR_CONTRAST.minRatio
     );
     expect(result.darkRatio).toBeLessThan(OPENAI_BRAND_COLOR_CONTRAST.minRatio);
     expect(result.passes).toBe(false);
@@ -85,10 +85,10 @@ describe("checkBrandColor grades against BOTH backgrounds", () => {
   it("fails a near-white that is only legible on the dark background", () => {
     const result = checkBrandColor("#FAFAFA");
     expect(result.darkRatio).toBeGreaterThan(
-      OPENAI_BRAND_COLOR_CONTRAST.minRatio,
+      OPENAI_BRAND_COLOR_CONTRAST.minRatio
     );
     expect(result.lightRatio).toBeLessThan(
-      OPENAI_BRAND_COLOR_CONTRAST.minRatio,
+      OPENAI_BRAND_COLOR_CONTRAST.minRatio
     );
     expect(result.passes).toBe(false);
   });
@@ -122,10 +122,10 @@ describe("supported text", () => {
       "control",
     ]);
     expect(
-      findUnsupportedCharacters("a\u007Fb").map((c) => c.codePoint),
+      findUnsupportedCharacters("a\u007Fb").map((c) => c.codePoint)
     ).toEqual(["U+007F"]);
     expect(
-      findUnsupportedCharacters("a\u0085b").map((c) => c.codePoint),
+      findUnsupportedCharacters("a\u0085b").map((c) => c.codePoint)
     ).toEqual(["U+0085"]);
   });
 
@@ -190,7 +190,7 @@ describe("agents/openai.yaml", () => {
 
   it("reports malformed YAML as an issue rather than throwing", () => {
     const { metadata, issues } = parseOpenAIAgentMetadata(
-      "interface:\n  display_name: [unclosed",
+      "interface:\n  display_name: [unclosed"
     );
     expect(metadata).toBeUndefined();
     expect(issues[0].path).toBe("(root)");
@@ -200,7 +200,7 @@ describe("agents/openai.yaml", () => {
   it("distinguishes an empty document from a malformed one", () => {
     expect(parseOpenAIAgentMetadata("").issues[0].message).toBe("is empty");
     expect(parseOpenAIAgentMetadata("- a\n- b").issues[0].message).toBe(
-      "must be a mapping at the top level",
+      "must be a mapping at the top level"
     );
   });
 
@@ -208,7 +208,7 @@ describe("agents/openai.yaml", () => {
     // `brand_color: 0x336699` parses as a NUMBER. Coercing it would produce
     // the text "3368601" and then fail a hex check about the wrong thing.
     const { issues } = parseOpenAIAgentMetadata(
-      "interface:\n  brand_color: 0x336699\n",
+      "interface:\n  brand_color: 0x336699\n"
     );
     expect(issues).toContainEqual({
       path: "interface.brand_color",
@@ -220,7 +220,7 @@ describe("agents/openai.yaml", () => {
     // Reading `"false"` as truthy would invert the one field deciding whether
     // ChatGPT may invoke this without being asked.
     const { issues } = parseOpenAIAgentMetadata(
-      'policy:\n  allow_implicit_invocation: "false"\n',
+      'policy:\n  allow_implicit_invocation: "false"\n'
     );
     expect(issues).toContainEqual({
       path: "policy.allow_implicit_invocation",
@@ -230,7 +230,7 @@ describe("agents/openai.yaml", () => {
 
   it("enforces the interface field length limits", () => {
     const { issues } = parseOpenAIAgentMetadata(
-      `interface:\n  display_name: "${"x".repeat(200)}"\n`,
+      `interface:\n  display_name: "${"x".repeat(200)}"\n`
     );
     expect(issues[0].path).toBe("interface.display_name");
     expect(issues[0].message).toContain("the maximum is");
@@ -238,17 +238,17 @@ describe("agents/openai.yaml", () => {
 
   it("flags unsupported characters and surrounding whitespace in a field", () => {
     const { issues } = parseOpenAIAgentMetadata(
-      'interface:\n  display_name: "Weather\u2028 "\n',
+      'interface:\n  display_name: "Weather\u2028 "\n'
     );
     expect(issues.map((issue) => issue.message).join(" ")).toContain("U+2028");
     expect(issues.map((issue) => issue.message).join(" ")).toContain(
-      "trailing whitespace",
+      "trailing whitespace"
     );
   });
 
   it("flags a low-contrast brand colour with both ratios in the message", () => {
     const { issues } = parseOpenAIAgentMetadata(
-      'interface:\n  brand_color: "#1A1A1A"\n',
+      'interface:\n  brand_color: "#1A1A1A"\n'
     );
     expect(issues[0].path).toBe("interface.brand_color");
     expect(issues[0].message).toContain("contrasts");
@@ -262,7 +262,7 @@ describe("agents/openai.yaml", () => {
         "    - type: rest",
         "      value: weather",
         "      url: http://weather.example.com/mcp",
-      ].join("\n"),
+      ].join("\n")
     );
     expect(issues).toContainEqual({
       path: "dependencies.tools[0].type",
@@ -288,13 +288,13 @@ describe("crossCheckToolDependencies", () => {
 
   it("passes when the two sides name the same servers", () => {
     expect(crossCheckToolDependencies([tool("weather")], ["weather"])).toEqual(
-      [],
+      []
     );
   });
 
   it("reports a dependency on a server the package does not declare", () => {
     expect(
-      crossCheckToolDependencies([tool("missing")], ["weather"]),
+      crossCheckToolDependencies([tool("missing")], ["weather"])
     ).toContainEqual({
       path: "dependencies.tools[0].value",
       message: 'names "missing", which the package declares no MCP server for',
@@ -312,7 +312,7 @@ describe("crossCheckToolDependencies", () => {
 
   it("ignores non-mcp dependencies when matching", () => {
     expect(
-      crossCheckToolDependencies([{ type: "other", value: "weather" }], []),
+      crossCheckToolDependencies([{ type: "other", value: "weather" }], [])
     ).toEqual([]);
   });
 });

@@ -70,7 +70,7 @@ describe("isLoopbackOAuthUrl (exact-origin loopback allowance)", () => {
 describe("assertOutboundOAuthUrlAllowed", () => {
   it("allows a public https URL", () => {
     expect(() =>
-      assertOutboundOAuthUrlAllowed("https://auth.example.com/register"),
+      assertOutboundOAuthUrlAllowed("https://auth.example.com/register")
     ).not.toThrow();
   });
 
@@ -82,17 +82,17 @@ describe("assertOutboundOAuthUrlAllowed", () => {
       "http://[::ffff:169.254.169.254]/",
     ]) {
       expect(() => assertOutboundOAuthUrlAllowed(url)).toThrow(
-        OAuthOutboundUrlBlockedError,
+        OAuthOutboundUrlBlockedError
       );
     }
   });
 
   it("rejects non-http(s) schemes and malformed URLs", () => {
-    expect(() => assertOutboundOAuthUrlAllowed("ftp://evil.example.com")).toThrow(
-      /http\(s\)/,
-    );
+    expect(() =>
+      assertOutboundOAuthUrlAllowed("ftp://evil.example.com")
+    ).toThrow(/http\(s\)/);
     expect(() => assertOutboundOAuthUrlAllowed("not a url")).toThrow(
-      OAuthOutboundUrlBlockedError,
+      OAuthOutboundUrlBlockedError
     );
   });
 
@@ -100,22 +100,22 @@ describe("assertOutboundOAuthUrlAllowed", () => {
     expect(() =>
       assertOutboundOAuthUrlAllowed("http://localhost:8080/register", {
         allowLoopback: true,
-      }),
+      })
     ).not.toThrow();
     expect(() =>
       assertOutboundOAuthUrlAllowed("http://127.0.0.1:8080/register", {
         allowLoopback: true,
-      }),
+      })
     ).not.toThrow();
     // Loopback opt-in never relaxes the guard for a LAN address.
     expect(() =>
       assertOutboundOAuthUrlAllowed("http://10.0.0.1/register", {
         allowLoopback: true,
-      }),
+      })
     ).toThrow(OAuthOutboundUrlBlockedError);
     // Without the opt-in, loopback is blocked too.
     expect(() =>
-      assertOutboundOAuthUrlAllowed("http://localhost/register"),
+      assertOutboundOAuthUrlAllowed("http://localhost/register")
     ).toThrow(OAuthOutboundUrlBlockedError);
   });
 
@@ -126,18 +126,18 @@ describe("assertOutboundOAuthUrlAllowed", () => {
       "http://[::ffff:7f00:1]/register",
     ]) {
       expect(() =>
-        assertOutboundOAuthUrlAllowed(url, { allowLoopback: true }),
+        assertOutboundOAuthUrlAllowed(url, { allowLoopback: true })
       ).not.toThrow();
       // … and blocked without it.
       expect(() => assertOutboundOAuthUrlAllowed(url)).toThrow(
-        OAuthOutboundUrlBlockedError,
+        OAuthOutboundUrlBlockedError
       );
     }
     // The carve-out is loopback-only: mapped LAN stays blocked even with opt-in.
     expect(() =>
       assertOutboundOAuthUrlAllowed("http://[::ffff:10.0.0.1]/register", {
         allowLoopback: true,
-      }),
+      })
     ).toThrow(OAuthOutboundUrlBlockedError);
   });
 });
@@ -148,7 +148,7 @@ describe("factory wraps every machine's executor with the SSRF guard", () => {
 
   const buildAtRegistration = (
     registrationEndpoint: string,
-    extra: { allowLoopbackMetadataFetch?: boolean } = {},
+    extra: { allowLoopbackMetadataFetch?: boolean } = {}
   ) => {
     const inner = vi.fn().mockResolvedValue({
       ok: true,
@@ -200,7 +200,7 @@ describe("factory wraps every machine's executor with the SSRF guard", () => {
 
   it("blocks a DCR registration fetch aimed at cloud metadata", async () => {
     const { machine, inner } = buildAtRegistration(
-      "http://169.254.169.254/register",
+      "http://169.254.169.254/register"
     );
     await advance(machine);
     // The guard intercepts before the real executor ever runs.
@@ -209,7 +209,7 @@ describe("factory wraps every machine's executor with the SSRF guard", () => {
 
   it("passes a public registration fetch through to the executor", async () => {
     const { machine, inner } = buildAtRegistration(
-      "https://auth.example.com/register",
+      "https://auth.example.com/register"
     );
     await advance(machine);
     const urls = inner.mock.calls.map((c) => c[0].url);
@@ -218,7 +218,7 @@ describe("factory wraps every machine's executor with the SSRF guard", () => {
 
   it("blocks a loopback registration fetch by default (no opt-in)", async () => {
     const { machine, inner } = buildAtRegistration(
-      "http://127.0.0.1:8080/register",
+      "http://127.0.0.1:8080/register"
     );
     await advance(machine);
     // allowLoopbackMetadataFetch defaults to false → the hostile-loopback
@@ -229,7 +229,7 @@ describe("factory wraps every machine's executor with the SSRF guard", () => {
   it("allows a loopback registration fetch when the caller opts in (configured loopback server)", async () => {
     const { machine, inner } = buildAtRegistration(
       "http://127.0.0.1:8080/register",
-      { allowLoopbackMetadataFetch: true },
+      { allowLoopbackMetadataFetch: true }
     );
     await advance(machine);
     const urls = inner.mock.calls.map((c) => c[0].url);
@@ -311,7 +311,7 @@ describe("assertOutboundOAuthUrlAllowed with allowPrivateNetwork", () => {
       "http://[fc00::1]/token",
     ]) {
       expect(() =>
-        assertOutboundOAuthUrlAllowed(url, { allowPrivateNetwork: true }),
+        assertOutboundOAuthUrlAllowed(url, { allowPrivateNetwork: true })
       ).not.toThrow();
     }
   });
@@ -325,7 +325,7 @@ describe("assertOutboundOAuthUrlAllowed with allowPrivateNetwork", () => {
       "http://0.0.0.0:9000/oauth",
     ]) {
       expect(() =>
-        assertOutboundOAuthUrlAllowed(url, { allowPrivateNetwork: true }),
+        assertOutboundOAuthUrlAllowed(url, { allowPrivateNetwork: true })
       ).toThrow(/link-local or cloud-metadata/i);
     }
   });
@@ -334,7 +334,7 @@ describe("assertOutboundOAuthUrlAllowed with allowPrivateNetwork", () => {
     expect(() =>
       assertOutboundOAuthUrlAllowed("file:///etc/passwd", {
         allowPrivateNetwork: true,
-      }),
+      })
     ).toThrow(/http\(s\)/i);
   });
 });

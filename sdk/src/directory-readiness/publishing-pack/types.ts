@@ -65,14 +65,22 @@ export interface PublishingPackEvidence {
     evidenceSource?: "emulator-case";
     reviewerAttemptId?: string;
     signIn?: "automatic" | "human-assisted";
-    redactedResult?: { expectedValueMatched: boolean | null; toolReturnedError: boolean | null };
+    redactedResult?: {
+      expectedValueMatched: boolean | null;
+      toolReturnedError: boolean | null;
+    };
     runId: string;
     status: PublishingCheckStatus;
     scope: "anonymous" | "organization" | "account";
     observation: string;
     toolName?: string;
   };
-  caseResults?: { caseId: string; runId: string; status: PublishingCheckStatus; observation: string }[];
+  caseResults?: {
+    caseId: string;
+    runId: string;
+    status: PublishingCheckStatus;
+    observation: string;
+  }[];
   video?: { url: string; status: PublishingCheckStatus; observation: string };
 }
 

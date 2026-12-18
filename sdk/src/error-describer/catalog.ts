@@ -37,7 +37,8 @@ import {
  * this entry's own `oneLine` / `likelyCauses` / `nextSteps`, which already
  * state the ambiguity in words. Do NOT write user-facing prose off `origin`.
  */
-export type ErrorOrigin = "user_server" | "user_config" | "mcpjam" | "ambiguous";
+export type ErrorOrigin =
+  "user_server" | "user_config" | "mcpjam" | "ambiguous";
 
 export type ErrorCatalogEntry = {
   slug: string; // e.g. "jsonrpc/connection_closed"
@@ -236,7 +237,7 @@ function entry(
   likelyCauses: string[],
   nextSteps: string[],
   anchor: string,
-  severity: ErrorCatalogEntry["severity"] = "error",
+  severity: ErrorCatalogEntry["severity"] = "error"
 ): ErrorCatalogEntry {
   return {
     slug,
@@ -266,7 +267,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Check the server's stdout/stderr for unintended log output.",
       "Use the inspector's Traffic Log to inspect the raw response.",
     ],
-    "parse-error",
+    "parse-error"
   ),
   "jsonrpc/invalid_request": entry(
     "jsonrpc/invalid_request",
@@ -280,7 +281,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Verify the negotiated MCP protocol version.",
       "Update the server's MCP SDK.",
     ],
-    "invalid-request",
+    "invalid-request"
   ),
   "jsonrpc/method_not_found": entry(
     "jsonrpc/method_not_found",
@@ -295,7 +296,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Check the server's advertised capabilities in the connection info.",
       "Confirm the protocol version negotiated at `initialize`.",
     ],
-    "method-not-found",
+    "method-not-found"
   ),
   "jsonrpc/invalid_params": entry(
     "jsonrpc/invalid_params",
@@ -310,7 +311,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Re-check the tool's input schema in the Tools tab.",
       "Compare your call payload against the schema in the inspector.",
     ],
-    "invalid-params",
+    "invalid-params"
   ),
   "jsonrpc/internal_error": entry(
     "jsonrpc/internal_error",
@@ -324,7 +325,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Check the server's logs around the time of the error.",
       "Retry the request once the server is healthy.",
     ],
-    "internal-error",
+    "internal-error"
   ),
   "jsonrpc/invalid_response_format": entry(
     "jsonrpc/invalid_response_format",
@@ -335,9 +336,9 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ],
     [
       "Inspect the result in the Traffic Log and compare it to the MCP result shape.",
-      "Return `{ content: [{ type: \"text\", text: \"...\" }] }` from the handler, or the matching resource/prompt result.",
+      "Return a text result from the handler, or the matching resource or prompt result.",
     ],
-    "invalid-response-format",
+    "invalid-response-format"
   ),
   "jsonrpc/connection_closed": entry(
     "jsonrpc/connection_closed",
@@ -352,7 +353,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Restart the server and reconnect.",
       "Check the server logs for a crash or exit message.",
     ],
-    "connection-closed",
+    "connection-closed"
   ),
   "jsonrpc/request_timeout": entry(
     "jsonrpc/request_timeout",
@@ -367,7 +368,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Increase the per-server request timeout in the Servers tab.",
       "Use MCP `tasks/*` for operations that legitimately run long.",
     ],
-    "request-timeout",
+    "request-timeout"
   ),
   "jsonrpc/header_mismatch": entry(
     "jsonrpc/header_mismatch",
@@ -381,7 +382,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Verify the server's protocol-version pinning in the connection settings.",
       "If you set an explicit protocol version per server, ensure it matches what the server advertises.",
     ],
-    "header-mismatch",
+    "header-mismatch"
   ),
   "jsonrpc/unsupported_protocol_version": entry(
     "jsonrpc/unsupported_protocol_version",
@@ -395,7 +396,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Update the inspector to a newer build.",
       "Check the supported versions list in the server's `server/discover` result (modern) or `initialize` response (legacy).",
     ],
-    "unsupported-protocol-version",
+    "unsupported-protocol-version"
   ),
   "jsonrpc/missing_required_client_capability": entry(
     "jsonrpc/missing_required_client_capability",
@@ -409,7 +410,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Enable the required client capability in the connection's Client settings.",
       "Check the server's documentation for which client capabilities it requires.",
     ],
-    "missing-required-client-capability",
+    "missing-required-client-capability"
   ),
   "jsonrpc/url_elicitation_required": entry(
     "jsonrpc/url_elicitation_required",
@@ -424,7 +425,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Re-issue the request after the external step completes.",
     ],
     "url-elicitation-required",
-    "warning",
+    "warning"
   ),
 
   // --- Transport (Node errno + fetch) ---
@@ -442,7 +443,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Double-check the URL's host and port.",
       "For Docker/containers, confirm the port is published to your host.",
     ],
-    "econnrefused",
+    "econnrefused"
   ),
   "transport/econnreset": entry(
     "transport/econnreset",
@@ -453,11 +454,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Intermediate proxy or load balancer dropped the connection.",
       "Server hit an OS-level resource limit.",
     ],
-    [
-      "Inspect the server logs for a crash.",
-      "Retry the request.",
-    ],
-    "econnreset",
+    ["Inspect the server logs for a crash.", "Retry the request."],
+    "econnreset"
   ),
   "transport/etimedout": entry(
     "transport/etimedout",
@@ -474,7 +472,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Check firewall / VPN rules.",
       "From the MCPJam CLI behind a corporate proxy, set `HTTPS_PROXY` to it, and list hosts that must connect directly in `NO_PROXY`.",
     ],
-    "etimedout",
+    "etimedout"
   ),
   "transport/enotfound": entry(
     "transport/enotfound",
@@ -489,7 +487,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Confirm the hostname in the URL is correct.",
       "Try resolving the host with `nslookup` or `dig`.",
     ],
-    "enotfound",
+    "enotfound"
   ),
   "transport/eai_again": entry(
     "transport/eai_again",
@@ -504,7 +502,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Switch to a different DNS resolver if this persists.",
     ],
     "eai-again",
-    "warning",
+    "warning"
   ),
   "transport/undici": entry(
     "transport/undici",
@@ -519,7 +517,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Inspect the Traffic Log for the failed request.",
       "Verify the server's TLS certificate is valid.",
     ],
-    "undici-transport-error",
+    "undici-transport-error"
   ),
   "transport/fetch_failed": entry(
     "transport/fetch_failed",
@@ -534,7 +532,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Open the URL in a browser to confirm it loads.",
       "If self-signed, install the certificate or switch to a trusted one.",
     ],
-    "fetch-failed",
+    "fetch-failed"
   ),
   "transport/socket_hang_up": entry(
     "transport/socket_hang_up",
@@ -544,11 +542,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Server crashed or restarted during the request.",
       "Reverse proxy timed the request out.",
     ],
-    [
-      "Retry the request.",
-      "Check server-side logs for the crash.",
-    ],
-    "socket-hang-up",
+    ["Retry the request.", "Check server-side logs for the crash."],
+    "socket-hang-up"
   ),
   "transport/tls_untrusted": entry(
     "transport/tls_untrusted",
@@ -583,7 +578,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "If using OAuth, run through the OAuth flow again from Servers.",
       "From the CLI, sign in with `mcpjam oauth login --url <server-url> --credentials-out <file>`, then retry with `--credentials-file <file>`.",
     ],
-    "unauthorized-401",
+    "unauthorized-401"
   ),
   "auth/http_403": entry(
     "auth/http_403",
@@ -597,7 +592,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Re-run OAuth and request the additional scopes if the server allows.",
       "Ask the server admin to grant the necessary permissions.",
     ],
-    "forbidden-403",
+    "forbidden-403"
   ),
   "auth/oauth_refresh_failed": entry(
     "auth/oauth_refresh_failed",
@@ -608,10 +603,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Refresh token expired.",
       "Server returned `invalid_grant` to the refresh attempt.",
     ],
-    [
-      "Click Reconnect on the server card to run a fresh OAuth flow.",
-    ],
-    "oauth-refresh-failed",
+    ["Click Reconnect on the server card to run a fresh OAuth flow."],
+    "oauth-refresh-failed"
   ),
   /**
    * Not a failure. The server is reachable and nothing was rejected — the
@@ -630,7 +623,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ],
     ["Click Reconnect and approve the request in the window that opens."],
     "consent-required",
-    "warning",
+    "warning"
   ),
 
   "auth/missing_bearer": entry(
@@ -641,10 +634,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Inspector session expired.",
       "Sign-in token failed to attach to the request.",
     ],
-    [
-      "Refresh the page and sign in again.",
-    ],
-    "missing-bearer",
+    ["Refresh the page and sign in again."],
+    "missing-bearer"
   ),
 
   "auth/insufficient_scope": entry(
@@ -655,10 +646,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "The authorization did not request the scopes the server now requires.",
       "The server added a scope requirement after the grant was issued.",
     ],
-    [
-      "Re-authorize and grant the scopes the server names in its challenge.",
-    ],
-    "insufficient-scope",
+    ["Re-authorize and grant the scopes the server names in its challenge."],
+    "insufficient-scope"
   ),
   "auth/authorization_server_unreachable": entry(
     "auth/authorization_server_unreachable",
@@ -673,7 +662,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Reconnect the server to obtain a fresh token once the authorization server is reachable.",
     ],
     "authorization-server-unreachable",
-    "warning",
+    "warning"
   ),
   "auth/proxy_rejected": entry(
     "auth/proxy_rejected",
@@ -687,7 +676,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Allow MCPJam's egress addresses (docs.mcpjam.com/hosted/network), or the address you connect from, on the server's firewall.",
       "Open the server URL in a browser from the same network to see what answers.",
     ],
-    "proxy-rejected",
+    "proxy-rejected"
   ),
 
   // --- OAuth ---
@@ -703,7 +692,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Check OAuth discovery, including the well-known metadata fallback supported by newer MCP versions.",
       "If the server expects an API key, configure it as a header on the server instead of OAuth.",
     ],
-    "no-bearer-challenge",
+    "no-bearer-challenge"
   ),
   "oauth/non_compliant_challenge": entry(
     "oauth/non_compliant_challenge",
@@ -718,7 +707,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Report the status mismatch to the server author; invalid-token recovery expects HTTP 401.",
     ],
     "non-compliant-challenge",
-    "warning",
+    "warning"
   ),
   "oauth/invalid_grant": entry(
     "oauth/invalid_grant",
@@ -729,10 +718,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Refresh token was revoked.",
       "Authorization code expired (typical lifetime ~60s).",
     ],
-    [
-      "Start the OAuth flow again from the server card.",
-    ],
-    "oauth-invalid-grant",
+    ["Start the OAuth flow again from the server card."],
+    "oauth-invalid-grant"
   ),
   "oauth/invalid_client": entry(
     "oauth/invalid_client",
@@ -746,7 +733,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     [
       "Re-register the client (Reconnect from the server card triggers DCR if supported).",
     ],
-    "oauth-invalid-client",
+    "oauth-invalid-client"
   ),
   "oauth/redirect_mismatch": entry(
     "oauth/redirect_mismatch",
@@ -760,7 +747,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Add the inspector's callback URL to the OAuth server's allowed redirects.",
       "Verify the inspector's base URL hasn't changed.",
     ],
-    "oauth-redirect-mismatch",
+    "oauth-redirect-mismatch"
   ),
   "oauth/well_known_unreachable": entry(
     "oauth/well_known_unreachable",
@@ -775,7 +762,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Confirm the issuer URL in the server config.",
       "Open the `.well-known/openid-configuration` (or `oauth-authorization-server`) URL in a browser.",
     ],
-    "oauth-well-known-unreachable",
+    "oauth-well-known-unreachable"
   ),
 
   // --- Inspector sentinels (SDK-specific) ---
@@ -790,19 +777,15 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Switch the server to the legacy stateful transport in its protocol-mode toggle.",
     ],
     "not-yet-supported-in-stateless",
-    "warning",
+    "warning"
   ),
   "sdk/stateless_requires_http": entry(
     "sdk/stateless_requires_http",
     "Stateless transport requires HTTP",
     "Stateless mode can only be used with an HTTP-transport server, not STDIO.",
-    [
-      "You enabled the stateless protocol toggle on a stdio server.",
-    ],
-    [
-      "Disable the stateless toggle for stdio servers.",
-    ],
-    "stateless-requires-http",
+    ["You enabled the stateless protocol toggle on a stdio server."],
+    ["Disable the stateless toggle for stdio servers."],
+    "stateless-requires-http"
   ),
   "sdk/protocol_version_pin_unsupported": entry(
     "sdk/protocol_version_pin_unsupported",
@@ -816,7 +799,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Set the protocol version to Automatic to negotiate whatever the server does support.",
       "Or pick the version the server advertises — `server/discover` (modern) or the `initialize` response (legacy) lists them.",
     ],
-    "protocol-version-pin-unsupported",
+    "protocol-version-pin-unsupported"
   ),
   "sdk/paginated_tool_header_discovery_unsupported": entry(
     "sdk/paginated_tool_header_discovery_unsupported",
@@ -829,7 +812,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Disable progressive tool discovery for this server, or move headers into the server config.",
     ],
     "paginated-tool-and-header-discovery-unsupported",
-    "warning",
+    "warning"
   ),
 
   // --- Provider / sampling ---
@@ -845,7 +828,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Rename the offending tool on the server.",
       "Detach one of the colliding servers from the chat surface.",
     ],
-    "provider-invalid-tool-name",
+    "provider-invalid-tool-name"
   ),
   "provider/auth_error": entry(
     "provider/auth_error",
@@ -860,7 +843,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Add or update your API key under Settings → LLM Providers.",
       "Verify the key in the provider's dashboard.",
     ],
-    "provider-auth-error",
+    "provider-auth-error"
   ),
   // The backend's `provider_not_allowlisted` code: the hosted gateway's
   // provider allowlist, not a key, refused the request. Deliberately carries
@@ -878,7 +861,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Add your own key for this provider under Settings → LLM Providers (BYOK) to run the model on your key instead of MCPJam's gateway.",
     ],
     "provider-not-allowlisted",
-    "warning",
+    "warning"
   ),
   // The backend's `model_retired` code. Retrying meets the same refusal, so
   // the only remedy is a newer model.
@@ -891,7 +874,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ],
     ["Choose a newer model, then run again."],
     "model-retired",
-    "warning",
+    "warning"
   ),
   // The backend's `policy_no_zdr_endpoint` code. The rule is MCPJam's for
   // requests it pays for, the organization's otherwise, and the code does not
@@ -911,7 +894,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Ask an organization admin which models your organization's data policy allows.",
     ],
     "this-model-has-no-provider-with-zero-data-retention",
-    "warning",
+    "warning"
   ),
   // The backend's `context_length_exceeded` code, and the same refusal read
   // from a provider's sentence (direct engine, eval and swarm cards).
@@ -947,7 +930,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       ORG_KEYS_CREDIT_GUIDANCE,
     ],
     "out-of-mcpjam-credits",
-    "warning",
+    "warning"
   ),
   "provider/mcpjam_limit_monthly": entry(
     "provider/mcpjam_limit_monthly",
@@ -962,7 +945,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       ORG_KEYS_CREDIT_GUIDANCE,
     ],
     "out-of-mcpjam-credits",
-    "warning",
+    "warning"
   ),
   "provider/mcpjam_limit_insufficient": entry(
     "provider/mcpjam_limit_insufficient",
@@ -977,33 +960,42 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       ORG_KEYS_CREDIT_GUIDANCE,
     ],
     "out-of-mcpjam-credits",
-    "warning",
+    "warning"
   ),
   "provider/fallback_prohibited": entry(
     "provider/fallback_prohibited",
     "Provider failed, fallback not permitted",
     "The model's provider failed and this model selection does not allow a fallback provider, so the request stopped rather than running somewhere other than where it was asked to.",
     [
-      "The provider serving this model returned an error or was unreachable, and the selection's fallback policy is \"none\" — the default for evals, swarms and judges, so a result never silently comes from a different provider.",
+      "The provider for this model returned an error or couldn't be reached. Retry, or pick a different model.",
     ],
     [
       "Retry — the provider's failure may be temporary.",
       "Pick a different model, or a model on a connection you control.",
     ],
     "provider-failed-fallback-not-permitted",
-    "warning",
+    "warning"
   ),
   "provider/mcpjam_platform_budget": entry(
-    "provider/mcpjam_platform_budget", "MCPJam shared free allowance unavailable",
+    "provider/mcpjam_platform_budget",
+    "MCPJam shared free allowance unavailable",
     "The shared free allowance is exhausted or temporarily paused.",
     ["This limit applies across free usage, not just your account."],
-    ["Wait until the supplied reset time, if present.", "Use purchased credits or your own provider key for chat."],
-    "mcpjam-platform-budget", "warning",
+    [
+      "Wait until the supplied reset time, if present.",
+      "Use purchased credits or your own provider key for chat.",
+    ],
+    "mcpjam-platform-budget",
+    "warning"
   ),
   "account/suspended": entry(
-    "account/suspended", "Account suspended",
-    "This account has been suspended by MCPJam.", ["Support has suspended this account."],
-    ["Contact founders@mcpjam.com for support."], "account-suspended", "warning",
+    "account/suspended",
+    "Account suspended",
+    "This account has been suspended by MCPJam.",
+    ["Support has suspended this account."],
+    ["Contact founders@mcpjam.com for support."],
+    "account-suspended",
+    "warning"
   ),
   // The backend's `guest_input_too_large` code (HTTP 413). Retrying sends the
   // same request, so each next step makes it smaller or lifts the cap.
@@ -1022,7 +1014,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "In chat, start a new chat or shorten the conversation.",
     ],
     "request-too-large-for-a-guest",
-    "warning",
+    "warning"
   ),
   "chat/request_too_large": entry(
     "chat/request_too_large",
@@ -1036,22 +1028,20 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Edit an earlier message before a large tool result, or start a new chat.",
     ],
     "provider-errors",
-    "warning",
+    "warning"
   ),
   "provider/mcpjam_limit": entry(
     "provider/mcpjam_limit",
     "Out of MCPJam credits",
     "Your organization is out of MCPJam credits, so this request could not continue.",
-    [
-      "Chat, evals and swarm generation all draw on the same MCPJam allowance.",
-    ],
+    ["Chat, evals and swarm generation all draw on the same MCPJam allowance."],
     [
       "On Free, upgrade for a larger monthly allowance and access to top-ups. On eligible paid plans, buy shared credits to continue testing.",
       "Wait for the allowance to reset.",
       ORG_KEYS_CREDIT_GUIDANCE,
     ],
     "out-of-mcpjam-credits",
-    "warning",
+    "warning"
   ),
   "provider/quota": entry(
     "provider/quota",
@@ -1068,7 +1058,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Switch to a different provider in Settings.",
     ],
     "provider-quota",
-    "warning",
+    "warning"
   ),
   "server/rate_limited": entry(
     "server/rate_limited",
@@ -1085,7 +1075,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Check the server's own rate-limit documentation or logs.",
     ],
     "server-rate-limited",
-    "warning",
+    "warning"
   ),
   "server/http_error": entry(
     "server/http_error",
@@ -1100,7 +1090,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Check the server URL, including the MCP endpoint path.",
       "Check the server's logs for the failed request.",
     ],
-    "server-http-error",
+    "server-http-error"
   ),
 
   "provider/empty_response": entry(
@@ -1108,19 +1098,24 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "Model returned no response",
     "The model returned no response, so the turn could not complete.",
     ["The model request ended without usable content."],
-    ["Rerun the affected cases. If this recurs, report it with the run details."],
-    "model-empty-response",
+    [
+      "Rerun the affected cases. If this recurs, report it with the run details.",
+    ],
+    "model-empty-response"
   ),
 
   // --- Organization AI-key policy (org-policy-catalog.ts) ---
   ...orgPolicyCatalogEntries(entry),
 
   "generation/invalid_output": entry(
-    "generation/invalid_output", "Generation failed",
+    "generation/invalid_output",
+    "Generation failed",
     "Generation failed. Please try again.",
     ["The generation response did not match the required format."],
-    ["Try generation again. If it keeps failing, contact support with the request ID."],
-    "generation-failed",
+    [
+      "Try generation again. If it keeps failing, contact support with the request ID.",
+    ],
+    "generation-failed"
   ),
 
   "swarm/attempt_failed": entry(
@@ -1129,7 +1124,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "Try running the session again.",
     ["Unexpected session stop"],
     ["If the session keeps failing, share the error details with support."],
-    "unknown-error",
+    "unknown-error"
   ),
 
   "swarm/app_view_replaced": entry(
@@ -1138,25 +1133,29 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "The MCP App reloaded while the session was using it. Try running the session again.",
     ["The session tried to use tools from the MCP App before it reloaded."],
     ["If the error keeps happening, share the error details with support."],
-    "unknown-error",
+    "unknown-error"
   ),
   "swarm/spend_budget_reached": entry(
     "swarm/spend_budget_reached",
     "Organization spend budget",
     "The organization's spend budget blocked this session. Ask an owner or admin to raise it.",
     ["The session would exceed the spend budget set by the organization."],
-    ["If you're an owner or admin, use the MCPJam API to raise the spend budget."],
+    [
+      "If you're an owner or admin, use the MCPJam API to raise the spend budget.",
+    ],
     "unknown-error",
-    "warning",
+    "warning"
   ),
   "swarm/native_harness_trial_exhausted": entry(
     "swarm/native_harness_trial_exhausted",
     "Native harness trial limit",
     "This organization has used up its free trial for clients that use their own harness. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
     ["Everyone in the organization shares the trial allowance."],
-    ["Choose MCPJam Harness for the client to keep testing on the current plan."],
+    [
+      "Choose MCPJam Harness for the client to keep testing on the current plan.",
+    ],
     "unknown-error",
-    "warning",
+    "warning"
   ),
 
   // --- Internal / unknown ---
@@ -1172,7 +1171,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Open the details panel and copy the raw message.",
       "File an issue with the raw message so we can add it to the catalog.",
     ],
-    "unknown-error",
+    "unknown-error"
   ),
 };
 

@@ -25,7 +25,7 @@ const JSON_HEADERS = { "content-type": "application/json" };
 function jsonAnswer(
   message: unknown,
   headers: Record<string, string> = {},
-  statusCode = 200,
+  statusCode = 200
 ) {
   return {
     statusCode,
@@ -59,8 +59,8 @@ describe("planHandshakeFollowUp: initialization succeeded", () => {
         jsonAnswer(initializeResult("2025-11-25"), {
           "mcp-session-id": "session-1",
         }),
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     ).toEqual({ kind: "complete", sessionId: "session-1" });
   });
 
@@ -68,8 +68,8 @@ describe("planHandshakeFollowUp: initialization succeeded", () => {
     expect(
       planHandshakeFollowUp(
         jsonAnswer(initializeResult("2025-06-18")),
-        "2025-06-18",
-      ),
+        "2025-06-18"
+      )
     ).toEqual({ kind: "complete" });
   });
 
@@ -77,7 +77,7 @@ describe("planHandshakeFollowUp: initialization succeeded", () => {
     "reads an initialize result that arrives as an SSE frame (%s)",
     (contentType) => {
       const frame = `event: message\ndata: ${JSON.stringify(
-        initializeResult("2025-03-26"),
+        initializeResult("2025-03-26")
       )}\n\n`;
       expect(
         planHandshakeFollowUp(
@@ -89,10 +89,10 @@ describe("planHandshakeFollowUp: initialization succeeded", () => {
             },
             bodyText: frame,
           },
-          "2025-03-26",
-        ),
+          "2025-03-26"
+        )
       ).toEqual({ kind: "complete", sessionId: "sse-session" });
-    },
+    }
   );
 
   it.each([
@@ -102,7 +102,7 @@ describe("planHandshakeFollowUp: initialization succeeded", () => {
     // Nothing says the server moved to another version, so the run goes on
     // with the one it asked for.
     expect(
-      planHandshakeFollowUp(jsonAnswer(initializeResult(version)), "2025-11-25"),
+      planHandshakeFollowUp(jsonAnswer(initializeResult(version)), "2025-11-25")
     ).toEqual({ kind: "complete" });
   });
 });
@@ -121,8 +121,8 @@ describe("planHandshakeFollowUp: the server answered another version", () => {
         jsonAnswer(initializeResult(answeredVersion), {
           "mcp-session-id": "other-session",
         }),
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     ).toEqual({
       kind: "disconnect",
       sessionId: "other-session",
@@ -134,8 +134,8 @@ describe("planHandshakeFollowUp: the server answered another version", () => {
     expect(
       planHandshakeFollowUp(
         jsonAnswer(initializeResult("2025-06-18")),
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     ).toEqual({ kind: "disconnect", answeredVersion: "2025-06-18" });
   });
 });
@@ -145,8 +145,8 @@ describe("planHandshakeFollowUp: initialization did not succeed", () => {
     expect(
       planHandshakeFollowUp(
         jsonAnswer(initializeResult("2025-11-25"), {}, 403),
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     ).toEqual({ kind: "none", reason: "refused" });
   });
 
@@ -154,8 +154,8 @@ describe("planHandshakeFollowUp: initialization did not succeed", () => {
     expect(
       planHandshakeFollowUp(
         jsonAnswer(RPC_ERROR, { "mcp-session-id": "refused-session" }, 403),
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     ).toEqual({ kind: "none", reason: "refused" });
   });
 
@@ -172,8 +172,8 @@ describe("planHandshakeFollowUp: initialization did not succeed", () => {
     expect(
       planHandshakeFollowUp(
         jsonAnswer(RPC_ERROR, { "mcp-session-id": "errored-session" }),
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     ).toEqual({
       kind: "none",
       reason: "error-answer",
@@ -197,8 +197,8 @@ describe("planHandshakeFollowUp: initialization did not succeed", () => {
           headers: { ...JSON_HEADERS, "mcp-session-id": "unconfirmed" },
           bodyText,
         },
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     ).toEqual({ kind: "none", reason: "no-result", sessionId: "unconfirmed" });
   });
 });
@@ -216,7 +216,7 @@ describe("followUpTimeoutMs", () => {
 
 describe("decodeResponseBody: the one body decoder", () => {
   const frame = `event: message\ndata: ${JSON.stringify(
-    initializeResult("2025-11-25"),
+    initializeResult("2025-11-25")
   )}\n\n`;
 
   it.each([
@@ -237,10 +237,13 @@ describe("decodeResponseBody: the one body decoder", () => {
     "reads %j as one JSON document",
     (contentType) => {
       expect(isEventStream(contentType)).toBe(false);
-      const decoded = decodeResponseBody(contentType, JSON.stringify(RPC_ERROR));
+      const decoded = decodeResponseBody(
+        contentType,
+        JSON.stringify(RPC_ERROR)
+      );
       expect(decoded.sse).toBeUndefined();
       expect(jsonRpcError(decoded)).toMatchObject({ code: -32603 });
-    },
+    }
   );
 
   it.each([

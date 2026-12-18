@@ -36,11 +36,7 @@ export type { InputRequests, InputResponses };
 
 /** Task lifecycle states (SEP-2663). */
 export type TaskExtStatus =
-  | "working"
-  | "input_required"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "working" | "input_required" | "completed" | "failed" | "cancelled";
 
 /** Terminal states — a task in one of these will not change again. */
 export const TERMINAL_TASK_EXT_STATUSES: readonly TaskExtStatus[] = [

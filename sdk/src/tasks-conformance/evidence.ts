@@ -80,9 +80,7 @@ export interface UndeclaredProbe {
  * basic/index.mdx:393: "On HTTP, the response status MUST be 400 Bad Request."
  * Unknown status (stdio) is not judged.
  */
-export function rejectedOnWrongStatus(probe: {
-  httpStatus?: number;
-}): boolean {
+export function rejectedOnWrongStatus(probe: { httpStatus?: number }): boolean {
   return probe.httpStatus !== undefined && probe.httpStatus !== 400;
 }
 

@@ -95,13 +95,13 @@ describe("normalizeRegisteredClientAuthMethod", () => {
       normalizeRegisteredClientAuthMethod({
         client_secret: "shhh",
         token_endpoint_auth_method: "none",
-      }),
+      })
     ).toBeUndefined();
   });
 
   it("stores undefined for a secret without an advertised method (legacy body shape)", () => {
     expect(
-      normalizeRegisteredClientAuthMethod({ client_secret: "shhh" }),
+      normalizeRegisteredClientAuthMethod({ client_secret: "shhh" })
     ).toBeUndefined();
   });
 
@@ -110,7 +110,7 @@ describe("normalizeRegisteredClientAuthMethod", () => {
       normalizeRegisteredClientAuthMethod({
         client_secret: "shhh",
         token_endpoint_auth_method: "client_secret_basic",
-      }),
+      })
     ).toBe("client_secret_basic");
   });
 
@@ -119,7 +119,7 @@ describe("normalizeRegisteredClientAuthMethod", () => {
     expect(
       normalizeRegisteredClientAuthMethod({
         token_endpoint_auth_method: "none",
-      }),
+      })
     ).toBe("none");
   });
 });

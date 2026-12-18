@@ -63,20 +63,29 @@ function callToolResultIssues(
   if (result.isError !== undefined && typeof result.isError !== "boolean") {
     issues.push("isError must be a boolean");
   }
-  if (result.structuredContent !== undefined && !isRecord(result.structuredContent)) {
+  if (
+    result.structuredContent !== undefined &&
+    !isRecord(result.structuredContent)
+  ) {
     issues.push("structuredContent must be an object");
   }
   return issues;
 }
 
 const describeType = (value: unknown) =>
-  value === null ? "null" : Array.isArray(value) ? "an array" : `a ${typeof value}`;
+  value === null
+    ? "null"
+    : Array.isArray(value)
+      ? "an array"
+      : `a ${typeof value}`;
 
 /**
  * What a 2026-07-28 completed task's inline `result` gets wrong. It is the
  * tools/call result, so it is graded as a `CallToolResult`.
  */
-export function completedTaskResultProblem(result: unknown): string | undefined {
+export function completedTaskResultProblem(
+  result: unknown
+): string | undefined {
   if (result === undefined) {
     return "a completed task must carry its result INLINE on tasks/get (the extension has no tasks/result)";
   }

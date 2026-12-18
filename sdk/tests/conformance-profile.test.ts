@@ -9,7 +9,10 @@ import {
   CONFORMANCE_CHECKER_VERSION,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
-import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
+import {
+  computeConformanceScore,
+  scoreFromOAuthResult,
+} from "../src/conformance-score.js";
 import { toConformanceReport } from "../src/conformance-reporting.js";
 import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
 import {
@@ -28,36 +31,60 @@ import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 const PROFILE = conformanceProfile("mcp-protocol");
 
 it.each(
-  Object.keys(CONFORMANCE_CHECK_METADATA) as (keyof typeof CONFORMANCE_CHECK_METADATA)[],
-)("scores a failed %s by default and respects explicit exclusions", (checkId) => {
-  const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
-  const steps: ConformanceResult["steps"] = [
-    { ...evidence, step: "request_without_token", status: "passed" },
-    { ...evidence, step: checkId, status: "failed" },
-  ];
-  const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
-  const result: ConformanceResult = {
-    ...evidence,
-    ...verdict,
-    passed: verdict.outcome === "passed",
-    serverUrl: "https://mcp.example.com",
-    protocolVersion: "2025-11-25",
-    registrationStrategy: "preregistered",
-    steps,
-  };
-  const counts = { score: 50, failed: 1, passed: 1, pending: 0, outcome: "failed" };
-  expect(verdict.outcome).toBe("failed");
-  expect(scoreFromOAuthResult(result)).toMatchObject(counts);
-  const report = toConformanceReport(result);
-  expect(report.outcome).toBe("failed");
-  expect(report.score).toMatchObject(counts);
-  expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
+  Object.keys(
+    CONFORMANCE_CHECK_METADATA
+  ) as (keyof typeof CONFORMANCE_CHECK_METADATA)[]
+)(
+  "scores a failed %s by default and respects explicit exclusions",
+  (checkId) => {
+    const evidence = {
+      title: "",
+      summary: "",
+      durationMs: 0,
+      logs: [],
+      httpAttempts: [],
+    };
+    const steps: ConformanceResult["steps"] = [
+      { ...evidence, step: "request_without_token", status: "passed" },
+      { ...evidence, step: checkId, status: "failed" },
+    ];
+    const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
+    const result: ConformanceResult = {
+      ...evidence,
+      ...verdict,
+      passed: verdict.outcome === "passed",
+      serverUrl: "https://mcp.example.com",
+      protocolVersion: "2025-11-25",
+      registrationStrategy: "preregistered",
+      steps,
+    };
+    const counts = {
+      score: 50,
+      failed: 1,
+      passed: 1,
+      pending: 0,
+      outcome: "failed",
+    };
+    expect(verdict.outcome).toBe("failed");
+    expect(scoreFromOAuthResult(result)).toMatchObject(counts);
+    const report = toConformanceReport(result);
+    expect(report.outcome).toBe("failed");
+    expect(report.score).toMatchObject(counts);
+    expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
 
-  const excluded = toConformanceReport(result, { oauthUnscoredCheckIds: [checkId] });
-  expect(excluded.outcome).toBe("passed");
-  expect(excluded.score).toMatchObject({ score: 100, failed: 0, passed: 1, pending: 1 });
-  expect(excluded.groups[0]?.cases[1]?.pending).toBe(true);
-});
+    const excluded = toConformanceReport(result, {
+      oauthUnscoredCheckIds: [checkId],
+    });
+    expect(excluded.outcome).toBe("passed");
+    expect(excluded.score).toMatchObject({
+      score: 100,
+      failed: 0,
+      passed: 1,
+      pending: 1,
+    });
+    expect(excluded.groups[0]?.cases[1]?.pending).toBe(true);
+  }
+);
 
 function passed(id: string): OutcomeCheckLike {
   return { id, status: "passed" };
@@ -142,7 +169,9 @@ describe("conformance profile manifest", () => {
     // v2026-11-02.1 scored Multiple POST Streams. The check is gone from the
     // suite, so it must be gone from the manifest too: an entry for a deleted
     // check shrinks nothing visibly and still changes the digest.
-    expect(PROFILE.scored).not.toContain("server-accepts-multiple-post-streams");
+    expect(PROFILE.scored).not.toContain(
+      "server-accepts-multiple-post-streams"
+    );
     expect(MCP_CHECK_IDS).not.toContain("server-accepts-multiple-post-streams");
   });
 
@@ -163,7 +192,7 @@ describe("conformance profile manifest", () => {
       scored: [...PROFILE.scored].reverse(),
     };
     expect(conformanceProfileDigest(reordered)).toBe(
-      conformanceProfileDigest(PROFILE),
+      conformanceProfileDigest(PROFILE)
     );
   });
 
@@ -177,7 +206,7 @@ describe("conformance profile manifest", () => {
       scored: PROFILE.scored.slice(1),
     };
     expect(conformanceProfileDigest(edited)).not.toBe(
-      conformanceProfileDigest(PROFILE),
+      conformanceProfileDigest(PROFILE)
     );
   });
 });
@@ -205,7 +234,7 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.id).toBe("mcp-tasks");
     expect(TASKS.id).not.toBe(PROFILE.id);
     expect(conformanceProfileDigest(TASKS)).not.toBe(
-      conformanceProfileDigest(PROFILE),
+      conformanceProfileDigest(PROFILE)
     );
   });
 
@@ -239,12 +268,14 @@ describe("the mcp-tasks profile", () => {
         "tasks-status-payload-shape",
         "tasks-cancel-ack-shape",
         "tasks-undeclared-capability-names-requirements",
-      ]),
+      ])
     );
   });
 
   it("scores the eight pending checks and every other shipped check from v2026-12-13.1", () => {
-    expect(TASKS.scored).toEqual(expect.arrayContaining(PROMOTED_IN_2026_12_13));
+    expect(TASKS.scored).toEqual(
+      expect.arrayContaining(PROMOTED_IN_2026_12_13)
+    );
     expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
   });
 
@@ -303,7 +334,7 @@ describe("partitioning", () => {
   it("splits by manifest membership at write time", () => {
     const { scored, pending } = partitionByProfile(
       [passed("ping"), passed("brand-new-check")],
-      PROFILE,
+      PROFILE
     );
     expect(scored.map((c) => c.id)).toEqual(["ping"]);
     expect(pending.map((c) => c.id)).toEqual(["brand-new-check"]);

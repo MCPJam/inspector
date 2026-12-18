@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { fillPage, PageEnd, writeCursor, type ProposedOutcome } from "../../src/platform/propose-eval-cases-page.js";
+import {
+  fillPage,
+  PageEnd,
+  writeCursor,
+  type ProposedOutcome,
+} from "../../src/platform/propose-eval-cases-page.js";
 import { RUN, setup } from "../fixtures/propose-eval-cases.js";
 
 const SWARM = "swarm-run-1";
@@ -74,12 +79,32 @@ describe("propose_eval_cases for a swarm run", () => {
     let release = () => {};
     const units = [
       vi.fn(() => Promise.reject(new PageEnd())),
-      vi.fn(() => new Promise<ProposedOutcome>((resolve) => {
-        release = () => resolve({ skip: { goalRunId: "run-b", reason: "no_finished_session", message: "" } });
+      vi.fn(
+        () =>
+          new Promise<ProposedOutcome>((resolve) => {
+            release = () =>
+              resolve({
+                skip: {
+                  goalRunId: "run-b",
+                  reason: "no_finished_session",
+                  message: "",
+                },
+              });
+          })
+      ),
+      vi.fn(async (): Promise<ProposedOutcome> => ({
+        skip: {
+          goalRunId: "run-c",
+          reason: "no_finished_session",
+          message: "",
+        },
       })),
-      vi.fn(async (): Promise<ProposedOutcome> => ({ skip: { goalRunId: "run-c", reason: "no_finished_session", message: "" } })),
     ];
-    const page = await fillPage({ id: "proj-1", name: "Notes" } as never, units, {});
+    const page = await fillPage(
+      { id: "proj-1", name: "Notes" } as never,
+      units,
+      {}
+    );
     release();
     expect(page.nextCursor).toBe(writeCursor(0));
     expect(units[2]).not.toHaveBeenCalled();

@@ -458,8 +458,14 @@ describe("summarizeDirectoryToolTests", () => {
       record(plan, "list_projects#valid", { account: "someone-else" }),
     ];
     expect(summarize(plan, calls).search_web?.status).toBe("stale");
-    const results = summarizeDirectoryToolTests({ plan, calls, account: ACCOUNT });
-    const byTool = Object.fromEntries(results.map((result) => [result.tool, result]));
+    const results = summarizeDirectoryToolTests({
+      plan,
+      calls,
+      account: ACCOUNT,
+    });
+    const byTool = Object.fromEntries(
+      results.map((result) => [result.tool, result])
+    );
     expect(byTool.search_web?.status).toBe("valid-input-succeeded");
     // The account is still compared: it is not part of the listing.
     expect(byTool.list_projects?.status).toBe("stale");

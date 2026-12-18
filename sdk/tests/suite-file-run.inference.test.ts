@@ -220,7 +220,9 @@ describe("classifyInferenceError — the organization AI-key policy", () => {
 
   it("stops the run, with a sentence that names the fix", () => {
     expect(isTerminalRefusal("orgPolicy")).toBe(true);
-    const message = orgPolicyRefusalMessage("mcpjam/anthropic/claude-haiku-4.5");
+    const message = orgPolicyRefusalMessage(
+      "mcpjam/anthropic/claude-haiku-4.5"
+    );
     expect(message).toMatch(/requires its own provider keys/);
     expect(message).toMatch(/Choose a model from an organization provider/);
     expect(message).not.toMatch(/credential|rotate/i);

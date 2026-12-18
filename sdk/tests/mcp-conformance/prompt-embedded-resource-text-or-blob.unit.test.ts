@@ -36,7 +36,7 @@ function answers(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     return raw;
@@ -48,12 +48,12 @@ function rejectsAfter(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     throw new SdkError(
       SdkErrorCode.InvalidResult,
-      "Invalid result for prompts/get",
+      "Invalid result for prompts/get"
     );
   };
 }
@@ -179,28 +179,31 @@ describe("prompt-embedded-resource-text-or-blob", () => {
     ["F1 no text and no blob", {}, "missing", rejectsAfter],
     ["F2 blob @@@", { blob: "@@@" }, "invalid", rejectsAfter],
     ["F3 unpadded blob", { blob: "SGVsbG8" }, "invalid", answers],
-  ] as const)("%s fails, from the raw reply", async (_case, fields, problem, reply) => {
-    const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
-    getPrompt.mockImplementation(
-      reply(promptResult({ type: "text", text: "Intro" }, resource(fields))),
-    );
+  ] as const)(
+    "%s fails, from the raw reply",
+    async (_case, fields, problem, reply) => {
+      const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+      getPrompt.mockImplementation(
+        reply(promptResult({ type: "text", text: "Intro" }, resource(fields)))
+      );
 
-    const result = await getCheck().run(context);
+      const result = await getCheck().run(context);
 
-    expect(result).toMatchObject({
-      status: "failed",
-      details: {
-        invalidResources: [
-          { promptName: "hello-prompt", messageIndex: 1, problem },
-        ],
-      },
-    });
-  });
+      expect(result).toMatchObject({
+        status: "failed",
+        details: {
+          invalidResources: [
+            { promptName: "hello-prompt", messageIndex: 1, problem },
+          ],
+        },
+      });
+    }
+  );
 
   it("S1: a prompt with no embedded resource doesn't apply", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockImplementation(
-      answers(promptResult({ type: "text", text: "Hello!" })),
+      answers(promptResult({ type: "text", text: "Hello!" }))
     );
 
     const result = await getCheck().run(context);
@@ -226,15 +229,15 @@ describe("prompt-embedded-resource-text-or-blob", () => {
         status: "skipped",
         skipReason: "could-not-run",
       });
-    },
+    }
   );
 
   it("fails a mix of a good and a bad resource", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockImplementation(
       rejectsAfter(
-        promptResult(resource({ text: "Hello!" }), resource({ blob: "@@@" })),
-      ),
+        promptResult(resource({ text: "Hello!" }), resource({ blob: "@@@" }))
+      )
     );
 
     const result = await getCheck().run(context);

@@ -35,7 +35,7 @@ export interface JsonRpcRequestBody {
  */
 export async function readJsonRpcBody(
   req: IncomingMessage,
-  res: ServerResponse,
+  res: ServerResponse
 ): Promise<JsonRpcRequestBody | undefined> {
   // Accumulate chunks and decode once: a multi-byte character split across two
   // chunks decodes to replacement characters under per-chunk stringification,
@@ -59,7 +59,7 @@ export async function readJsonRpcBody(
         // detected. This is the case the wire-schema check exempts.
         id: null,
         error: { code: -32700, message: "Parse error" },
-      }),
+      })
     );
     return undefined;
   }

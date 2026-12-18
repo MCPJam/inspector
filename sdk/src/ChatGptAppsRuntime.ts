@@ -181,7 +181,7 @@ const clampNumber = (value: unknown): number | null => {
       lastWidth = rw;
       window.parent.postMessage(
         { type: "openai:resize", height: rh, width: rw },
-        "*",
+        "*"
       );
     };
   })();
@@ -208,7 +208,7 @@ const clampNumber = (value: unknown): number | null => {
       const docEl = document.documentElement;
       contentHeight = Math.max(
         docEl ? docEl.scrollHeight : 0,
-        document.body ? document.body.scrollHeight : 0,
+        document.body ? document.body.scrollHeight : 0
       );
     }
 
@@ -237,7 +237,7 @@ const clampNumber = (value: unknown): number | null => {
       const docEl = document.documentElement;
       contentWidth = Math.max(
         docEl ? docEl.scrollWidth : 0,
-        document.body ? document.body.scrollWidth : 0,
+        document.body ? document.body.scrollWidth : 0
       );
     }
 
@@ -283,7 +283,7 @@ const clampNumber = (value: unknown): number | null => {
 
   const withNavigationIndex = (
     state: any,
-    index: number,
+    index: number
   ): Record<string, any> => {
     return state && typeof state === "object"
       ? { ...state, __navIndex: index }
@@ -303,7 +303,7 @@ const clampNumber = (value: unknown): number | null => {
         historyLength: navigationState.historyLength,
         currentIndex: navigationState.currentIndex,
       },
-      "*",
+      "*"
     );
   };
 
@@ -311,7 +311,7 @@ const clampNumber = (value: unknown): number | null => {
   history.pushState = function pushState(
     state: any,
     title: string,
-    url?: string | URL | null,
+    url?: string | URL | null
   ) {
     const nextIndex = navigationState.currentIndex + 1;
     const stateWithIndex = withNavigationIndex(state, nextIndex);
@@ -325,11 +325,11 @@ const clampNumber = (value: unknown): number | null => {
   history.replaceState = function replaceState(
     state: any,
     title: string,
-    url?: string | URL | null,
+    url?: string | URL | null
   ) {
     const stateWithIndex = withNavigationIndex(
       state,
-      navigationState.currentIndex,
+      navigationState.currentIndex
     );
     originalReplaceState(stateWithIndex, title, url);
     navigationState.historyLength = history.length;
@@ -377,7 +377,7 @@ const clampNumber = (value: unknown): number | null => {
       }
       window.parent.postMessage(
         { type: "openai:setWidgetState", toolId, state },
-        "*",
+        "*"
       );
     },
 
@@ -401,10 +401,10 @@ const clampNumber = (value: unknown): number | null => {
                 },
                 hostUserLocation
                   ? { "openai/userLocation": hostUserLocation }
-                  : {},
+                  : {}
               ),
             },
-            "*",
+            "*"
           );
           setTimeout(() => {
             if (this._pendingCalls.has(callId)) {
@@ -443,10 +443,10 @@ const clampNumber = (value: unknown): number | null => {
               },
               hostUserLocation
                 ? { "openai/userLocation": hostUserLocation }
-                : {},
+                : {}
             ),
           },
-          "*",
+          "*"
         );
         setTimeout(() => {
           window.removeEventListener("message", handler);
@@ -459,13 +459,13 @@ const clampNumber = (value: unknown): number | null => {
       const prompt = typeof opts === "string" ? opts : opts?.prompt || "";
       window.parent.postMessage(
         { type: "openai:sendFollowup", message: prompt, toolId },
-        "*",
+        "*"
       );
     },
 
     sendFollowupTurn(message: any) {
       return this.sendFollowUpMessage(
-        typeof message === "string" ? message : message?.prompt || "",
+        typeof message === "string" ? message : message?.prompt || ""
       );
     },
 
@@ -477,7 +477,7 @@ const clampNumber = (value: unknown): number | null => {
           this._pendingCheckoutCalls.set(callId, { resolve, reject });
           window.parent.postMessage(
             { type: "openai:requestCheckout", toolId, callId, session },
-            "*",
+            "*"
           );
           setTimeout(() => {
             if (this._pendingCheckoutCalls.has(callId)) {
@@ -503,7 +503,7 @@ const clampNumber = (value: unknown): number | null => {
         window.addEventListener("message", handler);
         window.parent.postMessage(
           { type: "openai:requestCheckout", callId, session, toolId },
-          "*",
+          "*"
         );
         setTimeout(() => {
           window.removeEventListener("message", handler);
@@ -522,15 +522,13 @@ const clampNumber = (value: unknown): number | null => {
       if (!ALLOWED_TYPES.includes(file.type)) {
         return Promise.reject(
           new Error(
-            `Unsupported file type: ${file.type}. Allowed: ${ALLOWED_TYPES.join(", ")}`,
-          ),
+            `Unsupported file type: ${file.type}. Allowed: ${ALLOWED_TYPES.join(", ")}`
+          )
         );
       }
       if (file.size > MAX_SIZE) {
         return Promise.reject(
-          new Error(
-            `File too large. Maximum size: ${MAX_SIZE / 1024 / 1024}MB`,
-          ),
+          new Error(`File too large. Maximum size: ${MAX_SIZE / 1024 / 1024}MB`)
         );
       }
 
@@ -555,7 +553,7 @@ const clampNumber = (value: unknown): number | null => {
               mimeType: file.type,
               fileName: file.name,
             },
-            "*",
+            "*"
           );
         };
         reader.onerror = () => {
@@ -612,7 +610,7 @@ const clampNumber = (value: unknown): number | null => {
               toolId,
               fileId: options.fileId,
             },
-            "*",
+            "*"
           );
           setTimeout(() => {
             if (this._pendingFileCalls.has(callId)) {
@@ -643,7 +641,7 @@ const clampNumber = (value: unknown): number | null => {
             toolId,
             fileId: options.fileId,
           },
-          "*",
+          "*"
         );
         setTimeout(() => {
           window.removeEventListener("message", handler);
@@ -662,7 +660,7 @@ const clampNumber = (value: unknown): number | null => {
           maxHeight: options.maxHeight,
           toolId,
         },
-        "*",
+        "*"
       );
       return { mode };
     },
@@ -675,7 +673,7 @@ const clampNumber = (value: unknown): number | null => {
       let href: string | undefined;
       if (typeof options === "string") {
         console.warn(
-          "[OpenAI SDK] openExternal(string) is deprecated. Use openExternal({ href: string }) instead.",
+          "[OpenAI SDK] openExternal(string) is deprecated. Use openExternal({ href: string }) instead."
         );
         href = options;
       } else {
@@ -683,7 +681,7 @@ const clampNumber = (value: unknown): number | null => {
       }
       if (!href)
         throw new Error(
-          'href is required for openExternal. Usage: openExternal({ href: "https://..." })',
+          'href is required for openExternal. Usage: openExternal({ href: "https://..." })'
         );
       window.parent.postMessage({ type: "openai:openExternal", href }, "*");
       window.open(href, "_blank", "noopener,noreferrer");
@@ -699,7 +697,7 @@ const clampNumber = (value: unknown): number | null => {
           anchor: opts.anchor,
           template: opts.template,
         },
-        "*",
+        "*"
       );
     },
 
@@ -749,7 +747,7 @@ const clampNumber = (value: unknown): number | null => {
               userAgent: openaiAPI.userAgent,
             },
           },
-        }),
+        })
       );
     } catch (err) {
       console.error("[OpenAI Widget] Failed to dispatch globals event:", err);
@@ -775,7 +773,7 @@ const clampNumber = (value: unknown): number | null => {
         window.dispatchEvent(
           new CustomEvent("openai:set_globals", {
             detail: { globals: { widgetState: newState } },
-          }),
+          })
         );
       } catch (err) {
         // no-op
@@ -850,7 +848,7 @@ const clampNumber = (value: unknown): number | null => {
             try {
               localStorage.setItem(
                 widgetStateKey,
-                JSON.stringify(globals.widgetState),
+                JSON.stringify(globals.widgetState)
               );
             } catch (err) {
               // no-op
@@ -859,7 +857,7 @@ const clampNumber = (value: unknown): number | null => {
         }
         try {
           window.dispatchEvent(
-            new CustomEvent("openai:set_globals", { detail: { globals } }),
+            new CustomEvent("openai:set_globals", { detail: { globals } })
           );
         } catch (err) {
           // no-op
@@ -932,7 +930,7 @@ const clampNumber = (value: unknown): number | null => {
       "[OpenAI Widget CSP Violation]",
       violation.directive,
       ":",
-      violation.blockedUri,
+      violation.blockedUri
     );
     window.parent.postMessage(violation, "*");
   });

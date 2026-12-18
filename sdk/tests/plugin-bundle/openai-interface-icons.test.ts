@@ -86,7 +86,11 @@ describe("OpenAI interface icons", () => {
     const lightOnly = await parsePluginBundle(
       minimalBundle(
         { "assets/icon.png": PNG_BYTES },
-        { extensions: { "com.openai": { interface: { logo: "assets/icon.png" } } } }
+        {
+          extensions: {
+            "com.openai": { interface: { logo: "assets/icon.png" } },
+          },
+        }
       )
     );
     expect(codes(lightOnly.warnings)).toContain(
@@ -125,7 +129,10 @@ describe("OpenAI interface icons", () => {
     expect(parsed.manifest.composerIcon).toBeUndefined();
     expect(parsed.manifest.logoDark).toBe("assets/dark.png");
     expect(codes(parsed.warnings)).toEqual(
-      expect.arrayContaining(["ASSET_CONTENT_MISMATCH", "ASSET_UNSUPPORTED_TYPE"])
+      expect.arrayContaining([
+        "ASSET_CONTENT_MISMATCH",
+        "ASSET_UNSUPPORTED_TYPE",
+      ])
     );
   });
 
@@ -133,7 +140,9 @@ describe("OpenAI interface icons", () => {
     const parsed = await parsePluginBundle(
       minimalBundle(
         {},
-        { interface: { logo: "assets/missing.png", logoDark: "../outside.png" } }
+        {
+          interface: { logo: "assets/missing.png", logoDark: "../outside.png" },
+        }
       )
     );
     expect(parsed.manifest.logo).toBeUndefined();
@@ -159,9 +168,9 @@ describe("icon resolvers", () => {
     expect(
       pluginComposerIconPath({ composerIcon: "c.svg", logo: "l.png" }, "light")
     ).toBe("c.svg");
-    expect(pluginComposerIconPath({ icon: "i.png", logo: "l.png" }, "light")).toBe(
-      "i.png"
-    );
+    expect(
+      pluginComposerIconPath({ icon: "i.png", logo: "l.png" }, "light")
+    ).toBe("i.png");
     expect(
       pluginComposerIconPath({ logo: "l.png", logoDark: "d.png" }, "dark")
     ).toBe("d.png");

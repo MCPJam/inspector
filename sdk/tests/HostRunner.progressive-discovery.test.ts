@@ -50,7 +50,11 @@ function scriptedModel(steps: Step[]) {
       return {
         content: ("calls" in step ? step.calls : [step]).map((call, index) => ({
           type: "tool-call" as const,
-          toolCallId: call.id ?? (index === 0 ? `call-${seen.length}` : `call-${seen.length}-${index}`),
+          toolCallId:
+            call.id ??
+            (index === 0
+              ? `call-${seen.length}`
+              : `call-${seen.length}-${index}`),
           toolName: call.call,
           input: JSON.stringify(call.input),
         })),
@@ -87,7 +91,7 @@ function runner(
   tools: ToolSet | Tool[],
   model: MockLanguageModelV3,
   progressiveToolDiscoveryWhenUnset?: "auto",
-  runUnloadedToolCalls?: boolean,
+  runUnloadedToolCalls?: boolean
 ) {
   const host = new Host({
     style: "claude",
@@ -119,17 +123,31 @@ const META = ["load_mcp_tools", "search_mcp_tools"];
 
 describe("HostRunner progressive tool discovery", () => {
   it("reports a name refusal once and still fails the eval", async () => {
-    const capture = vi.spyOn(sentry, "captureMessage").mockResolvedValue(undefined);
+    const capture = vi
+      .spyOn(sentry, "captureMessage")
+      .mockResolvedValue(undefined);
     try {
       const model = new MockLanguageModelV3({
-        doGenerate: async () => { throw new Error("tools.0.name: must match pattern (private)"); },
+        doGenerate: async () => {
+          throw new Error("tools.0.name: must match pattern (private)");
+        },
       });
       const result = await runner(false, makeTools(1), model).run("test");
       expect(result.hasError()).toBe(true);
-      expect(capture.mock.calls).toEqual([["MCPJam tool name rejected", {
-        level: "error",
-        tags: {surface: "tool_naming", tool_provider: "anthropic", tool_harness: "direct", tool_restriction: "characters"},
-      }]]);
+      expect(capture.mock.calls).toEqual([
+        [
+          "MCPJam tool name rejected",
+          {
+            level: "error",
+            tags: {
+              surface: "tool_naming",
+              tool_provider: "anthropic",
+              tool_harness: "direct",
+              tool_restriction: "characters",
+            },
+          },
+        ],
+      ]);
     } finally {
       capture.mockRestore();
     }
@@ -227,9 +245,13 @@ describe("HostRunner progressive tool discovery", () => {
       { call: "ctrl_tool_7", input: { id: "x" } },
       { text: "Record found." },
     ]);
-    const result = await runner(true, makeTools(30, ran), model, undefined, false).run(
-      "Look up record x"
-    );
+    const result = await runner(
+      true,
+      makeTools(30, ran),
+      model,
+      undefined,
+      false
+    ).run("Look up record x");
 
     expect(seen).toHaveLength(5);
     expect(ran).toEqual(["ctrl_tool_7"]);
@@ -247,33 +269,55 @@ describe("HostRunner progressive tool discovery", () => {
       { call: "ctrl_tool_7", input: { id: "x" } },
       { text: "Recovered." },
     ]);
-    const result = await runner(true, makeTools(30, ran), model).run("Find record x");
-    expect(seen.every(step => !step.tools.includes("ctrl_tool_7"))).toBe(true);
+    const result = await runner(true, makeTools(30, ran), model).run(
+      "Find record x"
+    );
+    expect(seen.every((step) => !step.tools.includes("ctrl_tool_7"))).toBe(
+      true
+    );
     expect(ran).toEqual(["ctrl_tool_7"]);
     expect(result.toolsCalled()).toEqual(["ctrl_tool_7"]);
-    expect(JSON.stringify(result.getMessages())).toContain('"rejectedToolCall":true');
+    expect(JSON.stringify(result.getMessages())).toContain(
+      '"rejectedToolCall":true'
+    );
   });
 
-  it.each(["load-first", "call-first"])("preserves both calls in a parallel %s batch", async order => {
-    const ran: string[] = [];
-    const load = { call: "load_mcp_tools", input: { names: ["ctrl_tool_7"] } };
-    const invoke = { call: "ctrl_tool_7", input: { id: "value" } };
-    const { model, seen } = scriptedModel([{ calls: order === "load-first" ? [load, invoke] : [invoke, load] }, { text: "done" }]);
-    const result = await runner(true, makeTools(30, ran), model).run("Look up a record");
-    expect(seen[0].tools).toEqual(META);
-    expect(seen[1].tools).toContain("ctrl_tool_7");
-    expect(ran).toEqual(["ctrl_tool_7"]);
-    expect(result.toolsCalled().sort()).toEqual(["ctrl_tool_7", "load_mcp_tools"]);
-  });
+  it.each(["load-first", "call-first"])(
+    "preserves both calls in a parallel %s batch",
+    async (order) => {
+      const ran: string[] = [];
+      const load = {
+        call: "load_mcp_tools",
+        input: { names: ["ctrl_tool_7"] },
+      };
+      const invoke = { call: "ctrl_tool_7", input: { id: "value" } };
+      const { model, seen } = scriptedModel([
+        { calls: order === "load-first" ? [load, invoke] : [invoke, load] },
+        { text: "done" },
+      ]);
+      const result = await runner(true, makeTools(30, ran), model).run(
+        "Look up a record"
+      );
+      expect(seen[0].tools).toEqual(META);
+      expect(seen[1].tools).toContain("ctrl_tool_7");
+      expect(ran).toEqual(["ctrl_tool_7"]);
+      expect(result.toolsCalled().sort()).toEqual([
+        "ctrl_tool_7",
+        "load_mcp_tools",
+      ]);
+    }
+  );
 
   it("keeps the loaded tool's original validation behavior", async () => {
     const ran: string[] = [];
     const { model } = scriptedModel([
-      {call: "load_mcp_tools", input: {names: ["ctrl_tool_7"]}},
-      {call: "ctrl_tool_7", input: {id: 7}},
-      {text: "done"},
+      { call: "load_mcp_tools", input: { names: ["ctrl_tool_7"] } },
+      { call: "ctrl_tool_7", input: { id: 7 } },
+      { text: "done" },
     ]);
-    await runner(true, makeTools(30, ran), model).run("Load and call a record tool");
+    await runner(true, makeTools(30, ran), model).run(
+      "Load and call a record tool"
+    );
     expect(ran).toEqual(["ctrl_tool_7"]);
   });
 
@@ -282,46 +326,80 @@ describe("HostRunner progressive tool discovery", () => {
     const tools = { "files/read": makeTools(1).ctrl_tool_0 };
     const result = await runner(false, tools, model).run("Say hi");
     expect(result.toolsCalled()).toEqual([]);
-    expect(result.getSpans().find((span) => span.category === "llm")?.toolRenames).toEqual([
-      { originalName: "files/read", modelName: "files_read", reasons: ["slashes", "rule-anthropic"] },
+    expect(
+      result.getSpans().find((span) => span.category === "llm")?.toolRenames
+    ).toEqual([
+      {
+        originalName: "files/read",
+        modelName: "files_read",
+        reasons: ["slashes", "rule-anthropic"],
+      },
     ]);
   });
 
   it("restores a deferred provider alias even when a safe tool owns the unsuffixed name", async () => {
     const ran: string[] = [];
     const handlers = makeTools(2, ran);
-    const {model, seen} = scriptedModel([{call:"cart_add_2",input:{}},{text:"done"}]);
-    const result = await runner(true, {"cart.add":handlers.ctrl_tool_0,cart_add:handlers.ctrl_tool_1},model).run("Add to cart");
+    const { model, seen } = scriptedModel([
+      { call: "cart_add_2", input: {} },
+      { text: "done" },
+    ]);
+    const result = await runner(
+      true,
+      { "cart.add": handlers.ctrl_tool_0, cart_add: handlers.ctrl_tool_1 },
+      model
+    ).run("Add to cart");
     expect(seen[0].tools).toEqual(META);
     expect(ran).toEqual(["ctrl_tool_0"]);
     expect(result.toolsCalled()).toEqual(["cart.add"]);
   });
   it("counts MCP receipts and attributes a later server error by call ID", async () => {
     const received: unknown[] = [];
-    const server = new Server({ name: "receiver", version: "1" }, { capabilities: { tools: {} } });
-    server.setRequestHandler(CallToolRequestSchema, async ({params}) => {
+    const server = new Server(
+      { name: "receiver", version: "1" },
+      { capabilities: { tools: {} } }
+    );
+    server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       received.push(params.arguments);
       const failed = params.arguments?.message === "fail";
-      return { isError: failed, content: [{ type: "text", text: failed ? "receiver failed" : "ok" }] };
+      return {
+        isError: failed,
+        content: [{ type: "text", text: failed ? "receiver failed" : "ok" }],
+      };
     });
     const client = new Client({ name: "host", version: "1" });
-    const [hostTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const [hostTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
     try {
       await client.connect(hostTransport);
-      const schema = jsonSchema<{message: string}>({type: "object", required: ["message"], properties: {message: {type: "string"}}});
-      const tools = {echo: dynamicTool({inputSchema: schema,
-        execute: async input => client.callTool({name: "echo", arguments: input as {message: string}})})};
-      const {model, seen} = scriptedModel([
-        {call: "echo", input: {}}, {call: "echo", input: {message: "ok"}},
-        {call: "echo", input: {message: "fail"}}, {text: "done"}
+      const schema = jsonSchema<{ message: string }>({
+        type: "object",
+        required: ["message"],
+        properties: { message: { type: "string" } },
+      });
+      const tools = {
+        echo: dynamicTool({
+          inputSchema: schema,
+          execute: async (input) =>
+            client.callTool({
+              name: "echo",
+              arguments: input as { message: string },
+            }),
+        }),
+      };
+      const { model, seen } = scriptedModel([
+        { call: "echo", input: {} },
+        { call: "echo", input: { message: "ok" } },
+        { call: "echo", input: { message: "fail" } },
+        { text: "done" },
       ]);
       const result = await runner(true, tools, model).run("echo");
-      expect(received).toEqual([{message: "ok"}, {message: "fail"}]);
-      expect(seen.every(step => !step.tools.includes("echo"))).toBe(true);
+      expect(received).toEqual([{ message: "ok" }, { message: "fail" }]);
+      expect(seen.every((step) => !step.tools.includes("echo"))).toBe(true);
       expect(result.toolsCalled()).toEqual(["echo", "echo"]);
       expect(extractToolErrors(result.getMessages())).toEqual([
-        expect.objectContaining({toolCallId: "call-3", toolName: "echo"}),
+        expect.objectContaining({ toolCallId: "call-3", toolName: "echo" }),
       ]);
     } finally {
       await client.close();
@@ -441,14 +519,16 @@ it("gives a dispatched retry and the next prompt their own IDs", async () => {
   const host = runner(false, tools, model);
   const first = await host.run("First prompt");
   const next = await host.run("Second prompt", { context: [first] });
-  const calls = [...first.getMessages(), ...next.getMessages()].flatMap((msg) =>
-    msg.role === "assistant" && Array.isArray(msg.content)
-      ? msg.content.filter((part) => part.type === "tool-call")
-      : []
+  const calls = [...first.getMessages(), ...next.getMessages()].flatMap(
+    (msg) =>
+      msg.role === "assistant" && Array.isArray(msg.content)
+        ? msg.content.filter((part) => part.type === "tool-call")
+        : []
   );
   expect(new Set(calls.map((part) => part.toolCallId)).size).toBe(3);
-  expect(calls.map((part) => part.providerOptions?.mcpjam?.rejectedToolCall))
-    .toEqual([true, undefined, undefined]);
+  expect(
+    calls.map((part) => part.providerOptions?.mcpjam?.rejectedToolCall)
+  ).toEqual([true, undefined, undefined]);
   expect(first.toolsCalled()).toEqual(["ctrl_tool_0"]);
   expect(next.toolsCalled()).toEqual(["ctrl_tool_0"]);
 });

@@ -1,4 +1,7 @@
-import { validateModelSelection, type ModelSelection } from './host-config/model-selection.js';
+import {
+  validateModelSelection,
+  type ModelSelection,
+} from "./host-config/model-selection.js";
 import { aiRequestHeaders } from "./ai-request-headers.js";
 /**
  * MCPJam-hosted inference for evals that run OUTSIDE the platform.
@@ -500,8 +503,19 @@ export class McpjamLeaseClient {
     this.extraHeaders = { ...(options.headers ?? {}) };
     this.project = options.project;
     this.model = options.model;
-    const parsed = validateModelSelection(options.modelSelection ?? {source: "hosted", modelId: options.model, fallback: {provider: "none", model: "none"}});
-    if (!parsed.ok || parsed.selection.modelId !== options.model || parsed.selection.source !== "hosted") throw new Error("A hosted lease selection must name the leased model.");
+    const parsed = validateModelSelection(
+      options.modelSelection ?? {
+        source: "hosted",
+        modelId: options.model,
+        fallback: { provider: "none", model: "none" },
+      }
+    );
+    if (
+      !parsed.ok ||
+      parsed.selection.modelId !== options.model ||
+      parsed.selection.source !== "hosted"
+    )
+      throw new Error("A hosted lease selection must name the leased model.");
     this.modelSelection = parsed.selection;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.proxyFetch = this.proxyFetch.bind(this);
@@ -647,7 +661,13 @@ export class McpjamLeaseClient {
       this.fetchImpl(url, {
         method: "POST",
         headers: await this.platformHeaders(),
-        body: JSON.stringify({ model: this.model, modelSelection: this.modelSelection, ...(this.modelSelection.settings?.reasoningEffort ? {reasoningEffort: this.modelSelection.settings.reasoningEffort} : {}) }),
+        body: JSON.stringify({
+          model: this.model,
+          modelSelection: this.modelSelection,
+          ...(this.modelSelection.settings?.reasoningEffort
+            ? { reasoningEffort: this.modelSelection.settings.reasoningEffort }
+            : {}),
+        }),
         signal,
         ...McpjamLeaseClient.NO_REDIRECTS,
       });

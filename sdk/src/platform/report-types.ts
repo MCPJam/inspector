@@ -202,7 +202,11 @@ export interface PlatformReport extends PlatformReportSummary {
   /** Pages as of this read. Checkpoint write responses can omit the source list. */
   sources?: PlatformReportSource[];
   /** Billed coverage searches and page reads. */
-  coverageSpend: { searches: number; pageReads: number; costUsd: number } | null;
+  coverageSpend: {
+    searches: number;
+    pageReads: number;
+    costUsd: number;
+  } | null;
   /** What is still keeping the report from drafting, as of the last check. */
   waitingFor: EvaluationReportWaitingFor[] | null;
   /** When the swarm sessions settled, in epoch milliseconds. */

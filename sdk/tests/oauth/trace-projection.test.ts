@@ -42,10 +42,10 @@ describe("OAuth trace projection", () => {
     });
 
     const registrationStep = snapshot.steps.find(
-      (step) => step.step === "request_client_registration",
+      (step) => step.step === "request_client_registration"
     );
     const authorizationStep = snapshot.steps.find(
-      (step) => step.step === "authorization_request",
+      (step) => step.step === "authorization_request"
     );
 
     expect(registrationStep).toMatchObject({
@@ -79,10 +79,10 @@ describe("OAuth trace projection", () => {
     });
 
     const pkceStep = snapshot.steps.find(
-      (step) => step.step === "generate_pkce_parameters",
+      (step) => step.step === "generate_pkce_parameters"
     );
     const codeStep = snapshot.steps.find(
-      (step) => step.step === "received_authorization_code",
+      (step) => step.step === "received_authorization_code"
     );
 
     expect(pkceStep?.details).toMatchObject({
@@ -128,13 +128,17 @@ describe("OAuth trace projection", () => {
 
     const serialized = JSON.stringify(snapshot);
     expect(serialized).not.toContain("cs_supersecretvalue1234567890");
-    expect(serialized).not.toContain("ntn_supersecretaccesstokenvalue1234567890");
+    expect(serialized).not.toContain(
+      "ntn_supersecretaccesstokenvalue1234567890"
+    );
     expect(snapshot.error).toContain("client_secret=[redacted]");
     // The message must stay a readable string, not be reshaped into an object.
     expect(typeof snapshot.error).toBe("string");
     expect(snapshot.error).toContain("Token request failed: invalid_client");
 
-    const tokenStep = snapshot.steps.find((step) => step.step === "token_request");
+    const tokenStep = snapshot.steps.find(
+      (step) => step.step === "token_request"
+    );
     expect(tokenStep?.error).toContain("Bearer [redacted]");
   });
 
@@ -179,12 +183,12 @@ describe("OAuth trace projection", () => {
     });
 
     const tokenStep = snapshot.steps.find(
-      (step) => step.step === "token_request",
+      (step) => step.step === "token_request"
     );
     expect(tokenStep?.status).toBe("error");
     expect(tokenStep?.error).toContain("client_secret=[redacted]");
     expect(JSON.stringify(snapshot)).not.toContain(
-      "cs_stateerrorfallback1234567890",
+      "cs_stateerrorfallback1234567890"
     );
   });
 
@@ -221,7 +225,7 @@ describe("OAuth trace projection", () => {
     });
 
     const tokenStep = snapshot.steps.find(
-      (step) => step.step === "token_request",
+      (step) => step.step === "token_request"
     );
     expect(tokenStep?.error).toBe(raw);
   });
@@ -276,7 +280,7 @@ describe("OAuth trace projection", () => {
     });
 
     const step = snapshot.steps.find(
-      (entry) => entry.step === "request_client_registration",
+      (entry) => entry.step === "request_client_registration"
     );
     expect(step?.error?.length).toBe(500);
     expect(snapshot.httpHistory[0]?.response?.body).toBe(page);
@@ -319,11 +323,11 @@ describe("OAuth trace projection", () => {
       });
 
       const step = snapshot.steps.find(
-        (entry) => entry.step === "request_client_registration",
+        (entry) => entry.step === "request_client_registration"
       );
       expect(step?.error).toBe(
-        "invalid_client_metadata: redirect_uris is invalid: - must be absolute - must be https",
+        "invalid_client_metadata: redirect_uris is invalid: - must be absolute - must be https"
       );
-    },
+    }
   );
 });

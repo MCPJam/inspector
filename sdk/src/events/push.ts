@@ -26,8 +26,15 @@
  *     `_meta["io.modelcontextprotocol/subscriptionId"]`.
  */
 
-import { computePollBatchId, computeBackoffMs, classifyStepFailure } from "./coordinator.js";
-import { normalizeCursor, EVENTS_SUBSCRIPTION_ID_META_KEY } from "../mcp-client-manager/events-ext-schemas.js";
+import {
+  computePollBatchId,
+  computeBackoffMs,
+  classifyStepFailure,
+} from "./coordinator.js";
+import {
+  normalizeCursor,
+  EVENTS_SUBSCRIPTION_ID_META_KEY,
+} from "../mcp-client-manager/events-ext-schemas.js";
 import {
   EventsActiveNotificationMethod,
   EventsErrorNotificationMethod,
@@ -76,7 +83,10 @@ export interface PushConnectionPort {
   /** Register one handler for a notification method; returns an unregister. */
   onNotification(
     method: string,
-    handler: (notification: { method: string; params?: Record<string, unknown> }) => void
+    handler: (notification: {
+      method: string;
+      params?: Record<string, unknown>;
+    }) => void
   ): () => void;
 }
 
@@ -84,11 +94,16 @@ export interface PushStreamCallbacks {
   /** A cursor that is safe to persist (the inbox holds everything before it). */
   onCursor?(cursor: string | null): void;
   onState?(state: {
-    observedState: "active" | "pending" | "terminated" | "paused_auth" | "error";
+    observedState:
+      "active" | "pending" | "terminated" | "paused_auth" | "error";
     failure?: SubscriptionFailure;
   }): void;
   /** Each (re)connection, for diagnostics. */
-  onOpen?(info: { attempt: number; cursor: string | null; reason: string }): void;
+  onOpen?(info: {
+    attempt: number;
+    cursor: string | null;
+    reason: string;
+  }): void;
 }
 
 export interface EventsPushRuntimeOptions {
@@ -151,7 +166,10 @@ export class EventsPushRuntime {
   }
 
   /** Open (and keep open) a push stream for `record`. */
-  start(record: SubscriptionRecord, callbacks: PushStreamCallbacks = {}): PushStreamHandle {
+  start(
+    record: SubscriptionRecord,
+    callbacks: PushStreamCallbacks = {}
+  ): PushStreamHandle {
     this.ensureHandlers();
     this.stopStream(record.id);
     const state: StreamState = {
@@ -191,8 +209,12 @@ export class EventsPushRuntime {
 
   private ensureHandlers(): void {
     if (this.unregisterHandlers.length > 0) return;
-    const sort = (notification: { method: string; params?: Record<string, unknown> }) => {
-      const meta = notification.params?._meta as Record<string, unknown> | undefined;
+    const sort = (notification: {
+      method: string;
+      params?: Record<string, unknown>;
+    }) => {
+      const meta = notification.params?._meta as
+        Record<string, unknown> | undefined;
       const id = meta?.[EVENTS_SUBSCRIPTION_ID_META_KEY];
       if (typeof id !== "string" && typeof id !== "number") return;
       const state = this.byRequestId.get(String(id));
@@ -216,7 +238,9 @@ export class EventsPushRuntime {
       EventsErrorNotificationMethod,
       EventsTerminatedNotificationMethod,
     ]) {
-      this.unregisterHandlers.push(this.options.port.onNotification(method, sort));
+      this.unregisterHandlers.push(
+        this.options.port.onNotification(method, sort)
+      );
     }
   }
 
@@ -227,7 +251,11 @@ export class EventsPushRuntime {
     // A new request gets a new grant; until then the default applies.
     state.grantedHeartbeatMs = undefined;
     state.attempts += 1;
-    state.callbacks.onOpen?.({ attempt: state.attempts, cursor: state.cursor, reason });
+    state.callbacks.onOpen?.({
+      attempt: state.attempts,
+      cursor: state.cursor,
+      reason,
+    });
     this.armLiveness(state);
     // Deliberate rollover: reopen before the finite request timer can fire.
     state.rolloverTimer = setTimeout(() => {
@@ -239,21 +267,28 @@ export class EventsPushRuntime {
         name: state.record.eventName,
         arguments: state.record.arguments,
         cursor: state.cursor,
-        ...(state.record.maxAgeMs !== undefined ? { maxAgeMs: state.record.maxAgeMs } : {}),
+        ...(state.record.maxAgeMs !== undefined
+          ? { maxAgeMs: state.record.maxAgeMs }
+          : {}),
       },
       {
         signal: controller.signal,
         // A safety margin past the rollover, so the rollover always wins.
         timeout: Math.min(this.rolloverMs + 60_000, MAX_TIMER_MS),
         onRequestId: (id) => {
-          if (state.requestId !== undefined) this.byRequestId.delete(String(state.requestId));
+          if (state.requestId !== undefined)
+            this.byRequestId.delete(String(state.requestId));
           state.requestId = id;
           this.byRequestId.set(String(id), state);
         },
         onRequestStreamEnd: () => {
           ended = true;
           if (state.controller === controller) {
-            this.reconnect(state, "stream_ended_without_result", this.backoff(state));
+            this.reconnect(
+              state,
+              "stream_ended_without_result",
+              this.backoff(state)
+            );
           }
         },
       }
@@ -266,7 +301,12 @@ export class EventsPushRuntime {
         }
       },
       (error: unknown) => {
-        if (state.stopped || state.controller !== controller || controller.signal.aborted) return;
+        if (
+          state.stopped ||
+          state.controller !== controller ||
+          controller.signal.aborted
+        )
+          return;
         const failure = classifyStepFailure("events/stream", error, this.now());
         if (failure.authLost) {
           state.callbacks.onState?.({ observedState: "paused_auth", failure });
@@ -347,11 +387,17 @@ export class EventsPushRuntime {
       case EventsActiveNotificationMethod: {
         state.failures = 0;
         const granted = params.heartbeatMs;
-        if (typeof granted === "number" && Number.isFinite(granted) && granted > 0) {
+        if (
+          typeof granted === "number" &&
+          Number.isFinite(granted) &&
+          granted > 0
+        ) {
           state.grantedHeartbeatMs = Math.max(granted, MIN_HEARTBEAT_MS);
           this.armLiveness(state);
         }
-        const cursor = normalizeCursor(params.cursor as string | null | undefined);
+        const cursor = normalizeCursor(
+          params.cursor as string | null | undefined
+        );
         if (params.truncated === true) {
           const journalled = await this.append(
             state,
@@ -367,7 +413,10 @@ export class EventsPushRuntime {
         return;
       }
       case EventsHeartbeatNotificationMethod:
-        this.advance(state, normalizeCursor(params.cursor as string | null | undefined));
+        this.advance(
+          state,
+          normalizeCursor(params.cursor as string | null | undefined)
+        );
         return;
       case EventsEventNotificationMethod: {
         let event;
@@ -377,7 +426,12 @@ export class EventsPushRuntime {
         } catch {
           return; // Malformed frame: not journalled as an event, stream stays up.
         }
-        const accepted = await this.append(state, controller, [event], `event:${event.eventId}`);
+        const accepted = await this.append(
+          state,
+          controller,
+          [event],
+          `event:${event.eventId}`
+        );
         if (accepted) this.advance(state, normalizeCursor(event.cursor));
         return;
       }
@@ -387,14 +441,21 @@ export class EventsPushRuntime {
           observedState: "active",
           failure: {
             kind: "stream_error",
-            message: String((params.error as { message?: unknown } | undefined)?.message ?? "error"),
+            message: String(
+              (params.error as { message?: unknown } | undefined)?.message ??
+                "error"
+            ),
             at: this.now(),
             retryable: true,
           },
         });
         return;
       case EventsTerminatedNotificationMethod: {
-        const error = params.error as { code: number; message: string; data?: unknown };
+        const error = params.error as {
+          code: number;
+          message: string;
+          data?: unknown;
+        };
         await this.append(
           state,
           controller,
@@ -454,7 +515,11 @@ export class EventsPushRuntime {
       // already superseded while the append was in flight is left alone.
       if (state.controller !== controller) return false;
       if (error instanceof InboxBackpressureError) {
-        this.reconnect(state, "inbox_backpressure", Math.max(error.retryAfterMs, 1_000));
+        this.reconnect(
+          state,
+          "inbox_backpressure",
+          Math.max(error.retryAfterMs, 1_000)
+        );
       } else {
         state.failures += 1;
         this.reconnect(state, "inbox_error", this.backoff(state));
@@ -476,18 +541,25 @@ export function createManagerPushPort(
     addNotificationHandler(
       serverId: string,
       method: string,
-      handler: (notification: { method: string; params?: Record<string, unknown> }) => void
+      handler: (notification: {
+        method: string;
+        params?: Record<string, unknown>;
+      }) => void
     ): void;
     removeNotificationHandler(
       serverId: string,
       method: string,
-      handler: (notification: { method: string; params?: Record<string, unknown> }) => void
+      handler: (notification: {
+        method: string;
+        params?: Record<string, unknown>;
+      }) => void
     ): void;
   },
   serverId: string
 ): PushConnectionPort {
   return {
-    openStream: (params, options) => manager.openEventsStream(serverId, params, options),
+    openStream: (params, options) =>
+      manager.openEventsStream(serverId, params, options),
     onNotification: (method, handler) => {
       manager.addNotificationHandler(serverId, method, handler);
       return () => manager.removeNotificationHandler(serverId, method, handler);

@@ -53,19 +53,28 @@ function bearer(
       on("no-resource-metadata") ? undefined : input.resourceMetadata,
     ],
   ];
-  const sent = params.flatMap(([key, value]) => (value ? [`${key}=${quote(value)}`] : []));
+  const sent = params.flatMap(([key, value]) =>
+    value ? [`${key}=${quote(value)}`] : []
+  );
   // A challenge with no parameters is the bare scheme, as `bare-challenge` sends it.
   return sent.length ? `Bearer ${sent.join(", ")}` : "Bearer";
 }
 
-function http(status: 401 | 403, input: MockChallengeInput, error?: string): MockHttpChallenge {
+function http(
+  status: 401 | 403,
+  input: MockChallengeInput,
+  error?: string
+): MockHttpChallenge {
   const on = (id: MockAuthFaultId) => mockAuthFaultOn(input.faults, id);
   const shortfall = error === "insufficient_scope";
   const sent = shortfall && on("insufficient-scope-as-401") ? 401 : status;
   const withScope =
     !(sent === 401 && on("no-scope-in-challenge")) &&
     !(shortfall && on("no-scope-in-403"));
-  const body = { error: error ?? "invalid_token", ...(input.description && { error_description: input.description }) };
+  const body = {
+    error: error ?? "invalid_token",
+    ...(input.description && { error_description: input.description }),
+  };
   if (sent === 401 && on("no-challenge-header")) return { status: sent, body };
   const wwwAuthenticate =
     sent === 401 && on("bare-challenge")
@@ -75,7 +84,9 @@ function http(status: 401 | 403, input: MockChallengeInput, error?: string): Moc
 }
 
 /** The 401 for a request with no token (no error code, as RFC 6750 asks) or one the mock refuses (`invalid_token`). */
-export function unauthorizedChallenge(input: MockChallengeInput & { invalidToken?: boolean }): MockHttpChallenge {
+export function unauthorizedChallenge(
+  input: MockChallengeInput & { invalidToken?: boolean }
+): MockHttpChallenge {
   return http(401, input, input.invalidToken ? "invalid_token" : undefined);
 }
 
@@ -83,7 +94,9 @@ export function unauthorizedChallenge(input: MockChallengeInput & { invalidToken
  * The 403 for a token that lacks scopes. `scopes` names those the call needs
  * plus those granted. `insufficient-scope-as-401` sends it as a 401.
  */
-export function insufficientScopeChallenge(input: MockChallengeInput): MockHttpChallenge {
+export function insufficientScopeChallenge(
+  input: MockChallengeInput
+): MockHttpChallenge {
   return http(403, input, "insufficient_scope");
 }
 
@@ -92,7 +105,9 @@ export function insufficientScopeChallenge(input: MockChallengeInput): MockHttpC
  * one-item list (one string under `challenge-as-string`). The text always
  * carries `description`; `no-error-description` drops it from the challenge.
  */
-export function toolResultChallenge(input: MockChallengeInput & { description: string }) {
+export function toolResultChallenge(
+  input: MockChallengeInput & { description: string }
+) {
   const on = (id: MockAuthFaultId) => mockAuthFaultOn(input.faults, id);
   const description = on("no-error-description")
     ? undefined

@@ -83,7 +83,7 @@ const XML10_INVALID_RE =
 function escapeXml(value: string): string {
   if (XML10_INVALID_RE.test(value)) {
     throw new Error(
-      "SAML assertion value contains characters not permitted in XML 1.0",
+      "SAML assertion value contains characters not permitted in XML 1.0"
     );
   }
   return value
@@ -292,7 +292,7 @@ function selectExactlyOne(
 function directChildElements(
   parent: Element,
   localName: string,
-  namespaceUri: string,
+  namespaceUri: string
 ): Element[] {
   const out: Element[] = [];
   const kids = parent.childNodes;

@@ -14,7 +14,11 @@ export const PROJECT = {
   updatedAt: 2,
 };
 
-export const PROJECT_INFO = { id: "project-1", name: "Acme", organizationId: "org-a" };
+export const PROJECT_INFO = {
+  id: "project-1",
+  name: "Acme",
+  organizationId: "org-a",
+};
 
 const SERVERS = [
   {
@@ -24,7 +28,12 @@ const SERVERS = [
     transportType: "http",
     url: "https://mcp.example.com/mcp",
   },
-  { id: "server-2", name: "local", projectId: PROJECT.id, transportType: "stdio" },
+  {
+    id: "server-2",
+    name: "local",
+    projectId: PROJECT.id,
+    transportType: "stdio",
+  },
 ];
 
 export const BASE = "/api/v1/projects/project-1/directory-submissions";

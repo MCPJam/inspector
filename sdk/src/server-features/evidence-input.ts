@@ -42,7 +42,9 @@ function str(value: unknown): string | undefined {
 }
 
 function num(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
 }
 
 export interface StoredServerEvidence {
@@ -86,13 +88,16 @@ export interface SelectedServerEvidence {
   contexts: readonly EvidenceContextOption[];
 }
 
-export function parseCaptureContext(value: unknown): CaptureContext | undefined {
+export function parseCaptureContext(
+  value: unknown
+): CaptureContext | undefined {
   if (!isRecord(value)) return undefined;
   const era = value.era;
   const context: CaptureContext = {
     transport: normalizeCaptureTransport(value.transport),
   };
-  if (era === "legacy" || era === "modern" || era === "unknown") context.era = era;
+  if (era === "legacy" || era === "modern" || era === "unknown")
+    context.era = era;
   for (const key of [
     "protocolVersion",
     "clientCapabilitiesHash",
@@ -106,7 +111,7 @@ export function parseCaptureContext(value: unknown): CaptureContext | undefined 
   }
   if (Array.isArray(value.clientExtensions)) {
     context.clientExtensions = value.clientExtensions.filter(
-      (entry): entry is string => typeof entry === "string",
+      (entry): entry is string => typeof entry === "string"
     );
   }
   return context;
@@ -149,13 +154,18 @@ function probeValues(value: unknown): Record<string, ProbeValue> {
 }
 
 function probeChecks(
-  value: unknown,
+  value: unknown
 ): Partial<Record<ConformanceCheckRef, CheckStatus>> | undefined {
   if (!isRecord(value)) return undefined;
   const out: Partial<Record<ConformanceCheckRef, CheckStatus>> = {};
   for (const [ref, status] of Object.entries(value)) {
     if (!isConformanceCheckRef(ref)) continue;
-    if (status === "passed" || status === "failed" || status === "skipped" || status === "warned")
+    if (
+      status === "passed" ||
+      status === "failed" ||
+      status === "skipped" ||
+      status === "warned"
+    )
       out[ref] = status;
   }
   return out;
@@ -163,14 +173,20 @@ function probeChecks(
 
 function parseProbe(value: Rec): ProbeSummary | undefined {
   const at = num(value.at);
-  if (!isProbeId(value.probeId) || !isProbeStatus(value.status) || at === undefined)
+  if (
+    !isProbeId(value.probeId) ||
+    !isProbeStatus(value.status) ||
+    at === undefined
+  )
     return undefined;
   const coverage = value.coverage;
   return {
     probeId: value.probeId,
     status: value.status,
     coverage:
-      coverage === "complete" || coverage === "partial" ? coverage : "not-captured",
+      coverage === "complete" || coverage === "partial"
+        ? coverage
+        : "not-captured",
     at,
     detail: str(value.detail),
     // Keys were written by the probe runner against `ProbeValueKeysMap`;
@@ -212,7 +228,12 @@ function parseObservation(value: Rec): FeatureObservation | undefined {
   const count = num(value.count);
   const firstSeenAt = num(value.firstSeenAt);
   const lastSeenAt = num(value.lastSeenAt);
-  if (!featureId || count === undefined || firstSeenAt === undefined || lastSeenAt === undefined)
+  if (
+    !featureId ||
+    count === undefined ||
+    firstSeenAt === undefined ||
+    lastSeenAt === undefined
+  )
     return undefined;
   return {
     featureId,
@@ -233,16 +254,21 @@ function probeRunAttempt(row: Rec | undefined): CaptureAttempt | undefined {
   const at = num(row?.lastAttemptAt);
   const error = str(row?.lastAttemptError);
   if (at === undefined) return undefined;
-  if (error === undefined && row?.lastAttemptStatus !== "failed") return undefined;
+  if (error === undefined && row?.lastAttemptStatus !== "failed")
+    return undefined;
   return { status: error === "list_failed" ? "partial" : "failed", at, error };
 }
 
 /** Every context that has evidence, newest first. */
 export function listEvidenceContexts(
-  stored: StoredServerEvidence,
+  stored: StoredServerEvidence
 ): EvidenceContextOption[] {
   const byHash = new Map<string, EvidenceContextOption>();
-  const note = (hash: string | undefined, context: unknown, at: number | undefined) => {
+  const note = (
+    hash: string | undefined,
+    context: unknown,
+    at: number | undefined
+  ) => {
     if (!hash) return;
     const existing = byHash.get(hash);
     const parsed = parseCaptureContext(context);
@@ -252,11 +278,13 @@ export function listEvidenceContexts(
       updatedAt: Math.max(existing?.updatedAt ?? 0, at ?? 0) || undefined,
     });
   };
-  const inspection = isRecord(stored.inspection) ? stored.inspection : undefined;
+  const inspection = isRecord(stored.inspection)
+    ? stored.inspection
+    : undefined;
   note(
     str(inspection?.latestCaptureContextHash),
     inspection?.latestCaptureContext,
-    num(inspection?.latestCapturedAt),
+    num(inspection?.latestCapturedAt)
   );
   for (const row of records(stored.probeResults)) {
     note(str(row.contextHash), row.captureContext, num(row.updatedAt));
@@ -265,7 +293,7 @@ export function listEvidenceContexts(
     note(str(row.contextHash), undefined, num(row.lastSeenAt));
   }
   return [...byHash.values()].sort(
-    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
+    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
   );
 }
 
@@ -278,18 +306,25 @@ export function selectServerEvidence(
     configured?: readonly FeatureSetupKind[];
     setupOffered?: readonly FeatureSetupKind[];
     checksOffered?: readonly ConformanceSuiteKey[];
-  },
+  }
 ): SelectedServerEvidence {
   const contexts = listEvidenceContexts(stored);
-  const inspection = isRecord(stored.inspection) ? stored.inspection : undefined;
+  const inspection = isRecord(stored.inspection)
+    ? stored.inspection
+    : undefined;
   const inspectionHash = str(inspection?.latestCaptureContextHash);
-  const contextHash = options.contextHash ?? inspectionHash ?? contexts[0]?.contextHash;
-  const context = contexts.find((option) => option.contextHash === contextHash)?.context;
+  const contextHash =
+    options.contextHash ?? inspectionHash ?? contexts[0]?.contextHash;
+  const context = contexts.find(
+    (option) => option.contextHash === contextHash
+  )?.context;
 
   // A legacy inspection has no context; show it only when nothing else is known.
   const useInspection =
     inspection !== undefined &&
-    (inspectionHash ? inspectionHash === contextHash : contextHash === undefined);
+    (inspectionHash
+      ? inspectionHash === contextHash
+      : contextHash === undefined);
   const surface = useInspection
     ? toDeclaredSurface({
         snapshot: inspection.snapshot,
@@ -297,10 +332,12 @@ export function selectServerEvidence(
         redaction: inspection.redaction,
       })
     : undefined;
-  const capturedAt = useInspection ? num(inspection?.latestCapturedAt) : undefined;
+  const capturedAt = useInspection
+    ? num(inspection?.latestCapturedAt)
+    : undefined;
 
   const probeRow = records(stored.probeResults).find(
-    (row) => str(row.contextHash) === contextHash,
+    (row) => str(row.contextHash) === contextHash
   );
   const probes: Partial<Record<ServerProbeId, ProbeSummary>> = {};
   for (const entry of records(probeRow?.probes)) {
@@ -310,42 +347,61 @@ export function selectServerEvidence(
   const probeFailures: ProbeFailure[] = [];
   for (const entry of records(probeRow?.failures)) {
     const at = num(entry.at);
-    if (isProbeId(entry.probeId) && isProbeStatus(entry.status) && at !== undefined)
-      probeFailures.push({ probeId: entry.probeId, status: entry.status, at, detail: str(entry.detail) });
+    if (
+      isProbeId(entry.probeId) &&
+      isProbeStatus(entry.status) &&
+      at !== undefined
+    )
+      probeFailures.push({
+        probeId: entry.probeId,
+        status: entry.status,
+        at,
+        detail: str(entry.detail),
+      });
   }
   const observations = records(stored.observations)
     .filter((row) => str(row.contextHash) === contextHash)
     .map(parseObservation)
     .filter((entry): entry is FeatureObservation => entry !== undefined);
 
-  const attempt = isRecord(inspection?.latestAttempt) ? inspection.latestAttempt : undefined;
+  const attempt = isRecord(inspection?.latestAttempt)
+    ? inspection.latestAttempt
+    : undefined;
   const attemptAt = num(attempt?.at);
   const inspectionAttempt: CaptureAttempt | undefined =
-    attempt && attemptAt !== undefined && (attempt.status === "partial" || attempt.status === "failed")
+    attempt &&
+    attemptAt !== undefined &&
+    (attempt.status === "partial" || attempt.status === "failed")
       ? { status: attempt.status, at: attemptAt, error: str(attempt.error) }
       : undefined;
   const latestAttempt =
-    inspectionAttempt ?? (surface === undefined ? probeRunAttempt(probeRow) : undefined);
+    inspectionAttempt ??
+    (surface === undefined ? probeRunAttempt(probeRow) : undefined);
 
   // Connection history is a capture, a probe that got an answer or an OAuth
   // sign-in. A row that only records a failed Refresh is not one, so a
   // server that never connected keeps its Connect step.
   const oauthFlow = parseOAuthFlow(probeRow?.oauthFlow);
   const probeAnswered = Object.values(probes).some(
-    (summary) => summary?.status === "ok" || summary?.status === "not-applicable",
+    (summary) =>
+      summary?.status === "ok" || summary?.status === "not-applicable"
   );
   const input: ServerFeatureEvidenceInput = {
     context:
       context ??
       (surface
-        ? { transport: surface.transport, protocolVersion: surface.protocolVersion }
+        ? {
+            transport: surface.transport,
+            protocolVersion: surface.protocolVersion,
+          }
         : undefined),
     connected:
       options.connected ||
       surface !== undefined ||
       probeAnswered ||
       oauthFlow !== undefined,
-    declared: surface && capturedAt !== undefined ? { surface, capturedAt } : undefined,
+    declared:
+      surface && capturedAt !== undefined ? { surface, capturedAt } : undefined,
     probes: probes as ProbeSurface,
     oauthFlow,
     observations,
@@ -354,5 +410,12 @@ export function selectServerEvidence(
     setupOffered: options.setupOffered,
     checksOffered: options.checksOffered,
   };
-  return { input, contextHash, capturedAt, latestAttempt, probeFailures, contexts };
+  return {
+    input,
+    contextHash,
+    capturedAt,
+    latestAttempt,
+    probeFailures,
+    contexts,
+  };
 }

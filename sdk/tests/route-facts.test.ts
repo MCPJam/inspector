@@ -666,7 +666,7 @@ describe("friction-signal rates", () => {
       identifierSignals: { state: "measured" },
       signals: [],
       ...over,
-    } as EvalTrialFrictionSignals);
+    }) as EvalTrialFrictionSignals;
 
   const retry = (callIndex: number) =>
     ({
@@ -675,7 +675,7 @@ describe("friction-signal rates", () => {
       priorCallIndex: callIndex - 1,
       toolName: "tool_a",
       afterError: false,
-    } as const);
+    }) as const;
 
   const unusedIdentifier = () =>
     ({
@@ -686,7 +686,7 @@ describe("friction-signal rates", () => {
       identifierKeyPaths: ["results[].id"],
       identifierCount: 1,
       laterCallCount: 2,
-    } as const);
+    }) as const;
 
   test("the block is absent when no trial supplied one", () => {
     const doc = build([

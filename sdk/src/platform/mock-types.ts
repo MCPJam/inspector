@@ -86,7 +86,14 @@ export type PlatformMockPage = {
 export type PlatformMockChange = {
   /** From the definition's root: `tools.search`, `instructions`. */
   path: string;
-  target: "server" | "tool" | "prompt" | "resource" | "resourceTemplate" | "skill" | "app";
+  target:
+    | "server"
+    | "tool"
+    | "prompt"
+    | "resource"
+    | "resourceTemplate"
+    | "skill"
+    | "app";
   /** The name a client sees; absent for a server-wide setting. */
   name?: string;
   /** Leaf paths inside the change, which a field read or patch takes. */
@@ -94,7 +101,8 @@ export type PlatformMockChange = {
   summary: string;
 };
 
-export type PlatformMockFamily = "tools" | "prompts" | "resources" | "resourceTemplates";
+export type PlatformMockFamily =
+  "tools" | "prompts" | "resources" | "resourceTemplates";
 
 /** The real server's saved listing the read used: this caller's, another member's private one, or none. */
 export type PlatformMockListingState = "saved" | "private" | "none";
@@ -160,10 +168,7 @@ export type PlatformMockValue = PlatformMockReadBase & {
 };
 
 export type PlatformMockRead =
-  | PlatformMockServer
-  | PlatformMockList
-  | PlatformMockEntry
-  | PlatformMockValue;
+  PlatformMockServer | PlatformMockList | PlatformMockEntry | PlatformMockValue;
 
 /** What a read can ask for beyond the default. */
 export type PlatformMockReadSelector = {
@@ -185,7 +190,11 @@ export type PlatformMockBinding = {
   path: string;
   tool: string;
   realTool: string;
-  code: "target_missing" | "param_missing" | "param_required" | "value_incompatible";
+  code:
+    | "target_missing"
+    | "param_missing"
+    | "param_required"
+    | "value_incompatible";
   message: string;
 };
 
@@ -258,7 +267,11 @@ export type PlatformMockRun = {
   runUrl: string | null;
 };
 
-export type PlatformMockRunClosed = { runId: string; projectId: string; closed: true };
+export type PlatformMockRunClosed = {
+  runId: string;
+  projectId: string;
+  closed: true;
+};
 
 /** A sign-in to a mock had its access token expired; the sign-in and its refresh token go on. */
 export type PlatformMockSignInExpired = {

@@ -50,7 +50,7 @@ const promptArguments = z
       value !== null &&
       typeof value === "object" &&
       !Array.isArray(value) &&
-      Object.values(value).every((argument) => typeof argument === "string"),
+      Object.values(value).every((argument) => typeof argument === "string")
   )
   .transform((value) => Object.fromEntries(Object.entries(value)))
   .meta({
@@ -115,7 +115,10 @@ const mcpOptions = {
       promptGets: z
         .array(
           z
-            .object({ promptName: z.string(), arguments: promptArguments.optional() })
+            .object({
+              promptName: z.string(),
+              arguments: promptArguments.optional(),
+            })
             .strict()
         )
         .optional(),

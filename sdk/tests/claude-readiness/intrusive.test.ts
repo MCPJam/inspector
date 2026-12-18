@@ -37,7 +37,7 @@ function armed(
     enabled: true,
     grantOrigin: "dedicated-test-account",
     testCredentials: { clientId: "test-client" },
-  },
+  }
 ): Extract<ClaudeIntrusiveMode, { enabled: true }> {
   const mode = resolveClaudeIntrusiveMode(overrides, NO_BORROWED);
   if (!mode.enabled) throw new Error(`expected an armed mode: ${mode.reason}`);
@@ -56,7 +56,7 @@ describe("the gate is closed by default", () => {
     for (const value of ["true", "false", 1, {}] as unknown[]) {
       const mode = resolveClaudeIntrusiveMode(
         { enabled: value as boolean, grantOrigin: "self-acquired" },
-        NO_BORROWED,
+        NO_BORROWED
       );
       expect(mode.enabled).toBe(false);
       if (!mode.enabled) expect(mode.reason).toMatch(/as a boolean/);
@@ -72,7 +72,7 @@ describe("the gate is closed by default", () => {
   it("refuses a dedicated-account origin with no client id", () => {
     const mode = resolveClaudeIntrusiveMode(
       { enabled: true, grantOrigin: "dedicated-test-account" },
-      NO_BORROWED,
+      NO_BORROWED
     );
     expect(mode.enabled).toBe(false);
   });
@@ -84,7 +84,7 @@ describe("borrowed credentials are refused outright", () => {
     // of a product they were using. No readiness grade is worth that.
     const mode = resolveClaudeIntrusiveMode(
       { enabled: true, grantOrigin: "self-acquired" },
-      { hasBorrowedAccessToken: true },
+      { hasBorrowedAccessToken: true }
     );
     expect(mode.enabled).toBe(false);
     if (!mode.enabled) expect(mode.reason).toMatch(/borrowed grant/);
@@ -98,7 +98,7 @@ describe("borrowed credentials are refused outright", () => {
         grantOrigin: "dedicated-test-account",
         testCredentials: { clientId: "test-client" },
       },
-      { hasBorrowedAccessToken: true },
+      { hasBorrowedAccessToken: true }
     );
     expect(mode.enabled).toBe(true);
   });
@@ -113,7 +113,7 @@ describe("the step-up probe needs a declared target", () => {
         testCredentials: { clientId: "c" },
         protectedToolName: "delete_everything",
       },
-      NO_BORROWED,
+      NO_BORROWED
     );
     expect(mode.enabled).toBe(false);
     if (!mode.enabled) expect(mode.reason).toMatch(/expectedScopes/);
@@ -122,7 +122,7 @@ describe("the step-up probe needs a declared target", () => {
   it("never calls a tool that was not declared", () => {
     const findings = gradeClaudeIntrusiveObservations(armed(), {}, STAMP);
     const stepUp = findings.find(
-      (f) => f.id === "claude.intrusive.step-up-challenge",
+      (f) => f.id === "claude.intrusive.step-up-challenge"
     )!;
     expect(stepUp.status).toBe("not-evaluated");
     expect(stepUp.notEvaluatedReason).toMatch(/arbitrary tool/);
@@ -162,7 +162,7 @@ describe("the gate is enforced at RUNTIME, not only in the type system", () => {
         fetchFn,
         registrationEndpoint: "https://auth.example.com/register",
         redirectUris: [],
-      }),
+      })
     ).rejects.toThrow(/resolveClaudeIntrusiveMode/);
     expect(fetchFn).not.toHaveBeenCalled();
   });
@@ -174,7 +174,7 @@ describe("the gate is enforced at RUNTIME, not only in the type system", () => {
         fetchFn,
         tokenEndpoint: "https://auth.example.com/token",
         redirectUris: [],
-      }),
+      })
     ).rejects.toThrow(/resolveClaudeIntrusiveMode/);
     expect(fetchFn).not.toHaveBeenCalled();
   });
@@ -189,8 +189,8 @@ describe("the gate is enforced at RUNTIME, not only in the type system", () => {
           fetchFn,
           registrationEndpoint: "https://auth.example.com/register",
           redirectUris: [],
-        },
-      ),
+        }
+      )
     ).rejects.toThrow(/resolveClaudeIntrusiveMode/);
     expect(fetchFn).not.toHaveBeenCalled();
   });
@@ -205,10 +205,11 @@ describe("registration cleanup", () => {
       return new Response(
         JSON.stringify({
           client_id: "generated",
-          registration_client_uri: "https://auth.example.com/register/generated",
+          registration_client_uri:
+            "https://auth.example.com/register/generated",
           registration_access_token: "rat",
         }),
-        { status: 201, headers: { "content-type": "application/json" } },
+        { status: 201, headers: { "content-type": "application/json" } }
       );
     });
 
@@ -233,7 +234,7 @@ describe("registration cleanup", () => {
         new Response(JSON.stringify({ client_id: "generated" }), {
           status: 201,
           headers: { "content-type": "application/json" },
-        }),
+        })
     );
 
     const observation = await probeDynamicRegistration(armed(), {
@@ -248,7 +249,7 @@ describe("registration cleanup", () => {
     const finding = gradeClaudeIntrusiveObservations(
       armed(),
       { registration: observation },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.dynamic-registration")!;
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toMatch(/Delete it manually/);
@@ -260,10 +261,11 @@ describe("registration cleanup", () => {
         new Response(
           JSON.stringify({
             client_id: "generated",
-            registration_client_uri: "https://auth.example.com/register/generated",
+            registration_client_uri:
+              "https://auth.example.com/register/generated",
           }),
-          { status: 201, headers: { "content-type": "application/json" } },
-        ),
+          { status: 201, headers: { "content-type": "application/json" } }
+        )
     );
 
     await probeDynamicRegistration(
@@ -277,7 +279,7 @@ describe("registration cleanup", () => {
         fetchFn,
         registrationEndpoint: "https://auth.example.com/register",
         redirectUris: ["https://claude.ai/api/mcp/auth_callback"],
-      },
+      }
     );
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
@@ -330,10 +332,10 @@ describe("refresh rotation and replay", () => {
           },
         },
       },
-      STAMP,
+      STAMP
     );
     const finding = findings.find(
-      (f) => f.id === "claude.intrusive.refresh-rotation",
+      (f) => f.id === "claude.intrusive.refresh-rotation"
     )!;
     expect(finding.status).toBe("satisfied");
     expect(finding.details).toMatchObject({
@@ -352,7 +354,7 @@ describe("refresh rotation and replay", () => {
           replayError: "invalid_grant",
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.refresh-rotation")!;
     expect(finding.status).toBe("violated");
   });
@@ -361,7 +363,7 @@ describe("refresh rotation and replay", () => {
     const finding = gradeClaudeIntrusiveObservations(
       withRefresh(),
       { refresh: { attempted: true, rotated: false, refreshStatus: 200 } },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.refresh-rotation")!;
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toMatch(/rotation/);
@@ -382,7 +384,7 @@ describe("refresh rotation and replay", () => {
           refreshError: "invalid_client",
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.refresh-rotation")!;
     expect(finding.status).toBe("not-evaluated");
     expect(finding.notEvaluatedReason).toMatch(/401/);
@@ -396,7 +398,7 @@ describe("refresh rotation and replay", () => {
     const finding = gradeClaudeIntrusiveObservations(
       withRefresh(),
       { refresh: { attempted: true, rotated: false } },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.refresh-rotation")!;
     expect(finding.status).toBe("violated");
   });
@@ -408,7 +410,7 @@ describe("refresh rotation and replay", () => {
       if (bodies.length === 1) {
         return new Response(
           JSON.stringify({ access_token: "a", refresh_token: "new-token" }),
-          { status: 200, headers: { "content-type": "application/json" } },
+          { status: 200, headers: { "content-type": "application/json" } }
         );
       }
       return new Response(JSON.stringify({ error: "invalid_grant" }), {
@@ -434,8 +436,8 @@ describe("refresh rotation and replay", () => {
       async () =>
         new Response(
           JSON.stringify({ access_token: "a", refresh_token: "old-token" }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
     );
     await probeRefreshRotation(withRefresh(), {
       fetchFn,
@@ -469,7 +471,7 @@ describe("step-up grading", () => {
           wwwAuthenticate: 'Bearer error="insufficient_scope"',
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("satisfied");
   });
@@ -489,7 +491,7 @@ describe("step-up grading", () => {
             'Bearer error="insufficient_scope", scope="private:read other:write"',
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.details).toMatchObject({
       expectedScopes: ["private:read"],
@@ -512,12 +514,12 @@ describe("step-up grading", () => {
           wwwAuthenticate: 'Bearer error="insufficient_scope"',
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("satisfied");
     expect(finding.details).toMatchObject({ challengedScopes: [] });
     expect(
-      (finding.details as Record<string, unknown>).scopesOverlapExpectation,
+      (finding.details as Record<string, unknown>).scopesOverlapExpectation
     ).toBeUndefined();
   });
 
@@ -525,7 +527,7 @@ describe("step-up grading", () => {
     const finding = gradeClaudeIntrusiveObservations(
       withTool(),
       { stepUp: { attempted: true, toolName: "read_private", status: 403 } },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toMatch(/insufficient_scope/);
@@ -537,7 +539,7 @@ describe("step-up grading", () => {
     const finding = gradeClaudeIntrusiveObservations(
       withTool(),
       { stepUp: { attempted: true, toolName: "read_private", status: 200 } },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("not-evaluated");
     expect(finding.notEvaluatedReason).toMatch(/lacks the tool's scope/);
@@ -557,7 +559,7 @@ describe("step-up grading", () => {
           refusal: "tool-error",
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toMatch(/tool error result/);
@@ -576,7 +578,7 @@ describe("step-up grading", () => {
           error: "forbidden",
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toMatch(/JSON-RPC error/);
@@ -596,7 +598,7 @@ describe("step-up grading", () => {
           invalidArguments: true,
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("not-evaluated");
     expect(finding.notEvaluatedReason).toMatch(/rejected the call's arguments/);
@@ -613,7 +615,7 @@ describe("step-up grading", () => {
           error: "tools/call returned no result",
         },
       },
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.intrusive.step-up-challenge")!;
     expect(finding.status).toBe("not-evaluated");
     expect(finding.notEvaluatedReason).toMatch(/returned no result/);
@@ -623,14 +625,27 @@ describe("step-up grading", () => {
 describe("the step-up probe, against a real server", () => {
   const LOW_SCOPE = "Bearer low-scope-token";
 
-  type ToolCallAnswer = { status: number; body: (id: unknown) => unknown; headers?: Record<string, string> };
+  type ToolCallAnswer = {
+    status: number;
+    body: (id: unknown) => unknown;
+    headers?: Record<string, string>;
+  };
   const CHALLENGE: ToolCallAnswer = {
     status: 403,
-    body: (id) => ({ jsonrpc: "2.0", id, error: { code: -32001, message: "forbidden" } }),
-    headers: { "www-authenticate": 'Bearer error="insufficient_scope", scope="private:read"' },
+    body: (id) => ({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32001, message: "forbidden" },
+    }),
+    headers: {
+      "www-authenticate":
+        'Bearer error="insufficient_scope", scope="private:read"',
+    },
   };
 
-  async function startScopedServer(answer: ToolCallAnswer = CHALLENGE): Promise<{
+  async function startScopedServer(
+    answer: ToolCallAnswer = CHALLENGE
+  ): Promise<{
     url: string;
     calls: Array<{ tool?: string; authorization?: string }>;
     close: () => Promise<void>;
@@ -642,7 +657,10 @@ describe("the step-up probe, against a real server", () => {
       req.on("end", () => {
         const body = raw ? JSON.parse(raw) : {};
         const send = (status: number, payload: unknown, headers = {}) => {
-          res.writeHead(status, { "content-type": "application/json", ...headers });
+          res.writeHead(status, {
+            "content-type": "application/json",
+            ...headers,
+          });
           res.end(JSON.stringify(payload));
         };
         if (req.method !== "POST") return send(405, {});
@@ -655,7 +673,11 @@ describe("the step-up probe, against a real server", () => {
           return send(200, {
             jsonrpc: "2.0",
             id: body.id,
-            result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "s" } },
+            result: {
+              protocolVersion: "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: "s" },
+            },
           });
         }
         if (body.method === "tools/list") {
@@ -664,20 +686,37 @@ describe("the step-up probe, against a real server", () => {
             id: body.id,
             result: {
               tools: [
-                { name: "read_private", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
-                { name: "wipe_private", inputSchema: { type: "object" }, annotations: { readOnlyHint: false } },
+                {
+                  name: "read_private",
+                  inputSchema: { type: "object" },
+                  annotations: { readOnlyHint: true },
+                },
+                {
+                  name: "wipe_private",
+                  inputSchema: { type: "object" },
+                  annotations: { readOnlyHint: false },
+                },
               ],
             },
           });
         }
         if (body.method === "tools/call") {
-          calls.push({ tool: body.params?.name, authorization: req.headers.authorization });
+          calls.push({
+            tool: body.params?.name,
+            authorization: req.headers.authorization,
+          });
           return send(answer.status, answer.body(body.id), answer.headers);
         }
-        return send(200, { jsonrpc: "2.0", id: body.id, result: { resources: [] } });
+        return send(200, {
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { resources: [] },
+        });
       });
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
     return {
       url,
@@ -711,15 +750,15 @@ describe("the step-up probe, against a real server", () => {
       ]);
       const result = gradeClaudeReadiness(evidence);
       const stepUp = result.findings.find(
-        (f) => f.id === "claude.intrusive.step-up-challenge",
+        (f) => f.id === "claude.intrusive.step-up-challenge"
       )!;
       expect(stepUp.status).toBe("satisfied");
       expect(stepUp.details).toMatchObject({ scopesOverlapExpectation: true });
       // The same challenge is what the shape check grades.
       expect(
         result.findings.find(
-          (f) => f.id === "claude.auth.insufficient-scope-challenge-shape",
-        )?.status,
+          (f) => f.id === "claude.auth.insufficient-scope-challenge-shape"
+        )?.status
       ).toBe("satisfied");
     } finally {
       await server.close();
@@ -732,7 +771,10 @@ describe("the step-up probe, against a real server", () => {
       body: (id) => ({
         jsonrpc: "2.0",
         id,
-        result: { isError: true, content: [{ type: "text", text: "missing scope private:read" }] },
+        result: {
+          isError: true,
+          content: [{ type: "text", text: "missing scope private:read" }],
+        },
       }),
     });
     try {
@@ -744,9 +786,17 @@ describe("the step-up probe, against a real server", () => {
           protectedToolName: "read_private",
           expectedScopes: ["private:read"],
         }),
-        { enteredUrl: server.url, fetchFn: fetch, mcpHeaders: { authorization: LOW_SCOPE } },
+        {
+          enteredUrl: server.url,
+          fetchFn: fetch,
+          mcpHeaders: { authorization: LOW_SCOPE },
+        }
       );
-      expect(observed).toMatchObject({ attempted: true, status: 200, refusal: "tool-error" });
+      expect(observed).toMatchObject({
+        attempted: true,
+        status: 200,
+        refusal: "tool-error",
+      });
       expect(observed.invalidArguments).toBeUndefined();
     } finally {
       await server.close();
@@ -771,7 +821,11 @@ describe("the step-up probe, against a real server", () => {
           protectedToolName: "read_private",
           expectedScopes: ["private:read"],
         }),
-        { enteredUrl: server.url, fetchFn: fetch, mcpHeaders: { authorization: LOW_SCOPE } },
+        {
+          enteredUrl: server.url,
+          fetchFn: fetch,
+          mcpHeaders: { authorization: LOW_SCOPE },
+        }
       );
       expect(observed).toMatchObject({
         attempted: true,
@@ -795,7 +849,11 @@ describe("the step-up probe, against a real server", () => {
           protectedToolName: "wipe_private",
           expectedScopes: ["private:write"],
         }),
-        { enteredUrl: server.url, fetchFn: fetch, mcpHeaders: { authorization: LOW_SCOPE } },
+        {
+          enteredUrl: server.url,
+          fetchFn: fetch,
+          mcpHeaders: { authorization: LOW_SCOPE },
+        }
       );
       expect(observed.attempted).toBe(false);
       expect(observed.error).toMatch(/readOnlyHint: true/);
@@ -814,7 +872,11 @@ describe("the step-up probe, against a real server", () => {
         protectedToolName: "read_private",
         expectedScopes: ["private:read"],
       }),
-      { enteredUrl: "http://127.0.0.1:1/mcp", fetchFn: vi.fn() as unknown as typeof fetch, mcpHeaders: {} },
+      {
+        enteredUrl: "http://127.0.0.1:1/mcp",
+        fetchFn: vi.fn() as unknown as typeof fetch,
+        mcpHeaders: {},
+      }
     );
     expect(observed.attempted).toBe(false);
     expect(observed.error).toMatch(/no(ne)? .*supplied/);

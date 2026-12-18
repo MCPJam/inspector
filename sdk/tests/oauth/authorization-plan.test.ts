@@ -42,8 +42,8 @@ describe("resolveAuthorizationPlan", () => {
     expect(plan.registrationStrategy).toBe("preregistered");
     expect(
       plan.blockerDetails.some(
-        (b) => b.code === "PREREGISTERED_MISSING_CLIENT_SECRET",
-      ),
+        (b) => b.code === "PREREGISTERED_MISSING_CLIENT_SECRET"
+      )
     ).toBe(false);
   });
 
@@ -96,7 +96,7 @@ describe("resolveAuthorizationPlan", () => {
 
     expect(plan.status).toBe("blocked");
     expect(plan.blockers[0]).toContain(
-      "Unsupported OAuth client authentication method",
+      "Unsupported OAuth client authentication method"
     );
   });
 
@@ -110,10 +110,10 @@ describe("resolveAuthorizationPlan", () => {
     expect(plan.status).toBe("blocked");
     expect(plan.registrationStrategy).toBeUndefined();
     expect(plan.blockerDetails[0]?.code).toBe(
-      "AUTO_INCOMPLETE_PREREGISTERED_CREDENTIALS",
+      "AUTO_INCOMPLETE_PREREGISTERED_CREDENTIALS"
     );
     expect(plan.blockers[0]).toContain(
-      "Provide both a client ID and client secret",
+      "Provide both a client ID and client secret"
     );
   });
 
@@ -164,7 +164,7 @@ describe("resolveAuthorizationPlan", () => {
     expect(plan.status).toBe("blocked");
     expect(plan.registrationStrategy).toBeUndefined();
     expect(plan.blockerDetails[0]?.code).toBe(
-      "AUTO_NO_CLIENT_CREDENTIALS_COMPATIBLE_FLOW",
+      "AUTO_NO_CLIENT_CREDENTIALS_COMPATIBLE_FLOW"
     );
     expect(plan.blockers[0]).toContain("client_credentials-compatible flow");
   });
@@ -180,7 +180,9 @@ describe("resolveAuthorizationPlan", () => {
     expect(plan.status).toBe("blocked");
     expect(plan.registrationStrategy).toBe("cimd");
     expect(plan.blockerDetails[0]?.code).toBe("CIMD_UNSUPPORTED_PROTOCOL");
-    expect(plan.blockers[0]).toContain("not supported for protocol version 2025-06-18");
+    expect(plan.blockers[0]).toContain(
+      "not supported for protocol version 2025-06-18"
+    );
   });
 
   it("permits explicit CIMD on 2026-07-28 (parity with the auto-select gate)", () => {
@@ -195,7 +197,7 @@ describe("resolveAuthorizationPlan", () => {
     });
 
     expect(
-      plan.blockerDetails.some((b) => b.code === "CIMD_UNSUPPORTED_PROTOCOL"),
+      plan.blockerDetails.some((b) => b.code === "CIMD_UNSUPPORTED_PROTOCOL")
     ).toBe(false);
   });
 });
@@ -264,8 +266,8 @@ describe("resolveAuthorizationPlan — emulated client registration preference",
     expect(plan.status).toBe("blocked");
     expect(
       plan.blockerDetails.some(
-        (b) => b.code === "AUTO_NO_USABLE_REGISTRATION_FLOW",
-      ),
+        (b) => b.code === "AUTO_NO_USABLE_REGISTRATION_FLOW"
+      )
     ).toBe(true);
   });
 

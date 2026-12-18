@@ -72,7 +72,7 @@ export async function executeOAuthProxyViaFetch(
     method,
     headers: req.headers,
     body: encodeBody(req, method),
-    redirect: req.httpsOnly ? "manual" : req.redirect ?? "follow",
+    redirect: req.httpsOnly ? "manual" : (req.redirect ?? "follow"),
     signal:
       req.timeoutMs === undefined
         ? undefined

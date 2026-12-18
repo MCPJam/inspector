@@ -14,7 +14,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { embedInspector, type EmbeddedInspector } from "../embed.js";
 import { choosePort, isPortFree } from "../ports.js";
-import { holdInspector, inspectorHoldersDir, otherInspectorHolders } from "../holders.js";
+import {
+  holdInspector,
+  inspectorHoldersDir,
+  otherInspectorHolders,
+} from "../holders.js";
 import {
   clearInspectorSessionTokenCache,
   fetchInspectorSessionToken,
@@ -110,7 +114,9 @@ function launch(overrides: Partial<Parameters<typeof embedInspector>[0]> = {}) {
 }
 
 function envFile(): string {
-  const name = readdirSync(path.dirname(record)).find((f) => f.endsWith(".env.json"));
+  const name = readdirSync(path.dirname(record)).find((f) =>
+    f.endsWith(".env.json")
+  );
   return path.join(path.dirname(record), name!);
 }
 
@@ -133,7 +139,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   await Promise.all(launched.splice(0).map((inspector) => inspector.stop()));
-  await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(r))));
+  await Promise.all(
+    servers.splice(0).map((s) => new Promise((r) => s.close(r)))
+  );
   vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true });
 });
@@ -142,22 +150,30 @@ describe("choosePort", () => {
   const takenUntil = (last: number) => async (port: number) => port > last;
 
   it("uses the preferred port when it is free", async () => {
-    expect(await choosePort({ preferred: 6274, isFree: async () => true })).toBe(6274);
+    expect(
+      await choosePort({ preferred: 6274, isFree: async () => true })
+    ).toBe(6274);
   });
 
   it("moves to the next free port", async () => {
-    expect(await choosePort({ preferred: 6274, isFree: takenUntil(6276) })).toBe(6277);
+    expect(
+      await choosePort({ preferred: 6274, isFree: takenUntil(6276) })
+    ).toBe(6277);
   });
 
   it("fails with strictPort and names the port", async () => {
     await expect(
-      choosePort({ preferred: 6274, strictPort: true, isFree: takenUntil(6274) }),
+      choosePort({
+        preferred: 6274,
+        strictPort: true,
+        isFree: takenUntil(6274),
+      })
     ).rejects.toThrow("Port 6274 is in use");
   });
 
   it("fails when the next 20 ports are taken and names the range", async () => {
     await expect(
-      choosePort({ preferred: 6274, isFree: async () => false }),
+      choosePort({ preferred: 6274, isFree: async () => false })
     ).rejects.toThrow("Ports 6274 to 6294 are all in use");
   });
 });
@@ -177,9 +193,10 @@ describe("holdInspector", () => {
   it("counts other live holders only", () => {
     const dir = inspectorHoldersDir(6274, home);
     mkdirSync(dir, { recursive: true });
-    for (const pid of [1, 2, 3]) writeFileSync(path.join(dir, `${pid}.json`), "{}");
+    for (const pid of [1, 2, 3])
+      writeFileSync(path.join(dir, `${pid}.json`), "{}");
     expect(
-      otherInspectorHolders(6274, { home, pid: 1, isAlive: (pid) => pid !== 3 }),
+      otherInspectorHolders(6274, { home, pid: 1, isAlive: (pid) => pid !== 3 })
     ).toBe(1);
   });
 });
@@ -188,26 +205,40 @@ describe("inspectorAttachId", () => {
   const http = { name: "a", url: "http://127.0.0.1:7102/mcp" };
 
   it("is stable for one process, port and server", () => {
-    expect(inspectorAttachId(1, 6274, http)).toBe(inspectorAttachId(1, 6274, { ...http }));
-    expect(inspectorAttachId(1, 6274, http)).not.toBe(inspectorAttachId(2, 6274, http));
-    expect(inspectorAttachId(1, 6274, http)).not.toBe(inspectorAttachId(1, 6275, http));
+    expect(inspectorAttachId(1, 6274, http)).toBe(
+      inspectorAttachId(1, 6274, { ...http })
+    );
+    expect(inspectorAttachId(1, 6274, http)).not.toBe(
+      inspectorAttachId(2, 6274, http)
+    );
+    expect(inspectorAttachId(1, 6274, http)).not.toBe(
+      inspectorAttachId(1, 6275, http)
+    );
   });
 
   it("tells two servers with the same name but different targets apart", () => {
     expect(inspectorAttachId(1, 6274, http)).not.toBe(
-      inspectorAttachId(1, 6274, { name: "a", url: "http://127.0.0.1:9999/mcp" }),
+      inspectorAttachId(1, 6274, {
+        name: "a",
+        url: "http://127.0.0.1:9999/mcp",
+      })
     );
     const stdio = { name: "a", command: "node", args: ["server.js"] };
     expect(inspectorAttachId(1, 6274, stdio)).not.toBe(
-      inspectorAttachId(1, 6274, { ...stdio, args: ["other.js"] }),
+      inspectorAttachId(1, 6274, { ...stdio, args: ["other.js"] })
     );
-    expect(inspectorAttachId(1, 6274, stdio)).not.toBe(inspectorAttachId(1, 6274, http));
+    expect(inspectorAttachId(1, 6274, stdio)).not.toBe(
+      inspectorAttachId(1, 6274, http)
+    );
   });
 
   it("ignores headers and environment, which do not make a different server", () => {
-    expect(inspectorAttachId(1, 6274, { ...http, headers: { Authorization: "Bearer x" } })).toBe(
-      inspectorAttachId(1, 6274, http),
-    );
+    expect(
+      inspectorAttachId(1, 6274, {
+        ...http,
+        headers: { Authorization: "Bearer x" },
+      })
+    ).toBe(inspectorAttachId(1, 6274, http));
   });
 });
 
@@ -220,11 +251,19 @@ describe("embedInspector", () => {
     expect(inspector.port).toBe(port);
     expect(inspector.process).toBeDefined();
     expect(inspector.url).toMatch(
-      new RegExp(`^http://localhost:${port}/#token=[A-Za-z0-9_-]+&tab=playground$`),
+      new RegExp(
+        `^http://localhost:${port}/#token=[A-Za-z0-9_-]+&tab=playground$`
+      )
     );
 
-    const state = await inspector.connect({ name: "billing-mcp", url: "http://127.0.0.1:7102/mcp" });
-    expect(state).toMatchObject({ status: "pending", serverName: "billing-mcp" });
+    const state = await inspector.connect({
+      name: "billing-mcp",
+      url: "http://127.0.0.1:7102/mcp",
+    });
+    expect(state).toMatchObject({
+      status: "pending",
+      serverName: "billing-mcp",
+    });
     const attachId = inspectorAttachId(process.pid, port, {
       name: "billing-mcp",
       url: "http://127.0.0.1:7102/mcp",
@@ -238,7 +277,9 @@ describe("embedInspector", () => {
 
     const child = inspector.process!;
     await inspector.stop();
-    expect(requests()[1].trim()).toBe(`DELETE /api/mcp/launcher/attach/${attachId}`);
+    expect(requests()[1].trim()).toBe(
+      `DELETE /api/mcp/launcher/attach/${attachId}`
+    );
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
   });
 
@@ -280,7 +321,9 @@ describe("embedInspector", () => {
     const port = await freePort();
     const token = "t".repeat(32);
     const running = createServer((req, res) => {
-      res.writeHead(req.headers["x-mcp-session-auth"] === `Bearer ${token}` ? 200 : 401);
+      res.writeHead(
+        req.headers["x-mcp-session-auth"] === `Bearer ${token}` ? 200 : 401
+      );
       res.end(JSON.stringify({ ok: true }));
     });
     servers.push(running);
@@ -289,15 +332,22 @@ describe("embedInspector", () => {
     mkdirSync(discovery, { recursive: true, mode: 0o700 });
     writeFileSync(
       path.join(discovery, `${port}.json`),
-      JSON.stringify({ port, pid: process.pid, token, startedAt: new Date().toISOString() }),
-      { mode: 0o600 },
+      JSON.stringify({
+        port,
+        pid: process.pid,
+        token,
+        startedAt: new Date().toISOString(),
+      }),
+      { mode: 0o600 }
     );
 
     const inspector = await launch({ port, reuse: true });
     expect(inspector.started).toBe(false);
     expect(inspector.process).toBeUndefined();
     expect(inspector.url).toBe(`http://localhost:${port}/#token=${token}`);
-    expect(readdirSync(inspectorHoldersDir(port))).toEqual([`${process.pid}.json`]);
+    expect(readdirSync(inspectorHoldersDir(port))).toEqual([
+      `${process.pid}.json`,
+    ]);
 
     await inspector.stop();
     expect(readdirSync(inspectorHoldersDir(port))).toEqual([]);
@@ -313,7 +363,9 @@ describe("embedInspector", () => {
       holders: inspectorHoldersDir(port),
       orphanCheck: "1",
     });
-    expect(readdirSync(inspectorHoldersDir(port))).toEqual([`${process.pid}.json`]);
+    expect(readdirSync(inspectorHoldersDir(port))).toEqual([
+      `${process.pid}.json`,
+    ]);
   });
 
   it("leaves a shared MCPJam up while another dev command holds it", async () => {
@@ -330,8 +382,13 @@ describe("embedInspector", () => {
 
   it("rejects with MCPJam's output, token redacted, when it exits early", async () => {
     const port = await freePort();
-    const failing = launch({ port, env: { FAKE_RECORD: record, FAKE_EXIT: "1" } });
-    await expect(failing).rejects.toThrow(/exited before it was ready \(code 3\)/);
+    const failing = launch({
+      port,
+      env: { FAKE_RECORD: record, FAKE_EXIT: "1" },
+    });
+    await expect(failing).rejects.toThrow(
+      /exited before it was ready \(code 3\)/
+    );
     await expect(failing).rejects.toThrow(/token <session token>/);
   });
 });
@@ -359,13 +416,17 @@ describe("a shared MCPJam's log and lifecycle", () => {
   it("lets start.js open an unshared MCPJam itself, and passes --no-open only when asked not to", async () => {
     const port = await freePort();
     await launch({ port, open: true });
-    expect(JSON.parse(readFileSync(envFile(), "utf8")).args).not.toContain("--no-open");
+    expect(JSON.parse(readFileSync(envFile(), "utf8")).args).not.toContain(
+      "--no-open"
+    );
   });
 
   it("passes --no-open to an unshared MCPJam by default", async () => {
     const port = await freePort();
     await launch({ port });
-    expect(JSON.parse(readFileSync(envFile(), "utf8")).args).toContain("--no-open");
+    expect(JSON.parse(readFileSync(envFile(), "utf8")).args).toContain(
+      "--no-open"
+    );
   });
 
   it("waits for a tab to undo this launch's server before it stops MCPJam", async () => {
@@ -375,14 +436,19 @@ describe("a shared MCPJam's log and lifecycle", () => {
       env: { FAKE_RECORD: record, FAKE_RELEASE_DELAY_MS: "900" },
       releaseWaitMs: 5_000,
     });
-    await inspector.connect({ name: "billing-mcp", url: "http://127.0.0.1:7102/mcp" });
+    await inspector.connect({
+      name: "billing-mcp",
+      url: "http://127.0.0.1:7102/mcp",
+    });
 
     const child = inspector.process!;
     const startedAt = Date.now();
     await inspector.stop();
 
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(800);
-    expect(requests().filter((line) => line.startsWith("GET")).length).toBeGreaterThan(1);
+    expect(
+      requests().filter((line) => line.startsWith("GET")).length
+    ).toBeGreaterThan(1);
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
   });
 
@@ -393,7 +459,10 @@ describe("a shared MCPJam's log and lifecycle", () => {
       env: { FAKE_RECORD: record, FAKE_RELEASE_DELAY_MS: "60000" },
       releaseWaitMs: 600,
     });
-    await inspector.connect({ name: "billing-mcp", url: "http://127.0.0.1:7102/mcp" });
+    await inspector.connect({
+      name: "billing-mcp",
+      url: "http://127.0.0.1:7102/mcp",
+    });
 
     const startedAt = Date.now();
     await inspector.stop();
@@ -408,10 +477,13 @@ describe("a shared MCPJam's log and lifecycle", () => {
       env: { FAKE_RECORD: record, FAKE_RELEASE_DELAY_MS: "60000" },
       releaseWaitMs: 5_000,
     });
-    await inspector.connect({ name: "billing-mcp", url: "http://127.0.0.1:7102/mcp" });
+    await inspector.connect({
+      name: "billing-mcp",
+      url: "http://127.0.0.1:7102/mcp",
+    });
     writeFileSync(
       path.join(inspectorHoldersDir(port), `${process.ppid}.json`),
-      JSON.stringify({ pid: process.ppid }),
+      JSON.stringify({ pid: process.ppid })
     );
 
     const startedAt = Date.now();
@@ -463,10 +535,17 @@ describe("a shared MCPJam's log and lifecycle", () => {
     mkdirSync(path.dirname(discovery), { recursive: true, mode: 0o700 });
     writeFileSync(
       discovery,
-      JSON.stringify({ port, pid: process.pid, token, startedAt: new Date().toISOString() }),
-      { mode: 0o600 },
+      JSON.stringify({
+        port,
+        pid: process.pid,
+        token,
+        startedAt: new Date().toISOString(),
+      }),
+      { mode: 0o600 }
     );
-    const gone = createServer((_req, res) => res.end(JSON.stringify({ ok: true })));
+    const gone = createServer((_req, res) =>
+      res.end(JSON.stringify({ ok: true }))
+    );
     await new Promise<void>((r) => gone.listen(port, "127.0.0.1", r));
     // Prime the 5 minute token cache, then take the MCPJam away.
     await fetchInspectorSessionToken(`http://127.0.0.1:${port}`);
@@ -508,7 +587,9 @@ describe("holder files", () => {
     expect(readdirSync(dir).sort()).toEqual(["222.json", "4242.json"]);
 
     writeFileSync(path.join(dir, "333.json"), "{}");
-    expect(otherInspectorHolders(6274, { home, pid: 4242, isAlive: alive })).toBe(1);
+    expect(
+      otherInspectorHolders(6274, { home, pid: 4242, isAlive: alive })
+    ).toBe(1);
     expect(readdirSync(dir).sort()).toEqual(["222.json", "4242.json"]);
     release();
   });

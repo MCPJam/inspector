@@ -16,7 +16,7 @@ export function normalizeInspectorBaseUrl(baseUrl: string | undefined): string {
   } catch (error) {
     throw operationalError(
       `Invalid Inspector URL "${value}".`,
-      error instanceof Error ? error.message : String(error),
+      error instanceof Error ? error.message : String(error)
     );
   }
 }
@@ -30,7 +30,7 @@ export function buildInspectorUrl(baseUrl: string, tab?: string): string {
 }
 
 export function normalizeInspectorFrontendUrl(
-  frontendUrl: unknown,
+  frontendUrl: unknown
 ): string | undefined {
   if (typeof frontendUrl !== "string" || !frontendUrl.trim()) {
     return undefined;
@@ -46,7 +46,9 @@ export function normalizeInspectorFrontendUrl(
   }
 }
 
-export function normalizeExplicitInspectorFrontendUrl(frontendUrl: string): string {
+export function normalizeExplicitInspectorFrontendUrl(
+  frontendUrl: string
+): string {
   const normalized = normalizeInspectorFrontendUrl(frontendUrl);
   if (!normalized) {
     throw operationalError(`Invalid Inspector frontend URL "${frontendUrl}".`);
@@ -56,7 +58,7 @@ export function normalizeExplicitInspectorFrontendUrl(frontendUrl: string): stri
 
 export function canonicalizeInspectorFrontendUrl(
   baseUrl: string,
-  frontendUrl: string | undefined,
+  frontendUrl: string | undefined
 ): string | undefined {
   if (!frontendUrl) {
     return undefined;
@@ -90,14 +92,14 @@ function getEffectiveUrlPort(url: URL): string {
 export function buildInspectorBrowserUrl(
   baseUrl: string,
   frontendUrl?: string,
-  tab?: string,
+  tab?: string
 ): string {
   return buildInspectorUrl(
     canonicalizeInspectorFrontendUrl(
       baseUrl,
-      normalizeInspectorFrontendUrl(frontendUrl),
+      normalizeInspectorFrontendUrl(frontendUrl)
     ) ?? baseUrl,
-    tab,
+    tab
   );
 }
 

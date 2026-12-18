@@ -162,8 +162,7 @@ describe("TraceContextMetaClient", () => {
       name: "add",
       arguments: {},
       _meta: {
-        traceparent:
-          "00-11111111111111111111111111111111-2222222222222222-00",
+        traceparent: "00-11111111111111111111111111111111-2222222222222222-00",
         progressToken: 7,
       },
     } as Parameters<ManagedMcpClient["callTool"]>[0]);
@@ -198,7 +197,7 @@ describe("TraceContextMetaClient", () => {
     await client.request({ method: "tools/call", params: { name: "add" } });
     await client.requestWithSchema(
       { method: "tools/call", params: { name: "add" } },
-      {} as never,
+      {} as never
     );
     expect(calls.map(metaOf)).toEqual([
       { traceparent: TRACEPARENT },
@@ -216,7 +215,7 @@ describe("TraceContextMetaClient", () => {
     // `listen` is not implemented by the recorder, so the decorator's own
     // guard is what we observe — proof it does not synthesize params either.
     expect(() => client.listen?.({} as never)).toThrow(
-      /does not implement subscriptions\/listen/,
+      /does not implement subscriptions\/listen/
     );
   });
 });

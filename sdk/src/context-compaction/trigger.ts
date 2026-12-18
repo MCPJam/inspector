@@ -25,11 +25,14 @@ export interface ContextCompactionEnvironment {
 export function readContextCompactionSettings(
   environment: ContextCompactionEnvironment = {}
 ): ContextCompactionSettings {
-  const enabledValue = environment.MCPJAM_CONTEXT_COMPACTION_ENABLED
-    ?.trim()
-    .toLowerCase();
+  const enabledValue =
+    environment.MCPJAM_CONTEXT_COMPACTION_ENABLED?.trim().toLowerCase();
   let enabled = false;
-  if (enabledValue === "1" || enabledValue === "true" || enabledValue === "on") {
+  if (
+    enabledValue === "1" ||
+    enabledValue === "true" ||
+    enabledValue === "on"
+  ) {
     enabled = true;
   } else if (
     enabledValue !== undefined &&
@@ -43,14 +46,16 @@ export function readContextCompactionSettings(
     );
   }
 
-  const thresholdValue = environment.MCPJAM_CONTEXT_COMPACTION_THRESHOLD?.trim();
+  const thresholdValue =
+    environment.MCPJAM_CONTEXT_COMPACTION_THRESHOLD?.trim();
   const threshold =
     thresholdValue === undefined || thresholdValue === ""
       ? DEFAULT_CONTEXT_COMPACTION_THRESHOLD
       : Number(thresholdValue);
   if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
     throw new Error(
-      CONTEXT_COMPACTION_THRESHOLD_ENV + " must be greater than 0 and at most 1."
+      CONTEXT_COMPACTION_THRESHOLD_ENV +
+        " must be greater than 0 and at most 1."
     );
   }
   return { enabled, threshold };

@@ -8,24 +8,52 @@ import {
 } from "../../src/platform/propose-eval-case-operation.js";
 
 const messages = [
-  { index: 0, role: "user", content: [{ type: "text", text: "Book me a flight to Lima" }] },
+  {
+    index: 0,
+    role: "user",
+    content: [{ type: "text", text: "Book me a flight to Lima" }],
+  },
   {
     index: 1,
     role: "assistant",
-    content: [{ type: "tool-call", toolCallId: "call-book", toolName: "book_flight", input: { city: "Lima" } }],
+    content: [
+      {
+        type: "tool-call",
+        toolCallId: "call-book",
+        toolName: "book_flight",
+        input: { city: "Lima" },
+      },
+    ],
   },
   { index: 2, role: "assistant", content: [{ type: "text", text: "Booked." }] },
 ];
 
 const clientActions = [
   {
-    id: "12345678-1234-4234-a234-000000000001", order: 1, actor: "person", surface: "client", kind: "question",
-    outcome: "accepted", startedAt: 1, elapsedMs: 5, serverName: "flights", toolName: "book_flight",
-    asked: { message: "Which city?", fields: ["city"] }, reply: { content: { city: "Lima" } },
+    id: "12345678-1234-4234-a234-000000000001",
+    order: 1,
+    actor: "person",
+    surface: "client",
+    kind: "question",
+    outcome: "accepted",
+    startedAt: 1,
+    elapsedMs: 5,
+    serverName: "flights",
+    toolName: "book_flight",
+    asked: { message: "Which city?", fields: ["city"] },
+    reply: { content: { city: "Lima" } },
   },
   {
-    id: "12345678-1234-4234-a234-000000000002", order: 2, actor: "person", surface: "client", kind: "approval",
-    outcome: "approved", startedAt: 2, elapsedMs: 5, toolName: "book_flight", invocationId: "call-book",
+    id: "12345678-1234-4234-a234-000000000002",
+    order: 2,
+    actor: "person",
+    surface: "client",
+    kind: "approval",
+    outcome: "approved",
+    startedAt: 2,
+    elapsedMs: 5,
+    toolName: "book_flight",
+    invocationId: "call-book",
   },
 ];
 
@@ -83,7 +111,9 @@ function setup(
       return Response.json({ items: [{ id: "project-1", name: "Trips" }] });
     }
     if (url.pathname.endsWith("/eval-suites")) {
-      return Response.json({ items: [{ id: "suite-1", name: "Flights", projectId: "project-1" }] });
+      return Response.json({
+        items: [{ id: "suite-1", name: "Flights", projectId: "project-1" }],
+      });
     }
     if (url.pathname.endsWith("/cases") && init?.method === "POST") {
       return Response.json({ id: "case-1" }, { status: 201 });
@@ -145,56 +175,96 @@ function setup(
 
 describe("propose_eval_case", () => {
   it("documents the create-only source fields", () => {
-    expect(proposeEvalCaseOperation.description).toContain("source.chatSessionId");
-    expect(proposeEvalCaseOperation.description).toContain("source.promptIndex");
+    expect(proposeEvalCaseOperation.description).toContain(
+      "source.chatSessionId"
+    );
+    expect(proposeEvalCaseOperation.description).toContain(
+      "source.promptIndex"
+    );
   });
 
-  it.each([0, undefined])("saves the reviewed proposal with promptIndex %s", async (promptIndex) => {
-    const { client, requests } = setup();
-    const proposal = await proposeEvalCaseOperation.execute({ session: "session-1", promptIndex }, { client });
-    expect(requests.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
-    expect(proposal.case).not.toHaveProperty("source");
+  it.each([0, undefined])(
+    "saves the reviewed proposal with promptIndex %s",
+    async (promptIndex) => {
+      const { client, requests } = setup();
+      const proposal = await proposeEvalCaseOperation.execute(
+        { session: "session-1", promptIndex },
+        { client }
+      );
+      expect(
+        requests.mock.calls.every(
+          ([, init]) => (init?.method ?? "GET") === "GET"
+        )
+      ).toBe(true);
+      expect(proposal.case).not.toHaveProperty("source");
 
-    const input = createEvalCaseOperation.inputSchema.parse({
-      suite: "Flights",
-      ...proposal.case,
-      source: {
-        chatSessionId: proposal.sessionId,
-        ...(promptIndex !== undefined && { promptIndex }),
-      },
-    });
-    await createEvalCaseOperation.execute(input, { client });
+      const input = createEvalCaseOperation.inputSchema.parse({
+        suite: "Flights",
+        ...proposal.case,
+        source: {
+          chatSessionId: proposal.sessionId,
+          ...(promptIndex !== undefined && { promptIndex }),
+        },
+      });
+      await createEvalCaseOperation.execute(input, { client });
 
-    const posts = requests.mock.calls.filter(([, init]) => init?.method === "POST");
-    expect(posts).toHaveLength(1);
-    const [url, init] = posts[0]!;
-    expect(String(url)).toMatch(/\/eval-suites\/suite-1\/cases$/);
-    expect(JSON.parse(String(init?.body))).toEqual({
-      ...proposal.case,
-      source:
-        promptIndex === undefined
-          ? { chatSessionId: "session-1" }
-          : { chatSessionId: "session-1", promptIndex: 0 },
-    });
-  });
+      const posts = requests.mock.calls.filter(
+        ([, init]) => init?.method === "POST"
+      );
+      expect(posts).toHaveLength(1);
+      const [url, init] = posts[0]!;
+      expect(String(url)).toMatch(/\/eval-suites\/suite-1\/cases$/);
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ...proposal.case,
+        source:
+          promptIndex === undefined
+            ? { chatSessionId: "session-1" }
+            : { chatSessionId: "session-1", promptIndex: 0 },
+      });
+    }
+  );
 
   it("reads the transcript, every turn's spans and the receipts, and proposes the case", async () => {
     const { client, requests } = setup();
-    const result = await proposeEvalCaseOperation.execute({ session: "session-1" }, { client });
+    const result = await proposeEvalCaseOperation.execute(
+      { session: "session-1" },
+      { client }
+    );
     expect(result.sessionId).toBe("session-1");
     expect(result.projectId).toBe("project-1");
     expect(result.case.title).toBe("Book me a flight to Lima");
     expect(result.case.steps[0]).toEqual({
-      id: "prompt-1", kind: "prompt", prompt: "Book me a flight to Lima",
-      recordedToolCalls: [{ serverName: "flights", toolName: "book_flight", arguments: { city: "Lima" } }],
+      id: "prompt-1",
+      kind: "prompt",
+      prompt: "Book me a flight to Lima",
+      recordedToolCalls: [
+        {
+          serverName: "flights",
+          toolName: "book_flight",
+          arguments: { city: "Lima" },
+        },
+      ],
     });
     expect(result.case.inputAnswers).toEqual([
-      { server: "flights", tool: "book_flight", action: "accept", content: { city: "Lima" } },
+      {
+        server: "flights",
+        tool: "book_flight",
+        action: "accept",
+        content: { city: "Lima" },
+      },
     ]);
     // The approval receipt named no server; the span's server id resolves to its name.
-    expect(result.case.toolApprovals).toEqual([{ server: "flights", tool: "book_flight", action: "approve", times: 1 }]);
-    expect(result.proposals.map((p) => p.assertion.type)).toEqual(["toolCalledWith", "serverAsked", "approvalDecided"]);
-    const traceCalls = requests.mock.calls.map(([target]) => new URL(String(target))).filter((url) => url.pathname.endsWith("/trace"));
+    expect(result.case.toolApprovals).toEqual([
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+    ]);
+    expect(result.proposals.map((p) => p.assertion.type)).toEqual([
+      "toolCalledWith",
+      "serverAsked",
+      "approvalDecided",
+    ]);
+    const traceCalls = requests.mock.calls
+      .map(([target]) => new URL(String(target)))
+      .filter((url) => url.pathname.endsWith("/trace"));
     expect(traceCalls).toHaveLength(1);
     expect(traceCalls[0]!.searchParams.get("afterPromptIndex")).toBeNull();
     expect(traceCalls[0]!.searchParams.get("limit")).toBe("20");
@@ -441,7 +511,12 @@ describe("propose_eval_case", () => {
   it("is read-only and advertised under its public name", () => {
     expect(proposeEvalCaseOperation.name).toBe("propose_eval_case");
     expect(proposeEvalCaseOperation.readOnly).toBe(true);
-    expect(proposeEvalCaseOperation.inputSchema.safeParse({ session: "s", promptIndex: -1 }).success).toBe(false);
+    expect(
+      proposeEvalCaseOperation.inputSchema.safeParse({
+        session: "s",
+        promptIndex: -1,
+      }).success
+    ).toBe(false);
   });
 });
 
@@ -449,10 +524,23 @@ describe("the session reader propose_eval_cases shares", () => {
   it("counts the messages cut where a replay needs them whole: a prompt or a tool call's arguments", async () => {
     const transcript = [
       { ...messages[0], truncated: true },
-      { ...messages[1], truncated: true, truncatedFields: [{ path: "content[0].input.city", reason: "length" }] },
-      { ...messages[2], truncated: true, truncatedFields: [{ path: "content[0].text", reason: "length" }] },
+      {
+        ...messages[1],
+        truncated: true,
+        truncatedFields: [{ path: "content[0].input.city", reason: "length" }],
+      },
+      {
+        ...messages[2],
+        truncated: true,
+        truncatedFields: [{ path: "content[0].text", reason: "length" }],
+      },
       // The same reply stored as a plain string is cut at `content`.
-      { role: "assistant", content: "Sunny.", truncated: true, truncatedFields: [{ path: "content", reason: "length" }] },
+      {
+        role: "assistant",
+        content: "Sunny.",
+        truncated: true,
+        truncatedFields: [{ path: "content", reason: "length" }],
+      },
     ];
     const { client } = setup(undefined, { transcript });
     const read = await readSessionForCase({ client }, "session-1", undefined);
@@ -464,7 +552,12 @@ describe("the session reader propose_eval_cases shares", () => {
     const { client } = setup(undefined, { turns: [turns[1]], receipts: [] });
     const read = await readSessionForCase({ client }, "session-1", undefined);
     const compiled = compileSessionRead(read, {});
-    expect(compiled.issues.map((issue) => issue.code)).toEqual(["server_unnamed", "spans_partial"]);
-    expect(compiled.issues.map((issue) => issue.message)).toEqual(compiled.notes);
+    expect(compiled.issues.map((issue) => issue.code)).toEqual([
+      "server_unnamed",
+      "spans_partial",
+    ]);
+    expect(compiled.issues.map((issue) => issue.message)).toEqual(
+      compiled.notes
+    );
   });
 });

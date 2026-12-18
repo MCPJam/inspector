@@ -17,11 +17,7 @@ describe("Events setting parity between SDK templates and the catalog", () => {
   );
 
   it("compares at least the MCPJam and ChatGPT templates", () => {
-    for (const id of [
-      "mcpjam",
-      "chatgpt",
-      "chatgpt-desktop",
-    ]) {
+    for (const id of ["mcpjam", "chatgpt", "chatgpt-desktop"]) {
       expect(shared).toContain(id);
     }
   });

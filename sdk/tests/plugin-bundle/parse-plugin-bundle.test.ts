@@ -303,15 +303,18 @@ describe("skill failure isolation", () => {
       "over-long description",
       `---\nname: demo-skill\ndescription: ${"d".repeat(1100)}\n---\nBody`,
     ],
-  ] as const)("skips a skill with %s, never the bundle", async (_label, content) => {
-    const parsed = await parsePluginBundle(
-      minimalBundle({ "skills/demo-skill/SKILL.md": content })
-    );
-    expect(parsed.skills).toEqual([]);
-    expect(parsed.skipped).toEqual([
-      expect.objectContaining({ kind: "skill", key: "demo-skill" }),
-    ]);
-  });
+  ] as const)(
+    "skips a skill with %s, never the bundle",
+    async (_label, content) => {
+      const parsed = await parsePluginBundle(
+        minimalBundle({ "skills/demo-skill/SKILL.md": content })
+      );
+      expect(parsed.skills).toEqual([]);
+      expect(parsed.skipped).toEqual([
+        expect.objectContaining({ kind: "skill", key: "demo-skill" }),
+      ]);
+    }
+  );
 
   it("skips the second of two skills declaring the same name", async () => {
     const parsed = await parsePluginBundle(

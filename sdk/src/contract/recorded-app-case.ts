@@ -79,8 +79,13 @@ export function compileRecordedAppCase(input: {
       },
     });
   }
-  if (clicks.length + input.assertions.length > MAX_RECORDED_APP_BROWSER_STEPS) {
-    throw new Error(`A recorded app case can use at most ${MAX_RECORDED_APP_BROWSER_STEPS} clicks and assertions in total.`);
+  if (
+    clicks.length + input.assertions.length >
+    MAX_RECORDED_APP_BROWSER_STEPS
+  ) {
+    throw new Error(
+      `A recorded app case can use at most ${MAX_RECORDED_APP_BROWSER_STEPS} clicks and assertions in total.`
+    );
   }
   if (!clicks.length || !input.assertions.length) {
     throw new Error(

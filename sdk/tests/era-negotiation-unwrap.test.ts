@@ -99,9 +99,9 @@ describe("classifyNegotiationFailureClass always returns a string", () => {
 
 describe("isUnauthorized401 sees through the era-negotiation wrapper", () => {
   it("detects a wrapped UnauthorizedError", () => {
-    expect(isUnauthorized401(eraNegotiationFailed(new UnauthorizedError()))).toBe(
-      true
-    );
+    expect(
+      isUnauthorized401(eraNegotiationFailed(new UnauthorizedError()))
+    ).toBe(true);
   });
 
   it("detects a wrapped HTTP-401 status error", () => {
@@ -109,7 +109,9 @@ describe("isUnauthorized401 sees through the era-negotiation wrapper", () => {
   });
 
   it("does NOT treat a wrapped non-401 (e.g. 500) as unauthorized", () => {
-    expect(isUnauthorized401(eraNegotiationFailed({ status: 500 }))).toBe(false);
+    expect(isUnauthorized401(eraNegotiationFailed({ status: 500 }))).toBe(
+      false
+    );
   });
 
   it("is unchanged for a bare UnauthorizedError (no wrapper)", () => {

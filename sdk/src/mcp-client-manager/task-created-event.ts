@@ -27,13 +27,7 @@ import type { LiveTasksWire, TaskLifecycleIdentity } from "./task-lifecycle.js";
 
 /** Where a task was created from. Mirrors the host-policy surface matrix. */
 export type TaskCreationSurface =
-  | "tools"
-  | "chat"
-  | "agent"
-  | "eval"
-  | "conformance"
-  | "api"
-  | "cli";
+  "tools" | "chat" | "agent" | "eval" | "conformance" | "api" | "cli";
 
 /**
  * A task handle, the moment it comes into existence.

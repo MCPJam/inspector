@@ -8,7 +8,12 @@
 export type PlatformReviewAnchor =
   | { kind: "session" }
   | { kind: "turn"; turnId?: string; promptIndex: number }
-  | { kind: "tool"; toolCallId?: string; toolName: string; promptIndex?: number }
+  | {
+      kind: "tool";
+      toolCallId?: string;
+      toolName: string;
+      promptIndex?: number;
+    }
   | { kind: "missing"; promptIndex?: number; expected: string };
 
 export type PlatformReviewReason =
@@ -26,7 +31,12 @@ export interface PlatformReviewQueueItem {
   environment: string;
   result: "passed" | "failed";
   reason: PlatformReviewReason;
-  digest: { prompt: string; toolCalls: string[]; tokens?: number; error?: string };
+  digest: {
+    prompt: string;
+    toolCalls: string[];
+    tokens?: number;
+    error?: string;
+  };
 }
 
 export interface PlatformReviewQueue {
@@ -50,7 +60,8 @@ export interface PlatformSessionNote {
   updatedAt: number;
 }
 
-export type PlatformReviewFindingStatus = "proposed" | "accepted" | "dismissed" | "merged";
+export type PlatformReviewFindingStatus =
+  "proposed" | "accepted" | "dismissed" | "merged";
 
 export interface PlatformReviewFinding {
   id: string;

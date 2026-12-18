@@ -83,7 +83,11 @@ describe("failedOnEveryClient", () => {
 
   it("matches a target with no targetId to the attempts that name its host target", () => {
     const attempts = [
-      { chatSessionId: "a", hostId: "host-claude", targetId: "host:host-claude" },
+      {
+        chatSessionId: "a",
+        hostId: "host-claude",
+        targetId: "host:host-claude",
+      },
       { chatSessionId: "b", hostId: "host-gpt", targetId: "host:host-gpt" },
     ];
     expect(

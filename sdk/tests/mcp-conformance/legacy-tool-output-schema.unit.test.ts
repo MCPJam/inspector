@@ -242,7 +242,7 @@ describe("which revisions have the rule", () => {
       MCP_PROTOCOL_VERSIONS.map((version) => [
         version,
         checkRunsOnVersion(ID, version),
-      ]),
+      ])
     ).toEqual([
       ["2025-03-26", false],
       ["2025-06-18", true],
@@ -259,7 +259,7 @@ describe("which revisions have the rule", () => {
           id,
           version,
           (CHECK_ERAS[id] as readonly string[]).includes(
-            PROTOCOL_VERSION_ERAS[version],
+            PROTOCOL_VERSION_ERAS[version]
           ),
         ]);
       }
@@ -366,7 +366,9 @@ describe("2025-11-25: with no tool named", () => {
     expect(result.details).toMatchObject({
       declaredOutputSchemas: ["hello-typed"],
     });
-    expect(wire(server).filter((method) => method === "tools/list")).toHaveLength(3);
+    expect(
+      wire(server).filter((method) => method === "tools/list")
+    ).toHaveLength(3);
   });
 
   it("could not run when the listing cannot be read to the end", async () => {
@@ -582,7 +584,9 @@ describe("2025-11-25: how the server is addressed", () => {
       "tools/list",
       "tools/call hello-typed",
     ]);
-    expect(server.seen.every((request) => request.sessionId === null)).toBe(true);
+    expect(server.seen.every((request) => request.sessionId === null)).toBe(
+      true
+    );
   });
 
   it("grades against the probe session's output schema when the client listing differs", async () => {
@@ -622,12 +626,16 @@ describe("2025-11-25: how the server is addressed", () => {
       ],
     });
     const result = await grade(server, {
-      fixtures: { toolCalls: [{ toolName: "hello-typed" }, { toolName: "broken" }] },
+      fixtures: {
+        toolCalls: [{ toolName: "hello-typed" }, { toolName: "broken" }],
+      },
     });
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toContain("broken structuredContent");
-    expect(result.error?.message).not.toContain("hello-typed structuredContent");
+    expect(result.error?.message).not.toContain(
+      "hello-typed structuredContent"
+    );
     expect(wire(server)).toEqual([
       ...HANDSHAKE,
       "tools/list",

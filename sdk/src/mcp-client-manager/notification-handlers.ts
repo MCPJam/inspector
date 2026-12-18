@@ -158,15 +158,14 @@ export function applyProgressHandler(
     // ProgressNotificationParams here because the method literal is
     // pinned at registration; cast to recover the shape rather than
     // ramify the interface with generic narrowing.
-    const params =
-      ((notification as { params?: unknown }).params as
-        | {
-            progressToken: string | number;
-            progress: number;
-            total?: number;
-            message?: string;
-          }
-        | undefined) ?? { progressToken: 0, progress: 0 };
+    const params = ((notification as { params?: unknown }).params as
+      | {
+          progressToken: string | number;
+          progress: number;
+          total?: number;
+          message?: string;
+        }
+      | undefined) ?? { progressToken: 0, progress: 0 };
     progressHandler({
       serverId,
       progressToken: params.progressToken,

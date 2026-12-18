@@ -25,5 +25,8 @@ export function readSdkVersion(): string {
 }
 
 export function discoveryRunMetadata(runUnloadedToolCalls?: boolean) {
-  return { runUnloadedToolCalls: runUnloadedToolCalls !== false, engineVersion: readSdkVersion() };
+  return {
+    runUnloadedToolCalls: runUnloadedToolCalls !== false,
+    engineVersion: readSdkVersion(),
+  };
 }

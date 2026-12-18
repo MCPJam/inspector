@@ -82,11 +82,22 @@ describe("createToolNameAliases", () => {
     ["deepseek/deepseek-chat:free", "deepseek"],
     ["mistralai/mistral-small", "mistral"],
   ])("applies the same rules through OpenRouter for %s", (id, provider) => {
-    const names = ["cart.add", "cart_add", "cart:read", "a::b", "1cart",
-      "x".repeat(65), "x".repeat(128), "x".repeat(129)];
+    const names = [
+      "cart.add",
+      "cart_add",
+      "cart:read",
+      "a::b",
+      "1cart",
+      "x".repeat(65),
+      "x".repeat(128),
+      "x".repeat(129),
+    ];
     const direct = createToolNameAliases(names, { provider });
     for (const modelId of [id, "openrouter/" + id]) {
-      const routed = createToolNameAliases(names, { provider: "openrouter", modelId });
+      const routed = createToolNameAliases(names, {
+        provider: "openrouter",
+        modelId,
+      });
       for (const name of names) {
         expect(routed.renameFor(name)).toEqual(direct.renameFor(name));
         expect(routed.fromWire(routed.toWire(name))).toBe(name);
@@ -115,7 +126,9 @@ describe("createToolNameAliases", () => {
       reasons: ["google-first-character", "collision", "rule-google"],
     });
     expect(aliases.renameFor("a:b:c")?.reasons).toEqual([
-      "google-multiple-colons", "collision", "rule-google",
+      "google-multiple-colons",
+      "collision",
+      "rule-google",
     ]);
     expect(aliases.fromWire("a_b_c_2")).toBe("a:b:c");
     expect(aliases.renameFor("a:b")).toBeUndefined();
@@ -309,7 +322,14 @@ describe("withProviderSafeToolNames", () => {
         warnings: [],
       }),
     });
-    const shown = ["cart.add", "cart/add", "x".repeat(65), "y".repeat(128), long, "app_c8237b33"];
+    const shown = [
+      "cart.add",
+      "cart/add",
+      "x".repeat(65),
+      "y".repeat(128),
+      long,
+      "app_c8237b33",
+    ];
     await withProviderSafeToolNames(inner, () => shown, onRenames, {
       provider: "openai",
     }).doGenerate({

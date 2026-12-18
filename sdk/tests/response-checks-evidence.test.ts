@@ -38,7 +38,11 @@ describe("payload size is measured before our own cap", () => {
         {
           toolName: "dump_logs",
           text: huge,
-          size: { bytes: huge.length, basis: "model_visible_output", complete: true },
+          size: {
+            bytes: huge.length,
+            basis: "model_visible_output",
+            complete: true,
+          },
         },
       ],
       resultsCaptured: true,
@@ -47,7 +51,7 @@ describe("payload size is measured before our own cap", () => {
 
     // Stored text is capped; the measurement is not.
     expect(transcript.toolResults?.[0]?.text?.length).toBe(
-      MAX_TOOL_RESULT_TEXT_CHARS,
+      MAX_TOOL_RESULT_TEXT_CHARS
     );
     expect(transcript.toolResults?.[0]?.truncated).toBe(true);
     expect(transcript.toolResults?.[0]?.size.bytes).toBe(100_000);
@@ -72,7 +76,7 @@ describe("an absent measurement is an error, never a verdict", () => {
     toolInventory: inventory,
   });
 
-  it("reports `status: \"error\"` rather than a pass or a fail", () => {
+  it('reports `status: "error"` rather than a pass or a fail', () => {
     for (const predicate of [
       { type: "toolLatencyUnder", ms: 500 },
       { type: "toolResultSizeUnder", maxBytes: 4096 },
@@ -96,10 +100,11 @@ describe("an absent measurement is an error, never a verdict", () => {
       toolCallTimings: [],
       timingsCaptured: true,
     });
-    expect(evaluatePredicate(looked, { type: "toolLatencyUnder", ms: 500 }))
-      .toMatchObject({ passed: true });
     expect(
-      evaluatePredicate(looked, { type: "toolResultSizeUnder", maxBytes: 10 }),
+      evaluatePredicate(looked, { type: "toolLatencyUnder", ms: 500 })
+    ).toMatchObject({ passed: true });
+    expect(
+      evaluatePredicate(looked, { type: "toolResultSizeUnder", maxBytes: 10 })
     ).toMatchObject({ passed: true });
   });
 
@@ -115,7 +120,7 @@ describe("an absent measurement is an error, never a verdict", () => {
       resultsCaptured: true,
     });
     expect(
-      evaluatePredicate(partial, { type: "toolResultSizeUnder", maxBytes: 10 }),
+      evaluatePredicate(partial, { type: "toolResultSizeUnder", maxBytes: 10 })
     ).toMatchObject({ status: "error" });
   });
 });
@@ -124,12 +129,12 @@ describe("an error row carries no verdict downstream", () => {
   const predicate = { type: "toolLatencyUnder", ms: 500 } as const;
   const result = evaluatePredicate(
     buildIterationTranscript({ toolCalls: [] }),
-    predicate,
+    predicate
   );
 
   it("projects as an error score row with no value", () => {
     const definition = resolveScoreDefinition(
-      predicateScoreDefinition(predicate, { ordinal: 0 }),
+      predicateScoreDefinition(predicate, { ordinal: 0 })
     );
     const score = scoreResultFromPredicateResult(definition, result);
     expect(score.status).toBe("error");
@@ -175,7 +180,7 @@ describe("noToolErrors files at response (analyzer 11)", () => {
       iteration: { status: "completed" },
     });
     const byStage = Object.fromEntries(
-      stageResults.map((row) => [row.stage, row]),
+      stageResults.map((row) => [row.stage, row])
     );
     expect(byStage.response?.state).toBe("failed");
     // The same defect used to fail here too, which double-counted it and made

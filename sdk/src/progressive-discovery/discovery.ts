@@ -99,16 +99,16 @@ export const DEFAULT_TOOL_DISCOVERY_POLICY: ToolDiscoveryPolicy = {
 };
 
 export function resolveDiscoveryPolicy(
-  opts?: ProgressiveDiscoveryOptions,
+  opts?: ProgressiveDiscoveryOptions
 ): ToolDiscoveryPolicy {
   return {
-    thresholdPct: opts?.thresholdPct ?? DEFAULT_TOOL_DISCOVERY_POLICY.thresholdPct,
+    thresholdPct:
+      opts?.thresholdPct ?? DEFAULT_TOOL_DISCOVERY_POLICY.thresholdPct,
     maxToolTokens:
       opts?.maxToolTokens ?? DEFAULT_TOOL_DISCOVERY_POLICY.maxToolTokens,
     maxToolCount:
       opts?.maxToolCount ?? DEFAULT_TOOL_DISCOVERY_POLICY.maxToolCount,
-    searchLimit:
-      opts?.searchLimit ?? DEFAULT_TOOL_DISCOVERY_POLICY.searchLimit,
+    searchLimit: opts?.searchLimit ?? DEFAULT_TOOL_DISCOVERY_POLICY.searchLimit,
   };
 }
 
@@ -117,7 +117,7 @@ export function resolveDiscoveryPolicy(
  * undefined so the caller can fall back to its own default.
  */
 export function parseProgressiveToolsEnv(
-  raw: string | undefined,
+  raw: string | undefined
 ): ProgressiveDiscoveryEnabled | undefined {
   if (!raw) return undefined;
   const v = raw.trim().toLowerCase();
@@ -197,12 +197,12 @@ function readJsonSchema(schema: unknown): Record<string, unknown> {
 }
 
 function summarizeFields(
-  inputSchema: Record<string, unknown>,
+  inputSchema: Record<string, unknown>
 ): ToolCatalogFieldSummary[] {
   const props = (inputSchema?.properties ?? {}) as Record<string, unknown>;
   const requiredList = Array.isArray(inputSchema?.required)
     ? (inputSchema.required as unknown[]).filter(
-        (n): n is string => typeof n === "string",
+        (n): n is string => typeof n === "string"
       )
     : [];
   const required = new Set(requiredList);
@@ -308,7 +308,7 @@ export interface DecidePlanInput {
 }
 
 export function decideProgressivePlan(
-  input: DecidePlanInput,
+  input: DecidePlanInput
 ): ProgressiveToolPlan {
   const policy = resolveDiscoveryPolicy(input.options);
   const totalTokenEstimate = sumCatalogTokens(input.catalog);
@@ -442,7 +442,7 @@ function scoreEntry(entry: ToolCatalogEntry, terms: string[]): number {
 export function searchToolCatalog(
   catalog: ToolCatalogEntry[],
   query: string,
-  opts: SearchOptions = {},
+  opts: SearchOptions = {}
 ): ToolCatalogEntry[] {
   const serverFilter =
     opts.serverIds && opts.serverIds.length > 0
@@ -495,7 +495,9 @@ export interface ToolSearchMatch {
   fields: { name: string; type: string; required: boolean }[];
 }
 
-export function formatToolSearchMatch(entry: ToolCatalogEntry): ToolSearchMatch {
+export function formatToolSearchMatch(
+  entry: ToolCatalogEntry
+): ToolSearchMatch {
   return {
     name: entry.modelName,
     description: entry.description,
@@ -525,7 +527,7 @@ export function createDiscoveryState(): ToolDiscoveryState {
  */
 export function lookupToolIdByModelName(
   catalog: ToolCatalogEntry[],
-  modelName: string,
+  modelName: string
 ): string | undefined {
   for (const entry of catalog) {
     if (entry.modelName === modelName) return entry.toolId;
@@ -544,7 +546,7 @@ export function lookupToolIdByModelName(
 export function resolveActiveToolNames(
   plan: ProgressiveToolPlan,
   state: ToolDiscoveryState,
-  metaToolNames: readonly string[] = META_TOOL_NAMES,
+  metaToolNames: readonly string[] = META_TOOL_NAMES
 ): string[] {
   if (!plan.enabled) {
     // Non-progressive mode never advertises meta-tools — the orchestrator
@@ -593,7 +595,7 @@ export function resolveActiveToolNames(
 export function gateToolsToActiveSubset<T extends Record<string, unknown>>(
   tools: T,
   plan: ProgressiveToolPlan | undefined,
-  getState: () => ToolDiscoveryState | undefined,
+  getState: () => ToolDiscoveryState | undefined
 ): T {
   if (!plan?.enabled) return tools;
   // Only tools the plan actually catalogs are subject to lazy loading. Tools
@@ -607,8 +609,7 @@ export function gateToolsToActiveSubset<T extends Record<string, unknown>>(
   for (const [name, def] of Object.entries(tools)) {
     const original = def as Record<string, unknown>;
     const execute = original.execute as
-      | ((input: unknown, ctx: unknown) => unknown)
-      | undefined;
+      ((input: unknown, ctx: unknown) => unknown) | undefined;
     if (!execute) {
       result[name] = original;
       continue;
@@ -621,7 +622,7 @@ export function gateToolsToActiveSubset<T extends Record<string, unknown>>(
           const activeNames = new Set(resolveActiveToolNames(plan, state));
           if (!activeNames.has(name)) {
             throw new Error(
-              `Tool '${name}' is not loaded in this step. Call load_mcp_tools with names=[${JSON.stringify(name)}] first, then retry.`,
+              `Tool '${name}' is not loaded in this step. Call load_mcp_tools with names=[${JSON.stringify(name)}] first, then retry.`
             );
           }
         }
@@ -636,26 +637,47 @@ export function gateToolsToActiveSubset<T extends Record<string, unknown>>(
 export function hydrateDiscoveryStateFromHistory(
   state: ToolDiscoveryState,
   messages: ReadonlyArray<unknown>,
-  catalog: ReadonlyArray<ToolCatalogEntry>,
+  catalog: ReadonlyArray<ToolCatalogEntry>
 ): number {
   const before = state.loadedToolIds.size;
   const requests = new Map<string, Set<string | undefined>>();
   for (const message of messages) {
-    if (!message || typeof message !== "object" || !("role" in message) ||
-        !("content" in message) || !Array.isArray(message.content)) continue;
+    if (
+      !message ||
+      typeof message !== "object" ||
+      !("role" in message) ||
+      !("content" in message) ||
+      !Array.isArray(message.content)
+    )
+      continue;
     for (const part of message.content) {
-      if (part?.toolName !== META_TOOL_LOAD || typeof part.toolCallId !== "string") continue;
+      if (
+        part?.toolName !== META_TOOL_LOAD ||
+        typeof part.toolCallId !== "string"
+      )
+        continue;
       if (message.role === "assistant" && part.type === "tool-call") {
-        requests.set(part.toolCallId, new Set(readLoadRequest(part.input ?? part.args)
-          .map(name => resolveLoadTarget(catalog, name))));
+        requests.set(
+          part.toolCallId,
+          new Set(
+            readLoadRequest(part.input ?? part.args).map((name) =>
+              resolveLoadTarget(catalog, name)
+            )
+          )
+        );
         continue;
       }
       if (message.role !== "tool" || part.type !== "tool-result") continue;
       const requested = requests.get(part.toolCallId);
       requests.delete(part.toolCallId);
-      const result = part.output === undefined ? part.result
-        : part.output?.type === "json" ? part.output.value : undefined;
-      if (!requested || result?.isError || !Array.isArray(result?.loaded)) continue;
+      const result =
+        part.output === undefined
+          ? part.result
+          : part.output?.type === "json"
+            ? part.output.value
+            : undefined;
+      if (!requested || result?.isError || !Array.isArray(result?.loaded))
+        continue;
       for (const loaded of result.loaded) {
         if (typeof loaded?.name !== "string") continue;
         const id = resolveLoadTarget(catalog, loaded.name);
@@ -691,7 +713,7 @@ export function readLoadRequest(input: unknown): string[] {
  */
 export function resolveLoadTarget(
   catalog: ReadonlyArray<ToolCatalogEntry>,
-  value: string,
+  value: string
 ): string | undefined {
   for (const entry of catalog) {
     if (entry.modelName === value) return entry.toolId;
@@ -722,7 +744,7 @@ export function commitNewlyLoaded(state: ToolDiscoveryState): number {
 export function shouldForceInitialToolSearch(
   plan: ProgressiveToolPlan | undefined,
   state: ToolDiscoveryState | undefined,
-  stepIndex: number,
+  stepIndex: number
 ): boolean {
   if (plan?.enabled !== true || state === undefined || stepIndex !== 0) {
     return false;

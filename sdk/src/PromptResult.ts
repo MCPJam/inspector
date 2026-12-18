@@ -25,7 +25,9 @@ import { gradeCallerVerdict } from "./platform-gate-scores.js";
  */
 export class PromptResult {
   readonly recordedContext?: PromptResultData["recordedContext"];
-  readonly #malformedToolCalls: NonNullable<PromptResultData["malformedToolCalls"]>;
+  readonly #malformedToolCalls: NonNullable<
+    PromptResultData["malformedToolCalls"]
+  >;
   /** The original prompt/query that was sent */
   readonly prompt: string;
 

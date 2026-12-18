@@ -87,7 +87,10 @@ export async function legacyInitialize(
   const sessionId =
     result.headers["mcp-session-id"] ?? result.resumed?.sessionId;
   const answeredVersion = jsonRpcResult(result)?.protocolVersion;
-  if (typeof answeredVersion === "string" && answeredVersion !== requestedVersion) {
+  if (
+    typeof answeredVersion === "string" &&
+    answeredVersion !== requestedVersion
+  ) {
     // The run stops here, so the handshake is not completed.
     const supported = isKnownProtocolVersion(answeredVersion);
     const versionStop: LegacyVersionStop = {

@@ -34,13 +34,13 @@ describe("evaluateMcpInitializeResponse", () => {
 
   it("unwraps the SSE envelope", () => {
     expect(
-      evaluateMcpInitializeResponse({ transport: "sse", mcpResponse: ok }),
+      evaluateMcpInitializeResponse({ transport: "sse", mcpResponse: ok })
     ).toBeUndefined();
   });
 
   it("reports a top-level proxy error string (SSE parse failure)", () => {
     expect(
-      evaluateMcpInitializeResponse({ error: "Failed to parse SSE stream" }),
+      evaluateMcpInitializeResponse({ error: "Failed to parse SSE stream" })
     ).toBe("Failed to parse SSE stream");
   });
 
@@ -50,23 +50,23 @@ describe("evaluateMcpInitializeResponse", () => {
         jsonrpc: "2.0",
         id: MCP_INIT_ID,
         error: { code: -32001, message: "Unauthorized" },
-      }),
+      })
     ).toBe("-32001: Unauthorized");
   });
 
   it("rejects a non-MCP 2xx body, wrong id, or missing result", () => {
     expect(evaluateMcpInitializeResponse({ status: "ok" })).toMatch(
-      /initialize result/i,
+      /initialize result/i
     );
     expect(
       evaluateMcpInitializeResponse({
         jsonrpc: "2.0",
         id: "other",
         result: {},
-      }),
+      })
     ).toMatch(/initialize result/i);
     expect(
-      evaluateMcpInitializeResponse({ jsonrpc: "2.0", id: MCP_INIT_ID }),
+      evaluateMcpInitializeResponse({ jsonrpc: "2.0", id: MCP_INIT_ID })
     ).toMatch(/initialize result/i);
   });
 
@@ -95,7 +95,7 @@ describe("mcpInitializeExtensionEvidence", () => {
         jsonrpc: "2.0",
         id: MCP_INIT_ID,
         result: { capabilities: { extensions: { [XAA_MCP_EXTENSION]: {} } } },
-      }),
+      })
     ).toBe("advertised");
   });
 
@@ -105,7 +105,7 @@ describe("mcpInitializeExtensionEvidence", () => {
         jsonrpc: "2.0",
         id: MCP_INIT_ID,
         result: { capabilities: { extensions: {} } },
-      }),
+      })
     ).toBe("not_advertised");
   });
 

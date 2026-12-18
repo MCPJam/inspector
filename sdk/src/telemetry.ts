@@ -42,7 +42,11 @@ export type ConformanceSuiteName = (typeof CONFORMANCE_SUITES)[number];
 /** One test, or a suite of several. */
 export type ConformanceRunMode = "single" | "suite";
 
-const SDK_RUN_ENTRY_POINTS = ["eval_test", "suite_file", "server_doctor"] as const;
+const SDK_RUN_ENTRY_POINTS = [
+  "eval_test",
+  "suite_file",
+  "server_doctor",
+] as const;
 export type SdkRunEntryPoint = (typeof SDK_RUN_ENTRY_POINTS)[number];
 const SDK_RUN_OUTCOMES = ["passed", "failed", "errored", "aborted"] as const;
 export type SdkRunOutcome = (typeof SDK_RUN_OUTCOMES)[number];
@@ -64,7 +68,9 @@ function oneOf<T extends string>(
   allowed: readonly T[],
   value: unknown
 ): value is T {
-  return typeof value === "string" && (allowed as readonly string[]).includes(value);
+  return (
+    typeof value === "string" && (allowed as readonly string[]).includes(value)
+  );
 }
 
 function isBoundedInteger(value: unknown, min: number, max: number) {

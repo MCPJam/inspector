@@ -295,9 +295,8 @@ describe("conformance run reporter", () => {
     );
     global.fetch = fetchMock as never;
 
-    const { startConformanceRun } = await import(
-      "../src/report-conformance-run.js"
-    );
+    const { startConformanceRun } =
+      await import("../src/report-conformance-run.js");
     await startConformanceRun(
       { requestedSuites: ["protocol"] },
       {
@@ -394,9 +393,8 @@ describe("conformance run reporter", () => {
       startedAt: Date.now(),
     });
 
-    const { reportConformanceRun } = await import(
-      "../src/report-conformance-run.js"
-    );
+    const { reportConformanceRun } =
+      await import("../src/report-conformance-run.js");
     const uploaded = await reportConformanceRun(report, {
       apiKey: "sk_test",
       baseUrl: "https://app.example",

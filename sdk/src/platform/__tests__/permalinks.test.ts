@@ -717,7 +717,9 @@ describe("Preview decision links", () => {
     expect(build({ ...run, review: {} }).path).toBe(
       `/evaluate/suite/suite/runs/run?view=review&previewTab=benchmarks&benchmark=suite&project=${PROJECT}`
     );
-    expect(() => build({ ...run, review: { decidedAt: 1 } })).toThrow(PlatformPermalinkError);
+    expect(() => build({ ...run, review: { decidedAt: 1 } })).toThrow(
+      PlatformPermalinkError
+    );
   });
 
   it("selects the finding without turning its ID into query parameters", () => {

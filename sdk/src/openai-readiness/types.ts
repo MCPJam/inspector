@@ -195,7 +195,7 @@ export const OPENAI_SUBMISSION_MODE_SHAPES: Readonly<
  */
 export function isLaneApplicableInMode(
   lane: OpenAIReadinessLane,
-  mode: OpenAISubmissionMode,
+  mode: OpenAISubmissionMode
 ): boolean {
   const shape = OPENAI_SUBMISSION_MODE_SHAPES[mode];
   switch (lane) {
@@ -267,7 +267,7 @@ export const OPENAI_HEADLINE_STAGE: OpenAIReadinessStage = "submission-ready";
 export function stageLanesFor(
   stage: OpenAIReadinessStage,
   mode: OpenAISubmissionMode,
-  options: { hasPublishedVersion: boolean },
+  options: { hasPublishedVersion: boolean }
 ): OpenAIReadinessLane[] {
   return OPENAI_STAGE_LANES[stage].filter((lane) => {
     if (!isLaneApplicableInMode(lane, mode)) return false;
@@ -302,9 +302,7 @@ export type OpenAIRunnerCapability =
 
 /** How the run authenticated, recorded so `incomplete` explains itself. */
 export type OpenAIReadinessAuthMode =
-  | "headless"
-  | "interactive"
-  | "provided-token";
+  "headless" | "interactive" | "provided-token";
 
 export type OpenAIReadinessFinding = DirectoryReadinessFinding<
   OpenAIReadinessLane,
@@ -391,7 +389,7 @@ export interface OpenAIReadinessResult {
 
 /** Narrow an unknown result to this product's. Used by the report adapter. */
 export function isOpenAIReadinessResult(
-  value: unknown,
+  value: unknown
 ): value is OpenAIReadinessResult {
   return (
     typeof value === "object" &&

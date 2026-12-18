@@ -20,7 +20,9 @@ function isHttps(value: unknown): boolean {
 }
 
 /** Include mTLS aliases in both the conformance grade and HTTP warnings. */
-export function authorizationServerEndpoints(metadata: Record<string, unknown>) {
+export function authorizationServerEndpoints(
+  metadata: Record<string, unknown>
+) {
   const endpoints: { name: string; url: string }[] = [];
   function collect(fields: Record<string, unknown>, prefix = "") {
     for (const [name, value] of Object.entries(fields)) {

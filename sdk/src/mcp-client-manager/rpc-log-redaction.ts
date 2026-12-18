@@ -133,7 +133,9 @@ export function redactWebhookSecretsDeep(
  * misspelled one a debugger is poking at) that carries a callback secret is
  * redacted by shape, not by a method allowlist that would lag behind it.
  */
-function redactDelivery(delivery: Record<string, unknown>): Record<string, unknown> {
+function redactDelivery(
+  delivery: Record<string, unknown>
+): Record<string, unknown> {
   const next: Record<string, unknown> = { ...delivery };
   if ("secret" in next) next.secret = REDACTED_WEBHOOK_SECRET;
   if (typeof next.url === "string") next.url = redactUrlSecrets(next.url);
@@ -161,7 +163,10 @@ export function redactRpcMessageForLog<T>(message: T): T {
       nextParams = {
         ...(params as Record<string, unknown>),
         delivery: redactDelivery(
-          (params as Record<string, unknown>).delivery as Record<string, unknown>
+          (params as Record<string, unknown>).delivery as Record<
+            string,
+            unknown
+          >
         ),
       };
     }

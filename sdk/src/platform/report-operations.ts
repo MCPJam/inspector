@@ -83,8 +83,17 @@ const getInput = z.object({
 });
 const listInput = z.object({
   project,
-  cursor: z.string().min(1).max(8192).optional().describe("Continue a page with the same project, server and query."),
-  query: z.string().max(120).optional().describe("Find a report by its product name or exact report ID."),
+  cursor: z
+    .string()
+    .min(1)
+    .max(8192)
+    .optional()
+    .describe("Continue a page with the same project, server and query."),
+  query: z
+    .string()
+    .max(120)
+    .optional()
+    .describe("Find a report by its product name or exact report ID."),
   server: text.optional().describe("Only this server's reports (name or ID)."),
   limit: z
     .number()
@@ -238,9 +247,11 @@ const plannedClients = z.array(text).max(10);
 
 /** Accepted by the SDK and the v1 route. A draft never contains a consent answer. */
 export const reportPlanningInputSchema = z.union([
-  z.strictObject({ inventory: z.strictObject({
-    features: z.array(inventoryInput.shape.features.element).max(100),
-  }) }),
+  z.strictObject({
+    inventory: z.strictObject({
+      features: z.array(inventoryInput.shape.features.element).max(100),
+    }),
+  }),
   z.strictObject({
     goals: z.union([
       z.strictObject({ ...planningGoalFields, hostIds: plannedClients }),
@@ -300,14 +311,27 @@ const continueInput = z.object({
     .describe(
       "Save planning edits, approve a checkpoint, retry a failed launch, redraft or cancel."
     ),
-  version: z.number().int().min(1).optional().describe(
-    "The report version you reviewed. A newer version requires a fresh review."
-  ),
-  expectedPlanningRevision: z.number().int().nonnegative().optional().describe(
-    "The planning revision returned by get_report. Required for saving edits and approving a saved plan."
-  ),
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "The report version you reviewed. A newer version requires a fresh review."
+    ),
+  expectedPlanningRevision: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe(
+      "The planning revision returned by get_report. Required for saving edits and approving a saved plan."
+    ),
   planning: reportPlanningInputSchema.optional(),
-  testAccount: z.boolean().optional().describe("Fresh test-account answer when approving saved goals."),
+  testAccount: z
+    .boolean()
+    .optional()
+    .describe("Fresh test-account answer when approving saved goals."),
   inventory: inventoryInput.optional(),
   goals: goalsInput.optional(),
   review: reportReviewInputSchema.optional(),
@@ -336,7 +360,10 @@ export type CreateReportResult = Scoped<{
   report: PlatformReport;
 }>;
 export type GetReportResult = Scoped<{ report: PlatformReport }>;
-export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[]; nextCursor?: string }>;
+export type ListReportsResult = Scoped<{
+  reports: PlatformReportSummary[];
+  nextCursor?: string;
+}>;
 export type ContinueReportResult = Scoped<{ report: PlatformReport }>;
 export type ExportReportInput = z.infer<typeof exportInput>;
 export type ExportReportResult = Scoped<{ pdf: PlatformReportPdf }>;
@@ -426,10 +453,20 @@ export const listReportsOperation: PlatformOperation<
       ? await resolveSavedServer(client, project, input.server, signal)
       : undefined;
     const page = await client.listReports(
-      { projectId: project.id, serverId: server?.id, limit: input.limit, cursor: input.cursor, query: input.query },
+      {
+        projectId: project.id,
+        serverId: server?.id,
+        limit: input.limit,
+        cursor: input.cursor,
+        query: input.query,
+      },
       { signal }
     );
-    return { project: toSelectedProjectInfo(project), reports: page.items, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
+    return {
+      project: toSelectedProjectInfo(project),
+      reports: page.items,
+      ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+    };
   },
 };
 
@@ -474,9 +511,13 @@ export const exportReportOperation: PlatformOperation<
   // It stores a file once and charges nothing: a published version never
   // changes, so every later export returns the same file.
   risk: "none",
-  permalink: derivePermalinks((result) => [{
-    type: "evaluation_report", id: result.pdf.reportId, projectId: result.project.id,
-  }]),
+  permalink: derivePermalinks((result) => [
+    {
+      type: "evaluation_report",
+      id: result.pdf.reportId,
+      projectId: result.project.id,
+    },
+  ]),
   inputSchema: exportInput,
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
@@ -505,8 +546,11 @@ function editFor(
 ): { edit: Edit; required: boolean } | undefined {
   if (input.action === "redraft") return { edit: "review", required: false };
   if (input.action !== "approve") return undefined;
-  if (input.expectedPlanningRevision !== undefined &&
-      (input.step === "inventory_review" || input.step === "goals_review")) return undefined;
+  if (
+    input.expectedPlanningRevision !== undefined &&
+    (input.step === "inventory_review" || input.step === "goals_review")
+  )
+    return undefined;
   if (input.step === "inventory_review") {
     return { edit: "inventory", required: true };
   }
@@ -522,23 +566,42 @@ function checkContinue(input: ContinueReportInput): void {
     );
   }
   if (input.action === "save") {
-    const matching = input.planning && (input.step === "inventory_review"
-      ? "inventory" in input.planning
-      : "goals" in input.planning);
+    const matching =
+      input.planning &&
+      (input.step === "inventory_review"
+        ? "inventory" in input.planning
+        : "goals" in input.planning);
     if (!matching || input.expectedPlanningRevision === undefined)
-      throw operationInputError("Send the planning selection for this checkpoint and the revision you read.");
+      throw operationInputError(
+        "Send the planning selection for this checkpoint and the revision you read."
+      );
   } else if (input.planning !== undefined) {
     throw operationInputError("Send planning edits only with the save action.");
   }
-  const planningApproval = input.action === "approve" && input.expectedPlanningRevision !== undefined &&
+  const planningApproval =
+    input.action === "approve" &&
+    input.expectedPlanningRevision !== undefined &&
     (input.step === "inventory_review" || input.step === "goals_review");
-  if (input.expectedPlanningRevision !== undefined && input.action !== "save" && !planningApproval)
-    throw operationInputError("Send a planning revision only when saving or approving inventory or goals.");
-  if ((input.testAccount !== undefined) !== (planningApproval && input.step === "goals_review"))
-    throw operationInputError("Answer testAccount only when approving a saved goal selection.");
+  if (
+    input.expectedPlanningRevision !== undefined &&
+    input.action !== "save" &&
+    !planningApproval
+  )
+    throw operationInputError(
+      "Send a planning revision only when saving or approving inventory or goals."
+    );
+  if (
+    (input.testAccount !== undefined) !==
+    (planningApproval && input.step === "goals_review")
+  )
+    throw operationInputError(
+      "Answer testAccount only when approving a saved goal selection."
+    );
   const expected = editFor(input);
   if (input.version !== undefined && expected?.edit !== "review") {
-    throw operationInputError("Send a version only when publishing or re-drafting a report.");
+    throw operationInputError(
+      "Send a version only when publishing or re-drafting a report."
+    );
   }
   for (const edit of ["inventory", "goals", "review"] as const) {
     if (input[edit] !== undefined && edit !== expected?.edit) {

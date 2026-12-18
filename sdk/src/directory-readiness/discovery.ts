@@ -89,7 +89,7 @@ export interface DirectoryDiscoveryOptions {
  * up by accident.
  */
 export function resolveMcpHeaders(
-  options: Pick<DirectoryDiscoveryOptions, "mcpHeaders" | "headers">,
+  options: Pick<DirectoryDiscoveryOptions, "mcpHeaders" | "headers">
 ): Record<string, string> | undefined {
   return options.mcpHeaders ?? options.headers;
 }
@@ -114,7 +114,7 @@ export const DIRECTORY_DISCOVERY_DEFAULTS = {
  */
 export async function readBoundedText(
   response: Response,
-  maxBytes: number = DIRECTORY_DISCOVERY_DEFAULTS.maxMetadataBytes,
+  maxBytes: number = DIRECTORY_DISCOVERY_DEFAULTS.maxMetadataBytes
 ): Promise<string | undefined> {
   const body = response.body;
   if (!body || typeof body.getReader !== "function") {
@@ -149,7 +149,7 @@ export async function readBoundedText(
  * with newlines — which is exactly how a pretty-printed JSON body arrives.
  */
 export function parseSseEventData(
-  event: string,
+  event: string
 ): Record<string, unknown> | undefined {
   const data = event
     .split(/\r?\n/)
@@ -182,7 +182,7 @@ export function parseSseEventData(
 export async function readSseJsonRpc(
   response: Response,
   maxBytes: number = DIRECTORY_DISCOVERY_DEFAULTS.maxMetadataBytes,
-  responseTo?: string | number,
+  responseTo?: string | number
 ): Promise<Record<string, unknown> | undefined> {
   // A server request can reuse the id, since ids are per sender; a response
   // carries no method.
@@ -234,7 +234,7 @@ export async function readSseJsonRpc(
  */
 export function linkAbortSignal(
   signal: AbortSignal | undefined,
-  controller: AbortController,
+  controller: AbortController
 ): () => void {
   if (!signal) return () => undefined;
   if (signal.aborted) {
@@ -264,15 +264,18 @@ export async function fetchDiscoveryJson(
   url: string,
   options: DirectoryDiscoveryOptions,
   init?: RequestInit,
-  bodyKind: "metadata" | "widget-resource" = "metadata",
+  bodyKind: "metadata" | "widget-resource" = "metadata"
 ): Promise<FetchedDiscoveryJson> {
   // Bundled widget HTML can exceed the metadata budget even when its served
   // code is minified. Match the emulator's sandbox view ceiling for this read.
-  const maxBytes = bodyKind === "widget-resource" ? 8 * 1024 * 1024 : DIRECTORY_DISCOVERY_DEFAULTS.maxMetadataBytes;
+  const maxBytes =
+    bodyKind === "widget-resource"
+      ? 8 * 1024 * 1024
+      : DIRECTORY_DISCOVERY_DEFAULTS.maxMetadataBytes;
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new Error("readiness discovery timed out")),
-    options.timeoutMs ?? DIRECTORY_DISCOVERY_DEFAULTS.timeoutMs,
+    options.timeoutMs ?? DIRECTORY_DISCOVERY_DEFAULTS.timeoutMs
   );
   const detachCaller = linkAbortSignal(options.signal, controller);
   try {
@@ -382,7 +385,7 @@ export interface DirectoryRedirectTrace {
  * also be a custom header.
  */
 export async function traceRedirects(
-  options: DirectoryDiscoveryOptions,
+  options: DirectoryDiscoveryOptions
 ): Promise<DirectoryRedirectTrace> {
   const maxRedirects =
     options.maxRedirects ?? DIRECTORY_DISCOVERY_DEFAULTS.maxRedirects;
@@ -394,7 +397,7 @@ export async function traceRedirects(
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(new Error("readiness redirect trace timed out")),
-      options.timeoutMs ?? DIRECTORY_DISCOVERY_DEFAULTS.timeoutMs,
+      options.timeoutMs ?? DIRECTORY_DISCOVERY_DEFAULTS.timeoutMs
     );
     const detachCaller = linkAbortSignal(options.signal, controller);
     let response: Response;
@@ -474,14 +477,14 @@ export interface PrmDiscoveryResult {
  */
 export async function discoverProtectedResourceMetadata(
   options: DirectoryDiscoveryOptions,
-  challengePointer: string | undefined,
+  challengePointer: string | undefined
 ): Promise<PrmDiscoveryResult> {
   const attempts: Array<{ step: PrmDiscoveryStep; url: string }> = [];
   let rejectedPointer: string | undefined;
   if (challengePointer) {
     const resolved = resolveSameOriginPointer(
       challengePointer,
-      options.enteredUrl,
+      options.enteredUrl
     );
     if (resolved) {
       attempts.push({ step: "www-authenticate", url: resolved });
@@ -491,7 +494,7 @@ export async function discoverProtectedResourceMetadata(
   }
   try {
     const [pathSuffixed, root] = protectedResourceMetadataUrls(
-      options.enteredUrl,
+      options.enteredUrl
     );
     attempts.push({ step: "well-known-path-suffixed", url: pathSuffixed });
     attempts.push({ step: "well-known-root", url: root });
@@ -524,8 +527,7 @@ export async function discoverProtectedResourceMetadata(
   return {
     discoveredVia: "not-found",
     fetchError:
-      [rejectionNote, lookup.lastError].filter(Boolean).join("; ") ||
-      undefined,
+      [rejectionNote, lookup.lastError].filter(Boolean).join("; ") || undefined,
     rejectedPointer,
     ...(lookup.answered ? {} : { unanswered: true }),
   };
@@ -538,7 +540,7 @@ export async function discoverProtectedResourceMetadata(
  */
 export function findDiscoveryDocument<C extends { url: string }>(
   candidates: readonly C[],
-  options: DirectoryDiscoveryOptions,
+  options: DirectoryDiscoveryOptions
 ): Promise<MetadataLookup<C, Record<string, unknown>>> {
   return findMetadataDocument<C, Record<string, unknown>>(
     candidates,
@@ -551,6 +553,6 @@ export function findDiscoveryDocument<C extends { url: string }>(
         error: result.error ?? `${candidate.url} answered ${result.status}`,
         answered: result.status !== 0,
       };
-    },
+    }
   );
 }

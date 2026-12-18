@@ -73,16 +73,20 @@ describe("tri-state read", () => {
       expect(readTasksPolicy({ mcpProfile: bad } as never)).toBe("invalid");
     }
     expect(describeInvalidTasksPolicy({ mcpProfile: "on" } as never)).toMatch(
-      /"mcpProfile" must be a plain JSON object/,
+      /"mcpProfile" must be a plain JSON object/
     );
   });
 
   it("explains what is wrong so the editor can offer a repair", () => {
-    expect(describeInvalidTasksPolicy(hostWith("yes"))).toMatch(/must be an object/);
-    expect(describeInvalidTasksPolicy(hostWith({ enabled: 1 }))).toMatch(
-      /must be true or false/,
+    expect(describeInvalidTasksPolicy(hostWith("yes"))).toMatch(
+      /must be an object/
     );
-    expect(describeInvalidTasksPolicy(hostWith({ enabled: true }))).toBeUndefined();
+    expect(describeInvalidTasksPolicy(hostWith({ enabled: 1 }))).toMatch(
+      /must be true or false/
+    );
+    expect(
+      describeInvalidTasksPolicy(hostWith({ enabled: true }))
+    ).toBeUndefined();
   });
 });
 
@@ -117,7 +121,7 @@ describe("write and clear", () => {
     const cleared = clearTasksPolicy(enabled);
     expect(cleared.mcpProfile.extensions["com.other/x"]).toEqual({ a: 1 });
     expect(
-      cleared.mcpProfile.extensions[MCPJAM_TASKS_POLICY_EXTENSION_ID],
+      cleared.mcpProfile.extensions[MCPJAM_TASKS_POLICY_EXTENSION_ID]
     ).toBeUndefined();
   });
 
@@ -221,7 +225,7 @@ describe("the published surface matrix", () => {
     const surfaces: TaskSurface[] = ["tools", "chat", "agent", "eval", "api"];
     for (const surface of surfaces) {
       expect(taskModeForSurface("invalid", surface)).toBe(
-        taskModeForSurface("off", surface),
+        taskModeForSurface("off", surface)
       );
     }
   });
@@ -277,17 +281,17 @@ describe("host config hash stability", () => {
     // proves determinism, not stability. Only a literal catches a
     // canonicalization change that moves every existing host's id.
     expect(await computeHostConfigHashV2(preFeatureHost)).toBe(
-      PRE_FEATURE_DIGEST,
+      PRE_FEATURE_DIGEST
     );
   });
 
   it("reproduces that digest byte-for-byte after a set → clear round trip", async () => {
     for (const enabled of [true, false]) {
       const roundTripped = clearTasksPolicy(
-        setTasksPolicy(preFeatureHost, enabled),
+        setTasksPolicy(preFeatureHost, enabled)
       ) as typeof preFeatureHost;
       expect(await computeHostConfigHashV2(roundTripped)).toBe(
-        PRE_FEATURE_DIGEST,
+        PRE_FEATURE_DIGEST
       );
     }
   });
@@ -297,10 +301,10 @@ describe("host config hash stability", () => {
     // absent. If these ever collide, `off` and `unset` have become the same
     // row and the tri-state has quietly collapsed.
     const on = await computeHostConfigHashV2(
-      setTasksPolicy(preFeatureHost, true),
+      setTasksPolicy(preFeatureHost, true)
     );
     const off = await computeHostConfigHashV2(
-      setTasksPolicy(preFeatureHost, false),
+      setTasksPolicy(preFeatureHost, false)
     );
     expect(on).not.toBe(PRE_FEATURE_DIGEST);
     expect(off).not.toBe(PRE_FEATURE_DIGEST);

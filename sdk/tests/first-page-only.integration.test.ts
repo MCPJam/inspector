@@ -77,7 +77,8 @@ describe("first-page-only pagination (firstPageOnly: true)", () => {
         expect(name).toBe("read_note");
         seen.push(name);
       });
-      const lists = () => server.methods.filter((m) => m === "tools/list").length;
+      const lists = () =>
+        server.methods.filter((m) => m === "tools/list").length;
       await client.executeTool("fixture", "read_note", { id: "single" });
       expect(server.calls.read_note).toBe(1);
       expect(seen).toHaveLength(1);
@@ -106,7 +107,9 @@ describe("first-page-only pagination (firstPageOnly: true)", () => {
     });
     await manager.executeTool("fixture", "tool-0", { message: "hi" });
     const before = listRequests("tools/list").length;
-    await expect(manager.executeTool("fixture", "tool-4", {})).rejects.toThrow("Not approved");
+    await expect(manager.executeTool("fixture", "tool-4", {})).rejects.toThrow(
+      "Not approved"
+    );
     expect(seen).toEqual([12, 12]);
     expect(listRequests("tools/list").length - before).toBeGreaterThan(1);
     expect(toolCalls()).toHaveLength(1);
@@ -115,7 +118,9 @@ describe("first-page-only pagination (firstPageOnly: true)", () => {
   it("does not invoke a restricted tool from a truncated catalog", async () => {
     const { manager } = await connect({ firstPageOnly: true });
     manager.restrictToolCalls(() => {});
-    await expect(manager.executeTool("fixture", "tool-0", {})).rejects.toThrow("complete tool catalog");
+    await expect(manager.executeTool("fixture", "tool-0", {})).rejects.toThrow(
+      "complete tool catalog"
+    );
     expect(toolCalls()).toHaveLength(0);
   });
 
@@ -315,10 +320,12 @@ describe("wrapTransportForFirstPageOnly (correlation)", () => {
       result: { contents: [], nextCursor: "not-a-list" },
     });
 
-    expect((seen[0] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBeUndefined();
-    expect((seen[1] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBe("not-a-list");
+    expect(
+      (seen[0] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBeUndefined();
+    expect(
+      (seen[1] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBe("not-a-list");
   });
 
   it("does not strip a list response fetched with an explicit cursor", async () => {
@@ -339,8 +346,9 @@ describe("wrapTransportForFirstPageOnly (correlation)", () => {
       result: { tools: [], nextCursor: "page-2" },
     });
 
-    expect((seen[0] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBe("page-2");
+    expect(
+      (seen[0] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBe("page-2");
   });
 
   it("forgets an id once answered, so a reused id is not re-stripped", async () => {
@@ -363,7 +371,8 @@ describe("wrapTransportForFirstPageOnly (correlation)", () => {
       result: { contents: [], nextCursor: "keep" },
     });
 
-    expect((seen[1] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBe("keep");
+    expect(
+      (seen[1] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBe("keep");
   });
 });

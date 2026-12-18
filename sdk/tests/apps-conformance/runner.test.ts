@@ -27,7 +27,7 @@ describe("MCPAppsConformanceTest", () => {
       expect(
         result.checks
           .filter((check) => check.status !== "passed")
-          .map((check) => [check.id, check.status, check.skipReason]),
+          .map((check) => [check.id, check.status, check.skipReason])
       ).toEqual([
         ["ui-tool-result-content-present", "skipped", "not-applicable"],
       ]);
@@ -54,7 +54,7 @@ describe("MCPAppsConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(false);
@@ -171,7 +171,7 @@ describe("MCPAppsConformanceTest", () => {
               `${CONFORMANCE_UI_RESOURCE_URI} must return exactly one content entry from resources/read (got 2)`,
             ],
           }),
-        }),
+        })
       );
     } finally {
       withEphemeralClientSpy.mockRestore();

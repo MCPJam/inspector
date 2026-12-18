@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCPClientManager } from "../src/mcp-client-manager/index.js";
 import { withEphemeralClient } from "../src/operations.js";
-import { serveMultiPageFixtureOnPort, type ServedMultiPageFixture } from "./support/multi-page-fixture.js";
+import {
+  serveMultiPageFixtureOnPort,
+  type ServedMultiPageFixture,
+} from "./support/multi-page-fixture.js";
 import { getWireField } from "./support/raw-capture.js";
 
 /**
@@ -26,7 +29,9 @@ describe("modern-era (2026-07-28) wire evidence", () => {
     manager = undefined;
   });
 
-  async function connectModern(options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]) {
+  async function connectModern(
+    options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]
+  ) {
     served = await serveMultiPageFixtureOnPort(options);
     manager = new MCPClientManager();
     await manager.connectToServer("fixture", {
@@ -173,15 +178,15 @@ describe("modern-era (2026-07-28) wire evidence", () => {
     expect(
       await manager.mrtrToolParamHeaders("fixture", "tool-0", {
         message: "hi",
-      }),
+      })
     ).toEqual({ "Mcp-Param-Message": "hi" });
   });
 
   it("mrtrToolParamHeaders returns {} for a tool that declares nothing", async () => {
     const { manager } = await connectModern();
-    expect(
-      await manager.mrtrToolParamHeaders("fixture", "tool-1", {}),
-    ).toEqual({});
+    expect(await manager.mrtrToolParamHeaders("fixture", "tool-1", {})).toEqual(
+      {}
+    );
   });
 
   it("a caller Mcp-Param-* is OVERWRITTEN while mirroring is on", async () => {
@@ -195,7 +200,7 @@ describe("modern-era (2026-07-28) wire evidence", () => {
       "fixture",
       "tool-0",
       { message: "hi" },
-      { headers: { "Mcp-Param-Message": "deliberately-wrong" } },
+      { headers: { "Mcp-Param-Message": "deliberately-wrong" } }
     );
 
     const headers = byMethod("tools/call")[0]!.request.headers;
@@ -455,7 +460,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
     expect(
       await manager.mrtrToolParamHeaders("fixture", "tool-0", {
         message: "hi",
-      }),
+      })
     ).toEqual({});
   });
 
@@ -477,7 +482,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
     expect(listed.tools.map((t) => t.name)).not.toContain("tool-0");
 
     await expect(
-      manager.executeTool("fixture", "tool-0", { message: "hi" }),
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
     ).rejects.toThrow(/Mcp-Param-Message header is absent/);
 
     // Exactly one attempt, with no mirrored header: suppression held and the
@@ -505,7 +510,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
       timeout: 10_000,
     });
     await expect(
-      manager.executeTool("fixture", "tool-0", { message: "hi" }),
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
     ).rejects.toThrow();
     expect(toolCalls().length).toBeGreaterThan(1);
   });
@@ -520,7 +525,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
       "fixture",
       "tool-0",
       { message: "hi" },
-      { headers: { "Mcp-Param-Message": "deliberately-wrong" } },
+      { headers: { "Mcp-Param-Message": "deliberately-wrong" } }
     );
 
     const headers = toolCalls()[0]!.request.headers;
@@ -824,48 +829,76 @@ describe("cancellation suppression", () => {
           await client.connectToServer("fixture", {
             url: fixture.url,
             mcpProtocolVersion: version,
-            toolCallCancellation: { legacy: modern ? !enabled : enabled, modern: modern ? enabled : !enabled },
+            toolCallCancellation: {
+              legacy: modern ? !enabled : enabled,
+              modern: modern ? enabled : !enabled,
+            },
             baseFetch: async (input, init) => {
               const response = await fetch(input, init);
-              const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-              if (headers.get("mcp-method") === "tools/call" &&
-                  response.headers.get("content-type")?.includes("text/event-stream")) {
+              const headers = new Headers(
+                init?.headers ??
+                  (input instanceof Request ? input.headers : undefined)
+              );
+              if (
+                headers.get("mcp-method") === "tools/call" &&
+                response.headers
+                  .get("content-type")
+                  ?.includes("text/event-stream")
+              ) {
                 streamOpened.resolve();
               }
               return response;
             },
             rpcLogger: ({ direction, message }) => {
-              if (direction === "send" && getWireField(message, "method") === "tools/call") {
+              if (
+                direction === "send" &&
+                getWireField(message, "method") === "tools/call"
+              ) {
                 dispatchedIds.push(getWireField(message, "id"));
               }
             },
           });
           expect(client.getNegotiatedProtocolVersion("fixture")).toBe(version);
           const controller = new AbortController();
-          const result = client.executeTool("fixture", "slow-tool", {
-            delayMs: enabled ? 60_000 : 500,
-          }, {
-            respectCancellationPolicy: true,
-            request: { signal: controller.signal },
-          });
+          const result = client.executeTool(
+            "fixture",
+            "slow-tool",
+            {
+              delayMs: enabled ? 60_000 : 500,
+            },
+            {
+              respectCancellationPolicy: true,
+              request: { signal: controller.signal },
+            }
+          );
           const outcome = enabled
             ? expect(result).rejects.toThrow()
-            : expect(result).resolves.toMatchObject({ content: [{ text: "slow-tool finished" }] });
+            : expect(result).resolves.toMatchObject({
+                content: [{ text: "slow-tool finished" }],
+              });
           await fixture.waitForToolCall("slow-tool");
           if (modern) await streamOpened.promise;
           controller.abort();
           await outcome;
 
-          const byMethod = (method: string) => fixture.exchanges.filter(
-            ({ request }) => getWireField(request.json, "method") === method,
-          );
+          const byMethod = (method: string) =>
+            fixture.exchanges.filter(
+              ({ request }) => getWireField(request.json, "method") === method
+            );
           if (enabled && !modern) {
-            await vi.waitFor(() => expect(byMethod("notifications/cancelled")).toHaveLength(1));
-            const params = getWireField(byMethod("notifications/cancelled")[0]!.request.json, "params");
+            await vi.waitFor(() =>
+              expect(byMethod("notifications/cancelled")).toHaveLength(1)
+            );
+            const params = getWireField(
+              byMethod("notifications/cancelled")[0]!.request.json,
+              "params"
+            );
             expect(params).toMatchObject({ requestId: dispatchedIds[0] });
           } else {
             if (modern && enabled) {
-              await vi.waitFor(() => expect(upstreamAbort).toHaveBeenCalledOnce());
+              await vi.waitFor(() =>
+                expect(upstreamAbort).toHaveBeenCalledOnce()
+              );
             } else {
               expect(upstreamAbort).not.toHaveBeenCalled();
             }
@@ -877,11 +910,14 @@ describe("cancellation suppression", () => {
           await fixture.close();
         }
       }
-    },
+    }
   );
 
   it("blocks a Stop during schema discovery before dispatch even when cancellation is disabled", async () => {
-    served = await serveMultiPageFixtureOnPort({ listSlowTool: true, holdToolsList: true });
+    served = await serveMultiPageFixtureOnPort({
+      listSlowTool: true,
+      holdToolsList: true,
+    });
     manager = new MCPClientManager();
     const controller = new AbortController();
     const methods: unknown[] = [];
@@ -896,10 +932,17 @@ describe("cancellation suppression", () => {
         if (method === "tools/list") controller.abort();
       },
     });
-    await expect(manager.executeTool("fixture", "slow-tool", {}, {
-      respectCancellationPolicy: true,
-      request: { signal: controller.signal },
-    })).rejects.toThrow();
+    await expect(
+      manager.executeTool(
+        "fixture",
+        "slow-tool",
+        {},
+        {
+          respectCancellationPolicy: true,
+          request: { signal: controller.signal },
+        }
+      )
+    ).rejects.toThrow();
     expect(methods).toContain("tools/list");
     expect(methods).not.toContain("tools/call");
   });
@@ -921,15 +964,22 @@ describe("cancellation suppression", () => {
         baseFetch: async (input, init) => {
           const request = new Request(input, init);
           if (request.headers.get("mcp-method") === "tools/list") {
-            request.signal.addEventListener("abort", listTimedOut, { once: true });
+            request.signal.addEventListener("abort", listTimedOut, {
+              once: true,
+            });
           }
           return fetch(request);
         },
       });
-      const result = manager.executeTool("fixture", "tool-0", {}, {
-        respectCancellationPolicy: true,
-        request: { signal: stop.signal, timeout: 100 },
-      });
+      const result = manager.executeTool(
+        "fixture",
+        "tool-0",
+        {},
+        {
+          respectCancellationPolicy: true,
+          request: { signal: stop.signal, timeout: 100 },
+        }
+      );
       const settled = result.catch((error: unknown) => error);
       try {
         await vi.waitFor(() => expect(listTimedOut).toHaveBeenCalledOnce());
@@ -938,7 +988,7 @@ describe("cancellation suppression", () => {
         stop.abort();
         await settled;
       }
-    },
+    }
   );
 
   it("recovers a 401 while connecting before resolving wire cancellation policy", async () => {
@@ -969,15 +1019,24 @@ describe("cancellation suppression", () => {
     await manager.disconnectServer("fixture");
     requireFreshToken = true;
 
-    await expect(manager.executeTool("fixture", "tool-0", { message: "hi" }, {
-      respectCancellationPolicy: true,
-      request: { signal: new AbortController().signal },
-    })).resolves.toMatchObject({ content: [{ type: "text" }] });
+    await expect(
+      manager.executeTool(
+        "fixture",
+        "tool-0",
+        { message: "hi" },
+        {
+          respectCancellationPolicy: true,
+          request: { signal: new AbortController().signal },
+        }
+      )
+    ).resolves.toMatchObject({ content: [{ type: "text" }] });
     expect(unauthorized).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledOnce();
-    expect(served.exchanges.filter(({ request }) =>
-      getWireField(request.json, "method") === "tools/call",
-    )).toHaveLength(1);
+    expect(
+      served.exchanges.filter(
+        ({ request }) => getWireField(request.json, "method") === "tools/call"
+      )
+    ).toHaveLength(1);
   });
 
   async function abortSlowToolThroughAiSdk(

@@ -28,7 +28,8 @@ import {
 
 const TOKEN = "mcpjam-progress-order-1";
 const CALL_ID = 8231;
-const UNKNOWN = "whether progress stopped when the tool call completed is unknown";
+const UNKNOWN =
+  "whether progress stopped when the tool call completed is unknown";
 
 export async function gradeProgressOrdering(
   meta: Parameters<typeof passedResult>[0],
@@ -43,9 +44,13 @@ export async function gradeProgressOrdering(
     result = await probe.callTool(tool, TOKEN, CALL_ID, []);
   } catch (error) {
     probe.signal?.throwIfAborted();
-    return couldNotRunResult(meta, `${request} did not complete (${errorMessage(error)}), so ${UNKNOWN}.`, {
-      probedTool: tool.toolName,
-    });
+    return couldNotRunResult(
+      meta,
+      `${request} did not complete (${errorMessage(error)}), so ${UNKNOWN}.`,
+      {
+        probedTool: tool.toolName,
+      }
+    );
   }
 
   const isAnswer = (message: unknown) =>
@@ -66,9 +71,11 @@ export async function gradeProgressOrdering(
   let unorderedProgress = 0;
   const messageGroups = result.sse
     ? result.sse.map((event) => sseMessagePayloads(event, protocolVersion))
-    : [protocolVersion === "2025-03-26" && Array.isArray(result.json)
-        ? result.json
-        : jsonRpcMessages(result)];
+    : [
+        protocolVersion === "2025-03-26" && Array.isArray(result.json)
+          ? result.json
+          : jsonRpcMessages(result),
+      ];
   for (const messages of messageGroups) {
     const groupAnswer = messages.find(isAnswer);
     const progressCount = messages.filter(isProgress).length;
@@ -110,7 +117,11 @@ export async function gradeProgressOrdering(
       result.resumed?.timedOut ||
       result.sse?.some((event) => !event.terminated))
   ) {
-    return couldNotRunResult(meta, `The ${request} response stream could not be read to the end, so ${UNKNOWN}.`, details);
+    return couldNotRunResult(
+      meta,
+      `The ${request} response stream could not be read to the end, so ${UNKNOWN}.`,
+      details
+    );
   }
   if (answer !== undefined && unorderedProgress > 0) {
     return couldNotRunResult(
@@ -130,9 +141,22 @@ export async function gradeProgressOrdering(
     UNKNOWN,
     `without reporting progress, so ${UNKNOWN}`
   );
-  if (answer === undefined && !cutOff && !refused && !problem?.details?.missingInput) {
-    return couldNotRunResult(meta, `${request} returned no JSON-RPC response for its request ID, so ${UNKNOWN}.`, details);
+  if (
+    answer === undefined &&
+    !cutOff &&
+    !refused &&
+    !problem?.details?.missingInput
+  ) {
+    return couldNotRunResult(
+      meta,
+      `${request} returned no JSON-RPC response for its request ID, so ${UNKNOWN}.`,
+      details
+    );
   }
   if (problem) return problem;
-  return notApplicableResult(meta, `${request} sent no progress notification for its token. Pick a tool that reports progress to run this check.`, details);
+  return notApplicableResult(
+    meta,
+    `${request} sent no progress notification for its token. Pick a tool that reports progress to run this check.`,
+    details
+  );
 }

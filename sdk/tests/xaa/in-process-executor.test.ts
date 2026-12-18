@@ -22,12 +22,10 @@ import {
 } from "../../src/oauth/client-identity.js";
 
 vi.mock("../../src/oauth-proxy.js", async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import("../../src/oauth-proxy.js")
-  >();
-  const { executeOAuthProxyViaFetch } = await import(
-    "../support/oauth-proxy-fetch-mock.js"
-  );
+  const actual =
+    await importOriginal<typeof import("../../src/oauth-proxy.js")>();
+  const { executeOAuthProxyViaFetch } =
+    await import("../support/oauth-proxy-fetch-mock.js");
   return {
     ...actual,
     // These executor tests model upstream token endpoints with global.fetch.
@@ -286,8 +284,7 @@ describe("createInProcessXaaExecutor internal routes", () => {
       }
     ) as unknown as typeof fetch;
 
-    const clientId =
-      "https://app.mcpjam.com/.well-known/oauth/xaa-cimd/AbC123";
+    const clientId = "https://app.mcpjam.com/.well-known/oauth/xaa-cimd/AbC123";
     const exec = createInProcessXaaExecutor({ issuerBaseUrl: ISSUER_BASE });
     const result = await exec.internalRequest(
       "/proxy/token",
@@ -444,15 +441,12 @@ describe("createInProcessXaaExecutor internal routes", () => {
       }
     ) as unknown as typeof fetch;
 
-    const { createXAAStateMachine } = await import(
-      "../../src/xaa/state-machines/state-machine.js"
-    );
-    const { runXaaStateMachine } = await import(
-      "../../src/xaa/state-machines/runner.js"
-    );
-    const { createInitialXAAFlowState } = await import(
-      "../../src/xaa/state-machines/types.js"
-    );
+    const { createXAAStateMachine } =
+      await import("../../src/xaa/state-machines/state-machine.js");
+    const { runXaaStateMachine } =
+      await import("../../src/xaa/state-machines/runner.js");
+    const { createInitialXAAFlowState } =
+      await import("../../src/xaa/state-machines/types.js");
 
     let state = createInitialXAAFlowState({
       serverUrl: RESOURCE,

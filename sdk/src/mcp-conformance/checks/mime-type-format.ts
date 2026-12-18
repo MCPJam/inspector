@@ -18,7 +18,7 @@ const PARAMETER = `${TOKEN}=(?:${TOKEN}|${QUOTED_STRING})`;
 // regex never has two ways to match the same spaces.
 const PARAMETERS = `(?:[ \\t]*;(?:[ \\t]*(?:${PARAMETER}|$))?)*`;
 const MEDIA_TYPE = new RegExp(
-  `^${RESTRICTED_NAME}/${RESTRICTED_NAME}${PARAMETERS}$`,
+  `^${RESTRICTED_NAME}/${RESTRICTED_NAME}${PARAMETERS}$`
 );
 
 /** Whether a value is a syntactically valid MIME type (RFC 6838, RFC 9110). */

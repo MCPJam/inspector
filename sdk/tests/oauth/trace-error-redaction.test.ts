@@ -15,7 +15,9 @@ describe("sanitizeTraceErrorMessage", () => {
     // error_description is whatever the server chose to return, and the
     // debugger is routinely pointed at half-built servers.
     expect(
-      sanitizeTraceErrorMessage("failed: https://user:s3cret@example.test/token"),
+      sanitizeTraceErrorMessage(
+        "failed: https://user:s3cret@example.test/token"
+      )
     ).toBe("failed: https://[redacted]@example.test/token");
   });
 
@@ -23,20 +25,22 @@ describe("sanitizeTraceErrorMessage", () => {
     // `@` is legal inside a password, so browser URL parsing treats
     // `user:secret@part` as the whole userinfo here. Stopping at the first
     // `@` would report half of it.
-    const out = sanitizeTraceErrorMessage("POST https://user:secret@part@example.test/token");
+    const out = sanitizeTraceErrorMessage(
+      "POST https://user:secret@part@example.test/token"
+    );
     expect(out).not.toContain("part");
     expect(out).toBe("POST https://[redacted]@example.test/token");
   });
 
   it("redacts bare user:pass@host with no scheme", () => {
-    expect(sanitizeTraceErrorMessage("connect failed for admin:hunter2@example.test")).toBe(
-      "connect failed for [redacted]@example.test",
-    );
+    expect(
+      sanitizeTraceErrorMessage("connect failed for admin:hunter2@example.test")
+    ).toBe("connect failed for [redacted]@example.test");
   });
 
   it("redacts credential query parameters by name", () => {
     const out = sanitizeTraceErrorMessage(
-      "POST /token?client_secret=abc123&code=xyz789&grant_type=authorization_code failed",
+      "POST /token?client_secret=abc123&code=xyz789&grant_type=authorization_code failed"
     );
     expect(out).not.toContain("abc123");
     expect(out).not.toContain("xyz789");
@@ -48,15 +52,19 @@ describe("sanitizeTraceErrorMessage", () => {
 
   it("redacts Authorization bearer and basic values", () => {
     expect(
-      sanitizeTraceErrorMessage("upstream said: Authorization: Bearer eyJhbGciOi.J9.sig"),
+      sanitizeTraceErrorMessage(
+        "upstream said: Authorization: Bearer eyJhbGciOi.J9.sig"
+      )
     ).toContain("Bearer [redacted]");
-    expect(sanitizeTraceErrorMessage("Authorization: Basic dXNlcjpwYXNz")).toContain(
-      "Basic [redacted]",
-    );
+    expect(
+      sanitizeTraceErrorMessage("Authorization: Basic dXNlcjpwYXNz")
+    ).toContain("Basic [redacted]");
   });
 
   it("redacts JSON credential fields", () => {
-    const out = sanitizeTraceErrorMessage('{"client_secret": "s3cret", "iss": "https://a.test"}');
+    const out = sanitizeTraceErrorMessage(
+      '{"client_secret": "s3cret", "iss": "https://a.test"}'
+    );
     expect(out).not.toContain("s3cret");
     expect(out).toContain('"client_secret": "[redacted]"');
     expect(out).toContain("https://a.test");
@@ -64,7 +72,7 @@ describe("sanitizeTraceErrorMessage", () => {
 
   it("redacts vendor-prefixed JSON credential fields", () => {
     const out = sanitizeTraceErrorMessage(
-      '{"user_access_token":"vendor-secret","error":"invalid_token"}',
+      '{"user_access_token":"vendor-secret","error":"invalid_token"}'
     );
     expect(out).not.toContain("vendor-secret");
     expect(out).toContain('"user_access_token":"[redacted]"');
@@ -74,7 +82,9 @@ describe("sanitizeTraceErrorMessage", () => {
   it("keeps an escaped quote inside a JSON credential value redacted", () => {
     // `[^"]*` would treat the escaped quote as the end of the string and
     // leave the secret's tail in the report.
-    const out = sanitizeTraceErrorMessage(String.raw`{"client_secret":"abc\"def"}`);
+    const out = sanitizeTraceErrorMessage(
+      String.raw`{"client_secret":"abc\"def"}`
+    );
     expect(out).not.toContain("def");
     expect(out).toContain('"client_secret":"[redacted]"');
   });
@@ -83,15 +93,15 @@ describe("sanitizeTraceErrorMessage", () => {
     // "Bearer token is expired" is a real, common error_description. A naive
     // `bearer\s+\w+` redactor eats the word that says WHAT went wrong.
     expect(sanitizeTraceErrorMessage("Bearer token is expired")).toBe(
-      "Bearer token is expired",
+      "Bearer token is expired"
     );
     expect(sanitizeTraceErrorMessage("the basic flow worked")).toBe(
-      "the basic flow worked",
+      "the basic flow worked"
     );
     // …but a credential-shaped value is still redacted without a header.
-    expect(sanitizeTraceErrorMessage("got Bearer eyJhbGciOi.J9.sig back")).toContain(
-      "Bearer [redacted]",
-    );
+    expect(
+      sanitizeTraceErrorMessage("got Bearer eyJhbGciOi.J9.sig back")
+    ).toContain("Bearer [redacted]");
   });
 
   it("does not emit a raw credential prefix when the input cap splits one", () => {
@@ -99,7 +109,7 @@ describe("sanitizeTraceErrorMessage", () => {
     // beyond the 500-char report bound into view — so a JSON secret left
     // unterminated by the 4000-char scan bound really can surface.
     const out = sanitizeTraceErrorMessage(
-      `access_token=${"A".repeat(3960)}{"client_secret":"SUPERSECRETVALUE"}`,
+      `access_token=${"A".repeat(3960)}{"client_secret":"SUPERSECRETVALUE"}`
     );
     expect(out).not.toContain("SUPERSECR");
     expect(out).toContain("access_token=[redacted]");
@@ -112,7 +122,7 @@ describe("sanitizeTraceErrorMessage", () => {
     // the exposed suffix inside the 500-char report.
     const out = sanitizeTraceErrorMessage(
       `access_token=${"A".repeat(3960)}` +
-        String.raw`{"client_secret":"abc\"SUPERSECRET"}`,
+        String.raw`{"client_secret":"abc\"SUPERSECRET"}`
     );
     expect(out).not.toContain("SUPE");
     expect(out).toContain('"client_secret":"[redacted]');
@@ -124,7 +134,7 @@ describe("sanitizeTraceErrorMessage", () => {
 
   it("leaves an ordinary message alone", () => {
     expect(sanitizeTraceErrorMessage("token exchange failed: 401")).toBe(
-      "token exchange failed: 401",
+      "token exchange failed: 401"
     );
   });
 
@@ -141,7 +151,7 @@ describe("sanitizeTraceErrorMessage", () => {
       "user_refresh_token: SUPERSECRETVALUE",
     ]) {
       expect(sanitizeTraceErrorMessage(input), input).not.toContain(
-        "SUPERSECRETVALUE",
+        "SUPERSECRETVALUE"
       );
     }
   });
@@ -151,10 +161,10 @@ describe("sanitizeTraceErrorMessage", () => {
     // `code`, `token` and `state` are ordinary English in an error string,
     // and `status code: 401` must not become `status code: [redacted]`.
     expect(sanitizeTraceErrorMessage("status code: 401")).toBe(
-      "status code: 401",
+      "status code: 401"
     );
     expect(sanitizeTraceErrorMessage("state: mismatched")).toBe(
-      "state: mismatched",
+      "state: mismatched"
     );
   });
 
@@ -162,14 +172,14 @@ describe("sanitizeTraceErrorMessage", () => {
     // `Basic dXNlcjpwYXNz` is a valid credential and carries no base64url
     // punctuation, so a rule keyed on punctuation-or-length misses it.
     expect(sanitizeTraceErrorMessage("got Basic dXNlcjpwYXNz back")).toBe(
-      "got Basic [redacted] back",
+      "got Basic [redacted] back"
     );
     expect(sanitizeTraceErrorMessage("sent Bearer YWJjZGVm")).toBe(
-      "sent Bearer [redacted]",
+      "sent Bearer [redacted]"
     );
     // Still not at the cost of the diagnostic vocabulary.
     expect(sanitizeTraceErrorMessage("Bearer token is expired.")).toBe(
-      "Bearer token is expired.",
+      "Bearer token is expired."
     );
   });
 });
@@ -193,7 +203,7 @@ describe("credential names the word-boundary anchor used to miss", () => {
 
   it("still leaves an unrelated parameter alone", () => {
     expect(
-      sanitizeTraceErrorMessage("failed with grant_type=authorization_code"),
+      sanitizeTraceErrorMessage("failed with grant_type=authorization_code")
     ).toBe("failed with grant_type=authorization_code");
   });
 });

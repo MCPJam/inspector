@@ -87,8 +87,7 @@ export interface HostRuntimeDefaults {
   temperature?: number;
   maxSteps?: number;
   customProviders?:
-    | Map<string, CustomProvider>
-    | Record<string, CustomProvider>;
+    Map<string, CustomProvider> | Record<string, CustomProvider>;
   /** Overrides the host-config-resolved OpenAI compat decision. */
   injectOpenAiCompat?: boolean;
   /** @internal Eval-run lease scope threaded by `EvalSuite` / `EvalTest`. */

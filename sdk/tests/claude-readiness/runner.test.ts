@@ -15,7 +15,9 @@ import { toConformanceReport } from "../../src/conformance-reporting.js";
 
 const URL_UNDER_TEST = "https://mcp.example.com/mcp";
 
-function input(overrides: Partial<ClaudeReadinessInput> = {}): ClaudeReadinessInput {
+function input(
+  overrides: Partial<ClaudeReadinessInput> = {}
+): ClaudeReadinessInput {
   return {
     enteredUrl: URL_UNDER_TEST,
     authMode: "headless",
@@ -33,7 +35,8 @@ function input(overrides: Partial<ClaudeReadinessInput> = {}): ClaudeReadinessIn
       enteredUrl: URL_UNDER_TEST,
       unauthenticated: {
         status: 401,
-        wwwAuthenticate: 'Bearer resource_metadata="https://mcp.example.com/prm"',
+        wwwAuthenticate:
+          'Bearer resource_metadata="https://mcp.example.com/prm"',
         representsProtectedOperation: true,
         servedWithoutCredentials: false,
       },
@@ -135,19 +138,19 @@ describe("the rollup", () => {
       result.findings.filter(
         (finding) =>
           finding.status === "violated" &&
-          (finding.class === "required" || finding.class === "runtime-blocker"),
-      ),
+          (finding.class === "required" || finding.class === "runtime-blocker")
+      )
     ).toEqual([]);
     const unevaluated = result.findings.filter(
       (finding) =>
         finding.lane === "runtime-compatibility" &&
-        finding.status === "not-evaluated",
+        finding.status === "not-evaluated"
     );
     expect(unevaluated.map((finding) => finding.id)).toEqual(
       expect.arrayContaining([
         "claude.auth.rfc8707-resource-canonical",
         "claude.intrusive.dynamic-registration",
-      ]),
+      ])
     );
   });
 
@@ -178,23 +181,29 @@ describe("the rollup", () => {
     });
     expect(
       result.findings.some(
-        (finding) => finding.class === "heuristic" && finding.status === "violated",
-      ),
+        (finding) =>
+          finding.class === "heuristic" && finding.status === "violated"
+      )
     ).toBe(true);
     expect(result.status).toBe("ready");
   });
 
   it("is not-ready on a runtime blocker", () => {
     const result = gradeClaudeReadiness(
-      input({ endpoint: { enteredUrl: "http://mcp.example.com/mcp" } }),
+      input({ endpoint: { enteredUrl: "http://mcp.example.com/mcp" } })
     );
     expect(result.status).toBe("not-ready");
     expect(result.summary).toMatch(/runtime-compatibility/);
   });
 
   it("is incomplete when the policy lane never saw the tool listing", () => {
-    const result = gradeClaudeReadiness({ ...fullyCapable(), tools: undefined });
-    const policy = result.lanes.find((lane) => lane.lane === "directory-policy")!;
+    const result = gradeClaudeReadiness({
+      ...fullyCapable(),
+      tools: undefined,
+    });
+    const policy = result.lanes.find(
+      (lane) => lane.lane === "directory-policy"
+    )!;
     expect(policy.status).toBe("incomplete");
     expect(result.status).toBe("incomplete");
   });
@@ -204,7 +213,7 @@ describe("the rollup", () => {
     // tool requirement.
     const result = gradeClaudeReadiness({ ...fullyCapable(), tools: [] });
     expect(
-      result.lanes.find((lane) => lane.lane === "directory-policy")!.status,
+      result.lanes.find((lane) => lane.lane === "directory-policy")!.status
     ).toBe("ready");
   });
 });
@@ -212,7 +221,7 @@ describe("the rollup", () => {
 describe("coverage and context", () => {
   it("names submissionProfile as the input the artifacts lane is missing", () => {
     const artifacts = gradeClaudeReadiness(input()).lanes.find(
-      (lane) => lane.lane === "submission-artifacts",
+      (lane) => lane.lane === "submission-artifacts"
     )!;
     expect(artifacts.status).toBe("incomplete");
     expect(artifacts.coverage.missingInputs).toContain("submissionProfile");
@@ -223,7 +232,7 @@ describe("coverage and context", () => {
     // capability subset; recording this is what makes a gap legible instead of
     // looking like a disagreement.
     const result = gradeClaudeReadiness(
-      input({ capabilities: ["browser", "dns", "interactive-oauth"] }),
+      input({ capabilities: ["browser", "dns", "interactive-oauth"] })
     );
     expect(result.context.capabilities).toEqual([
       "browser",
@@ -259,8 +268,8 @@ describe("coverage and context", () => {
     const overreaching = result.findings.filter(
       (finding) =>
         (finding.requiresCapabilities ?? []).some(
-          (capability) => !held.has(capability),
-        ) && !settled.has(finding.status),
+          (capability) => !held.has(capability)
+        ) && !settled.has(finding.status)
     );
     expect(overreaching).toEqual([]);
     // And the gate is reached at all — a run where nothing declares a missing
@@ -268,9 +277,9 @@ describe("coverage and context", () => {
     expect(
       result.findings.some((finding) =>
         (finding.requiresCapabilities ?? []).some(
-          (capability) => !held.has(capability),
-        ),
-      ),
+          (capability) => !held.has(capability)
+        )
+      )
     ).toBe(true);
   });
 
@@ -278,10 +287,10 @@ describe("coverage and context", () => {
     // The gate is one-directional. Holding a capability cannot turn an
     // unevaluated check into a pass.
     const result = gradeClaudeReadiness(
-      input({ capabilities: ["browser", "dns", "interactive-oauth"] }),
+      input({ capabilities: ["browser", "dns", "interactive-oauth"] })
     );
-    const gated = result.findings.filter((f) =>
-      (f.requiresCapabilities ?? []).length > 0,
+    const gated = result.findings.filter(
+      (f) => (f.requiresCapabilities ?? []).length > 0
     );
     expect(gated.length).toBeGreaterThan(0);
     for (const finding of gated) {
@@ -291,7 +300,9 @@ describe("coverage and context", () => {
 
   it("stamps one evaluatedAt across every finding", () => {
     const result = gradeClaudeReadiness(input());
-    const moments = new Set(result.findings.map((finding) => finding.evaluatedAt));
+    const moments = new Set(
+      result.findings.map((finding) => finding.evaluatedAt)
+    );
     expect([...moments]).toEqual(["2026-08-19T00:00:01.000Z"]);
   });
 
@@ -319,8 +330,8 @@ describe("the submission profile flows into the auth findings", () => {
     const undeclared = gradeClaudeReadiness(withoutRegistration);
     expect(
       undeclared.findings.find(
-        (f) => f.id === "claude.auth.client-acquisition-path",
-      )?.status,
+        (f) => f.id === "claude.auth.client-acquisition-path"
+      )?.status
     ).toBe("violated");
 
     const declared = gradeClaudeReadiness({
@@ -356,14 +367,15 @@ describe("the submission profile flows into the auth findings", () => {
       },
     });
     expect(
-      declared.findings.find((f) => f.id === "claude.auth.client-acquisition-path")
-        ?.status,
+      declared.findings.find(
+        (f) => f.id === "claude.auth.client-acquisition-path"
+      )?.status
     ).toBe("satisfied");
   });
 
   it("turns a malformed profile into findings rather than silence", () => {
     const result = gradeClaudeReadiness(
-      input({ submissionProfile: { name: "only a name" } }),
+      input({ submissionProfile: { name: "only a name" } })
     );
     // The reviewer path reads no profile; with no submission it does not apply.
     const artifacts = result.findings.filter(
@@ -380,7 +392,7 @@ describe("intrusive mode inside a run", () => {
   it("stays off by default and says so on every intrusive finding", () => {
     const result = gradeClaudeReadiness(input());
     const intrusive = result.findings.filter(
-      (finding) => finding.intrusiveness === "side-effecting",
+      (finding) => finding.intrusiveness === "side-effecting"
     );
     expect(intrusive).toHaveLength(3);
     expect(intrusive.every((f) => f.status === "not-evaluated")).toBe(true);
@@ -394,10 +406,10 @@ describe("intrusive mode inside a run", () => {
       input({
         authMode: "provided-token",
         intrusive: { enabled: true, grantOrigin: "self-acquired" },
-      }),
+      })
     );
     const finding = result.findings.find(
-      (f) => f.id === "claude.intrusive.refresh-rotation",
+      (f) => f.id === "claude.intrusive.refresh-rotation"
     )!;
     expect(finding.status).toBe("not-evaluated");
     expect(finding.notEvaluatedReason).toMatch(/borrowed grant/);
@@ -425,7 +437,7 @@ describe("it renders through the shared report adapter", () => {
     const result = gradeClaudeReadiness(input());
     const report = toConformanceReport(result);
     const caseIds = new Set(
-      report.groups.flatMap((group) => group.cases.map((entry) => entry.id)),
+      report.groups.flatMap((group) => group.cases.map((entry) => entry.id))
     );
     const advisoryIds = new Set((report.advisories ?? []).map((a) => a.id));
 
@@ -433,10 +445,10 @@ describe("it renders through the shared report adapter", () => {
       const dispositive =
         finding.class === "required" || finding.class === "runtime-blocker";
       expect(
-        dispositive ? caseIds.has(finding.id) : advisoryIds.has(finding.id),
+        dispositive ? caseIds.has(finding.id) : advisoryIds.has(finding.id)
       ).toBe(true);
       expect(
-        dispositive ? advisoryIds.has(finding.id) : caseIds.has(finding.id),
+        dispositive ? advisoryIds.has(finding.id) : caseIds.has(finding.id)
       ).toBe(false);
     }
     expect(advisoryIds.size).toBeGreaterThan(0);
@@ -468,7 +480,10 @@ describe("what an incomplete run tells the reader to do", () => {
     // because the tool checks named no input of their own and `intrusive` was
     // the only candidate left standing.
     const result = gradeClaudeReadiness(
-      input({ tools: undefined, apps: { enteredUrl: URL_UNDER_TEST, appsSuiteRan: false } }),
+      input({
+        tools: undefined,
+        apps: { enteredUrl: URL_UNDER_TEST, appsSuiteRan: false },
+      })
     );
 
     expect(result.status).toBe("incomplete");

@@ -40,9 +40,7 @@ export function extractToolCalls(
   const toolCalls: ToolCall[] = [];
   const excluded = options.excludeToolCallIds;
   const keep = (toolCallId: unknown) =>
-    !excluded ||
-    typeof toolCallId !== "string" ||
-    !excluded.has(toolCallId);
+    !excluded || typeof toolCallId !== "string" || !excluded.has(toolCallId);
 
   // Extract from steps (multi-step agentic loop)
   if (result.steps && Array.isArray(result.steps)) {

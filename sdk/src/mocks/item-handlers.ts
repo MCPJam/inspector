@@ -92,7 +92,11 @@ async function realPages<T>(
   family?: MockListingFamily
 ): Promise<RealItems<T>> {
   if (family && c.real.pinnedListing) {
-    const decision = await decideForward(c, { kind: "request", method }, signal);
+    const decision = await decideForward(
+      c,
+      { kind: "request", method },
+      signal
+    );
     if (!decision.allowed && decision.reason !== "no_base") {
       return { items: (await c.real.pinnedListing(family)) as T[] };
     }

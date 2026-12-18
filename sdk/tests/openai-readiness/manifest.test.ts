@@ -31,7 +31,7 @@ describe("the corpus", () => {
   it("tracks every page exactly once", () => {
     expect(new Set(OPENAI_POLICY_PAGES).size).toBe(OPENAI_POLICY_PAGES.length);
     expect(Object.keys(OPENAI_POLICY_MANIFEST)).toHaveLength(
-      OPENAI_POLICY_PAGES.length,
+      OPENAI_POLICY_PAGES.length
     );
   });
 
@@ -68,7 +68,7 @@ describe("the corpus", () => {
   it("stamps one snapshot date across the whole corpus", () => {
     for (const page of OPENAI_POLICY_PAGES) {
       expect(OPENAI_POLICY_MANIFEST[page].snapshotDate).toBe(
-        OPENAI_POLICY_SNAPSHOT_DATE,
+        OPENAI_POLICY_SNAPSHOT_DATE
       );
     }
   });
@@ -98,13 +98,13 @@ describe("revisions are never fabricated", () => {
     }
     expect(
       handWritten.length === 0 ||
-        handWritten.length === OPENAI_POLICY_PAGES.length,
+        handWritten.length === OPENAI_POLICY_PAGES.length
     ).toBe(true);
   });
 
   it("reports the corpus as unverified while any revision is null", () => {
     const anyNull = Object.values(OPENAI_POLICY_MANIFEST).some(
-      (entry) => entry.revision === null,
+      (entry) => entry.revision === null
     );
     expect(isOpenAIPolicyCorpusVerified()).toBe(!anyNull);
   });

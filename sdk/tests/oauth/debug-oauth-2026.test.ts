@@ -27,7 +27,7 @@ describe("deriveApplicationType (SEP-837)", () => {
 
   it("is web for HTTPS non-localhost redirects", () => {
     expect(deriveApplicationType(["https://app.example.com/callback"])).toBe(
-      "web",
+      "web"
     );
   });
 
@@ -36,13 +36,13 @@ describe("deriveApplicationType (SEP-837)", () => {
       deriveApplicationType([
         "https://app.example.com/callback",
         "http://localhost:3000/callback",
-      ]),
+      ])
     ).toBe("native");
   });
 
   it("classifies an https loopback as web (OIDC loopback is http-only)", () => {
     expect(deriveApplicationType(["https://localhost:3000/callback"])).toBe(
-      "web",
+      "web"
     );
   });
 });
@@ -161,7 +161,7 @@ describe("validateAuthorizationResponseIssuer (RFC 9207)", () => {
         recordedIssuer: ISS,
         returnedIss: ISS,
         issParameterSupported: true,
-      }),
+      })
     ).toEqual({ ok: true });
   });
 
@@ -255,7 +255,7 @@ describe("validateAuthorizationResponseIssuer (RFC 9207)", () => {
         recordedIssuer: ISS,
         returnedIss: undefined,
         issParameterSupported: undefined,
-      }),
+      })
     ).toEqual({ ok: true });
   });
 
@@ -265,14 +265,14 @@ describe("validateAuthorizationResponseIssuer (RFC 9207)", () => {
         recordedIssuer: ISS,
         returnedIss: ISS,
         issParameterSupported: false,
-      }),
+      })
     ).toEqual({ ok: true });
     expect(
       validateAuthorizationResponseIssuer({
         recordedIssuer: ISS,
         returnedIss: "https://evil.example.com",
         issParameterSupported: false,
-      }).ok,
+      }).ok
     ).toBe(false);
   });
 
@@ -282,7 +282,7 @@ describe("validateAuthorizationResponseIssuer (RFC 9207)", () => {
         recordedIssuer: ISS,
         returnedIss: "",
         issParameterSupported: undefined,
-      }),
+      })
     ).toEqual({ ok: true });
   });
 
@@ -306,7 +306,7 @@ describe("validateAuthorizationResponseIssuer (RFC 9207)", () => {
         recordedIssuer: ISS,
         returnedIss: null,
         issParameterSupported: undefined,
-      }),
+      })
     ).toEqual({ ok: true });
   });
 
@@ -327,7 +327,7 @@ describe("validateAuthorizationResponseIssuer (RFC 9207)", () => {
         returnedIss: null,
         issParameterSupported: false,
         enforcePresentIssMismatch: false,
-      }),
+      })
     ).toEqual({ ok: true });
   });
 });
@@ -475,7 +475,7 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
         currentStep: "request_authorization_server_metadata",
         authorizationServerUrl: AS_URL,
       },
-      jest.fn().mockResolvedValue(metadata("https://evil.example.com")),
+      jest.fn().mockResolvedValue(metadata("https://evil.example.com"))
     );
     expect(getState().error).toMatch(/RFC 8414/);
   });
@@ -486,10 +486,12 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
         currentStep: "request_authorization_server_metadata",
         authorizationServerUrl: AS_URL,
       },
-      jest.fn().mockResolvedValue(metadata(AS_URL)),
+      jest.fn().mockResolvedValue(metadata(AS_URL))
     );
     expect(getState().error).toBeUndefined();
-    expect(getState().currentStep).toBe("received_authorization_server_metadata");
+    expect(getState().currentStep).toBe(
+      "received_authorization_server_metadata"
+    );
   });
 
   describe("path-scoped authorization server opt-in", () => {
@@ -534,10 +536,10 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
       );
       expect(getState().error).toBeUndefined();
       expect(getState().currentStep).toBe(
-        "received_authorization_server_metadata",
+        "received_authorization_server_metadata"
       );
       const warning = getState().infoLogs?.find(
-        (log) => log.id === "path-scoped-issuer",
+        (log) => log.id === "path-scoped-issuer"
       );
       expect(warning).toBeDefined();
       expect(warning?.level).toBe("warning");
@@ -605,7 +607,7 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
         statusText: "OK",
         headers: {},
         body: {},
-      }),
+      })
     );
     expect(getState().codeVerifier).toBeTruthy();
     expect(getState().recordedIssuer).toBe(AS_URL);
@@ -626,7 +628,7 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
         statusText: "OK",
         headers: {},
         body: {},
-      }),
+      })
     );
     // Stopped before building/sending the token request.
     expect(getState().currentStep).toBe("received_authorization_code");
@@ -649,11 +651,11 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
           id: 2,
           result: { tools: [{ name: "a" }, { name: "b" }] },
         },
-      }),
+      })
     );
     expect(getState().currentStep).toBe("complete");
     const verified = (getState().infoLogs ?? []).find(
-      (l) => l.id === "mcp-token-verified",
+      (l) => l.id === "mcp-token-verified"
     );
     expect(verified).toBeDefined();
     expect(verified?.data?.["Tools listed"]).toBe(2);
@@ -671,7 +673,7 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
         statusText: "OK",
         headers: {},
         body: {},
-      }),
+      })
     );
     const req = getState().lastRequest;
     expect(req?.body?.method).toBe("tools/list");
@@ -680,7 +682,7 @@ describe("debug-oauth-2026-07-28 machine — 2M-a spec steps", () => {
     expect(req?.headers?.["Mcp-Method"]).toBe("tools/list");
     // The stateless `_meta` envelope carries the protocol version.
     expect(
-      req?.body?.params?._meta?.["io.modelcontextprotocol/protocolVersion"],
+      req?.body?.params?._meta?.["io.modelcontextprotocol/protocolVersion"]
     ).toBe("2026-07-28");
   });
 });

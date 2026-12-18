@@ -79,7 +79,7 @@ describe("shared MCP model result projection", () => {
           { name: "show", inputSchema: { type: "object" }, _meta: metadata },
         ],
       },
-      { callTool: async () => result, modelVisibleMcpToolResults: policy },
+      { callTool: async () => result, modelVisibleMcpToolResults: policy }
     );
     const projected = await projectMcpToolResultForModel(result, metadata, {
       modelVisibleMcpToolResults: policy,
@@ -93,7 +93,7 @@ describe("shared MCP model result projection", () => {
         toolCallId: "call",
         input: {},
         output: result,
-      }),
+      })
     ).toEqual(projected);
   });
 
@@ -110,20 +110,22 @@ describe("shared MCP model result projection", () => {
           { name: "legacy", inputSchema: { type: "object" }, _meta: metadata },
         ],
       },
-      { callTool: async () => result },
+      { callTool: async () => result }
     );
     const expected = {
       type: "json",
       value: { content: [{ type: "text", text: "legacy visible text" }] },
     };
 
-    expect(await projectMcpToolResultForModel(result, metadata)).toEqual(expected);
+    expect(await projectMcpToolResultForModel(result, metadata)).toEqual(
+      expected
+    );
     expect(
       await tools.legacy.toModelOutput!({
         toolCallId: "call",
         input: {},
         output: result,
-      }),
+      })
     ).toEqual(expected);
   });
 });

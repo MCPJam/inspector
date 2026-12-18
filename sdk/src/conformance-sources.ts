@@ -97,7 +97,7 @@ export const PROTOCOL_CHECK_SOURCES = {
   "resources-list": bothEras("/server/resources#listing-resources"),
   "resource-uri-valid": bothEras("/server/resources#security-considerations"),
   "resource-custom-uri-scheme-rfc3986": bothEras(
-    "/server/resources#custom-uri-schemes",
+    "/server/resources#custom-uri-schemes"
   ),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,
@@ -259,7 +259,9 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/resources#error-handling`,
   },
   // The same sentence in 2025-06-18, 2025-11-25 and 2026-07-28.
-  "modern-tool-output-schema-conformant": bothEras("/server/tools#output-schema"),
+  "modern-tool-output-schema-conformant": bothEras(
+    "/server/tools#output-schema"
+  ),
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
   },
@@ -340,9 +342,15 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-input-requests-complete": {
     modern: `${TASKS_EXTENSION_SPEC}#response`,
   },
-  "tasks-input-request-key-not-reused": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
-  "tasks-input-request-key-one-request": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
-  "tasks-input-request-keys-unique": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
+  "tasks-input-request-key-not-reused": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
+  },
+  "tasks-input-request-key-one-request": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
+  },
+  "tasks-input-request-keys-unique": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
+  },
   "tasks-ttl-integer-shape": {
     // The integer types are stated by the schema's `Task`.
     legacy: `${LEGACY_SPEC}/schema#task`,
@@ -395,13 +403,20 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
   oauth_token_response_no_store: {
-    ...everyEra("https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-3.2.3"),
+    ...everyEra(
+      "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-3.2.3"
+    ),
     byVersion: {
-      "2025-03-26": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-12#section-3.2.3",
+      "2025-03-26":
+        "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-12#section-3.2.3",
     },
   },
-  oauth_authorization_response_single_code: everyEra(`${OAUTH_2_RFC}#section-3.1`),
-  oauth_authorization_response_single_state: everyEra(`${OAUTH_2_RFC}#section-3.1`),
+  oauth_authorization_response_single_code: everyEra(
+    `${OAUTH_2_RFC}#section-3.1`
+  ),
+  oauth_authorization_response_single_state: everyEra(
+    `${OAUTH_2_RFC}#section-3.1`
+  ),
   oauth_unauthenticated_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
@@ -426,7 +441,9 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },
-  oauth_as_metadata_status: everyEra("https://www.rfc-editor.org/rfc/rfc8414#section-3.2"),
+  oauth_as_metadata_status: everyEra(
+    "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
+  ),
   oauth_as_endpoints_https: {
     legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,

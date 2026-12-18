@@ -55,13 +55,15 @@ export const mcpAppsCapabilitiesSchema = z.object({
   updateModelContext: z.boolean().optional(),
   contextDelivery: z.boolean().optional(),
   message: z.boolean().optional(),
-  messageContent: z.object({
-    text: z.boolean().optional(),
-    image: z.boolean().optional(),
-    audio: z.boolean().optional(),
-    resource: z.boolean().optional(),
-    resourceLink: z.boolean().optional(),
-  }).optional(),
+  messageContent: z
+    .object({
+      text: z.boolean().optional(),
+      image: z.boolean().optional(),
+      audio: z.boolean().optional(),
+      resource: z.boolean().optional(),
+      resourceLink: z.boolean().optional(),
+    })
+    .optional(),
   sandboxPermissions: z.boolean().optional(),
   cspFrameDomains: z.boolean().optional(),
   cspBaseUriDomains: z.boolean().optional(),
@@ -115,7 +117,7 @@ type _SchemaKeys = keyof z.infer<typeof mcpAppsCapabilitiesSchema>;
 type _TypeKeys = keyof McpAppsCapabilities;
 const _capabilityKeyParity: [
   _TypeKeys extends _SchemaKeys ? true : never,
-  _SchemaKeys extends _TypeKeys ? true : never
+  _SchemaKeys extends _TypeKeys ? true : never,
 ] = [true, true];
 void _capabilityKeyParity;
 

@@ -4,7 +4,11 @@ import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
 } from "./operation-support.js";
-import { derivePermalinks, isPlatformResourceType, noPermalink } from "./permalinks.js";
+import {
+  derivePermalinks,
+  isPlatformResourceType,
+  noPermalink,
+} from "./permalinks.js";
 import type {
   ApprovalStatus,
   ReviewDecision,
@@ -130,7 +134,8 @@ export const getExperimentDecisionOperation: PlatformOperation<
     };
     if (status === "running") return { ...result, nextAction: "wait" };
     if (status === "failed") return { ...result, nextAction: "stop" };
-    if (match.kind === "baseline") return { ...result, nextAction: "inspect_control" };
+    if (match.kind === "baseline")
+      return { ...result, nextAction: "inspect_control" };
     if (decidedBy !== "member" || !verdict || verdict === "not_decided") {
       return { ...result, nextAction: "await_member_decision" };
     }
@@ -190,7 +195,9 @@ export const searchReviewEvidenceOperation: PlatformOperation<
     "Compare recorded calls and cases for a session from get_review_queue, including passes without generated findings. Previous runs are context only. A partial search cannot establish absence.",
   readOnly: true,
   inputSchema: search,
-  permalink: derivePermalinks((result) => [{ ...reviewRef(result), review: {} }]),
+  permalink: derivePermalinks((result) => [
+    { ...reviewRef(result), review: {} },
+  ]),
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
     const { suiteId, runId, sessionId } = input;
