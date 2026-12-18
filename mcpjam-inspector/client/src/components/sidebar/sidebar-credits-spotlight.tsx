@@ -11,6 +11,7 @@ import type { AutoTopupView } from "@/hooks/useAutoTopup";
 import type { OrganizationPlan } from "@/hooks/useOrganizationBilling";
 import { track } from "@/lib/analytics";
 import { buildOrganizationPath } from "@/lib/app-navigation";
+import { MCPJAM_HOSTED_APP_ORIGIN } from "@/lib/oauth/constants";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import {
   buildOwnerRequestCopyMessage,
@@ -19,6 +20,11 @@ import {
 } from "./sidebar-credits-spotlight-model";
 
 const ENTERPRISE_CONTACT_URL = "https://www.mcpjam.com/contact";
+const HOSTED_ORIGIN =
+  (import.meta.env.VITE_MCPJAM_HOSTED_ORIGIN as string | undefined)?.replace(
+    /\/+$/,
+    "",
+  ) || MCPJAM_HOSTED_APP_ORIGIN;
 
 type SendOwnerCreditRequestResult = {
   status: "sent" | "already_sent" | "no_recipients";
@@ -110,16 +116,6 @@ export function SidebarCreditsSpotlight({
 
   const isEligible = eligible && dismissedKey !== storageKey;
 
-  const baseAnalyticsProps = {
-    location: "sidebar_credits_spotlight",
-    organization_id: organizationId ?? undefined,
-    persona: model.persona,
-    credit_state: model.creditState,
-    plan: plan ?? (model.persona === "guest" ? "guest" : "unknown"),
-    has_purchase_history: hasPurchaseHistory,
-    auto_reload_status: autoTopupStatus ?? "unknown",
-  };
-
   const handleShown = useCallback(() => {
     writeSeen(storageKey);
     if (model.creditState === "empty") {
@@ -127,7 +123,15 @@ export function SidebarCreditsSpotlight({
         .getState()
         .dismissProactiveOutOfCredits(organizationId);
     }
-    track("plan_limit_credit_spotlight_shown", baseAnalyticsProps);
+    track("plan_limit_credit_spotlight_shown", {
+      location: "sidebar_credits_spotlight",
+      organization_id: organizationId ?? undefined,
+      persona: model.persona,
+      credit_state: model.creditState,
+      plan: plan ?? (model.persona === "guest" ? "guest" : "unknown"),
+      has_purchase_history: hasPurchaseHistory,
+      auto_reload_status: autoTopupStatus ?? "unknown",
+    });
   }, [
     storageKey,
     model.creditState,
@@ -215,7 +219,8 @@ export function SidebarCreditsSpotlight({
         ? buildOrganizationPath(organizationId, "plans")
         : `${buildOrganizationPath(organizationId, "billing")}?topup=open`
       : "/billing";
-    const actionUrl = `${window.location.origin}${targetPath}`;
+    const origin = window.isElectron ? HOSTED_ORIGIN : window.location.origin;
+    const actionUrl = `${origin}${targetPath}`;
     const text = buildOwnerRequestCopyMessage({
       requestKind,
       organizationName,
