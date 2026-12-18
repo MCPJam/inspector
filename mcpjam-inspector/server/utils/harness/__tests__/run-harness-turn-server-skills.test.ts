@@ -448,15 +448,16 @@ describe("a harness turn under the approval policy", () => {
     execute: vi.fn(async () => "read"),
   });
 
-  it("starts a swarm turn without arming the first-prompt gate", async () => {
+  it("rejects a swarm turn after the first-prompt deadline", async () => {
     const onEngineError = vi.fn();
-    const agent = await evalTurn({
+    await evalTurn({
       ...SWARM,
       harnessDeadlineAt: Date.now() - 1,
       onEngineError,
     });
-    expect(onEngineError).not.toHaveBeenCalled();
-    expect(agent).toBeDefined();
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining("could not load tools"),
+    }));
   });
 
   it("asks in a swarm, and MCPJam denies each request with its engine's result", async () => {
