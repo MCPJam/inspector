@@ -10,7 +10,7 @@ icon: "bot"
 npx -y @mcpjam/cli@latest mcp
 ```
 
-Everything runs locally in the spawned process. No account, login, or hosted backend is involved, and the server under test can be a local stdio process, something hosted tooling can't reach.
+Everything runs locally in the spawned process. No account, login, or hosted backend is involved, and the server under test can be a local stdio process, something hosted tooling can't reach. The one exception is the opt-in [eval tools](#eval-tools), which use your MCPJam sign-in.
 
 ## Why use this instead of the CLI?
 
@@ -104,16 +104,38 @@ Agents with shell access can already run `mcpjam` commands directly, and for one
 | `server_doctor` | One-shot diagnostic sweep (HTTP or stdio target): same checks as [`mcpjam server doctor`](/cli/server-inspection) |
 | `probe_server` | HTTP-only probe: transport selection, auth requirements, OAuth metadata discovery: same as `mcpjam server probe` |
 
+### Eval tools
+
+Start the server with `--evals` to also give the agent MCPJam's eval tools, so it can create, run and read evals over the same connection it uses to debug servers:
+
+```json
+{
+  "mcpServers": {
+    "mcpjam": {
+      "command": "npx",
+      "args": ["-y", "@mcpjam/cli@latest", "mcp", "--evals"]
+    }
+  }
+}
+```
+
+With `--evals`, the server adds the [hosted MCP server's](/hosted/mcp-server) eval tools, with the same names and inputs, plus `list_projects`, `list_project_servers`, `list_models`, `list_clients` and `list_project_environments` for filling them in. Without the flag, the tools and skills on this page are unchanged. Tools for features your organization doesn't have are not listed.
+
+- **Sign-in.** The eval tools use your MCPJam CLI sign-in: run `mcpjam cloud login` in a terminal, or set `MCPJAM_API_KEY` in this server's `env` in your MCP client's config. MCP clients don't pass your shell's environment to a server they start. Credentials are read on every call, so signing in after the server started works. Without a sign-in, the eval tools return a message saying how to sign in, and the other tools keep working.
+- **Where runs go.** Eval runs start on the MCPJam server the CLI resolves (MCPJam Cloud by default), not on your machine, so they reach only the HTTP servers saved in your project.
+- **Cost.** Tools that start runs use your organization's credits or configured provider keys, and their descriptions say so.
+
 ## Skills over MCP
 
-Alongside its tools, `mcpjam mcp` serves two of MCPJam's Agent Skills over the [`io.modelcontextprotocol/skills` extension](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/stable/skills.mdx) (SEP-2640):
+Alongside its tools, `mcpjam mcp` serves MCPJam's Agent Skills over the [`io.modelcontextprotocol/skills` extension](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/stable/skills.mdx) (SEP-2640):
 
 | Skill | What it is for |
 |---|---|
 | `mcp-inspector` | Interpreting probe, doctor, OAuth, and conformance output conservatively: the tools this server exposes |
 | `mcpjam-eval-import` | Converting an existing test corpus into an MCPJam eval suite |
+| `run-mcpjam-evals` | Using the [eval tools](#eval-tools). Served only with `--evals` |
 
-A client that advertises the extension sees them in `skills/list` and can load them with no install step; you do not need `npx skills add` for these two when you are connected this way. Each skill's files are also readable as ordinary resources under `skill://mcpjam/<name>/…`, so `resources/list` returns rows for them.
+A client that advertises the extension sees them in `skills/list` and can load them with no install step; you do not need `npx skills add` for these when you are connected this way. Each skill's files are also readable as ordinary resources under `skill://mcpjam/<name>/…`, so `resources/list` returns rows for them.
 
 Every file carries a SHA-256 digest and a byte size, and a conforming host verifies both before loading. The listing and each `skills/get` result carry `ttlMs: 0`, which the protocol defines as immediately stale, because the files behind `npx -y @mcpjam/cli@latest mcp` change with every release.
 
@@ -139,8 +161,8 @@ MCPJam also operates a [hosted MCP server](/hosted/mcp-server) at `mcp.mcpjam.co
 | | `mcpjam mcp` (this page) | `mcp.mcpjam.com` |
 |---|---|---|
 | Runs | Locally, spawned by your MCP client | Hosted |
-| Auth | None | MCPJam account (OAuth) |
-| Scope | Test any server reachable from your machine, including local stdio | Servers and evals saved in your projects |
+| Auth | None (the `--evals` tools use your CLI sign-in) | MCPJam account (OAuth) |
+| Scope | Test any server reachable from your machine, including local stdio. With `--evals`, also evals in your projects | Servers and evals saved in your projects |
 | Transport to MCPJam | stdio | Streamable HTTP |
 | Protocol name | `mcpjam` | `MCPJam MCP` |
 | Title | `MCPJam CLI` | `MCPJam MCP` |
