@@ -86,6 +86,50 @@ describe("review routes", () => {
     ]);
   });
 
+  it("requires the exact acceptance to read a resolution", async () => {
+    const fn = "reviewFindings:getFindingResolution";
+    const url = BASE + "/review-findings/resolution?suiteId=s&runId=r&findingId=f";
+    const summary = { evaluator: { id: "duplicate", version: 1 }, state: "reopened", supportingRunId: "later" };
+    mutations[fn] = () => summary;
+    expect((await request("GET", url)).status).toBe(400);
+    expect(await json(await request("GET", url + "&decidedAt=100"))).toEqual(summary);
+    expect(calls(mocks.mutation, fn)).toEqual([
+      { suiteId: "s", findingId: "f", projectId: PROJECT, sourceRunId: "r", acceptedAt: 100 },
+    ]);
+  });
+
+  it("keeps the requested advisory run separate from the source", async () => {
+    const fn = "reviewFindings:getFindingResolution";
+    const url = BASE + "/review-findings/resolution?suiteId=s&runId=r&findingId=f&decidedAt=100";
+    const advisory = { runId: "later", iterations: [{ iterationId: "i", passed: false }] };
+    const summary = { evaluator: { id: "duplicate", version: 1 }, state: "open", supportingRunId: null, advisory };
+    mutations[fn] = () => summary;
+    expect((await request("GET", url + "&outcomeRunId=")).status).toBe(400);
+    const response = await request("GET", url + "&outcomeRunId=later");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await json(response)).toEqual(summary);
+    expect(calls(mocks.mutation, fn)).toEqual([
+      { suiteId: "s", findingId: "f", projectId: PROJECT, sourceRunId: "r", acceptedAt: 100, outcomeRunId: "later" },
+    ]);
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it("maps the exact Review acceptance to a read-only draft", async () => {
+    const fn = "reviewFindings:proposeHostedFindingEvaluator";
+    const url = BASE + "/review-findings/evaluator-draft";
+    const scope = { suiteId: "suite", findingId: "finding", toolName: "lookup" };
+    const body = { ...scope, runId: "run", decidedAt: 100 };
+    const draft = { assertions: { mode: "extend", list: [] } };
+    mutations[fn] = () => draft;
+    expect((await request("POST", url, { ...body, projectId: OTHER })).status).toBe(400);
+    expect((await request("POST", url, scope)).status).toBe(400);
+    expect((await request("POST", url, body)).status).toBe(200);
+    expect(calls(mocks.mutation, fn)).toEqual([
+      { ...scope, projectId: PROJECT, sourceRunId: "run", acceptedAt: 100 },
+    ]);
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
   it("lists notes by session or by run, and only this project's", async () => {
     queries["sessionNotes:listForSession"] = () => [
       { _id: "n1", _creationTime: 1, projectId: PROJECT, body: "a" },

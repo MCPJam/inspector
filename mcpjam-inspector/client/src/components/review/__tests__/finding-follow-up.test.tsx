@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   enabled: true,
   library: true,
   denied: false,
+  propose: vi.fn(),
   save: vi.fn(),
   verify: vi.fn(),
   trace: vi.fn(),
@@ -100,6 +101,7 @@ vi.mock("@/hooks/use-soft-query", () => ({
 }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
+  useConvex: () => ({ query: mock.propose }),
   useAction: () => mock.trace,
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) =>
     ({
@@ -180,6 +182,8 @@ beforeEach(() => {
   }));
   mock.resolution = {
     state: "open",
+    acceptedAt: 123,
+    draftTools: ["lookup", "search"],
     history: [],
     revisionNumber: 4,
     link: null,
@@ -192,6 +196,91 @@ afterEach(() => {
 });
 
 describe("Accepted finding follow-up", () => {
+  const backtested = {
+    type: "noRepeatedIdenticalCall",
+    role: "advisory",
+    toolName: "search",
+  };
+  async function reviewDraft() {
+    mock.propose.mockResolvedValue({
+      assertions: { mode: "extend", list: [backtested] },
+    });
+    click("Create evaluator");
+    expect(mock.propose).not.toHaveBeenCalled();
+    expect(
+      screen
+        .getByText("Review draft for lookup")
+        .compareDocumentPosition(screen.getByText("Start from scratch")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    click("Review draft for search");
+    await screen.findByRole("button", { name: "Save to Benchmark" });
+    expect(
+      screen.getByText(/No identical call repeated back-to-back.*search/),
+    ).toBeVisible();
+    expect(mock.save).not.toHaveBeenCalled();
+  }
+  it("reviews the chosen server draft without a write and saves only after confirmation", async () => {
+    renderWithProviders(actions);
+    await reviewDraft();
+    const [ref, args] = mock.propose.mock.calls[0];
+    expect(getFunctionName(ref)).toBe("reviewFindings:proposeFindingEvaluator");
+    expect(args).toEqual({ ...scope, acceptedAt: 123, toolName: "search" });
+    click("Keep editing");
+    expect(mock.save).not.toHaveBeenCalled();
+    click("Review draft for search");
+    await screen.findByRole("button", { name: "Save to Benchmark" });
+    click("Save to Benchmark");
+    await screen.findByText("Evaluator saved");
+    expect(mock.save).toHaveBeenCalledExactlyOnceWith({
+      ...scope,
+      acceptedAt: 123,
+      proposed: true,
+      expectedRevisionNumber: 4,
+      check: {
+        ...backtested,
+        evaluator: { id: expect.any(String), version: 1 },
+      },
+    });
+    expect(mock.settings).not.toHaveBeenCalled();
+  });
+  it.each(["acceptance", "revision", "link", "access"])(
+    "blocks confirmation after changed %s",
+    async (change) => {
+      const view = renderWithProviders(actions);
+      await reviewDraft();
+      if (!mock.resolution) throw Error();
+      if (change === "acceptance") mock.resolution.acceptedAt++;
+      if (change === "revision") mock.resolution.revisionNumber++;
+      if (change === "link")
+        mock.resolution.link = {
+          id: "existing",
+          version: 1,
+          check: { type: "noRepeatedIdenticalCall", role: "advisory" },
+        };
+      if (change === "access") mock.denied = true;
+      view.rerender(
+        <FindingFollowUpActions
+          projectId="project"
+          findingId="finding"
+          suiteId="suite"
+          runId="source"
+        />,
+      );
+      const save = screen.queryByRole("button", { name: "Save to Benchmark" });
+      if (save) expect(save).toBeDisabled();
+      expect(mock.save).not.toHaveBeenCalled();
+    },
+  );
+  it("keeps manual methods when the proposal is unavailable", async () => {
+    mock.propose.mockRejectedValueOnce(new Error("Unavailable"));
+    renderWithProviders(actions);
+    click("Create evaluator");
+    click("Review draft for lookup");
+    await screen.findByText(/Couldn’t load the draft/);
+    expect(screen.getByText("Assertions")).toBeVisible();
+    expect(mock.save).not.toHaveBeenCalled();
+  });
   it.each(["Decision questions", "Judge prompt"])(
     "appends %s without replacing existing checks or claiming a link",
     async (method) => {
@@ -268,6 +357,7 @@ describe("Accepted finding follow-up", () => {
     await screen.findByText("Evaluator saved");
     expect(mock.save).toHaveBeenCalledExactlyOnceWith({
       ...scope,
+      acceptedAt: 123,
       expectedRevisionNumber: 4,
       check: expect.objectContaining({
         type: "noRepeatedIdenticalCall",

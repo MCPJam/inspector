@@ -23,6 +23,8 @@ import {
   readNotes,
   readQueue,
   readRunFindings,
+  readEvaluatorDraft,
+  readFindingResolution,
   writeFindings,
   writeNote,
 } from "./review-io.js";
@@ -222,6 +224,56 @@ review.get("/projects/:projectId/review-findings", async (c) => {
     }
     const findings = await readAcceptedFindings(c, projectId);
     return v1Resource(c, { findings: findings.map(publicDoc) });
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+const evaluatorDraft = z.strictObject({
+  runId: text,
+  suiteId: text,
+  findingId: text,
+  decidedAt: z.number().int().positive(),
+  toolName: text,
+});
+
+review.post("/projects/:projectId/review-findings/evaluator-draft", async (c) => {
+  const projectId = projectIdOf(c);
+  const { runId, decidedAt, ...scope } = parseWithSchema(
+    evaluatorDraft,
+    await readJsonObjectBody(c),
+  );
+  try {
+    c.header("Cache-Control", "no-store");
+    const draft = await readEvaluatorDraft(c, {
+      projectId,
+      ...scope,
+      sourceRunId: runId,
+      acceptedAt: decidedAt,
+    });
+    return v1Resource(c, draft);
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+const acceptanceQuery = evaluatorDraft.omit({ toolName: true }).extend({
+  decidedAt: z.coerce.number().int().positive(),
+  outcomeRunId: text.optional(),
+});
+
+review.get("/projects/:projectId/review-findings/resolution", async (c) => {
+  const projectId = projectIdOf(c);
+  const { runId, decidedAt, ...scope } = parseWithSchema(acceptanceQuery, c.req.query());
+  try {
+    c.header("Cache-Control", "no-store");
+    const summary = await readFindingResolution(c, {
+      projectId,
+      ...scope,
+      sourceRunId: runId,
+      acceptedAt: decidedAt,
+    });
+    return v1Resource(c, summary);
   } catch (error) {
     throw gatedReadError(error, "Review finding", "v1.review");
   }

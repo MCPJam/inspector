@@ -3,6 +3,7 @@
  * like the mock server methods: the client extends this class and implements
  * `request`.
  */
+import type { EvalBacktestDraft } from "../contract/eval-backtest.js";
 import { MockServerClient } from "./mock-client.js";
 import type {
   PlatformReviewAnchor,
@@ -12,6 +13,24 @@ import type {
   PlatformReviewSuggestion,
   PlatformSessionNote,
 } from "./review-types.js";
+
+export type FindingResolution = {
+  evaluator: { id: string; version: number } | null;
+  state: "open" | "verified" | "reopened";
+  supportingRunId: string | null;
+  advisory?: {
+    runId: string;
+    iterations: { iterationId: string; passed: boolean }[];
+  };
+};
+
+type Acceptance = {
+  projectId: string;
+  suiteId: string;
+  runId: string;
+  findingId: string;
+  decidedAt: number;
+};
 
 type Options = { signal?: AbortSignal };
 
@@ -68,6 +87,24 @@ export abstract class ReviewClient extends MockServerClient {
   removeSessionNote(params: { projectId: string; noteId: string }, options?: Options): Promise<{ id: string; removed: true }> {
     const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
     return this.request("DELETE", path, {}, options);
+  }
+
+  getFindingResolution(params: Acceptance & { outcomeRunId?: string }, options?: Options): Promise<FindingResolution> {
+    const { projectId, decidedAt, ...scope } = params;
+    return this.request(
+      "GET",
+      `${project(projectId)}/review-findings/resolution`,
+      { query: { ...scope, decidedAt: String(decidedAt) } },
+      options
+    );
+  }
+
+  proposeFindingEvaluator(
+    params: Acceptance & { toolName: string },
+    options?: Options
+  ): Promise<EvalBacktestDraft> {
+    const { projectId, ...body } = params;
+    return this.request("POST", `${project(projectId)}/review-findings/evaluator-draft`, { body }, options);
   }
 
   proposeReviewFindings(
