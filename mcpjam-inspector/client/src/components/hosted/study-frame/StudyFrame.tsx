@@ -55,7 +55,14 @@ export function StudyFrame({
         data-host-style={chatHost?.hostStyle}
         style={chatHost?.style}
       >
-        {children}
+        {chatHost ? (
+          children
+        ) : (
+          // A step can be taller than a short screen; the chat scrolls itself.
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {children}
+          </div>
+        )}
       </main>
     </div>
   );

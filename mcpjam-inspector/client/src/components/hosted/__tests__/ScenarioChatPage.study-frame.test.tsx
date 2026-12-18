@@ -606,5 +606,30 @@ describe("ScenarioChatPage with the study frame", () => {
       expect(screen.queryByRole("main")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "MCPJam" })).toBeInTheDocument();
     });
+
+    it("keeps its answer for the page when storage refuses it", async () => {
+      flags.studyFrame = undefined;
+      consentAlreadyGiven();
+      writeStudy();
+      const getItem = Storage.prototype.getItem;
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key: string) {
+        if (key === studyFrameStorageKey("sbx_frame")) throw new Error("Storage refused");
+        return getItem.call(this, key);
+      });
+      const setItem = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+        if (key === studyFrameStorageKey("sbx_frame")) throw new Error("Storage refused");
+        setItem.call(this, key, value);
+      });
+
+      const view = render(<ScenarioChatPage />);
+      expect(await screen.findByTestId("scenario-chat-tab")).toBeInTheDocument();
+
+      // A late "on" still doesn't swap the page under the tester.
+      flags.studyFrame = true;
+      view.rerender(<ScenarioChatPage />);
+      expect(screen.queryByRole("main")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "MCPJam" })).toBeInTheDocument();
+    });
   });
 });

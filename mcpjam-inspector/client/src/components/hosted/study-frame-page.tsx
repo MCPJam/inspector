@@ -1,4 +1,4 @@
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { useRef, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import {
   StudyFrame,
   type StudyFrameProps,
@@ -31,18 +31,37 @@ function useStudyFrameEnabled(
   sessionStarted: boolean,
 ): boolean {
   const flag = useFeatureFlagEnabled("study-frame");
+  // The page's own copy of the decision, which holds where storage refuses it.
+  const decided = useRef<{ scenarioId: string; on: boolean } | null>(null);
   if (!scenarioId) return flag === true;
+  if (decided.current?.scenarioId === scenarioId) return decided.current.on;
   const key = studyFrameStorageKey(scenarioId);
-  const answer = flag ?? (sessionStarted ? false : undefined);
+  const kept = readKept(key);
+  const on =
+    kept !== null ? kept === "1" : (flag ?? (sessionStarted ? false : undefined));
+  if (on === undefined) return false;
+  decided.current = { scenarioId, on };
+  if (kept === null) keep(key, on);
+  return on;
+}
+
+/** The kept decision, or null when there is none or storage refuses the read. */
+function readKept(key: string): string | null {
   try {
-    const kept = sessionStorage.getItem(key);
-    if (kept !== null) return kept === "1";
-    if (answer !== undefined) sessionStorage.setItem(key, answer ? "1" : "0");
+    return sessionStorage.getItem(key);
   } catch {
-    // Storage refused: the live value decides, as no answer can be kept.
-    return flag === true;
+    return null;
   }
-  return answer === true;
+}
+
+/** Keeps the decision for a reload; false when storage refuses it. */
+function keep(key: string, on: boolean): boolean {
+  try {
+    sessionStorage.setItem(key, on ? "1" : "0");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
