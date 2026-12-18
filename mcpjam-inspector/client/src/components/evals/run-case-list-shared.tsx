@@ -105,9 +105,6 @@ export function RunCaseIterationBar({
   );
 }
 
-/** @deprecated Use RunCaseIterationBar — kept as alias for imports. */
-export const RunCaseIterationDots = RunCaseIterationBar;
-
 export const runCasePassCheckClass = "text-success";
 
 export const runCaseFailCountClass =
