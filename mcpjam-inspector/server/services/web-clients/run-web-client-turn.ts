@@ -82,7 +82,8 @@ import {
   type WebChatThread,
   type WebChatThreads,
 } from "./web-chat-threads.js";
-import { watchTurnCalls, type TurnCall } from "./turn-calls.js";
+import { watchTurnCalls, type TurnCall, type TurnReceiptReader } from "./turn-calls.js";
+import { leaseReceipts, ledgerReceipts, NO_RECEIPTS } from "./turn-receipts.js";
 import type { ScreenRecording, ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
 
 /** The approval this turn applies, from the turn's policy (`turnApprovalPolicy`). */
@@ -129,7 +130,8 @@ export type WebClientTurnInput = {
   /** Process defaults unless a test or a durable store supplies its own. */
   turnWindows?: TurnWindowStore;
   ledger?: ToolCallLedger;
-  receipts?: import("./turn-calls.js").TurnReceiptReader;
+  /** Where the turn's receipts are read; by default its lease's, or this process's ledger. */
+  receipts?: TurnReceiptReader;
   pageModule?: RealUiPageModule;
   stepTimeoutMs?: number;
   replyTimeoutMs?: number;
@@ -230,6 +232,7 @@ export type WebClientTurnResult = TurnRelease & (
       startedAt: number;
       endedAt: number;
       page: RealUiTurnResult;
+      /** The turn's ledger couldn't be read: its calls are unknown, not none. */
       ledgerUnread?: boolean;
       toolCalls: WebToolCall[];
       /** Present when the turn asked for evidence. */
@@ -319,35 +322,24 @@ export async function runWebClientTurn(
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
   let unread = false;
+  // One receipt path, whichever ledger keeps the turn's calls.
+  const receipts = () =>
+    input.receipts ?? (lease ? leaseReceipts(lease) : leases ? NO_RECEIPTS : ledgerReceipts(ledger));
   const wireCalls = async (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) => {
-    if (input.receipts) {
-      let wire;
-      try {
-        wire = input.receipts.forTurn(turnId);
-      } catch {
-        logger.warn("[web-clients] turn receipts unavailable");
-        wire = null;
-      }
-      unread = wire === null;
-      return matchWebToolCalls({
-        wire: wire ?? [],
-        conversation,
-        serverOfConnector: (connectorId) => serverOfConnector.get(connectorId),
-        blocked,
-      });
-    }
-    const entries = lease ? await lease.calls() : leases ? [] : ledger.forTurn(turnId);
-    for (const entry of entries) {
-      if (entry.state !== "refused" || !entry.denial) continue;
-      const toolCallId = entry.toolUseId ?? entry.id;
+    const wire = await receipts().forTurn(turnId);
+    unread = wire === null;
+    // A policy denial is also the run's policy block, as the local gate reports one.
+    for (const receipt of wire ?? []) {
+      if (receipt.state !== "refused" || !receipt.denial) continue;
+      const toolCallId = receipt.toolUseId ?? receipt.id;
       if (blocked.some((item) => item.toolCallId === toolCallId)) continue;
-      const block = { ...entry.denial, toolName: entry.toolName, toolCallId,
-        at: Date.parse(entry.forwardedAt), serverId: serverOfConnector.get(entry.connectorId) };
+      const block = { ...receipt.denial, toolName: receipt.toolName, toolCallId,
+        at: Date.parse(receipt.forwardedAt), serverId: serverOfConnector.get(receipt.connectorId) };
       blocked.push(block);
       input.toolPolicy?.onBlock?.(block);
     }
     return matchWebToolCalls({
-      wire: entries.filter((entry) => entry.state !== "refused"),
+      wire: wire ?? [],
       conversation,
       serverOfConnector: (connectorId) => serverOfConnector.get(connectorId),
       blocked,

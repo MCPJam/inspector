@@ -117,9 +117,7 @@ describe("matchWebToolCalls", () => {
         {
           id: "entry-1",
           connectorId: "conn-1",
-          jsonrpcId: 3,
           toolName: "ToolSearch",
-          argsHash: "h",
           state: "result",
           forwardedAt: "2026-11-30T08:00:02.000Z",
         },

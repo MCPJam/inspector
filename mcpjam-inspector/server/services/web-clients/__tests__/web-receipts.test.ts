@@ -57,7 +57,7 @@ it.each([null, "forwarded", "lost"] as const)(
   (state) => {
     const messages = transcript(state ? { ...row, state } : null);
     const verdict = buildEvalIterationVerdict({
-      promptTurns: [{ prompt: "hello", expectedToolCalls: [] }],
+      promptTurns: [{ id: "turn-1", prompt: "hello", expectedToolCalls: [] }],
       toolsCalledByPrompt: [[]],
       isNegativeTest: true,
       matchOptions: undefined,
@@ -67,6 +67,10 @@ it.each([null, "forwarded", "lost"] as const)(
       toolErrors: [],
       failOnToolError: false,
       scriptedCheckFailures: [],
+      usage: undefined,
+      renderObservations: undefined,
+      iterationError: undefined,
+      pinnedToolErrors: [],
     });
     expect(verdict.passed).toBe(false);
     expect(verdict.evaluation.receiptError).toMatch(/incomplete/);
@@ -88,6 +92,7 @@ it("grades the settled receipt arguments rather than a redacted copy", () => {
       ledgerEntryId: row.id,
       toolName: "echo",
       arguments: { message: "..." },
+      at: 0,
       inexactArguments: true,
     },
   ]);
