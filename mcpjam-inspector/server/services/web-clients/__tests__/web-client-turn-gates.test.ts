@@ -15,6 +15,7 @@ import { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 import { extractToolCallsExcludingPolicyBlocks } from "@/shared/eval-tool-call-projection";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk";
 import { startFixtureUpstream, type FixtureUpstream } from "../../../test/support/web-clients/fixture-upstream";
 import { startFixtureVendor, type FixtureVendor } from "../../../test/support/web-clients/fixture-vendor";
 import type { HarnessPolicyBlockRecord } from "../../../utils/harness/harness-proxy-policy-enforcement";
@@ -387,6 +388,38 @@ describe("a failure that quotes the turn's connector", { timeout: 90_000 }, () =
     const failure = await runHarnessTurn(options(), "none").catch((error: unknown) => error);
     expect((failure as Error).message).toBe("No browser for connector [connector id].");
     expect((failure as Error).stack).not.toContain(CONNECTOR_ID);
+  });
+});
+
+describe("the record a hosted turn's lease names", { timeout: 90_000 }, () => {
+  it("names the eval iteration or the swarm's journey run, and nothing for a chat or Playground turn", async () => {
+    const { desk } = fixtureDesk();
+    // A held set stops each turn before a browser opens.
+    const request = vi.spyOn(desk, "request").mockResolvedValue({
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: 0, runId: "earlier" },
+    });
+    setWebClientEnvironment({ ...environment, turnGate: { frontDesk: desk, open: vi.fn(), close: vi.fn() } });
+    const turns: Array<Partial<MCPJamHandlerOptions>> = [
+      {},
+      { sourceType: "swarm", evalIterationId: undefined, chatSessionId: "chat-1", journeyRunId: "journey-1" },
+      { sourceType: "direct", evalIterationId: undefined, chatSessionId: "chat-1" },
+      { sourceType: "direct", evalIterationId: undefined },
+    ];
+    for (const over of turns) {
+      expect(await runHarnessTurn(options(over), "none").catch((error: unknown) => error)).toBeInstanceOf(
+        WebClientRunError,
+      );
+    }
+    const sent = request.mock.calls.map(([lease]) => lease);
+    expect(sent.map((lease) => lease.runId)).toEqual(["iteration-1", "chat-1", "chat-1", "playground"]);
+    expect(sent[0]).toMatchObject({ ownerId: "iteration-1" });
+    expect(sent[1]).toMatchObject({ ownerId: "journey-1" });
+    // The client's chat id is no document id, and a Playground turn has no record.
+    expect(sent[2]).not.toHaveProperty("ownerId");
+    expect(sent[3]).not.toHaveProperty("ownerId");
+    expect(vendor.sends).toEqual([]);
   });
 });
 

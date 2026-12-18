@@ -100,10 +100,7 @@ export interface JournalService {
 }
 
 export interface FrontDesk {
-  identity: Pick<
-    LeaseRequest,
-    "organizationId" | "actorUserId" | "attemptId" | "ownerId"
-  >;
+  identity: Pick<LeaseRequest, "organizationId" | "actorUserId" | "attemptId">;
   request(input: LeaseRequest): Promise<LeaseAnswer>;
   renew(leaseId: string): Promise<{ expiresAt: number }>;
   release(leaseId: string): Promise<"released" | "sending" | "forwarded">;

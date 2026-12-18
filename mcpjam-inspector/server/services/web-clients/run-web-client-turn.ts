@@ -100,6 +100,11 @@ export type WebClientTurnInput = {
   /** The run's effort; the chat is set to it where the vendor's page allows. */
   reasoningEffort?: ModelReasoningEffort;
   runId: string;
+  /**
+   * The Convex id of the eval iteration or journey run the turn's tool calls
+   * are kept and deleted with. A Playground turn has none.
+   */
+  ownerId?: string;
   /** The eval iteration the turn belongs to, so a sign-in request names it. */
   iterationId?: string;
   turnId?: string;
@@ -343,6 +348,7 @@ export async function runWebClientTurn(
         ...desk.identity, version: 1, target: input.runtimeId,
         projectId: input.projectId, webAccountId: account.webAccountId,
         turnId, runId: input.runId, deadlineAt: waitUntil,
+        ...(input.ownerId ? { ownerId: input.ownerId } : {}),
         accountAffinity: "required", isolation: "fresh_chat",
         servers: [...serverOfConnector.values()].map((serverId) => {
           const policy = input.toolPolicy && Object.hasOwn(input.toolPolicy.snapshots, serverId)

@@ -202,6 +202,10 @@ export async function runWebClientHarnessTurn(
     throw new Error(`${name} runs on a project's web account. Open a project, then send again.`);
   }
   const runId = options.evalIterationId ?? options.chatSessionId ?? options.journeyRunId ?? "playground";
+  // The record the turn's tool calls are kept and deleted with, by its Convex
+  // id: the eval iteration, else the swarm's journey run. A chat session's id
+  // here is the client's, not its document's, so it names none.
+  const ownerId = options.evalIterationId ?? options.journeyRunId;
   const runContext = options.webClientRun;
   const environment = await webClientEnvironmentFor({
     runtimeId,
@@ -266,6 +270,7 @@ export async function runWebClientHarnessTurn(
       modelId: options.modelId,
       ...(reasoningEffort ? { reasoningEffort } : {}),
       runId,
+      ...(ownerId ? { ownerId } : {}),
       turnId,
       ...(options.evalIterationId ? { iterationId: options.evalIterationId } : {}),
       approval: {
