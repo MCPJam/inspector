@@ -214,7 +214,6 @@
     "ai": "7.0.137",
     "ajv": "^8.20.0",
     "class-variance-authority": "^0.7.1",
-    "classnames": "^2.5.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "convex": "^1.46.0",
