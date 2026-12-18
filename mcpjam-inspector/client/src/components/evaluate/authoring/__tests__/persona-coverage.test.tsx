@@ -471,3 +471,16 @@ it("does not confirm an edited goal with its original wording", () => {
   );
   expect(screen.getByRole("status")).toHaveTextContent(/^Saved$/);
 });
+
+it.each(["Add goal", "Explore goals"])(
+  "returns focus to %s after Escape",
+  async (label) => {
+    const user = userEvent.setup();
+    renderWorkspace("?tab=coverage");
+    const trigger = screen.getByRole("button", { name: label });
+    await user.click(trigger);
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  },
+);
