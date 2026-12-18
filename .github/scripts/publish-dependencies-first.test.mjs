@@ -159,6 +159,23 @@ test("3.31: canceled before assignment, skipped, then one publish across two att
     ],
   };
   assert.equal(eligible({ ...retry, jobsFor: () => [artifactFailure] }), true);
+  const staleRefusal = {
+    ...job("failure", 2),
+    steps: [
+      { name: "Verify dependencies without current write permission", conclusion: "failure" },
+      ...artifactFailure.steps.slice(1),
+    ],
+  };
+  assert.equal(
+    eligible({
+      ...history,
+      runs: [run(248), ...retry.runs],
+      number: 248,
+      runId: 248,
+      jobsFor: (id) => id === 247 ? [artifactFailure, staleRefusal] : history.jobsFor(id),
+    }),
+    true
+  );
   assert.equal(
     eligible({
       ...retry,

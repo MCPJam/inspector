@@ -1119,6 +1119,13 @@ jobs:
       # Changesets publishes concurrently, so the CLI and the Inspector could
       # reach npm before the SDK they need. The evaluators, then the SDK, go
       # first, each only once npm serves the one before.
+      # Keep a stale preflight refusal distinct from a failed write so a
+      # fresh dispatch can still prove both publishers were skipped.
+      - name: Verify dependencies without current write permission
+        run: node .github/scripts/publish-dependencies-first.mjs --verify-only
+        env:
+          FIRST_PUBLICATIONS: ${{ needs.preflight.outputs.first_publications }}
+
       - name: Publish the evaluators and the SDK first
         run: node .github/scripts/publish-dependencies-first.mjs
         env:

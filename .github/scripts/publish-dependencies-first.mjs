@@ -116,10 +116,14 @@ if (
 ) {
   const readVersion = (dir) =>
     JSON.parse(readFileSync(new URL(`../../${dir}/package.json`, import.meta.url), "utf8")).version;
-  const publish = (name, version) =>
-    publishFirst(name, version, undefined, undefined, {
-      canPublish: permitsWrite(name, version, process.env),
+  const verifyOnly = process.argv.includes("--verify-only");
+  const publish = (name, version) => {
+    const permitted = permitsWrite(name, version, process.env);
+    if (verifyOnly && permitted) return "eligible";
+    return publishFirst(name, version, undefined, undefined, {
+      canPublish: !verifyOnly && permitted,
     });
+  };
   for (const [name, outcome] of publishDependenciesFirst(readVersion, publish)) {
     console.log(`${name}: ${outcome}`);
   }
