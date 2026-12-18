@@ -7874,11 +7874,8 @@ const runHostedIterationWithBrowser = async (
       });
     }
     // The first org resolve picks the runtime before tool discovery.
+    // Only prompt steps offer prepared tools. Widget follow-ups are admitted at dispatch.
     const providerKey = extraBodyFields?.providerKey;
-    const modelWorkload = modelWorkloadFor({
-      sourceType: "eval",
-      tools: prepared.allTools,
-    });
     if (
       endpointPath === "/stream/org" &&
       modelSelection?.source === "org" &&
@@ -7886,8 +7883,13 @@ const runHostedIterationWithBrowser = async (
       "projectId" in builtInTarget &&
       typeof providerKey === "string" &&
       !resolvedExecution.harness &&
-      modelWorkload.hasTools
+      resolvedSteps.some((step) => step.kind === "prompt") &&
+      Object.keys(prepared.allTools).length > 0
     ) {
+      const modelWorkload = modelWorkloadFor({
+        sourceType: "eval",
+        tools: prepared.allTools,
+      });
       const admitted = await resolveOrgProviderRuntimeForTarget(
         builtInTarget,
         providerKey,

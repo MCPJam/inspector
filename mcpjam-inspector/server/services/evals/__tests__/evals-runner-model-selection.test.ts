@@ -11,6 +11,10 @@
  * Mocks mirror `evals-runner.test.ts`.
  */
 import { logger } from "../../../utils/logger";
+import {
+  createInputAnswerResolver,
+  registerInputAnswerResolver,
+} from "../input-answers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -232,6 +236,7 @@ describe("eval runner reads saved model selections", () => {
       legacySelection?: { source: "legacy"; modelId: string; provider?: string };
       advancedConfig?: Record<string, unknown>;
       promptTurns?: unknown[];
+      steps?: unknown[];
     },
     options: Record<string, unknown> = {},
   ) {
@@ -389,9 +394,10 @@ describe("eval runner reads saved model selections", () => {
     ["unsupported", true, "capability_missing"],
     ["supported", true, null],
     ["unknown", false, null],
+    ["unknown", true, null, "agent"],
   ] as const)(
-    "checks saved gateway Tools=%s with Echo=%s",
-    async (status, echo, refusal) => {
+    "checks saved gateway Tools=%s with Echo=%s (case %#)",
+    async (status, echo, refusal, agent) => {
       const providerKey = "custom:g1-litellm";
       const model = "custom:g1-litellm:qa-qwen";
       const selection: ModelSelection = {
@@ -416,7 +422,14 @@ describe("eval runner reads saved model selections", () => {
         finishIteration: vi.fn(),
         finalize: vi.fn(),
       };
-      const projectId = `echo-${status}-${echo}`;
+      const projectId = `echo-${status}-${echo}-${agent ?? "prompt"}`;
+      const manager = { ...mcpClientManager };
+      if (agent) {
+        registerInputAnswerResolver(
+          manager as Parameters<typeof registerInputAnswerResolver>[0],
+          createInputAnswerResolver({ answers: [] }),
+        );
+      }
       const admissions: unknown[] = [];
       fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
         if (!url.endsWith("/stream/org/resolve"))
@@ -445,10 +458,27 @@ describe("eval runner reads saved model selections", () => {
         });
       });
       await run(
-        { model, provider: "custom", selection },
+        {
+          model,
+          provider: "custom",
+          selection,
+          ...(agent && {
+            steps: [
+              {
+                id: "open",
+                kind: "toolCall",
+                serverName: "srv-1",
+                toolName: "echo",
+                arguments: {},
+              },
+              { id: "agent", kind: "agent", instruction: "Read the app" },
+            ],
+          }),
+        },
         {
           runId: recorder.runId,
           recorder,
+          mcpClientManager: manager,
           orgModelConfigTarget: { projectId },
           orgModelConfig: {
             aiKeyPolicy: { requireOrgKeys: true },
@@ -469,7 +499,7 @@ describe("eval runner reads saved model selections", () => {
         modelSelection: selection,
       };
       expect(admissions).toEqual(
-        echo
+        echo && !agent
           ? [
               {
                 ...expected,
@@ -484,6 +514,10 @@ describe("eval runner reads saved model selections", () => {
       );
       expect(requestTo("/stream")).toBeNull();
       expect(createLlmModelMock).not.toHaveBeenCalled();
+      if (agent) {
+        expect(recorder.finishIteration).toHaveBeenCalledTimes(1);
+        return;
+      }
       if (!refusal) {
         expect(requestTo("/stream/org")).toMatchObject({
           ...expected,
