@@ -1325,10 +1325,9 @@ export function RunDetailView({
         <>
           {bodyKpiStrip}
           {accuracyHero}
-          {embeddedInResultsSplit ? (
-            // Sidebar dissolved: per-case insight lives in the matrix cells,
-            // run-level summary collapses into the band above a full-width
-            // matrix. (Standalone run-detail keeps the side rail below.)
+          {embeddedInResultsSplit || !hasInsightContent ? (
+            // Embedded runs use the band. Standalone runs without insights
+            // give the full width to cases instead of reserving an empty rail.
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               {insightBand}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

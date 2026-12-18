@@ -439,7 +439,7 @@ describe("RunDetailView", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("places body KPI strip below the run hero band and above the resizable group", () => {
+  it("keeps the case table full width below the run header when there are no insights", () => {
     vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
       matches: query.includes("min-width: 1024px"),
       media: query,
@@ -475,9 +475,11 @@ describe("RunDetailView", () => {
     expect(kpi.getByText(/^100$/)).toBeInTheDocument();
 
     const runHeading = screen.getByRole("heading", { name: /Run run-1/i });
-    const panelGroup = screen.getByTestId("run-detail-resizable-group");
+    const caseTable = screen.getByText(/Test cases/);
+    expect(screen.queryByTestId("run-detail-resizable-group")).toBeNull();
+    expect(screen.queryByTestId("run-detail-resizable-handle")).toBeNull();
     expect(
-      runHeading.compareDocumentPosition(panelGroup) &
+      runHeading.compareDocumentPosition(caseTable) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
@@ -508,7 +510,7 @@ describe("RunDetailView", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps run-level KPIs visible with the iteration list in a resizable two-column layout", () => {
+  it("keeps run-level KPIs and the resizable case table beside a saved report", () => {
     vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
       matches: query.includes("min-width: 1024px"),
       media: query,
@@ -522,7 +524,16 @@ describe("RunDetailView", () => {
 
     render(
       <RunDetailView
-        selectedRunDetails={makeRun()}
+        selectedRunDetails={makeRun({
+          serverQualityStatus: "completed",
+          serverQuality: {
+            summary: "Clarify the search input.",
+            generatedAt: 1,
+            modelUsed: "example",
+            toolInsights: [],
+            workflowInsights: [],
+          },
+        })}
         caseGroupsForSelectedRun={[makeIteration()]}
         source="ui"
         runDetailSortBy="test"
@@ -532,6 +543,7 @@ describe("RunDetailView", () => {
       />
     );
 
+    expect(screen.getByText("Clarify the search input.")).toBeInTheDocument();
     expect(screen.getByText("Passed")).toBeInTheDocument();
     expect(screen.getByText(/Test cases/)).toBeInTheDocument();
     expect(screen.getByText("P50")).toBeInTheDocument();
