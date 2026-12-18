@@ -53,6 +53,10 @@ export function assertBenchmarkSkillTarget(
 ) {
   const config = manager.getServerConfig(serverId);
   if (config?.url && target) {
+    let hasHeaders = false;
+    new Headers(config.requestInit?.headers).forEach(() => {
+      hasHeaders = true;
+    });
     if ("mockVersion" in target) {
       // The private in-process transport authenticates with an internal grant.
       // A mock with a user's own login is a different authority.
@@ -62,7 +66,7 @@ export function assertBenchmarkSkillTarget(
       !config.accessToken &&
       !config.refreshToken &&
       !config.authProvider &&
-      new Headers(config.requestInit?.headers).keys().next().done &&
+      !hasHeaders &&
       canonicalDigest({ url: String(config.url), authMethod: "none" }) ===
         target.endpointDigest
     )
