@@ -54,11 +54,12 @@ const router = createBrowserRouter([
 beginCaniuseCatalogAnalytics();
 appRoot.render(
   <StrictMode>
-    <ErrorBoundary name="caniuse">
-      <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+    {/* Outside the boundary, which reports through these services. */}
+    <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+      <ErrorBoundary name="caniuse">
         <RouterProvider router={router} />
-      </ClientPageServicesProvider>
-    </ErrorBoundary>
+      </ErrorBoundary>
+    </ClientPageServicesProvider>
   </StrictMode>,
 );
 

@@ -60,8 +60,12 @@ import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useSharedAppState } from "@/state/app-state-context";
 import { PlaygroundMain } from "@/components/ui-playground/PlaygroundMain";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+
+/** The Record pane's Playground tools, from its registry entry. */
+const RECORD_PANE_DEVTOOLS = createPlaygroundTools("record-pane");
 
 export interface EvalLiveChatPanelProps {
   /** Case project (threaded from the editor; AppState context doesn't carry it). */
@@ -218,6 +222,7 @@ export function EvalLiveChatPanel({
           serverName={primaryServerName}
           enableMultiModelChat={false}
           singleChat
+          devtools={RECORD_PANE_DEVTOOLS}
           isExecuting={state.isExecuting}
           executingToolName={state.selectedTool}
           invokingMessage={state.invokingMessage}

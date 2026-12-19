@@ -1,4 +1,8 @@
 import { track } from "@/lib/analytics";
+import { reportCaught, reportPossiblyOurFailure } from "@/lib/error-reporting";
+import { captureSentryMessage } from "@/lib/sentry-message";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
+import { toast } from "@/lib/toast";
 import { authFetch } from "@/lib/session-token";
 import { listResources, readResource } from "@/lib/apis/mcp-resources-api";
 import { listResourceTemplates } from "@/lib/apis/mcp-resource-templates-api";
@@ -42,15 +46,29 @@ function useProjectMemberRole(
 }
 
 /**
- * The services the Inspector's own pages provide: today's analytics as the
- * telemetry sink, its session-token and bearer `authFetch`, and its API for
- * the requests a page makes of MCP servers. The app's roots provide them
+ * The services the Inspector's own pages provide: today's analytics and
+ * error reporter as the telemetry sink, its toasts and PostHog flags, its
+ * session-token and bearer `authFetch`, and its API for the requests a page
+ * makes of MCP servers. The app's roots provide them
  * rather than the Playground alone, because whichever page loads the host
  * catalog first reports its degradation, so every page keeps sending the
  * events it sends today.
  */
 export const INSPECTOR_PAGE_SERVICES: ClientPageServices = {
-  telemetry: track,
+  // Each reporter is looked up when it reports, so replacing one (as a test
+  // does) needs none of the others.
+  telemetry: {
+    track,
+    reportError: (error, report) => reportCaught(error, report),
+    reportServerFailure: (error, report) => {
+      reportPossiblyOurFailure(error, report);
+    },
+    reportMessage: (message, report) => captureSentryMessage(message, report),
+  },
+  notifyError: (message) => {
+    toast.error(message);
+  },
+  useFeatureFlag: (flag) => useFeatureFlagEnabled(flag) === true,
   authFetch,
   servers: {
     listResources,

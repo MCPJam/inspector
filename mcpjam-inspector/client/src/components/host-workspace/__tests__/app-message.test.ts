@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const authFetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session-token", () => ({ authFetch }));
 import { prepareNewAppMessage, withAppMessages } from "../app-message";
+import { testPageServices } from "@/test/page-services";
+
+// The page's sink, which counts App messages.
+const { telemetry } = testPageServices();
 const intent = {
   instanceToken: "x".repeat(43),
   operationId: "b69e6585-8607-40e8-84ee-4bb1f3e4b31",
@@ -32,7 +36,7 @@ describe("App message host adapter", () => {
       policy as never,
       policy as never,
       { instanceToken: intent.instanceToken, messageEnabled: true } as never,
-      { threadId: "thread", isLive: () => true, send },
+      { threadId: "thread", isLive: () => true, send, telemetry },
     );
     await host.services.sendMessage!(intent.params as never);
     expect(send.mock.calls[0]?.[0]).toMatchObject({
@@ -83,7 +87,7 @@ it("passes a draft to the owned host port and describes one that is not placed",
     policy as never,
     policy as never,
     { instanceToken: intent.instanceToken, messageEnabled: true } as never,
-    { threadId: "thread", isLive: () => true, send },
+    { threadId: "thread", isLive: () => true, send, telemetry },
   );
   const draft = {
     ...intent.params,
@@ -117,7 +121,7 @@ it("binds a global App's message to the chat that is current when it is sent", a
     policy as never,
     policy as never,
     { instanceToken: intent.instanceToken, messageEnabled: true } as never,
-    { threadId: () => current, isLive: () => true, send },
+    { threadId: () => current, isLive: () => true, send, telemetry },
   );
   current = "chat-b";
   await host.services.sendMessage!(intent.params as never);

@@ -196,7 +196,7 @@ export function useWidgetHost(): WidgetHostImpl {
     const { authFetch, servers } = pageServices;
     return {
       ...createSandboxViewServices(
-        authFetch,
+        pageServices,
         () => webManagedServersRef.current,
       ),
       showRecoveryToast: (message, retry) => {
@@ -484,9 +484,10 @@ export function useWidgetHost(): WidgetHostImpl {
           applied?.headerString,
           violation.originalPolicy,
         ),
+        reportMessage: pageServices.telemetry.reportMessage,
       });
     },
-    [],
+    [pageServices],
   );
   const clearCspViolationsAndTelemetry = useCallback(
     (toolCallId: string) => {

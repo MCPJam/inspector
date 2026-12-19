@@ -20,7 +20,8 @@ import {
   isLaunchFailuresUnavailable,
   SwarmFindingsTab,
 } from "../findings/swarm-findings-tab";
-import { reportBoundaryError, reportCaught } from "@/lib/error-reporting";
+import { reportCaught } from "@/lib/error-reporting";
+import { withPageServices } from "@/test/page-services";
 import { EMPTY_STAGE_COPY } from "../findings/findings-goal-inspect";
 import { SwarmRunDetail } from "../swarm-run-detail";
 
@@ -116,7 +117,6 @@ const { mockUseGoalOutcomeDrilldown, launchFailuresState } = vi.hoisted(() => ({
 
 vi.mock("@/lib/error-reporting", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/error-reporting")>()),
-  reportBoundaryError: vi.fn(),
   reportCaught: vi.fn(),
 }));
 
@@ -841,12 +841,19 @@ describe("SwarmFindingsTab", () => {
           summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
         }),
       ]);
+    // Its boundary reports through the surface's telemetry sink.
+    const reportBoundaryError = vi.fn();
+    const Services = withPageServices({
+      telemetry: { reportError: reportBoundaryError },
+    });
     const renderTab = (w: ReturnType<typeof deadWaveOf>) => (
-      <SwarmFindingsTab
-        wave={w}
-        waveSignals={{ ...waveSignals, candidates: [] }}
-        personas={personas}
-      />
+      <Services>
+        <SwarmFindingsTab
+          wave={w}
+          waveSignals={{ ...waveSignals, candidates: [] }}
+          personas={personas}
+        />
+      </Services>
     );
 
     it("keeps the launch status and files nothing on a backend without the query", () => {

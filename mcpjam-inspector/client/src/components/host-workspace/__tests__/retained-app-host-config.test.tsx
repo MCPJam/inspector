@@ -42,7 +42,7 @@ const f = vi.hoisted(() => {
 });
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), dismiss: vi.fn() } }));
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 vi.mock(
   "@modelcontextprotocol/ext-apps/app-bridge",
   async (importOriginal) => ({

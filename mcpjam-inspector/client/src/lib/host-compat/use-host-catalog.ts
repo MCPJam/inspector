@@ -73,9 +73,9 @@ function reportHostCatalogDegradation(
   console.warn("[host-catalog] client catalog degraded", details);
   try {
     const captureForCaniuse = () =>
-      telemetry("host_catalog_degraded", { location: "host_catalog" });
+      telemetry.track("host_catalog_degraded", { location: "host_catalog" });
     if (handleCaniuseDegradation(captureForCaniuse)) return;
-    telemetry("host_catalog_degraded", {
+    telemetry.track("host_catalog_degraded", {
       location: "host_catalog",
       ...details,
     });

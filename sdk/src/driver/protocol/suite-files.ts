@@ -85,6 +85,11 @@ export const runSuiteFileOptions = z
     setupTimeoutMs: z.number().int().positive().optional(),
     /** Called with each setup, case and iteration event; not waited on. */
     onProgress: callbackRef.optional(),
+    /**
+     * Called with each event of the run, in order; the run waits for it only
+     * once it ends, for 10 seconds at most.
+     */
+    onEvent: callbackRef.optional(),
   })
   .strict()
   .meta({ id: "RunSuiteFileOptions" });
@@ -99,7 +104,7 @@ type _RunSuiteFileKeys = Expect<
   KeysCovered<
     z.infer<typeof runSuiteFileOptions>,
     RunSuiteFileOptions,
-    "signal" | "surface" | "clientVersion"
+    "signal" | "surface" | "clientVersion" | "onEvent"
   >
 >;
 

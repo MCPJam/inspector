@@ -11,6 +11,7 @@ import { authFetch } from "@/lib/session-token";
 import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
 import { useWidgetHost } from "../chat-v2/thread/mcp-apps/use-widget-host";
 import { createThreadAppHost } from "../host-workspace/thread-app-host";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import type {
   ThreadAppHandle,
   ThreadAppToolResult,
@@ -65,6 +66,7 @@ export function PluginFormPreviewServices(props: Props) {
 }
 function Controller(props: Props) {
   const host = useWidgetHost();
+  const { telemetry } = useClientPageServices();
   const workspace = useWidgetWorkspace();
   const [apps, setApps] = useState<App[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -312,11 +314,12 @@ function Controller(props: Props) {
           params,
           createThreadAppHost(host, handle, handle.serverId, "thread", {
             projectId: props.scope.projectId,
+            telemetry,
           }),
           "panel",
         );
     }
-  }, [apps, host, workspace, lifecycle, props.scope.projectId]);
+  }, [apps, host, workspace, lifecycle, props.scope.projectId, telemetry]);
   return (
     <PluginFormFileServices
       scope={props.scope}
