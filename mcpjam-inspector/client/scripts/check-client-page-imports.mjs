@@ -232,8 +232,13 @@ async function importGraph(root, entries) {
   return graph;
 }
 
-/** Crossings reachable from `entries`, each with the first chain found. */
-function findCrossings(graph, entries) {
+/**
+ * Crossings reachable from `entries`, each with the first chain found. The walk
+ * stops at the first forbidden module on each path. With `toolsOnly` it goes on
+ * past every boundary but a Playground tool's and records only the tools, so a
+ * tool behind a baselined crossing is found too.
+ */
+function findCrossings(graph, entries, { toolsOnly = false } = {}) {
   const crossings = new Map();
   for (const entry of entries) {
     const parent = new Map([[entry, null]]);
@@ -242,11 +247,12 @@ function findCrossings(graph, entries) {
       const from = queue[i];
       for (const [to, isPackage = false] of graph.get(from) ?? []) {
         const rule = forbiddenRule(to, isPackage);
-        if (rule && !crossings.has(`${from}\0${to}`)) {
+        const stop = rule && (!toolsOnly || rule === "playground-tool");
+        if (stop && !crossings.has(`${from}\0${to}`)) {
           const chain = [to];
           for (let at = from; at; at = parent.get(at)) chain.unshift(at);
           crossings.set(`${from}\0${to}`, { from, to, rule, chain });
-        } else if (!rule && !isPackage && !parent.has(to)) {
+        } else if (!stop && !isPackage && !parent.has(to)) {
           parent.set(to, from);
           queue.push(to);
         }
@@ -313,9 +319,15 @@ export async function checkClientPageImports({
       ...handle,
     ]),
   ]);
-  const crossings = starts.flatMap(([group, files]) =>
-    findCrossings(graph, files).map((crossing) => ({ group, ...crossing })),
-  );
+  const crossings = starts.flatMap(([group, files]) => {
+    const first = findCrossings(graph, files);
+    const seen = new Set(first.map(({ from, to }) => `${from}\0${to}`));
+    // A Playground tool behind a baselined crossing fails as well.
+    const behind = findCrossings(graph, files, { toolsOnly: true }).filter(
+      ({ from, to }) => !seen.has(`${from}\0${to}`),
+    );
+    return [...first, ...behind].map((crossing) => ({ group, ...crossing }));
+  });
   const found = new Set(crossings.map(key));
   const known = new Set(baseline.map(key));
   return {
