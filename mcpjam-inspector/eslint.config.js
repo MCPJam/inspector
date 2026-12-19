@@ -1,7 +1,8 @@
 // @ts-check
+import { builtinModules } from "node:module";
+import path from "node:path";
 import tsParser from "@typescript-eslint/parser";
 import reactHooks from "eslint-plugin-react-hooks";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // One layer per directory. `shared` is loaded by the browser and by Node, so
@@ -27,9 +28,14 @@ const CLIENT_BY_PATH = {
     "Server and shared code cannot import the client. Move what both sides need into shared/.",
 };
 const NODE_BUILTIN = {
-  specifier: "^node:",
+  specifier: `^(node:|(${builtinModules.join("|")})(/|$))`,
   message:
     "shared/ also runs in the browser, so it cannot import Node built-ins. Put this in server/.",
+};
+const RAW_MCP_SDK = {
+  specifier: "^@modelcontextprotocol/sdk(/|$)",
+  message:
+    "Import MCP types and schemas from `@mcpjam/sdk`, not the raw `@modelcontextprotocol/sdk`.",
 };
 // posthog-js holds only the flags the server evaluated, so a key missing from
 // shared/client-feature-flags.ts reads as off. The reads in this module take
@@ -60,52 +66,56 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // re-exports and literal import() alike. It is a plugin rule because
 // no-restricted-syntax is already configured for server/routes, and a later
 // config's options replace an earlier one's.
-const layers = {
-  rules: {
-    "no-cross-layer-imports": {
-      meta: { type: "problem", schema: false },
-      create(context) {
-        const fromDir = path.dirname(context.filename);
-        const targets = context.options.map(({ dir, specifier, message }) => ({
-          dir,
-          specifier: specifier === undefined ? undefined : new RegExp(specifier),
-          message,
-        }));
-        const check = (source) => {
-          const spec =
-            source?.type === "Literal"
-              ? source.value
-              : source?.type === "TemplateLiteral" &&
-                  source.expressions.length === 0
-                ? source.quasis[0].value.cooked
-                : undefined;
-          if (typeof spec !== "string") return;
-          const target = spec.startsWith(".")
-            ? path
-                .relative(ROOT, path.resolve(fromDir, spec))
-                .split(path.sep)
-                .join("/")
+const noCrossLayerImports = {
+  meta: { type: "problem", schema: false },
+  create(context) {
+    const fromDir = path.dirname(context.filename);
+    const targets = context.options.map(({ dir, specifier, message }) => ({
+      dir,
+      specifier: specifier === undefined ? undefined : new RegExp(specifier),
+      message,
+    }));
+    const check = (source) => {
+      const spec =
+        source?.type === "Literal"
+          ? source.value
+          : source?.type === "TemplateLiteral" &&
+              source.expressions.length === 0
+            ? source.quasis[0].value.cooked
             : undefined;
-          const match = targets.find(({ dir, specifier }) =>
-            specifier
-              ? specifier.test(spec)
-              : target !== undefined &&
-                (target === dir || target.startsWith(`${dir}/`)),
-          );
-          if (match) context.report({ node: source, message: match.message });
-        };
-        return {
-          ImportDeclaration: ({ source }) => check(source),
-          ExportNamedDeclaration: ({ source }) => check(source),
-          ExportAllDeclaration: ({ source }) => check(source),
-          ImportExpression: ({ source }) => check(source),
-        };
-      },
-    },
+      if (typeof spec !== "string") return;
+      const target = spec.startsWith(".")
+        ? path
+            .relative(ROOT, path.resolve(fromDir, spec))
+            .split(path.sep)
+            .join("/")
+        : undefined;
+      const match = targets.find(({ dir, specifier }) =>
+        specifier
+          ? specifier.test(spec)
+          : target !== undefined &&
+            (target === dir || target.startsWith(`${dir}/`)),
+      );
+      if (match) context.report({ node: source, message: match.message });
+    };
+    return {
+      ImportDeclaration: ({ source }) => check(source),
+      ExportNamedDeclaration: ({ source }) => check(source),
+      ExportAllDeclaration: ({ source }) => check(source),
+      ImportExpression: ({ source }) => check(source),
+    };
   },
 };
-const restrictImports = (targets, paths = []) => ({
-  "no-restricted-imports": ["error", { paths }],
+// The raw MCP SDK check runs under its own name so eslint-suppressions.json
+// counts it apart: a file's suppressed raw SDK import cannot be swapped for a
+// new cross-layer import under the same count.
+const layers = {
+  rules: {
+    "no-cross-layer-imports": noCrossLayerImports,
+    "no-raw-mcp-sdk-imports": noCrossLayerImports,
+  },
+};
+const restrictImports = (...targets) => ({
   "layers/no-cross-layer-imports": ["error", ...targets],
 });
 
@@ -147,31 +157,36 @@ export default [
     files: ["client/src/**/*.{ts,tsx}"],
     ignores: TESTS,
     rules: {
-      ...restrictImports([SERVER_BY_PATH, SDK_BY_PATH], [POSTHOG_FLAG_HOOKS]),
+      ...restrictImports(SERVER_BY_PATH, SDK_BY_PATH),
+      "no-restricted-imports": ["error", { paths: [POSTHOG_FLAG_HOOKS] }],
       "no-restricted-syntax": ["error", POSTHOG_FLAG_CALLS],
     },
   },
   {
     files: [TYPED_FLAG_READS],
     rules: {
-      ...restrictImports([SERVER_BY_PATH, SDK_BY_PATH]),
+      "no-restricted-imports": "off",
       "no-restricted-syntax": "off",
     },
   },
   {
     files: ["server/**/*.ts"],
     ignores: TESTS,
-    rules: restrictImports([CLIENT_BY_PATH, SDK_BY_PATH]),
+    rules: restrictImports(CLIENT_BY_PATH, SDK_BY_PATH),
   },
   {
     files: ["shared/**/*.ts"],
-    ignores: TESTS,
-    rules: restrictImports([
-      SERVER_BY_PATH,
-      CLIENT_BY_PATH,
-      SDK_BY_PATH,
-      NODE_BUILTIN,
-    ]),
+    // Vitest loads its config in Node; the browser never does.
+    ignores: [...TESTS, "shared/vitest.config.ts"],
+    rules: {
+      ...restrictImports(
+        SERVER_BY_PATH,
+        CLIENT_BY_PATH,
+        SDK_BY_PATH,
+        NODE_BUILTIN,
+      ),
+      "layers/no-raw-mcp-sdk-imports": ["error", RAW_MCP_SDK],
+    },
   },
   {
     files: ["server/routes/**/*.ts"],
