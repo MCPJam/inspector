@@ -3,6 +3,10 @@ import {
   executeToolCallsFromMessages,
   hasUnresolvedToolCalls,
 } from "@/shared/http-tool-calls";
+import {
+  journeyFields,
+  journeyStepFields,
+} from "../../services/evals/journey-dispatch.js";
 import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
 
 let lastExecution: Promise<void> | null = null;
@@ -120,6 +124,59 @@ describe("engine resend of a model step refused as busy", () => {
     vi.useRealTimers();
     global.fetch = originalFetch;
     delete process.env.CONVEX_HTTP_URL;
+  });
+
+  const slot = {
+    runId: "run",
+    iterationId: "iteration",
+    planHash: "plan",
+    inputHash: "input",
+    requestKey: "request",
+    cellIndex: 0,
+    phase: "simulation",
+    turn: 0,
+    step: 1,
+  } as const;
+  const caps = { maxSteps: 1, maxOutputTokens: 512 };
+
+  it("resends the same approved Journey step after busy admission", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(answer());
+    global.fetch = fetchSpy;
+    const check = vi.fn(async () => {});
+    const fields = journeyFields(slot, caps, check);
+
+    const events = await runTurn({
+      sourceType: "eval",
+      extraBodyFields: fields,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(events).toEqual([]);
+    expect(check).toHaveBeenCalledTimes(2);
+    const [first, retry] = fetchSpy.mock.calls.map(([, init]) => init.body);
+    expect(retry).toBe(first);
+    expect(JSON.parse(retry).evalAttempt).toEqual(slot);
+    expect(() => journeyStepFields(fields, 0)).toThrow();
+  });
+
+  it("stops before resending if Journey access changed during the wait", async () => {
+    global.fetch = vi.fn().mockResolvedValueOnce(busy());
+    const check = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Journey access revoked"));
+
+    const events = await runTurn({
+      sourceType: "eval",
+      extraBodyFields: journeyFields(slot, caps, check),
+    });
+
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(events).toHaveLength(1);
   });
 
   it("resends the same eval step and reports only the failure after the busy ones", async () => {
