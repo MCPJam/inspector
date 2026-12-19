@@ -58,7 +58,13 @@ function sourceFiles(dir: string): string[] {
         continue;
       }
       out.push(...sourceFiles(full));
-    } else if (/\.ts$/.test(entry.name) && !/\.test\./.test(entry.name)) {
+    } else if (
+      /\.ts$/.test(entry.name) &&
+      !/\.test\./.test(entry.name) &&
+      // Build output (gitignored *.generated.ts) bundles client code, such as
+      // the run page's client page; this ratchet is about server modules.
+      !/\.generated\.ts$/.test(entry.name)
+    ) {
       out.push(full);
     }
   }
