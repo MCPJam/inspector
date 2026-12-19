@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Progress } from "@mcpjam/design-system/progress";
@@ -9,14 +8,12 @@ export function ReadinessCheckProgress({
   progress,
   comparisonPending,
   unavailable,
-  status,
   onBack,
 }: {
   blockers: number;
   progress?: ReturnType<typeof checkProgress>;
   comparisonPending: boolean;
   unavailable?: boolean;
-  status: ReactNode;
   onBack: () => void;
 }) {
   const original = progress?.original ?? blockers;
@@ -52,7 +49,6 @@ export function ReadinessCheckProgress({
           The directory decides whether to approve your submission.
         </p>
       </section>
-      {status}
       <Button variant="outline" size="sm" onClick={onBack}>
         <ArrowLeft aria-hidden="true" />
         Back to results
