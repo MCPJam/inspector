@@ -248,7 +248,9 @@ describe("walkthrough findings layout", () => {
     expect(list).toHaveTextContent("Iteration 9");
     expect(list).toHaveTextContent("Failed");
     // The id with no loaded row is listed, never silently dropped.
-    expect(list).toHaveTextContent("Iteration not loaded on this page");
+    expect(list).toHaveTextContent(
+      "This iteration isn't loaded on this page. Open it from the run list.",
+    );
     expect(list).toHaveTextContent("Not loaded");
     fireEvent.click(within(list).getByRole("button", { name: /^Open$/ }));
     expect(onOpenEvidence).toHaveBeenCalledWith({
@@ -382,7 +384,13 @@ describe("walkthrough findings layout", () => {
 
   it("copies an investigation for an unproven fix", async () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Copy fix prompt" }));
+    // The button names the work the prompt asks for, not a fix.
+    expect(
+      screen.queryByRole("button", { name: "Copy fix prompt" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy investigation prompt" }),
+    );
     await waitFor(() => expect(screen.getByText("Copied")).toBeVisible());
     expect(copied.text).toContain("Investigate a problem");
     expect(screen.getByTestId("finding-copy-prompt")).toHaveAttribute(
