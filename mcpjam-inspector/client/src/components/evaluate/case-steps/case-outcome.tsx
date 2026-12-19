@@ -11,6 +11,7 @@ import { Switch } from "@mcpjam/design-system/switch";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import {
   RUBRIC_SOURCE_HINT,
+  inactiveJudgeReason,
   withCaseJudgeSkipped,
   type CaseScorecard,
 } from "../case-scorecard/case-scorecard-model";
@@ -85,9 +86,9 @@ export function CaseOutcome({
               <span className="text-sm font-medium text-card-foreground">
                 Judge
               </span>
-              {judgeOff || facts?.skippedForCase ? null : (
+              {facts?.runsForCase && (
                 <span className="text-xs text-muted-foreground">
-                  {facts?.suiteMode === "manual"
+                  {facts.suiteMode === "manual"
                     ? "On request"
                     : judgeReportsOnly
                       ? "Report only"
@@ -96,13 +97,11 @@ export function CaseOutcome({
               )}
             </div>
             <p id="case-steps-judge-summary" className="text-xs text-muted-foreground">
-              {judgeOff
-                ? "Judge is off for this suite."
-                : facts?.skippedForCase
-                  ? "Judge is skipped for this case."
-                  : judgeReportsOnly
+              {facts &&
+                (inactiveJudgeReason(facts) ??
+                  (judgeReportsOnly
                     ? "See how well the response met the goal, separately from the case verdict."
-                    : facts && RUBRIC_SOURCE_HINT[facts.rubricSource]}
+                    : RUBRIC_SOURCE_HINT[facts.rubricSource]))}
             </p>
           </div>
         </div>

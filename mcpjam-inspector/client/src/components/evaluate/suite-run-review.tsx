@@ -39,6 +39,7 @@ import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
 import {
   hasBlockingPreflight,
+  needsOrgProvider,
   scopePreflightToEnvironments,
   scopePreflightToHosts,
   type RunPreflightState,
@@ -50,7 +51,6 @@ import {
   RunReviewServerConfiguration,
   type ServerConfigurationTarget,
 } from "./run-review-server-configuration";
-import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
@@ -543,8 +543,12 @@ export function SuiteRunReviewContent({
           ) : null}
         </SheetHeader>
         <div className="flex-1 space-y-5 p-6">
-          {scopedPreflight?.orgConfigProblems?.includes(ORG_PROVIDER_SETUP_REQUIRED) && (
-            <OrgProviderSetupNotice preflight={scopedPreflight} disabled={starting} />
+          {scopedPreflight && needsOrgProvider(scopedPreflight) && (
+            <OrgProviderSetupNotice
+              preflight={scopedPreflight}
+              disabled={starting}
+              configLocked={configLocked}
+            />
           )}
           {matrix ? (
             matrix.render(starting)
@@ -742,8 +746,7 @@ export function SuiteRunReviewContent({
             </p>
           )}
           {!starting && !disabledReason && !scopedPreflight?.orgModelsLoading &&
-            matrix?.needsModelChoice &&
-            !scopedPreflight?.orgConfigProblems?.includes(ORG_PROVIDER_SETUP_REQUIRED) && (
+            matrix?.needsModelChoice && !needsOrgProvider(scopedPreflight) && (
               <p role="status" className="text-sm text-foreground">
                 Choose an organization model for the flagged clients.
               </p>
