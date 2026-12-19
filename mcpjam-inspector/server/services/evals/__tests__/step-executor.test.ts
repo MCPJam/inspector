@@ -1103,3 +1103,51 @@ describe("step-executor — result and timing checks at an assert step", () => {
     expect(state.assertionResults[1]!.reason).toContain("not");
   });
 });
+
+it("stops before the next prompt when a negative assertion lacks evidence", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolNeverCalled", toolName: "echo" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.predicateResult?.status).toBe("error");
+  expect(state.skippedSteps[0]?.stepId).toBe("next");
+});
+
+it("uses a pinned result even when earlier web evidence is missing", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  state.pinnedCalls.push({
+    stepId: "read",
+    stepIndex: 0,
+    toolName: "echo",
+    callIndices: [],
+    result: { content: [{ type: "text", text: "verified" }] },
+    isError: false,
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolResultContains", toolName: "echo", needle: "verified" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.passed).toBe(true);
+  expect(state.skippedSteps).toHaveLength(0);
+});

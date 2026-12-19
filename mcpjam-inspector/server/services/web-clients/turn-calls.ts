@@ -241,3 +241,20 @@ export function watchTurnCalls(args: {
     },
   };
 }
+
+/** Settled rows may carry the exact input even when the frame was redacted. */
+export type TurnReceipt = {
+  id: string;
+  connectorId: string;
+  toolName: string;
+  toolUseId?: string;
+  forwardedAt: string;
+} & (
+  | { state: "refused"; reason: string }
+  | { state: "forwarded" | "result" | "error" | "lost"; settledAt?: string; arguments?: unknown }
+);
+
+export interface TurnReceiptReader {
+  /** A complete, scoped manifest, or null. Never return a partial page. */
+  forTurn(turnId: string): readonly TurnReceipt[] | null;
+}

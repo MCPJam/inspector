@@ -25,6 +25,7 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  * MUST NOT leak into the chatSessions writer.
  */
 
+import { requiresToolReceipt, webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import type { ModelMessage } from "ai";
 import type {
   TranscriptToolDeclaration,
@@ -561,11 +562,27 @@ async function runAssertStep(
     });
     return;
   }
+  const scope = assertionScope(state, step.assertion);
+  if (
+    scope.resultsCaptured === undefined &&
+    requiresToolReceipt(step.assertion.type) &&
+    webLedgerIncomplete(state.messages)
+  ) {
+    const reason = "The turn's tool call record is incomplete.";
+    state.assertionResults.push({
+      stepId: step.id,
+      stepIndex,
+      passed: false,
+      reason,
+      predicateResult: { predicate: step.assertion, passed: false, status: "error", reason },
+    });
+    return;
+  }
   // Transcript-level predicate: evaluate against the state snapshot at this
   // exact position (point-in-time).
   // A pinned call is graded as returned; its reason, which can quote it, keeps the placeholder.
   const [result] = scrubCaseSecrets(evaluateWithPinnedResults(
-    snapshotTranscript(state, assertionScope(state, step.assertion)),
+    snapshotTranscript(state, scope),
     [step.assertion],
     state.pinnedCalls,
   ));

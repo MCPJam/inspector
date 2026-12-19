@@ -13,7 +13,7 @@
  *  - `client-tool`: the vendor's own tool (claude.ai's `ToolSearch`) or
  *    another connector's, which never comes through MCPJam: shown, not graded.
  *
- * The ledger holds hashes only. Each call's real arguments and result come
+ * The local ledger holds hashes only. Each call's real arguments and result come
  * from the turn's own call channel (`turn-calls.ts`), joined by ledger entry
  * id, or by tool use id when the ledger is on another replica, or else by
  * tool and in order, as `time-only`.
@@ -23,7 +23,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { harnessToolOutputError, toToolResultOutput } from "../../utils/harness/tool-result-output.js";
 import { isRecord } from "./forwarding-wire.js";
-import type { TurnCall, TurnCallOutcome } from "./turn-calls.js";
+import type { TurnCall, TurnCallOutcome, TurnReceipt } from "./turn-calls.js";
 import type { LedgerEntry } from "./tool-call-ledger.js";
 import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 import type {
@@ -47,6 +47,7 @@ export type WebToolCall = {
   policyBlockId?: string;
   serverId?: string;
   state?: LedgerEntry["state"];
+  refusalReason?: string;
   forwardedAt?: string;
   settledAt?: string;
   /** When the vendor's saved conversation says it made the call, for a call no request carried. */
@@ -61,7 +62,7 @@ export type WebToolCall = {
 
 /** Joins the wire's calls to the conversation's, as described above. */
 export function matchWebToolCalls(args: {
-  wire: readonly LedgerEntry[];
+  wire: readonly TurnReceipt[];
   conversation: readonly ConversationToolCall[];
   serverOfConnector: (connectorId: string) => string | undefined;
   /** The calls the run's tool policy refused, which never reach the wire. */
@@ -95,9 +96,14 @@ export function matchWebToolCalls(args: {
       ...(args.serverOfConnector(entry.connectorId)
         ? { serverId: args.serverOfConnector(entry.connectorId) }
         : {}),
-      state: entry.state,
+      ...(entry.state === "refused"
+        ? { refusalReason: entry.reason }
+        : {
+            state: entry.state,
+            ...(entry.arguments !== undefined ? { input: entry.arguments } : {}),
+            ...(entry.settledAt ? { settledAt: entry.settledAt } : {}),
+          }),
       forwardedAt: entry.forwardedAt,
-      ...(entry.settledAt ? { settledAt: entry.settledAt } : {}),
     });
   }
   // A refused call that carries no id (ChatGPT's) takes the one its refusal
@@ -152,9 +158,10 @@ export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly
   const unused = new Set(turnCalls);
   const take = (found: TurnCall | undefined) => (found && unused.delete(found) ? found : undefined);
   const joined = calls.map((call) => {
+    if (call.refusalReason !== undefined) return call;
     const raw =
       take(turnCalls.find((each) => call.ledgerEntryId !== undefined && each.ledgerEntryId === call.ledgerEntryId)) ??
-      (call.match === "client-tool"
+      (call.match === "client-tool" || call.ledgerEntryId !== undefined
         ? undefined
         : take(turnCalls.find((each) => call.toolUseId !== undefined && each.toolUseId === call.toolUseId)));
     return raw ? fromTurnCall(raw, call) : call;
@@ -179,9 +186,9 @@ function fromTurnCall(raw: TurnCall, call: WebToolCall): WebToolCall {
     ledgerEntryId: raw.ledgerEntryId,
     ...(raw.toolUseId && !call.toolUseId ? { toolUseId: raw.toolUseId } : {}),
     ...(raw.serverId && !call.serverId ? { serverId: raw.serverId } : {}),
-    input: raw.arguments,
+    input: call.input ?? raw.arguments,
     ...(raw.outcome ? { outcome: raw.outcome } : {}),
-    ...(raw.inexactArguments ? { inexactArguments: true as const } : {}),
+    ...(raw.inexactArguments && call.input === undefined ? { inexactArguments: true as const } : {}),
   };
 }
 
@@ -227,8 +234,18 @@ export function webTurnMessages(
   conversation: SavedConversation,
   calls: readonly WebToolCall[],
   turnId: string,
+  unread = false,
 ): ModelMessage[] {
-  const reply: ModelMessage = { role: "assistant", content: [{ type: "text", text: conversation.replyText }] };
+  const incomplete = unread || calls.some((call) =>
+    call.state === "forwarded" || call.state === "lost" ||
+    (call.match !== "client-tool" && call.match !== "narration-only" &&
+      call.state === undefined && call.refusalReason === undefined)
+  );
+  const reply: ModelMessage = {
+    role: "assistant",
+    content: [{ type: "text", text: conversation.replyText }],
+    ...(incomplete ? { providerOptions: { mcpjam: { webLedgerIncomplete: true } } } : {}),
+  };
   if (calls.length === 0) return [reply];
   const ids = calls.map((call, index) => webToolCallId(call, index, turnId));
   const answered = calls.flatMap((call, index) => (call.outcome ? [{ call, id: ids[index]!, outcome: call.outcome }] : []));
@@ -239,6 +256,8 @@ export function webTurnMessages(
       {
         mcpjam: {
           webClientMatch: call.match,
+          webReceipt: call.state === "result" || call.state === "error",
+          ...(call.refusalReason !== undefined ? { webRefusal: call.refusalReason } : {}),
           ...(call.ledgerEntryId ? { ledgerEntryId: call.ledgerEntryId } : {}),
           ...(call.inexactArguments ? { inexactArguments: true } : {}),
         },
@@ -321,7 +340,7 @@ export function webTurnSpans(args: {
   return [
     step,
     ...args.calls.map((call, index): EvalTraceSpan => {
-      const onWire = call.match !== "narration-only" && call.match !== "client-tool";
+      const onWire = call.refusalReason === undefined && call.match !== "narration-only" && call.match !== "client-tool";
       // A call from another replica has no ledger state here, only its answer.
       const failed = call.state
         ? call.state === "error" || call.state === "lost"
@@ -339,7 +358,8 @@ export function webTurnSpans(args: {
         endMs: clientTool ? startMs : Math.max(startMs, offset(call.settledAt, total)),
         promptIndex: args.promptIndex,
         stepIndex: 0,
-        status: failed ? "error" : "ok",
+        status: failed || call.refusalReason !== undefined ? "error" : "ok",
+        ...(call.refusalReason ? { error: call.refusalReason } : {}),
         toolCallId: webToolCallId(call, index, args.turnId),
         toolName: call.toolName,
         toolOrigin: clientTool ? "native" : "mcp",
