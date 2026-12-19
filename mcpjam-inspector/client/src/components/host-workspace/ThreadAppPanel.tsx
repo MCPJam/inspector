@@ -1637,7 +1637,7 @@ export function AppRegistration({
         });
       presentationCallbacks.current.onAppSupportedDisplayModesChange(modes);
     },
-    [openAIRules, row.server, row.declaration, row.inline],
+    [openAIRules, row.server, row.declaration, row.inline, telemetry.logIssue],
   );
   const params = useMemo<MCPAppsRendererProps>(
     () => ({
