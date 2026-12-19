@@ -30,7 +30,14 @@ import {
   nativeResponseHeaders,
 } from "../../utils/harness/forwarding/native-wire.js";
 import { webClientsRelay } from "./public-origin.js";
-import { GATE_COPY, decide, paramsOf, toolUseIdOf } from "./forwarding-gate.js";
+import {
+  GATE_COPY,
+  decide,
+  paramsOf,
+  toolUseIdOf,
+  type GateRefusal,
+} from "./forwarding-gate.js";
+import type { Refusal } from "./front-desk.js";
 import { heldWindow, heldCall, type HoldGate } from "./hold-gate.js";
 import { trackExchange } from "./forwarding-exchange.js";
 import { logger } from "../../utils/logger.js";
@@ -84,6 +91,7 @@ export type WebConnectorEndpointDeps = {
   resolver: WebConnectorResolver;
   turns?: TurnWindowStore;
   holdGate?: HoldGate;
+  gateFor?: (connector: WebConnector) => HoldGate | undefined;
   ledger?: ToolCallLedger;
   /**
    * The backend's ledger. When set, a call goes upstream only after it is
@@ -148,6 +156,14 @@ const COPY = {
     "This connector does not accept requests from this web page. Connect to it from Claude or ChatGPT instead.",
   method: "This endpoint answers GET, POST and DELETE.",
 } as const;
+
+/** What the vendor's model reads for a batch the ledger refused, by its reason. */
+const REFUSAL_COPY: Record<Refusal, string> = {
+  no_hold: COPY.noTurn,
+  not_recorded: COPY.notRecorded,
+  policy_denied: GATE_COPY.denied,
+  approval_required: GATE_COPY.denied,
+};
 
 type Frame = (direction: "send" | "receive", message: unknown) => void;
 
@@ -385,7 +401,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
   }): Promise<Response> => {
     const { request, connector, body } = args;
     const connectorId = connector.connectorId;
-    const gate = deps.holdGate;
+    const gate = deps.gateFor?.(connector) ?? deps.holdGate;
     const hold = gate?.resolvedHold(connector);
     const window = gate
       ? heldWindow(connector, hold)
@@ -439,26 +455,29 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     );
     for (const message of body.messages) frame("send", message);
 
-    const refusals = new Map<RpcId, string>();
+    const refusals = new Map<RpcId, GateRefusal>();
     for (const call of requests) {
-      const reason = await decide(
+      const refused = await decide(
         stillOpen,
         connectorId,
         window,
         call,
         args.userId,
       );
-      if (reason) refusals.set(call.id, reason);
+      if (refused) refusals.set(call.id, refused);
     }
     if (refusals.size > 0) {
-      if (gate) {
+      // Each call with its own reason; one held back for its batch was not
+      // recorded. The ledger keeps calls by tool name, so a call with none
+      // is answered and not written.
+      const refused = requests.flatMap((call) => {
+        const held = heldCall(connectorId, hold, call, args.userId);
+        const refusal = refusals.get(call.id)?.refusal ?? "not_recorded";
+        return held.toolName ? [{ ...held, refusal }] : [];
+      });
+      if (gate && refused.length > 0) {
         try {
-          await gate.refuse(
-            requests.map((call) => ({
-              ...heldCall(connectorId, hold, call, args.userId),
-              reason: refusals.get(call.id) ?? COPY.batchHeld,
-            })),
-          );
+          await gate.refuse(refused);
         } catch (error) {
           reportRouteFailure("Could not record connector refusal", error, {
             source: SOURCE,
@@ -468,7 +487,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       }
       return answerAll(
         body,
-        (id) => refusals.get(id) ?? COPY.batchHeld,
+        (id) => refusals.get(id)?.reason ?? COPY.batchHeld,
         REFUSED,
         200,
         frame,
@@ -534,7 +553,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
             heldCall(connectorId, hold, call, args.userId),
           ),
         );
-        if (!ids) return refuseCalls(COPY.noTurn);
+        if (!Array.isArray(ids)) return refuseCalls(REFUSAL_COPY[ids]);
         durableIds.push(...ids);
         if (
           ids.length !== calls.length ||

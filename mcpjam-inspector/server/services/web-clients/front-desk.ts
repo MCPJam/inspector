@@ -35,6 +35,8 @@ export const frontDeskNames = {
 
 type Names<K extends keyof typeof frontDeskNames> =
   (typeof frontDeskNames)[K][number];
+/** Why the gate refused a call, as its ledger row records it. */
+export type Refusal = Names<"refusal">;
 type ServerRequest = {
   serverId: string;
   approval: WebTurnApproval & { policy?: ToolPolicySnapshot };
@@ -86,24 +88,30 @@ export type SendRow = SendKey &
     evidenceRef?: string;
   };
 
+/** What a turn that stopped after its claim and before its click shows. */
+export const STOPPED_BEFORE_CLICK = "stopped_before_click";
+
+/**
+ * How a turn settles its send. `ack` is the driver's own confirmation and
+ * always says `sent`; a send found not to have happened is the reconciler's
+ * finding, with the evidence it rests on.
+ */
+export type SendSettlement =
+  | (JournaledChat & {
+      state: "sent";
+      settledBy: "ack";
+      conversationUrl?: string;
+    })
+  | { state: "not_sent"; settledBy: "reconciler"; evidenceRef: string };
+
 export interface JournalService {
   read(key: SendKey): Promise<SendRow | undefined>;
   claim(row: SendRow & { state: "sending" }): Promise<boolean>;
-  settle(
-    key: SendKey,
-    change: JournaledChat & {
-      state: "sent" | "not_sent";
-      settledBy: "ack";
-      conversationUrl?: string;
-    },
-  ): Promise<void>;
+  settle(key: SendKey, change: SendSettlement): Promise<void>;
 }
 
 export interface FrontDesk {
-  identity: Pick<
-    LeaseRequest,
-    "organizationId" | "actorUserId" | "attemptId" | "ownerId"
-  >;
+  identity: Pick<LeaseRequest, "organizationId" | "actorUserId" | "attemptId">;
   request(input: LeaseRequest): Promise<LeaseAnswer>;
   renew(leaseId: string): Promise<{ expiresAt: number }>;
   release(leaseId: string): Promise<"released" | "sending" | "forwarded">;
@@ -159,7 +167,11 @@ export function leaseJournal(
     notSent(sendKey) {
       return service.settle(
         { leaseId, sendKey },
-        { state: "not_sent", settledBy: "ack" },
+        {
+          state: "not_sent",
+          settledBy: "reconciler",
+          evidenceRef: STOPPED_BEFORE_CLICK,
+        },
       );
     },
   };

@@ -34,6 +34,9 @@ import {
   type TurnWindowStore,
 } from "../turn-windows";
 import { runWebClientTurn, webTurnApprover, type WebTurnApproval } from "../run-web-client-turn";
+import { createInMemoryWebReconnectBackend } from "../recovery/in-memory-backend";
+import { runRecoverableWebTurn } from "../recovery/turn-recovery";
+import { grantError, turnLeaseDeadline } from "../turn-lease";
 import {
   setWebClientEnvironment,
   type WebClientEnvironment,
@@ -94,8 +97,9 @@ function environment(): WebClientEnvironment {
 
 const ALLOW: WebTurnApproval = { requireToolApproval: false, answer: "deny" };
 
-function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = environment()) {
+function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = environment(), remainingTurnMs?: () => number) {
   return runWebClientTurn({
+    ...(remainingTurnMs ? { remainingTurnMs } : {}),
     runtimeId: "claude-web",
     projectId: "project-1",
     serverIds: ["orders"],
@@ -111,6 +115,34 @@ function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = env
 }
 
 describe("runWebClientTurn", { timeout: 90_000 }, () => {
+  it("reports capacity when another poll would exhaust the eval budget", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const request = vi.spyOn(desk, "request")
+      .mockResolvedValueOnce({ outcome: "wait", reason: "connector_busy" })
+      .mockResolvedValue({ outcome: "wait", reason: "account_not_signed_in" });
+    expect(await turn(ALLOW, env, () => 1)).toMatchObject({
+      ok: false, grantFailure: { reason: "connector_busy" },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for an active connector and requests reconnect on sign-out", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const request = vi.spyOn(desk, "request")
+      .mockResolvedValueOnce({ outcome: "wait", reason: "connector_busy" })
+      .mockResolvedValue({ outcome: "wait", reason: "account_not_signed_in" });
+    expect(await turn(ALLOW, env)).toMatchObject({
+      ok: false, failure: { kind: "needs_sign_in", reason: "signed_out" },
+      grantFailure: { reason: "account_not_signed_in" },
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+  });
+
   it("reports the shared wait without taking a window or opening a browser", async () => {
     const { desk } = fixtureDesk();
     const env = environment();
@@ -125,30 +157,91 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
       version: 1,
       servers: [{ serverId: "orders", approval: ALLOW }],
+      // The lease lasts the turn and any steps held after it, not the wait.
+      deadlineAt: turnLeaseDeadline(result.startedAt),
     }));
     expect(result).toMatchObject({
       ok: false,
       grantFailure: { reason: "connector_busy", holding: { runId: "earlier" } },
+      // The run is told which run holds the set, and who can release it.
+      failure: {
+        kind: "grant_refused",
+        message: expect.stringMatching(/^Run earlier has held these connectors for .+ Ask a project admin/),
+      },
     });
     expect(env.turnGate.open).not.toHaveBeenCalled();
     expect(openBrowser).not.toHaveBeenCalled();
   });
 
+  it("resumes a confirmed send on recovery's retry under the same lease, and releases it once after the last try", async () => {
+    const fixture = fixtureDesk({ realTime: true });
+    const page = createFixtureWebPageModule(vendor.url);
+    let crashed = false;
+    const env: WebClientEnvironment = {
+      ...environment(),
+      pageModule: {
+        ...page,
+        async replySignals(driver, since) {
+          // The browser dies once, after the send was confirmed.
+          if (!crashed) {
+            crashed = true;
+            throw new RealUiError({ kind: "driver", step: "reply", message: "The browser closed." });
+          }
+          return page.replySignals(driver, since);
+        },
+      },
+      turnGate: { frontDesk: fixture.desk, open: vi.fn(), close: vi.fn() },
+    };
+    const request = vi.spyOn(fixture.desk, "request");
+    const release = vi.spyOn(fixture.desk, "release");
+    const backend = createInMemoryWebReconnectBackend([
+      { webAccountId: "account-1", projectId: "project-1", vendor: "claude", status: "ready", profileVersion: 1 },
+    ]);
+    const result = await runRecoverableWebTurn(
+      {
+        runtimeId: "claude-web",
+        projectId: "project-1",
+        serverIds: ["orders"],
+        prompt: "say hello",
+        runId: "run-1",
+        approval: ALLOW,
+        environment: env,
+        turnWindows: windows,
+        ledger,
+        stepTimeoutMs: 10_000,
+        replyTimeoutMs: 20_000,
+      },
+      { backendFor: () => backend, ledger },
+    );
+    expect(result).toMatchObject({ ok: true, page: { resumed: true } });
+    expect(result).not.toHaveProperty("releasePending");
+    expect(vendor.sends).toEqual(["say hello"]);
+    // Both tries asked as one attempt and went on under its one lease.
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(new Set(request.mock.calls.map(([lease]) => lease.attemptId)).size).toBe(1);
+    expect([...fixture.sends.values()]).toMatchObject([{ state: "sent", settledBy: "ack" }]);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(fixture.holds.size).toBe(0);
+  });
+
   it("reports an unsettled send without closing the shared connector", async () => {
-    const { desk, clock, holds } = fixtureDesk();
-    clock.advance(Date.now());
-    const env = environment();
-    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
-    env.pageModule = {
-      ...createFixtureWebPageModule(vendor.url),
-      async send() { throw new Error("Disconnected during send"); },
+    // On the turn's own clock, so a slow browser start renews the lease rather than outlive it.
+    const { desk, holds } = fixtureDesk({ realTime: true });
+    const turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const env: WebClientEnvironment = {
+      ...environment(),
+      pageModule: {
+        ...createFixtureWebPageModule(vendor.url),
+        async send() { throw new Error("Disconnected during send"); },
+      },
+      turnGate,
     };
     const result = await turn(ALLOW, env);
     expect(result).toMatchObject({
       ok: false, failure: { kind: "send_ambiguous" }, releasePending: "sending",
     });
     expect(holds.has("conn-orders")).toBe(true);
-    expect(env.turnGate.close).not.toHaveBeenCalled();
+    expect(turnGate.close).not.toHaveBeenCalled();
   });
 
   it("opens a window per connector, reads the ledger and matches calls by tool use id", async () => {
@@ -663,6 +756,7 @@ describe("webTurnApprover", () => {
     expect(await webTurnApprover({ requireToolApproval: true, answer: "deny" })(call)).toEqual({
       allow: false,
       reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      refusal: "approval_required",
     });
     expect((await webTurnApprover({ requireToolApproval: true, answer: "person" })(call)).allow).toBe(false);
   });
@@ -842,5 +936,16 @@ describe("a turn on a connector another run holds", () => {
     expect(webClientFailureEvidenceOf(new WebClientRunError(busy, "stopped"))).toEqual({ source: "web_client", code: "turn_running" });
     // Only a stop on the page is evidence; any other error says nothing about whose it was.
     expect(webClientFailureEvidenceOf(new Error("the server failed"))).toBeUndefined();
+  });
+
+  it("says what the front desk's refusal says, with nothing added", async () => {
+    const { webClientFailureMessage } = await import("../web-client-harness-turn");
+    const held = grantError({
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: Date.now(), runId: "run-a" },
+    });
+    expect(webClientFailureMessage("Claude web", held.failure)).toBe(held.failure.message);
+    expect(webClientFailureMessage("Claude web", held.failure)).not.toContain("Wait for it to finish");
   });
 });

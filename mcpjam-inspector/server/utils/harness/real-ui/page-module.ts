@@ -72,6 +72,12 @@ export type RealUiFailure =
         | "driver"
         /** Another turn is running on this connector. */
         | "turn_running"
+        /**
+         * The front desk gave the turn no lease on its connectors: another
+         * run is using them or holds them after an unconfirmed send, or this
+         * attempt can't start. The message says what to do next.
+         */
+        | "grant_refused"
         /** The backend no longer knows the run's connector. */
         | "connector_not_found"
         /** `web-clients-enabled` is off for whoever sent the turn. */
