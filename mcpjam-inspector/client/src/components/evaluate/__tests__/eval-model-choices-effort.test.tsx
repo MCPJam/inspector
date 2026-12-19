@@ -135,6 +135,36 @@ describe("EvalModelChoices — reasoning effort", () => {
     expect(efforts(next.explicitTargets)).toEqual(["low", undefined]);
   });
 
+  it("names each remove button by effort and removes only the chosen variant", async () => {
+    const onChange = vi.fn();
+    render(
+      <EvalModelChoices
+        harnessTargets={[]}
+        value={{
+          includeClientDefaults: false,
+          explicitTargets: (["low", "high"] as const).map((reasoningEffort) => ({
+            modelId: selection.modelId,
+            selection: { ...selection, settings: { reasoningEffort } },
+          })),
+        }}
+        onChange={onChange}
+        disabled={false}
+        testId="choices"
+        availableModels={[GPT5]}
+      />,
+    );
+    const low = "Remove GPT-5 model, Low";
+    const high = "Remove GPT-5 model, High";
+    expect(screen.getByRole("button", { name: low })).toHaveAttribute(
+      "title",
+      low,
+    );
+    const removeHigh = screen.getByRole("button", { name: high });
+    expect(removeHigh).toHaveAttribute("title", high);
+    await userEvent.click(removeHigh);
+    expect(efforts(onChange.mock.lastCall?.[0].explicitTargets)).toEqual(["low"]);
+  });
+
   it("offers efforts on the client's own model; picking one makes it an explicit pick", async () => {
     const onChange = vi.fn();
     render(
