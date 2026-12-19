@@ -100,10 +100,14 @@ export const ALLOWED = ["@/stores/preferences/**"];
 
 /**
  * The only modules (`@/` paths) that may import `playground-tools/**`, so a
- * surface gets a Playground tool only from `createPlaygroundTools`. Empty
- * until the Playground mounts its tools from there: no surface needs them yet.
+ * surface gets a Playground tool only from `createPlaygroundTools`: the
+ * surfaces that make their handle where they mount the conversation.
  */
-export const PLAYGROUND_TOOL_IMPORTERS = [];
+export const PLAYGROUND_TOOL_IMPORTERS = [
+  "@/components/playground/PlaygroundCenter",
+  "@/components/evals/eval-live-chat-panel",
+  "@/components/evals/trace-viewer",
+];
 const TOOLS = "@/components/playground-tools/**";
 
 /** The `@/` id of a root-relative module path, without its extension. */

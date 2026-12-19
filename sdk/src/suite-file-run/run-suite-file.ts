@@ -119,6 +119,7 @@ import {
 } from "./auth-challenge-observer.js";
 import { observeIteration, unstartedIteration } from "./trial-observation.js";
 import {
+  EvalObserverErrors,
   EvalRunEvents,
   bindRunEvents,
   suiteFileProgress,
@@ -308,8 +309,19 @@ async function executeSuiteFile(
   }
 
   const warnings = [...plan.warnings];
+  const eventErrors = new EvalObserverErrors();
   const events = new EvalRunEvents(
-    options.onProgress ? [suiteFileProgress(options.onProgress, warnings)] : []
+    options.onProgress ? [suiteFileProgress(options.onProgress, warnings)] : [],
+    {
+      onEvent: options.onEvent,
+      errors: eventErrors,
+      redact: (text) => secrets.scrub(text),
+    }
+  );
+  events.startRun(
+    options.surface,
+    plan.cases.length,
+    plan.cases.reduce((total, entry) => total + entry.testCase.iterations, 0)
   );
 
   const runController = new AbortController();
@@ -664,6 +676,8 @@ async function executeSuiteFile(
     }
   }
   if (failure !== undefined) {
+    const aborted = runController.signal.aborted;
+    await events.finishRun({ aborted, failure: { error: failure } });
     if (failure instanceof EvalRunStartError) {
       throw new SuiteFileRunError({
         code: failure.code === "CREDENTIALS_MISSING" ? "CREDENTIALS_MISSING"
@@ -719,6 +733,7 @@ async function executeSuiteFile(
       now,
     });
   } catch (error) {
+    await events.finishRun({ aborted: false, failure: { error } });
     if (!(error instanceof SuiteFileRunError)) throw error;
     throw new SuiteFileRunError({
       code: error.code,
@@ -728,6 +743,20 @@ async function executeSuiteFile(
       details: scrubErrorDetails(secrets, error.details),
     });
   }
+  await events.finishRun({
+    aborted: false,
+    termination: result.termination,
+    passed: result.passed,
+  });
+  // `onEvent` problems are about the caller's callback, not the eval, so the
+  // report leaves them out: it matches a run without the callback.
+  const eventWarnings = eventErrors.errors.map(({ message }) =>
+    secrets.scrub(message)
+  );
+  const finalResult =
+    eventWarnings.length === 0
+      ? result
+      : { ...result, warnings: [...result.warnings, ...eventWarnings] };
 
   const uploadContext: LocalEvalRunUploadContext = {
     suiteId: plan.loaded.resolved.suite.id,
@@ -749,7 +778,7 @@ async function executeSuiteFile(
       (total, entry) => total + entry.testCase.iterations,
       0
     ),
-    ...(result.termination === "aborted"
+    ...(finalResult.termination === "aborted"
       ? { terminalStatus: "cancelled" as const }
       : {}),
     verdictPolicy: {
@@ -790,15 +819,15 @@ async function executeSuiteFile(
   if (options.upload) {
     const upload = await uploadRun();
     return {
-      ...result,
-      report: applyUploadOutcomeToReport(result.report, upload),
+      ...finalResult,
+      report: applyUploadOutcomeToReport(finalResult.report, upload),
       upload,
       uploadTarget,
       uploadRun,
     };
   }
 
-  return { ...result, uploadTarget, uploadRun };
+  return { ...finalResult, uploadTarget, uploadRun };
 }
 
 async function executeCases(args: {

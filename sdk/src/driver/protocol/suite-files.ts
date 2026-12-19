@@ -102,6 +102,7 @@ type _RunSuiteFileKeys = Expect<
     | "signal"
     | "surface"
     | "clientVersion"
+    | "onEvent"
     | "filePath"
     | "upload"
     | "uploadReporter"

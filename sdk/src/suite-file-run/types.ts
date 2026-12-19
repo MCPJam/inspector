@@ -13,6 +13,7 @@ import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.j
 import type { BaseUrls } from "../model-factory.js";
 import type { McpjamGetAuth } from "../mcpjam-model-lease.js";
 import type { IterationStatus } from "../contract/chain.js";
+import type { EvalRunEvent } from "../eval-run-event-types.js";
 import type {
   EvalCaseVerdictAggregation,
   EvalVerdictDecision,
@@ -111,6 +112,15 @@ export type RunSuiteFileOptions = {
   signal?: AbortSignal;
   /** Observer; a throwing observer is a warning, never a changed verdict. */
   onProgress?: (event: SuiteFileRunProgressEvent) => void;
+  /**
+   * Called with each event of the run, in order: setup, each case and
+   * iteration starting and finishing, and each agent's trace before grading.
+   * It gets copies with the run's known secrets removed. Its failures become
+   * warnings, and the run waits for it only once the run ends, for 10
+   * seconds at most. An iteration's status is the one grading gave it: the
+   * returned evidence can name a refusal as the cause instead.
+   */
+  onEvent?: (event: EvalRunEvent) => void | Promise<void>;
 };
 
 // ── progress ─────────────────────────────────────────────────────────────────
