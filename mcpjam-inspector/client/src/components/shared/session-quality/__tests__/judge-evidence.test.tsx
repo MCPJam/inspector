@@ -127,3 +127,48 @@ it("uses decimal KB and only credits screenshots to their own widget", () => {
       .closest("li")?.textContent,
   ).toContain("Widget 2");
 });
+
+it("can retry a failed request without claiming the grade lacks evidence", async () => {
+  summary.mockReturnValue(counts);
+  read.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({
+    verified: { text: captured, instructions: null },
+  });
+  render(<JudgeVerdictCard source={swarm} verdict={verdict} />);
+  fireEvent.click(screen.getByText("What the judge saw"));
+  fireEvent.click(screen.getByText("Show exact text"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t load the exact text.",
+  );
+  expect(screen.queryByText(/isn’t available/)).toBeNull();
+  fireEvent.click(screen.getByText("Show exact text"));
+  expect(
+    (await screen.findByLabelText("Exact evidence text")).textContent,
+  ).toBe(captured);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each([
+  ["shortened", "Shortened."],
+  ["omitted", "Left out."],
+])(
+  "shows an unfamiliar reason for a %s item without losing the grade",
+  (action, copy) => {
+    summary.mockReturnValue({
+      ...counts,
+      changes: [
+        {
+          action,
+          reason: "future_reason",
+          item: "attachment",
+          originalBytes: 1000,
+          sentBytes: 0,
+        },
+      ],
+    });
+    render(<JudgeVerdictCard source={swarm} verdict={verdict} />);
+    fireEvent.click(screen.getByText("What the judge saw"));
+    expect(screen.getByText("attachment")).toBeVisible();
+    expect(screen.getByText(copy)).toBeVisible();
+    expect(screen.getByText("80%")).toBeVisible();
+  },
+);
