@@ -218,6 +218,8 @@ export const localEvalRunMetadataSchema = z
       .object({
         mode: z.literal("local"),
         engine: z.literal("emulated"),
+        /** Present when the cases ran on the MCPJam app's eval engine. */
+        runner: z.literal("mcpjam-app").optional(),
         host: z
           .object({
             templateId: z.string().nullable(),
@@ -692,12 +694,17 @@ function exclusionSummary(
  * cases are decided, iterations are evidence — and nothing is recounted: the
  * verdict is the decision's, read, not derived.
  */
+/** Whose defaults a run with no host template used. */
+function defaultsOf(meta: LocalEvalRunMetadata): "app" | "SDK" {
+  return meta.execution.runner === "mcpjam-app" ? "app" : "SDK";
+}
+
 export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   const meta = report.metadata;
   const lines: string[] = [];
   const host = meta.execution.host.templateId
     ? `emulated host "${meta.execution.host.templateId}"`
-    : "no host template (SDK defaults)";
+    : `no host template (${defaultsOf(meta)} defaults)`;
   lines.push(
     `Local run — ${VERDICT_WORD[meta.verdict]} (${meta.verdictAuthority}; local execution, ${host})`
   );
@@ -906,7 +913,7 @@ export function renderLocalRunHtmlSection(
     .join("\n  ");
   const host = meta.execution.host.templateId
     ? `emulated host template "${meta.execution.host.templateId}"`
-    : "no host template (SDK defaults)";
+    : `no host template (${defaultsOf(meta)} defaults)`;
   const uploadMeta =
     meta.upload.status === "uploaded" && meta.upload.runId
       ? meta.upload.url

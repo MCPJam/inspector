@@ -9,7 +9,6 @@ import {
   formatLocalEvalRunSummary,
   loadEvalSuiteFile,
   renderStructuredRunJson,
-  runSuiteFile,
   type LocalEvalRunReporter,
   type RunSuiteFileOptions,
   type SuiteFileAuthRequired,
@@ -17,6 +16,7 @@ import {
   type SuiteFileRunResult,
   type SuiteFileRunnerRuntime,
 } from "@mcpjam/sdk";
+import { platformExecutionBudgetCeilings } from "@mcpjam/sdk/contract";
 import { Command } from "commander";
 import { resolveHostFromOptions } from "../lib/host-resolve.js";
 import {
@@ -25,6 +25,7 @@ import {
   readProviderKeys,
 } from "../lib/local-credentials.js";
 import { resolveLocalServerBindings } from "../lib/local-server-bindings.js";
+import { loadAppEvalEngine } from "../lib/app-eval-engine.js";
 import {
   LOCAL_TEST_EXIT,
   recordLocalTestOutcome,
@@ -232,9 +233,12 @@ type AiSdkWarningLog = {
  *   `anthropic/claude-haiku-4.5` (the MCPJam rail's), so it fires on every
  *   hosted-inference run, and no flag or file setting in `mcpjam test` can
  *   change it.
+ * - A model ignoring the temperature of the app's default client, which the
+ *   file never set (`fileSetsTemperature: false`), as it does in the app.
  */
 export function isUnactionableAiSdkWarning(
-  warning: AiSdkWarningLog["warnings"][number]
+  warning: AiSdkWarningLog["warnings"][number],
+  { fileSetsTemperature = true }: { fileSetsTemperature?: boolean } = {}
 ): boolean {
   if (
     warning.type === "compatibility" &&
@@ -242,10 +246,12 @@ export function isUnactionableAiSdkWarning(
   ) {
     return true;
   }
+  if (!fileSetsTemperature && warning.feature === "temperature") return true;
+  const text = warning.message ?? warning.details;
   return (
-    typeof warning.message === "string" &&
+    typeof text === "string" &&
     /is unknown\. The max output tokens have been limited to/.test(
-      warning.message
+      text
     )
   );
 }
@@ -258,14 +264,14 @@ export function isUnactionableAiSdkWarning(
  * reads there. Each distinct warning is printed once; the ones nobody can act
  * on are dropped (see {@link isUnactionableAiSdkWarning}).
  */
-function routeAiSdkWarnings(quiet: boolean): () => void {
+function routeAiSdkWarnings(quiet: boolean, settings: { fileSetsTemperature: boolean }): () => void {
   const holder = globalThis as { AI_SDK_LOG_WARNINGS?: unknown };
   const previous = holder.AI_SDK_LOG_WARNINGS;
   const seen = new Set<string>();
   holder.AI_SDK_LOG_WARNINGS = (log: AiSdkWarningLog) => {
     if (quiet) return;
     for (const warning of log.warnings ?? []) {
-      if (isUnactionableAiSdkWarning(warning)) continue;
+      if (isUnactionableAiSdkWarning(warning, settings)) continue;
       const text =
         warning.message ??
         (warning.feature
@@ -348,7 +354,7 @@ export function registerTestCommand(
   const command = program
     .command("test")
     .description(
-      "Run a suite file locally against your MCP servers (BYOK or MCPJam-hosted inference). Results stay local unless you pass --upload or confirm at the prompt."
+      "Run a suite file locally against your MCP servers on MCPJam's eval engine (BYOK or MCPJam-hosted inference). Results stay local unless you pass --upload or confirm at the prompt."
     )
     .argument(
       "<file>",
@@ -391,9 +397,12 @@ export function registerTestCommand(
     )
     .option(
       "--iteration-timeout <ms>",
-      "Per-iteration execution timeout in milliseconds (default 120000)"
+      "Per-iteration execution timeout in milliseconds (default: the app's, 10 minutes)"
     )
-    .option("--max-steps <n>", "Model steps per prompt (default 10)")
+    .option(
+      "--max-steps <n>",
+      "Ignored: suites run with the app's step limit per turn"
+    )
     .option(
       "--reporter <format>",
       "Write a report to stdout: json-summary, junit-xml, or html"
@@ -445,6 +454,17 @@ export function registerTestCommand(
               "--iteration-timeout"
             )
           : undefined;
+      const { unitTimeoutMs: maxIterationTimeoutMs } =
+        platformExecutionBudgetCeilings("evals");
+      if (
+        iterationTimeoutMs !== undefined &&
+        iterationTimeoutMs > maxIterationTimeoutMs
+      ) {
+        throw usageError(
+          `--iteration-timeout can be at most ${maxIterationTimeoutMs} ms (2 hours), the app's limit. Lower it and run the suite again.`
+        );
+      }
+      // The SDK reports it ignored in the run's warnings.
       const maxSteps =
         options.maxSteps !== undefined
           ? parsePositiveInteger(options.maxSteps, "--max-steps")
@@ -473,7 +493,8 @@ export function registerTestCommand(
       };
       process.on("SIGINT", onSignal);
       process.on("SIGTERM", onSignal);
-      const restoreWarnings = routeAiSdkWarnings(globalOptions.quiet);
+      const fileSetsTemperature = loaded.ok && loaded.resolved.defaults.temperature !== undefined;
+      const restoreWarnings = routeAiSdkWarnings(globalOptions.quiet, { fileSetsTemperature });
 
       let result: SuiteFileRunResult;
       let servers: RunSuiteFileOptions["servers"] = {};
@@ -550,9 +571,11 @@ export function registerTestCommand(
             options.upload === true
           ),
         };
-        const runner = dependencies.runtime
-          ? createSuiteFileRunner(dependencies.runtime)
-          : { run: runSuiteFile };
+        const runner = createSuiteFileRunner({
+          ...dependencies.runtime,
+          caseEngine:
+            dependencies.runtime?.caseEngine ?? (await loadAppEvalEngine()),
+        });
         try {
           result = await runner.run(text, runOptions);
         } catch (error) {

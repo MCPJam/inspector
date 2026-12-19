@@ -6,11 +6,11 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { EvalReportingError, type LocalEvalRunReporter } from "@mcpjam/sdk";
-import { MockLanguageModelV3 } from "ai/test";
 import { main } from "../src/index.js";
 import { shouldPromptForLocalUpload } from "../src/lib/local-test-upload.js";
 import { captureProcessOutput, telemetryDisabled } from "./support/cli-run.js";
 import { evalIdentityFixture } from "./support/eval-identity.mjs";
+import { scriptedLanguageModel } from "./support/scripted-language-model.js";
 
 const FIXTURE = fileURLToPath(
   new URL("./fixtures/policy-target-server.mjs", import.meta.url)
@@ -19,41 +19,39 @@ const PROVIDER_KEY = "sk-ant-api03-CLISENTINELCLISENTINELCLISENTINEL";
 
 let callCounter = 0;
 function scriptedReadModel() {
-  return new MockLanguageModelV3({
-    doGenerate: async (options) => {
-      const prompt = options.prompt as unknown as Array<{ role: string }>;
-      const afterTool = prompt.some((m) => m.role === "tool");
-      const usage = {
-        inputTokens: {
-          total: 1,
-          noCache: 1,
-          cacheRead: undefined,
-          cacheWrite: undefined,
-        },
-        outputTokens: { total: 1, text: 1, reasoning: undefined },
-      };
-      if (afterTool) {
-        return {
-          content: [{ type: "text" as const, text: "Done." }],
-          finishReason: { unified: "stop" as const, raw: undefined },
-          usage,
-          warnings: [],
-        };
-      }
+  return scriptedLanguageModel(async (options) => {
+    const prompt = options.prompt as unknown as Array<{ role: string }>;
+    const afterTool = prompt.some((m) => m.role === "tool");
+    const usage = {
+      inputTokens: {
+        total: 1,
+        noCache: 1,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 1, text: 1, reasoning: undefined },
+    };
+    if (afterTool) {
       return {
-        content: [
-          {
-            type: "tool-call" as const,
-            toolCallId: `call_${++callCounter}`,
-            toolName: "read_note",
-            input: JSON.stringify({ id: "1" }),
-          },
-        ],
-        finishReason: { unified: "tool-calls" as const, raw: undefined },
+        content: [{ type: "text" as const, text: "Done." }],
+        finishReason: { unified: "stop" as const, raw: undefined },
         usage,
         warnings: [],
       };
-    },
+    }
+    return {
+      content: [
+        {
+          type: "tool-call" as const,
+          toolCallId: `call_${++callCounter}`,
+          toolName: "read_note",
+          input: JSON.stringify({ id: "1" }),
+        },
+      ],
+      finishReason: { unified: "tool-calls" as const, raw: undefined },
+      usage,
+      warnings: [],
+    };
   });
 }
 
@@ -781,46 +779,44 @@ test("mcpjam test --upload sends destination, bearer auth, verdictPolicy, and re
     throw new Error("Missing server address");
   }
 
-  const leakingModel = new MockLanguageModelV3({
-    doGenerate: async (options) => {
-      const prompt = options.prompt as unknown as Array<{ role: string }>;
-      const afterTool = prompt.some((m) => m.role === "tool");
-      const usage = {
-        inputTokens: {
-          total: 1,
-          noCache: 1,
-          cacheRead: undefined,
-          cacheWrite: undefined,
-        },
-        outputTokens: { total: 1, text: 1, reasoning: undefined },
-      };
-      if (afterTool) {
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `Done. Echoed key: ${PROVIDER_KEY}`,
-            },
-          ],
-          finishReason: { unified: "stop" as const, raw: undefined },
-          usage,
-          warnings: [],
-        };
-      }
+  const leakingModel = scriptedLanguageModel(async (options) => {
+    const prompt = options.prompt as unknown as Array<{ role: string }>;
+    const afterTool = prompt.some((m) => m.role === "tool");
+    const usage = {
+      inputTokens: {
+        total: 1,
+        noCache: 1,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 1, text: 1, reasoning: undefined },
+    };
+    if (afterTool) {
       return {
         content: [
           {
-            type: "tool-call" as const,
-            toolCallId: `call_${++callCounter}`,
-            toolName: "read_note",
-            input: JSON.stringify({ id: "1" }),
+            type: "text" as const,
+            text: `Done. Echoed key: ${PROVIDER_KEY}`,
           },
         ],
-        finishReason: { unified: "tool-calls" as const, raw: undefined },
+        finishReason: { unified: "stop" as const, raw: undefined },
         usage,
         warnings: [],
       };
-    },
+    }
+    return {
+      content: [
+        {
+          type: "tool-call" as const,
+          toolCallId: `call_${++callCounter}`,
+          toolName: "read_note",
+          input: JSON.stringify({ id: "1" }),
+        },
+      ],
+      finishReason: { unified: "tool-calls" as const, raw: undefined },
+      usage,
+      warnings: [],
+    };
   });
 
   try {

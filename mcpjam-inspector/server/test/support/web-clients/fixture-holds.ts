@@ -50,7 +50,7 @@ export function fixtureHolds() {
         });
         rows.set(entry.id, {
           ...call,
-          held: holds.get(connectorId)?.state === "held",
+          held: holds.get(connectorId)?.status === "held",
         });
         return entry.id;
       });
