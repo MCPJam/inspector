@@ -1,5 +1,6 @@
 import { driveClientControl, type ScriptedClientAction } from "./browser-harness/drive-client-control";
 import { ModelInputGate, OUTSIDE_APP } from "./browser-harness/model-input-gate";
+import { appDocument, scriptedTarget } from "./browser-harness/app-frames";
 import { listWorkspaceEntries, openWorkspaceEntry, workspaceEntryFor, type WorkspaceEntry } from "./browser-harness/host-controls";
 import { DEFAULT_BROWSER_HOST_CAPABILITIES } from "./browser-host-capabilities.js";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
@@ -64,11 +65,9 @@ import type {
   BrowserContext,
   Frame,
   FrameLocator,
-  Locator,
   Page,
 } from "playwright";
 import type {
-  ElementLocator,
   ScriptedStep,
   StepAssertion,
 } from "@/shared/scripted-steps";
@@ -210,9 +209,6 @@ export interface BrowserActionResult {
   note?: string;
 }
 
-/** Playwright frame selector for the single mounted widget iframe (host-page.ts
- *  mounts it under `#mcpjam-widget-root`). */
-const WIDGET_IFRAME_SELECTOR = "#mcpjam-widget-root iframe:not([hidden])";
 const MAX_RETAINED_WIDGETS = 12;
 /** Per-step Playwright action/assertion timeout. Bounds a failing locator so a
  *  bad selector fails the step instead of hanging the whole run. */
@@ -1380,10 +1376,10 @@ export class McpAppBrowserHarness {
       ({ blank, frame: paintedFrame } = await this.waitForWidgetPaint());
     }
     if (retain && pageResult.bridgeInitialized) {
-      blank = await this.widgetFrame().locator("body").evaluate<boolean, undefined>(
+      blank = await appDocument(page, input.toolCallId).then((app) => app.locator("body").evaluate<boolean, undefined>(
         "body => !body.innerText.trim() && ![...body.querySelectorAll('*:not(script):not(style)')].some(el => { const box = el.getBoundingClientRect(); return box.width > 1 && box.height > 1; })",
         undefined, { timeout: this.budgets.renderTimeoutMs },
-      ).catch(() => true);
+      )).catch(() => true);
     }
 
     let screenshotBase64: string | undefined;
@@ -1606,48 +1602,6 @@ export class McpAppBrowserHarness {
   }
 
   /**
-   * The mounted widget's iframe content as a Playwright FrameLocator. Scripted
-   * selectors resolve INSIDE this frame, not the host page. The widget is the
-   * single iframe under `#mcpjam-widget-root` (host-page.ts) and carries
-   * `allow-same-origin`, so its same-origin srcdoc content is reachable.
-   */
-  private widgetFrame(): FrameLocator {
-    return this.page!.frameLocator(WIDGET_IFRAME_SELECTOR);
-  }
-
-  /** Build a Locator from a semantic locator bundle. Reference points are tried
-   *  in priority order testId → role → text → css; `nth` disambiguates matches. */
-  private resolveScriptedLocator(target: ElementLocator): Locator {
-    const frame = target.scope === "host"
-      ? this.page!.locator("#mcpjam-widget-root [data-app-host-chrome]")
-      : this.widgetFrame();
-    let loc: Locator;
-    if (target.testId) {
-      loc = frame.getByTestId(target.testId);
-    } else if (target.role) {
-      loc = frame.getByRole(
-        target.role.role as Parameters<FrameLocator["getByRole"]>[0],
-        {
-          ...(target.role.name !== undefined ? { name: target.role.name } : {}),
-          ...(target.role.exact !== undefined
-            ? { exact: target.role.exact }
-            : {}),
-        },
-      );
-    } else if (target.text) {
-      loc = frame.getByText(target.text);
-    } else if (target.css) {
-      loc = frame.locator(target.css);
-    } else {
-      // Schema/validators reject empty locators; defensive guard.
-      throw new Error(
-        "locator must specify at least one of role/text/css/testId",
-      );
-    }
-    return target.nth !== undefined ? loc.nth(target.nth) : loc;
-  }
-
-  /**
    * Replay one scripted step against the mounted widget. Action steps
    * (click/type/key/scroll/wait) drive the widget; an `assert` step checks it
    * and sets `ok=false` with a `reason` on failure. The caller accumulates
@@ -1752,7 +1706,7 @@ export class McpAppBrowserHarness {
               step.target.nth !== undefined || step.clickType && step.clickType !== "left"
             ) throw new Error("The selected host control is unavailable.");
           }
-          const loc = this.resolveScriptedLocator(step.target);
+          const loc = await scriptedTarget(this.page, input.toolCallId, step.target);
           if (step.clickType === "double") await loc.dblclick({ timeout });
           else if (step.clickType === "right")
             await loc.click({ button: "right", timeout });
@@ -1761,7 +1715,7 @@ export class McpAppBrowserHarness {
         }
         case "type": {
           if (step.target.scope === "host") throw new Error("Host controls do not accept text input.");
-          const loc = this.resolveScriptedLocator(step.target);
+          const loc = await scriptedTarget(this.page, input.toolCallId, step.target);
           await loc.fill(step.text, { timeout });
           break;
         }
@@ -1781,6 +1735,7 @@ export class McpAppBrowserHarness {
           break;
         case "assert": {
           const verdict = await this.evaluateAssertion(
+            input.toolCallId,
             step.assertion,
             input.priorWidgetToolCalls ?? [],
             timeout,
@@ -1819,13 +1774,14 @@ export class McpAppBrowserHarness {
   }
 
   private async evaluateAssertion(
+    toolCallId: string,
     assertion: StepAssertion,
     priorWidgetToolCalls: WidgetToolCall[],
     timeout: number,
   ): Promise<{ ok: boolean; reason?: string }> {
     switch (assertion.type) {
       case "textVisible": {
-        const loc = this.widgetFrame().getByText(assertion.text).first();
+        const loc = (await appDocument(this.page!, toolCallId)).getByText(assertion.text).first();
         const ok = await loc
           .waitFor({ state: "visible", timeout })
           .then(() => true)
@@ -1835,7 +1791,7 @@ export class McpAppBrowserHarness {
           : { ok: false, reason: `text not visible: "${assertion.text}"` };
       }
       case "elementVisible": {
-        const loc = this.resolveScriptedLocator(assertion.target).first();
+        const loc = (await scriptedTarget(this.page!, toolCallId, assertion.target)).first();
         const ok = await loc
           .waitFor({ state: "visible", timeout })
           .then(() => true)
@@ -1843,7 +1799,7 @@ export class McpAppBrowserHarness {
         return ok ? { ok: true } : { ok: false, reason: "element not visible" };
       }
       case "elementHidden": {
-        const loc = this.resolveScriptedLocator(assertion.target).first();
+        const loc = (await scriptedTarget(this.page!, toolCallId, assertion.target)).first();
         const ok = await loc
           .waitFor({ state: "hidden", timeout })
           .then(() => true)
@@ -1853,7 +1809,7 @@ export class McpAppBrowserHarness {
           : { ok: false, reason: "element is visible (expected hidden)" };
       }
       case "inputValue": {
-        const loc = this.resolveScriptedLocator(assertion.target).first();
+        const loc = (await scriptedTarget(this.page!, toolCallId, assertion.target)).first();
         try {
           const actual = await loc.inputValue({ timeout });
           return actual === assertion.equals
@@ -2020,11 +1976,8 @@ export class McpAppBrowserHarness {
    */
   async captureSnapshot(toolCallId?: string): Promise<WidgetSnapshot> {
     const capturedAt = Date.now();
-    const mounted =
-      toolCallId !== undefined
-        ? this.mounted.get(toolCallId)
-        : this.mounted.size > 0;
-    if (!mounted || !this.page) {
+    const appId = toolCallId ?? this.activeWidgetId;
+    if (appId === null || !this.mounted.has(appId) || !this.page) {
       return {
         mode: "a11y",
         tree: "",
@@ -2034,10 +1987,11 @@ export class McpAppBrowserHarness {
       };
     }
     if (toolCallId) await this.selectMountedWidget(toolCallId);
-    const frame = this.widgetFrame();
+    let frame: FrameLocator;
     let tree = "";
     let truncated = false;
     try {
+      frame = await appDocument(this.page, appId);
       tree = await frame
         .locator("body")
         .ariaSnapshot({ timeout: SCRIPTED_STEP_TIMEOUT_MS });
@@ -2287,7 +2241,6 @@ interface HarnessPageApi {
   renderWidget: (opts: unknown) => Promise<HarnessPageRenderResult>;
   dismissWidget: (widgetId: string) => boolean;
   selectWidget: (widgetId: string) => boolean;
-  isBlank: (widgetId: string) => boolean;
   waitForPendingFollowUps: () => Promise<void>;
   updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
 }
