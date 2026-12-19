@@ -3,9 +3,11 @@
  * the check list: tool inputs live with the checks they serve, not in a
  * separate dialog.
  *
- * It SUGGESTS (read-only tools first, a warning on tools that say they may
- * modify data) and never picks for the operator, for the same reason the SDK
- * does not: nothing a server advertises says a tool is safe to call.
+ * It lists read-only tools first, with a warning on tools that say they may
+ * modify data. In setup, an empty picker the tool list can answer is filled
+ * with a read-only tool that needs no arguments. A picker the user set, or
+ * cleared, is left as it is. The SDK still never calls a tool nobody named:
+ * nothing a server advertises says a tool is safe to call.
  */
 import {
   useCallback,
@@ -632,12 +634,13 @@ export function ProbeCheckExtra({
       <ConformanceProbeField
         probeKey={key}
         tools={tools}
-        probe={probes[key]}
+        probe={probes[key] ?? undefined}
         forCheck={checkTitle(checkId)}
         onChange={(next) => {
           const all = { ...probes };
+          // `null` is "Not set", so setup does not fill this picker again.
           if (next) all[key] = next;
-          else delete all[key];
+          else all[key] = null;
           onProbesChange(all);
         }}
         onValidChange={(valid) => onValidChange?.(key, valid)}

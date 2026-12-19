@@ -21,6 +21,18 @@ const STORED_PROBE_KEYS = [
   "uiToolResultProbe",
 ] as const;
 
+/**
+ * "Not set" on these keys is saved even when no shared tool is set. Setup
+ * fills an absent key, so a cleared one has to stay `null`.
+ */
+const PERSISTED_CLEAR = new Set<string>([
+  "toolCallProbe",
+  "absentParamHeaderProbe",
+  "uiToolResultProbe",
+  "missingNameHeaderErrorCodeProbe",
+  "missingNameHeaderStatusProbe",
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -62,6 +74,10 @@ export function encodeStoredProbes(
     const probe = inputs[key];
     if (probe === undefined) continue;
     if (probe === null) {
+      if (PERSISTED_CLEAR.has(key)) {
+        stored[key] = null;
+        continue;
+      }
       // "Not set" matters only while the group's lead has a tool: with none,
       // an absent key reads the same.
       const own = OWN_INPUT_PROBES.find((entry) => entry.key === key);
@@ -118,7 +134,15 @@ export function decodeStoredProbes(
     for (const key of STORED_PROBE_KEYS) {
       const probe = stored[key];
       if (probe === null) {
-        // Only a check's own tool can be "Not set".
+        if (
+          key === "toolCallProbe" ||
+          key === "absentParamHeaderProbe" ||
+          key === "uiToolResultProbe"
+        ) {
+          inputs[key] = null;
+          continue;
+        }
+        // A check's own tool can be "Not set".
         const own = OWN_INPUT_PROBES.find((entry) => entry.key === key);
         if (own) inputs[own.key] = null;
         continue;
