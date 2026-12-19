@@ -4,7 +4,7 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/client";
 import { z } from "zod";
-import { authFetch } from "@/lib/session-token";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { parseSSEStream } from "@/lib/sse";
 import type { RetainedResourceProof } from "@/shared/retained-app-resources";
 import type { McpWidgetExecutionContext } from "@/shared/mcp-tool-origin-metadata";
@@ -33,6 +33,7 @@ export function useForwardedWidgetCalls(
 ) {
   const [pending, setPending] = useState<Pending[]>([]);
   const requests = useRef(new Set<AbortController>());
+  const { authFetch } = useClientPageServices();
   useEffect(() => {
     const activeRequests = requests.current;
     setPending([]);

@@ -317,6 +317,9 @@ vi.mock("convex/react", async () =>
 
 vi.mock("@/lib/apis/mcp-tools-api", () => ({
   listTools: (...args: unknown[]) => mockListTools(...args),
+  // Read by the services the app's pages get from the router.
+  callTool: vi.fn(),
+  executeToolApi: vi.fn(),
 }));
 
 vi.mock("@workos-inc/authkit-react", () => ({

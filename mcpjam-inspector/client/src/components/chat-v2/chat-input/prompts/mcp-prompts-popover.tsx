@@ -34,11 +34,8 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { Input } from "@mcpjam/design-system/input";
 import type { MCPPrompt, MCPPromptArgument } from "@/shared/types";
-import {
-  listPromptsForServers,
-  getPrompt,
-  PromptContentResponse,
-} from "@/lib/apis/mcp-prompts-api";
+import type { PromptContentResponse } from "@/lib/apis/mcp-prompts-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { SkillsPopoverSection } from "../skills/skills-popover-section";
 import { SkillUploadDialog } from "../skills/skill-upload-dialog";
 import type { SkillResult } from "../skills/skill-types";
@@ -128,6 +125,7 @@ export function PromptsPopover({
   const [skillsCount, setSkillsCount] = useState(0);
   const [isSkillUploadDialogOpen, setIsSkillUploadDialogOpen] = useState(false);
   const skillsEnabled = Boolean(onSkillSelected);
+  const { listPromptsForServers, getPrompt } = useClientPageServices().servers;
 
   // Depend on a stable signature so reference-only changes from the parent
   // don't refire this fetch (each fetch spins up a per-request MCPClientManager
@@ -168,7 +166,7 @@ export function PromptsPopover({
     return () => {
       active = false;
     };
-  }, [selectedServersSignature, minimalMode]);
+  }, [selectedServersSignature, minimalMode, listPromptsForServers]);
 
   // Skill count for navigation. REPORTED BY THE CHILD rather than fetched here,
   // because the child lists two sources — project skills and SEP-2640
@@ -199,7 +197,7 @@ export function PromptsPopover({
         setSelectedPrompt(null);
       }
     },
-    [onPromptSelected],
+    [onPromptSelected, getPrompt],
   );
 
   // One request per pick, answered with the callback from the render where it
