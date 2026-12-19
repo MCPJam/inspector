@@ -18,9 +18,12 @@ import { SAVED_CONVERSATION_LOAD_ERROR } from "@/components/evals/turn-trace-spa
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
 import { withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { REPLAY_TOOL_VIEWS } from "@/components/playground-tools/replay-views";
 
 // The trace viewer gives a saved chat's tool cards a replay's review tools.
-const ReplayTools = withDevtools(createPlaygroundTools("replays"));
+const ReplayTools = withDevtools(
+  createPlaygroundTools("replays", REPLAY_TOOL_VIEWS),
+);
 
 vi.mock("@/lib/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/config")>()),

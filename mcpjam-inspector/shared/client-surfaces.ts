@@ -16,7 +16,8 @@
  * The Playground's own tools, which no real client has: the client interface
  * definition's debugging and authoring tools, Events test triggers and
  * test-only connections, Sessions, Shell, Logs and the Tools tab's results.
- * `playground-tool-names.ts` lists the names each renders.
+ * `playground-tool-names.ts` lists the names each renders, and
+ * `playground-tool-modules.ts` the modules each lives in.
  */
 export const PLAYGROUND_TOOLS = [
   "trace-views", // Trace / Chat / Raw
