@@ -6,7 +6,7 @@ icon: "flask"
 
 `mcpjam test <file>` runs an MCPJam suite file locally: it connects your MCP servers, drives each case's prompts through a model, grades the transcript with the same assertions a hosted run uses, and decides the run with the same verdict policy. Bring your own provider key and authenticate the run with MCPJam. With MCPJam-hosted inference it uses your existing CLI login and billing.
 
-Results are **never uploaded**. The command writes results to your terminal and, if you ask, to a report file. It records the run start with MCPJam. Like every command, it sends the CLI's single anonymous [telemetry](/cli/telemetry) event, which `--no-telemetry` or `DO_NOT_TRACK=1` turns off; the run adds no telemetry of its own.
+Results stay local by default. The command writes results to your terminal and, if you ask, to a report file. Pass `--upload` (or answer `y` at the interactive TTY prompt after the run) to upload the run — including conversation and tool results — to MCPJam, bound strictly to the suite file's `suite.id` in the target project. It records the run start with MCPJam. Like every command, it sends the CLI's single anonymous [telemetry](/cli/telemetry) event, which `--no-telemetry` or `DO_NOT_TRACK=1` turns off; the run adds no telemetry of its own.
 
 ## Eval identity and local data
 
@@ -131,7 +131,7 @@ There is no fallback: a key the provider rejects is a credential failure (exit `
 
 BYOK keys are read from the standard variables: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` (or `GEMINI_API_KEY`), `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_API_KEY`, `XAI_API_KEY`. `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` and `OLLAMA_BASE_URL` point a provider at a gateway or proxy.
 
-MCPJam-hosted inference uses the Cloud credential precedence (`--api-key` > `MCPJAM_API_KEY` > `mcpjam cloud login`) and project precedence (`--project` > `MCPJAM_PROJECT` > `mcpjam cloud link` > most recently updated), plus `--api-url` / `--api-header`. The platform is contacted only when a selected case needs it. Hosted inference still makes inference and billing requests; "no upload" means no eval results or artifacts are ever sent.
+MCPJam-hosted inference uses the Cloud credential precedence (`--api-key` > `MCPJAM_API_KEY` > `mcpjam cloud login`) and project precedence (`--project` > `MCPJAM_PROJECT` > `mcpjam cloud link` > most recently updated), plus `--api-url` / `--api-header`. The platform is contacted only when a selected case needs it. Hosted inference still makes inference and billing requests; by default, no eval results or artifacts are uploaded unless you opt in with `--upload` or confirm the post-run prompt.
 
 ## Hosts
 
@@ -198,19 +198,37 @@ Every report except the human summary carries each iteration's evidence, for pas
 
 HTML and JUnit cut long values and say what they cut. Tool arguments stop at 2,000 characters in HTML and 500 in JUnit. Scorer reasons and errors stop at 1,000 characters, and each iteration lists at most 25 tool calls.
 
-Every report identifies the run as local and emulated, carries the source-file sha256, the per-case evaluator hashes, the selection, the effective model and rail per case and each server's binding source, and states that upload was off. Server headers, environment objects, command lines and token-bearing URLs never appear in any output, and every credential the run was given is redacted wherever observed text (an error, a tool argument) repeats it.
+Every report identifies the run as local and emulated, carries the source-file sha256, the per-case evaluator hashes, the selection, the effective model and rail per case and each server's binding source, and records whether upload was off, kept local, or uploaded. Server headers, environment objects, command lines and token-bearing URLs never appear in any output, and every credential the run was given is redacted wherever observed text (an error, a tool argument) repeats it.
 
 The unit of a verdict is the **case**; iterations are evidence. A JUnit consumer receives a `<failure>` only for a measured failure: provider errors, evaluator errors and interrupted work are reported as skipped, never as failed assertions.
+
+## Uploading a local run
+
+Results stay local by default. Pass `--upload` to upload the run (including conversation, tool calls, tool results, spans, and git branch, commit, and dirty state when available) to MCPJam, or confirm at the interactive post-run prompt.
+
+- **TTY confirmation prompt:** On an interactive TTY without `--upload` or `--no-upload`, `mcpjam test` asks whether to upload to the resolved project and notes that conversation and tool results will be sent. Pressing **Enter** answers **no** (keeps the run local); only `y` or `yes` uploads.
+- **When the prompt is skipped:** Non-TTY shells, CI environments, `--quiet`, `--reporter`, `--format json`, `--no-upload`, and suites without `suite.id`.
+- **Strict `suite.id` binding:** Uploads attach strictly to the suite file's `suite.id` in the target project. Local upload never matches by suite name, never creates a suite, and never adds cases that are missing from the registered suite. If `suite.id` is missing or not registered in that project, or if the local file contains a case the registered suite lacks, `--upload` keeps the run local, exits `4`, and tells you to register or re-register it first:
+
+```bash
+mcpjam cloud eval run --file <path> --project <projectId> --register-only
+```
+
+- **Inspecting an uploaded run:** After a successful upload, the CLI prints the run ID, a link to the run in MCPJam, and the command to inspect the full trace:
+
+```bash
+mcpjam cloud eval trace --run <runId> --iteration <iterationId>
+```
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | The run completed and its decision passed |
+| `0` | The run completed and its decision passed (including when declining the interactive upload prompt) |
 | `1` | The run completed and its decision failed: the only source of `1` |
 | `2` | Invalid file or flags, an unsupported local capability, an import/approval refusal, or an invalid tool-policy deny name |
 | `3` | Missing or rejected model or platform credentials, including during execution |
-| `4` | Setup, connection, tool catalog, binding, interpolation or billing failure, or a report that could not be written |
+| `4` | Setup, connection, tool catalog, binding, interpolation or billing failure, a report that could not be written, or an explicit `--upload` that did not upload |
 | `5` | Inconclusive, interrupted, an integrity failure, or no complete verdict |
 
 `Ctrl-C` stops the run cooperatively: completed evidence is kept, the report is written, and the command exits `5`; an interrupted run is never presented as a completed release gate. A second `Ctrl-C` exits immediately.
