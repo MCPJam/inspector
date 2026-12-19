@@ -2,6 +2,7 @@ import type {
   ConnectorHold,
   HeldCall,
   HoldGate,
+  TurnCalls,
 } from "../../../services/web-clients/hold-gate.js";
 import {
   createInMemoryToolCallLedger,
@@ -13,7 +14,7 @@ export function fixtureHolds() {
   const rows = new Map<string, HeldCall>();
   const refused: Array<Parameters<HoldGate["refuse"]>[0][number]> = [];
   const ledger = createInMemoryToolCallLedger();
-  const gate: HoldGate = {
+  const gate: HoldGate & TurnCalls = {
     resolvedHold: (connector) => holds.get(connector.connectorId),
     async refuse(calls) {
       refused.push(...calls);
@@ -58,7 +59,7 @@ export function fixtureHolds() {
     async settle(id, outcome) {
       ledger.settle(id, outcome);
     },
-    async forTurn(leaseId, turnId) {
+    async forTurn({ leaseId }, turnId) {
       return ledger
         .forTurn(turnId)
         .filter((entry) => rows.get(entry.id)?.leaseId === leaseId);

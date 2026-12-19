@@ -4,7 +4,7 @@ import type {
   SendJournal,
 } from "../../utils/harness/real-ui/drive-turn.js";
 import { RealUiError } from "../../utils/harness/real-ui/page-module.js";
-import type { HoldGate } from "./hold-gate.js";
+import type { TurnCalls } from "./hold-gate.js";
 import type { WebTurnApproval } from "./run-web-client-turn.js";
 
 export const frontDeskNames = {
@@ -116,7 +116,7 @@ export interface FrontDesk {
   renew(leaseId: string): Promise<{ expiresAt: number }>;
   release(leaseId: string): Promise<"released" | "sending" | "forwarded">;
   journal: JournalService;
-  calls: Pick<HoldGate, "forTurn">;
+  calls: TurnCalls;
 }
 
 export function leaseJournal(
