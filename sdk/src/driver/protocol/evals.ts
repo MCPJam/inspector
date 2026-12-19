@@ -186,7 +186,6 @@ export const evalTestRunOptions = z
 
 /** Internal, or can't cross a process boundary. */
 type RunOptionsOmitted =
-  | "onEvent"
   | "signal"
   | "mcpjamAuth"
   | "surface"
