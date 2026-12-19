@@ -12,10 +12,7 @@ lines 793–795
 >   - Servers **MUST** return this error for `tasks/get`.
 >   - Servers **SHOULD** return this error for `tasks/update` and `tasks/cancel`.
 
-lines 797–799
-> - Missing required client capabilities: `-32021` (Missing Required Client Capability)
->   - Servers **MUST** return this error for non-declaring clients requesting task
->     notifications on `subscriptions/listen`.
+line 799, under the bullet "Missing required client capabilities: `-32021`"
 >   - Servers **MUST** return this error for non-declaring clients issuing `tasks/get`,
 >     `tasks/update`, and `tasks/cancel` requests.
 
@@ -43,9 +40,11 @@ names the answers the two grade differently.
 
 **Scope.** The check sends the three methods without the declaration, for a task id
 the server never issued. A live task id and `subscriptions/listen` belong to
-`tasks-undeclared-capability-rejected`, which this ruling leaves alone. This model
-covers JSON-RPC answers only: a reply with no JSON-RPC error, or none at all, is
-graded as that check grades it.
+`tasks-undeclared-capability-rejected`, which this ruling leaves alone: line 798, the
+`subscriptions/listen` MUST, is not quoted above, because the rule inventory credits
+a rule to every model whose excerpt overlaps its line. This model covers JSON-RPC
+answers only: a reply with no JSON-RPC error, or none at all, is graded as that check
+grades it.
 -/
 
 namespace Conformance.UndeclaredUnknownTask
@@ -191,8 +190,8 @@ def sources : List SpecSource := [
     excerptSha256 := "b4e1e1d60e2d937a2d38fe506b6bf6ac815e0b3efbdaf24de3f2144b0ddd0075" },
   { repo := "modelcontextprotocol/ext-tasks",
     commit := "09781e83a0ff0367b7df591ceb21ad9562d0e229",
-    path := "specification/2026-07-28/tasks.md", lines := "797-799",
-    excerptSha256 := "5e3d4fc87722b717fd766281ba701b034c36540fa037f281bd475cd11716a8a7" },
+    path := "specification/2026-07-28/tasks.md", lines := "799-799",
+    excerptSha256 := "b66e5500ef55f41b20ebd9c59e7abcf44f08ebfa4d8581faae8c10672cc17e5e" },
   coreSpec "docs/specification/2026-07-28/basic/index.mdx" "388-393"
     "b1396bb70a8d8fbe7fc095502619a0d1243e9a50f03d769fd8af46c7c285b904"
 ]

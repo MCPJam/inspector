@@ -97,14 +97,13 @@
       "advice": false,
       "model": "sdk/verification/Conformance/UndeclaredUnknownTask.lean",
       "table": "sdk/verification/fixtures/undeclared-unknown-task.json",
-      "tableSha256": "317d6dd137665170273159383a90f4080e4c4716c3cacc606bb9f586186dcb10",
+      "tableSha256": "41108f316a55694dceede887286b3a8a65d2212e5a1d288475f1c0698c6ed576",
       "fixtures": 13,
       "contested": 2,
       "rules": [
         "core-2026-07-28/basic/index:24204d89",
         "core-2026-07-28/basic/index:263eff54-2",
         "core-2026-07-28/basic/index:7063c41e",
-        "tasks-2026-07-28/specification/2026-07-28/tasks:2ed497ec",
         "tasks-2026-07-28/specification/2026-07-28/tasks:571c9e55",
         "tasks-2026-07-28/specification/2026-07-28/tasks:5eaf6f7b",
         "tasks-2026-07-28/specification/2026-07-28/tasks:8d0c2813"
