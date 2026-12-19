@@ -110,11 +110,13 @@ export interface PlatformDirectorySubmissionUpdateBody {
 }
 
 export interface PlatformDirectorySubmissionRunBody {
+  /** Explicitly check only the ChatGPT server, without grading a package. */
+  serverOnly?: boolean;
   idempotencyKey?: string;
   includeLlmObservations?: boolean;
   /**
    * The stored plugin version a ChatGPT plugin submission's run grades,
-   * required there. It is never read from the submission.
+   * required unless serverOnly is true. It is never read from the submission.
    */
   pluginVersionId?: string;
   /** A running reviewer sign-in attempt of this submission for the run to work on. */

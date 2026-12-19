@@ -114,6 +114,8 @@ const api = vi.hoisted(() => ({
   recordSubmissionEvent: vi.fn(),
 }));
 vi.mock("@/lib/apis/directory-submissions-api", () => api);
+const downloadText = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/download-text-file", () => ({ downloadTextFile: downloadText }));
 const history = vi.hoisted(() => ({
   listServerReadinessRuns: vi.fn(),
   getHostedReadinessReport: vi.fn(),
@@ -378,7 +380,7 @@ describe("ReadinessRoute", () => {
     expect(chatgpt.querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
     await userEvent.click(chatgpt);
     expect(screen.getByRole("combobox", { name: "Directory" }).querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
-    expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run checks" })).toBeEnabled());
   });
 
   it("saves an inline Claude listing edit before rerunning the checks", async () => {
@@ -435,7 +437,7 @@ describe("ReadinessRoute", () => {
     await openLastResults();
     await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
     const phases = screen.getByRole("list", { name: "Submission phases" });
-    expect(within(phases).getByText("Check").closest("li")).toHaveAttribute(
+    expect(within(phases).getByText(/Check server/).closest("li")).toHaveAttribute(
       "aria-current",
       "step",
     );
@@ -456,6 +458,65 @@ describe("ReadinessRoute", () => {
     ).toHaveTextContent("Sample server");
   });
 
+  it("opens the handoff directly and through the saved Claude draft", async () => {
+    api.listServerSubmissions.mockResolvedValue([submission()]);
+    renderRoute("");
+    await openLastResults();
+    await userEvent.click(screen.getByRole("button", { name: "Go to Submit & track" }));
+    expect(await screen.findByRole("link", { name: "Open Claude portal" })).toHaveAttribute("href", CLAUDE_CONNECTOR_FLOW.submissionUrl);
+    expect(screen.getByRole("button", { name: "Copy Server URL" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Download Markdown" }));
+    expect(downloadText.mock.lastCall?.[1]).toContain("https://mcp.example.com/mcp");
+    await userEvent.click(screen.getByRole("button", { name: "Back to checks" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Continue to Prepare" }));
+    expect(await screen.findByText("Selected")).toBeVisible();
+    await userEvent.click(await screen.findByRole("button", { name: /3. Listing/ }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Suggest" })[0]);
+    expect(await screen.findByText("Suggested wording")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", {name:"Cancel"}));
+    await userEvent.click(screen.getByRole("button", { name: /3. Submit & track/ }));
+    expect(await screen.findByText("Submission materials")).toBeVisible();
+  });
+
+  it("omits reviewer credentials and verification tokens from ChatGPT materials", async () => {
+    const plugin = pluginSubmission();
+    plugin.answers = ["reviewer.username", "reviewer.passwordSecret", "mcp.verificationToken"].map(
+      (key) => ({ key, value: "private-marker", origin: "set" }),
+    );
+    api.listServerSubmissions.mockResolvedValue([submission(), plugin]);
+    api.getDirectorySubmission.mockImplementation(async ({ submissionId }) =>
+      submissionId === plugin.id ? plugin : submission(),
+    );
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Resume submission" }));
+    expect(await screen.findByRole("link", { name: "Open ChatGPT portal" })).toHaveAttribute(
+      "href", CHATGPT_PLUGIN_FLOW.submissionUrl,
+    );
+    expect(screen.getByRole("button", { name: "Download ZIP" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Download Markdown" }));
+    const sheet = downloadText.mock.lastCall?.[1];
+    expect(sheet).toContain(CHATGPT_PLUGIN_FLOW.submissionUrl);
+    expect(sheet).not.toContain("private-marker");
+    expect(screen.queryByText("private-marker")).not.toBeInTheDocument();
+  });
+
+  it("checks the ChatGPT server without a package", async () => {
+    const plugin = pluginSubmission();
+    api.listServerSubmissions.mockResolvedValue([submission(), plugin]);
+    api.getDirectorySubmission.mockResolvedValue(plugin);
+    api.startDirectorySubmissionRun.mockResolvedValue({runId:"run_2"});
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Run checks"})).toBeEnabled());
+    await userEvent.click(screen.getByRole("button",{name:"Run checks"}));
+    await waitFor(()=>expect(api.startDirectorySubmissionRun).toHaveBeenCalledWith(
+      { projectId:"proj_1",submissionId:plugin.id },expect.any(String),undefined,undefined,true,
+    ));
+  });
+
   it("saves the selected ready package version before starting ChatGPT checks", async () => {
     const plugin = { ...pluginSubmission(), pluginId: "plugin_one" };
     api.listServerSubmissions.mockResolvedValue([submission(), plugin]);
@@ -469,6 +530,7 @@ describe("ReadinessRoute", () => {
     renderRoute("");
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Include a saved ZIP" }));
     expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled();
     await userEvent.click(await screen.findByRole("combobox", { name: "Package version" }));
     await userEvent.click(await screen.findByRole("option", { name: "1.2.0" }));
@@ -578,6 +640,9 @@ describe("ReadinessRoute", () => {
     expect(await screen.findByText("0 new blockers")).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", { name: "Back to check setup" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Include a saved ZIP" }),
     );
     await userEvent.click(
       screen.getByRole("combobox", { name: "Saved package" }),
