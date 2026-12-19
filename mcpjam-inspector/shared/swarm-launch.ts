@@ -128,19 +128,26 @@ export interface SwarmLaunchReply {
   funding?: SwarmLaunchFunding;
 }
 
-/** What the goal-completion judge would spend grading a launch's sessions. */
+/**
+ * What the goal-completion judge would spend in user-paid credits grading a
+ * launch's sessions. Sponsored conversations are excluded because MCPJam pays
+ * for their scheduled grades.
+ */
 export interface JudgeSpendEstimate {
-  /** Null when a goal could not be priced: then read `lowerBoundCredits`. */
+  /**
+   * Null when a goal could not be priced or sponsored coverage could not be
+   * determined: then read `lowerBoundCredits`.
+   */
   credits: number | null;
   /** The sum over the goals that could be priced. */
   lowerBoundCredits: number;
   /**
-   * Sessions the judge would grade; goals with their judge off add none.
-   * Counts only goals whose estimate answered, so it is a lower bound when
-   * `unpricedGoals` is above 0.
+   * User-paid sessions the judge would grade; sponsored sessions and goals
+   * with their judge off add none. Counts only goals whose estimate answered,
+   * so it is a lower bound when `unpricedGoals` is above 0.
    */
   sessions: number;
-  /** Goals whose judge spend could not be priced. */
+  /** Goals whose user-paid judge spend could not be priced. */
   unpricedGoals: number;
 }
 

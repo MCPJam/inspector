@@ -212,12 +212,15 @@ export async function planSwarmRun(
     return toSwarmRefusal(refuse(planning));
   }
   const { plan, goals } = planning;
-  const [pricing, judgeSpendEstimate] = await Promise.all([
-    price(input.projectId, goals, deps.bearerToken, ports),
-    estimateJudgeSpend(goals, (args, signal) =>
-      ports.estimateGoal(deps.bearerToken, args, signal),
-    ),
-  ]);
+  const pricing = await price(input.projectId, goals, deps.bearerToken, ports);
+  const judgeSpendEstimate = await estimateJudgeSpend(
+    goals,
+    (args, signal) => ports.estimateGoal(deps.bearerToken, args, signal),
+    {
+      pricing,
+      plannedSessions: plan.goals.map((goal) => goal.sessionCount),
+    },
+  );
   const funding = fundingSummary(pricing, plan.sessionTotal);
   return {
     status: 200,
