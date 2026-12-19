@@ -6,10 +6,8 @@ import {
   CollapsibleTrigger,
 } from "@mcpjam/design-system/collapsible";
 import { cn } from "@/lib/chat-utils";
-import {
-  useHarnessAgentActivity,
-  type HarnessAgentStep,
-} from "@/stores/harness-agent-activity-store";
+import type { HarnessAgentStep } from "@/stores/harness-agent-activity-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { describeHarnessToolStep } from "./harness-tool-steps";
 import type { ToolState } from "./thread-helpers";
 
@@ -98,7 +96,8 @@ export function HarnessAgentActivity({
   toolState: ToolState | undefined;
   description?: string;
 }) {
-  const { activity, dropped } = useHarnessAgentActivity(toolCallId);
+  const { activity, dropped } =
+    useClientPageServices().live.useAgentActivity(toolCallId);
   const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined);
   const listRef = useRef<HTMLOListElement>(null);
   const stepTotal = (activity?.steps.length ?? 0) + dropped;

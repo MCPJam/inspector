@@ -9,8 +9,9 @@
 // playground / scenario / trace), so calling the same hooks the renderer calls
 // works on every surface with zero new mount points.
 //
-// This module — the boundary adapter — is allowed to import @/stores, @/contexts
-// and the api/config layer; `mcp-apps-renderer.tsx` is not (enforced by
+// This module — the boundary adapter — is allowed to import @/contexts, the
+// preferences store and the api/config layer, and reads the surface's stores
+// through the page's services; `mcp-apps-renderer.tsx` is not (enforced by
 // check-renderer-tier-b-imports.mjs). Phase 1b routes the renderer's ambient
 // reads through `environment`/`resolvers` while keeping its derivation in place;
 // pre-resolving them into `WidgetHost.resolveEnvironment` is the Phase-3 target.
@@ -38,11 +39,8 @@ import {
 import { useScenarioHostCapabilitiesOverride } from "@/contexts/scenario-client-capabilities-override-context";
 import { useActiveMcpProfile } from "@/contexts/active-mcp-profile-context";
 import { useSavedClient, useEffectiveHostContext } from "@/contexts/saved-client-context";
-import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
 import { usePaneDisplay } from "@/contexts/pane-display-context";
-import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { useClientPageServices } from "@/components/client-workspace/client-page-services";
-import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import type { CspViolation } from "@/stores/widget-debug-store";
 import { compareCspPolicies } from "../csp-workbench/csp-header";
 import {
@@ -155,6 +153,10 @@ type WidgetHostImpl = Required<
 >;
 
 export function useWidgetHost(): WidgetHostImpl {
+  // The surface's own requests, device emulation and diagnostics, so the
+  // renderer reaches nothing the page's surface didn't provide.
+  const pageServices = useClientPageServices();
+  const emulation = pageServices.useDeviceEmulation();
   // --- surface inputs --------------------------------------------------------
   const isScenarioSurface = useIsScenarioSurface();
   const widgetSurface = useWidgetSurface();
@@ -169,7 +171,7 @@ export function useWidgetHost(): WidgetHostImpl {
   // the Tier-B `@/stores`/`@/contexts` guard regardless.
   const persistentSurfaceHost = usePersistentWidgetSurfaceHost();
   const savedClient = useSavedClient();
-  const ambientCspMode = useUIPlaygroundStore((s) => s.mcpAppsCspMode);
+  const ambientCspMode = emulation.cspMode;
   const playgroundCspMode = savedClient
     ? savedClient.mcpProfile?.apps?.sandbox?.csp?.mode === "declared" ? "widget-declared" : "permissive"
     : ambientCspMode;
@@ -189,9 +191,6 @@ export function useWidgetHost(): WidgetHostImpl {
   const webManagedServersRef = useRef(webManagedServers);
   webManagedServersRef.current = webManagedServers;
 
-  // The surface's own requests, so the renderer sends nothing the page's
-  // surface didn't provide.
-  const pageServices = useClientPageServices();
   const services = useMemo<WidgetHostServices>(() => {
     const { authFetch, servers } = pageServices;
     return {
@@ -284,18 +283,16 @@ export function useWidgetHost(): WidgetHostImpl {
     }
     return next;
   }, [effectiveHostContext, paneTheme]);
-  const isPlaygroundActive = useUIPlaygroundStore((s) => s.isPlaygroundActive);
-  const playgroundLocale = useUIPlaygroundStore((s) => s.globals.locale);
-  const playgroundTimeZone = useUIPlaygroundStore((s) => s.globals.timeZone);
-  const playgroundDisplayMode = useUIPlaygroundStore((s) => s.displayMode);
-  const playgroundCapabilities = useUIPlaygroundStore((s) => s.capabilities);
-  const playgroundSafeAreaInsets = useUIPlaygroundStore(
-    (s) => s.safeAreaInsets,
-  );
-  const playgroundSafeAreaPreset = useUIPlaygroundStore(
-    (s) => s.safeAreaPreset,
-  );
-  const sharedDeviceType = useUIPlaygroundStore((s) => s.deviceType);
+  const {
+    active: isPlaygroundActive,
+    locale: playgroundLocale,
+    timeZone: playgroundTimeZone,
+    displayMode: playgroundDisplayMode,
+    capabilities: playgroundCapabilities,
+    safeAreaInsets: playgroundSafeAreaInsets,
+    safeAreaPreset: playgroundSafeAreaPreset,
+    deviceType: sharedDeviceType,
+  } = emulation;
   const playgroundDeviceType = paneDisplay?.deviceType ?? sharedDeviceType;
 
   const environment = useMemo<WidgetHostEnvironmentInputs>(
@@ -382,26 +379,23 @@ export function useWidgetHost(): WidgetHostImpl {
     [],
   );
 
-  // --- debug sink (1:1 with the stores) --------------------------------------
-  const recordMount = useWidgetDebugStore((s) => s.recordMount);
-  const setWidgetDebugInfo = useWidgetDebugStore((s) => s.setWidgetDebugInfo);
-  const setWidgetState = useWidgetDebugStore((s) => s.setWidgetState);
-  const setWidgetGlobals = useWidgetDebugStore((s) => s.setWidgetGlobals);
-  const setWidgetCsp = useWidgetDebugStore((s) => s.setWidgetCsp);
-  const setWidgetAppliedCsp = useWidgetDebugStore((s) => s.setWidgetAppliedCsp);
-  const addCspViolation = useWidgetDebugStore((s) => s.addCspViolation);
-  const clearCspViolations = useWidgetDebugStore((s) => s.clearCspViolations);
-  const setWidgetModelContext = useWidgetDebugStore(
-    (s) => s.setWidgetModelContext,
-  );
-  const setWidgetHtml = useWidgetDebugStore((s) => s.setWidgetHtml);
-  const setSandboxApplied = useWidgetDebugStore((s) => s.setSandboxApplied);
-  const appendLifecycle = useWidgetDebugStore((s) => s.appendLifecycle);
-  // Logged bridge traffic also goes to the surface's observers: in the
-  // Inspector, the server canvas and a signed-in chat's saved App activity.
-  const addTrafficLog = pageServices.useObservedAppTraffic(
-    useTrafficLogStore((s) => s.addLog),
-  );
+  // --- debug sink: the surface's diagnostics and traffic log ----------------
+  const {
+    recordMount,
+    setWidgetDebugInfo,
+    setWidgetState,
+    setWidgetGlobals,
+    setWidgetCsp,
+    setWidgetAppliedCsp,
+    addCspViolation,
+    clearCspViolations,
+    setWidgetModelContext,
+    setWidgetHtml,
+    setSandboxApplied,
+    appendLifecycle,
+    addTrafficLog,
+    appliedCsp,
+  } = pageServices.useAppDiagnostics();
   const cspTelemetryLimiterRef = useRef(new CspViolationTelemetryLimiter());
   const cspToastGroupRef = useRef(
     new ClientCspToastGroup(
@@ -445,8 +439,7 @@ export function useWidgetHost(): WidgetHostImpl {
       const applied =
         violation.mountId === undefined
           ? undefined
-          : useWidgetDebugStore.getState().widgets.get(toolCallId)?.csp
-              ?.appliedPoliciesByMount?.[String(violation.mountId)];
+          : appliedCsp(toolCallId, violation.mountId);
       if (
         violation.mountId !== undefined &&
         cspToastGroupRef.current.isStale(toolCallId, violation.mountId)
@@ -487,7 +480,7 @@ export function useWidgetHost(): WidgetHostImpl {
         reportMessage: pageServices.telemetry.reportMessage,
       });
     },
-    [pageServices],
+    [pageServices, appliedCsp],
   );
   const clearCspViolationsAndTelemetry = useCallback(
     (toolCallId: string) => {

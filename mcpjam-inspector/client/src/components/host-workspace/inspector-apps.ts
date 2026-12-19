@@ -1,5 +1,6 @@
 import { authFetch } from "@/lib/session-token";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
 import * as appMessage from "./app-message";
@@ -13,6 +14,7 @@ import * as threadAppApi from "./thread-app-api";
 const INSPECTOR_REQUESTS: threadAppApi.ThreadAppRequests = {
   authFetch,
   driveOwnedPluginMrtr,
+  telemetry: { logIssue: logPluginExtensionIssue },
 };
 
 export function createThreadAppApi(

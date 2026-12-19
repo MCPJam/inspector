@@ -1,26 +1,3 @@
 {
-  "crossings": [
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/chat-input/plugin-server-icon.tsx","to":"client/src/state/app-state-context.tsx","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread.tsx","to":"client/src/components/chat-v2/thread/mcp-apps/widget-surface-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread.tsx","to":"client/src/stores/history-notice-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/harness-agent-activity.tsx","to":"client/src/stores/harness-agent-activity-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/harness-live-output.tsx","to":"client/src/stores/harness-live-output-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/mcp-apps/use-widget-host.tsx","to":"client/src/stores/traffic-log-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/mcp-apps/use-widget-host.tsx","to":"client/src/stores/ui-playground-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/mcp-apps/use-widget-host.tsx","to":"client/src/stores/widget-debug-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/part-switch.tsx","to":"client/src/lib/auth-challenge-lifecycle.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/part-switch.tsx","to":"client/src/state/app-state-context.tsx","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/parts/tool-part.tsx","to":"client/src/stores/widget-debug-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/components/chat-v2/thread/tool-run-notes.tsx","to":"client/src/stores/tool-notification-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/contexts/saved-client-context.ts","to":"client/src/stores/client-context-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/hooks/useOpenBrowserOnBrowsing.ts","to":"client/src/stores/browser-workspace-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/lib/plugin-extension-logs.ts","to":"client/src/stores/traffic-log-store.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/lib/scope-step-up.ts","to":"client/src/state/app-types.ts","owner":"PR 6"},
-    {"group":"conversation-thread","from":"client/src/lib/scope-step-up.ts","to":"client/src/state/oauth-orchestrator.ts","owner":"PR 6"},
-    {"group":"conversation-composer","from":"client/src/components/chat-v2/chat-input/plugin-server-icon.tsx","to":"client/src/state/app-state-context.tsx","owner":"PR 6"},
-    {"group":"conversation-composer","from":"client/src/lib/mcpjam-limit.ts","to":"client/src/stores/frontier-sign-in-dialog-store.ts","owner":"PR 6"},
-    {"group":"conversation-composer","from":"client/src/lib/mcpjam-limit.ts","to":"client/src/stores/mcpjam-limit-dialog-store.ts","owner":"PR 6"},
-    {"group":"conversation-composer","from":"client/src/lib/mcpjam-limit.ts","to":"client/src/stores/native-harness-limit-dialog-store.ts","owner":"PR 6"},
-    {"group":"conversation-dialogs","from":"client/src/components/chat-v2/chat-input/plugin-server-icon.tsx","to":"client/src/state/app-state-context.tsx","owner":"PR 6"}
-  ]
+  "crossings": []
 }

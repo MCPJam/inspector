@@ -10,6 +10,7 @@ import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
 import type {
   AuthFetch,
   ClientPageServices,
+  TelemetrySink,
 } from "@/components/client-workspace/client-page-services";
 import type { FetchWidgetContentResponse } from "@mcpjam/widget-react";
 import type { ComposerForms } from "@/components/elicitation/composer-form-store";
@@ -26,11 +27,14 @@ import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 
 export type ThreadAppToolResult = z.infer<typeof mcpAppToolResultSchema>;
 
-/** What an App's owner sends through its surface: its API, and an operation's form rounds. */
+/**
+ * What an App's owner sends through its surface: its API, an operation's
+ * form rounds, and the Logs its diagnostics go to.
+ */
 export type ThreadAppRequests = Pick<
   ClientPageServices,
   "authFetch" | "driveOwnedPluginMrtr"
->;
+> & { telemetry: Pick<TelemetrySink, "logIssue"> };
 
 /** A plugin server's id, or a plugin that has no server and onboards by itself. */
 export type PluginOnboardingTarget = string | { pluginId: string };
@@ -121,6 +125,7 @@ async function postThrough(
   path: string,
   body: unknown,
   signal: AbortSignal,
+  log: TelemetrySink["logIssue"],
 ): Promise<{ response: Response; value: Record<string, unknown> }> {
   const init = {
     method: "POST",
@@ -136,14 +141,15 @@ async function postThrough(
     // An unknown wire outcome is recoverable only through the original receipt.
     response = await authFetch(`/api/web/apps/plugin-instances/${path}`, init);
   }
-  return parseAppResponse(response, signal);
+  return parseAppResponse(response, signal, log);
 }
 
-export async function parseAppResponse(response: Response, signal: AbortSignal): Promise<{ response: Response; value: Record<string, unknown> }> {
+/** `log` is the surface's Logs, where the server's diagnostics go. */
+export async function parseAppResponse(response: Response, signal: AbortSignal, log: TelemetrySink["logIssue"]): Promise<{ response: Response; value: Record<string, unknown> }> {
   signal.throwIfAborted();
   if (response.ok && response.headers.get("content-type") === PLUGIN_FILE_MEDIA_TYPE) {
     const value = await readTransferredFile(response, signal);
-    appendPluginDiagnostics(value.diagnostics);
+    appendPluginDiagnostics(log, value.diagnostics);
     return { response, value: { contents: value.contents } };
   }
   const text = await response.text();
@@ -157,7 +163,7 @@ export async function parseAppResponse(response: Response, signal: AbortSignal):
   }
   // Server diagnostics go to the existing Logs panel and never reach an App.
   if ("diagnostics" in value) {
-    appendPluginDiagnostics(value.diagnostics);
+    appendPluginDiagnostics(log, value.diagnostics);
     const { diagnostics: _logged, ...rest } = value;
     value = rest;
   }
@@ -183,15 +189,16 @@ function accepted(response: Response, value: Record<string, unknown>) {
     );
 }
 export function createThreadAppApi(
-  { authFetch, driveOwnedPluginMrtr }: ThreadAppRequests,
+  { authFetch, driveOwnedPluginMrtr, telemetry }: ThreadAppRequests,
   scope: ThreadAppScope,
   routePrefix = "",
   canInvoke: () => boolean = () => true,
   /** The client this owner's Apps run as, for their form outcomes. */
   hostProfile: () => ExtensionLaunchProfile | undefined = () => undefined,
 ) {
+  const log = telemetry.logIssue;
   const post = (path: string, body: unknown, signal: AbortSignal) =>
-    postThrough(authFetch, path, body, signal);
+    postThrough(authFetch, path, body, signal, log);
   const owner = {
     projectId: scope.projectId,
     pluginWorkspace: scope.pluginWorkspace,
@@ -260,7 +267,7 @@ export function createThreadAppApi(
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...owner, instanceToken: handle.instanceToken, operation }), signal,
       });
-      const { value } = await parseAppResponse(response, signal);
+      const { value } = await parseAppResponse(response, signal, log);
       accepted(response, value);
       return value;
     },
@@ -358,7 +365,7 @@ export function createThreadAppApi(
         signal.throwIfAborted();
         response = await authFetch("/api/web/apps/plugin-instances/files/read", init);
       }
-      const { value } = await parseAppResponse(response, signal);
+      const { value } = await parseAppResponse(response, signal, log);
       accepted(response, value);
       const result = z
         .object({
@@ -440,7 +447,7 @@ export function createThreadAppApi(
         params,
         signal,
       );
-      const { value } = await parseAppResponse(response, signal);
+      const { value } = await parseAppResponse(response, signal, log);
       accepted(response, value);
       return value;
     },
