@@ -67,7 +67,9 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
+  DropdownMenuSeparator,
 } from "@mcpjam/design-system/dropdown-menu";
+import { isLocalRun, RunLocalBadge } from "./run-local-badge";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
 import { toast } from "sonner";
@@ -336,6 +338,7 @@ export function ProjectRunsTable({
     }
   };
   const [sourceFilter, setSourceFilter] = useState<Set<string>>(new Set());
+  const [hideLocal, setHideLocal] = useState(false);
   const [suiteFilter, setSuiteFilter] = useState<string>(ALL_SUITES);
   const [clientFilter, setClientFilter] = useState(ALL_EVAL_FILTER_VALUES);
   const [serverFilter, setServerFilter] = useState(ALL_EVAL_FILTER_VALUES);
@@ -381,6 +384,7 @@ export function ProjectRunsTable({
       rows.filter(
         (row) =>
           (suiteFilter === ALL_SUITES || row.suiteId === suiteFilter) &&
+          (!hideLocal || !isLocalRun(row.runSummary ?? {})) &&
           (origins.length === 0 ||
             // Resolve the DISPLAYED origin (verified attribution, then the
             // declared launcher, then the stamp) so a chip matches the badge.
@@ -388,7 +392,7 @@ export function ProjectRunsTable({
               (resolveRunOrigin(row) ?? "ui") as (typeof origins)[number],
             )),
       ),
-    [rows, suiteFilter, historyMetricsEnabled, origins],
+    [rows, suiteFilter, historyMetricsEnabled, origins, hideLocal],
   );
 
   // Hydrate loaded history before display filters: options and comparison baselines
@@ -827,12 +831,14 @@ export function ProjectRunsTable({
   const isLoadingFirstPage = status === "LoadingFirstPage";
   const canLoadMore = status === "CanLoadMore";
   const isFiltering =
+    hideLocal ||
     sourceFilter.size > 0 ||
     suiteFilter !== ALL_SUITES ||
     clientFilter !== ALL_EVAL_FILTER_VALUES ||
     serverFilter !== ALL_EVAL_FILTER_VALUES ||
     hasGitFilter;
   const hasClientSideFilter =
+    hideLocal ||
     sourceFilter.size > 0 ||
     suiteFilter !== ALL_SUITES ||
     clientFilter !== ALL_EVAL_FILTER_VALUES ||
@@ -971,6 +977,7 @@ export function ProjectRunsTable({
                 className="h-7 text-[11px]"
                 onClick={() => {
                   setSourceFilter(new Set());
+                  setHideLocal(false);
                   setSuiteFilter(ALL_SUITES);
                   setClientFilter(ALL_EVAL_FILTER_VALUES);
                   setServerFilter(ALL_EVAL_FILTER_VALUES);
@@ -989,7 +996,7 @@ export function ProjectRunsTable({
                   size="sm"
                   className={cn(
                     runHistoryFilterClass,
-                    sourceFilter.size > 0 &&
+                    (sourceFilter.size > 0 || hideLocal) &&
                       "border-primary/40 ring-1 ring-primary/15",
                   )}
                   aria-label="Filter by platform"
@@ -1019,6 +1026,19 @@ export function ProjectRunsTable({
                       {filter.label}
                     </DropdownMenuCheckboxItem>
                   ))}
+                {(hideLocal ||
+                  rows.some((row) => isLocalRun(row.runSummary ?? {}))) && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem
+                      checked={hideLocal}
+                      onCheckedChange={(checked) => setHideLocal(checked === true)}
+                      onSelect={(event) => event.preventDefault()}
+                    >
+                      Hide runs on members' machines
+                    </DropdownMenuCheckboxItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
             <Select value={suiteFilter} onValueChange={setSuiteFilter}>
@@ -1601,6 +1621,7 @@ function ProjectRunTableRow({
         <TableCell>
           <div className="flex flex-col items-start gap-1">
             <RunPlatformBadge run={row} />
+            <RunLocalBadge run={row.runSummary ?? {}} />
             {row.ciMetadata && !showGitContext && (
               <CiMetadataDisplay
                 ciMetadata={row.ciMetadata}
@@ -1740,6 +1761,7 @@ function ProjectRunTableRow({
           <TableCell>
             <div className="flex flex-col items-start gap-1">
               <RunPlatformBadge run={row} />
+              <RunLocalBadge run={row.runSummary ?? {}} />
               {row.ciMetadata && !showGitContext && (
                 <CiMetadataDisplay
                   ciMetadata={row.ciMetadata}

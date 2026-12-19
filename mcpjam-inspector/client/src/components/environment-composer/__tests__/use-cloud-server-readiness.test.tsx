@@ -6,11 +6,12 @@
  * whose servers come from somewhere we can't see must be left to the resolver.
  */
 import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvironmentComposerState } from "@/components/environment-composer/environment-stack";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 
-const { hostsRef, serversRef, attachmentsRef } = vi.hoisted(() => ({
+const { hostsRef, serversRef, attachmentsRef, hostedRef } = vi.hoisted(() => ({
+  hostedRef: { current: false },
   hostsRef: {
     current: [] as Array<{
       hostId: string;
@@ -32,7 +33,11 @@ const { hostsRef, serversRef, attachmentsRef } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/lib/config", () => ({ HOSTED_MODE: false }));
+vi.mock("@/lib/config", () => ({
+  get HOSTED_MODE() {
+    return hostedRef.current;
+  },
+}));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
@@ -118,6 +123,14 @@ it("requires a swarm selection even when the client has configured servers", () 
 });
 
 describe("useCloudServerReadiness", () => {
+  // Sessions in MCPJam's cloud, where locality decides.
+  beforeEach(() => {
+    hostedRef.current = true;
+  });
+  afterEach(() => {
+    hostedRef.current = false;
+  });
+
   it("reads a composed client's own server set", () => {
     hostsRef.current = [{ hostId: "host-1", name: "Claude", serverCount: 0 }];
     serversRef.current = [];
@@ -197,10 +210,24 @@ describe("useCloudServerReadiness", () => {
 it("allows a local Claude client with local servers but checks mixed clients", () => {
   hostsRef.current = [
     { hostId: "host-1", name: "Claude Code", serverCount: 1, harness: "claude-code" },
-    { hostId: "host-2", name: "Cloud client", serverCount: 1 },
+    { hostId: "host-2", name: "ChatGPT web", serverCount: 1, harness: "chatgpt-web" },
   ];
   serversRef.current = [STDIO];
   attachmentsRef.current = [{ _id: "local-group", name: "Local", serverIds: [STDIO._id] }];
   expect(assess(composeState({ serverAttachmentId: "local-group" }))).toEqual({ status: "ok" });
   expect(assess(composeState({ hostIds: ["host-1", "host-2"], serverAttachmentId: "local-group" }))).toMatchObject({ status: "unrunnable_servers" });
+});
+
+it("lets MCPJam's own client reach this machine's servers on a local Inspector only", () => {
+  hostsRef.current = [{ hostId: "host-1", name: "MCPJam", serverCount: 1 }];
+  serversRef.current = [STDIO];
+  attachmentsRef.current = [{ _id: "local-group", name: "Local", serverIds: [STDIO._id] }];
+  const state = composeState({ serverAttachmentId: "local-group" });
+  expect(assess(state)).toEqual({ status: "ok" });
+  hostedRef.current = true;
+  try {
+    expect(assess(state)).toMatchObject({ status: "unrunnable_servers", serverNames: ["Fetch"] });
+  } finally {
+    hostedRef.current = false;
+  }
 });

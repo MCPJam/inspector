@@ -1,4 +1,7 @@
-import { LOCAL_HARNESS_IDS } from "@/shared/harness-descriptors";
+import {
+  effectiveHarnessId,
+  LOCAL_HARNESS_IDS,
+} from "@/shared/harness-descriptors";
 /**
  * Composer state → {@link CloudServerReadiness}, for surfaces that only run in
  * MCPJam's cloud.
@@ -64,8 +67,14 @@ export function useCloudServerReadiness({
 
   return useMemo(() => {
     const hostById = new Map(hosts.map((host) => [host.hostId, host]));
-    const isLocalClient = (hostId: string) =>
-      !HOSTED_MODE && LOCAL_HARNESS_IDS.some(id => id === (hostById.get(hostId)?.agentLoop ?? hostById.get(hostId)?.harness));
+    // A local Inspector runs these sessions in its own process, beside the
+    // machine's servers: MCPJam's own loop and the local runtimes (EFTW-139).
+    // A web client runs on the vendor's site, so it keeps the check.
+    const isLocalClient = (hostId: string) => {
+      if (HOSTED_MODE) return false;
+      const harness = effectiveHarnessId(hostById.get(hostId));
+      return !harness || LOCAL_HARNESS_IDS.some((id) => id === harness);
+    };
     const groupById = new Map(
       serverAttachments.map((group) => [group._id, group]),
     );

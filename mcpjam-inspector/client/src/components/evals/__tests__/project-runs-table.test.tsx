@@ -508,6 +508,36 @@ describe("ProjectRunsTable", () => {
     expect(inTable().queryByText("Playground suite")).toBeNull();
   });
 
+  it("labels a run on a member's machine and hides such runs on request", async () => {
+    const user = userEvent.setup();
+    setRows([
+      summaryRow(makeRow({ _id: "run_loc1", suiteName: "Local suite" }), {
+        ranAsName: "Ada",
+        localServers: [{ name: "echo", kind: "url" }],
+      }),
+      makeRow({ _id: "run_dep1", suiteName: "Deployed suite" }),
+    ]);
+
+    render(<ProjectRunsTable projectId="proj_1" onSelectRun={vi.fn()} />);
+    const badge = inTable().getByText("Local · Ada");
+    expect(badge.getAttribute("title")).toBe(
+      "Ran against echo on Ada's machine"
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Filter by platform" }),
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", {
+        name: "Hide runs on members' machines",
+      }),
+    );
+    await user.keyboard("{Escape}");
+
+    expect(inTable().queryByText("Local suite")).toBeNull();
+    expect(inTable().getByText("Deployed suite")).toBeTruthy();
+  });
+
   it("hides the unlaunched platform chips until platform-post-launch is on", async () => {
     const user = userEvent.setup();
     mocks.platformPostLaunchEnabled = false;

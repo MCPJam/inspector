@@ -17,6 +17,9 @@ export type NotificationType =
   | "project_access_requested"
   | "scheduled_eval_failed"
   | "scheduled_eval_paused"
+  // Only to the member who ran it: a run that reached servers on their own
+  // machine failed. `entityId` is the run, `entityName` its suite.
+  | "local_eval_failed"
   // Org-wide, and addressed to the people who can act: the organization
   // crossed one of its spend-budget alert thresholds, or reached the cap.
   // `entityName` is the organization, and `entityId` its id.

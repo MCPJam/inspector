@@ -93,6 +93,24 @@ describe("NotificationsPanelContent", () => {
     ).toBeInTheDocument();
   });
 
+  it("tells a member their run against servers on their machine failed", () => {
+    renderWith([
+      notification({
+        _id: "n-local",
+        type: "local_eval_failed",
+        entityId: "run_1",
+        entityName: "Checkout flows",
+        actorName: undefined,
+      }),
+    ]);
+
+    expect(
+      screen.getByText(
+        'Your run of suite "Checkout flows" against servers on your machine failed'
+      )
+    ).toBeInTheDocument();
+  });
+
   it("renders the seat-payment request with its own icon and neutral styling", () => {
     // Owner-targeted, and neither a grant nor a removal — the panel used to
     // colour purely on whether the type contained "added", which would have

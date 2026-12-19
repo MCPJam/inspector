@@ -50,7 +50,7 @@ function getNotificationIcon(type: NotificationType) {
   if (type.startsWith("project")) {
     return <FolderKanban className="h-4 w-4" />;
   }
-  if (type.startsWith("scheduled_eval")) {
+  if (type.startsWith("scheduled_eval") || type === "local_eval_failed") {
     return <ActivitySquare className="h-4 w-4" />;
   }
   if (type === "organization_spend_threshold") {
@@ -84,6 +84,8 @@ function getNotificationMessage(notification: Notification): string {
       return `Scheduled run failed for suite "${entityName}"`;
     case "scheduled_eval_paused":
       return `Schedule paused for suite "${entityName}" after repeated failures`;
+    case "local_eval_failed":
+      return `Your run of suite "${entityName}" against servers on your machine failed`;
     // No actor: nobody performed this, the organization's own spend crossed a
     // line it set. The threshold itself is on the budget page rather than in
     // this line, which has one sentence to spend.

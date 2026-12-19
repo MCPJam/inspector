@@ -1262,6 +1262,8 @@ export type EvalSuiteRun = {
   accountsAtRun?: EvalRunAccount[];
   /** Whose accounts the run used: who clicked Run, the schedule's or the key's owner. */
   ranAsName?: string;
+  /** Servers the run reached on its member's own machine (EFTW-139). */
+  localServers?: Array<{ name: string; kind: "url" | "stdio" }>;
   replayedFromRunId?: string;
   /**
    * Set when this run re-ran a SUBSET of `rerunOfRunId`: only the cases that
@@ -1744,6 +1746,7 @@ export type EvalSuiteRunListItem = Pick<
   | "attribution"
   | "accountsAtRun"
   | "ranAsName"
+  | "localServers"
   | "ciMetadata"
   | "replayedFromRunId"
   | "rerunOfRunId"
