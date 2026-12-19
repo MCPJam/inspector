@@ -1,3 +1,4 @@
+import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { useEffect } from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ vi.mock("@/hooks/useEventsEnabled", () => ({
 }));
 vi.mock("convex/react", () => ({
   useQueries: () => ({}),
+  useConvex: () => ({}),
   useMutation: () => mocks.mutation,
 }));
 vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
@@ -79,6 +81,7 @@ beforeEach(() => {
   mounts = 0;
   runtime = null;
   mocks.flag = true;
+  useComparePaneStore.getState().publishPanes([]);
   mocks.watermark.mockResolvedValue({ entries: [], nextAfter: 42 });
   useEventAgentBridge
     .getState()
@@ -301,6 +304,141 @@ describe("Playground Events lifecycle", () => {
     const pending = add();
     rerender(tree("other-host"));
     release({ entries: [], nextAfter: 43 });
+    await expect(pending).rejects.toThrow("client changed");
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(runtime?.bindings).toHaveLength(0);
+  });
+});
+
+describe("Compare conversation delivery", () => {
+  const panes = ["model:first", "model:second"].map((paneId) => ({
+    paneId, label: paneId, hostId: "host", environmentId: null, serverNames: null,
+    events: { client: {}, servers: ["demo"] },
+  }));
+  const [first, second] = panes;
+  function open() {
+    const store = useComparePaneStore.getState();
+    store.publishPanes(panes);
+    const one = vi.fn(async () => true);
+    const two = vi.fn(async () => true);
+    const publish = useEventAgentBridge.getState().set;
+    publish({scope: "one", send: one, blockedReason: null}, first.paneId);
+    publish({scope: "two", send: two, blockedReason: null}, second.paneId);
+    render(tree());
+    const selectSecond = () => act(() => store.selectPane(second.paneId));
+    const deliver = (seq: number) => {
+      const feed: UseEventsFeedOptions = mocks.feed.mock.lastCall![0];
+      return act(async () => {
+        feed.onNewEntries?.([{
+          seq, kind: "event", origin: "poll", namespace: "live",
+          logicalSubscriptionId: "logical", name: "demo.ping", eventId: String(seq),
+          receivedAt: seq, data: {},
+        }]);
+      });
+    };
+    return { store, one, two, selectSecond, deliver, publish };
+  }
+
+  it("suspends single chat in Compare and keeps its own connection on return", async () => {
+    render(tree());
+    await act(add);
+    const id = runtime!.bindings[0].id;
+    const store = useComparePaneStore.getState();
+    act(() => store.publishPanes(panes));
+    expect(runtime!.bindings).toHaveLength(0);
+    expect(mocks.feed.mock.lastCall?.[0].enabled).toBe(false);
+    act(() => store.publishPanes([]));
+    expect(runtime!.bindings[0]).toMatchObject({id, enabled: true});
+  });
+
+  it("suspends a pane during replay and uses the new model in the same chat", async () => {
+    const {one, two, deliver, publish, store} = open();
+    await act(add);
+    act(() => {
+      store.publishPanes([], true);
+      publish(null, first.paneId);
+    });
+    await deliver(43);
+    const updated = vi.fn(async () => true);
+    act(() => {
+      store.publishPanes(panes);
+      publish({scope: "one", send: updated, blockedReason: null}, first.paneId);
+    });
+    expect(runtime!.bindings).toHaveLength(1);
+    act(() => store.selectPane(second.paneId));
+    await deliver(44);
+    expect(updated).toHaveBeenCalledOnce();
+    act(() => store.publishPanes([second]));
+    await deliver(45);
+    expect(updated).toHaveBeenCalledOnce();
+    expect(one).not.toHaveBeenCalled();
+    expect(two).not.toHaveBeenCalled();
+  });
+
+  it("moves the listener on an effort edit but not to an added model", async () => {
+    const {one, two, deliver, publish, store} = open();
+    await act(add);
+    const edited = {...first, paneId: "model:high", events: {...first.events, conversationId:first.paneId}};
+    const added = {...first, events: {...first.events, conversationId:"added"}};
+    const updated = vi.fn(async () => true);
+    act(() => {
+      store.publishPanes([edited, added, second]);
+      publish({scope:"one", send:updated, blockedReason:null}, edited.paneId);
+      publish({scope:"added", send:two, blockedReason:null}, added.paneId);
+      store.selectPane(added.paneId);
+    });
+    expect(runtime!.bindings).toHaveLength(0);
+    await deliver(43);
+    expect(updated).toHaveBeenCalledOnce();
+    expect(one).not.toHaveBeenCalled();
+    expect(two).not.toHaveBeenCalled();
+  });
+
+  it("keeps the original listener in the background and detaches only the closed chat", async () => {
+    const {store, one, two, selectSecond, deliver} = open();
+    await act(add);
+    selectSecond();
+    expect(runtime?.bindings).toHaveLength(0);
+    await deliver(43);
+    expect(one).toHaveBeenCalledOnce();
+    expect(two).not.toHaveBeenCalled();
+    await act(add);
+    await deliver(44);
+    expect(one).toHaveBeenCalledTimes(2);
+    expect(two).toHaveBeenCalledOnce();
+    act(() => store.publishPanes([second]));
+    await deliver(45);
+    expect(one).toHaveBeenCalledTimes(2);
+    expect(two).toHaveBeenCalledTimes(2);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("does not let a busy or replaced chat block another subscriber", async () => {
+    const {one, two, selectSecond, deliver, publish, store} = open();
+    await act(add);
+    selectSecond();
+    await act(add);
+    act(() => publish({scope: "one", send: one, blockedReason: "Busy"}, first.paneId));
+    await deliver(43);
+    expect(one).not.toHaveBeenCalled();
+    expect(two).toHaveBeenCalledOnce();
+    act(() => publish({scope: "new", send: one, blockedReason: null}, first.paneId));
+    act(() => store.selectPane(first.paneId));
+    expect(runtime?.bindings).toHaveLength(0);
+    await deliver(44);
+    expect(one).not.toHaveBeenCalled();
+    expect(two).toHaveBeenCalledTimes(2);
+  });
+
+  it("targets a test event and rejects setup that outlives a pane switch", async () => {
+    const {one, two, selectSecond} = open();
+    act(() => runtime!.addTest({serverName: "demo"}, {name: "demo.ping"}, "Test"));
+    const original = runtime!;
+    await act(async () => { await original.trigger(original.bindings[0], {}); });
+    expect(one).toHaveBeenCalledOnce();
+    expect(two).not.toHaveBeenCalled();
+    const pending = add();
+    selectSecond();
     await expect(pending).rejects.toThrow("client changed");
     expect(mocks.create).not.toHaveBeenCalled();
     expect(runtime?.bindings).toHaveLength(0);
