@@ -29166,6 +29166,14 @@
           "errorMessage": {
             "type": ["string", "null"]
           },
+          "serverId": {
+            "type": "string",
+            "description": "Server ID extracted from the failure message, when one was named."
+          },
+          "serverName": {
+            "type": "string",
+            "description": "Saved project server name, else raw serverId, when a server was named."
+          },
           "count": {
             "type": "integer",
             "description": "Sessions that never ran for this reason."
@@ -29307,6 +29315,13 @@
               "null"
             ],
             "description": "The server id, or null when no server could be named."
+          },
+          "serverName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Saved project server name, else MCP serverInfo.name, else raw server id."
           },
           "tool": {
             "type": "string"
@@ -29459,6 +29474,14 @@
           "error": {
             "type": "string",
             "description": "The error the call returned, redacted the same way."
+          },
+          "errorType": {
+            "type": "string",
+            "description": "Machine-readable transport, client, or tool error code from the trace span, when recorded."
+          },
+          "errorReason": {
+            "type": "string",
+            "description": "Plain-English transport or timeout reason, omitted for normal tool or JSON-RPC server errors."
           },
           "reachedServer": {
             "type": [

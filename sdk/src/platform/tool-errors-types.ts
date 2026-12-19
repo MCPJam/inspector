@@ -65,6 +65,10 @@ export interface PlatformToolErrorExample {
   arguments: string;
   /** The error the call returned, redacted and cut at 1,600 characters. */
   error: string;
+  /** Machine-readable transport/client/tool error code from the trace span, when recorded. */
+  errorType?: string;
+  /** Plain-English transport/timeout reason (omitted for normal tool/server errors). */
+  errorReason?: string;
   /** False for a call MCPJam's client refused; null when not known. */
   reachedServer: boolean | null;
 }
@@ -73,6 +77,8 @@ export interface PlatformToolErrorGroup {
   client: PlatformToolErrorClient;
   /** The server id, or null when no server could be named. */
   server: string | null;
+  /** Saved project server name, else MCP serverInfo.name, else raw server id. */
+  serverName?: string | null;
   tool: string;
   stoppedAt: PlatformToolErrorStoppedAt;
   cause: PlatformToolErrorCause;
@@ -171,6 +177,9 @@ export function mergeToolErrorPages(
       merged.calls += group.calls;
       merged.sessions += group.sessions;
       merged.recovered += group.recovered;
+      if (!merged.serverName && group.serverName) {
+        merged.serverName = group.serverName;
+      }
       for (const argument of group.arguments) {
         if (!merged.arguments.some(({ path }) => path === argument.path)) {
           merged.arguments.push(argument);

@@ -168,14 +168,70 @@ export function SwarmSessionAttemptFailure({
   );
 }
 
+const LAUNCH_FAILURE_SERVER_RE = /\bMCP server\s+"([^"]+)"/i;
+const LAUNCH_FAILURE_AUTH_RE = /^\s*Authentication failed\b/i;
+const LAUNCH_FAILURE_HTTP_4XX_RE = /\b(?:HTTP\s+|status(?:\s+code)?\s*\(?)(4\d{2})\b/i;
+const LAUNCH_FAILURE_HTTP_5XX_RE = /\b(?:HTTP\s+|status(?:\s+code)?\s*\(?)(5\d{2})\b/i;
+
+function extractServerFromLaunchMessage(
+  errorMessage: string | null | undefined,
+): string | null {
+  if (!errorMessage) return null;
+  const match = LAUNCH_FAILURE_SERVER_RE.exec(errorMessage);
+  const value = match?.[1]?.trim();
+  return value ? value : null;
+}
+
+function conciseServerLaunchReason(
+  errorMessage: string | null | undefined,
+  fallbackOneLine: string,
+): string {
+  let msg = errorMessage ?? "";
+  if (/Streamable HTTP error:/i.test(msg)) {
+    const sseIndex = msg.search(/\bSSE error:/i);
+    if (sseIndex >= 0) {
+      msg = msg.slice(0, sseIndex);
+    }
+  }
+  if (LAUNCH_FAILURE_AUTH_RE.test(msg)) {
+    return fallbackOneLine.replace(/\.$/, "");
+  }
+  const http5xxMatch = LAUNCH_FAILURE_HTTP_5XX_RE.exec(msg);
+  if (http5xxMatch?.[1]) {
+    return `returned HTTP ${http5xxMatch[1]}`;
+  }
+  const http4xxMatch = LAUNCH_FAILURE_HTTP_4XX_RE.exec(msg);
+  if (http4xxMatch?.[1]) {
+    return `returned HTTP ${http4xxMatch[1]}`;
+  }
+  if (/\bECONNREFUSED\b|connection refused/i.test(msg)) {
+    return "connection refused";
+  }
+  if (/\bETIMEDOUT\b|timed?\s*out/i.test(msg)) {
+    return "timed out";
+  }
+  if (/\bECONNRESET\b|connection reset/i.test(msg)) {
+    return "connection reset";
+  }
+  if (/\bENOTFOUND\b|host not found/i.test(msg)) {
+    return "server address not found";
+  }
+  return fallbackOneLine.replace(/\.$/, "");
+}
+
+function joinServerNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
 /**
  * Why a wave's sessions never ran, in one sentence, for the Findings summary.
  *
- * Reasons merge across runs by the sentence they render, so a refusal that hit
- * every goal reads once, and the most common one is named. When it does not cover
- * every session that never ran, the sentence says how many it does. `null`
- * when nothing was refused, or when no attempt recorded a usable reason: the
- * summary above already counts those sessions, and "unknown" adds nothing.
+ * When failure reasons name one or more MCP servers, every affected server is
+ * named alongside what happened (e.g. `orders-server: connection refused.`),
+ * falling back to the catalog's one-line summary when no server was named.
+ * `null` when nothing was refused, or when no attempt recorded a usable reason.
  */
 export function describeLaunchFailures(
   failures: readonly RunLaunchFailures[] | null | undefined,
@@ -183,6 +239,10 @@ export function describeLaunchFailures(
   if (!failures?.length) return null;
   let notRun = 0;
   const merged = new Map<string, number>();
+  const serverEntries = new Map<
+    string,
+    { server: string; phrase: string; count: number }
+  >();
   for (const run of failures) {
     notRun += run.sessionsNotRun;
     for (const reason of run.reasons) {
@@ -191,13 +251,58 @@ export function describeLaunchFailures(
         reason.errorMessage,
       );
       if (!error) continue;
-      const sentence = error.oneLine;
-      merged.set(sentence, (merged.get(sentence) ?? 0) + reason.count);
+      const serverLabel =
+        reason.serverName?.trim() ||
+        reason.serverId?.trim() ||
+        extractServerFromLaunchMessage(reason.errorMessage);
+      if (serverLabel) {
+        const phrase = conciseServerLaunchReason(
+          reason.errorMessage,
+          error.oneLine,
+        );
+        const key = `${serverLabel}\0${phrase}`;
+        const existing = serverEntries.get(key);
+        if (existing) existing.count += reason.count;
+        else
+          serverEntries.set(key, {
+            server: serverLabel,
+            phrase,
+            count: reason.count,
+          });
+      } else {
+        const sentence = error.oneLine;
+        merged.set(sentence, (merged.get(sentence) ?? 0) + reason.count);
+      }
     }
   }
-  const top = [...merged].sort((a, b) => b[1] - a[1])[0];
-  if (!top || notRun === 0) return null;
-  const [sentence, count] = top;
+  if (notRun === 0) return null;
+
+  const topNonServer = [...merged].sort((a, b) => b[1] - a[1])[0];
+
+  if (serverEntries.size > 0) {
+    const ordered = [...serverEntries.values()].sort(
+      (a, b) => b.count - a.count || a.server.localeCompare(b.server),
+    );
+    const covered = ordered.reduce((sum, entry) => sum + entry.count, 0);
+    if (!topNonServer || covered >= topNonServer[1]) {
+      const byPhrase = new Map<string, string[]>();
+      for (const entry of ordered) {
+        const list = byPhrase.get(entry.phrase) ?? [];
+        if (!list.includes(entry.server)) list.push(entry.server);
+        byPhrase.set(entry.phrase, list);
+      }
+      const clauses = [...byPhrase.entries()].map(
+        ([phrase, servers]) => `${joinServerNames(servers)}: ${phrase}`,
+      );
+      const sentence = `${clauses.join("; ")}.`;
+      return covered >= notRun
+        ? sentence
+        : `${sentence} (${covered} of the ${notRun} sessions that didn't run)`;
+    }
+  }
+
+  if (!topNonServer) return null;
+  const [sentence, count] = topNonServer;
   return count >= notRun
     ? sentence
     : `${sentence} (${count} of the ${notRun} sessions that didn't run)`;

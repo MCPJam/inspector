@@ -217,6 +217,294 @@ describe("describeLaunchFailures", () => {
       ]),
     ).toBeNull();
   });
+
+  it("names the saved server and transport error (refused, HTTP 503, timed out)", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders" at connection refused (ECONNREFUSED).',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 2,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: connection refused.");
+
+    expect(
+      describeLaunchFailures([
+        run("b", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": HTTP 503 Service Unavailable',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 503.");
+
+    expect(
+      describeLaunchFailures([
+        run("c", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": Request timed out',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: timed out.");
+
+    expect(
+      describeLaunchFailures([
+        run("d", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": getaddrinfo ENOTFOUND orders.example.com',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: server address not found.");
+  });
+
+  it("names both servers when two servers fail", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-a" at connection refused (ECONNREFUSED).',
+            serverId: "srv-a",
+            serverName: "orders-server",
+            count: 1,
+          },
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-b" at connection refused (ECONNREFUSED).',
+            serverId: "srv-b",
+            serverName: "shipping-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server and shipping-server: connection refused.");
+
+    expect(
+      describeLaunchFailures([
+        run("b", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-a" at connection refused (ECONNREFUSED).',
+            serverId: "srv-a",
+            serverName: "orders-server",
+            count: 1,
+          },
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-b": HTTP 503 Service Unavailable',
+            serverId: "srv-b",
+            serverName: "shipping-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe(
+      "orders-server: connection refused; shipping-server: returned HTTP 503.",
+    );
+  });
+
+  it("falls back to raw server ID when working against an older backend without serverName", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "xs8c7mv07818d1fwn4gdbj7v9d8m7dvk" at connection refused (ECONNREFUSED).',
+            count: 2,
+          },
+        ]),
+      ]),
+    ).toBe("xs8c7mv07818d1fwn4gdbj7v9d8m7dvk: connection refused.");
+  });
+
+  it("keeps the most common non-server reason first when mixed with fewer server failures", () => {
+    const reason = describeLaunchFailures([
+      run("a", 11, [
+        {
+          errorCode: "insufficient_credits",
+          errorMessage: "Insufficient credits to launch session",
+          count: 10,
+        },
+        {
+          errorCode: "mcp_unreachable",
+          errorMessage:
+            'Couldn\'t reach MCP server "srv-orders" at connection refused (ECONNREFUSED).',
+          serverId: "srv-orders",
+          serverName: "orders-server",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(reason).not.toContain("orders-server");
+    expect(reason).toMatch(/\(10 of the 11 sessions that didn't run\)$/);
+  });
+
+  it("does not misread numbers in 500-599 as HTTP 5xx without HTTP/status prefix", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": timed out after 500 ms',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: timed out.");
+
+    const payload413 = describeLaunchFailures([
+      run("b", 1, [
+        {
+          errorCode: "mcp_unreachable",
+          errorMessage:
+            'Couldn\'t reach MCP server "srv-orders": HTTP 413 payload exceeds 512-byte limit',
+          serverId: "srv-orders",
+          serverName: "orders-server",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(payload413).not.toContain("HTTP 512");
+    expect(payload413).toMatch(/^orders-server:/);
+
+    expect(
+      describeLaunchFailures([
+        run("c", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": HTTP 504 Gateway Timeout',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 504.");
+
+    expect(
+      describeLaunchFailures([
+        run("d", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": Non-200 status code (502)',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 502.");
+  });
+
+  it("does not misclassify auth failures or 429 bodies containing 'timed out' as timeouts, and preserves HTTP 404", () => {
+    const authTimedOut = describeLaunchFailures([
+      run("a", 1, [
+        {
+          errorCode: "mcp_auth_failed",
+          errorMessage:
+            'Authentication failed for MCP server "srv-orders": Streamable HTTP error: Error POSTing to endpoint: {"error":"invalid_token","error_description":"Session timed out, sign in again"}',
+          serverId: "srv-orders",
+          serverName: "orders-server",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(authTimedOut).not.toContain("timed out");
+    expect(authTimedOut).toMatch(/^orders-server:/);
+
+    expect(
+      describeLaunchFailures([
+        run("b", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": HTTP 429 Too Many Requests: upstream request timed out',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 429.");
+
+    expect(
+      describeLaunchFailures([
+        run("c", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'MCP server "srv-orders" returned HTTP 404 at https://orders.example.com/mcp',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 404.");
+
+    expect(
+      describeLaunchFailures([
+        run("d", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": Streamable HTTP error: Error POSTing to endpoint (HTTP 500); SSE fallback failed: Non-200 status code (405)',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 500.");
+
+    expect(
+      describeLaunchFailures([
+        run("e", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Failed to connect to MCP server "srv-orders" using HTTP transports. Streamable HTTP error: Error POSTing to endpoint: Request timed out. SSE error: SSE error: Non-200 status code (405).',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: timed out.");
+  });
 });
 
 describe("NeverRanTag", () => {

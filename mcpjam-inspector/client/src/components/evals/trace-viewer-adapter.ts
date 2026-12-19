@@ -63,6 +63,8 @@ export interface TraceEnvelope {
   messages?: TraceSourceMessage[];
   widgetSnapshots?: TraceWidgetSnapshot[];
   spans?: EvalTraceSpan[];
+  /** Saved project server names keyed by serverId for display-only tool error labels. */
+  serverNamesById?: Record<string, string>;
   widgetRenderObservations?: EvalTraceWidgetRenderObservationView[];
   browserInteractionSteps?: EvalTraceBrowserInteractionStepView[];
   /**
