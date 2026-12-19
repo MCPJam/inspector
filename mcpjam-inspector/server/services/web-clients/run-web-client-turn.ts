@@ -15,14 +15,14 @@
  * then it goes on there (`web-chat-threads.ts`). A new Playground chat or
  * eval iteration is a new thread, so it never inherits another's chat.
  */
+import { webTurnApprover } from "./turn-approval.js";
+export { webTurnApprover } from "./turn-approval.js";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  decideToolPolicyFromSnapshot,
   type ToolPolicySnapshot,
 } from "@mcpjam/sdk/contract";
 import {
-  SYNTHETIC_SESSION_APPROVAL_DENIAL,
   type TurnApprovalPolicy,
 } from "@/shared/tool-approval";
 import {
@@ -33,7 +33,6 @@ import {
   type WebConnectorAuth,
 } from "@/shared/web-clients";
 import {
-  HARNESS_POLICY_BLOCK_TEXT_PREFIX,
   type HarnessPolicyBlockRecord,
 } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 import { chatgptWebPageModule } from "../../utils/harness/real-ui/chatgpt-web.js";
@@ -60,8 +59,6 @@ import {
 import {
   TurnWindowConflictError,
   webClientTurnWindows,
-  type ApprovalDecision,
-  type ToolCallRequest,
   type TurnWindowStore,
 } from "./turn-windows.js";
 import type { WebClientEnvironment, WebTurnOutcome } from "./web-client-environment.js";
@@ -230,55 +227,6 @@ const PAGE_MODULES: Record<WebClientRuntimeId, RealUiPageModule> = {
   "claude-web": claudeWebPageModule,
   "chatgpt-web": chatgptWebPageModule,
 };
-
-/** A call on a connector the turn can't place under a server has no decision. */
-const NO_DECISION: ToolPolicySnapshot = { mode: "default", denied: {}, known: [], unknownTool: "deny" };
-
-/**
- * The turn's approval gate as the forwarding endpoint calls it. The run's
- * tool policy decides first, whatever the switch says, by the lookup the
- * harness proxy makes, and a refusal reads as the proxy's does.
- */
-export function webTurnApprover(
-  approval: WebTurnApproval,
-  policy?: WebTurnToolPolicy & { serverOf: (connectorId: string) => string | undefined },
-): (call: ToolCallRequest) => Promise<ApprovalDecision> {
-  return async (call) => {
-    if (policy) {
-      const serverId = policy.serverOf(call.connectorId);
-      const snapshot =
-        serverId === undefined
-          ? NO_DECISION
-          : Object.hasOwn(policy.snapshots, serverId)
-            ? policy.snapshots[serverId]
-            : undefined;
-      const decided = snapshot && decideToolPolicyFromSnapshot({ snapshot, toolName: call.toolName });
-      if (decided && !decided.allowed) {
-        policy.onBlock?.({
-          toolName: call.toolName,
-          reason: decided.reason,
-          classification: decided.classification,
-          at: Date.now(),
-          // The grade leaves a refused call out by this id. ChatGPT sends
-          // none, so the refusal names the call, and the transcript's call
-          // takes the same id (`matchWebToolCalls`).
-          toolCallId: call.toolUseId ?? `web-blocked-${randomUUID()}`,
-          ...(serverId ? { serverId } : {}),
-        });
-        return { allow: false, reason: `${HARNESS_POLICY_BLOCK_TEXT_PREFIX}${decided.reason}` };
-      }
-    }
-    // An MCP server's tools sit at the `setting` floor: the switch decides.
-    if (!approval.requireToolApproval) return { allow: true };
-    if (approval.answer === "deny") {
-      return { allow: false, reason: SYNTHETIC_SESSION_APPROVAL_DENIAL };
-    }
-    return {
-      allow: false,
-      reason: "This tool call needs a person's approval, and nobody can answer during this run.",
-    };
-  };
-}
 
 /**
  * MCPJam's own name for the connector it adds, so it never touches another.
