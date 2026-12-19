@@ -573,3 +573,60 @@ describe("sortCaniusePresetHosts", () => {
     expect(sortCaniusePresetHosts([...ranked].reverse())).toEqual(ranked);
   });
 });
+
+describe("app tools and WebMCP rows", () => {
+  const ids = ["webmcp", "appTools.mcpApps", "appTools.webmcp"] as const;
+  const subjects = (
+    mcpProfile: Record<string, unknown> = {},
+  ): Record<string, HostComparisonSubject> => ({
+    "preset:claude": {
+      hostName: "Claude",
+      config: {
+        ...emptyHostConfigInputV2(),
+        id: "preset:claude",
+        schemaVersion: 2,
+        mcpProfile: { profileVersion: 1, ...mcpProfile },
+      },
+    } as HostComparisonSubject,
+  });
+
+  it("has public slugs", () => {
+    expect(getCaniuseCapabilityBySlug("web-mcp")?.field.id).toBe("webmcp");
+    expect(getCaniuseCapabilityBySlug("app-tools-mcp-apps")?.field.id).toBe(
+      "appTools.mcpApps",
+    );
+    expect(getCaniuseCapabilityBySlug("app-tools-web-mcp")?.field.id).toBe(
+      "appTools.webmcp",
+    );
+  });
+
+  it("stays hidden until a published client has a value", () => {
+    for (const id of ids) {
+      const field = hostConfigField(id);
+      expect(caniuseFieldHasPresetData(field, subjects())).toBe(false);
+      expect(publicCaniuseFieldsWithData(subjects())).not.toContain(field);
+      expect(clientCompareFieldsWithData(subjects())).not.toContain(field);
+    }
+  });
+
+  it("shows only the measured row once one client has a value", () => {
+    const measured = subjects({ apps: { appTools: { webmcp: false } } });
+    const shown = publicCaniuseFieldsWithData(measured);
+    expect(shown).toContain(hostConfigField("appTools.webmcp"));
+    expect(shown).not.toContain(hostConfigField("appTools.mcpApps"));
+    expect(shown).not.toContain(hostConfigField("webmcp"));
+  });
+
+  it("reads absent as not yet tested, not unsupported", () => {
+    const config = subjects()["preset:claude"]!.config;
+    for (const id of ids) {
+      expect(getCaniuseSupportLevel(hostConfigField(id), config)).toBe(
+        "untested",
+      );
+    }
+    const off = subjects({ webmcp: false })["preset:claude"]!.config;
+    expect(getCaniuseSupportLevel(hostConfigField("webmcp"), off)).not.toBe(
+      "untested",
+    );
+  });
+});

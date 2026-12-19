@@ -1667,7 +1667,9 @@ export function PlaygroundMain({
     reasoningEffortHarness: (previewedHost?.config?.agentLoop ?? previewedHost?.config?.harness),
     // Opt-in from the Tools panel's Page tools section. Off unless the user
     // ticked it for the page they currently have open in the WebMCP tab.
-    usePageTools: webmcpPageToolsEnabled,
+    usePageTools:
+      webmcpPageToolsEnabled &&
+      previewedHost?.config?.mcpProfile?.webmcp !== false,
     ...(eventAgentTools ? { eventAgentTools } : {}),
     directVisibility: pendingDirectVisibility,
     hostedOrgModelConfig,
@@ -8161,7 +8163,10 @@ export function PlaygroundMain({
                             clientCount: multiHostColumns.length,
                           }}
                           {...multiModelColumnProps(`host:${column.compareId}`)}
-                          usePageTools={webmcpPageToolsEnabled}
+                          usePageTools={
+                            webmcpPageToolsEnabled &&
+                            column.hostConfig.mcpProfile?.webmcp !== false
+                          }
                           // Include `compareKind` in the key so a mode
                           // swap between multi-model and multi-host can't
                           // accidentally reuse a card instance keyed by a
@@ -8288,7 +8293,11 @@ export function PlaygroundMain({
                               clientCount: modelCompareCards.length,
                             }}
                             {...multiModelColumnProps(`model:${compareId}`)}
-                            usePageTools={webmcpPageToolsEnabled}
+                            usePageTools={
+                              webmcpPageToolsEnabled &&
+                              previewedHost?.config?.mcpProfile?.webmcp !==
+                                false
+                            }
                             // Phase 3: include `compareKind` in the key so
                             // model-mode and host-mode keys never collide
                             // during mode-swap transitions.

@@ -965,6 +965,10 @@ function MCPAppsRendererSurfaceAttempt({
   // minimal projections it inspects (sandbox overrides + hostInfo override).
   const activeMcpProfileKey = environment.profileKey;
   const profileSandbox = environment.profileSandbox;
+  // Which ways of offering app-provided tools this client supports. Read once
+  // per bridge by discovery; keyed on the profile so a change rebuilds it.
+  const appToolsMcpApps = environment.profileAppTools?.mcpApps !== false;
+  const appToolsWebmcp = environment.profileAppTools?.webmcp !== false;
   const profileHostInfo = environment.profileHostInfo;
   const hostCapabilitiesOverrideKey = useMemo(
     () => resolvers.stableStringifyJson(hostCapabilitiesOverride ?? null),
@@ -2389,7 +2393,8 @@ function MCPAppsRendererSurfaceAttempt({
     onError: error => logWidgetDebug("ui-to-host", "debug/app-tools-list-failed", {
       error: error instanceof Error ? error.message : String(error),
     }),
-  }), [appToolsRegistry, chatSessionId, readModelChatSessionId, logWidgetDebug, readAppToolPresentation]);
+    policy: () => ({ mcpApps: appToolsMcpApps, webmcp: appToolsWebmcp }),
+  }), [appToolsRegistry, chatSessionId, readModelChatSessionId, logWidgetDebug, readAppToolPresentation, appToolsMcpApps, appToolsWebmcp]);
   const refreshAppProvidedTools = useCallback((bridge: AppBridge, bridgeId: string, options: {
     force?: boolean; surface?: "inline" | "modal";
     getIframeElement?: () => HTMLIFrameElement | null; isLive?: () => boolean;

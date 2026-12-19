@@ -299,6 +299,10 @@ export function getCaniuseSupportLevel(
       field.id.startsWith("sandbox.browserStorage.") ||
       field.id === "blockModelOnlyCalls" ||
       YES_NO_FIELD_IDS.has(field.id) ||
+      // MCPJam turns these on for every client; absent is that default, not
+      // a measurement of the host.
+      field.id === "webmcp" ||
+      field.id.startsWith("appTools.") ||
       field.id.startsWith("toolListChanged.") ||
       // Enum rather than boolean, so it resolves to "neutral" rather than
       // undefined when unset — and "neutral" renders as "Not supported".
