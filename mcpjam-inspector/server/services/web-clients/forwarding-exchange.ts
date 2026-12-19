@@ -13,7 +13,7 @@ export function trackExchange(
   connectorId: string,
   target: UpstreamTarget,
   ledger: ToolCallLedger,
-  durableLedger?: DurableToolCallLedger,
+  durableLedger?: Pick<DurableToolCallLedger, "settle">,
 ) {
   type Outcome = Parameters<ToolCallLedger["settle"]>[1];
   const outcomeOf = (
