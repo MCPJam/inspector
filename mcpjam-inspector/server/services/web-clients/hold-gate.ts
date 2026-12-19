@@ -1,19 +1,16 @@
-import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
+import type { GrantHold } from "./front-desk.js";
 import type { WebConnector } from "./connectors.js";
 import { paramsOf, toolUseIdOf } from "./forwarding-gate.js";
 import type { RpcRequest } from "./forwarding-wire.js";
-import type { WebTurnApproval } from "./run-web-client-turn.js";
 import type { DurableToolCallLedger, LedgerEntry } from "./tool-call-ledger.js";
 import { webTurnApprover } from "./turn-approval.js";
 
-export type ConnectorHold = {
-  connectorId: string;
+export type ConnectorHold = GrantHold & {
   leaseId: string;
   turnId: string;
   runId: string;
-  state: "active" | "held";
-  approval: WebTurnApproval;
-  policy?: ToolPolicySnapshot;
+  status: "active" | "held";
+  openedAt: number;
 };
 
 export type HeldCall = ReturnType<typeof heldCall>;
@@ -34,9 +31,10 @@ export function heldWindow(connector: WebConnector, hold?: ConnectorHold) {
   if (
     !hold ||
     hold.connectorId !== connector.connectorId ||
+    hold.serverId !== connector.serverId ||
     !hold.leaseId ||
     !hold.turnId ||
-    (hold.state !== "active" && hold.state !== "held")
+    (hold.status !== "active" && hold.status !== "held")
   )
     return;
   return {
@@ -44,9 +42,9 @@ export function heldWindow(connector: WebConnector, hold?: ConnectorHold) {
     runId: hold.runId,
     approve: webTurnApprover(
       hold.approval,
-      hold.policy
+      hold.approval.policy
         ? {
-            snapshots: { [connector.serverId]: hold.policy },
+            snapshots: { [connector.serverId]: hold.approval.policy },
             serverOf: () => connector.serverId,
           }
         : undefined,
@@ -67,7 +65,7 @@ export function heldCall(
     leaseId: hold?.leaseId,
     turnId: hold?.turnId,
     runId: hold?.runId,
-    held: hold?.state === "held",
+    held: hold?.status === "held",
     jsonrpcId: call.id,
     toolName: typeof params.name === "string" ? params.name : "",
     arguments: params.arguments ?? {},

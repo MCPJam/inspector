@@ -15,6 +15,8 @@
  * then it goes on there (`web-chat-threads.ts`). A new Playground chat or
  * eval iteration is a new thread, so it never inherits another's chat.
  */
+import { grantError, startTurnLease, type GrantFailure, type TurnLease } from "./turn-lease.js";
+import type { LeaseRequest } from "./front-desk.js";
 import { webTurnApprover } from "./turn-approval.js";
 export { webTurnApprover } from "./turn-approval.js";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
@@ -195,7 +197,12 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export type WebClientTurnResult =
+type TurnRelease = {
+  releasePending?: "sending" | "forwarded" | "unknown";
+  grantFailure?: GrantFailure;
+};
+
+export type WebClientTurnResult = TurnRelease & (
   | {
       ok: true;
       turnId: string;
@@ -219,7 +226,7 @@ export type WebClientTurnResult =
       pendingStep?: PendingStep;
       /** What reached the server before the run stopped. */
       toolCalls: WebToolCall[];
-    };
+    });
 
 const PAGE_MODULES: Record<WebClientRuntimeId, RealUiPageModule> = {
   "claude-web": claudeWebPageModule,
@@ -276,14 +283,18 @@ export async function runWebClientTurn(
   const startedAt = Date.now();
   const serverOfConnector = new Map<string, string>();
   const opened: string[] = [];
+  const desk = env.turnGate?.frontDesk;
+  let lease: TurnLease | undefined;
+  let released = false;
+  const release: TurnRelease = {};
   let browser: Awaited<ReturnType<WebClientEnvironment["openBrowser"]>> | undefined;
   let held: HeldWebTurn | undefined;
   let recording: ScreenRecording | undefined;
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
-  const wireCalls = (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) =>
+  const wireCalls = async (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) =>
     matchWebToolCalls({
-      wire: ledger.forTurn(turnId),
+      wire: lease ? await lease.calls() : desk ? [] : ledger.forTurn(turnId),
       conversation,
       serverOfConnector: (connectorId) => serverOfConnector.get(connectorId),
       blocked,
@@ -313,24 +324,48 @@ export async function runWebClientTurn(
     // One deadline for both waits, so a busy local profile never adds its own
     // wait to a busy connector's.
     const waitUntil = Date.now() + (input.connectorWaitMs ?? CONNECTOR_WAIT_MS);
-    await openWindows(
-      webTurnApprover(
-        input.approval,
-        input.toolPolicy && {
-          ...input.toolPolicy,
-          serverOf: (id) => serverOfConnector.get(id),
-          onBlock: (block) => {
-            blocked.push(block);
-            input.toolPolicy?.onBlock?.(block);
+    if (desk) {
+      input.signal?.throwIfAborted();
+      const request: LeaseRequest = {
+        ...desk.identity, version: 1, target: input.runtimeId,
+        projectId: input.projectId, webAccountId: account.webAccountId,
+        turnId, runId: input.runId, deadlineAt: waitUntil,
+        accountAffinity: "required", isolation: "fresh_chat",
+        servers: [...serverOfConnector.values()].map((serverId) => {
+          const policy = input.toolPolicy && Object.hasOwn(input.toolPolicy.snapshots, serverId)
+            ? input.toolPolicy.snapshots[serverId] : undefined;
+          return { serverId, approval: { ...input.approval, ...(policy ? { policy } : {}) } };
+        }),
+      };
+      const answer = await desk.request(request);
+      if (answer.outcome !== "granted") {
+        release.grantFailure = answer;
+        throw grantError(answer);
+      }
+      lease = startTurnLease(desk, request, answer, serverOfConnector);
+      lease.start();
+      input.signal?.throwIfAborted();
+    } else {
+      await openWindows(
+        webTurnApprover(
+          input.approval,
+          input.toolPolicy && {
+            ...input.toolPolicy,
+            serverOf: (id) => serverOfConnector.get(id),
+            onBlock: (block) => {
+              blocked.push(block);
+              input.toolPolicy?.onBlock?.(block);
+            },
           },
-        },
-      ),
-      waitUntil,
-    );
+        ),
+        waitUntil,
+      );
+    }
+    const signal = lease ? AbortSignal.any([lease.signal, ...(input.signal ? [input.signal] : [])]) : input.signal;
     browser = await env.openBrowser({
       webAccountId: account.webAccountId,
       sites: module.sites.length ? module.sites : WEB_CLIENT_SITES[vendor],
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(signal ? { signal } : {}),
       waitUntil,
     });
     const turnDriver = browser.driver;
@@ -345,16 +380,17 @@ export async function runWebClientTurn(
       prompt: input.prompt,
       ...(input.modelId ? { modelId: input.modelId } : {}),
       ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
-      journal: env.journal,
+      journal: lease?.journal ?? env.journal,
       turnKey: turnId,
       ...(account.accountEmail ? { expectedEmail: account.accountEmail } : {}),
       ...(input.stepTimeoutMs ? { stepTimeoutMs: input.stepTimeoutMs } : {}),
       ...(input.replyTimeoutMs ? { replyTimeoutMs: input.replyTimeoutMs } : {}),
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(signal ? { signal } : {}),
       ...(continueUrl ? { continueConversationUrl: continueUrl } : {}),
-      ...(input.video || countApps
+      ...(lease || input.video || countApps
         ? {
             beforeSend: async () => {
+              lease?.assertActive();
               if (input.video) startVideo(turnDriver);
               if (countApps) appsBefore = await appsShown(turnDriver, module);
             },
@@ -383,7 +419,7 @@ export async function runWebClientTurn(
       }
     }
     try {
-      input.onReply?.({ replyText: page.conversation.replyText, toolCalls: wireCalls(page.conversation.toolCalls) });
+      input.onReply?.({ replyText: page.conversation.replyText, toolCalls: await wireCalls(page.conversation.toolCalls) });
     } catch (error) {
       // The reply is still the turn's result, read again by the caller.
       logger.warn("[web-clients] the reply could not be streamed as it was read", {
@@ -397,7 +433,7 @@ export async function runWebClientTurn(
       ? await captureReplyEvidence({
           driver: browser.driver,
           module,
-          ...(input.signal ? { signal: input.signal } : {}),
+          ...(signal ? { signal } : {}),
           ...(input.expectsApp ? { expectApp: input.expectsApp } : {}),
           ...(appsBefore !== undefined ? { appsBefore } : {}),
         })
@@ -408,7 +444,7 @@ export async function runWebClientTurn(
     if (!input.evidence && input.expectsApp?.()) {
       try {
         await waitForNewestApp(browser.driver, module, {
-          ...(input.signal ? { signal: input.signal } : {}),
+          ...(signal ? { signal } : {}),
           ...(appsBefore !== undefined ? { appsBefore } : {}),
         });
       } catch (error) {
@@ -421,17 +457,19 @@ export async function runWebClientTurn(
         });
       }
     }
+    const toolCalls = await wireCalls(page.conversation.toolCalls);
     // An App's calls during the steps still reach this turn while its windows stay open.
     if (input.holdForSteps) held = holdTurn(browser.driver, appsBefore);
     else await closeAll();
     await report({ ok: true, webAccountId: account.webAccountId, account: page.account });
     return {
       ok: true,
+      ...release,
       turnId,
       startedAt,
       endedAt: Date.now(),
       page,
-      toolCalls: wireCalls(page.conversation.toolCalls),
+      toolCalls,
       ...(evidence ? { evidence } : {}),
       ...(held ? { held } : {}),
     };
@@ -467,13 +505,14 @@ export async function runWebClientTurn(
     }
     return {
       ok: false,
+      ...release,
       turnId,
       startedAt,
       endedAt: Date.now(),
       infrastructure: true,
       failure: error.failure,
       ...(error.pendingStep ? { pendingStep: error.pendingStep } : {}),
-      toolCalls: wireCalls([]),
+      toolCalls: await wireCalls([]),
     };
   } finally {
     // A held turn is closed by whoever holds it.
@@ -541,6 +580,11 @@ export async function runWebClientTurn(
    * It never throws: the turn's own result or error stands.
    */
   async function closeWindows() {
+    if (lease && !released) {
+      released = true;
+      const outcome = await lease.release();
+      if (outcome !== "released") release.releasePending = outcome;
+    }
     for (const connectorId of opened) {
       if (windows.active(connectorId)?.turnId === turnId) windows.close(turnId);
     }
