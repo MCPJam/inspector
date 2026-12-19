@@ -7,7 +7,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { createMemoryRouter, MemoryRouter, useLocation } from "react-router";
+import {
+  createMemoryRouter,
+  Link,
+  MemoryRouter,
+  useLocation,
+} from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PersonaCoverage } from "../persona-coverage";
@@ -42,8 +47,19 @@ vi.mock("convex/react", () => ({
         return [];
     }
   },
-  useQueries: (queries: Record<string, unknown>) =>
-    queries.result ? { result: { journeyId: "g1" } } : {},
+  useQueries: ({
+    result,
+  }: {
+    result?: { query: Parameters<typeof getFunctionName>[0] };
+  }) =>
+    result
+      ? {
+          result:
+            getFunctionName(result.query) === "journeys:listCoverageBenchmarks"
+              ? []
+              : { journeyId: "g1" },
+        }
+      : {},
   usePaginatedQuery: () => ({ results: [head], status: "Exhausted" }),
   useMutation:
     (ref: Parameters<typeof getFunctionName>[0]) => (patch: unknown) =>
@@ -142,10 +158,6 @@ it.each([
     expect(url()).toBe(base + path + "&goal=g1&revision=r5");
     fireEvent.click(screen.getByText("Back"));
     expect(url()).toBe(base + path);
-    expect(screen.getByRole("link", { name: "Benchmarks" })).toHaveAttribute(
-      "href",
-      base + "?benchmark=b1",
-    );
     expect(
       screen.getByText(path.startsWith("?") ? "Gaps" : "Persona profile"),
     ).toBeVisible();
@@ -161,15 +173,16 @@ it("lets an author add a first goal without counting empty profiles as gaps", ()
   expect(screen.queryByText("Ann")).toBeNull();
   expect(screen.queryByText("No Journey")).toBeNull();
 });
-it("groups equal goals without merging IDs, including two from one persona", async () => {
+it("defaults to distinct goal IDs even for matching titles under one persona", async () => {
   const user = userEvent.setup();
   render(panel());
-  expect(screen.getByText("By persona")).toHaveAttribute(
-    "aria-checked",
-    "true",
+  expect(screen.getByText("By goal")).toHaveAttribute("aria-checked", "true");
+  expect(screen.getAllByRole("heading", { name: "Find deals" })).toHaveLength(
+    3,
   );
+  await user.click(screen.getByText("By persona"));
+  expect(screen.getByRole("status")).toHaveTextContent("by=persona");
   await user.click(screen.getByText("By goal"));
-  expect(screen.getByRole("heading", { name: "Find deals" })).toBeVisible();
   expect(screen.getAllByRole("link", { name: "Bob" })).toHaveLength(2);
   await user.click(screen.getAllByRole("button", { name: "New Journey" })[1]);
   expect(openEditor).toHaveBeenCalledWith("g3");
@@ -249,7 +262,7 @@ it("opens the full profile by keyboard and returns to filtered coverage", async 
   expect(screen.getByText("Gaps")).toHaveAttribute("aria-checked", "true");
 });
 it("expands saved Journeys when opening a profile from By persona", () => {
-  render(panel());
+  render(panel("?tab=coverage&by=persona"));
   expect(screen.queryByText("Review forecast")).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "Ann" }));
   expect(screen.getByText("Review forecast")).toBeVisible();
@@ -264,7 +277,17 @@ it("keeps the caret when inserting text before an existing Coverage query", asyn
 function renderWorkspace(path = "/personas?benchmark=b1&persona=one") {
   vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
   const router = createMemoryRouter(
-    [{ path: "*", element: <EvalsAuthoring projectId={projectId} /> }],
+    [
+      {
+        path: "*",
+        element: (
+          <>
+            <Link to={base}>Benchmarks</Link>
+            <EvalsAuthoring projectId={projectId} />
+          </>
+        ),
+      },
+    ],
     { initialEntries: [base + "?tab=coverage&benchmark=b1", base + path] },
   );
   render(<RouterProvider router={router} />);

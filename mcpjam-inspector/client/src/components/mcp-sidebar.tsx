@@ -40,6 +40,7 @@ import { useEventsAccess } from "@/hooks/use-events-access";
 import { track } from "@/lib/analytics";
 
 import { NavMain } from "@/components/sidebar/nav-main";
+import { PreviewNavigation } from "@/components/evaluate/authoring/preview-navigation";
 import { ConformanceSpotlight } from "@/components/sidebar/conformance-spotlight";
 import {
   Sidebar,
@@ -565,11 +566,12 @@ export function MCPSidebar({
   );
   const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
   const reportsEnabled = useFeatureFlagEnabled("evaluation-reports");
-  const { preview: evalsPreview, experiments } = usePreviewNavigation(
+  const previewAccess = usePreviewNavigation(
     projects[activeProjectId]?.sharedProjectId,
     billingGateDenied.evals,
     evalsBillingPending,
   );
+  const { preview: evalsPreview, experiments } = previewAccess;
   const eventsFlag = useEventsEnabledState();
   const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
     eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
@@ -897,7 +899,17 @@ export function MCPSidebar({
                     }))}
                     onItemClick={handleNavClick}
                     wrapItem={(url, row) =>
-                      url === "/conformance" ? (
+                      url === "/evaluate/preview" &&
+                      activeProject?.sharedProjectId &&
+                      pathname.includes("/evaluate/preview") ? (
+                        <>
+                          {row}
+                          <PreviewNavigation
+                            access={previewAccess}
+                            projectId={activeProject.sharedProjectId}
+                          />
+                        </>
+                      ) : url === "/conformance" ? (
                         <ConformanceSpotlight
                           enabled={announcementsEnabled}
                           servers={conformanceServers}
