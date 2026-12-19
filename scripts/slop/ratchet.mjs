@@ -24,12 +24,16 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { mergedFile, pendingMerge } from "./merge.mjs";
 import { RULES, countFile, isMeasuredFile } from "./rules.mjs";
 
 function git(args) {
   return execFileSync("git", args, {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
+    // Piped, so a path missing at a ref fails readAt() quietly instead of
+    // printing `fatal: path ... exists on disk, but not in <ref>`.
+    stdio: ["ignore", "pipe", "pipe"],
   });
 }
 
@@ -47,27 +51,65 @@ function readPathList(file) {
 }
 
 /**
- * The base for --staged: HEAD, except while concluding a merge. The commit
- * about to be made then merges HEAD and MERGE_HEAD, so this returns that
- * merge's merge-base with origin/main, the base CI compares it with. Merging
- * main thus checks the branch's own change, not every file main changed
- * since the branch point.
+ * A merge made by GitHub's "Update branch" button. Matching the committer
+ * as well as the message keeps an ordinary local merge of a feature branch
+ * from passing as one.
  */
-export function stagedBase() {
-  const merging =
-    spawnSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status ===
-    0;
-  if (!merging) return "HEAD";
-  return git(["merge-base", "origin/main", "HEAD", "MERGE_HEAD"]).trim();
+function isUpdateBranchMerge(merge) {
+  const [committer, subject] = git([
+    "log",
+    "-1",
+    "--no-show-signature",
+    "--format=%ce%n%s",
+    merge,
+  ]).split("\n");
+  return (
+    committer === "noreply@github.com" &&
+    subject.startsWith("Merge branch 'main' into ")
+  );
+}
+
+/**
+ * origin/main, unless `ref` took a newer main through GitHub's "Update
+ * branch". Where origin/main stops moving, as in a security-advisory fork,
+ * that merge brings the newest main there is; comparing with the stale ref
+ * would charge the branch with everything main did since. Any other merge
+ * that contains origin/main may bring a feature branch built on it, whose
+ * changes must still count. A merged commit reachable from origin/main
+ * needs no case of its own: the origin/main fallback already covers it.
+ */
+function mainFor(ref) {
+  const merges = git([
+    "rev-list",
+    "--first-parent",
+    "--merges",
+    `origin/main..${ref}`,
+  ]).split("\n");
+  // Newest first, so the latest main the branch merged wins.
+  for (const merge of merges.filter(Boolean)) {
+    if (!isUpdateBranchMerge(merge)) continue;
+    const merged = `${merge}^2`;
+    const contains = spawnSync("git", [
+      "merge-base",
+      "--is-ancestor",
+      "origin/main",
+      merged,
+    ]);
+    if (contains.status === 0) return merged;
+  }
+  return "origin/main";
 }
 
 /**
  * What the change is compared against, and what it is:
  *   default:      base = merge-base with origin/main, change = the working
  *                 tree plus untracked files (CI and the Stop hook).
- *   --staged:     base = stagedBase(), change = what is staged (git
- *                 pre-commit).
- *   --head REF:   base = merge-base of REF with origin/main, change = REF
+ *   --staged:     base = HEAD, change = what is staged (git pre-commit).
+ *                 Concluding a merge, each file is measured from the
+ *                 three-way merge of both parents instead, so the commit is
+ *                 charged only for what its resolution adds, however stale
+ *                 origin/main is.
+ *   --head REF:   base = merge-base of REF with mainFor(REF), change = REF
  *                 (git pre-push).
  * --base REF overrides the base in every mode.
  */
@@ -77,13 +119,13 @@ export function resolveScope(argv) {
   const base =
     argValue(argv, "--base") ??
     (staged
-      ? stagedBase()
-      : git([
-          "merge-base",
-          head === WORKTREE ? "HEAD" : head,
-          "origin/main",
-        ]).trim());
-  return { base, head };
+      ? "HEAD"
+      : head === WORKTREE
+        ? git(["merge-base", "HEAD", "origin/main"]).trim()
+        : git(["merge-base", head, mainFor(head)]).trim());
+  const merge =
+    staged && !argValue(argv, "--base") ? pendingMerge() : undefined;
+  return { base, head, merge };
 }
 
 export function changedPaths(
@@ -126,13 +168,28 @@ function readChanged(head, path) {
 }
 
 export function compare(base, head = WORKTREE, options = {}) {
+  const { merge } = options;
   const deltas = Object.fromEntries(RULES.map((rule) => [rule.id, 0]));
   const increases = [];
-  for (const path of changedPaths(base, head, options)) {
-    const before = countFile(path, readAt(base, path));
+  let paths = changedPaths(base, head, options);
+  let matchesParent = () => false;
+  if (merge) {
+    // A file staged exactly as one parent has it adds nothing, but it can
+    // still drop what the other parent added, and that removal counts.
+    const fromOurs = new Set(paths);
+    const fromTheirs = new Set(changedPaths(merge.theirs, head, options));
+    paths = [...new Set([...fromOurs, ...fromTheirs])];
+    matchesParent = (path) => !fromOurs.has(path) || !fromTheirs.has(path);
+  }
+  for (const path of paths) {
+    const before = countFile(
+      path,
+      merge ? mergedFile(merge, path) : readAt(base, path),
+    );
     const after = countFile(path, readChanged(head, path));
     for (const rule of RULES) {
       const delta = after[rule.id] - before[rule.id];
+      if (delta > 0 && matchesParent(path)) continue;
       deltas[rule.id] += delta;
       if (delta > 0) increases.push({ path, rule: rule.id, delta });
     }
@@ -181,10 +238,11 @@ if (
 ) {
   try {
     const argv = process.argv.slice(2);
-    const { base, head } = resolveScope(argv);
+    const { base, head, merge } = resolveScope(argv);
     const waived = process.env.SLOP_WAIVER === "true";
     process.exitCode = report(
       compare(base, head, {
+        merge,
         trackedOnly: argv.includes("--tracked-only"),
         ignoreUntracked: readPathList(argValue(argv, "--ignore-untracked")),
       }),

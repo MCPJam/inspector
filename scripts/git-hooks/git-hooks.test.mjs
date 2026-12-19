@@ -52,6 +52,18 @@ function commit(repo, ...args) {
   return { code: result.status, stderr: result.stderr };
 }
 
+/** Runs pre-push as `git push` would for a new branch at `sha`. */
+function push(repo, sha) {
+  const env = { ...process.env };
+  delete env.CI;
+  return spawnSync(join(repo, "scripts/git-hooks/pre-push"), [], {
+    cwd: repo,
+    encoding: "utf8",
+    env,
+    input: `refs/heads/topic ${sha} refs/heads/topic ${"0".repeat(40)}\n`,
+  });
+}
+
 describe("installer", () => {
   const { repo, git } = makeRepo();
   after(() => rmSync(repo, { recursive: true, force: true }));
@@ -184,21 +196,11 @@ describe("pre-commit during a merge", () => {
 describe("pre-push", () => {
   const { repo, git } = makeRepo();
   after(() => rmSync(repo, { recursive: true, force: true }));
-  const push = (sha) => {
-    const env = { ...process.env };
-    delete env.CI;
-    return spawnSync(join(repo, "scripts/git-hooks/pre-push"), [], {
-      cwd: repo,
-      encoding: "utf8",
-      env,
-      input: `refs/heads/topic ${sha} refs/heads/topic ${"0".repeat(40)}\n`,
-    });
-  };
 
   it("blocks a branch that adds slop since origin/main", () => {
     writeFileSync(join(repo, "sdk/src/a.ts"), "p.catch(() => {});\n");
     git("commit", "-qam", "swallow", "--no-verify");
-    const result = push(git("rev-parse", "HEAD").trim());
+    const result = push(repo, git("rev-parse", "HEAD").trim());
     assert.equal(result.status, 1);
     assert.match(result.stderr, /refs\/heads\/topic/);
   });
@@ -208,7 +210,243 @@ describe("pre-push", () => {
     writeFileSync(join(repo, "sdk/src/c.ts"), "export const c = 3;\n");
     git("add", ".");
     git("commit", "-qm", "clean", "--no-verify");
-    assert.equal(push(git("rev-parse", "HEAD").trim()).status, 0);
-    assert.equal(push("0".repeat(40)).status, 0);
+    assert.equal(push(repo, git("rev-parse", "HEAD").trim()).status, 0);
+    assert.equal(push(repo, "0".repeat(40)).status, 0);
+  });
+});
+
+describe("merging main while origin/main lags behind it", () => {
+  const { repo, git } = makeRepo();
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  main(repo, {});
+  const write = (path, lines, extra = "") =>
+    writeFileSync(
+      join(repo, path),
+      "export const x = 1;\n".repeat(lines) + extra,
+    );
+  const head = () => git("rev-parse", "HEAD").trim();
+
+  // origin/main stays here, as in a fork whose main never moves.
+  write("sdk/src/big.ts", FILE_BUDGET - 10);
+  write("sdk/src/mine.ts", FILE_BUDGET - 10);
+  git("add", ".");
+  git("commit", "-qm", "near the budget", "--no-verify");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("branch", "topic");
+  // Upstream main moves on: big.ts crosses the budget, huge.ts arrives
+  // already past it, and a.ts gains a cast.
+  git("checkout", "-q", "-b", "upstream");
+  write("sdk/src/big.ts", FILE_BUDGET + 10);
+  write("sdk/src/huge.ts", FILE_BUDGET + 50);
+  writeFileSync(join(repo, "sdk/src/a.ts"), "export const a = b as any;\n");
+  git("add", ".");
+  git("commit", "-qm", "main grows", "--no-verify");
+  git("checkout", "-q", "topic");
+  writeFileSync(join(repo, "sdk/src/c.ts"), "export const c = 3;\n");
+  git("add", ".");
+  git("commit", "-qm", "topic work", "--no-verify");
+  const work = head();
+  // Each test starts from the topic work on its own branch, so any one of
+  // them can run alone under --test-name-pattern.
+  const startFromWork = (branch) => {
+    git("reset", "-q", "--hard");
+    git("checkout", "-q", "-B", branch, work);
+  };
+  const startMerge = () => {
+    startFromWork("merging");
+    git("merge", "-q", "--no-ff", "--no-commit", "upstream");
+  };
+  // Committed as GitHub's "Update branch" commits it. A merge git commits
+  // itself skips pre-commit, so pushing it checks pre-push alone.
+  const updateBranchMerge = (branch) => {
+    startFromWork(branch);
+    execFileSync(
+      "git",
+      [
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        `Merge branch 'main' into ${branch}`,
+        "upstream",
+      ],
+      {
+        cwd: repo,
+        env: {
+          ...process.env,
+          GIT_COMMITTER_NAME: "GitHub",
+          GIT_COMMITTER_EMAIL: "noreply@github.com",
+        },
+      },
+    );
+  };
+
+  it("charges the merge for what it adds beyond both parents", () => {
+    startMerge();
+    write("sdk/src/mine.ts", FILE_BUDGET + 10, "export const y = z as any;\n");
+    git("add", "sdk/src/mine.ts");
+    const blocked = commit(repo);
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.stderr, /sdk\/src\/mine\.ts`: as-any \+1/);
+    assert.match(blocked.stderr, /sdk\/src\/mine\.ts: \d+ -> \d+ lines/);
+    assert.doesNotMatch(blocked.stderr, /big\.ts|huge\.ts|a\.ts/);
+  });
+
+  it("passes a merge that only brings in main's change", () => {
+    startMerge();
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
+  it("pushes the merged branch without charging it for main", () => {
+    updateBranchMerge("pushed");
+    const result = push(repo, head());
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /fatal/);
+  });
+
+  it("still blocks the branch's own slop on push", () => {
+    updateBranchMerge("pushed");
+    writeFileSync(join(repo, "sdk/src/c.ts"), "export const c = d as any;\n");
+    git("commit", "-qam", "cast", "--no-verify");
+    const result = push(repo, head());
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /sdk\/src\/c\.ts`: as-any \+1/);
+  });
+
+  it("charges a local merge that only looks like it brought in main", () => {
+    // A feature branch built on origin/main contains it, as main would.
+    git("reset", "-q", "--hard");
+    git("checkout", "-q", "-B", "feature", "origin/main");
+    writeFileSync(join(repo, "sdk/src/f.ts"), "export const f = g as any;\n");
+    git("add", ".");
+    git("commit", "-qm", "feature cast", "--no-verify");
+    startFromWork("lookalike");
+    git(
+      "merge",
+      "-q",
+      "--no-ff",
+      "-m",
+      "Merge branch 'main' into lookalike",
+      "feature",
+    );
+    const result = push(repo, head());
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /sdk\/src\/f\.ts`: as-any \+1/);
+  });
+});
+
+describe("a merge where both sides changed the same file", () => {
+  const { repo, git } = makeRepo();
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  main(repo, {});
+  const plain = (name) => `export const ${name} = 1;\n`;
+  const cast = (name) => `export const ${name} = x as any;\n`;
+  const filler = (name, lines) =>
+    Array.from({ length: lines }, (_, i) => plain(`${name}${i}`)).join("");
+  const write = (files) => {
+    for (const [path, text] of Object.entries(files)) {
+      writeFileSync(join(repo, "sdk/src", path), text);
+    }
+    git("add", ".");
+  };
+  const middle = filler("middle", 40);
+  const blob = (path) => git("show", `:sdk/src/${path}`);
+
+  /** Both sides edit `conflict.ts` too, so git stops for a resolution. */
+  const startMerge = ({ base, ours, theirs }) => {
+    git("reset", "-q", "--hard");
+    git("checkout", "-q", "-B", "base", "origin/main");
+    write({ ...base, "conflict.ts": plain("start") });
+    git("commit", "-qm", "base", "--no-verify");
+    git("checkout", "-q", "-B", "theirs");
+    write({ ...theirs, "conflict.ts": plain("theirs") });
+    git("commit", "-qm", "theirs", "--no-verify");
+    git("checkout", "-q", "-B", "ours", "base");
+    write({ ...ours, "conflict.ts": plain("ours") });
+    git("commit", "-qm", "ours", "--no-verify");
+    const merge = spawnSync("git", ["merge", "-q", "theirs"], { cwd: repo });
+    assert.equal(merge.status, 1);
+    assert.equal(
+      git("diff", "--name-only", "--diff-filter=U").trim(),
+      "sdk/src/conflict.ts",
+    );
+  };
+  const moves = {
+    base: { "a.ts": cast("a"), "b.ts": cast("b"), "shared.ts": middle },
+    ours: { "a.ts": plain("a"), "shared.ts": cast("a") + middle },
+    theirs: { "b.ts": plain("b"), "shared.ts": middle + cast("b") },
+  };
+
+  it("passes when each side moved a cast into it", () => {
+    startMerge(moves);
+    write({ "conflict.ts": plain("resolved") });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
+  it("passes when each side added a cast to it", () => {
+    startMerge({
+      base: { "shared.ts": middle },
+      ours: { "shared.ts": cast("a") + middle },
+      theirs: { "shared.ts": middle + cast("b") },
+    });
+    write({ "conflict.ts": plain("resolved") });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
+  it("credits a cast dropped by staging a file as one parent has it", () => {
+    startMerge({
+      base: { "c.ts": plain("c"), "d.ts": plain("d") },
+      ours: { "d.ts": cast("d") },
+      theirs: { "c.ts": cast("c") },
+    });
+    // c.ts as HEAD has it and d.ts as MERGE_HEAD has it each drop a cast.
+    write({
+      "c.ts": plain("c"),
+      "d.ts": plain("d"),
+      "conflict.ts": cast("resolved") + cast("again"),
+    });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
+  it("blocks a cast the resolution adds to it or to the conflict", () => {
+    startMerge(moves);
+    write({
+      "conflict.ts": cast("resolved"),
+      "shared.ts": blob("shared.ts") + cast("extra"),
+    });
+    const blocked = commit(repo);
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.stderr, /sdk\/src\/conflict\.ts`: as-any \+1/);
+    assert.match(blocked.stderr, /sdk\/src\/shared\.ts`: as-any \+1/);
+  });
+
+  it("charges only the resolution for crossing the line budget", () => {
+    const body = filler("line", FILE_BUDGET - 30);
+    startMerge({
+      base: { "shared.ts": body, "near.ts": body },
+      ours: {
+        "shared.ts": filler("ours", 20) + body,
+        "near.ts": filler("ours", 5) + body,
+      },
+      theirs: {
+        "shared.ts": body + filler("theirs", 20),
+        "near.ts": body + filler("theirs", 5),
+      },
+    });
+    write({
+      "conflict.ts": plain("resolved"),
+      "near.ts": blob("near.ts") + filler("extra", 40),
+    });
+    const blocked = commit(repo);
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.stderr, /sdk\/src\/near\.ts: \d+ -> \d+ lines/);
+    assert.doesNotMatch(blocked.stderr, /shared\.ts/);
+    write({ "near.ts": filler("ours", 5) + body + filler("theirs", 5) });
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
   });
 });
