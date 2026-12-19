@@ -16,6 +16,7 @@ import { pluginModelContextPolicy } from "../plugin-host/context-profile.js";
 import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { pluginModelContextMessage } from "../../../shared/plugin-model-context.js";
 import { toResumeExecutionTarget } from "@/shared/execution-target";
+import { capturesModelDispatch } from "@/shared/harness-descriptors";
 import { toMintedPageToolRecords } from "@/shared/declared-tools";
 import { type Context } from "hono";
 import { HOSTED_MODE } from "../../config.js";
@@ -700,7 +701,7 @@ export async function handleManagedChatTurn(
           claudeEvidence: ingress === "web" && !normalizedBody &&
             turnMode === "interactive" && surface === undefined && !scenarioId &&
             !scenarioParticipant && !externalAccountHarnessTurn && !harnessExecutionTarget &&
-            resolvedExecution.harness === "claude-code" && boxPlan.reason === "conversation" &&
+            capturesModelDispatch(resolvedExecution.harness) && boxPlan.reason === "conversation" &&
             scenarioBox && body.chatSessionId
             ? pinClaudeEvidence(c, hostedBody.projectId, body.chatSessionId, scenarioBox.binding.sandboxRowId)
             : undefined,
