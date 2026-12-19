@@ -168,6 +168,8 @@ describe("CaniuseCapabilityPage", () => {
     expect(
       screen.queryByRole("heading", { name: "Probe runs" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryAllByLabelText(/Last checked/)).toHaveLength(0);
+    expect(screen.getAllByLabelText(/No probe run yet/).length).toBeGreaterThan(0);
   });
 
   it("shows GitHub Copilot Desktop in the supported Tasks group", () => {

@@ -56,6 +56,8 @@ interface HostConfigComparisonMatrixProps {
   supportFilter?: SupportFilterMode;
   /** Free-text query; matches field label / description / subsection. */
   searchQuery?: string;
+  /** The row a `?capability=` link restored; see `computeVisibleFieldIds`. */
+  capabilityFieldId?: string | null;
   /**
    * When true, render each field's description inline beneath its label.
    * When false (default), the description moves into a hover `i` affordance
@@ -93,6 +95,7 @@ export function HostConfigComparisonMatrix({
   divergingOnly = false,
   supportFilter = "all",
   searchQuery = "",
+  capabilityFieldId = null,
   showDescriptions = false,
   onRemoveHost,
   themeMode = "light",
@@ -124,6 +127,7 @@ export function HostConfigComparisonMatrix({
         divergingOnly,
         supportFilter: useCellSupportFilter ? "all" : supportFilter,
         searchQuery,
+        capabilityFieldId,
       }),
     [
       fields,
@@ -131,6 +135,7 @@ export function HostConfigComparisonMatrix({
       divergingOnly,
       supportFilter,
       searchQuery,
+      capabilityFieldId,
       useCellSupportFilter,
     ],
   );

@@ -51,6 +51,8 @@ export {
   EXTENSION_KEYS,
   EXTENSION_SUPPORT_LEVELS,
   extensionProbeResultSchema,
+  PROBER_RUN_HOSTS,
+  proberRunUrl,
   type ExtensionCheck,
   type ExtensionKey,
   type ExtensionProbeResult,
