@@ -14,6 +14,11 @@ export type {
 export { UnsupportedModelSelectionError } from "./saved-client-runner.js";
 import { composeAbortSignals } from "./compose-abort-signals.js";
 import { formatRunSummaryTable } from "./eval-summary.js";
+import {
+  EvalRunEvents,
+  bindRunEvents,
+  runProgress,
+} from "./eval-run-events.js";
 import type { EvalSelectionManifest } from "./eval-selection.js";
 import { canonicalJson, sha256Hex } from "./contract/canonical.js";
 import type { HostExecutor } from "./HostExecutor.js";
@@ -512,8 +517,16 @@ export class EvalSuite {
       const selectionManifest = this.lastSelection;
       const base = options.mcpjam ?? this.mcpjamConfig;
       const runGroupId = base?.runGroupId ?? randomUUID();
-      const totalIterations = clients.length * this.tests.size * iterations;
-      const completedByClient = new Map<string, number>();
+      const events = new EvalRunEvents(
+        options.onProgress
+          ? [
+              runProgress(
+                options.onProgress,
+                clients.length * this.tests.size * iterations
+              ),
+            ]
+          : []
+      );
 
       const settled = await Promise.allSettled(
         clients.map(async (requested): Promise<EvalSuiteClientRunResult> => {
@@ -563,16 +576,8 @@ export class EvalSuite {
                     ? { externalRunId: `${base.externalRunId}:${requested}` }
                     : {}),
                 },
-                onProgress: options.onProgress
-                  ? (completed) => {
-                      completedByClient.set(requested, completed);
-                      let overall = 0;
-                      for (const count of completedByClient.values())
-                        overall += count;
-                      return options.onProgress!(overall, totalIterations);
-                    }
-                  : undefined,
-              }
+              },
+              events
             );
             return {
               ...result,
@@ -724,7 +729,8 @@ export class EvalSuite {
   private async executeRun(
     scope: RunScope,
     executor: HostExecutor,
-    options: RunOptions
+    options: RunOptions,
+    groupEvents?: EvalRunEvents
   ): Promise<EvalSuiteResult> {
     const iterations = options.iterations ?? this.defaults.iterations;
     const plannedIterations = scope.tests.size * iterations!;
@@ -759,10 +765,14 @@ export class EvalSuite {
       }));
     let billingError: EvalBillingError | undefined;
     const testResults = new Map<string, EvalRunResult>();
-
-    // Track total progress across all tests
-    const totalIterations = plannedIterations;
-    let completedIterations = 0;
+    const events =
+      groupEvents ??
+      new EvalRunEvents(
+        options.onProgress
+          ? [runProgress(options.onProgress, plannedIterations)]
+          : []
+      );
+    bindRunEvents(runContext, events);
 
     // Run each test sequentially to avoid overwhelming the system
     for (const [name, test] of scope.tests) {
@@ -777,19 +787,12 @@ export class EvalSuite {
           : undefined,
         __suppressMcpjamAutoSave: true,
         __evalRunContext: runContext,
-        onProgress: options.onProgress
-          ? (completed, _total) => {
-              // Calculate overall progress
-              const overallCompleted = completedIterations + completed;
-              return options.onProgress!(overallCompleted, totalIterations);
-            }
-          : undefined,
+        onProgress: undefined,
       };
 
       try {
         const result = await test.run(executor, testOptions);
         testResults.set(name, result);
-        completedIterations += result.iterations;
       } catch (error) {
         if (!(error instanceof EvalBillingError)) throw error;
         billingError = error;

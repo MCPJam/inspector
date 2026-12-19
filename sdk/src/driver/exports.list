@@ -388,6 +388,7 @@
 .:SPEC_PINS	not-applicable undocumented
 .:SUBJECT_IDENTIFIER_FORMATS	not-applicable undocumented
 .:SUBSCRIPTION_ID_META_KEY	app-internal
+.:SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION	app-internal
 .:SUITE_FILE_DEFAULT_CAPTURE_LEVEL	not-applicable undocumented
 .:SUITE_FILE_DEFAULT_COVERAGE	not-applicable undocumented
 .:SUITE_FILE_FINDING_CODES	not-applicable undocumented
@@ -3508,6 +3509,8 @@ platform:createSubmitClimbRoundOperation	app-internal
 platform:createSwarmOperation	app-internal
 platform:createTraceDestinationOperation	app-internal
 platform:createTunnelOperation	app-internal
+platform:decideEvalGoalOperation	app-internal
+platform:decideEvalGoalSchema	app-internal
 platform:deleteClientOperation	app-internal
 platform:deleteDirectorySubmissionOperation	app-internal
 platform:deleteEvalCaseOperation	app-internal
@@ -3549,6 +3552,8 @@ platform:evalPersonaAccountChange	app-internal
 platform:evalPersonaAccountsSchema	app-internal
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
+platform:exploreEvalGoalsOperation	app-internal
+platform:exploreEvalGoalsSchema	app-internal
 platform:exportDirectorySubmissionOperation	app-internal
 platform:exportDirectorySubmissionTestCasesOperation	app-internal
 platform:exportReportOperation	app-internal
@@ -3652,6 +3657,7 @@ platform:getUserTestingSessionOperation	not-applicable undocumented
 platform:getUserTestingSignalsOperation	not-applicable undocumented
 platform:getUserTestingUsageOperation	not-applicable undocumented
 platform:getWaveInsightsOperation	not-applicable undocumented
+platform:goalReviewSchema	app-internal
 platform:hostedSaveEvalJourneySchema	app-internal
 platform:importDirectoryFindingOperation	app-internal
 platform:importDirectorySubmissionTestCasesOperation	app-internal
@@ -3791,6 +3797,8 @@ platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
 platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
+platform:reviewEvalGoalsOperation	app-internal
+platform:reviewEvalGoalsSchema	app-internal
 platform:reviewedJourneyCapabilitySchema	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented

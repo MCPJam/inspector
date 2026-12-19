@@ -20,9 +20,10 @@ import type {
 } from "../../../services/web-clients/recovery/backend.js";
 import { logger } from "../../logger.js";
 import { ACCOUNT_CHROME_SETTLE_MS, hideAccountChrome } from "./account-chrome.js";
-import type { PageDriver } from "./page-driver.js";
+import type { PageDriver, WaitOptions } from "./page-driver.js";
 
 export type RealUiStep =
+  | "identity"
   | "sign_in_check"
   | "connector"
   | "new_chat"
@@ -132,34 +133,35 @@ export type SavedConversation = {
 
 export type StepContext = { signal?: AbortSignal; timeoutMs: number };
 
-export interface RealUiPageModule {
-  readonly id: string;
-  /** Pinned by date in `WEB_CLIENT_PAGE_MODULE_VERSIONS` for the vendors. */
-  readonly version: string;
-  /** The only sites the signed-in browser may open for this module. */
-  readonly sites: readonly string[];
+export type TurnConversation = Omit<SavedConversation, "url">;
+
+export interface TurnModule<Driver, Conversation extends TurnConversation> {
+  checkIdentity?(driver: Driver, ctx: StepContext): Promise<void>;
+  resume(driver: Driver, ref: string): Promise<void>;
+  currentRef(driver: Driver): Promise<string>;
+  waitFor(driver: Driver, condition: () => Promise<boolean>, options: WaitOptions): Promise<void>;
   /** Signed in with a usable chat, and whose account it is. */
-  signedIn(driver: PageDriver, ctx: StepContext): Promise<WebAccountIdentity>;
+  signedIn(driver: Driver, ctx: StepContext): Promise<WebAccountIdentity>;
   /** A sign-in step, human check or plan wall on the page now, if any. */
-  blocker(driver: PageDriver): Promise<RealUiFailure | undefined>;
+  blocker(driver: Driver): Promise<RealUiFailure | undefined>;
   /**
    * The connector named `name` exists, points at `url` and is connected.
    * A broken one is removed and added again, never reconnected. Room for it
    * is never made by removing one named in `keep`, the turn's own.
    */
   ensureConnector(
-    driver: PageDriver,
+    driver: Driver,
     connector: RealUiConnector,
     ctx: StepContext,
     keep?: readonly string[],
   ): Promise<void>;
-  openNewChat(driver: PageDriver, ctx: StepContext): Promise<void>;
+  openNewChat(driver: Driver, ctx: StepContext): Promise<void>;
   /**
    * Opens a chat an earlier turn of this Inspector sent to, ready for the
    * next message, and resolves false when the site no longer has it. Never
    * opens or lists any other chat. Absent where a chat can't be continued.
    */
-  openConversation?(driver: PageDriver, conversationUrl: string, ctx: StepContext): Promise<boolean>;
+  openConversation?(driver: Driver, conversationRef: string, ctx: StepContext): Promise<boolean>;
   /**
    * The vendor's name for a model MCPJam names by id ("claude-opus-5-5" is
    * claude.ai's "Opus 5.5"), or undefined for a model the site doesn't offer
@@ -173,23 +175,66 @@ export interface RealUiPageModule {
    */
   unknownModelReason?(modelId: string): string | undefined;
   /** The model the open chat is set to, as the site names it. */
-  currentModel?(driver: PageDriver): Promise<string | undefined>;
+  currentModel?(driver: Driver): Promise<string | undefined>;
   /**
    * Sets the open chat to `name` and resolves once the site shows it; stops
    * the turn when the site doesn't offer it or won't switch to it.
    */
-  selectModel?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
+  selectModel?(driver: Driver, name: string, ctx: StepContext): Promise<void>;
   /** The vendor's name for an effort level ("xhigh" is claude.ai's "Extra"). */
   effortNameFor?(effort: ModelReasoningEffort): string | undefined;
   /** The effort the open chat is set to, as the site names it. */
-  currentEffort?(driver: PageDriver): Promise<string | undefined>;
+  currentEffort?(driver: Driver): Promise<string | undefined>;
   /** Sets the open chat's effort to `name`, like {@link selectModel}. */
-  selectEffort?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
-  enableConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
+  selectEffort?(driver: Driver, name: string, ctx: StepContext): Promise<void>;
+  enableConnector(driver: Driver, name: string, ctx: StepContext): Promise<void>;
   /**
    * Sends `prompt` once; resolves with the chat it landed in, when known,
    * and how many replies the chat showed before it (`replySignals`).
    */
+  send(
+    driver: Driver,
+    prompt: string,
+    ctx: StepContext,
+  ): Promise<{ conversationRef?: string; repliesBefore?: number }>;
+  /**
+   * After a restart: the chat that already holds this prompt, if any. Only a
+   * chat the site created at or after `since`, when the send began, counts:
+   * an earlier one with the same prompt is another turn's.
+   */
+  findSent(
+    driver: Driver,
+    prompt: string,
+    ctx: StepContext,
+    since: string,
+  ): Promise<{ conversationRef: string } | undefined>;
+  /** Answers the app's own tool approval prompt for one of the run's connectors; true when it did. */
+  answerApproval(driver: Driver, connectorNames: readonly string[]): Promise<boolean>;
+  /**
+   * Each positive sign the reply has finished; done only when all hold. In
+   * a continued chat, `since.repliesBefore` (from `send`) keeps an earlier
+   * turn's finished reply from reading as this one's.
+   */
+  replySignals(
+    driver: Driver,
+    since?: { repliesBefore: number },
+  ): Promise<{ finished: boolean; signals: string[] }>;
+  readConversation(
+    driver: Driver,
+    conversationRef: string,
+    ctx: StepContext,
+  ): Promise<Conversation>;
+}
+
+export interface RealUiPageModule extends Omit<
+  TurnModule<PageDriver, SavedConversation>,
+  "resume" | "currentRef" | "waitFor" | "send" | "findSent"
+> {
+  readonly id: string;
+  /** Pinned by date in `WEB_CLIENT_PAGE_MODULE_VERSIONS` for the vendors. */
+  readonly version: string;
+  /** The only sites the signed-in browser may open for this module. */
+  readonly sites: readonly string[];
   send(
     driver: PageDriver,
     prompt: string,
@@ -206,22 +251,6 @@ export interface RealUiPageModule {
     ctx: StepContext,
     since: string,
   ): Promise<{ conversationUrl: string } | undefined>;
-  /** Answers the app's own tool approval prompt for one of the run's connectors; true when it did. */
-  answerApproval(driver: PageDriver, connectorNames: readonly string[]): Promise<boolean>;
-  /**
-   * Each positive sign the reply has finished; done only when all hold. In
-   * a continued chat, `since.repliesBefore` (from `send`) keeps an earlier
-   * turn's finished reply from reading as this one's.
-   */
-  replySignals(
-    driver: PageDriver,
-    since?: { repliesBefore: number },
-  ): Promise<{ finished: boolean; signals: string[] }>;
-  readConversation(
-    driver: PageDriver,
-    conversationUrl: string,
-    ctx: StepContext,
-  ): Promise<SavedConversation>;
   /**
    * Whether the page now may be captured as evidence: the site's new-chat or
    * chat page (only the chat page for a video frame), with nothing of the

@@ -68,6 +68,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "sidebar-pro-upgrade-card",
   "skills-enabled",
   "slack-agent-org-settings",
+  "study-frame",
   "synthetic-monitors",
   "tool-quality-enabled",
   "trace-cost",
