@@ -6,7 +6,8 @@
  *
  * Sent straight to PostHog's capture endpoint inside `ctx.waitUntil`, so a
  * request never waits on it and a PostHog outage cannot fail one. Off unless
- * `POSTHOG_PROJECT_KEY` is set (staging and production only).
+ * the PostHog key and analytics environment are configured (staging and
+ * production only).
  *
  * Privacy: no tool arguments, results or request bodies; the agent is reduced
  * to a known family (`mcpClientFamily`) and a skill to its name in this
@@ -167,12 +168,23 @@ export function clientProperties(
   };
 }
 
+let warnedInvalidAnalyticsEnvironment = false;
+
 export function createWorkerAnalytics(
   env: Env,
   ctx: Pick<ExecutionContext, "waitUntil">
 ): WorkerAnalytics {
   const key = env.POSTHOG_PROJECT_KEY;
+  const label = String(env.MCPJAM_ANALYTICS_ENVIRONMENT ?? "");
+  const environment = label === "production" ? "prod" : label;
   if (!key) return { capture: () => {} };
+  if (environment !== "prod" && environment !== "staging") {
+    if (!warnedInvalidAnalyticsEnvironment) {
+      warnedInvalidAnalyticsEnvironment = true;
+      console.warn("[mcp] analytics disabled: missing or invalid deployment label");
+    }
+    return { capture: () => {} };
+  }
   return {
     capture(event, distinctId, properties) {
       const body = JSON.stringify({
@@ -183,6 +195,7 @@ export function createWorkerAnalytics(
         properties: {
           ...properties,
           source: "mcp_worker",
+          environment,
           $insert_id: crypto.randomUUID(),
           $geoip_disable: true,
           ...(distinctId ? {} : { $process_person_profile: false }),
