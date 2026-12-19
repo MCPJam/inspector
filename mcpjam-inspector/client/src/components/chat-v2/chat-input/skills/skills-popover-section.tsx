@@ -6,17 +6,10 @@ import {
 import { cn } from "@/lib/chat-utils";
 import { SquareSlash, Loader2 } from "lucide-react";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import {
-  listSkills,
-  getSkill,
-  type SkillsSource,
-} from "@/lib/apis/mcp-skills-api";
+import type { SkillsSource } from "@/lib/apis/mcp-skills-api";
 import type { SkillListItem, SkillResult } from "./skill-types";
-import {
-  getServerSkill,
-  listServerSkills,
-  type ServerSkillSummary,
-} from "@/lib/apis/server-skills-api";
+import type { ServerSkillSummary } from "@/lib/apis/server-skills-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { buildServerSkillToolOutput } from "@/shared/server-skill-banner";
 import {
   assignServerSlugs,
@@ -119,6 +112,8 @@ export function SkillsPopoverSection({
   // the row is the one who needs to know it was refused, and they are not
   // looking at the devtools console.
   const [serverSkillError, setServerSkillError] = useState<string | null>(null);
+  const { listSkills, getSkill, listServerSkills, getServerSkill } =
+    useClientPageServices().skills;
 
   /**
    * Both halves of the project catalog, each rendering the moment it lands.
@@ -189,7 +184,7 @@ export function SkillsPopoverSection({
     return () => {
       active = false;
     };
-  }, [skillsSource]);
+  }, [skillsSource, listSkills]);
 
   // Local first, so the badge order on screen matches the index order the
   // Enter handler and the parent's arrow keys walk.
@@ -280,7 +275,7 @@ export function SkillsPopoverSection({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectedServerSignature, projectId]);
+  }, [connectedServerSignature, projectId, listServerSkills]);
 
   /**
    * Adds a server skill to the next message, as context the user picked.
@@ -350,7 +345,7 @@ export function SkillsPopoverSection({
         setLoadingSkillName(null);
       }
     },
-    [onSkillSelected, projectId]
+    [onSkillSelected, projectId, getServerSkill],
   );
 
   const handleSkillClick = useCallback(
@@ -379,7 +374,7 @@ export function SkillsPopoverSection({
         setLoadingSkillName(null);
       }
     },
-    [onSkillSelected]
+    [onSkillSelected, getSkill],
   );
 
   /**

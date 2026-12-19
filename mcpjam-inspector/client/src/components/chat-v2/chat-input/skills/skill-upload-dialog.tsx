@@ -1,6 +1,5 @@
 import { useState, useRef, useCallback, useMemo } from "react";
 import { Loader2, Upload, FolderOpen, File, X } from "lucide-react";
-import { useConvexAuth } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Dialog,
@@ -9,14 +8,11 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@mcpjam/design-system/dialog";
-import {
-  uploadSkillFolder,
-  type SkillsSource,
-} from "@/lib/apis/mcp-skills-api";
+import type { SkillsSource } from "@/lib/apis/mcp-skills-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import type { SkillResult } from "./skill-types";
 import { isValidSkillName } from "../../../../../../shared/skill-types";
 import { readSkillDocument } from "../../../../../../shared/skill-document";
-import { useProjectMembers } from "@/hooks/useProjects";
 import { track } from "@/lib/analytics";
 
 interface SkillUploadDialogProps {
@@ -67,6 +63,8 @@ export function SkillUploadDialog({
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isCloud = source?.kind === "cloud";
+  const { skills, useProjectMemberRole } = useClientPageServices();
+  const { uploadSkillFolder } = skills;
 
   /**
    * Which tier this member can actually write to.
@@ -87,12 +85,15 @@ export function SkillUploadDialog({
    * (closed) by every chat input, and an ungated query would hold a standing
    * Convex subscription per mounted composer.
    */
-  const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
-  const { canManageMembers: canManageShared, isLoading: roleLoading } =
-    useProjectMembers({
-      isAuthenticated: isAuthenticated && open && isCloud,
-      projectId: source?.kind === "cloud" ? source.projectId : null,
-    });
+  const {
+    isAuthenticated,
+    authLoading,
+    canManageMembers: canManageShared,
+    roleLoading,
+  } = useProjectMemberRole(
+    source?.kind === "cloud" ? source.projectId : null,
+    open && isCloud,
+  );
   /**
    * The role hasn't come back yet, so the tier is not yet knowable.
    *

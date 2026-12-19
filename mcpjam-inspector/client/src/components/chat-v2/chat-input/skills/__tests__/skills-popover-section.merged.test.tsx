@@ -13,7 +13,14 @@
  * reads through and what gets stamped onto the selection. A row that read
  * through the ambient source would return the other half's content.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { withPageServices } from "@/test/page-services";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockListSkills, mockGetSkill, mockTrack } = vi.hoisted(() => ({
@@ -22,16 +29,20 @@ const { mockListSkills, mockGetSkill, mockTrack } = vi.hoisted(() => ({
   mockTrack: vi.fn(),
 }));
 
-vi.mock("@/lib/apis/mcp-skills-api", () => ({
-  listSkills: (...args: unknown[]) => mockListSkills(...args),
-  getSkill: (...args: unknown[]) => mockGetSkill(...args),
-}));
-
 const mockListServerSkills = vi.fn(async () => ({ skills: [] as unknown[] }));
-vi.mock("@/lib/apis/server-skills-api", () => ({
-  listServerSkills: (...args: unknown[]) => mockListServerSkills(...args),
-  getServerSkill: vi.fn(),
-}));
+
+// The picker lists and reads skills through its page's services.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      skills: {
+        listSkills: (...args) => mockListSkills(...args),
+        getSkill: (...args) => mockGetSkill(...args),
+        listServerSkills: (...args) => mockListServerSkills(...args),
+        getServerSkill: vi.fn(),
+      },
+    }),
+  });
 
 vi.mock("@/lib/analytics", () => ({
   track: (...args: unknown[]) => mockTrack(...args),

@@ -67,7 +67,11 @@ function ownedDocumentServices(
   const cached = projectId ? documentHosts.get(handle) : undefined;
   if (cached?.key === key && cached.html === html) return cached.services;
   const documentHost = projectId
-    ? createSandboxViewServices(() => true, () => ({ projectId, serverId }))
+    ? createSandboxViewServices(
+        host.services.authFetch,
+        () => true,
+        () => ({ projectId, serverId }),
+      )
     : host.services;
   const prepareView = documentHost?.prepareSandboxView;
   const releaseView = documentHost?.releaseSandboxView;

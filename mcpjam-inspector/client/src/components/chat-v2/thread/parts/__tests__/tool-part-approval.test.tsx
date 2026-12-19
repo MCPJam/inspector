@@ -17,6 +17,7 @@ import {
 vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
 import { useForwardedWidgetCalls } from "../../use-forwarded-widget-calls";
 import { authFetch } from "@/lib/session-token";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 
 vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
 
@@ -379,7 +380,7 @@ describe("ToolPart approval expansion", () => {
       api = useForwardedWidgetCalls("chat", true, "parent");
       return <>{api.approvals}</>;
     }
-    render(<Harness />);
+    render(<Harness />, { wrapper: InspectorPageServices });
     let outcome!: Promise<unknown>;
     act(() => {
       outcome = api

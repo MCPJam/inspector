@@ -11,7 +11,8 @@ import {
 } from "./use-plugin-onboarding";
 import { useWorkspaceSettings } from "./use-workspace-settings";
 import { useAppContext, withAppContext } from "./use-app-context";
-import { withAppMessages, prepareNewAppMessage } from "./app-message";
+import { withAppMessages } from "./app-message";
+import { createThreadAppApi, prepareNewAppMessage } from "./inspector-apps";
 import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
 import type { ContextAttachment } from "../chat-v2/chat-input/attachments/context-attachment-chip";
@@ -58,7 +59,6 @@ import type { WidgetHost, MCPAppsRendererProps } from "@mcpjam/widget-react";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import { useWidgetHost } from "@/components/chat-v2/thread/mcp-apps/use-widget-host";
 import {
-  createThreadAppApi,
   ThreadAppError,
   type ThreadAppApi,
   type ThreadAppToolResult,

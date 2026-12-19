@@ -129,8 +129,7 @@ import {
   getScenarioHostFamily,
   type ScenarioHostStyle,
 } from "@/lib/scenario-client-style";
-import { useCreditBalance } from "@/hooks/useCreditBalance";
-import { authFetch } from "@/lib/session-token";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 const VOICE_TRANSCRIPTION_MODEL = "openai/whisper-1";
 // Sit just above the proxy/backend 55s ceiling so the client never gives up on
@@ -754,10 +753,9 @@ export function ChatInput({
   const [voiceInputState, setVoiceInputState] =
     useState<VoiceInputState>("idle");
   const [voiceInputError, setVoiceInputError] = useState<string | null>(null);
-  const { balance: creditBalance } = useCreditBalance({ includeGuests: true });
-  const voiceSecondsRemaining = creditBalance
-    ? creditBalance.voiceSecondsRemaining
-    : null;
+  const { authFetch, useCreditBalance } = useClientPageServices();
+  const creditBalance = useCreditBalance();
+  const voiceSecondsRemaining = creditBalance?.voiceSecondsRemaining;
   const voiceRecordingCapSeconds =
     voiceSecondsRemaining == null
       ? VOICE_GLOBAL_MAX_SECONDS
@@ -1183,6 +1181,7 @@ export function ChatInput({
       }
     },
     [
+      authFetch,
       voiceInputAuthHeaders,
       voiceInputContext?.accessVersion,
       voiceInputContext?.scenarioId,
