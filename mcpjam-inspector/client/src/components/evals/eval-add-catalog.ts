@@ -39,6 +39,7 @@ import {
 } from "@mcpjam/sdk/predicates";
 import {
   PREDICATE_KIND_LABELS,
+  UNOFFERED_ASSERTION_KINDS,
   type PredicateKind,
 } from "@/shared/predicate-kinds";
 import { WIDGET_ASSERTION_LABELS, type WidgetAssertion } from "@/shared/steps";
@@ -93,7 +94,15 @@ export type EvalAddEntry = {
   advisory: boolean;
   choice: EvalAddChoice;
 };
-const predicateIcons: Record<PredicateKind, LucideIcon> = {
+/** Offered once its editor lands; see `UNOFFERED_ASSERTION_KINDS`. */
+type OfferedWidgetKind = Exclude<WidgetAssertion["kind"], "viewToolReturned">;
+const isOfferedWidgetKind = (
+  kind: WidgetAssertion["kind"],
+): kind is OfferedWidgetKind => kind !== "viewToolReturned";
+const predicateIcons: Record<
+  Exclude<PredicateKind, "viewContextSent">,
+  LucideIcon
+> = {
   toolDescriptionsPresent: FileJson,
   toolAnnotationsPresent: FileJson,
   toolNamesUnique: FileJson,
@@ -133,7 +142,7 @@ const predicateIcons: Record<PredicateKind, LucideIcon> = {
   serverAsked: ShieldQuestionMark,
   approvalDecided: UserCheck,
 };
-const widgetIcons: Record<WidgetAssertion["kind"], LucideIcon> = {
+const widgetIcons: Record<OfferedWidgetKind, LucideIcon> = {
   textVisible: Type,
   elementVisible: Eye,
   elementHidden: EyeOff,
@@ -166,30 +175,37 @@ export const EVAL_ADD_CATALOG: EvalAddEntry[] = [
     advisory: false,
     choice: { kind: "route-check", routeKind },
   })),
-  ...(Object.keys(PREDICATE_KIND_LABELS) as PredicateKind[]).map(
-    (predicateKind): EvalAddEntry => ({
-      key: `check:${predicateKind}`,
-      label: PREDICATE_KIND_LABELS[predicateKind],
-      section: ASSERTION_SECTIONS[libraryCategoryOfKind(predicateKind)],
-      Icon: predicateIcons[predicateKind],
-      scope: isTurnScopablePredicateKind(predicateKind)
-        ? "inline"
-        : "whole-run",
-      advisory: isObservationPredicateKind(predicateKind),
-      choice: { kind: "check", predicateKind },
-    }),
-  ),
-  ...(Object.keys(WIDGET_ASSERTION_LABELS) as WidgetAssertion["kind"][]).map(
-    (widgetKind): EvalAddEntry => ({
-      key: `widget:${widgetKind}`,
-      label: WIDGET_ASSERTION_LABELS[widgetKind],
-      section: ASSERTION_SECTIONS.userValue,
-      Icon: widgetIcons[widgetKind],
-      scope: "inline",
-      advisory: false,
-      choice: { kind: "widget-check", widgetKind },
-    }),
-  ),
+  ...(Object.keys(PREDICATE_KIND_LABELS) as PredicateKind[])
+    .filter(
+      (kind): kind is keyof typeof predicateIcons =>
+        !UNOFFERED_ASSERTION_KINDS.has(kind),
+    )
+    .map(
+      (predicateKind): EvalAddEntry => ({
+        key: `check:${predicateKind}`,
+        label: PREDICATE_KIND_LABELS[predicateKind],
+        section: ASSERTION_SECTIONS[libraryCategoryOfKind(predicateKind)],
+        Icon: predicateIcons[predicateKind],
+        scope: isTurnScopablePredicateKind(predicateKind)
+          ? "inline"
+          : "whole-run",
+        advisory: isObservationPredicateKind(predicateKind),
+        choice: { kind: "check", predicateKind },
+      }),
+    ),
+  ...(Object.keys(WIDGET_ASSERTION_LABELS) as WidgetAssertion["kind"][])
+    .filter(isOfferedWidgetKind)
+    .map(
+      (widgetKind): EvalAddEntry => ({
+        key: `widget:${widgetKind}`,
+        label: WIDGET_ASSERTION_LABELS[widgetKind],
+        section: ASSERTION_SECTIONS.userValue,
+        Icon: widgetIcons[widgetKind],
+        scope: "inline",
+        advisory: false,
+        choice: { kind: "widget-check", widgetKind },
+      }),
+    ),
 ];
 
 /**

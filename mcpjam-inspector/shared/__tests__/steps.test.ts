@@ -202,6 +202,20 @@ describe("TestStep schema", () => {
         },
       },
       {
+        label: "assert/viewToolReturned",
+        step: {
+          id: "x",
+          kind: "assert",
+          assertion: {
+            kind: "viewToolReturned",
+            toolName: "t",
+            viewToolName: "read_view",
+            contains: "x",
+            within: 500,
+          },
+        },
+      },
+      {
         label: "locator/role",
         step: {
           id: "x",

@@ -27,6 +27,7 @@ import {
 
 import { argMatch } from "./argMatcher.js";
 import { judgeClientDecisions } from "./client-decisions.js";
+import { judgeViewContext } from "./view-context.js";
 import { checkRole } from "./policy.js";
 import { isTurnScopablePredicateKind } from "./types.js";
 import { validateAgainstSchema } from "./schema-validation.js";
@@ -1234,6 +1235,13 @@ export function evaluatePredicate(
     case "serverAsked":
     case "approvalDecided": {
       const verdict = judgeClientDecisions(predicate, transcript);
+      return verdict.passed
+        ? pass(predicate, verdict.reason)
+        : fail(predicate, verdict.reason);
+    }
+
+    case "viewContextSent": {
+      const verdict = judgeViewContext(predicate, transcript);
       return verdict.passed
         ? pass(predicate, verdict.reason)
         : fail(predicate, verdict.reason);

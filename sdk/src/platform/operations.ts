@@ -63,7 +63,11 @@ import { opaqueIdSchema } from "../contract/identity.js";
 import { caseCreateSourceSchema } from "../contract/case-source.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
 import { toolApprovalsSchema } from "../contract/tool-approvals.js";
-import { evalRunModeSchema, type EvalRunMode } from "../contract/steps.js";
+import {
+  evalRunModeSchema,
+  TOOL_CALL_ENTRYPOINTS,
+  type EvalRunMode,
+} from "../contract/steps.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
   GATE_WAIVER_REASON_NOTICE,
@@ -5323,6 +5327,7 @@ const stepInputSchema = z
         approval: z.enum(["approve", "deny"]).optional(),
         expectedQuestions: z.number().int().min(1).max(20).optional(),
         renderTimeoutMs: z.number().int().positive().optional(),
+        entrypoint: z.enum(TOOL_CALL_ENTRYPOINTS).optional(),
       })
       .passthrough(),
     z

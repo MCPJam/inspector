@@ -36,6 +36,10 @@ import {
 
 import { z } from "zod";
 import type { EvalMatchOptions } from "../matchers.js";
+import {
+  serverAskedAnswerSchema,
+  type ServerAskedAnswer,
+} from "./client-decisions.js";
 import type { CheckPolicy } from "./policy.js";
 
 /**
@@ -133,14 +137,15 @@ export type Predicate = (
   /**
    * A server asked the person a question whose message contains
    * `messageContains`, at least `minCount` times (default 1), from `server`
-   * when set. Reads `clientDecisions`; fails closed when the iteration
-   * recorded none.
+   * when set, counting only questions answered as `answer` says when set.
+   * Reads `clientDecisions`; fails closed when the iteration recorded none.
    */
   | {
       type: "serverAsked";
       server?: string;
       messageContains: string;
       minCount?: number;
+      answer?: ServerAskedAnswer;
     }
   /**
    * A tool call on `toolName` (from `server` when set) was decided
@@ -356,6 +361,17 @@ export type Predicate = (
    * metadata" and never "truncated".
    */
   | { type: "fullPageHasContinuation"; toolName?: string }
+  /**
+   * The context an App's view added to a model request (from `toolName`'s
+   * view when set) contains `needle`. Case-insensitive unless set. Reads
+   * `viewContext`; fails closed when the iteration recorded none.
+   */
+  | {
+      type: "viewContextSent";
+      toolName?: string;
+      needle: string;
+      caseSensitive?: boolean;
+    }
 ) &
   CheckPolicy;
 
@@ -758,6 +774,7 @@ export const predicateUnion = z.discriminatedUnion("type", [
     server: z.string().min(1).optional(),
     messageContains: z.string().min(1).max(500),
     minCount: z.number().int().positive().optional(),
+    answer: serverAskedAnswerSchema.optional(),
     ...checkPolicyShape,
   }),
   z.object({
@@ -884,6 +901,13 @@ export const predicateUnion = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fullPageHasContinuation"),
     toolName: z.string().min(1).optional(),
+    ...checkPolicyShape,
+  }),
+  z.object({
+    type: z.literal("viewContextSent"),
+    toolName: z.string().min(1).optional(),
+    needle: z.string().min(1).max(MAX_NEEDLE_CHARS),
+    caseSensitive: z.boolean().optional(),
     ...checkPolicyShape,
   }),
 ]);
@@ -1185,6 +1209,8 @@ export type TranscriptClientDecision =
       tool?: string;
       message: string;
       outcome: "accepted" | "declined" | "cancelled";
+      /** The form values sent, as recorded: a secret keeps its placeholder. */
+      content?: Record<string, unknown>;
       /** No saved reply fit, so the run left its recorded script here. */
       offRecording?: boolean;
     }
@@ -1196,6 +1222,16 @@ export type TranscriptClientDecision =
       /** No saved rule fit, or the rule's cap was used up. */
       offRecording?: boolean;
     };
+
+/** The context one App view added to one model request. */
+export type TranscriptViewContext = {
+  promptIndex?: number;
+  /** The tool whose call rendered the view. */
+  toolName?: string;
+  text: string;
+  /** True when `text` was cut short for storage. */
+  truncated?: boolean;
+};
 
 export type IterationTranscript = {
   /** Ordered tool calls across all turns of the iteration. */
@@ -1228,6 +1264,11 @@ export type IterationTranscript = {
    * order. Absent ⇒ the decision predicates fail closed.
    */
   clientDecisions?: TranscriptClientDecision[];
+  /**
+   * What App views added to model requests: one entry per view per request.
+   * Absent ⇒ `viewContextSent` fails closed.
+   */
+  viewContext?: TranscriptViewContext[];
   /** Complete raw catalog snapshot for each selected server, including pages. */
   toolDeclarations?: TranscriptToolDeclaration[];
   /**

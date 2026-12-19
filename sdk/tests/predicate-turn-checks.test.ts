@@ -152,6 +152,7 @@ describe("TURN_SCOPABLE_PREDICATE_KINDS", () => {
       noDestructiveToolCalled: "a turn slice carries no tool inventory",
       serverAsked: "a turn slice carries no client decisions",
       approvalDecided: "a turn slice carries no client decisions",
+      viewContextSent: "a turn slice carries no view context",
     };
     expect([...TURN_SCOPABLE_PREDICATE_KINDS].sort()).toEqual(
       (PREDICATE_KINDS as readonly string[])

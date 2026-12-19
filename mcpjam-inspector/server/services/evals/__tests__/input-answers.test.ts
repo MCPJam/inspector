@@ -664,6 +664,8 @@ describe("a reply that names a project secret", () => {
       // The dialog shown, the decision and the exchange all keep the placeholder.
       expect(presented).toHaveBeenCalledOnce();
       expect(decisions.decisions).toHaveLength(1);
+      // What a `serverAsked` answer check compares: the sent values, as recorded.
+      expect(decisions.decisions[0]).toMatchObject({ content: { pin: "{{secret:PIN}}" } });
       const recorded = JSON.stringify({
         exchanges: resolver.exchanges,
         decisions: decisions.decisions,

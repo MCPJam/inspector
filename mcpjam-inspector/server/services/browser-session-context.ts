@@ -71,7 +71,12 @@ import {
   type ScriptedWidgetCheck,
   type StepAssertion,
 } from "@/shared/scripted-steps";
-import type { InteractAction, WidgetAssertion } from "@/shared/steps";
+import {
+  VIEW_TOOL_CHECK_UNSUPPORTED,
+  type DomWidgetAssertion,
+  type InteractAction,
+  type WidgetAssertion,
+} from "@/shared/steps";
 import {
   buildComputerUseTools,
   resolveComputerUseToolVersion,
@@ -234,7 +239,7 @@ export function interactActionToScriptedStep(
  * `WidgetAssertion` (it is a transcript `Predicate`), so it never reaches here.
  */
 export function widgetAssertionToStepAssertion(
-  assertion: WidgetAssertion,
+  assertion: DomWidgetAssertion,
 ): StepAssertion {
   switch (assertion.kind) {
     case "textVisible":
@@ -1399,6 +1404,9 @@ export async function createBrowserSessionContext(
       toolName: string,
       assertion: WidgetAssertion,
     ): Promise<WidgetStepOutcome> {
+      if (assertion.kind === "viewToolReturned") {
+        return { ok: false, reason: VIEW_TOOL_CHECK_UNSUPPORTED };
+      }
       const toolCallId = widgetForTool(toolName);
       if (!toolCallId) {
         return {

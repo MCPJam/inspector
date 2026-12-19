@@ -5,17 +5,21 @@
 import type { Predicate } from "@/shared/eval-matching";
 import {
   DECLARED_OUTPUT_SCHEMA,
+  describeAnswer as describeSavedAnswer,
   describeMatchExpectation,
   isObservationPredicateKind,
   isTurnScopablePredicateKind,
   OBSERVATION_PREDICATE_KINDS,
   parseMatchPath,
   TURN_SCOPABLE_PREDICATE_KINDS,
+  type ServerAskedAnswer,
 } from "@mcpjam/sdk/predicates";
 
 export { isObservationPredicateKind, OBSERVATION_PREDICATE_KINDS };
 
 export type PredicateKind = Predicate["type"];
+/** The canonical name for {@link PredicateKind} (docs/evals-vocabulary-consolidation.md). */
+export type AssertionKind = PredicateKind;
 
 /**
  * What a failing assertion does to the iteration, as the UI names it.
@@ -83,6 +87,7 @@ export const PREDICATE_KIND_LABELS: Record<PredicateKind, string> = {
   // ── Response: what the server answered with ─────────────────────────────
   toolLatencyUnder: "Tool call under N ms",
   toolResultContains: "Tool result contains…",
+  viewContextSent: "View context sent to the model…",
   toolResultMatches: "Tool output matches regex",
   toolResultMatchesSchema: "Tool result matches schema…",
   toolResultSizeUnder: "Tool result under N bytes",
@@ -156,6 +161,7 @@ export const PREDICATE_KIND_ORDER: PredicateKind[] = [
   "toolLatencyUnder",
   "toolResultSizeUnder",
   "toolResultContains",
+  "viewContextSent",
   "toolResultMatches",
   "toolResultMatchesSchema",
   "toolErrorNamesInput",
@@ -168,6 +174,13 @@ export const PREDICATE_KIND_ORDER: PredicateKind[] = [
   "noDeprecatedToolCalled",
   "noDestructiveToolCalled",
 ];
+
+/**
+ * Kinds the contract accepts that no Add menu offers yet, because their
+ * editors come in a later change. A saved one still reads, labels and grades.
+ */
+export const UNOFFERED_ASSERTION_KINDS: ReadonlySet<AssertionKind> =
+  new Set<AssertionKind>(["viewContextSent"]);
 
 export const SYNTHETIC_MONITOR_KINDS: ReadonlySet<PredicateKind> = new Set([
   "widgetRendered",
@@ -320,6 +333,8 @@ export function blankPredicate(kind: PredicateKind): Predicate {
       return { type: "toolLatencyUnder", ms: 3000 };
     case "toolResultContains":
       return { type: "toolResultContains", needle: "" };
+    case "viewContextSent":
+      return { type: "viewContextSent", needle: "" };
     // No `toolName`: omitted means every tool's results, and the editor's
     // "Any tool" is that omission. Defaults stay unwritten, for the reason
     // given at `toolInputMatches` below.
@@ -440,10 +455,12 @@ export function formatCriterion(
     case "widgetRendered":
     case "widgetNoConsoleErrors":
       return predicate.toolName ? `${base} (${predicate.toolName})` : base;
-    case "serverAsked":
-      return predicate.messageContains
-        ? `Server asked "${predicate.messageContains}"${predicate.server ? ` (${predicate.server})` : ""}`
-        : base;
+    case "serverAsked": {
+      if (!predicate.messageContains) return base;
+      const asked = `Server asked "${predicate.messageContains}"${predicate.server ? ` (${predicate.server})` : ""}`;
+      const answer = describeAnswer(predicate.answer);
+      return answer ? `${asked}, answered ${answer}` : asked;
+    }
     case "approvalDecided":
       return predicate.toolName
         ? `${predicate.toolName} ${predicate.decision === "denied" ? "denied" : "approved"}`
@@ -464,6 +481,8 @@ export function formatCriterion(
       return predicate.toolName
         ? `${predicate.toolName} result contains "${predicate.needle ?? ""}"`
         : `A tool result contains "${predicate.needle ?? ""}"`;
+    case "viewContextSent":
+      return `View context sent to the model${predicate.toolName ? ` from ${predicate.toolName}` : ""} contains "${predicate.needle ?? ""}"`;
     case "toolResultMatchesSchema":
       if (predicate.schema === DECLARED_OUTPUT_SCHEMA) {
         return predicate.toolName
@@ -495,6 +514,17 @@ export function formatCriterion(
     default:
       return base;
   }
+}
+
+/** `accept with part = "washer"`, or `undefined` for a row without a usable answer. */
+function describeAnswer(answer: unknown): string | undefined {
+  if (!answer || typeof answer !== "object") return undefined;
+  const { action, fields } = answer as { action?: unknown; fields?: unknown };
+  if (typeof action !== "string") return undefined;
+  return describeSavedAnswer({
+    action,
+    fields: fields && typeof fields === "object" ? fields : undefined,
+  } as ServerAskedAnswer);
 }
 
 /** A pattern as a reader sees it — `/Idea/i` — cut so eight stay one line. */
@@ -567,6 +597,7 @@ export function filterKindsForMenu(
   const allowedSet = allowed ? new Set(allowed) : null;
   return kinds.filter(
     (kind) =>
+      !UNOFFERED_ASSERTION_KINDS.has(kind) &&
       (syntheticMonitorsEnabled || !SYNTHETIC_MONITOR_KINDS.has(kind)) &&
       (!allowedSet || allowedSet.has(kind)),
   );

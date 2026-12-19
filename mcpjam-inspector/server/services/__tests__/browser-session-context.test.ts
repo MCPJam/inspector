@@ -1358,6 +1358,29 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect(assertCallArg.priorWidgetToolCalls).toEqual([checkoutCall]);
   });
 
+  it("fails a view tool check cleanly until this build can run one", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({
+      mcpClientManager: managerWithWidget(),
+    });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    harnessInstances[0]!.getMountedWidgetId.mockReturnValue("tc-1");
+    runScriptedStepImpl.mockClear();
+    await expect(
+      ctx.evaluateWidgetAssertion("create_view", {
+        kind: "viewToolReturned",
+        toolName: "create_view",
+        viewToolName: "read_view",
+        contains: "Checkout",
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      reason: "MCPJam can't run view tool checks yet.",
+    });
+    expect(runScriptedStepImpl).not.toHaveBeenCalled();
+  });
+
   it("waits up to 15 s for a late app before an interact step, then fails", async () => {
     rendered();
     const ctx = await createBrowserSessionContext({

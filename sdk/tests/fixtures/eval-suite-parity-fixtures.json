@@ -977,6 +977,98 @@
           ]
         }
       ]
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "App views — opened from the App sidebar, view tool checks, view context and an answered question",
+      "__why": "EFTW-130: a toolCall opened from the client's own UI (entrypoint, with empty arguments), what the App's view tool returned (by fields and by text), what its view sent to the model, and a question counted only when answered with these values. Every surface must accept all four or an App case can't be saved anywhere but here.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {},
+              "entrypoint": "global"
+            },
+            {
+              "id": "step-2",
+              "kind": "assert",
+              "assertion": {
+                "kind": "viewToolReturned",
+                "toolName": "show_parts",
+                "viewToolName": "read_view",
+                "arguments": {
+                  "page": 1
+                },
+                "fields": {
+                  "selected": [
+                    "cad://parts/washer-m6"
+                  ],
+                  "count": 1
+                }
+              }
+            },
+            {
+              "id": "step-3",
+              "kind": "assert",
+              "assertion": {
+                "kind": "viewToolReturned",
+                "toolName": "show_parts",
+                "viewToolName": "read_view",
+                "contains": "washer"
+              }
+            },
+            {
+              "id": "step-4",
+              "kind": "assert",
+              "assertion": {
+                "type": "viewContextSent",
+                "toolName": "show_parts",
+                "needle": "Selected: washer"
+              }
+            },
+            {
+              "id": "step-5",
+              "kind": "assert",
+              "assertion": {
+                "type": "serverAsked",
+                "messageContains": "Choose a CAD part",
+                "answer": {
+                  "action": "accept",
+                  "fields": {
+                    "part": "cad://parts/washer-m6"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "reject": [
@@ -3357,6 +3449,356 @@
         }
       ],
       "__structural": true
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "toolCall entrypoint with arguments",
+      "__why": "A client opens an App from its own UI without passing anything, so a step that names an entrypoint and arguments describes a call that cannot happen.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {
+                "part": "washer"
+              },
+              "entrypoint": "global"
+            }
+          ]
+        }
+      ],
+      "__structural": false
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "toolCall entrypoint that is not global or thread",
+      "__why": "Only the App sidebar and the conversation panel open an App; any other place is a typo the file should say so about.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {},
+              "entrypoint": "sidebar"
+            }
+          ]
+        }
+      ],
+      "__structural": true
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "viewToolReturned with both fields and contains",
+      "__why": "Exactly one of the two says what the view tool must return; with both, a reader cannot tell which one the check grades.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {},
+              "entrypoint": "global"
+            },
+            {
+              "id": "step-2",
+              "kind": "assert",
+              "assertion": {
+                "kind": "viewToolReturned",
+                "toolName": "show_parts",
+                "viewToolName": "read_view",
+                "fields": {
+                  "count": 1
+                },
+                "contains": "washer"
+              }
+            }
+          ]
+        }
+      ],
+      "__structural": false
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "viewToolReturned with neither fields nor contains",
+      "__why": "A view tool check that names no expected result passes on any answer, so it checks nothing.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {},
+              "entrypoint": "global"
+            },
+            {
+              "id": "step-2",
+              "kind": "assert",
+              "assertion": {
+                "kind": "viewToolReturned",
+                "toolName": "show_parts",
+                "viewToolName": "read_view"
+              }
+            }
+          ]
+        }
+      ],
+      "__structural": false
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "viewToolReturned with empty fields",
+      "__why": "An empty fields object compares nothing and would pass on any result.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {},
+              "entrypoint": "global"
+            },
+            {
+              "id": "step-2",
+              "kind": "assert",
+              "assertion": {
+                "kind": "viewToolReturned",
+                "toolName": "show_parts",
+                "viewToolName": "read_view",
+                "fields": {}
+              }
+            }
+          ]
+        }
+      ],
+      "__structural": false
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "viewContextSent with an empty needle",
+      "__why": "An empty needle is found in any text, so the check would pass whatever the view sent.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {},
+              "entrypoint": "global"
+            },
+            {
+              "id": "step-2",
+              "kind": "assert",
+              "assertion": {
+                "type": "viewContextSent",
+                "needle": ""
+              }
+            }
+          ]
+        }
+      ],
+      "__structural": true
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "serverAsked answer fields with a decline",
+      "__why": "Fields are the values of an accepted form; a declined question sends none, so the check could never count one.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_parts",
+        "name": "CAD parts App"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "cad"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_pick_washer",
+          "title": "Picks a washer in the parts App",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "toolCall",
+              "serverName": "cad",
+              "toolName": "show_parts",
+              "arguments": {},
+              "entrypoint": "global"
+            },
+            {
+              "id": "step-2",
+              "kind": "assert",
+              "assertion": {
+                "type": "serverAsked",
+                "messageContains": "Choose a CAD part",
+                "answer": {
+                  "action": "decline",
+                  "fields": {
+                    "part": "cad://parts/washer-m6"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "__structural": false
     }
   ],
   "roundTrip": [

@@ -424,6 +424,8 @@ export function defaultWidgetAssertion(
       return { kind, toolName, target: { testId: "" }, equals: "" };
     case "widgetToolCalled":
       return { kind, toolName, calledToolName: "" };
+    case "viewToolReturned":
+      return { kind, toolName, viewToolName: "", contains: "" };
   }
 }
 

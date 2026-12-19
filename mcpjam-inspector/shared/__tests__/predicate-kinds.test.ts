@@ -11,6 +11,7 @@ import {
   isObservationPredicateKind,
   PREDICATE_KIND_LABELS,
   PREDICATE_KIND_ORDER,
+  filterKindsForMenu,
   rolesForPredicateKind,
 } from "../predicate-kinds";
 
@@ -157,5 +158,46 @@ describe("toolResultMatches", () => {
         predicate: { type: "toolResultMatches", toolName: "x" } as never,
       }),
     ).toBe("Tool output matches regex (x)");
+  });
+});
+
+describe("App view and answer checks (EFTW-130)", () => {
+  it("labels view context checks with their tool and needle", () => {
+    expect(blankPredicate("viewContextSent")).toEqual({
+      type: "viewContextSent",
+      needle: "",
+    });
+    expect(
+      formatCriterion({ predicate: { type: "viewContextSent", needle: "Lima" } }),
+    ).toBe('View context sent to the model contains "Lima"');
+    expect(
+      formatCriterion({
+        predicate: { type: "viewContextSent", toolName: "show_map", needle: "Lima" },
+      }),
+    ).toBe('View context sent to the model from show_map contains "Lima"');
+  });
+
+  it("says how a question must have been answered", () => {
+    const asked = { type: "serverAsked", messageContains: "Choose a CAD part" } as const;
+    expect(formatCriterion({ predicate: asked })).toBe('Server asked "Choose a CAD part"');
+    expect(
+      formatCriterion({
+        predicate: {
+          ...asked,
+          answer: { action: "accept", fields: { part: "cad://parts/washer-m6", qty: 2 } },
+        },
+      }),
+    ).toBe(
+      'Server asked "Choose a CAD part", answered accept with part = "cad://parts/washer-m6", qty = 2',
+    );
+    expect(
+      formatCriterion({ predicate: { ...asked, answer: { action: "decline" } } }),
+    ).toBe('Server asked "Choose a CAD part", answered decline');
+  });
+
+  it("offers no view context check in an Add menu yet", () => {
+    expect(filterKindsForMenu(PREDICATE_KIND_ORDER, true)).not.toContain(
+      "viewContextSent",
+    );
   });
 });

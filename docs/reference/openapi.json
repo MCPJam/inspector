@@ -35530,6 +35530,7 @@
                     "serverAsked",
                     "toolLatencyUnder",
                     "toolResultContains",
+                    "viewContextSent",
                     "toolResultMatches",
                     "toolResultMatchesSchema",
                     "toolResultSizeUnder",

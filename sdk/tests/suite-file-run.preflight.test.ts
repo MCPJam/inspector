@@ -314,6 +314,32 @@ describe("stage 2 — every selected case is validated before anything runs", ()
     expect(fixture.methods).toEqual([]);
   });
 
+  it("refuses view context checks, which need an App that a local run never opens", async () => {
+    const viewed = `  - id: c_viewed
+    title: viewed
+    steps:
+      - id: s1
+        kind: prompt
+        prompt: Which part is selected?
+      - id: v1
+        kind: assert
+        assertion:
+          type: viewContextSent
+          needle: washer
+    assertions:
+      - type: viewContextSent
+        needle: washer
+`;
+    const error = await refused(suite(viewed));
+    expect(
+      error.details.problems!.map((problem) => [problem.reason, problem.stepId ?? problem.pointer ?? null])
+    ).toEqual([
+      ["viewContextAssertion", "v1"],
+      ["viewContextAssertion", "assertions[0]"],
+    ]);
+    expect(fixture.methods).toEqual([]);
+  });
+
   it("refuses gating checks on tool results or per-call latency, which a local run does not capture", async () => {
     const unmeasured = `  - id: c_results
     title: results and latency
