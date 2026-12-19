@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -37,7 +37,15 @@ const realOrSelf = (target: string) => realpath(target).catch(() => target);
 const isExecutableFile = async (target: string) =>
   (await stat(target).then(
     (info) => info.isFile(),
-    () => false,
+    // An app execution alias such as WindowsApps\python.exe is a link that
+    // stat cannot open, yet Windows runs it.
+    (error: NodeJS.ErrnoException) =>
+      process.platform === "win32" &&
+      error.code === "EACCES" &&
+      lstat(target).then(
+        (info) => info.isSymbolicLink(),
+        () => false,
+      ),
   )) &&
   access(target, constants.X_OK).then(
     () => true,
@@ -79,23 +87,61 @@ export async function checkPluginLaunch(
     return { reason: "working_directory_outside_plugin" };
   }
 
-  // Windows resolves commands through PATHEXT and .cmd shims; there the
-  // spawn's own error names the command.
-  if (process.platform === "win32") return null;
+  const windows = process.platform === "win32";
   // Looked up as the spawn looks it up: from the directory the server runs
   // in, where a relative PATH entry starts and an empty one points.
   const { command } = launch;
-  if (command.includes("/")) {
+  if (command.includes("/") || (windows && command.includes("\\"))) {
+    // Windows has no executable bit to check; there the spawn's own error
+    // names a bundle file that is missing.
+    if (windows) return null;
     return (await isExecutableFile(path.resolve(real, command)))
       ? null
       : { reason: "command_not_executable", command: options.declaredCommand };
   }
-  // The server's environment adds to this process's. With no PATH in either,
-  // the spawn searches the system default, which only it knows.
-  const searchPath = launch.env.PATH ?? process.env.PATH;
-  if (searchPath === undefined) return null;
-  for (const dir of searchPath.split(path.delimiter)) {
-    if (await isExecutableFile(path.resolve(real, dir, command))) return null;
+  // The server's environment adds to this process's. Windows ignores case in
+  // variable names, but the transport's merge does not, so a server's `Path`
+  // can sit beside this process's `PATH`. cross-spawn searches the last one,
+  // and cmd.exe, which it falls back to, searches `PATH`: either can launch.
+  const env: NodeJS.ProcessEnv = windows
+    ? {
+        PATH: process.env.PATH,
+        PATHEXT: process.env.PATHEXT,
+        ...process.env,
+        ...launch.env,
+      }
+    : { PATH: launch.env.PATH ?? process.env.PATH };
+  // `which` treats an empty PATH as unset and searches this process's PATH.
+  const searchPaths = Object.keys(env)
+    .filter((key) => key.toUpperCase() === "PATH")
+    .map((key) => (windows ? env[key] || process.env.PATH : env[key]))
+    .filter((value) => value !== undefined);
+  // With no PATH in either, the spawn searches the system default, which only
+  // it knows.
+  if (searchPaths.length === 0) return null;
+  let dirs = searchPaths.flatMap((value) => value.split(path.delimiter));
+  let names = [command];
+  if (windows) {
+    // The stdio transport spawns through cross-spawn 7, whose `which` 2 looks
+    // in the working directory first, drops the quotes around a quoted PATH
+    // entry, and finds `uvx` as `uvx.exe` or `uvx.cmd` by trying each suffix
+    // of the server's PATHEXT. When no suffix matches it retries the bare
+    // name, which is how it runs an extensionless shebang script.
+    dirs = [
+      real,
+      ...dirs.map((dir) => (/^".*"$/.test(dir) ? dir.slice(1, -1) : dir)),
+    ];
+    const suffixes = (
+      env.PATHEXT ||
+      process.env.PATHEXT ||
+      ".EXE;.CMD;.BAT;.COM"
+    ).split(";");
+    names = [...suffixes.map((suffix) => command + suffix), command];
+  }
+  for (const dir of dirs) {
+    for (const name of names) {
+      if (await isExecutableFile(path.resolve(real, dir, name))) return null;
+    }
   }
   return { reason: "runtime_not_found", command };
 }
