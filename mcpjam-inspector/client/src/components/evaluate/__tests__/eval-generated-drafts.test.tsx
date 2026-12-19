@@ -466,6 +466,24 @@ it("does not put the model's own contract or JSON parse errors on screen", () =>
   expect(describeEvalDraftError(truncatedError)).toBe(
     "Couldn't generate valid cases from the model's reply. Try generating again.",
   );
+  // Truncated Zod issue arrays (sliced at 2,000 chars by the backend) still
+  // never leak raw JSON on screen.
+  const truncatedZodError =
+    '[{"code":"invalid_type","expected":"object","received":"null","path":["drafts",0,"case"],"message":"Invalid input: expected object, received null"},' +
+    '{"code":"invalid_type","path":["drafts",1,"case"],"message":"' +
+    "x".repeat(2000);
+  expect(
+    describeEvalDraftError(truncatedZodError, { retrying: true }),
+  ).toBe("The model's reply did not match the case contract. Retrying.");
+  expect(describeEvalDraftError(truncatedZodError)).toBe(
+    "Couldn't generate valid cases from the model's reply. Try generating again.",
+  );
+  // Backend capture-failure refusals reach the user verbatim.
+  const backendCaptureRefusal =
+    "Couldn't list tools for Stripe MCP: HTTP 502 Bad Gateway. Check the server connection and try again.";
+  expect(describeEvalDraftError(backendCaptureRefusal)).toBe(
+    backendCaptureRefusal,
+  );
   // Anything written for a person still reaches them verbatim.
   expect(describeEvalDraftError("You cannot import into this suite.")).toBe(
     "You cannot import into this suite.",

@@ -191,6 +191,58 @@ it("reports no read-only tools as a validation error", async () => {
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
 
+it("skips read-only filtering on markdown import when tool capture failed so backend returns the refusal", async () => {
+  mocks.fetchSuiteRunServerSelection.mockResolvedValue({
+    serverIds: ["srv_broken"],
+    serverNames: ["broken-mcp"],
+  });
+  mocks.captureToolSnapshot.mockResolvedValue({
+    toolSnapshot: {
+      servers: [
+        {
+          serverId: "srv_broken",
+          tools: [],
+          captureError: "HTTP 502 Bad Gateway",
+        },
+      ],
+    },
+  });
+  mocks.fetch.mockResolvedValue(
+    Response.json(
+      {
+        code: "tool_snapshot_capture_failed",
+        error:
+          "Couldn't list tools for broken-mcp: HTTP 502 Bad Gateway. Check the server connection and try again.",
+        failedServers: [
+          {
+            serverId: "srv_broken",
+            serverName: "broken-mcp",
+            error: "HTTP 502 Bad Gateway",
+          },
+        ],
+      },
+      { status: 400 },
+    ),
+  );
+  const response = await post(
+    JSON.stringify({
+      ...start,
+      input: {
+        ...start.input,
+        source: "markdown",
+        options: { toolCoverage: "read-only" },
+      },
+    }),
+  );
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.code).toBe("tool_snapshot_capture_failed");
+  expect(body.error).toContain("broken-mcp");
+  expect(body.error).toContain("HTTP 502 Bad Gateway");
+  expect(body.error).not.toContain(NO_READ_ONLY_TOOLS_MESSAGE);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+});
+
 it.each(["read-only", "read-write"] as const)(
   "fails fast with the server name when a generation server is unreachable (%s)",
   async (toolCoverage) => {
