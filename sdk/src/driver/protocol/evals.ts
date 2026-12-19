@@ -170,6 +170,11 @@ const runOptionShape = {
   onProgress: callbackRef.optional(),
   /** Called with the failure report when an iteration fails. */
   onFailure: callbackRef.optional(),
+  /**
+   * Called with each event of the run, in order; the run waits for it only
+   * once it ends, for 10 seconds at most.
+   */
+  onEvent: callbackRef.optional(),
   /** Saves the run's results to MCPJam. */
   mcpjam: reportingConfig.optional(),
 };
@@ -181,6 +186,7 @@ export const evalTestRunOptions = z
 
 /** Internal, or can't cross a process boundary. */
 type RunOptionsOmitted =
+  | "onEvent"
   | "signal"
   | "mcpjamAuth"
   | "surface"
@@ -199,7 +205,7 @@ type _RunOptionPasses = Expect<
   PassesThrough<
     z.infer<typeof evalTestRunOptions>,
     EvalTestRunOptions,
-    "onProgress" | "onFailure"
+    "onProgress" | "onFailure" | "onEvent"
   >
 >;
 

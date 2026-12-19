@@ -180,6 +180,9 @@ const PLAIN_TOOLS = [
   "get_mock_forwarding_policy",
   "set_mock_forwarding_policy",
   "get_eval_coverage",
+  "explore_eval_goals",
+  "review_eval_goals",
+  "decide_eval_goal",
   "plan_eval_benchmark",
   "run_eval_benchmark",
   "pin_eval_benchmark_journey",
@@ -701,6 +704,9 @@ describe("platform tool registration", () => {
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
       "get_eval_coverage",
+      "explore_eval_goals",
+      "review_eval_goals",
+      "decide_eval_goal",
       "plan_eval_benchmark",
       "run_eval_benchmark",
       "pin_eval_benchmark_journey",
@@ -1136,11 +1142,14 @@ describe("platform tool registration", () => {
       "list_projects",
       "get_eval_run",
       "update_eval_case",
+      "review_eval_goals",
+      "decide_eval_goal",
     ]) {
       expect(annotationsOf(name)?.openWorldHint, name).toBe(false);
     }
     for (const name of [
       "list_server_tools",
+      "explore_eval_goals",
       "call_server_tool",
       "run_eval_case",
       "publish_study",

@@ -291,7 +291,6 @@ export async function executeCaseOnEngine(
   const total = planned.testCase.iterations;
   const issues: SuiteFileRunIssue[] = [];
   let billingRefusal: string | undefined;
-  let completed = 0;
   const result = await args
     .engine({
       testCase: planned.testCase,
@@ -319,8 +318,6 @@ export async function executeCaseOnEngine(
           }
           throw error;
         }
-        args.events.emit({ type: "iterationFinish", caseId, completed, total });
-        completed += 1;
       },
     })
     .catch((error: unknown) => {
@@ -421,7 +418,6 @@ export async function executeCaseOnEngine(
     state,
     iterations: evidence,
   };
-  args.events.emit({ type: "iterationFinish", caseId, completed: total, total });
   args.events.emit({ type: "caseFinish", caseId, state });
   return {
     run,

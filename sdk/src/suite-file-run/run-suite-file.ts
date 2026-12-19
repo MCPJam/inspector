@@ -113,6 +113,7 @@ import {
 } from "./auth-challenge-observer.js";
 import { observeIteration, unstartedIteration } from "./trial-observation.js";
 import {
+  EvalObserverErrors,
   EvalRunEvents,
   bindRunEvents,
   suiteFileProgress,
@@ -313,8 +314,19 @@ async function executeSuiteFile(
       "maxSteps was ignored: the cases ran on MCPJam's eval engine, which applies the app's step limit per turn."
     );
   }
+  const eventErrors = new EvalObserverErrors();
   const events = new EvalRunEvents(
-    options.onProgress ? [suiteFileProgress(options.onProgress, warnings)] : []
+    options.onProgress ? [suiteFileProgress(options.onProgress, warnings)] : [],
+    {
+      onEvent: options.onEvent,
+      errors: eventErrors,
+      redact: (text) => secrets.scrub(text),
+    }
+  );
+  events.startRun(
+    options.surface,
+    plan.cases.length,
+    plan.cases.reduce((total, entry) => total + entry.testCase.iterations, 0)
   );
 
   const runController = new AbortController();
@@ -654,6 +666,8 @@ async function executeSuiteFile(
     }
   }
   if (failure !== undefined) {
+    const aborted = runController.signal.aborted;
+    await events.finishRun({ aborted, failure: { error: failure } });
     if (failure instanceof EvalRunStartError) {
       throw new SuiteFileRunError({
         code: failure.code === "CREDENTIALS_MISSING" ? "CREDENTIALS_MISSING"
@@ -685,8 +699,9 @@ async function executeSuiteFile(
   // validates exactly what is emitted, and nothing else is: identity and
   // closed vocabularies cannot carry a secret (see `./secrets.ts`).
   const observed = executed!;
+  let result: SuiteFileRunResult;
   try {
-    return finalize({
+    result = finalize({
       plan,
       executed: {
         ...observed,
@@ -709,6 +724,7 @@ async function executeSuiteFile(
       now,
     });
   } catch (error) {
+    await events.finishRun({ aborted: false, failure: { error } });
     if (!(error instanceof SuiteFileRunError)) throw error;
     throw new SuiteFileRunError({
       code: error.code,
@@ -718,6 +734,19 @@ async function executeSuiteFile(
       details: scrubErrorDetails(secrets, error.details),
     });
   }
+  await events.finishRun({
+    aborted: false,
+    termination: result.termination,
+    passed: result.passed,
+  });
+  // `onEvent` problems are about the caller's callback, not the eval, so the
+  // report leaves them out: it matches a run without the callback.
+  const eventWarnings = eventErrors.errors.map(({ message }) =>
+    secrets.scrub(message)
+  );
+  return eventWarnings.length === 0
+    ? result
+    : { ...result, warnings: [...result.warnings, ...eventWarnings] };
 }
 
 async function executeCases(args: {
