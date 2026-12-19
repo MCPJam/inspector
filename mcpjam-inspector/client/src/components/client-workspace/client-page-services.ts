@@ -101,7 +101,11 @@ export interface ClientPageServices {
  * refuses and a read knows nothing.
  */
 const unavailable = () =>
-  Promise.reject(new Error("This page can't send requests."));
+  Promise.reject(
+    new Error(
+      "Couldn't reach your servers from this page. Open the chat in the Playground to use them.",
+    ),
+  );
 
 const NO_ROLE: ProjectMemberRole = {
   isAuthenticated: false,
