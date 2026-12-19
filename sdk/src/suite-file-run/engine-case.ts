@@ -403,14 +403,10 @@ export async function executeCaseOnEngine(
       caseId,
     });
   }
-  const interrupted = evidence.some(
-    (entry) =>
-      entry.status === "cancelled" ||
-      entry.status === "skipped" ||
-      entry.status === "pending"
-  );
+  const state = evidence.some((entry) => ["cancelled", "skipped", "pending"].includes(entry.status))
+    ? "interrupted"
+    : "completed";
   const snapshot = planned.test.getEvaluationConfigSnapshot();
-  const state = interrupted ? "interrupted" : "completed";
   const run: SuiteFileCaseRun = {
     ...args.base,
     evaluationConfigHash: hash ?? snapshot.hash,
