@@ -73,7 +73,7 @@ import type {
   SuiteFileCaseEngine,
   SuiteFileCaseEngineResult,
 } from "./case-engine.js";
-import { authRequiredIssueMessage, baseCaseRun } from "./case-run-base.js";
+import { authRequiredIssueMessage, baseCaseRun, refusalIssues } from "./case-run-base.js";
 import { executeCaseOnAppEngine, hostConfigFor } from "./engine-case.js";
 import {
   attributingModelFactory,
@@ -1170,33 +1170,7 @@ async function executeCase(args: {
     });
   }
 
-  for (const kind of new Set(refusals)) {
-    if (kind === "credentials") {
-      issues.push({
-        code: "CREDENTIALS_REJECTED",
-        phase: "execution",
-        category: "credentials",
-        message: `The ${model.rail === "mcpjam" ? "MCPJam platform" : `${model.provider} provider`} rejected the credentials for ${model.effectiveModel}; the remaining work was not started.`,
-        caseId,
-      });
-    } else if (kind === "orgPolicy") {
-      issues.push({
-        code: "AI_POLICY_REFUSED",
-        phase: "execution",
-        category: "unsupported",
-        message: `${orgPolicyRefusalMessage(model.effectiveModel, orgPolicyCode)} The remaining work was not started.`,
-        caseId,
-      });
-    } else if (kind === "billing") {
-      issues.push({
-        code: "BILLING_REFUSED",
-        phase: "execution",
-        category: "billing",
-        message: `${model.rail === "mcpjam" ? "MCPJam" : `The ${model.provider} provider`} refused inference for ${model.effectiveModel} for a billing reason (credits, quota or a spend budget); the remaining work was not started.`,
-        caseId,
-      });
-    }
-  }
+  issues.push(...refusalIssues(refusals, model, orgPolicyCode, caseId));
 
   const state = evidence.some(
     (entry) =>

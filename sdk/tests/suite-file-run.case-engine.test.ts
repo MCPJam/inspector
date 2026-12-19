@@ -5,6 +5,8 @@
  * Inspector (`local-run/__tests__/run-case-locally.test.ts`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APICallError, generateText } from "ai";
+import { scriptedModel } from "./support/scripted-model.js";
 import {
   EvalBillingError,
   payEvalIteration,
@@ -250,6 +252,51 @@ describe("runSuiteFile on a case engine", () => {
     ]);
     const billing = result.issues.find((issue) => issue.category === "billing");
     expect(billing?.message).toContain("Platform billing is unavailable.");
+  });
+
+  it("raises the issue a model refusal calls for, as the SDK's own path does", async () => {
+    const { run } = createSuiteFileRunner({
+      createLanguageModel: (model) =>
+        scriptedModel(model, () => ({
+          error: new APICallError({
+            message: "invalid x-api-key",
+            url: "https://api.anthropic.com/v1/messages",
+            requestBodyValues: {},
+            statusCode: 401,
+            isRetryable: false,
+          }),
+        })) as never,
+      // Calls the case's model once, as the app's engine would, and fails.
+      caseEngine: async (input) => {
+        const error = await generateText({ model: input.createModel(), prompt: "Read note 7" }).then(
+          () => "no refusal",
+          (cause: unknown) => String(cause)
+        );
+        return {
+          iterations: [
+            {
+              iterationNumber: 1,
+              status: "failed",
+              passed: false,
+              error,
+              toolCalls: [],
+              usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+              durationMs: 1,
+            },
+          ],
+        };
+      },
+    });
+
+    const result = await run(suite({ iterations: 1 }), options());
+
+    expect(result.termination).toBe("stopped");
+    expect(result.cases[0]?.iterations[0]?.refusal).toBe("credentials");
+    expect(
+      result.issues
+        .filter((issue) => issue.category === "credentials")
+        .map((issue) => issue.code)
+    ).toEqual(["CREDENTIALS_REJECTED"]);
   });
 
   it("names the app's engine even when the engine failed", async () => {

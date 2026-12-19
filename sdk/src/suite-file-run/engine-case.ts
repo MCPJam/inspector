@@ -47,7 +47,7 @@ import {
 } from "./inference.js";
 import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.js";
 import { reportedChallenge } from "./auth-challenge-observer.js";
-import { authRequiredIssueMessage } from "./case-run-base.js";
+import { authRequiredIssueMessage, refusalIssues } from "./case-run-base.js";
 import type { PlannedCase, SuiteFilePlan } from "./preflight.js";
 import type {
   SuiteFileAuthRequired,
@@ -94,7 +94,7 @@ export type ExecuteCaseOnEngineArgs = {
   payIteration?: (iterationNumber: number) => Promise<void>;
   events: EvalRunEvents;
   /** The refusal the case's model calls hit, if any (from the model factory). */
-  refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string };
+  refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string };
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 };
 
@@ -403,6 +403,11 @@ export async function executeCaseOnEngine(
       caseId,
     });
   }
+  // A model refusal raises the issue the SDK's own case path raises; the
+  // metering refusal above already did for billing.
+  if (refusal.kind !== undefined && !(refusal.kind === "billing" && billingRefusal !== undefined)) {
+    issues.push(...refusalIssues([refusal.kind], planned.model, refusal.orgPolicyCode, caseId));
+  }
   const state = evidence.some((entry) => ["cancelled", "skipped", "pending"].includes(entry.status))
     ? "interrupted"
     : "completed";
@@ -484,16 +489,17 @@ export async function executeCaseOnAppEngine(
   const { plan, planned } = args;
   const model = planned.model;
   const connection = args.credentials.mcpjam;
-  const refusal: { kind?: SuiteFileRefusalAttribution; error?: string } = {};
+  const refusal: { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string } = {};
   const buildModel = attributingModelFactory(
     args.buildBaseModel,
     model.rail,
     (kind, error) => {
       if (!isTerminalRefusal(kind)) return;
       refusal.kind ??= kind;
+      if (kind === "orgPolicy") refusal.orgPolicyCode ??= orgPolicyRefusalCode(error);
       refusal.error ??=
         kind === "orgPolicy"
-          ? `${orgPolicyRefusalMessage(model.effectiveModel, orgPolicyRefusalCode(error))} (${refusalMessage(error)})`
+          ? `${orgPolicyRefusalMessage(model.effectiveModel, refusal.orgPolicyCode)} (${refusalMessage(error)})`
           : refusalMessage(error);
       args.onStop(kind);
       args.caseController.abort(new Error(`stopped: ${refusal.error}`));
