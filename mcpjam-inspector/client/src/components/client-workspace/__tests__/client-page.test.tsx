@@ -258,8 +258,9 @@ describe("ClientPage", () => {
     expect(
       screen.getByRole("tablist", { name: "Side panel" }),
     ).toBeInTheDocument();
+    // Outside its provider a part refuses to render.
     expect(() => render(<ClientPageParts.Conversation />)).toThrow(
-      "ClientPageProvider",
+      "This part of the page couldn't load.",
     );
   });
 });
