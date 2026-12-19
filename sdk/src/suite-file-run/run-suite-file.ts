@@ -69,6 +69,12 @@ import {
   type SuiteFileRunProblem,
 } from "./errors.js";
 import { assertImportedToolReferences } from "./import-gate.js";
+import type {
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineResult,
+} from "./case-engine.js";
+import { authRequiredIssueMessage, baseCaseRun } from "./case-run-base.js";
+import { executeCaseOnAppEngine, hostConfigFor } from "./engine-case.js";
 import {
   attributingModelFactory,
   isTerminalRefusal,
@@ -136,15 +142,20 @@ type LanguageModelFactory = (
 /**
  * The runner's injectable seams.
  *
- * @internal For the SDK's and the CLI's own tests: a deterministic model
- * double, a manager factory. There is no production switch, flag or
- * environment variable that reaches these — `runSuiteFile` always uses the
- * real model factory and a fresh manager.
+ * `caseEngine` is how `mcpjam test` runs each case on the MCPJam app's own
+ * eval engine (`@mcpjam/inspector/eval-engine`); without it, cases run on the
+ * SDK's `EvalTest`.
+ *
+ * @internal The rest are for the SDK's and the CLI's own tests: a
+ * deterministic model double, a manager factory. There is no production
+ * switch, flag or environment variable that reaches those — `runSuiteFile`
+ * always uses the real model factory and a fresh manager.
  */
 export type SuiteFileRunnerRuntime = {
   createLanguageModel?: LanguageModelFactory;
   createClientManager?: () => MCPClientManager;
   now?: () => number;
+  caseEngine?: SuiteFileCaseEngine;
 };
 
 /**
@@ -264,6 +275,8 @@ type IterationContext = {
 
 type CaseOutcome = {
   run: SuiteFileCaseRun;
+  /** Set when the case ran on a case engine: the limits it reported. */
+  limits?: SuiteFileCaseEngineResult["limits"];
   observations: EvalTrialObservation[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
@@ -296,6 +309,11 @@ async function executeSuiteFile(
   }
 
   const warnings = [...plan.warnings];
+  if (runtime.caseEngine && options.maxSteps !== undefined) {
+    warnings.push(
+      "maxSteps was ignored: the cases ran on MCPJam's eval engine, which applies the app's step limit per turn."
+    );
+  }
   const eventErrors = new EvalObserverErrors();
   const events = new EvalRunEvents(
     options.onProgress ? [suiteFileProgress(options.onProgress, warnings)] : [],
@@ -615,6 +633,7 @@ async function executeSuiteFile(
       runSignal: runController.signal,
       userSignal: options.signal,
       providerBaseUrls: options.inference.baseUrls,
+      ...(options.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: options.iterationTimeoutMs } : {}),
       events,
       startedAt,
     });
@@ -700,6 +719,7 @@ async function executeSuiteFile(
       },
       snapshot,
       warnings: warnings.map((warning) => secrets.scrub(warning)),
+      onEngine: runtime.caseEngine !== undefined,
       startedAt,
       now,
     });
@@ -742,6 +762,8 @@ async function executeCases(args: {
   runSignal: AbortSignal;
   userSignal: AbortSignal | undefined;
   providerBaseUrls: CreateModelOptions["baseUrls"] | undefined;
+  /** The caller's own iteration timeout, for a case engine. */
+  iterationTimeoutMs?: number;
   events: EvalRunEvents;
   startedAt: number;
 }): Promise<{
@@ -790,60 +812,6 @@ async function executeCases(args: {
   return { outcomes, termination, issues };
 }
 
-function importEvidence(
-  planned: PlannedCase,
-  startedAt: number
-): SuiteFileCaseRun["import"] {
-  const claim = planned.testCase.import;
-  if (!claim || (claim.status !== "exact" && claim.status !== "approximated"))
-    return undefined;
-  const decision = planned.importDecision;
-  return {
-    status: claim.status,
-    ...(claim.sourceCaseKey !== undefined
-      ? { sourceCaseKey: claim.sourceCaseKey }
-      : {}),
-    ...(decision?.status === "approved_approximation"
-      ? {
-          approval: {
-            reason: decision.reason,
-            approvedAt: new Date(startedAt).toISOString(),
-            actor: "local-invocation" as const,
-          },
-        }
-      : {}),
-  };
-}
-
-function baseCaseRun(
-  planned: PlannedCase,
-  startedAt: number
-): Omit<
-  SuiteFileCaseRun,
-  "state" | "iterations" | "evaluationConfigHash" | "scorerIds"
-> {
-  const { testCase, model } = planned;
-  const imported = importEvidence(planned, startedAt);
-  return {
-    caseId: testCase.id,
-    title: testCase.title,
-    ...(testCase.intent !== undefined ? { intent: testCase.intent } : {}),
-    ...(testCase.kind !== undefined ? { kind: testCase.kind } : {}),
-    isNegativeTest: testCase.isNegativeTest,
-    declaredModel: model.declaredModel,
-    ...(model.declaredProvider !== undefined
-      ? { declaredProvider: model.declaredProvider }
-      : {}),
-    effectiveModel: model.effectiveModel,
-    rail: model.rail,
-    provider: model.provider,
-    configuredIterations: testCase.iterations,
-    passThreshold: testCase.passThreshold,
-    judge: planned.judge,
-    ...(imported ? { import: imported } : {}),
-  };
-}
-
 function notStartedCase(
   planned: PlannedCase,
   status: "cancelled" | "skipped",
@@ -869,28 +837,6 @@ function notStartedCase(
   };
 }
 
-/**
- * One line per challenged server and case. Only the challenge's short tokens
- * (`error`, `scope`) are quoted; its free-text description stays on the
- * iteration evidence.
- */
-function authRequiredIssueMessage(
-  first: SuiteFileAuthRequired,
-  challengedIterations: number,
-  totalIterations: number
-): string {
-  const server =
-    first.server !== undefined ? `Server "${first.server}"` : "A target server";
-  const detail = [
-    `${challengedIterations} of ${totalIterations} iteration${totalIterations === 1 ? "" : "s"}`,
-    first.challenge.error,
-    first.challenge.requiredScope !== undefined
-      ? `scope "${first.challenge.requiredScope}"`
-      : undefined,
-  ].filter((part): part is string => part !== undefined);
-  return `${server} asked for sign-in when "${first.toolName}" was called (${detail.join("; ")}). A local run never signs in: bind a credential for ${first.server !== undefined ? `"${first.server}"` : "that server"} and run again.`;
-}
-
 async function executeCase(args: {
   plan: SuiteFilePlan;
   runContext: EvalRunContext;
@@ -904,6 +850,7 @@ async function executeCase(args: {
   runtime: SuiteFileRunnerRuntime;
   runSignal: AbortSignal;
   providerBaseUrls: CreateModelOptions["baseUrls"] | undefined;
+  iterationTimeoutMs?: number;
   startedAt: number;
   events: EvalRunEvents;
   onStop: (kind: SuiteFileRefusalAttribution) => void;
@@ -915,6 +862,20 @@ async function executeCase(args: {
   const forward = () => caseController.abort(args.runSignal.reason);
   args.runSignal.addEventListener("abort", forward, { once: true });
   if (args.runSignal.aborted) forward();
+  if (args.runtime.caseEngine) {
+    try {
+      return await executeCaseOnAppEngine({
+        ...args,
+        engine: args.runtime.caseEngine,
+        caseController,
+        createClientManager: () => args.runtime.createClientManager?.() ?? new MCPClientManager({}, { lazyConnect: true }),
+        base: baseCaseRun(planned, args.startedAt),
+        buildBaseModel: args.runtime.createLanguageModel ?? createModelFromString,
+      });
+    } finally {
+      args.runSignal.removeEventListener("abort", forward);
+    }
+  }
 
   // Contexts in the order EvalTest cloned executors, and by the prompt results
   // each clone returned — the link from an `IterationResult` back to the gate
@@ -1292,6 +1253,8 @@ function finalize(args: {
   executed: Awaited<ReturnType<typeof executeCases>>;
   snapshot: ToolPolicySnapshot | undefined;
   warnings: string[];
+  /** The cases ran on a case engine (the app's), not the SDK's `EvalTest`. */
+  onEngine: boolean;
   startedAt: number;
   now: () => number;
 }): SuiteFileRunResult {
@@ -1354,15 +1317,19 @@ function finalize(args: {
       : plan.host?.json.systemPrompt
         ? "host"
         : "default";
+  // On the app's engine with no host, the case ran on the app's default client.
+  const client = args.onEngine ? hostConfigFor(plan) : plan.host?.json;
   const temperature =
     plan.settings.temperature ??
-    (plan.host ? (plan.host.json.temperature ?? null) : null);
+    (typeof client?.temperature === "number" ? client.temperature : null);
   const clientInfo = plan.host?.connection.clientInfo as
     { name?: unknown; version?: unknown } | undefined;
+  const engineLimits = executed.outcomes.find((outcome) => outcome.limits)?.limits;
   const reportInput = {
     execution: {
       mode: "local" as const,
       engine: "emulated" as const,
+      ...(args.onEngine ? { runner: "mcpjam-app" as const } : {}),
       host: {
         templateId: plan.host?.id ?? null,
         ...(clientInfo && typeof clientInfo.name === "string"
@@ -1398,9 +1365,11 @@ function finalize(args: {
         transport: transportOf(plan.bindings[name]!.config),
       })),
       settings: {
-        concurrency: plan.settings.concurrency,
-        iterationTimeoutMs: plan.settings.iterationTimeoutMs,
-        maxSteps: plan.settings.maxSteps,
+        concurrency:
+          engineLimits?.iterationConcurrency ?? plan.settings.concurrency,
+        iterationTimeoutMs:
+          engineLimits?.iterationTimeoutMs ?? plan.settings.iterationTimeoutMs,
+        maxSteps: engineLimits?.maxStepsPerTurn ?? plan.settings.maxSteps,
         setupTimeoutMs: plan.settings.setupTimeoutMs,
         systemPrompt: systemPromptSource,
         temperature,
