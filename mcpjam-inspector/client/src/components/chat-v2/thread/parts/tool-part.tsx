@@ -28,8 +28,8 @@ import {
 } from "lucide-react";
 import { UITools, ToolUIPart, DynamicToolUIPart } from "ai";
 
-import { track } from "@/lib/analytics";
-import { useLocalComputerEnabled } from "@/hooks/use-local-computer-enabled";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
@@ -54,7 +54,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@mcpjam/design-system/toggle-group";
-import { CspWorkbench, type RecordedWidgetPolicy } from "../csp-workbench";
+import type { RecordedWidgetPolicy } from "../csp-workbench";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { cn } from "@/lib/chat-utils";
 import {
@@ -183,6 +183,7 @@ export function ToolPart({
   keepLiveWidgetDiagnostics?: boolean;
 }) {
   const hasTrackedSkillLoad = useRef(false);
+  const { telemetry, useFeatureFlag } = useClientPageServices();
 
   const label = isDynamicTool(part)
     ? part.toolName
@@ -241,12 +242,12 @@ export function ToolPart({
       state === "output-available"
     ) {
       hasTrackedSkillLoad.current = true;
-      track("skill_loaded", {
+      telemetry.track("skill_loaded", {
         location: "chat_tool_part",
         skill_name: (part as any).input?.name ?? "unknown",
       });
     }
-  }, [state, label, toolCallId, part]);
+  }, [state, label, toolCallId, part, telemetry]);
   const toolState = getToolStateMeta(state);
   const clientRefused = state === "output-error" &&
     "clientRefused" in part && part.clientRefused === true;
@@ -270,7 +271,10 @@ export function ToolPart({
     approvalVisualState === "denied" ||
     state === "output-denied" ||
     respondedDenied;
-  const hideDiagnosticsUI = minimalMode;
+  // The debug tabs, Sandbox included, come only with the devtools handle.
+  const devtools = useClientPageDevtools();
+  const CspWorkbench = devtools?.view("tool-debug-tabs");
+  const hideDiagnosticsUI = minimalMode || !CspWorkbench;
   const hideAppControls = isDenied;
   const [userExpanded, setUserExpanded] = useState(false);
   const isExpanded = !hideDiagnosticsUI && userExpanded;
@@ -314,7 +318,7 @@ export function ToolPart({
   // sandbox-bash tool, which is why nothing renders in that case. The pill is
   // part of the local-engine dark launch: users outside the
   // `local-computer-enabled` rollout see no run-location UI at all.
-  const localComputerEnabled = useLocalComputerEnabled();
+  const localComputerEnabled = useFeatureFlag("local-computer-enabled");
   const runLocation = localComputerEnabled
     ? readToolRunLocation(label, rawResultData)
     : null;
@@ -1056,7 +1060,7 @@ export function ToolPart({
               </span>
             </>
           )}
-          {!hideDiagnosticsUI && allowInlineEdit && (
+          {!hideDiagnosticsUI && allowInlineEdit && devtools?.has("inline-edit") && (
             <>
               {hasWidgetDebugUI && <div className="h-4 w-px bg-border/40" />}
               {renderEditControls()}
@@ -1158,7 +1162,7 @@ export function ToolPart({
                   </div>
                 </div>
               )}
-              {hasWidgetDebug && activeDebugTab === "sandbox" && (
+              {hasWidgetDebug && activeDebugTab === "sandbox" && CspWorkbench && (
                 <CspWorkbench
                   sandboxInfo={
                     widgetDebugInfo.csp
@@ -1177,7 +1181,7 @@ export function ToolPart({
               )}
               {!hasWidgetDebug &&
                 hasRecordedWidgetDebug &&
-                activeDebugTab === "sandbox" && (
+                activeDebugTab === "sandbox" && CspWorkbench && (
                   <CspWorkbench
                     protocol="mcp-apps"
                     recordedPolicy={recordedWidgetDiagnostics}

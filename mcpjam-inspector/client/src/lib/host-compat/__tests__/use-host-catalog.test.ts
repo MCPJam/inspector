@@ -139,7 +139,7 @@ describe("useHostCatalog", () => {
     fetchMock.mockReset();
     trackMock.mockReset();
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    telemetrySpy = vi.spyOn(INSPECTOR_PAGE_SERVICES, "telemetry");
+    telemetrySpy = vi.spyOn(INSPECTOR_PAGE_SERVICES.telemetry, "track");
   });
   afterEach(() => {
     resetHostCatalogForTests();

@@ -10,16 +10,47 @@ import type { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import type { AppTrafficFrame } from "@/lib/app-activity/frame-reader";
 import type { BridgeLogEvent } from "@/lib/server-canvas/apps-bridge-observer";
 import type { CreditBalanceState } from "@/hooks/useCreditBalance";
+import type { ClientFeatureFlagKey } from "@/shared/client-feature-flags";
+
+/** How the surface files a report: what an error tracker indexes. */
+export interface TelemetryReport {
+  level?: "fatal" | "error" | "warning" | "info";
+  /** Searchable labels. */
+  tags?: Record<string, string>;
+  extra?: Record<string, unknown>;
+  /** Groups reports whose stacks are all alike. */
+  fingerprint?: string[];
+}
+
+/** A caught failure's report; `source` names the call site. */
+export type ErrorReport = TelemetryReport & { source: string };
 
 /**
- * Records one product event. The event names are analytics' own, so a sink
- * that forwards to `track` needs no cast, and a sink that takes any string
- * fits too.
+ * Where the page's product events and error reports go, so the page imports
+ * neither analytics nor an error tracker. The event names are analytics'
+ * own, so a sink that forwards to `track` needs no cast.
  */
-export type TelemetrySink = (
-  event: ClientAnalyticsEventName,
-  properties?: Record<string, unknown>,
-) => void;
+export interface TelemetrySink {
+  track: (
+    event: ClientAnalyticsEventName,
+    properties?: Record<string, unknown>,
+  ) => void;
+  /** A failure the page caught. The surface drops a refusal: it isn't a fault. */
+  reportError: (error: unknown, report: ErrorReport) => void;
+  /**
+   * A failure on a path to the person's own MCP server, which the surface
+   * sends only when it may be its own fault rather than that server's.
+   */
+  reportServerFailure: (error: unknown, report: ErrorReport) => void;
+  /** A diagnostic that isn't an error, such as an App's CSP violation. */
+  reportMessage: (message: string, report: TelemetryReport) => void;
+}
+
+/** The flags the page's parts read. A new read joins here, where it's seen. */
+export type ClientPageFlag = Extract<
+  ClientFeatureFlagKey,
+  "skills-enabled" | "local-computer-enabled"
+>;
 
 /** `fetch` for the surface's own API, carrying the person's credentials. */
 export type AuthFetch = (
@@ -73,8 +104,11 @@ export interface ProjectMemberRole {
  * one services object for the page's life, which keeps each hook's order.
  */
 export interface ClientPageServices {
-  /** Where the page's product events go. */
   telemetry: TelemetrySink;
+  /** Tells the person an action failed, in the surface's own notices. */
+  notifyError: (message: string) => void;
+  /** Whether `flag` is on for the person; off while the surface can't say. */
+  useFeatureFlag: (flag: ClientPageFlag) => boolean;
   /** Requests to the surface's own API, with the person's credentials. */
   authFetch: AuthFetch;
   servers: ClientPageServerRequests;
@@ -114,9 +148,19 @@ const NO_ROLE: ProjectMemberRole = {
   roleLoading: false,
 };
 
-/** A surface that provides nothing records nothing and sends nothing. */
+/**
+ * A surface that provides nothing records nothing, sends nothing, shows no
+ * notice and reads every flag as off.
+ */
 const NO_SERVICES: ClientPageServices = {
-  telemetry: () => undefined,
+  telemetry: {
+    track: () => undefined,
+    reportError: () => undefined,
+    reportServerFailure: () => undefined,
+    reportMessage: () => undefined,
+  },
+  notifyError: () => undefined,
+  useFeatureFlag: () => false,
   authFetch: unavailable,
   servers: {
     listResources: unavailable,
@@ -146,7 +190,8 @@ const NO_SERVICES: ClientPageServices = {
   useProjectMemberRole: () => NO_ROLE,
 };
 
-const ClientPageServicesContext =
+/** Exported for class components, which read it as their `contextType`. */
+export const ClientPageServicesContext =
   createContext<ClientPageServices>(NO_SERVICES);
 
 /** Gives the parts below it their surface's services. */

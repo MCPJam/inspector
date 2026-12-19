@@ -99,9 +99,11 @@ import type { PluginIcons } from "@/lib/plugins/plugin-api-types";
 import { useServerIconSources } from "./plugin-icon-directory";
 import {
   ExtensionLaunchHealth,
+  trackLaunchOutcome,
   type ExtensionLaunchObservation,
   type ExtensionLaunchProfile,
 } from "@/lib/extension-launch-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 export interface WorkspaceServer {
   serverId: string;
@@ -307,6 +309,7 @@ export function useThreadAppWorkspace(
     options.launchProfile ?? "chatgpt",
   );
   profileRef.current = options.launchProfile ?? "chatgpt";
+  const { telemetry } = useClientPageServices();
   const api = useMemo(
     () =>
       scope
@@ -326,11 +329,11 @@ export function useThreadAppWorkspace(
       controller: new AbortController(),
       timer: null as ReturnType<typeof setTimeout> | null,
       // H9: one outcome per logical launch for this owner's lifetime.
-      health: new ExtensionLaunchHealth(),
+      health: new ExtensionLaunchHealth(trackLaunchOutcome(telemetry)),
       /** Rows whose failed renewal was already logged. */
       warned: new WeakSet<AppRow>(),
     }),
-    [api],
+    [api, telemetry],
   );
   const { rows, waits, controller } = lifetime;
   const capabilitiesRef = useRef(capabilities);
@@ -1495,6 +1498,7 @@ export function AppRegistration({
   ) => void;
 }) {
   const workspace = useWidgetWorkspace();
+  const { telemetry } = useClientPageServices();
   const rowHandle = row.handle!;
   // The extensions on when the App opened are the ones it negotiated: its
   // handle grants (context, messages, local files, deep links) and the
@@ -1711,6 +1715,7 @@ export function AppRegistration({
           {
             displayBehavior: negotiatedDisplayBehavior,
             projectId: scope.projectId,
+            telemetry,
           },
         ),
         host,
@@ -1736,6 +1741,7 @@ export function AppRegistration({
         isLive: () => !liveSignal.aborted,
         signal: liveSignal,
         profile: () => profile?.() ?? "unknown",
+        telemetry,
         send: (...args) => {
           const send = presentationCallbacks.current.sendMessage;
           if (!send) throw new Error("This App can't send messages here.");
@@ -1777,6 +1783,7 @@ export function AppRegistration({
     negotiatedCapabilities,
     negotiatedDisplayBehavior,
     refuse,
+    telemetry,
   ]);
   // What the bridge is built from is negotiated with the first composition
   // and kept for the App's lifetime (a new client snapshot, theme or toggle

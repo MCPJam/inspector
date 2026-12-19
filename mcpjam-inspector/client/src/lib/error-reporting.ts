@@ -254,22 +254,3 @@ export function reportCaught(error: unknown, options: ReportOptions): void {
     // ignore — see doc comment
   }
 }
-
-/**
- * Report an error caught by a React error boundary, preserving the component
- * stack. `name` identifies which boundary caught it so the ~21 mount sites
- * stay distinguishable in Sentry without editing any of them.
- */
-export function reportBoundaryError(
-  error: unknown,
-  info: { componentStack?: string | null },
-  name?: string,
-): void {
-  reportCaught(error, {
-    source: name ? `react_boundary:${name}` : "react_boundary",
-    extra: {
-      componentStack: info?.componentStack ?? undefined,
-      boundary: name ?? "unnamed",
-    },
-  });
-}

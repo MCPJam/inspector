@@ -84,6 +84,8 @@ import {
   useOwnedModelAppWorkspace,
 } from "@/components/host-workspace/OwnedModelApp";
 import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import type { PlaygroundToolsHandle } from "@/components/playground-tools/playground-tools-handle";
 import { useThreadAppWorkspace } from "@/components/host-workspace/ThreadAppPanel";
 import {
   dismissRail,
@@ -718,6 +720,8 @@ interface PlaygroundMainProps {
    * Playground itself and on the eval preview.
    */
   tester?: TesterChatRules;
+  /** The surface's Playground tools; without it the chat shows none. */
+  devtools?: PlaygroundToolsHandle;
   /**
    * One chat even when the project saved a comparison lineup. Record in the
    * steps editor reads one transcript, and only this chat carries its recorder.
@@ -807,6 +811,7 @@ export function PlaygroundMain({
   recorder,
   syncConversationToUrl = false,
   tester,
+  devtools,
   singleChat = false,
 }: PlaygroundMainProps) {
   const { signUp, user: compareAuthUser } = useInspectorAuth();
@@ -8643,8 +8648,10 @@ export function PlaygroundMain({
   // Parts of the thread that show a policy refusal (the web search tool
   // card) read who is reading it, and the fix, from here.
   return (
-    <OrgAiRefusalHandoffProvider value={refusalHandoff}>
-      <CompareElicitationQueue>{surface}</CompareElicitationQueue>
-    </OrgAiRefusalHandoffProvider>
+    <ClientPageDevtoolsProvider value={devtools}>
+      <OrgAiRefusalHandoffProvider value={refusalHandoff}>
+        <CompareElicitationQueue>{surface}</CompareElicitationQueue>
+      </OrgAiRefusalHandoffProvider>
+    </ClientPageDevtoolsProvider>
   );
 }

@@ -141,7 +141,7 @@ const mockPlaygroundStoreState = {
 };
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), dismiss: vi.fn() } }));
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 
 // ── Module mocks ───────────────────────────────────────────────────────────
 vi.mock(
@@ -323,7 +323,7 @@ const OPENAI_RULES: DisplayBehavior = {
 import type { ThreadAppHandle } from "@/components/host-workspace/thread-app-api";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import { toast } from "sonner";
-import { captureSentryMessage } from "@/lib/sentry";
+import { captureSentryMessage } from "@/lib/sentry-message";
 import {
   registerArtifactUrls,
   resetArtifactUrlsForTests,
