@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { chromium, type Browser } from "playwright";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk";
 import { startFixtureUpstream, type FixtureUpstream } from "../../../test/support/web-clients/fixture-upstream";
 import { startFixtureVendor, type FixtureVendor } from "../../../test/support/web-clients/fixture-vendor";
 import { startStandInEndpoint, type StandInEndpoint } from "../../../test/support/web-clients/stand-in-endpoint";
@@ -110,6 +111,46 @@ function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = env
 }
 
 describe("runWebClientTurn", { timeout: 90_000 }, () => {
+  it("reports the shared wait without taking a window or opening a browser", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    const openBrowser = vi.spyOn(env, "openBrowser");
+    const request = vi.spyOn(desk, "request").mockResolvedValue({
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: 0, runId: "earlier" },
+    });
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const result = await turn(ALLOW, env);
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      version: 1,
+      servers: [{ serverId: "orders", approval: ALLOW }],
+    }));
+    expect(result).toMatchObject({
+      ok: false,
+      grantFailure: { reason: "connector_busy", holding: { runId: "earlier" } },
+    });
+    expect(env.turnGate.open).not.toHaveBeenCalled();
+    expect(openBrowser).not.toHaveBeenCalled();
+  });
+
+  it("reports an unsettled send without closing the shared connector", async () => {
+    const { desk, clock, holds } = fixtureDesk();
+    clock.advance(Date.now());
+    const env = environment();
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    env.pageModule = {
+      ...createFixtureWebPageModule(vendor.url),
+      async send() { throw new Error("Disconnected during send"); },
+    };
+    const result = await turn(ALLOW, env);
+    expect(result).toMatchObject({
+      ok: false, failure: { kind: "send_ambiguous" }, releasePending: "sending",
+    });
+    expect(holds.has("conn-orders")).toBe(true);
+    expect(env.turnGate.close).not.toHaveBeenCalled();
+  });
+
   it("opens a window per connector, reads the ledger and matches calls by tool use id", async () => {
     const result = await turn();
     expect(result.ok).toBe(true);
