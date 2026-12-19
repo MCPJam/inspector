@@ -61,8 +61,12 @@ const PageSessionContext = createContext<PageSession | null>(null);
 
 function usePageSession(): PageSession {
   const page = useContext(PageSessionContext);
+  // A part rendered outside ClientPageProvider: a wiring mistake, which a
+  // person would only ever see through an error boundary.
   if (!page)
-    throw new Error("Render client page parts inside ClientPageProvider.");
+    throw new Error(
+      "This part of the page couldn't load. Reload the page to try again.",
+    );
   return page;
 }
 
