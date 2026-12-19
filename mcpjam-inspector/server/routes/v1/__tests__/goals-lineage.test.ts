@@ -96,6 +96,7 @@ const runRow = (snapshot: Record<string, unknown>) => ({
 const CREATE = {
   personaId: "persona_1",
   goal: "Delete the note named Q3",
+  environmentIds: ["env_1"],
   iterations: 1,
   maxTurns: 6,
 };

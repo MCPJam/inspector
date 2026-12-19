@@ -2155,6 +2155,7 @@ contract:MAX_CHECKED_SCHEMA_BYTES	app-internal
 contract:MAX_CODE_EVALUATORS	not-applicable undocumented
 contract:MAX_CODE_SCRIPTS_TOTAL_BYTES	not-applicable undocumented
 contract:MAX_CODE_SCRIPT_BYTES	app-internal
+contract:MAX_ENVIRONMENTS_PER_JOURNEY	app-internal
 contract:MAX_ERROR_LENGTH	not-applicable undocumented
 contract:MAX_EVIDENCE_ENTRIES	not-applicable undocumented
 contract:MAX_EVIDENCE_ENTRY_LENGTH	not-applicable undocumented
@@ -2197,16 +2198,26 @@ contract:MAX_SCRIPTED_WAIT_MS	app-internal
 contract:MAX_SERVER_FACTS_PRECHECKS	not-applicable undocumented
 contract:MAX_SERVER_FACTS_RELATED	not-applicable undocumented
 contract:MAX_SERVER_FACTS_SERVERS	not-applicable undocumented
+contract:MAX_SESSIONS_PER_TARGET	app-internal
 contract:MAX_SUITE_FILE_CASES	not-applicable undocumented
 contract:MAX_SUITE_FILE_TITLE_CHARS	not-applicable undocumented
 contract:MAX_SUSPECTED_CONDITION_FIELD_PATH_CHARS	not-applicable undocumented
 contract:MAX_SUSPECTED_CONDITION_REMEDIATION_CHARS	not-applicable undocumented
+contract:MAX_SWARM_ENVIRONMENTS	app-internal
+contract:MAX_SWARM_ITERATIONS	app-internal
+contract:MAX_SWARM_MAX_TURNS	app-internal
 contract:MAX_TEST_STEPS	app-internal
 contract:MAX_TOOL_APPROVALS	app-internal
 contract:MAX_TOOL_APPROVAL_ARGUMENTS_CHARS	app-internal
 contract:MAX_TOOL_APPROVAL_TIMES	app-internal
+contract:MAX_TURNS	app-internal
 contract:MINTED_ID_ENTROPY_CHARS	not-applicable undocumented
 contract:MIN_IDENTIFIER_LENGTH	not-applicable undocumented
+contract:MIN_SESSIONS_PER_TARGET	app-internal
+contract:MIN_SWARM_ENVIRONMENTS	app-internal
+contract:MIN_SWARM_ITERATIONS	app-internal
+contract:MIN_SWARM_MAX_TURNS	app-internal
+contract:MIN_TURNS	app-internal
 contract:NEXT_ACTION_BY_FAILURE_CATEGORY	not-applicable undocumented
 contract:NO_TOOL_PATH_KEY	app-internal
 contract:PAGINATION_ARG_KEYS	not-applicable undocumented
@@ -2273,6 +2284,7 @@ contract:SUSPECTED_CONDITION_CONFIDENCE_LABELS	app-internal
 contract:SUSPECTED_CONDITION_LABELS	app-internal
 contract:SUSPECTED_CONDITION_SKIP_REASONS	not-applicable undocumented
 contract:SWARM_ATTEMPT_STATUSES	not-applicable undocumented
+contract:SWARM_ENVIRONMENTS_RANGE_ERROR	app-internal
 contract:SWARM_FINDING_BASES	not-applicable undocumented
 contract:SWARM_FINDING_BASIS_LABELS	not-applicable undocumented
 contract:SWARM_FINDING_CHAIN_STAGE_BASES	not-applicable undocumented
@@ -2289,6 +2301,7 @@ contract:SWARM_FINDING_SUMMARY_KIND_LABELS	not-applicable undocumented
 contract:SWARM_FINDING_TONES	not-applicable undocumented
 contract:SWARM_FINDING_TONE_OF_DISPOSITION	app-internal
 contract:SWARM_GRADING_STATES	not-applicable undocumented
+contract:SWARM_MAX_TURNS_RANGE_ERROR	app-internal
 contract:SWARM_REPORT_CONTRACT_VERSION	not-applicable undocumented
 contract:SWARM_SESSION_LIFECYCLES	not-applicable undocumented
 contract:SWARM_SESSION_TRIAL_STATUSES	not-applicable undocumented
@@ -2731,6 +2744,7 @@ contract:swarmAttemptLifecycle	app-internal
 contract:swarmExecutionBudgetsSchema	not-applicable undocumented
 contract:swarmGraderRoleSchema	not-applicable undocumented
 contract:swarmGradingReadinessSchema	not-applicable undocumented
+contract:swarmIterationsRangeError	app-internal
 contract:swarmJourneyFindingSchema	not-applicable undocumented
 contract:swarmJourneyFindingsJobSchema	not-applicable undocumented
 contract:swarmJourneyFindingsSchema	app-internal

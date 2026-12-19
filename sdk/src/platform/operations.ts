@@ -63,6 +63,17 @@ import { opaqueIdSchema } from "../contract/identity.js";
 import { caseCreateSourceSchema } from "../contract/case-source.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
 import { toolApprovalsSchema } from "../contract/tool-approvals.js";
+import {
+  MAX_SWARM_ENVIRONMENTS,
+  MAX_SWARM_ITERATIONS,
+  MAX_SWARM_MAX_TURNS,
+  MIN_SWARM_ENVIRONMENTS,
+  MIN_SWARM_ITERATIONS,
+  MIN_SWARM_MAX_TURNS,
+  SWARM_ENVIRONMENTS_RANGE_ERROR,
+  SWARM_MAX_TURNS_RANGE_ERROR,
+  swarmIterationsRangeError,
+} from "../contract/swarm-limits.js";
 import { evalRunModeSchema, type EvalRunMode } from "../contract/steps.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
@@ -13776,54 +13787,77 @@ const swarmNameField = z
     `name: must be at most ${SWARM_NAME_MAX_CHARS} characters`
   );
 
-const createGoalInput = z.object({
-  project: z
-    .string()
-    .trim()
-    .min(1)
-    .optional()
-    .describe(PROJECT_SELECTOR_DESCRIPTION),
-  goal: goalTextField.describe(
-    "What the persona is trying to accomplish. Drives the whole run."
-  ),
-  persona: z.string().trim().min(1).describe("Persona id to run as."),
-  name: goalNameField.optional(),
-  swarm: z
-    .string()
-    .trim()
-    .min(1)
-    .optional()
-    .describe("Swarm container id. Authoring provenance only."),
-  compose: swarmComposeInput.optional(),
-  environmentIds: z
-    .array(z.string().min(1))
-    .min(1)
-    .max(10)
-    .optional()
-    .describe("Environments to fan out across, in order."),
-  iterations: z
+function swarmIterationsField(field: "iterations" | "sessionsPerTarget") {
+  const message = swarmIterationsRangeError(field);
+  return z
     .number()
-    .int()
-    .min(1)
-    .max(100)
-    .describe(
-      "Sessions per target. TOTAL sessions = targets x this, and the total is what spends."
+    .int(message)
+    .min(MIN_SWARM_ITERATIONS, message)
+    .max(MAX_SWARM_ITERATIONS, message);
+}
+
+const swarmMaxTurnsField = z
+  .number()
+  .int(SWARM_MAX_TURNS_RANGE_ERROR)
+  .min(MIN_SWARM_MAX_TURNS, SWARM_MAX_TURNS_RANGE_ERROR)
+  .max(MAX_SWARM_MAX_TURNS, SWARM_MAX_TURNS_RANGE_ERROR);
+
+const swarmEnvironmentIdsField = z
+  .array(z.string().min(1))
+  .min(MIN_SWARM_ENVIRONMENTS, SWARM_ENVIRONMENTS_RANGE_ERROR)
+  .max(MAX_SWARM_ENVIRONMENTS, SWARM_ENVIRONMENTS_RANGE_ERROR);
+
+const createGoalInput = z
+  .object({
+    project: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(PROJECT_SELECTOR_DESCRIPTION),
+    goal: goalTextField.describe(
+      "What the persona is trying to accomplish. Drives the whole run."
     ),
-  maxTurns: z.number().int().min(1).max(200),
-  setupWrites: z
-    .boolean()
-    .optional()
-    .describe(
-      "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Use a test account."
+    persona: z.string().trim().min(1).describe("Persona id to run as."),
+    name: goalNameField.optional(),
+    swarm: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("Swarm container id. Authoring provenance only."),
+    compose: swarmComposeInput.optional(),
+    environmentIds: swarmEnvironmentIdsField
+      .optional()
+      .describe(
+        "Environments to fan out across, in order (1-10). Required unless compose is set."
+      ),
+    iterations: swarmIterationsField("iterations").describe(
+      "Sessions per target (1-5). TOTAL sessions = targets x this, and the total is what spends."
     ),
-  judge: goalJudgeInput
-    .optional()
-    .describe(
-      "The goal-completion judge that grades each session against the goal. Omit it for the managed defaults (enabled, automatic, the default judge model)."
-    ),
-  ...goalLineageCreateInputShape,
-  idempotencyKey: z.string().trim().min(1).max(200).optional(),
-});
+    maxTurns: swarmMaxTurnsField,
+    setupWrites: z
+      .boolean()
+      .optional()
+      .describe(
+        "Attempt prerequisite creation with creation-like tools annotated non-destructive; requests prefixed names and leaves created data. Off unless set. Use a test account."
+      ),
+    judge: goalJudgeInput
+      .optional()
+      .describe(
+        "The goal-completion judge that grades each session against the goal. Omit it for the managed defaults (enabled, automatic, the default judge model)."
+      ),
+    ...goalLineageCreateInputShape,
+    idempotencyKey: z.string().trim().min(1).max(200).optional(),
+  })
+  .refine(
+    (value) =>
+      (value.environmentIds?.length ?? 0) > 0 || value.compose !== undefined,
+    {
+      message:
+        "Provide environmentIds (at least one environment ID) or compose.",
+    }
+  );
 
 export type CreateGoalInput = z.infer<typeof createGoalInput>;
 export type CreateGoalResult = {
@@ -13882,12 +13916,14 @@ export const createGoalOperation: PlatformOperation<
 const updateGoalInput = goalSelectorInput.extend({
   name: goalNameField.optional(),
   goal: goalTextField.optional(),
-  environmentIds: z
-    .union([z.array(z.string().min(1)).min(1), z.null()])
+  environmentIds: swarmEnvironmentIdsField
+    .nullable()
     .optional()
-    .describe("null clears the fan-out and returns the goal to its hosts."),
-  iterations: z.number().int().min(1).max(100).optional(),
-  maxTurns: z.number().int().min(1).max(200).optional(),
+    .describe(
+      "Replace the fan-out (1-10). null clears the fan-out for legacy host-based goals only."
+    ),
+  iterations: swarmIterationsField("iterations").optional(),
+  maxTurns: swarmMaxTurnsField.optional(),
   setupWrites: z
     .boolean()
     .optional()
@@ -13928,27 +13964,58 @@ export const updateGoalOperation: PlatformOperation<
       { client, signal, onScopeResolved },
       input.project
     );
-    const goal_ = await client.updateGoal(
-      {
-        projectId: project.id,
-        goalId,
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.goal !== undefined ? { goal: input.goal } : {}),
-        ...(input.environmentIds !== undefined
-          ? { environmentIds: input.environmentIds }
-          : {}),
-        ...(input.iterations !== undefined
-          ? { iterations: input.iterations }
-          : {}),
-        ...(input.maxTurns !== undefined ? { maxTurns: input.maxTurns } : {}),
-        ...(input.setupWrites !== undefined
-          ? { setupWrites: input.setupWrites }
-          : {}),
-        ...(input.judge !== undefined ? { judge: input.judge } : {}),
-        ...pickGoalLineage(input),
-      },
-      { signal }
-    );
+    let goal_: PlatformGoal;
+    try {
+      goal_ = await client.updateGoal(
+        {
+          projectId: project.id,
+          goalId,
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.goal !== undefined ? { goal: input.goal } : {}),
+          ...(input.environmentIds !== undefined
+            ? { environmentIds: input.environmentIds }
+            : {}),
+          ...(input.iterations !== undefined
+            ? { iterations: input.iterations }
+            : {}),
+          ...(input.maxTurns !== undefined ? { maxTurns: input.maxTurns } : {}),
+          ...(input.setupWrites !== undefined
+            ? { setupWrites: input.setupWrites }
+            : {}),
+          ...(input.judge !== undefined ? { judge: input.judge } : {}),
+          ...pickGoalLineage(input),
+        },
+        { signal }
+      );
+    } catch (error) {
+      if (
+        input.environmentIds === null &&
+        error instanceof Error &&
+        (error.message.includes("Cannot clear environmentIds") ||
+          error.message.includes("Clearing environments needs at least one host"))
+      ) {
+        const message =
+          "Cannot clear environmentIds on an environment-only goal; pass at least one ID in environmentIds to replace targets.";
+        if (error instanceof PlatformApiError) {
+          throw new PlatformApiError(message, error.code, {
+            status: error.status,
+            ...(error.details !== undefined ? { details: error.details } : {}),
+            ...(error.retryAfter !== undefined
+              ? { retryAfter: error.retryAfter }
+              : {}),
+            ...(error.endpoint !== undefined ? { endpoint: error.endpoint } : {}),
+            ...(error.codeSource !== undefined
+              ? { codeSource: error.codeSource }
+              : {}),
+            ...(error.requestId !== undefined
+              ? { requestId: error.requestId }
+              : {}),
+          });
+        }
+        throw operationInputError(message);
+      }
+      throw error;
+    }
     return { project: toSelectedProjectInfo(project), goal: goal_ };
   },
 };
@@ -15659,20 +15726,13 @@ const createJourneyInput = z.object({
     .min(1)
     .optional()
     .describe("Swarm container id. Authoring provenance only."),
-  environmentIds: z
-    .array(z.string().min(1))
-    .min(1)
-    .optional()
-    .describe("Environments to fan out across, in order."),
-  sessionsPerTarget: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .describe(
-      "Sessions per target. TOTAL sessions = targets x this, and the total is what spends."
-    ),
-  maxTurns: z.number().int().min(1).max(200),
+  environmentIds: swarmEnvironmentIdsField.describe(
+    "Environments to fan out across, in order (1-10)."
+  ),
+  sessionsPerTarget: swarmIterationsField("sessionsPerTarget").describe(
+    "Sessions per target (1-5). TOTAL sessions = targets x this, and the total is what spends."
+  ),
+  maxTurns: swarmMaxTurnsField,
   setupWrites: z
     .boolean()
     .optional()
@@ -15741,12 +15801,14 @@ export const createJourneyOperation: PlatformOperation<
 const updateJourneyInput = journeySelectorInput.extend({
   name: goalNameField.optional(),
   goal: goalTextField.optional(),
-  environmentIds: z
-    .union([z.array(z.string().min(1)).min(1), z.null()])
+  environmentIds: swarmEnvironmentIdsField
+    .nullable()
     .optional()
-    .describe("null clears the fan-out and returns the journey to its hosts."),
-  sessionsPerTarget: z.number().int().min(1).max(100).optional(),
-  maxTurns: z.number().int().min(1).max(200).optional(),
+    .describe(
+      "Replace the fan-out (1-10). null clears the fan-out for legacy host-based journeys only."
+    ),
+  sessionsPerTarget: swarmIterationsField("sessionsPerTarget").optional(),
+  maxTurns: swarmMaxTurnsField.optional(),
   setupWrites: z
     .boolean()
     .optional()
@@ -15930,28 +15992,20 @@ const createSwarmInput = z.object({
     .describe(PROJECT_SELECTOR_DESCRIPTION),
   name: swarmNameField,
   description: z.string().max(SWARM_DESCRIPTION_MAX_CHARS).optional(),
-  environmentIds: z.array(z.string().min(1)).min(1).optional(),
+  environmentIds: swarmEnvironmentIdsField.optional(),
   // `create_swarm` keeps its name through the goal rename, so it has no
   // deprecated twin to hold the old field spelling. It takes both until GA
   // instead: `iterations` canonically, `sessionsPerTarget` as the pre-rename
   // alias, exactly one of them.
-  iterations: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
+  iterations: swarmIterationsField("iterations")
     .optional()
     .describe(
-      "Sessions per target for goals authored here. TOTAL sessions = targets x this, and the total is what spends."
+      "Sessions per target (1-5) for goals authored here. TOTAL sessions = targets x this, and the total is what spends."
     ),
-  sessionsPerTarget: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
+  sessionsPerTarget: swarmIterationsField("sessionsPerTarget")
     .optional()
-    .describe("Deprecated spelling of iterations."),
-  maxTurns: z.number().int().min(1).max(200),
+    .describe("Deprecated spelling of iterations (1-5)."),
+  maxTurns: swarmMaxTurnsField,
   setupWrites: z
     .boolean()
     .optional()
@@ -16025,25 +16079,15 @@ const updateSwarmInput = swarmSelectorInput.extend({
   description: z
     .union([z.string().max(SWARM_DESCRIPTION_MAX_CHARS), z.null()])
     .optional(),
-  environmentIds: z
-    .union([z.array(z.string().min(1)).min(1), z.null()])
-    .optional(),
+  environmentIds: swarmEnvironmentIdsField.nullable().optional(),
   // Both spellings, exactly one of them — see `createSwarmInput`.
-  iterations: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
+  iterations: swarmIterationsField("iterations")
     .optional()
-    .describe("Sessions per target for goals authored here."),
-  sessionsPerTarget: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
+    .describe("Sessions per target (1-5) for goals authored here."),
+  sessionsPerTarget: swarmIterationsField("sessionsPerTarget")
     .optional()
-    .describe("Deprecated spelling of iterations."),
-  maxTurns: z.number().int().min(1).max(200).optional(),
+    .describe("Deprecated spelling of iterations (1-5)."),
+  maxTurns: swarmMaxTurnsField.optional(),
   setupWrites: z
     .boolean()
     .optional()
