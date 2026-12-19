@@ -884,6 +884,70 @@ describe("v1 project environment routes", () => {
     });
   });
 
+  describe("page", () => {
+    const PAGE = {
+      startUrl: "https://shop.example.com/",
+      approvedTools: ["webmcp:search"],
+    };
+    const ENV = "/api/v1/projects/p1/environments";
+
+    it("forwards a page on create and returns the stored one", async () => {
+      convexMutationMock.mockResolvedValue({ ...ENV_ROW, page: PAGE });
+      const res = await request("POST", ENV, {
+        body: { name: "Shop", hostId: "h1", page: PAGE },
+      });
+      expect(res.status).toBe(201);
+      expect(
+        mutationArgs("projectEnvironments:createEnvironment").page,
+      ).toEqual(PAGE);
+      expect(((await res.json()) as { page?: unknown }).page).toEqual(PAGE);
+    });
+
+    it("PATCH: a page replaces, null clears, and either may be the only field", async () => {
+      convexMutationMock.mockResolvedValue(ENV_ROW);
+      await request("PATCH", `${ENV}/env1`, {
+        body: { expectedRevision: 3, page: PAGE },
+      });
+      expect(
+        mutationArgs("projectEnvironments:updateEnvironment").page,
+      ).toEqual(PAGE);
+      convexMutationMock.mockClear();
+      await request("PATCH", `${ENV}/env1`, {
+        body: { expectedRevision: 3, page: null },
+      });
+      expect(
+        mutationArgs("projectEnvironments:updateEnvironment").page,
+      ).toBeNull();
+    });
+
+    it("refuses an approved tool that is not written webmcp:<name> (400)", async () => {
+      const res = await request("POST", ENV, {
+        body: {
+          name: "Shop",
+          hostId: "h1",
+          page: { startUrl: PAGE.startUrl, approvedTools: ["search"] },
+        },
+      });
+      expect(res.status).toBe(400);
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+
+    it("reports the capability only when the backend publishes it", async () => {
+      mockQuery({
+        "projectEnvironments:getCapabilities": { environmentPage: true },
+      });
+      const on = await request("GET", `${ENV}/capabilities`);
+      expect(
+        ((await on.json()) as { environmentPage?: boolean }).environmentPage,
+      ).toBe(true);
+      mockQuery({ "projectEnvironments:getCapabilities": {} });
+      const off = await request("GET", `${ENV}/capabilities`);
+      expect(
+        ((await off.json()) as { environmentPage?: boolean }).environmentPage,
+      ).toBe(false);
+    });
+  });
+
   describe("store-once selections", () => {
     const LEGACY = { source: "legacy", modelId: "llama3" };
 

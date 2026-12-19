@@ -2998,6 +2998,7 @@ export async function prepareEvalRun(
     deduped: runWasDeduped,
     status: existingRunStatus,
     executionBudgets: runExecutionBudgets,
+    environmentPage: runEnvironmentPage,
     githubCredentialPolicy,
     hostConfig: runHostConfigSnapshot,
     pluginVersions: runEnvironmentPluginVersions = [],
@@ -3563,6 +3564,8 @@ export async function prepareEvalRun(
       // placeholder. Absent for a legacy (non-environment) run, which grants
       // no secrets at all.
       ...(environmentId ? { projectEnvironmentId: environmentId } : {}),
+      // The page the launch froze; each hosted iteration opens it first.
+      ...(runEnvironmentPage ? { environmentPage: runEnvironmentPage } : {}),
       ...(pinnedSkillSource ? { pinnedSkillSource } : {}),
       ...(toolPolicy ? { toolPolicy } : {}),
       // The SAME object, never a copy — see `extraHeaders` on the request type.

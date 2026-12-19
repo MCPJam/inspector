@@ -212,6 +212,7 @@ export async function prepareSuiteReplayFromRun(
       // A replay names no mode; the backend keeps the source run's.
       mode: runMode,
       executionBudgets: runExecutionBudgets,
+      environmentPage: runEnvironmentPage,
     } = await startSuiteRunWithRecorder({
       convexClient,
       suiteId: replayMetadata.suiteId,
@@ -395,6 +396,8 @@ export async function prepareSuiteReplayFromRun(
                 "Replaying this run does not carry its Project Environment through to the runner. Update the backend and retry." }),
           ...(replayToolPolicy ? { toolPolicy: replayToolPolicy } : {}),
           pinnedSkillSource: frozenSkills.pinnedSkillSource,
+          // The page the replay run froze, opened as a fresh launch opens it.
+          environmentPage: runEnvironmentPage,
         });
       },
       cleanup,

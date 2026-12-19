@@ -126,6 +126,7 @@ type EnvironmentRow = {
   /** Internal (Convex) name for the sandbox-image pin — public DTOs expose it
    *  as `sandboxImageId`, matching the SDK's `PlatformImage` vocabulary. */
   computerEnvironmentId?: string;
+  page?: EnvironmentPage;
   revision: number;
   archivedAt?: number;
   createdAt: number;
@@ -215,6 +216,7 @@ function toEnvironmentDto(row: EnvironmentRow) {
     ...(row.computerEnvironmentId !== undefined
       ? { sandboxImageId: row.computerEnvironmentId }
       : {}),
+    ...(row.page !== undefined ? { page: row.page } : {}),
     revision: row.revision,
     // Presence is the live/archived signal; `archived` is derived so callers
     // don't have to know that.
@@ -457,6 +459,18 @@ const skillSelectionSchema = z.strictObject({
 
 const pluginVersionIdsSchema = z.array(z.string().trim().min(1)).min(1);
 
+/**
+ * The public page this environment's evals open before their first turn
+ * (EFTW-128). The backend owns the URL rules (https, public host, no
+ * credentials) and stores one normalized spelling.
+ */
+const environmentPageSchema = z.strictObject({
+  startUrl: z.string().trim().min(1).max(2048),
+  approvedTools: z.array(z.string().regex(/^webmcp:.+/)).max(64).optional(),
+  allowInteraction: z.boolean().optional(),
+});
+type EnvironmentPage = z.infer<typeof environmentPageSchema>;
+
 /** A body field that must name one Convex document. */
 const convexIdSchema = z
   .string()
@@ -527,6 +541,7 @@ const createEnvironmentSchema = z.strictObject({
   /** Public name for the internal `computerEnvironmentId` pin; must be a
    *  project-shared image (backend rejects personal drafts). */
   sandboxImageId: z.string().trim().min(1).optional(),
+  page: environmentPageSchema.optional(),
 }).superRefine(refineSelectionMatchesModel);
 
 /**
@@ -554,6 +569,7 @@ const updateEnvironmentSchema = z
     secretSelection: secretSelectionSchema.nullable().optional(),
     pluginVersionIds: pluginVersionIdsSchema.nullable().optional(),
     sandboxImageId: z.string().trim().min(1).nullable().optional(),
+    page: environmentPageSchema.nullable().optional(),
   })
   .refine(
     (value) =>
@@ -566,10 +582,11 @@ const updateEnvironmentSchema = z
       value.skillSelection !== undefined ||
       value.secretSelection !== undefined ||
       value.pluginVersionIds !== undefined ||
-      value.sandboxImageId !== undefined,
+      value.sandboxImageId !== undefined ||
+      value.page !== undefined,
     {
       message:
-        "Provide at least one of `name`, `description`, `hostId`, `serverAttachmentId`, `modelId`, `modelSelection`, `skillSelection`, `secretSelection`, `pluginVersionIds`, or `sandboxImageId` to update.",
+        "Provide at least one of `name`, `description`, `hostId`, `serverAttachmentId`, `modelId`, `modelSelection`, `skillSelection`, `secretSelection`, `pluginVersionIds`, `sandboxImageId`, or `page` to update.",
     },
   )
   .superRefine(refineSelectionMatchesModel);
@@ -650,6 +667,7 @@ environments.get(
       ephemeralEnvironmentLaunch?: boolean;
       skillVersionPins?: boolean;
       secretGrants?: boolean;
+      environmentPage?: boolean;
     } = {};
     try {
       capabilities =
@@ -698,6 +716,8 @@ environments.get(
       // has to ask before offering it. `=== true` for the same reason too —
       // absence is a no, never an assumption.
       secretGrants: capabilities.secretGrants === true,
+      // Whether an environment may name the page its evals open.
+      environmentPage: capabilities.environmentPage === true,
     });
   },
 );
@@ -1012,6 +1032,7 @@ environments.patch(
     // `null` forwards as null (clear), omitted stays absent (unchanged).
     if (body.sandboxImageId !== undefined)
       updateArgs.computerEnvironmentId = body.sandboxImageId;
+    if (body.page !== undefined) updateArgs.page = body.page;
 
     const convexClient = createConvexClient(token);
     let updated: EnvironmentRow;

@@ -24,6 +24,7 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
+import { environmentPageFromLaunch } from "./environment-page.js";
 import { inputAnswersSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
@@ -1506,6 +1507,8 @@ export const startSuiteRunWithRecorder = async ({
       ?.executionBudgets ?? response?.executionBudgets) as
       | ResolvedExecutionBudgets
       | undefined,
+    /** The page each hosted iteration opens first (EFTW-128), as launched. */
+    environmentPage: environmentPageFromLaunch(response),
     githubCredentialPolicy: response?.githubCredentialPolicy as
       | "no_customer_credentials"
       | "suite_credentials"

@@ -204,6 +204,22 @@ it("passes the saved Claude client and frozen environment to the shared executor
   expect(runEvalSuiteWithAiSdkMock.mock.calls[0]?.[0]).not.toHaveProperty("projectEnvironmentUnresolvedReason");
 });
 
+it("opens the page the replay run froze, as a fresh launch does", async () => {
+  const environmentPage = { startUrl: "https://shop.example.com/", allowInteraction: true };
+  startSuiteRunWithRecorderMock.mockResolvedValueOnce({
+    runId: "page-replay", recorder: { id: "recorder" },
+    config: { tests: [], environment: { servers: ["srv"] } },
+    hostConfig: { harness: undefined }, gradingEngine: undefined,
+    environmentRef: { environmentId: "frozen-environment" },
+    environmentPage,
+  } as any);
+  const prepared = await prepareSuiteReplayFromRun({
+    convexClient: convexClient(), convexAuthToken: "token", sourceRunId: "source",
+  });
+  await prepared.execute();
+  expect(runEvalSuiteWithAiSdkMock).toHaveBeenCalledWith(expect.objectContaining({ environmentPage }));
+});
+
 it.each(["execution", "harness", "policy"] as const)("refuses replay when %s admission fails, before any model runs", async gate => {
   admission.failed.mockClear();
   if (gate === "policy") admission.policy.mockReturnValueOnce("Policy cannot be enforced" as never);
