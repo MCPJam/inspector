@@ -334,11 +334,21 @@ export function toCliError(
     // script can wait instead of parsing prose.
     const refusal = describePlatformRefusal(error);
     if (refusal) {
+      const hasStructuredRefusal =
+        error.details?.refusal &&
+        typeof error.details.refusal === "object" &&
+        !Array.isArray(error.details.refusal) &&
+        (error.details.refusal as { version?: unknown }).version === 2;
       return cliError(
         error.code,
         `${error.message} ${platformRefusalHint(refusal)}`,
         1,
-        withRequestId({ ...(error.details ?? {}), refusal }, error.requestId),
+        withRequestId(
+          hasStructuredRefusal
+            ? { ...(error.details ?? {}), platformRefusal: refusal }
+            : { ...(error.details ?? {}), refusal },
+          error.requestId,
+        ),
       );
     }
     const hint = feedbackHint(error, context.command);

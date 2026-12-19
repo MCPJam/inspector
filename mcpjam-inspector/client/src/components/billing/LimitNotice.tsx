@@ -1,0 +1,362 @@
+import { useState } from "react";
+import { AlertTriangle, Check, CircleAlert, Clock } from "lucide-react";
+import { Alert } from "@mcpjam/design-system/alert";
+import { Button } from "@mcpjam/design-system/button";
+import { cn } from "@mcpjam/design-system/cn";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@mcpjam/design-system/dialog";
+import { toast } from "@/lib/toast";
+import {
+  resolveLimitPresentation,
+  type LimitNoticeSurface,
+  type LimitRefusal,
+  type LimitViewerContext,
+  type ResolvedLimitMove,
+} from "@/shared/limit-refusal";
+import { CooldownRetryButton } from "./CooldownRetryButton";
+import { JamIllustration } from "./JamIllustration";
+
+export interface LimitNoticeProps {
+  refusal: LimitRefusal;
+  viewer: LimitViewerContext;
+  surface: Exclude<LimitNoticeSurface, "toast">;
+  onAction?: (move: ResolvedLimitMove) => void;
+  onDismiss?: () => void;
+  /** Keep dialog inline in Storybook so screenshots capture it without portal clipping. */
+  inlineDialogPreview?: boolean;
+  /** Freeze countdown timers for deterministic snapshots. */
+  pauseCountdown?: boolean;
+  className?: string;
+}
+
+/**
+ * Raises a standard Sonner toast via `@/lib/toast` for background limit stops.
+ * Left-anchored stacked layout: icon + title inline, body copy below, CTA below.
+ */
+export function showLimitToast(
+  refusal: LimitRefusal,
+  viewer: LimitViewerContext,
+  onAction?: (move: ResolvedLimitMove) => void,
+  options?: { duration?: number },
+): string | number {
+  const resolved = resolveLimitPresentation(refusal, viewer);
+  const fn = resolved.tone === "error" ? toast.error : toast.warning;
+  const Icon = resolved.tone === "error" ? CircleAlert : AlertTriangle;
+  const iconTone =
+    resolved.tone === "error" ? "text-destructive" : "text-warning";
+  let toastId: string | number = "";
+  toastId = fn(
+    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+      <Icon className={cn("size-4 shrink-0", iconTone)} aria-hidden />
+      <span>{resolved.title}</span>
+    </span>,
+    {
+      icon: null,
+      duration: options?.duration,
+      description: (
+        <div className="mt-1 flex flex-col items-start gap-2.5 text-left">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {resolved.whatHappened}
+          </p>
+          {resolved.primaryMove &&
+            (resolved.primaryMove.action === "retry_after_wait" ? (
+              <CooldownRetryButton
+                retryAfterMs={resolved.retryAfterMs ?? 0}
+                variant="default"
+                className="h-7 bg-foreground px-2.5 text-xs text-background hover:bg-foreground/90"
+                onRetry={() => {
+                  onAction?.(resolved.primaryMove!);
+                  toast.dismiss(toastId);
+                }}
+              />
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 bg-foreground px-2.5 text-xs text-background hover:bg-foreground/90"
+                onClick={() => {
+                  onAction?.(resolved.primaryMove!);
+                  toast.dismiss(toastId);
+                }}
+              >
+                {resolved.primaryMove.label}
+              </Button>
+            ))}
+        </div>
+      ),
+    },
+  );
+  return toastId;
+}
+
+function ActionControl({
+  move,
+  isPrimary,
+  inAlert,
+  size,
+  retryAfterMs,
+  pauseCountdown,
+  onAction,
+}: {
+  move: ResolvedLimitMove;
+  isPrimary: boolean;
+  inAlert: boolean;
+  size: "sm" | "default";
+  retryAfterMs?: number;
+  pauseCountdown?: boolean;
+  onAction?: (move: ResolvedLimitMove) => void;
+}) {
+  const [confirmed, setConfirmed] = useState(false);
+
+  if (move.action === "retry_after_wait") {
+    return (
+      <CooldownRetryButton
+        retryAfterMs={retryAfterMs ?? 0}
+        onRetry={() => onAction?.(move)}
+        size={size}
+        variant={inAlert ? "outline" : isPrimary ? "default" : "outline"}
+        paused={pauseCountdown}
+        className={
+          inAlert && isPrimary
+            ? "border-foreground/20 bg-foreground text-background hover:bg-foreground/90"
+            : undefined
+        }
+      />
+    );
+  }
+
+  const handleClick = () => {
+    if (move.action === "copy_message" || move.action === "ask_owner") {
+      setConfirmed(true);
+    }
+    onAction?.(move);
+  };
+
+  const label = confirmed
+    ? move.action === "copy_message"
+      ? "Copied"
+      : "Sent to owner"
+    : move.label;
+
+  if (inAlert && isPrimary) {
+    return (
+      <Button
+        type="button"
+        size={size}
+        variant="secondary"
+        className="bg-foreground text-background hover:bg-foreground/90"
+        onClick={handleClick}
+      >
+        {confirmed ? (
+          <Check className="mr-1.5 size-3.5" aria-hidden="true" />
+        ) : null}
+        {label}
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      size={size}
+      variant={isPrimary ? "default" : "outline"}
+      onClick={handleClick}
+    >
+      {confirmed ? (
+        <Check className="mr-1.5 size-3.5" aria-hidden="true" />
+      ) : null}
+      {label}
+    </Button>
+  );
+}
+
+export function LimitNotice({
+  refusal,
+  viewer,
+  surface,
+  onAction,
+  onDismiss,
+  inlineDialogPreview = false,
+  pauseCountdown = false,
+  className,
+}: LimitNoticeProps) {
+  const resolved = resolveLimitPresentation(refusal, viewer);
+
+  if (surface === "dialog" && resolved.suppressDialog) {
+    return null;
+  }
+
+  if (surface === "dialog") {
+    const actions = (
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-2 pt-1",
+          resolved.primaryMove && resolved.secondaryMove
+            ? "sm:grid-cols-2"
+            : "",
+        )}
+      >
+        {resolved.secondaryMove ? (
+          <ActionControl
+            move={resolved.secondaryMove}
+            isPrimary={false}
+            inAlert={false}
+            size="default"
+            retryAfterMs={resolved.retryAfterMs}
+            pauseCountdown={pauseCountdown}
+            onAction={onAction}
+          />
+        ) : null}
+        {resolved.primaryMove ? (
+          <ActionControl
+            move={resolved.primaryMove}
+            isPrimary
+            inAlert={false}
+            size="default"
+            retryAfterMs={resolved.retryAfterMs}
+            pauseCountdown={pauseCountdown}
+            onAction={onAction}
+          />
+        ) : null}
+      </div>
+    );
+
+    const tertiary = resolved.tertiaryLink ? (
+      <button
+        type="button"
+        onClick={() => onAction?.(resolved.tertiaryLink!)}
+        className="w-full pt-1 text-center text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+      >
+        {resolved.tertiaryLink.label}
+      </button>
+    ) : null;
+
+    const illustration =
+      refusal.category === "credits" || refusal.category === "plan_limit" ? (
+        <JamIllustration />
+      ) : null;
+
+    if (inlineDialogPreview) {
+      return (
+        <div
+          data-testid="limit-notice-dialog"
+          className={cn(
+            "w-full max-w-md rounded-xl border border-border bg-background p-6 shadow-sm",
+            className,
+          )}
+        >
+          <div className="grid gap-4">
+            {illustration}
+            <div className="flex flex-col gap-2 text-center sm:text-left">
+              <h3 className="text-lg font-semibold leading-none text-foreground">
+                {resolved.title}
+              </h3>
+              <p className="text-sm text-muted-foreground text-pretty">
+                {resolved.whatHappened}
+              </p>
+            </div>
+            {actions}
+            {tertiary}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <Dialog
+        open
+        onOpenChange={(next) => {
+          if (!next) onDismiss?.();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {illustration}
+          <DialogHeader>
+            <DialogTitle>{resolved.title}</DialogTitle>
+            <DialogDescription className="text-pretty">
+              {resolved.whatHappened}
+            </DialogDescription>
+          </DialogHeader>
+          {actions}
+          {tertiary}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  const Icon =
+    resolved.tone === "error"
+      ? CircleAlert
+      : refusal.category === "platform_capacity" ||
+          refusal.category === "rate_limit"
+        ? Clock
+        : AlertTriangle;
+
+  return (
+    <Alert
+      data-testid={`limit-notice-${surface}`}
+      layout="detailed"
+      tone={resolved.tone}
+      role="group"
+      className={cn(
+        "text-sm text-foreground",
+        surface === "banner" ? "rounded-none border-x-0 px-5" : "px-4 py-3.5",
+        className,
+      )}
+    >
+      <Icon data-slot="alert-icon" aria-hidden="true" />
+      <div className="col-start-2 flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+          <div className="min-w-0 flex-1 basis-56 space-y-0.5 wrap-anywhere">
+            <p className="font-medium text-foreground">{resolved.title}</p>
+            <p className="text-muted-foreground text-pretty">
+              {resolved.whatHappened}
+            </p>
+          </div>
+          {resolved.primaryMove || resolved.secondaryMove ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {resolved.secondaryMove ? (
+                <ActionControl
+                  move={resolved.secondaryMove}
+                  isPrimary={false}
+                  inAlert
+                  size="sm"
+                  retryAfterMs={resolved.retryAfterMs}
+                  pauseCountdown={pauseCountdown}
+                  onAction={onAction}
+                />
+              ) : null}
+              {resolved.primaryMove ? (
+                <ActionControl
+                  move={resolved.primaryMove}
+                  isPrimary
+                  inAlert
+                  size="sm"
+                  retryAfterMs={resolved.retryAfterMs}
+                  pauseCountdown={pauseCountdown}
+                  onAction={onAction}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {resolved.tertiaryLink ? (
+          <div>
+            <button
+              type="button"
+              onClick={() => onAction?.(resolved.tertiaryLink!)}
+              className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              {resolved.tertiaryLink.label}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </Alert>
+  );
+}
