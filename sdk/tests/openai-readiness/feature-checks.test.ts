@@ -890,6 +890,12 @@ describe("app guidelines", () => {
       ).status
     ).toBe("not-evaluated");
   });
+
+  it("leaves commerce and conversation coverage unchecked without evidence", () => {
+    const findings = runOpenAIPolicyChecks({}, STAMP);
+    expect(byId(findings, "openai.policy.commerce").status).toBe("not-evaluated");
+    expect(byId(findings, "openai.policy.checkout-links").status).toBe("not-evaluated");
+  });
 });
 
 // ------------------------------------------------------------------- badges
