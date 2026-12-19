@@ -3,6 +3,7 @@ import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { loadEvalSuiteFile } from "@mcpjam/sdk";
 import type { PlatformApiClient } from "@mcpjam/sdk/platform";
 import { WebSocketServer } from "ws";
 import {
@@ -11,6 +12,7 @@ import {
   parseLocalServerFlags,
   splitCommandLine,
 } from "../src/lib/local-servers.js";
+import { validateImportToolReferences } from "../src/lib/eval-import-live-validation.js";
 import { CliError } from "../src/lib/output.js";
 
 // The fake relay below listens on loopback; never send it through a proxy.
@@ -221,4 +223,64 @@ test("openLocalRun holds the server open through the relay and closes it when th
     stderr,
     /Closed "echo": 1 request reached it\. 1 waited for a free slot on its tunnel, up to 1\.5 s, which slowed the run\./,
   );
+});
+
+const LOCAL_SUITE = `schemaVersion: "1"
+mode: agentWorkflow
+reportingMode: standard
+suite:
+  id: s_local
+  name: Local suite
+target:
+  servers:
+    - name: echo
+defaults:
+  model: anthropic/claude-haiku-4-5
+  repetitions: 1
+  passThreshold: 1
+  validity: {}
+cases:
+  - id: c_echo
+    title: Echoes through the server on this machine
+    steps:
+      - id: step-1
+        kind: toolCall
+        serverName: echo
+        toolName: echo
+        arguments:
+          message: hi
+      - id: step-2
+        kind: assert
+        assertion:
+          type: noToolErrors
+`;
+
+test("a --local server's tools are read on this machine, not from the project's servers", async () => {
+  const loaded = loadEvalSuiteFile(LOCAL_SUITE, {
+    byteLength: Buffer.byteLength(LOCAL_SUITE),
+  });
+  assert.ok(loaded.ok);
+  // The project has no saved server named echo.
+  const client = {
+    listProjectServers: async () => ({ items: [] }),
+  } as unknown as PlatformApiClient;
+
+  const read: string[] = [];
+  const local = await validateImportToolReferences(client, {
+    projectId: "proj_1",
+    resolved: loaded.resolved,
+    knobs: { localServers: [{ name: "echo", serverId: "srv_local" }] },
+    localToolNames: async (name) => {
+      read.push(name);
+      return new Set(["echo"]);
+    },
+  });
+  assert.deepEqual(local.findings, []);
+  assert.deepEqual(read, ["echo"]);
+
+  const saved = await validateImportToolReferences(client, {
+    projectId: "proj_1",
+    resolved: loaded.resolved,
+  });
+  assert.equal(saved.findings[0]?.code, "TOOL_REFERENCE_UNRESOLVED");
 });

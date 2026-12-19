@@ -3684,6 +3684,7 @@ export function registerEvalCommands(program: Command): void {
                     onIdempotencyKey: (key) => {
                       process.stderr.write(`Eval idempotency key: ${key}\n`);
                     },
+                    ...(localRun ? { localToolNames: localRun.toolNames } : {}),
                   },
                   {
                     source,

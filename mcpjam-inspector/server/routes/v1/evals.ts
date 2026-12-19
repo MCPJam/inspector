@@ -1559,6 +1559,8 @@ export async function fetchSuiteRunServerSelection(
   suiteId: string,
   namedHostId: string | undefined,
   phase: EvalReadPhase,
+  /** `--local` names may supply every server the suite runs. */
+  allowEmpty = false,
 ): Promise<{ serverIds: string[]; serverNames: string[] }> {
   // Keep the shape gates here so standalone callers cannot send malformed
   // ids into Convex's validators. The phase distinguishes a new host lookup
@@ -1615,7 +1617,7 @@ export async function fetchSuiteRunServerSelection(
   const serverNames = Array.isArray(selection.serverNames)
     ? selection.serverNames.map(String)
     : [];
-  if (serverIds.length === 0) {
+  if (serverIds.length === 0 && !allowEmpty) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -4661,6 +4663,8 @@ async function resolveLaunchServers(params: {
   requestedServerIds: string[];
   requestedServerNames: string[] | undefined;
   ephemeralEnvironment?: boolean;
+  /** The launch binds `--local` servers, which may be all it runs. */
+  localServers?: boolean;
 }): Promise<{
   /** The suite the selection read, for callers that check more than scope. */
   suite: SuiteDoc | undefined;
@@ -4733,6 +4737,7 @@ async function resolveLaunchServers(params: {
       suiteId!,
       namedHostId,
       namedHostId ? "preflight" : "authorized",
+      params.localServers === true,
     );
     serverIds = selection.serverIds;
     serverNames = selection.serverNames;
@@ -4866,6 +4871,7 @@ async function launchSingle(
       ...(body.ephemeralEnvironment === true
         ? { ephemeralEnvironment: true }
         : {}),
+      ...(body.localServers?.length ? { localServers: true } : {}),
     }));
   if (experiment && !serverIds.includes(experiment.request.mockServerId)) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The launch target must include the round's mock.");
@@ -6241,6 +6247,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
     namedHostId,
     requestedServerIds: [],
     requestedServerNames: undefined,
+    ...(sourceRun?.localServers?.length ? { localServers: true } : {}),
   });
   // A `--local` run reruns against the same machine, or is refused by name.
   const localServers = localBindingsOfRun(sourceRun!, suiteServers.serverIds);

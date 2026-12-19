@@ -110,6 +110,8 @@ export type ImportValidationKnobs = {
   compose?: unknown;
   /** `--case` selectors, when the launch narrows the run. */
   case?: string[];
+  /** `--local`: suite servers this machine runs, by name. */
+  localServers?: Array<{ name: string; serverId: string }>;
 };
 
 export type ImportToolValidationResult = {
@@ -275,15 +277,27 @@ export async function resolveValidationTargets(
     );
   }
 
+  // A `--local` name needs no saved server: this machine runs it.
+  const isLocal = (name: string) =>
+    (knobs.localServers ?? []).some(
+      (local) => foldServerName(local.name) === foldServerName(name)
+    );
   return [
     {
       label: "the file's target.servers",
-      servers: await resolveServersByName(
-        client,
-        params.projectId,
-        fileServers.map((server) => server.id ?? server.name),
-        params.signal
-      ),
+      servers: [
+        ...(await resolveServersByName(
+          client,
+          params.projectId,
+          fileServers
+            .filter((server) => !isLocal(server.name))
+            .map((server) => server.id ?? server.name),
+          params.signal
+        )),
+        ...fileServers
+          .filter((server) => isLocal(server.name))
+          .map((server) => ({ id: `local:${server.name}`, name: server.name })),
+      ],
     },
   ];
 }
@@ -599,6 +613,8 @@ export async function validateImportToolReferences(
     resolved: ResolvedEvalSuiteFile;
     knobs?: ImportValidationKnobs;
     signal?: AbortSignal;
+    /** A `--local` server's tools, read on this machine. */
+    localToolNames?: (serverName: string) => Promise<Set<string>>;
   }
 ): Promise<ImportToolValidationResult> {
   const references = collectDeterministicToolReferences(params.resolved);
@@ -636,12 +652,13 @@ export async function validateImportToolReferences(
   }): Promise<Set<string>> => {
     const cached = inventories.get(server.id);
     if (cached) return cached;
-    const names = await listToolNames(
-      client,
-      params.projectId,
-      server,
-      params.signal
+    const local = (params.knobs?.localServers ?? []).some(
+      (binding) => foldServerName(binding.name) === foldServerName(server.name)
     );
+    const names =
+      local && params.localToolNames
+        ? await params.localToolNames(server.name)
+        : await listToolNames(client, params.projectId, server, params.signal);
     inventories.set(server.id, names);
     return names;
   };

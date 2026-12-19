@@ -432,6 +432,41 @@ describe("v1 write routes", () => {
         expect(prepareEvalRunMock).not.toHaveBeenCalled();
       });
 
+      it("runs a suite whose server so far exists only on the member's machine", async () => {
+        mockHappyCreate();
+        mockConvexQueries({
+          "testSuites:getSuiteRunServerSelection": () => ({
+            serverIds: [],
+            serverNames: [],
+            source: "none",
+          }),
+          "testSuites:getTestSuite": () => ({
+            ...SUITE_DOC,
+            environment: { servers: ["echo"] },
+          }),
+        });
+
+        const res = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          {
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            localServers: [{ name: "echo", serverId: "s_local_row" }],
+          }
+        );
+
+        expect(res.status).toBe(202);
+        expect(createAuthorizedManagerMock.mock.calls[0][3]).toEqual([
+          "s_local_row",
+        ]);
+        expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+          serverIds: ["s_local_row"],
+          serverNames: ["echo"],
+          localServers: [{ name: "echo", serverId: "s_local_row" }],
+        });
+      });
+
       it("maps a suite the caller cannot see to 404", async () => {
         mockHappyCreate();
         mockConvexQueries({

@@ -19,7 +19,8 @@ import { cliError, usageError } from "./output.js";
 import { buildCloudClientContext, type PlatformOptions } from "./platform-command.js";
 import { toCliError } from "./platform-client.js";
 import { exitInterrupted } from "./telemetry.js";
-import { startLocalBridge } from "./tunnel/local-bridge.js";
+import { withEphemeralManager } from "./ephemeral.js";
+import { startLocalBridge, tunnelPathPrefix } from "./tunnel/local-bridge.js";
 import { RelayConnection } from "./tunnel/relay-client.js";
 import { TunnelSession } from "./tunnel/tunnel-session.js";
 
@@ -35,6 +36,8 @@ export type LocalServerBinding = { name: string; serverId: string };
 export interface LocalRun {
   projectId: string;
   bindings: LocalServerBinding[];
+  /** A server's tools, read through its bridge as MCPJam will read them. */
+  toolNames(name: string): Promise<Set<string>>;
   close(): Promise<void>;
 }
 
@@ -236,6 +239,7 @@ export async function openLocalRun(
     session: TunnelSession<LocalGrant>;
     stats: RequestStats;
   }> = [];
+  const bridgeUrls = new Map<string, string>();
   let closing: Promise<void> | undefined;
   let interrupts = 0;
   const onSignal = () => {
@@ -250,6 +254,28 @@ export async function openLocalRun(
   const run: LocalRun = {
     projectId,
     bindings: [],
+    toolNames: async (name) => {
+      const url = bridgeUrls.get(name.toLowerCase());
+      if (!url) return new Set();
+      return withEphemeralManager(
+        { url, timeout: args.timeoutMs },
+        async (manager, serverId) => {
+          const names = new Set<string>();
+          let cursor: string | undefined;
+          for (let page = 0; page < 20; page += 1) {
+            const result = await manager.listTools(
+              serverId,
+              cursor !== undefined ? { cursor } : undefined,
+            );
+            for (const tool of result.tools ?? []) names.add(tool.name);
+            cursor = typeof result.nextCursor === "string" ? result.nextCursor : undefined;
+            if (cursor === undefined) break;
+          }
+          return names;
+        },
+        { timeout: args.timeoutMs },
+      );
+    },
     close: () =>
       (closing ??= (async () => {
         process.removeListener("SIGINT", onSignal);
@@ -283,8 +309,8 @@ export async function openLocalRun(
             { signal },
           );
         },
-        startBridge: (serverId) =>
-          startLocalBridge({
+        startBridge: async (serverId) => {
+          const bridge = await startLocalBridge({
             serverId,
             target:
               target.kind === "http"
@@ -300,7 +326,10 @@ export async function openLocalRun(
                     },
                   },
             timeoutMs: args.timeoutMs,
-          }),
+          });
+          bridgeUrls.set(spec.name.toLowerCase(), `${bridge.localAddr}${tunnelPathPrefix(serverId)}`);
+          return bridge;
+        },
         connectRelay: ({ grant, localAddr, onPermanentFailure }) =>
           new RelayConnection({
             serverId: grant.serverId,

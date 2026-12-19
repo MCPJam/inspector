@@ -1073,6 +1073,8 @@ export async function executeEvalRunFromFile(
     onDisclosure?: (disclosure: PlatformEvalRunDisclosure) => void;
     onDisclosureUnavailable?: (reason: string) => void;
     onIdempotencyKey?: (key: string) => void;
+    /** A `--local` server's tools, read on this machine. */
+    localToolNames?: (serverName: string) => Promise<Set<string>>;
   },
   params: {
     source: { text: string; bytes: number; buffer: Uint8Array };
@@ -1140,6 +1142,7 @@ export async function executeEvalRunFromFile(
     resolved: loaded.resolved,
     knobs,
     signal: context.signal,
+    ...(context.localToolNames ? { localToolNames: context.localToolNames } : {}),
   });
   const selection = selectedAuthoredCaseIds(loaded.resolved.cases, knobs.case);
   const outgoingCases = applyUnresolvedReferences({
