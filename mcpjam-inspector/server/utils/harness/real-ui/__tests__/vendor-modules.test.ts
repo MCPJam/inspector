@@ -75,7 +75,7 @@ const CONNECT = `${PANE} >> role=button[name="Connect"s] >> nth=-1`;
 /**
  * claude.ai's connector pages (/plugins/yours) as the module drives them.
  * The list renders `listDelay` reads after each visit, with a View and a
- * "More actions for" button per connector. A connector's page shows its
+ * "More actions for" button per connector, or an empty state when there are none. A connector's page shows its
  * name, address and "Connected" or "Not connected", with a Connect button.
  * The add dialog shows `dialog`, by the connectors there and how many times
  * it was read. With `steps: 1`, Continue adds the connector and closes the
@@ -150,9 +150,14 @@ function claudeConnectors(
     }),
     async readText(selector) {
       switch (selector) {
-        case `${PANE} [data-testid="plugins-tabbed-list-mine"]`:
+        case `${PANE} :is([data-testid="plugins-tabbed-list-mine"], [data-testid="tabbed-list-no-matches"])`:
           listReads += page === "list" ? 1 : 0;
           return listed() ? "" : undefined;
+        // Each alone: the list while the account has connectors, the empty state while it has none.
+        case `${PANE} [data-testid="plugins-tabbed-list-mine"]`:
+          return listed() && rows.length > 0 ? "" : undefined;
+        case `${PANE} [data-testid="tabbed-list-no-matches"]`:
+          return listed() && rows.length === 0 ? "" : undefined;
         case PANE:
           return open && `${open.name} ${open.url}`;
         case `${PANE} >> text="Connected"`:
@@ -422,7 +427,7 @@ describe("claude.ai", () => {
   });
 
   it("answers Always allow in the approval dialog that names the run's connector", async () => {
-    const dialog = ':is(dialog, [role="dialog"], [role="alertdialog"]):has-text("MCPJam orders 1a2b3c4d")';
+    const dialog = ':is(dialog, [role="dialog"], [role="alertdialog"], [data-approval-card-root]):has-text("MCPJam orders 1a2b3c4d")';
     const driver = cannedDriver({
       url: "https://claude.ai/chat/x",
       texts: {
@@ -602,6 +607,13 @@ describe("claude.ai", () => {
     it("replaces its own connector that claude.ai shows as unable to connect", async () => {
       const rows: ConnectorRow[] = [{ ...connector, connected: false, unreachable: true }];
       const driver = claudeConnectors(rows, () => ADD_FORM);
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("adds its connector to an account with none, where claude.ai shows an empty state for the list", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM, { listDelay: 1 });
       await claudeWebPageModule.ensureConnector(driver, connector, ctx);
       expect(rows).toEqual([{ ...connector, connected: true }]);
     });
@@ -852,7 +864,7 @@ describe("chatgpt.com", () => {
   });
 
   it("leaves a bare Confirm that isn't the run's connector's approval unanswered and stops the turn", async () => {
-    const dialog = ':is(dialog, [role="dialog"], [role="alertdialog"]):has-text("MCPJam orders 1a2b3c4d")';
+    const dialog = ':is(dialog, [role="dialog"], [role="alertdialog"], [data-approval-card-root]):has-text("MCPJam orders 1a2b3c4d")';
     const other = cannedDriver({ url: "https://chatgpt.com/c/x", texts: { 'role=button[name="Confirm"]': "Confirm" } });
     await expect(chatgptWebPageModule.answerApproval(other, ["MCPJam orders 1a2b3c4d"])).rejects.toMatchObject({
       failure: { kind: "connector_failed", step: "reply" },
@@ -898,6 +910,13 @@ describe("chatgpt.com's connector step", () => {
   const connector = { name: "MCPJam orders", url: "https://inspector.example/mcp/abc" };
   const composer = '[contenteditable="true"][aria-label="Ask ChatGPT"]';
   const current = { [composer]: "" };
+
+  it("reads a home that offers only a Log in button as signed out, not as a page that never loaded", async () => {
+    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { 'role=button[name="Log in"]': "Log in" } });
+    await expect(chatgptWebPageModule.signedIn(driver, { timeoutMs: 500 })).rejects.toMatchObject({
+      failure: { kind: "needs_sign_in", reason: "signed_out", step: "sign_in_check" },
+    });
+  });
 
   it("reads the hosted account email from Settings with the sidebar collapsed", async () => {
     const email = "review@example.org";
