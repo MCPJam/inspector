@@ -1,106 +1,189 @@
-import { useEffect } from "react";
-import { Button } from "@mcpjam/design-system/button";
+import type { ErrorOrigin, NormalizedError } from "@mcpjam/sdk/browser";
+import { ErrorCard } from "@/components/ui/error-card";
 import { useOrgModelsHandoff } from "@/hooks/use-org-models-handoff";
 import { MANAGE_AI_PROVIDERS } from "@/lib/org-keys-refusal";
-import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { findProjectByAnyId } from "@/state/app-types";
-import type { RunErrorBreakdown } from "./run-error-breakdown-model";
+import type {
+  RunErrorBreakdown,
+  RunErrorCause,
+} from "./run-error-breakdown-model";
 
-// Shared across mounts, for the lifetime of this app session.
-const toastedRuns = new Set<string>();
-const BREAKDOWN_TOAST_DURATION_MS = 20_000;
+const CAUSE_STEPS: Record<RunErrorCause, string> = {
+  notStarted: "Review the recorded error below and update your suite setup.",
+  serverUnreachable: "Check that your MCP server is running and reachable.",
+  serverError: "Inspect the failing trace and your MCP server logs.",
+  testInput: "Update the tool inputs saved in the failing test case.",
+  settings: "Check your suite and workspace settings.",
+  orgProviders:
+    "Have an organization admin add or reconnect an AI provider in organization settings.",
+  platform:
+    "If the error repeats, check your AI provider status or contact support.",
+  unknown: "Open a failing result below to inspect what failed.",
+};
 
-/**
- * The fix when the organization has no usable provider for the model, for a
- * viewer who can apply it. The group title already says an admin can.
- */
-function OrgProvidersFix({ projectId }: { projectId?: string }) {
+const CAUSE_ORIGIN: Record<RunErrorCause, ErrorOrigin> = {
+  notStarted: "user_config",
+  serverUnreachable: "user_server",
+  serverError: "user_server",
+  testInput: "user_server",
+  settings: "user_config",
+  orgProviders: "user_config",
+  platform: "ambiguous",
+  unknown: "ambiguous",
+};
+
+function resultCount(count: number): string {
+  return `${count} ${count === 1 ? "result" : "results"}`;
+}
+
+function formatOneLine(breakdown: RunErrorBreakdown): string {
+  if (breakdown.groups.length === 1) {
+    return `${breakdown.groups[0].title}.`;
+  }
+  return breakdown.groups
+    .map((group) => `${group.title} (${resultCount(group.count)}).`)
+    .join(" ");
+}
+
+function formatRecordedErrors(breakdown: RunErrorBreakdown): {
+  rawMessage: string;
+  rawLabel: string;
+} {
+  const singleResult = breakdown.finished === 1 && breakdown.errored === 1;
+  const totalEntries = breakdown.groups.reduce(
+    (sum, group) => sum + group.errors.length,
+    0,
+  );
+  const rawLabel = totalEntries === 1 ? "Recorded error" : "Recorded errors";
+
+  if (breakdown.groups.length === 1) {
+    const [group] = breakdown.groups;
+    const rawMessage = group.errors
+      .map((entry) =>
+        singleResult && group.errors.length === 1
+          ? entry.message
+          : `${entry.message} (${resultCount(entry.count)})`,
+      )
+      .join("\n");
+    return { rawMessage, rawLabel };
+  }
+
+  const sections = breakdown.groups
+    .filter((group) => group.errors.length > 0)
+    .map((group) => {
+      // Formatted for ErrorCard's collapsed, copyable rawMessage detail block.
+      const lines = group.errors.map(
+        (entry) => `${entry.message} (${resultCount(entry.count)})`,
+      );
+      return `${group.title}:\n${lines.join("\n")}`;
+    });
+  return { rawMessage: sections.join("\n\n"), rawLabel };
+}
+
+function breakdownOrigin(breakdown: RunErrorBreakdown): ErrorOrigin {
+  const origins = new Set(
+    breakdown.groups.map((group) => CAUSE_ORIGIN[group.cause]),
+  );
+  return origins.size === 1 ? [...origins][0] : "ambiguous";
+}
+
+export function toNormalizedRunError(breakdown: RunErrorBreakdown): {
+  error: NormalizedError;
+  rawLabel: string;
+} {
+  const { rawMessage, rawLabel } = formatRecordedErrors(breakdown);
+  const nextSteps = [
+    ...new Set(breakdown.groups.map((group) => CAUSE_STEPS[group.cause])),
+    "Run the suite again.",
+  ];
+  return {
+    error: {
+      slug: "eval/run_error_breakdown",
+      title: breakdown.headline,
+      oneLine: formatOneLine(breakdown),
+      likelyCauses: [],
+      nextSteps,
+      docsAnchor: "/evaluate/troubleshooting",
+      severity: "warning",
+      origin: breakdownOrigin(breakdown),
+      rawMessage,
+    },
+    rawLabel,
+  };
+}
+
+function OrgProvidersBreakdownCard({
+  error,
+  rawLabel,
+  projectId,
+  className,
+}: {
+  error: NormalizedError;
+  rawLabel: string;
+  projectId?: string;
+  className?: string;
+}) {
   const appState = useOptionalSharedAppState();
   const organizationId = projectId
     ? (findProjectByAnyId(appState?.projects ?? {}, projectId)
         ?.organizationId ?? null)
     : null;
   const manageProviders = useOrgModelsHandoff(organizationId);
-  return manageProviders ? (
-    <Button
-      variant="secondary"
-      size="sm"
-      className="mt-2"
-      onClick={manageProviders}
-    >
-      {MANAGE_AI_PROVIDERS}
-    </Button>
-  ) : null;
-}
 
-export function RunErrorBreakdownDescription({
-  breakdown,
-  projectId,
-}: {
-  breakdown: RunErrorBreakdown;
-  projectId?: string;
-}) {
   return (
     <div
-      className="mt-1 max-h-[min(16rem,40vh)] overflow-y-auto overscroll-contain"
-      tabIndex={0}
-      role="region"
-      aria-label="Run errors"
+      className={cn("px-5 pb-3", className)}
       data-testid="run-error-breakdown"
     >
-      <ul className="space-y-3">
-        {breakdown.groups.map((group) => (
-          <li
-            key={group.cause}
-            data-testid="run-error-group"
-            data-cause={group.cause}
-          >
-            <div className="font-medium text-foreground">
-              {group.title} ({group.count}{" "}
-              {group.count === 1 ? "result" : "results"})
-            </div>
-            {group.errors.length > 0 && (
-              <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
-                {group.errors.map((error) => (
-                  <li
-                    key={error.message}
-                    className="whitespace-pre-wrap break-words"
-                  >
-                    {error.message}: {error.count}{" "}
-                    {error.count === 1 ? "result" : "results"}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {group.cause === "orgProviders" && (
-              <OrgProvidersFix projectId={projectId} />
-            )}
-          </li>
-        ))}
-      </ul>
+      <ErrorCard
+        error={error}
+        rawLabel={rawLabel}
+        density="card"
+        action={
+          manageProviders
+            ? { label: MANAGE_AI_PROVIDERS, onClick: manageProviders }
+            : undefined
+        }
+      />
     </div>
   );
 }
 
-export function useRunErrorBreakdownToast(
-  runId: string,
-  breakdown: RunErrorBreakdown | null,
-  projectId?: string,
-) {
-  useEffect(() => {
-    if (!breakdown || toastedRuns.has(runId)) return;
-    toast.warning(breakdown.headline, {
-      id: `run-error-breakdown-${runId}`,
-      description: (
-        <RunErrorBreakdownDescription
-          breakdown={breakdown}
-          projectId={projectId}
-        />
-      ),
-      duration: BREAKDOWN_TOAST_DURATION_MS,
-      closeButton: true,
-    });
-    toastedRuns.add(runId);
-  }, [runId, breakdown, projectId]);
+export function RunErrorBreakdownCard({
+  breakdown,
+  projectId,
+  className,
+}: {
+  breakdown: RunErrorBreakdown | null;
+  projectId?: string;
+  className?: string;
+}) {
+  if (!breakdown) return null;
+
+  const { error, rawLabel } = toNormalizedRunError(breakdown);
+  const hasOrgProviders = breakdown.groups.some(
+    (group) => group.cause === "orgProviders",
+  );
+
+  if (hasOrgProviders) {
+    return (
+      <OrgProvidersBreakdownCard
+        error={error}
+        rawLabel={rawLabel}
+        projectId={projectId}
+        className={className}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={cn("px-5 pb-3", className)}
+      data-testid="run-error-breakdown"
+    >
+      <ErrorCard error={error} rawLabel={rawLabel} density="card" />
+    </div>
+  );
 }

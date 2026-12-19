@@ -56,7 +56,7 @@ import {
   labelRunTargets,
   launchRuns,
 } from "./run-results-matrix-model";
-import { useRunErrorBreakdownToast } from "./run-error-breakdown";
+import { RunErrorBreakdownCard } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
 import { useRunScrollMemory } from "./run-result-pages/run-view-memory";
@@ -200,9 +200,8 @@ export function SingleRunContent({
     enabled: active,
   });
 
-  // Terminal runs only, and only once the decision read settled: the toast
-  // fires once per run, so it must not fire on the partial picture a running
-  // run or an in-flight read would give it.
+  // Terminal runs only, and only once the decision read settled so the card
+  // does not flash a partial picture while a run or read is still in flight.
   const errorBreakdown = useMemo(
     () =>
       isEvalRunTerminalStatus(run.status) &&
@@ -224,11 +223,6 @@ export function SingleRunContent({
       chains.chains,
       chains.status,
     ],
-  );
-  useRunErrorBreakdownToast(
-    String(run._id),
-    errorBreakdown,
-    projectId ?? undefined,
   );
 
   const descriptionExperimentEnabled = useDescriptionExperimentEnabled();
@@ -424,6 +418,10 @@ export function SingleRunContent({
         }
       />
       <RunScriptNotices run={run} onEditScripts={onEditScripts} />
+      <RunErrorBreakdownCard
+        breakdown={errorBreakdown}
+        projectId={projectId ?? undefined}
+      />
       {renderJudgeRecovery?.(run, iterations)}
 
       {changeSummary ? (

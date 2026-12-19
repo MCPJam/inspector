@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
     errorCount: 0,
     retry: vi.fn(),
   },
-  toast: vi.fn(),
+  breakdownCard: vi.fn(),
   chainStatus: "ready",
   decision: vi.fn(),
   showFindings: false,
@@ -38,7 +38,16 @@ vi.mock(
   },
 );
 vi.mock("../run-error-breakdown", () => ({
-  useRunErrorBreakdownToast: (...args: unknown[]) => mocks.toast(...args),
+  RunErrorBreakdownCard: ({
+    breakdown,
+    projectId,
+  }: {
+    breakdown: unknown;
+    projectId?: string;
+  }) => {
+    mocks.breakdownCard(breakdown, projectId);
+    return null;
+  },
 }));
 vi.mock("../../evals/use-server-quality", () => ({
   useServerQuality: (run: EvalSuiteRun) => {
@@ -202,7 +211,7 @@ beforeEach(() => {
   );
   mocks.history.loading = false;
   mocks.history.errorCount = 0;
-  mocks.toast.mockClear();
+  mocks.breakdownCard.mockClear();
   mocks.chainStatus = "ready";
   mocks.showFindings = false;
   mocks.decision.mockReset();
@@ -722,8 +731,8 @@ describe("combined run report", () => {
   });
 });
 
-describe("whole launch error toast", () => {
-  const last = () => mocks.toast.mock.calls.at(-1)?.[1];
+describe("whole launch error breakdown card", () => {
+  const last = () => mocks.breakdownCard.mock.calls.at(-1)?.[0] ?? null;
   const errorHistory = () => {
     mocks.history.details.set("2", {
       run: runs[1],
@@ -756,7 +765,6 @@ describe("whole launch error toast", () => {
     mocks.decision.mockReset();
     view.rerender(<CombinedRunContent {...props} />);
     expect(last()).toMatchObject({ errored: 1, finished: 3 });
-    expect(mocks.toast.mock.calls.at(-1)?.[0]).toBe("same");
     expect(last().groups[0].errors).toEqual([
       { message: "Missing required input filterId", count: 1 },
     ]);
