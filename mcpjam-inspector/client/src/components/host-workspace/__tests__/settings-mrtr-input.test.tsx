@@ -64,12 +64,14 @@ vi.mock("@mcpjam/widget-react", async (original) => ({
 }));
 import { ServerSettingsPanel } from "../ServerSettingsPanel";
 import { settingsFixture } from "@/shared/__tests__/plugin-settings-fixture";
-import { __resetComposerFormStore } from "../../elicitation/composer-form-store";
+import {
+  composerFormStore,
+} from "../../elicitation/composer-form-store";
+import { pageStore } from "@/test/page-stores";
 import { __resetHostedMrtrHostElection } from "../../elicitation/HostedMrtrHost";
 import { useHostedMrtrStore } from "@/stores/hosted-mrtr-store";
 afterEach(() => {
   cleanup();
-  __resetComposerFormStore();
   __resetHostedMrtrHostElection();
   useHostedMrtrStore.getState().__reset();
   vi.resetAllMocks();

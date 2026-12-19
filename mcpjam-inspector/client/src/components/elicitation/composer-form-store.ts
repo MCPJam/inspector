@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
-import { create } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import type { PluginFormOperation } from "@/shared/plugin-form-services";
+import {
+  definePageStore,
+  usePageStore,
+  usePageStoreApi,
+} from "@/components/client-workspace/page-stores";
 
 /**
  * Where extension forms meet the composer.
@@ -13,7 +18,8 @@ import type { PluginFormOperation } from "@/shared/plugin-form-services";
  * composer hides itself (keeping its draft) while any request is pending.
  *
  * Workspaces are per chat, so switching chats leaves a request pending on its
- * own chat and shows it again on return.
+ * own chat and shows it again on return. Each page keeps its own forms,
+ * slots and unfinished answers.
  */
 export interface ComposerFormEntry {
   operation?: PluginFormOperation;
@@ -30,92 +36,147 @@ interface ComposerSlot {
   seq: number;
 }
 
-interface ComposerFormState {
+/**
+ * Unfinished answers, kept per request while its card is not shown (another
+ * chat is selected, or the composer remounted). A pending form stays with its
+ * chat, and so does what was typed into it. Not reactive: a card reads its
+ * draft once when it mounts.
+ */
+export interface ComposerFormDraft {
+  /** The request's compiled schema, so a draft never meets another form. */
+  schema: string;
+  values: Record<string, unknown>;
+  step: number;
+  skipped: readonly string[];
+}
+const DRAFT_LIMIT = 64;
+
+export interface ComposerFormState {
   forms: ComposerFormEntry[];
   slots: ComposerSlot[];
+  registerForm: (input: {
+    operation?: PluginFormOperation;
+    id: string;
+    workspaceId: string;
+    serverName: string;
+    cancel: () => unknown;
+  }) => () => void;
+  registerSlot: (workspaceId: string, element: HTMLElement) => () => void;
+  /**
+   * Closing a chat or ending its run cancels each of its pending forms once.
+   * A request that is already being cancelled is never cancelled again.
+   */
+  cancelForms: (workspaceId: string) => void;
+  readDraft: (id: string, schema: string) => ComposerFormDraft | undefined;
+  writeDraft: (id: string, draft: ComposerFormDraft) => void;
+  clearDraft: (id: string) => void;
 }
 
-export const useComposerFormStore = create<ComposerFormState>(() => ({
-  forms: [],
-  slots: [],
-}));
+/** One page's composer forms, for code that reads them outside render. */
+export type ComposerForms = StoreApi<ComposerFormState>;
 
-let sequence = 0;
-/** Arrival order survives StrictMode's unregister/register replay. */
-const arrival = new Map<string, number>();
-const cancels = new Map<string, () => unknown>();
-const cancelled = new Set<string>();
+export const composerFormStore = definePageStore(
+  "Composer forms",
+  (): ComposerForms => {
+    let sequence = 0;
+    /** Arrival order survives StrictMode's unregister/register replay. */
+    const arrival = new Map<string, number>();
+    const cancels = new Map<string, () => unknown>();
+    const cancelled = new Set<string>();
+    const drafts = new Map<string, ComposerFormDraft>();
 
-function arrivalOrder(id: string) {
-  let order = arrival.get(id);
-  if (order === undefined) {
-    order = ++sequence;
-    arrival.set(id, order);
-    // Bounded: only the most recent identities need a stable position.
-    if (arrival.size > 1024) {
-      const oldest = arrival.keys().next().value;
-      if (oldest !== undefined) arrival.delete(oldest);
+    function arrivalOrder(id: string) {
+      let order = arrival.get(id);
+      if (order === undefined) {
+        order = ++sequence;
+        arrival.set(id, order);
+        // Bounded: only the most recent identities need a stable position.
+        if (arrival.size > 1024) {
+          const oldest = arrival.keys().next().value;
+          if (oldest !== undefined) arrival.delete(oldest);
+        }
+      }
+      return order;
     }
-  }
-  return order;
-}
 
-export function registerComposerForm(input: {
-  operation?: PluginFormOperation;
-  id: string;
-  workspaceId: string;
-  serverName: string;
-  cancel: () => unknown;
-}): () => void {
-  const entry: ComposerFormEntry = {
-    operation: input.operation,
-    id: input.id,
-    workspaceId: input.workspaceId,
-    serverName: input.serverName,
-    order: arrivalOrder(input.id),
-  };
-  cancels.set(input.id, input.cancel);
-  useComposerFormStore.setState((state) => ({
-    forms: [...state.forms.filter((form) => form.id !== input.id), entry],
-  }));
-  return () => {
-    if (cancels.get(input.id) === input.cancel) cancels.delete(input.id);
-    useComposerFormStore.setState((state) =>
-      state.forms.some((form) => form === entry)
-        ? { forms: state.forms.filter((form) => form !== entry) }
-        : state,
-    );
-  };
-}
-
-export function registerComposerSlot(
-  workspaceId: string,
-  element: HTMLElement,
-): () => void {
-  const slot = { workspaceId, element, seq: ++sequence };
-  useComposerFormStore.setState((state) => ({
-    slots: [...state.slots, slot],
-  }));
-  return () =>
-    useComposerFormStore.setState((state) => ({
-      slots: state.slots.filter((value) => value !== slot),
+    return createStore<ComposerFormState>()((set, get) => ({
+      forms: [],
+      slots: [],
+      registerForm: (input) => {
+        const entry: ComposerFormEntry = {
+          operation: input.operation,
+          id: input.id,
+          workspaceId: input.workspaceId,
+          serverName: input.serverName,
+          order: arrivalOrder(input.id),
+        };
+        cancels.set(input.id, input.cancel);
+        set((state) => ({
+          forms: [
+            ...state.forms.filter((form) => form.id !== input.id),
+            entry,
+          ],
+        }));
+        return () => {
+          if (cancels.get(input.id) === input.cancel) cancels.delete(input.id);
+          set((state) =>
+            state.forms.some((form) => form === entry)
+              ? { forms: state.forms.filter((form) => form !== entry) }
+              : state,
+          );
+        };
+      },
+      registerSlot: (workspaceId, element) => {
+        const slot = { workspaceId, element, seq: ++sequence };
+        set((state) => ({ slots: [...state.slots, slot] }));
+        return () =>
+          set((state) => ({
+            slots: state.slots.filter((value) => value !== slot),
+          }));
+      },
+      cancelForms: (workspaceId) => {
+        for (const form of get().forms) {
+          if (form.workspaceId !== workspaceId || cancelled.has(form.id))
+            continue;
+          cancelled.add(form.id);
+          try {
+            void Promise.resolve(cancels.get(form.id)?.()).catch(() => {});
+          } catch {
+            // The owner keeps its own retry path; cancellation is best effort here.
+          }
+        }
+      },
+      readDraft: (id, schema) => {
+        const draft = drafts.get(id);
+        return draft?.schema === schema ? draft : undefined;
+      },
+      writeDraft: (id, draft) => {
+        drafts.delete(id);
+        drafts.set(id, draft);
+        // Bounded: only the most recent unfinished forms keep their answers.
+        while (drafts.size > DRAFT_LIMIT) {
+          const oldest = drafts.keys().next().value;
+          if (oldest === undefined) break;
+          drafts.delete(oldest);
+        }
+      },
+      clearDraft: (id) => {
+        drafts.delete(id);
+      },
     }));
+  },
+);
+
+/** Selects from this page's composer forms. */
+export function useComposerFormStore<T>(
+  selector: (state: ComposerFormState) => T,
+): T {
+  return usePageStore(composerFormStore, selector);
 }
 
-/**
- * Closing a chat or ending its run cancels each of its pending forms once.
- * A request that is already being cancelled is never cancelled again.
- */
-export function cancelComposerForms(workspaceId: string): void {
-  for (const form of useComposerFormStore.getState().forms) {
-    if (form.workspaceId !== workspaceId || cancelled.has(form.id)) continue;
-    cancelled.add(form.id);
-    try {
-      void Promise.resolve(cancels.get(form.id)?.()).catch(() => {});
-    } catch {
-      // The owner keeps its own retry path; cancellation is best effort here.
-    }
-  }
+/** This page's composer forms, for handlers and watchers outside render. */
+export function useComposerFormsApi(): ComposerForms {
+  return usePageStoreApi(composerFormStore);
 }
 
 export function sortedWorkspaceForms(
@@ -163,6 +224,7 @@ export function useComposerFormRegistration(
     cancel: () => unknown;
   } | null,
 ) {
+  const registerForm = useComposerFormStore((state) => state.registerForm);
   const cancel = useRef(input?.cancel);
   cancel.current = input?.cancel;
   const id = input?.id;
@@ -171,14 +233,14 @@ export function useComposerFormRegistration(
   const operation = input?.operation;
   useEffect(() => {
     if (!id || !workspaceId) return;
-    return registerComposerForm({
+    return registerForm({
       id,
       workspaceId,
       serverName,
       operation,
       cancel: () => cancel.current?.(),
     });
-  }, [id, workspaceId, serverName, operation]);
+  }, [registerForm, id, workspaceId, serverName, operation]);
   const forms = useComposerForms(workspaceId);
   return {
     /** First in line for its chat. */
@@ -186,53 +248,4 @@ export function useComposerFormRegistration(
     /** True once the store knows about this request. */
     registered: !!id && forms.some((form) => form.id === id),
   };
-}
-
-/**
- * Unfinished answers, kept per request while its card is not shown (another
- * chat is selected, or the composer remounted). A pending form stays with its
- * chat, and so does what was typed into it. Not reactive: a card reads its
- * draft once when it mounts.
- */
-export interface ComposerFormDraft {
-  /** The request's compiled schema, so a draft never meets another form. */
-  schema: string;
-  values: Record<string, unknown>;
-  step: number;
-  skipped: readonly string[];
-}
-const drafts = new Map<string, ComposerFormDraft>();
-const DRAFT_LIMIT = 64;
-
-export function readComposerFormDraft(
-  id: string,
-  schema: string,
-): ComposerFormDraft | undefined {
-  const draft = drafts.get(id);
-  return draft?.schema === schema ? draft : undefined;
-}
-
-export function writeComposerFormDraft(id: string, draft: ComposerFormDraft) {
-  drafts.delete(id);
-  drafts.set(id, draft);
-  // Bounded: only the most recent unfinished forms keep their answers.
-  while (drafts.size > DRAFT_LIMIT) {
-    const oldest = drafts.keys().next().value;
-    if (oldest === undefined) break;
-    drafts.delete(oldest);
-  }
-}
-
-export function clearComposerFormDraft(id: string) {
-  drafts.delete(id);
-}
-
-/** Test-only reset. */
-export function __resetComposerFormStore() {
-  useComposerFormStore.setState({ forms: [], slots: [] });
-  arrival.clear();
-  cancels.clear();
-  cancelled.clear();
-  drafts.clear();
-  sequence = 0;
 }

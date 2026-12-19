@@ -2,7 +2,7 @@ import { useFormDialogFocus } from "./use-form-dialog-focus";
 import { useLayoutEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@mcpjam/design-system/dialog";
 import { ComposerFormStatus } from "@/components/chat-v2/chat-input/form-status";
-import { registerComposerSlot, useComposerForms } from "./composer-form-store";
+import { useComposerFormStore, useComposerForms } from "./composer-form-store";
 
 /** Move the existing form card above a global App without creating another owner. */
 export function TakeoverFormSlot({
@@ -17,11 +17,12 @@ export function TakeoverFormSlot({
   const forms = [...chatForms, ...globalForms].sort((a, b) => a.order - b.order);
   const workspaceId = forms[0]?.workspaceId;
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const registerComposerSlot = useComposerFormStore((s) => s.registerSlot);
   useLayoutEffect(() => {
     if (workspaceId && slot) {
       return registerComposerSlot(workspaceId, slot);
     }
-  }, [workspaceId, slot]);
+  }, [workspaceId, slot, registerComposerSlot]);
   const returnFocus = useFormDialogFocus(
     workspaceId, chatWorkspaceId, !!workspaceId,
   );

@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-import { setApiContext, getApiAuthorizationHeader, resetTokenCache } from "../apis/web/context";
+import { setApiContext, resetTokenCache } from "../apis/web/context";
+import { getApiAuthorizationHeader } from "../apis/web/api-authorization";
+import { authFetch } from "../session-token";
 import { createTurnAuthorizationRenewal } from "../turn-authorization-renewal";
 import { resetSessionRevokedForTests } from "../auth/session-revoked";
 
@@ -23,7 +25,7 @@ it("refreshes before expiry despite the30second cache and10second automatic refr
     return Response.json({ renewed: true, tokenExpiresAt: bearer === "Bearer fresh-token" ? Date.now() + 300_000 : expiresAt });
   }));
   const requestId = "f56e90a1-dc58-443e-85b0-14677744b9b3";
-  const renewal = createTurnAuthorizationRenewal(() => ({ chatSessionId: "chat", requestId }));
+  const renewal = createTurnAuthorizationRenewal(() => ({ chatSessionId: "chat", requestId }), authFetch);
   renewal.accept({ type: "data-turn-authorization", data: {
     handle: "f56e90a1-dc58-443e-85b0-14677744b9b4", projectId: "project", chatSessionId: "chat", turnId: "turn", requestId,
     expiresAt: Date.now() + 600_000, tokenExpiresAt: expiresAt,

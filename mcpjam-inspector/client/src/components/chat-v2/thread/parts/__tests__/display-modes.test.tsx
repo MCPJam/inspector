@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 import { useHostContextStore } from "@/stores/client-context-store";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 
 // Mock lucide-react icons
 vi.mock("lucide-react", () => {
@@ -128,11 +132,17 @@ describe("ToolPart display mode controls", () => {
     });
   });
 
+  /** Renders under the Inspector's services, which read the host context set here. */
+  const renderInInspector = (
+    ui: ReactElement,
+    options: Parameters<typeof render>[1],
+  ) => render(<InspectorPageServices>{ui}</InspectorPageServices>, options);
+
   const renderWithDisplayModes = (
     appSupportedDisplayModes?: ("inline" | "pip" | "fullscreen")[],
     options?: { minimalMode?: boolean; allowInlineEdit?: boolean },
   ) =>
-    render(
+    renderInInspector(
       <ToolPart
         part={basePart as any}
         uiType="mcp-apps"
@@ -142,6 +152,8 @@ describe("ToolPart display mode controls", () => {
         minimalMode={options?.minimalMode}
         allowInlineEdit={options?.allowInlineEdit}
       />,
+      // The Playground's tools, so minimal mode is what hides them.
+      { wrapper: withDevtools(createPlaygroundTools("playground")) },
     );
 
   it("shows all display mode buttons enabled when appSupportedDisplayModes is undefined", () => {
@@ -270,20 +282,24 @@ describe("ToolPart display mode controls", () => {
     ).not.toBeInTheDocument();
   });
 
+  const recorded = {
+    resourceUri: "ui://widget/create-view.html",
+    csp: { connectDomains: ["https://api.example.com"] },
+    permissions: { clipboardWrite: {} },
+    permissive: false,
+    prefersBorder: true,
+  };
+
   it("shows recorded Data and CSP without live display or edit controls", async () => {
     const user = userEvent.setup();
-    render(
+    // A replay's review set carries the debug tabs.
+    renderInInspector(
       <ToolPart
         part={basePart as any}
         uiType="mcp-apps"
-        recordedWidgetDiagnostics={{
-          resourceUri: "ui://widget/create-view.html",
-          csp: { connectDomains: ["https://api.example.com"] },
-          permissions: { clipboardWrite: {} },
-          permissive: false,
-          prefersBorder: true,
-        }}
+        recordedWidgetDiagnostics={recorded}
       />,
+      { wrapper: withDevtools(createPlaygroundTools("replays")) },
     );
 
     expect(screen.getByLabelText("Data")).toBeInTheDocument();
@@ -304,5 +320,18 @@ describe("ToolPart display mode controls", () => {
     expect(screen.getByTestId("recorded-widget-diagnostics")).toHaveTextContent(
       "https://api.example.com",
     );
+  });
+
+  it("shows no debug tabs where the surface's handle doesn't carry them", () => {
+    render(
+      <ToolPart
+        part={basePart as any}
+        uiType="mcp-apps"
+        recordedWidgetDiagnostics={recorded}
+      />,
+    );
+
+    expect(screen.queryByLabelText("Data")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Sandbox")).not.toBeInTheDocument();
   });
 });

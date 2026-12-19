@@ -36,10 +36,22 @@ export function definePageStore<S>(
 
 const PageContext = createContext<object | null>(null);
 
-/** One page: every page store read below it is this page's instance. */
-export function PageStoresProvider({ children }: { children: ReactNode }) {
-  const [page] = useState(() => ({}));
-  return <PageContext.Provider value={page}>{children}</PageContext.Provider>;
+/**
+ * One page: every page store read below it is this page's instance. Give
+ * `page` only to reach its stores from outside, as a test or an adapter that
+ * seeds them does, and keep it for the provider's life.
+ */
+export function PageStoresProvider({
+  children,
+  page: given,
+}: {
+  children: ReactNode;
+  page?: object;
+}) {
+  const [own] = useState(() => ({}));
+  return (
+    <PageContext.Provider value={given ?? own}>{children}</PageContext.Provider>
+  );
 }
 
 /** The page's instance of `store`, for handlers that read or write it. */

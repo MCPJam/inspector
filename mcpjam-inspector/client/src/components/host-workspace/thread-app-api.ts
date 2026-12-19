@@ -3,13 +3,17 @@ import { stopWithOutcome, watchOwnedLegacyInput } from "@/lib/owned-legacy-input
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
 import { readTransferredFile, writeTransferredFile } from "./file-transfer";
 import { PLUGIN_FILE_MEDIA_TYPE } from "@/shared/plugin-file-transfer";
-import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { pluginOnboardingSpecSchema } from "@/shared/plugin-onboarding";
 import { z } from "zod";
 import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
-import { authFetch } from "@/lib/session-token";
+import type {
+  AuthFetch,
+  ClientPageServices,
+  TelemetrySink,
+} from "@/components/client-workspace/client-page-services";
 import type { FetchWidgetContentResponse } from "@mcpjam/widget-react";
+import type { ComposerForms } from "@/components/elicitation/composer-form-store";
 import type { PluginWorkspaceDescriptor } from "@/shared/plugin-workspace";
 import {
   pluginIconMetadataSchema,
@@ -22,6 +26,15 @@ import {
 import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 
 export type ThreadAppToolResult = z.infer<typeof mcpAppToolResultSchema>;
+
+/**
+ * What an App's owner sends through its surface: its API, an operation's
+ * form rounds, and the Logs its diagnostics go to.
+ */
+export type ThreadAppRequests = Pick<
+  ClientPageServices,
+  "authFetch" | "driveOwnedPluginMrtr"
+> & { telemetry: Pick<TelemetrySink, "logIssue"> };
 
 /** A plugin server's id, or a plugin that has no server and onboards by itself. */
 export type PluginOnboardingTarget = string | { pluginId: string };
@@ -107,10 +120,12 @@ export class ThreadAppError extends Error {
 }
 
 /** Retry transport loss using the same immutable body, never a replacement operation. */
-async function post(
+async function postThrough(
+  authFetch: AuthFetch,
   path: string,
   body: unknown,
   signal: AbortSignal,
+  log: TelemetrySink["logIssue"],
 ): Promise<{ response: Response; value: Record<string, unknown> }> {
   const init = {
     method: "POST",
@@ -126,14 +141,15 @@ async function post(
     // An unknown wire outcome is recoverable only through the original receipt.
     response = await authFetch(`/api/web/apps/plugin-instances/${path}`, init);
   }
-  return parseAppResponse(response, signal);
+  return parseAppResponse(response, signal, log);
 }
 
-export async function parseAppResponse(response: Response, signal: AbortSignal): Promise<{ response: Response; value: Record<string, unknown> }> {
+/** `log` is the surface's Logs, where the server's diagnostics go. */
+export async function parseAppResponse(response: Response, signal: AbortSignal, log: TelemetrySink["logIssue"]): Promise<{ response: Response; value: Record<string, unknown> }> {
   signal.throwIfAborted();
   if (response.ok && response.headers.get("content-type") === PLUGIN_FILE_MEDIA_TYPE) {
     const value = await readTransferredFile(response, signal);
-    appendPluginDiagnostics(value.diagnostics);
+    appendPluginDiagnostics(log, value.diagnostics);
     return { response, value: { contents: value.contents } };
   }
   const text = await response.text();
@@ -147,7 +163,7 @@ export async function parseAppResponse(response: Response, signal: AbortSignal):
   }
   // Server diagnostics go to the existing Logs panel and never reach an App.
   if ("diagnostics" in value) {
-    appendPluginDiagnostics(value.diagnostics);
+    appendPluginDiagnostics(log, value.diagnostics);
     const { diagnostics: _logged, ...rest } = value;
     value = rest;
   }
@@ -173,12 +189,16 @@ function accepted(response: Response, value: Record<string, unknown>) {
     );
 }
 export function createThreadAppApi(
+  { authFetch, driveOwnedPluginMrtr, telemetry }: ThreadAppRequests,
   scope: ThreadAppScope,
   routePrefix = "",
   canInvoke: () => boolean = () => true,
   /** The client this owner's Apps run as, for their form outcomes. */
   hostProfile: () => ExtensionLaunchProfile | undefined = () => undefined,
 ) {
+  const log = telemetry.logIssue;
+  const post = (path: string, body: unknown, signal: AbortSignal) =>
+    postThrough(authFetch, path, body, signal, log);
   const owner = {
     projectId: scope.projectId,
     pluginWorkspace: scope.pluginWorkspace,
@@ -247,7 +267,7 @@ export function createThreadAppApi(
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...owner, instanceToken: handle.instanceToken, operation }), signal,
       });
-      const { value } = await parseAppResponse(response, signal);
+      const { value } = await parseAppResponse(response, signal, log);
       accepted(response, value);
       return value;
     },
@@ -345,7 +365,7 @@ export function createThreadAppApi(
         signal.throwIfAborted();
         response = await authFetch("/api/web/apps/plugin-instances/files/read", init);
       }
-      const { value } = await parseAppResponse(response, signal);
+      const { value } = await parseAppResponse(response, signal, log);
       accepted(response, value);
       const result = z
         .object({
@@ -417,12 +437,17 @@ export function createThreadAppApi(
     ) => {
       if (!handle.fileCapabilities?.write)
         throw new ThreadAppError("INSTANCE_RESOURCE_UNAVAILABLE");
-      const response = await writeTransferredFile({
-        ...owner,
-        instanceToken: handle.instanceToken,
-        operationId: crypto.randomUUID(),
-      }, params, signal);
-      const { value } = await parseAppResponse(response, signal);
+      const response = await writeTransferredFile(
+        authFetch,
+        {
+          ...owner,
+          instanceToken: handle.instanceToken,
+          operationId: crypto.randomUUID(),
+        },
+        params,
+        signal,
+      );
+      const { value } = await parseAppResponse(response, signal, log);
       accepted(response, value);
       return value;
     },
@@ -561,6 +586,8 @@ export function createThreadAppApi(
       handle: ThreadAppHandle,
       signal: AbortSignal,
       approve: ApproveAppTool,
+      /** The page's composer forms, where a legacy form it asks for waits. */
+      composerForms: ComposerForms,
       call?: { name: string; arguments: Record<string, unknown> },
       onInputPending?: (pending: boolean) => void,
     ): Promise<ThreadAppToolResult> => {
@@ -582,6 +609,7 @@ export function createThreadAppApi(
         },
         (authorization) => {
           const stop = watchOwnedLegacyInput(
+            composerForms,
             handle.serverId ? {
               projectId: scope.projectId,
               workspaceId: scope.pluginWorkspace.workspaceId,
@@ -599,6 +627,7 @@ export function createThreadAppApi(
             (reply) => accepted(reply.response, reply.value),
           );
         },
+        authFetch,
       );
       let reply = await send(body);
       if (

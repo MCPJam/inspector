@@ -15,6 +15,8 @@ import {
 } from "@/lib/owned-legacy-input";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
+import type { ComposerForms } from "@/components/elicitation/composer-form-store";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 export type ServerSettingsAction = {
   name: string;
@@ -72,7 +74,9 @@ export function createServerSettingsApi(
     }
     // Server diagnostics (e.g. a read tool without readOnlyHint) go to Logs.
     if ("diagnostics" in value) {
-      appendPluginDiagnostics(value.diagnostics, { serverId });
+      appendPluginDiagnostics(logPluginExtensionIssue, value.diagnostics, {
+        serverId,
+      });
       const { diagnostics: _logged, ...rest } = value;
       value = rest;
     }
@@ -99,7 +103,8 @@ export function createServerSettingsApi(
           signal,
         ),
       ).settings !== null,
-    open: async (signal: AbortSignal) => {
+    /** `composerForms` are the page's, where a legacy form Settings asks for waits. */
+    open: async (signal: AbortSignal, composerForms: ComposerForms) => {
       const openControl = async (active: AbortSignal) => {
         const value = accepted(
           await post("open", { ...owner, hostId: scope.hostId, serverId }, active),
@@ -145,6 +150,7 @@ export function createServerSettingsApi(
               ),
             (authorization) => {
               const stop = watchOwnedLegacyInput(
+                composerForms,
                 instanceId && generation
                   ? {
                       projectId: scope.projectId,
@@ -168,6 +174,7 @@ export function createServerSettingsApi(
                 accepted,
               );
             },
+            authFetch,
           );
         let reply = await send(body);
         if (

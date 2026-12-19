@@ -7,10 +7,12 @@ import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js"
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
 import { createSessionSecrets, type SessionSecrets } from "./browser-session-secrets";
-import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppCatalog, RunAppOpenIntent, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
-import { readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
+import { entryControls, readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
+import { workspaceEntryFor } from "../utils/browser-harness/host-controls";
+import { ClientPageSetupError, clientPageRun } from "../utils/browser-harness/client-page-run";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
  * any runner that mocks a user session (eval iterations, synthetic scenario
@@ -273,6 +275,8 @@ export interface WidgetStepOutcome {
 
 export interface CreateBrowserSessionContextParams {
   getWorkspacePresentation?: () => HarnessPresentation;
+  /** The shared workspace draws the client page, read once at the run's start (`client-page-swarms`). */
+  clientPage?: boolean;
   /** Driver model id for model-driven turns (text + MCP tool calls + widget
    *  render). Omitted for model-free sessions (a pinned-tool-call / render-check
    *  iteration). NOTE: this no longer governs Computer Use — see
@@ -537,7 +541,21 @@ export async function createBrowserSessionContext(
   let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
   let launcherTail = Promise.resolve();
   const launcherInstances = new Map<string, string>();
+  const launcherKey = (intent: RunAppOpenIntent) =>
+    JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+  // The shown App's own entry would only show it again, and a persona offered
+  // it clicks it again and again, so its controls leave that entry out.
+  const withoutShownEntry = (harness: McpAppBrowserHarness, shown: string) => ({
+    visibleHostAppControl: () => harness.visibleHostAppControl(),
+    captureSnapshot: (toolCallId?: string) => harness.captureSnapshot(toolCallId),
+    workspaceEntries: () => harness.workspaceEntries()
+      .filter(({ intent }) => launcherInstances.get(launcherKey(intent)) !== shown),
+  });
   const retryingServers = new Set<string>();
+  const sessionForPage = () => {
+    if (!runClient) throw new Error("The run's client page has no session yet.");
+    return runClient;
+  };
   const presentation = (): HarnessPresentation => ({
     ...readWorkspacePresentation?.(),
     ...(workspaceId && { sharedWorkspace: { id: workspaceId }, appCatalog }),
@@ -555,7 +573,7 @@ export async function createBrowserSessionContext(
           throw new Error("This App is unavailable.");
         }
         const harness = ensureWidgetHarness();
-        const scopeKey = JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+        const scopeKey = launcherKey(intent);
         const existing = launcherInstances.get(scopeKey);
         if (existing && await harness.showMountedApp(existing)) return;
         if (!harness.hasRetainedAppCapacity()) throw new Error("Close an App before opening another one.");
@@ -593,9 +611,10 @@ export async function createBrowserSessionContext(
       retryingServers.delete(server.id);
     }
   };
+  // Every decision is made here, the shared workspace's too, so nothing on the
+  // model's page can decide one. The page shows the conversation, never Apps.
   const ensureControlHarness = () => controlHarness ??= new McpAppBrowserHarness({
-    getWorkspacePresentation: presentation,
-    onWorkspaceIntent,
+    getWorkspacePresentation: () => readWorkspacePresentation?.() ?? {},
     callTool: async () => {
       throw new Error("The client decision page has no widget tools.");
     },
@@ -672,6 +691,9 @@ export async function createBrowserSessionContext(
         getWorkspacePresentation: presentation,
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
+        ...(params.clientPage && {
+          clientPage: clientPageRun({ view: () => sessionForPage().pageView(), dispatch: (intent) => sessionForPage().session.dispatch(intent) }, presentation),
+        }),
         hostCapabilities: params.hostCapabilities,
         blockModelOnlyCalls: params.blockModelOnlyCalls,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
@@ -936,6 +958,7 @@ export async function createBrowserSessionContext(
         toolCallId,
         step,
         priorWidgetToolCalls: accumulated,
+        widgetCheck: true,
       });
       if (res.widgetToolCalls.length) accumulated.push(...res.widgetToolCalls);
       const followUps = secrets.scrub(res.followUps);
@@ -1204,6 +1227,8 @@ export async function createBrowserSessionContext(
         }
       }
     } catch (err) {
+      // The run stops rather than show its Apps another way.
+      if (err instanceof ClientPageSetupError) throw err;
       logger.warn(`[${scope}] widget render failed`, {
         toolName: args.toolName,
         error: err instanceof Error ? err.message : String(err),
@@ -1337,12 +1362,17 @@ export async function createBrowserSessionContext(
     async listPersonaAppControls(): Promise<PersonaAppControl[]> {
       const harness = widgetHarnessRef.current;
       const toolCallId = harness?.getMountedWidgetId();
-      return harness && toolCallId ? readAppControls(harness, toolCallId) : [];
+      if (harness && toolCallId) return readAppControls(withoutShownEntry(harness, toolCallId), toolCallId);
+      // With no App showing, the persona can still open one from the sidebar.
+      return harness && workspaceId ? entryControls(harness, workspaceId) : [];
     },
     async listAppControls(toolName) {
       const harness = widgetHarnessRef.current;
       const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
-      return harness && toolCallId ? readAppControls(harness, toolCallId, true) : null;
+      if (harness && toolCallId) return readAppControls(withoutShownEntry(harness, toolCallId), toolCallId, true);
+      // An agent step that names no App can open one from the sidebar.
+      const entries = harness && workspaceId && !toolName ? entryControls(harness, workspaceId) : [];
+      return entries.length ? entries : null;
     },
     async readAppText(toolName) {
       const harness = widgetHarnessRef.current;
@@ -1378,7 +1408,12 @@ export async function createBrowserSessionContext(
       action: InteractAction,
       shownText?: string,
     ): Promise<WidgetStepOutcome> {
-      const { app: toolCallId, waitedMs } = await waitForApp(() => widgetForTool(toolName));
+      const harness = widgetHarnessRef.current;
+      const step = interactActionToScriptedStep(action);
+      // A host step on a sidebar entry opens an App, so it waits for none.
+      const { app: toolCallId, waitedMs } = harness && workspaceId && workspaceEntryFor(harness.workspaceEntries(), step)
+        ? { app: harness.getMountedWidgetId() ?? workspaceId, waitedMs: 0 }
+        : await waitForApp(() => widgetForTool(toolName));
       if (!toolCallId) {
         return {
           ok: false,
@@ -1389,7 +1424,7 @@ export async function createBrowserSessionContext(
       }
       return replayWidgetScriptedStep(
         toolCallId,
-        interactActionToScriptedStep(action),
+        step,
         undefined,
         shownText,
         targetWaitMs(waitedMs),
@@ -1453,14 +1488,28 @@ export async function createBrowserSessionContext(
       if (disposed) throw new Error("The browser session has ended.");
       workspaceOptions = options;
       workspaceId ??= randomUUID();
-      runClient ??= createRunClientSession({
-        sessionId: workspaceId,
-        host: options.host,
-        surface: scope === "sessionSimulation" ? "swarms" : "evals",
-        presentation,
-        perform: (action, signal) => ensureWidgetHarness().performClientAction(action, signal),
-        ended: () => disposed,
-      });
+      if (!runClient) {
+        runClient = createRunClientSession({
+          sessionId: workspaceId,
+          host: options.host,
+          surface: scope === "sessionSimulation" ? "swarms" : "evals",
+          presentation,
+          openApps: () => widgetHarnessRef.current?.openApps() ?? [],
+          // The client page's sidebar, side panel and tabs act through the run's own launcher.
+          ...(params.clientPage && { workspace: {
+            open: async (intent) => { await onWorkspaceIntent(intent); await ensureWidgetHarness().showWorkspace(); },
+            select: async (id) => { await ensureWidgetHarness().showMountedApp(id); },
+            close: (id) => ensureWidgetHarness().dismissWidget(id),
+          } }),
+          perform: (action, signal) => ensureControlHarness().performClientAction(action, signal),
+          ended: () => disposed,
+        });
+        // A pending decision shows, drawn inert, on the model's page.
+        if (params.clientPage) runClient.session.subscribe(() => {
+          void widgetHarnessRef.current?.showClientPage().catch((error: unknown) =>
+            logger.warn(`[${scope}] client page update failed`, { errorName: error instanceof Error ? error.name : typeof error }));
+        });
+      }
       if (options.discoverApps && mcpClientManager) {
         appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
       }

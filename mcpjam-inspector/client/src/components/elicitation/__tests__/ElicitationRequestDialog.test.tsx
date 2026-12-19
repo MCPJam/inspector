@@ -1,7 +1,13 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { UrlElicitationRequiredDialog } from "../ElicitationRequestDialog";
-import type { HostedElicitationUrlRequiredEvent } from "@/shared/hosted-elicitation";
+import {
+  ElicitationRequestDialog,
+  UrlElicitationRequiredDialog,
+} from "../ElicitationRequestDialog";
+import type {
+  HostedElicitationRequestEvent,
+  HostedElicitationUrlRequiredEvent,
+} from "@/shared/hosted-elicitation";
 
 let openSpy: ReturnType<typeof vi.fn>;
 
@@ -110,5 +116,44 @@ describe("UrlElicitationRequiredDialog", () => {
     // A different tool failed — start from its first requirement, not wherever
     // the previous walk happened to stop.
     expect(screen.getByText(/Do step 1 \(1 of 2\)/)).toBeInTheDocument();
+  });
+});
+
+describe("ElicitationRequestDialog drawn inert", () => {
+  const form: HostedElicitationRequestEvent = {
+    kind: "request",
+    rendezvousId: "ask-1",
+    serverId: "srv-1",
+    mode: "form",
+    message: "Which seat?",
+    requestedSchema: {
+      type: "object",
+      properties: { seat: { type: "string" } },
+    },
+    expiresAt: Date.now() + 60_000,
+  };
+
+  it("shows the form without covering the page or taking input", () => {
+    const onRespond = vi.fn();
+    render(
+      <ElicitationRequestDialog request={form} onRespond={onRespond} inert />,
+    );
+    const dialog = screen.getByText("Which seat?").closest("[role='dialog']");
+    expect(dialog).toHaveAttribute("inert");
+    // Not modal: no overlay over the rest of the page.
+    expect(document.querySelector("[data-slot='dialog-overlay']")).toBeNull();
+    expect(onRespond).not.toHaveBeenCalled();
+  });
+
+  it("draws no link to open, which a page that can't answer would only show", () => {
+    const { container } = render(
+      <ElicitationRequestDialog
+        request={{ ...form, mode: "url", url: "https://example.com/consent" }}
+        onRespond={vi.fn()}
+        inert
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

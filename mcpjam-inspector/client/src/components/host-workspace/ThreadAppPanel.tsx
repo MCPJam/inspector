@@ -11,7 +11,8 @@ import {
 } from "./use-plugin-onboarding";
 import { useWorkspaceSettings } from "./use-workspace-settings";
 import { useAppContext, withAppContext } from "./use-app-context";
-import { withAppMessages, prepareNewAppMessage } from "./app-message";
+import { withAppMessages } from "./app-message";
+import { createThreadAppApi, prepareNewAppMessage } from "./inspector-apps";
 import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
 import type { ContextAttachment } from "../chat-v2/chat-input/attachments/context-attachment-chip";
@@ -58,7 +59,6 @@ import type { WidgetHost, MCPAppsRendererProps } from "@mcpjam/widget-react";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import { useWidgetHost } from "@/components/chat-v2/thread/mcp-apps/use-widget-host";
 import {
-  createThreadAppApi,
   ThreadAppError,
   type ThreadAppApi,
   type ThreadAppToolResult,
@@ -99,9 +99,12 @@ import type { PluginIcons } from "@/lib/plugins/plugin-api-types";
 import { useServerIconSources } from "./plugin-icon-directory";
 import {
   ExtensionLaunchHealth,
+  trackLaunchOutcome,
   type ExtensionLaunchObservation,
   type ExtensionLaunchProfile,
 } from "@/lib/extension-launch-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import { useComposerFormsApi } from "@/components/elicitation/composer-form-store";
 
 export interface WorkspaceServer {
   serverId: string;
@@ -307,6 +310,8 @@ export function useThreadAppWorkspace(
     options.launchProfile ?? "chatgpt",
   );
   profileRef.current = options.launchProfile ?? "chatgpt";
+  const { telemetry } = useClientPageServices();
+  const composerForms = useComposerFormsApi();
   const api = useMemo(
     () =>
       scope
@@ -326,11 +331,11 @@ export function useThreadAppWorkspace(
       controller: new AbortController(),
       timer: null as ReturnType<typeof setTimeout> | null,
       // H9: one outcome per logical launch for this owner's lifetime.
-      health: new ExtensionLaunchHealth(),
+      health: new ExtensionLaunchHealth(trackLaunchOutcome(telemetry)),
       /** Rows whose failed renewal was already logged. */
       warned: new WeakSet<AppRow>(),
     }),
-    [api],
+    [api, telemetry],
   );
   const { rows, waits, controller } = lifetime;
   const capabilitiesRef = useRef(capabilities);
@@ -540,7 +545,7 @@ export function useThreadAppWorkspace(
       if (row.leaseTimer) clearTimeout(row.leaseTimer);
       row.leaseTimer = undefined;
       row.leaseEnded = true;
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "lease",
@@ -560,7 +565,7 @@ export function useThreadAppWorkspace(
       row.retryable = true;
       row.error =
         "This App's session ended. Retry to open it again (a quick action runs again).";
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "lease",
@@ -646,7 +651,7 @@ export function useThreadAppWorkspace(
         }
         if (lifetime.warned.has(row)) return;
         lifetime.warned.add(row);
-        logExtensionEvent({
+        logExtensionEvent(telemetry.logIssue, {
           serverId: row.server.serverId,
           serverName: row.server.name,
           label: "renew",
@@ -670,7 +675,7 @@ export function useThreadAppWorkspace(
     const title = row.declaration.title;
     const reason = error.description ?? describeExtensionError(error);
     const log = (level: "info" | "warning", message: string) =>
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "settings",
@@ -792,7 +797,7 @@ export function useThreadAppWorkspace(
     } catch (error) {
       if (signal.aborted || rows.get(row.key) !== row) return;
       if (deepLink) throw error;
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "refresh",
@@ -841,7 +846,7 @@ export function useThreadAppWorkspace(
     ) {
       if (waitForAdmission) throw new Error("App owner closed");
       // Never a silent no-op: say why the click did nothing.
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: server.serverId,
         serverName: server.name,
         label: "launch",
@@ -856,7 +861,7 @@ export function useThreadAppWorkspace(
       !capabilitiesRef.current.fileViewers &&
       !rows.has(key)
     ) {
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: server.serverId,
         serverName: server.name,
         label: "file-viewer",
@@ -977,8 +982,11 @@ export function useThreadAppWorkspace(
         accept();
         // Draw the App now; its result is delivered when the call completes.
         refresh();
-        const result = await api.invoke(row.handle, signal, (value, signal) =>
-          approve({ ...value, serverName: server.name }, signal),
+        const result = await api.invoke(
+          row.handle,
+          signal,
+          (value, signal) => approve({ ...value, serverName: server.name }, signal),
+          composerForms,
         );
         signal.throwIfAborted();
         if (rows.get(key) !== row) return;
@@ -1042,7 +1050,7 @@ export function useThreadAppWorkspace(
               : "Couldn’t open this App. Try again."
             : "Tool approval was denied. Close this App to finish.";
           if (row.retryable)
-            logExtensionEvent({
+            logExtensionEvent(telemetry.logIssue, {
               serverId: server.serverId,
               serverName: server.name,
               label: "launch",
@@ -1495,6 +1503,8 @@ export function AppRegistration({
   ) => void;
 }) {
   const workspace = useWidgetWorkspace();
+  const { telemetry } = useClientPageServices();
+  const composerForms = useComposerFormsApi();
   const rowHandle = row.handle!;
   // The extensions on when the App opened are the ones it negotiated: its
   // handle grants (context, messages, local files, deep links) and the
@@ -1520,8 +1530,9 @@ export function AppRegistration({
         serverId: row.server.serverId,
         serverName: row.server.name,
         capabilities: () => capabilitiesRef.current,
+        log: telemetry.logIssue,
       }),
-    [row.declaration.title, row.server.serverId, row.server.name],
+    [row.declaration.title, row.server.serverId, row.server.name, telemetry],
   );
   const localFileApi = useMemo<ThreadAppApi>(
     () => ({
@@ -1613,7 +1624,7 @@ export function AppRegistration({
     (modes: ("inline" | "fullscreen" | "pip")[] | undefined) => {
       // Entrypoints open fullscreen; an App that declares it can't is refused.
       if (openAIRules && !row.inline && modes && !modes.includes("fullscreen"))
-        logExtensionEvent({
+        logExtensionEvent(telemetry.logIssue, {
           serverId: row.server.serverId,
           serverName: row.server.name,
           label: "display-mode",
@@ -1626,7 +1637,7 @@ export function AppRegistration({
         });
       presentationCallbacks.current.onAppSupportedDisplayModesChange(modes);
     },
-    [openAIRules, row.server, row.declaration, row.inline],
+    [openAIRules, row.server, row.declaration, row.inline, telemetry.logIssue],
   );
   const params = useMemo<MCPAppsRendererProps>(
     () => ({
@@ -1674,6 +1685,7 @@ export function AppRegistration({
                 { ...value, serverName: row.server.name },
                 signal,
               ),
+            composerForms,
             { name, arguments: args },
             context?.onInputPending,
           )
@@ -1693,6 +1705,7 @@ export function AppRegistration({
       row.result,
       handle,
       api,
+      composerForms,
       liveSignal,
       displayMode,
       setDisplayMode,
@@ -1711,6 +1724,7 @@ export function AppRegistration({
           {
             displayBehavior: negotiatedDisplayBehavior,
             projectId: scope.projectId,
+            telemetry,
           },
         ),
         host,
@@ -1736,6 +1750,7 @@ export function AppRegistration({
         isLive: () => !liveSignal.aborted,
         signal: liveSignal,
         profile: () => profile?.() ?? "unknown",
+        telemetry,
         send: (...args) => {
           const send = presentationCallbacks.current.sendMessage;
           if (!send) throw new Error("This App can't send messages here.");
@@ -1777,6 +1792,7 @@ export function AppRegistration({
     negotiatedCapabilities,
     negotiatedDisplayBehavior,
     refuse,
+    telemetry,
   ]);
   // What the bridge is built from is negotiated with the first composition
   // and kept for the App's lifetime (a new client snapshot, theme or toggle

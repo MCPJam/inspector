@@ -7,6 +7,7 @@
     "src/**/*.d.ts",
     "../server/utils/browser-harness/host-page.ts",
     "../server/utils/browser-harness/client-control-view.tsx",
-    "../server/utils/browser-harness/host-workspace.tsx"
+    "../server/utils/browser-harness/host-workspace.tsx",
+    "../server/utils/browser-harness/client-page-host.tsx"
   ]
 }

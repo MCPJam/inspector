@@ -42,7 +42,7 @@ const f = vi.hoisted(() => {
 });
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), dismiss: vi.fn() } }));
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 vi.mock(
   "@modelcontextprotocol/ext-apps/app-bridge",
   async (importOriginal) => ({
@@ -205,6 +205,7 @@ import { WidgetWorkspaceProvider, useAppToolsRegistryApi } from "@mcpjam/widget-
 import { OwnedModelApp } from "../OwnedModelApp";
 import { WorkspaceFileActionsProvider, type WorkspaceFileActions } from "../file-actions";
 import { authFetch } from "@/lib/session-token";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 
 const scope = {
   projectId: "project",
@@ -630,14 +631,15 @@ describe("a model App with pending user input", () => {
   const actions = (): WorkspaceFileActions => ({
     workspaceId: "workspace", api: host as never, serverIds: ["saved"], open,
   });
-  const model = (files = actions()) => <ActiveMcpProfileProvider value={profile({ mcpAppsOverrides: { serverTools: true } })}>
+  // A model App opens through the services its page provides.
+  const model = (files = actions()) => <InspectorPageServices><ActiveMcpProfileProvider value={profile({ mcpAppsOverrides: { serverTools: true } })}>
     <WorkspaceFileActionsProvider value={files}>
       <OwnedModelApp marker={marker} renderProps={{
         toolCallId: "model-call", toolName: "library", serverId: "saved",
         resourceUri: "ui://library", toolState: "output-available", chatSessionId: "chat",
       }} />
     </WorkspaceFileActionsProvider>
-  </ActiveMcpProfileProvider>;
+  </ActiveMcpProfileProvider></InspectorPageServices>;
 
   beforeEach(() => {
     f.bridges.length = 0;
@@ -653,7 +655,7 @@ describe("a model App with pending user input", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     let finish: (() => void) | undefined;
     let signal: AbortSignal | undefined;
-    host.invoke.mockImplementation(async (_handle, active, _approve, _call, inputPending) => {
+    host.invoke.mockImplementation(async (_handle, active, _approve, _forms, _call, inputPending) => {
       signal = active;
       inputPending(true);
       try {

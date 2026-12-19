@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useThreadAppWorkspace } from "../ThreadAppPanel";
 import { ThreadAppError } from "../thread-app-api";
+import { composerFormStore } from "@/components/elicitation/composer-form-store";
+import { pageStore } from "@/test/page-stores";
 
 const f = vi.hoisted(() => ({
   discover: vi.fn(),
@@ -98,6 +100,7 @@ describe("closing and retrying an App that failed to show", () => {
       fresh,
       expect.any(AbortSignal),
       expect.any(Function),
+      pageStore(composerFormStore),
     );
   });
 
@@ -115,6 +118,7 @@ describe("closing and retrying an App that failed to show", () => {
       fresh,
       expect.any(AbortSignal),
       expect.any(Function),
+      pageStore(composerFormStore),
     );
     expect(rowOf(result).status).toBe("live");
   });
@@ -134,6 +138,7 @@ describe("closing and retrying an App that failed to show", () => {
       fresh,
       expect.any(AbortSignal),
       expect.any(Function),
+      pageStore(composerFormStore),
     );
     expect(rowOf(result).status).toBe("live");
   });
@@ -181,6 +186,7 @@ describe("closing and retrying an App that failed to show", () => {
       fresh,
       expect.any(AbortSignal),
       expect.any(Function),
+      pageStore(composerFormStore),
     );
     expect(rowOf(result).status).toBe("live");
   });
@@ -254,6 +260,7 @@ describe("closing and retrying an App that failed to show", () => {
       first,
       expect.any(AbortSignal),
       expect.any(Function),
+      pageStore(composerFormStore),
     );
   });
 
@@ -269,6 +276,7 @@ describe("closing and retrying an App that failed to show", () => {
       first,
       expect.any(AbortSignal),
       expect.any(Function),
+      pageStore(composerFormStore),
     );
     expect(rowOf(result).status).toBe("live");
   });

@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import type { HarnessSurface } from "../harness-descriptors";
+import type { HostedElicitationRequestEvent } from "../hosted-elicitation";
 import type { RunAppCatalog } from "../unattended-workspace";
 
 export type CapabilityGroup = "conversation" | "approvals" | "questions" | "consents" |
@@ -7,9 +8,15 @@ export type CapabilityGroup = "conversation" | "approvals" | "questions" | "cons
 export type Capability = { available: true } | { available: false; reason: string };
 
 type PendingOwner = { ownerId: string; requestId: string; expiresAt?: number };
+/**
+ * `call` and `form` are what the person is shown, for an adapter whose
+ * messages don't already carry them, such as a run's text transcript.
+ */
 export type PendingItem = PendingOwner & (
-  | { kind: "approval"; source: "mcp" | "page-tool" | "event-tool" | "vendor-runtime" | "harness-forwarding" | "plugin" }
-  | { kind: "question"; mode: "form" | "url" | "url-required" | "multi-round" | "task-input" }
+  | { kind: "approval"; source: "mcp" | "page-tool" | "event-tool" | "vendor-runtime" | "harness-forwarding" | "plugin";
+      call?: { toolName: string; input: Readonly<Record<string, unknown>> } }
+  | { kind: "question"; mode: "form" | "url" | "url-required" | "multi-round" | "task-input";
+      form?: HostedElicitationRequestEvent }
   | { kind: "consent"; consent: "local-browser" | "local-computer" | "stdio-command" | "local-harness" }
   | { kind: "confirm"; confirm: "download" | "checkout" | "open-link" | "display-mode"; instanceId: string }
   | { kind: "sign-in"; serverId: string }

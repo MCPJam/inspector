@@ -14,6 +14,7 @@ const COMPONENTS = resolve(__dirname, "../../../..");
 
 /** Live surfaces: inherit the default, never name a mode. */
 const LIVE = [
+  "client-workspace/client-page.tsx",
   "ui-playground/PlaygroundMain.tsx",
   "ui-playground/multi-model-playground-card.tsx",
   "mcpjam-agent/McpjamAgentThread.tsx",

@@ -1,10 +1,12 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   rows: [] as unknown[],
@@ -23,7 +25,13 @@ vi.mock("convex/react", () => ({
     name === "users:getCurrentUser" ? { _id: "owned-user" } : state.rows,
 }));
 vi.mock("@/lib/apis/web/base", () => ({ webPost: state.post }));
-vi.mock("@/lib/analytics", () => ({ track: state.track }));
+// The page's telemetry sink records each outcome.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      telemetry: { track: (...args) => state.track(...args) },
+    }),
+  });
 vi.mock("../use-legacy-form-operation", () => ({
   useLegacyFormOperation: () => ({
     operation: state.operation,
@@ -34,7 +42,10 @@ import { OwnedPluginFormHost } from "../OwnedPluginFormHost";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
 import { createInlineFormOutcomes } from "@/lib/mrtr-chat-resume";
 import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
-import { __resetComposerFormStore } from "../composer-form-store";
+import {
+  composerFormStore,
+} from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
 
 const schema = {
   type: "object",
@@ -72,7 +83,6 @@ describe("owned form response outcome", () => {
   });
   afterEach(() => {
     cleanup();
-    __resetComposerFormStore();
   });
 
   async function answer(
@@ -295,6 +305,7 @@ describe("owned form response outcome", () => {
 
     it("records an App or Settings answer once its call returns", async () => {
       const stop = watchOwnedLegacyInput(
+        pageStore(composerFormStore),
         operation,
         new AbortController().signal,
       );
@@ -311,7 +322,11 @@ describe("owned form response outcome", () => {
 
     it("does not count an answer whose call was stopped", async () => {
       const controller = new AbortController();
-      watchOwnedLegacyInput(operation, controller.signal);
+      watchOwnedLegacyInput(
+        pageStore(composerFormStore),
+        operation,
+        controller.signal,
+      );
       await answer("Accept", "chatgpt", 0);
       controller.abort();
       await settled();

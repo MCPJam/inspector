@@ -25,7 +25,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  * approval card the run page's decision view renders, with the form card.
  */
 export const GROUPS = {
-  "run-page": ["server/utils/browser-harness/host-page.ts"],
+  "run-page": [
+    "server/utils/browser-harness/host-page.ts",
+    "server/utils/browser-harness/client-page-host.tsx",
+  ],
   "client-workspace": ["client/src/components/client-workspace/"],
   "study-frame": ["client/src/components/hosted/study-frame/"],
   "conversation-thread": ["client/src/components/chat-v2/thread.tsx"],
@@ -88,22 +91,31 @@ export const FORBIDDEN = {
     // Each creates its store when it loads, except ALLOWED's.
     "@/stores/**",
     // Module-level zustand stores elsewhere on these graphs:
-    "@/components/elicitation/composer-form-store",
     "@/components/chat-v2/thread/mcp-apps/widget-surface-store",
     "@/lib/auth-challenge-chat",
     "@/lib/auth-challenge-lifecycle",
     "@/lib/webmcp/ask-user-store",
   ],
 };
-/** Stores a provider creates per page, which the run page already mounts. */
-export const ALLOWED = ["@/stores/preferences/**"];
+/**
+ * Stores a provider creates per page: preferences, which the run page
+ * already mounts, and page stores (`definePageStore`).
+ */
+export const ALLOWED = [
+  "@/stores/preferences/**",
+  "@/stores/model-picker-intent-store",
+];
 
 /**
  * The only modules (`@/` paths) that may import `playground-tools/**`, so a
- * surface gets a Playground tool only from `createPlaygroundTools`. Empty
- * until the Playground mounts its tools from there: no surface needs them yet.
+ * surface gets a Playground tool only from `createPlaygroundTools`: the
+ * surfaces that make their handle where they mount the conversation.
  */
-export const PLAYGROUND_TOOL_IMPORTERS = [];
+export const PLAYGROUND_TOOL_IMPORTERS = [
+  "@/components/playground/PlaygroundCenter",
+  "@/components/evals/eval-live-chat-panel",
+  "@/components/evals/trace-viewer",
+];
 const TOOLS = "@/components/playground-tools/**";
 
 /** The `@/` id of a root-relative module path, without its extension. */

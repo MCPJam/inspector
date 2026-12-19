@@ -25,7 +25,7 @@ vi.mock("../thread-app-api", async (importOriginal) => {
 });
 vi.mock("../extension-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-log")>()),
-  logExtensionEvent: fixture.log,
+  logExtensionEvent: (_log: unknown, event: unknown) => fixture.log(event),
 }));
 vi.mock("@mcpjam/widget-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@mcpjam/widget-react")>()),

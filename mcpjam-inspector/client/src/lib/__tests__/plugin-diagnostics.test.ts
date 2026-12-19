@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import {
   appendPluginDiagnostics,
   describePluginError,
@@ -11,6 +12,7 @@ describe("plugin diagnostics in the Logs panel", () => {
   beforeEach(() => useTrafficLogStore.getState().clear());
   it("appends well-formed diagnostics as Logs rows and drops malformed ones", () => {
     const appended = appendPluginDiagnostics(
+      logPluginExtensionIssue,
       [
         pluginErrorDiagnostic("PLUGIN_DEEP_LINK_PLUGIN_UNKNOWN", "Deep link refused"),
         { level: "loud", code: "X", title: "t", description: "d" },
@@ -33,6 +35,7 @@ describe("plugin diagnostics in the Logs panel", () => {
     });
     // A repeat updates the same row instead of flooding the panel.
     appendPluginDiagnostics(
+      logPluginExtensionIssue,
       [pluginErrorDiagnostic("PLUGIN_DEEP_LINK_PLUGIN_UNKNOWN", "Deep link refused")],
       { serverId: "s1" },
     );

@@ -36,10 +36,11 @@ import {
   withCurrentHostContext,
 } from "./retained-app-host";
 import { createThreadAppHost } from "./thread-app-host";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import type { ThreadAppScope } from "./thread-app-api";
 import type { ServerSettingsApp } from "./server-settings-api";
 import {
-  registerComposerSlot,
+  useComposerFormStore,
   useComposerForms,
 } from "../elicitation/composer-form-store";
 import { useFormDialogFocus } from "../elicitation/use-form-dialog-focus";
@@ -119,6 +120,7 @@ export function SettingsApp({
   const dialog = useSettingsDialogPresentation();
   const saved = useSavedClient();
   const profile = useActiveMcpProfile();
+  const { telemetry } = useClientPageServices();
   // A host that sets `displayBehavior`, even to undefined, decides it.
   const displayBehavior = Object.hasOwn(host.surface, "displayBehavior")
     ? host.surface.displayBehavior
@@ -144,8 +146,9 @@ export function SettingsApp({
       createThreadAppHost(host, handle, serverId, "model", {
         displayBehavior,
         projectId: scope.projectId,
+        telemetry,
       }),
-    [host, handle, serverId, displayBehavior, scope.projectId],
+    [host, handle, serverId, displayBehavior, scope.projectId, telemetry],
   );
   const [opening] = useState(() => {
     const modes = settingsAppModes(host, app, displayBehavior);
@@ -256,12 +259,13 @@ export function SettingsApp({
     return () => release(app.childToken);
   }, [claim, release, app.childToken, mode, dismiss, valid, hasPendingForm]);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const registerComposerSlot = useComposerFormStore((s) => s.registerSlot);
   useLayoutEffect(
     () =>
       !dialog && slot
         ? registerComposerSlot(scope.pluginWorkspace.workspaceId, slot)
         : undefined,
-    [!!dialog, slot, scope.pluginWorkspace.workspaceId],
+    [!!dialog, slot, scope.pluginWorkspace.workspaceId, registerComposerSlot],
   );
   const returnFocus = useFormDialogFocus(
     app.childToken,
