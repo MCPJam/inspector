@@ -83,10 +83,12 @@ import { type ComparePlanCell } from "@/components/organization/compare-plan-mar
 import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
 import { BillingIntervalToggle } from "@/components/organization/BillingIntervalToggle";
 import { CreditBalanceCard } from "@/components/billing/CreditBalanceCard";
+import { RequestUpgradeButton } from "@/components/billing/RequestUpgradeButton";
 import { PaymentsHistorySection } from "@/components/billing/PaymentsHistorySection";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { ErrorCard } from "@/components/ui/error-card";
 import { useCreditTopupReturnFlowBilling } from "@/hooks/useCreditTopupReturnFlow";
+import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 
 /** Column highlighted as the recommended tier (matches common pricing-page “Popular”). */
 const POPULAR_PLAN: OrganizationPlan = "team";
@@ -906,6 +908,8 @@ export function OrganizationBillingSection({
   const plansHeadingRef = useRef<HTMLDivElement | null>(null);
   const deepLinkHandledForKeyRef = useRef<string | null>(null);
   const upgradePageEnabled = useUpgradePageEnabled();
+  const { recipients: upgradeRequestRecipients } =
+    useUpgradeRequestRecipients(organizationId);
   const [billingInterval, setBillingInterval] =
     useState<BillingInterval>("annual");
   const annualDiscounts = (["pro", "team"] as const)
@@ -1083,6 +1087,17 @@ export function OrganizationBillingSection({
     planCatalog != null &&
     planCatalog.plans.team != null &&
     !planCatalog.plans.pro;
+
+  // Plan changes charge the owner's card, so anyone else asks an owner for
+  // the next tier up instead of starting the change themselves.
+  const requestUpgradePlan =
+    canManageBilling || !billingConfigured || isStaffPlan || !planCatalog
+      ? null
+      : currentPlan === "free"
+        ? (planCatalog.plans.pro ?? planCatalog.plans.team ?? null)
+        : currentPlan === "pro"
+          ? (planCatalog.plans.team ?? null)
+          : null;
 
   const pendingPlanEntry = pendingPlanChange
     ? planCatalog?.plans[pendingPlanChange.plan]
@@ -1392,6 +1407,19 @@ export function OrganizationBillingSection({
                   Only organization owners can manage billing changes. Admins
                   can review plan details here.
                 </p>
+              ) : null}
+              {requestUpgradePlan ? (
+                <div className="max-w-sm">
+                  <RequestUpgradeButton
+                    recipients={upgradeRequestRecipients}
+                    organizationName={organizationName}
+                    teamName={requestUpgradePlan.displayName}
+                    origin="plans"
+                    limitKind="plans_page"
+                    location="org_plans"
+                    organizationId={organizationId}
+                  />
+                </div>
               ) : null}
             </>
           ) : null}

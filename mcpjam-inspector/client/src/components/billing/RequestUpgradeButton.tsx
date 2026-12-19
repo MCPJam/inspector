@@ -9,8 +9,11 @@ export interface UpgradeRequestRecipient {
 
 export type UpgradeRequestAction = "upgrade" | "buyCredits";
 
+/** A limit wall, or the Plans page where a non-owner asks without one. */
+export type UpgradeRequestOrigin = UpgradeOrigin | "plans";
+
 /** What stopped the requester, in the upgrade request, by the wall they hit. */
-const UPGRADE_REQUEST_REASON: Record<UpgradeOrigin, string> = {
+const UPGRADE_REQUEST_REASON: Record<UpgradeRequestOrigin, string> = {
   credits:
     "Our organization has run out of MCPJam credits, so we can't continue testing until credits reset or we upgrade.",
   evals:
@@ -19,6 +22,8 @@ const UPGRADE_REQUEST_REASON: Record<UpgradeOrigin, string> = {
     "Our organization has used its free native harness turns on MCPJam, so our clients can't run on their native harnesses until we upgrade.",
   sidebar:
     "I'd like our organization on a paid MCPJam plan, so our credits roll over and we can top up when we run low.",
+  plans:
+    "I'd like our organization on a higher MCPJam plan, and only owners can change it.",
 };
 
 /**
@@ -29,7 +34,7 @@ export function buildUpgradeRequestMail(params: {
   recipients: UpgradeRequestRecipient[];
   organizationName: string;
   teamName: string;
-  origin: UpgradeOrigin;
+  origin: UpgradeRequestOrigin;
   requestAction?: UpgradeRequestAction;
 }): string | null {
   const {
@@ -105,11 +110,12 @@ interface RequestUpgradeButtonProps {
   recipients: UpgradeRequestRecipient[];
   organizationName: string;
   teamName: string;
-  origin: UpgradeOrigin;
+  origin: UpgradeRequestOrigin;
   limitKind: string;
   requestAction?: UpgradeRequestAction;
   organizationId?: string | null;
   engagementContext?: CreditEngagementContext;
+  location?: string;
   /** The person asked an owner; the limit dialog records it as their next step. */
   onRequested?: () => void;
 }
@@ -137,6 +143,7 @@ export function RequestUpgradeButton({
   requestAction = "upgrade",
   organizationId,
   engagementContext,
+  location = "plan_limit_dialog",
   onRequested,
 }: RequestUpgradeButtonProps) {
   const href = buildUpgradeRequestMail({
@@ -164,7 +171,7 @@ export function RequestUpgradeButton({
             track("plan_limit_upgrade_requested", {
               ...engagementContext,
               outcome: "email_draft_requested",
-              location: "plan_limit_dialog",
+              location,
               limit_kind: limitKind,
               origin,
               organization_id: organizationId,
