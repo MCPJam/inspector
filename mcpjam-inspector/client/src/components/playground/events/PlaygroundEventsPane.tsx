@@ -119,6 +119,7 @@ export function PlaygroundEventsPane() {
       ) : null}
       {runtime.enabled && adding ? (
         <AddPlaygroundEvent
+          key={runtime.host?.id}
           runtime={runtime}
           onClose={() => setAdding(false)}
         />

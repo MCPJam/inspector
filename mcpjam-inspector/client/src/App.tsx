@@ -5032,6 +5032,8 @@ export default function App() {
     billingStatus: shellBillingStatus,
     organizationPremiumness,
     projectPremiumness,
+    isLoadingProjectPremiumness,
+    isLoadingOrganizationPremiumness,
     selectFreeAfterTrial,
     isSelectingFreeAfterTrial,
     openPortal: openShellBillingPortal,
@@ -5143,6 +5145,10 @@ export default function App() {
     premiumness: organizationPremiumness,
     gate: BILLING_GATES.projectCreation,
   });
+  const evalsBillingPending =
+    isBillingContextPending ||
+    isLoadingProjectPremiumness ||
+    isLoadingOrganizationPremiumness;
   const sidebarGateDenied = useMemo(() => {
     const denied: Partial<Record<BillingFeatureName, boolean>> = {};
     for (const key of ["evals", "scenarios"] as const) {
@@ -6658,6 +6664,8 @@ export default function App() {
     // decide which project an old link should adopt.
     projectTransitionPending,
     projectRouteState,
+    evalsBillingPending,
+    evalsBillingDenied: sidebarGateDenied.evals,
     activeMcpProfile,
     activeOrganizationId,
     activeOrganizationName,
@@ -6800,6 +6808,7 @@ export default function App() {
           activeOrganizationId={activeOrganizationId}
           activeOrganizationName={activeOrganizationName}
           onSwitchOrganization={handleSidebarSwitchOrganization}
+          evalsBillingPending={evalsBillingPending}
           billingGateDenied={sidebarGateDenied}
           billingGateEnforcementActive={billingGateEnforcementActive}
           isCreateProjectDisabled={isCreateProjectDisabled}

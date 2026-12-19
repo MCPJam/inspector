@@ -243,21 +243,21 @@ Plus shared connection flags.
 
 ## `events` commands
 
-MCP Events (triggers), pinned to the working-group draft `draft@28ec35e`. See [MCP Events](/cli/events) for the guide.
+MCP Events (triggers), supporting Events Beta (`beta@c77b843`, SEP-3415), the legacy working-group draft (`draft@28ec35e`), and ChatGPT (`chatgpt@2026-11-05`). See [MCP Events](/cli/events) for the guide.
 
 Every `events` command uses the shared connection flags, plus:
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--profile <profile>` | `draft` | Rulebook the run is judged by: `draft` (`draft@28ec35e`) or `chatgpt` (`chatgpt@2026-11-05`). Decides the usable delivery modes and the default `ttlMs`. |
+| `--profile <profile>` | negotiated | Rulebook the run is judged by: `beta` (`beta@c77b843`), `draft` (`draft@28ec35e`), or `chatgpt` (`chatgpt@2026-11-05`). Without `--profile`, defaults to `beta` when the server declares `capabilities.extensions["io.modelcontextprotocol/events"]` on `2026-07-28`, otherwise `draft`. Decides the usable delivery modes, wire format, and default `ttlMs`. |
 | `--protocol-version <version>` | SDK default | Pin the MCP protocol version (e.g. `2026-07-28`). HTTP targets only; not with `--host`. |
-| `--force` | off | Send `events/*` even though the server did not declare `capabilities.events`. Without it such a server exits `2` with `EVENTS_NOT_DECLARED`. |
+| `--force` | off | Send `events/*` even though the server did not declare the selected Events capability (`capabilities.extensions["io.modelcontextprotocol/events"]` for `beta`, or `capabilities.events` for `draft` and `chatgpt`). Without it such a server exits `2` with `EVENTS_NOT_DECLARED`. |
 | `--host <id>` | | Connect as this host. Mutually exclusive with `--client-capabilities`. |
 | `--retries <count>` / `--retry-delay-ms <ms>` | `0` | Retry transient connection failures |
 
 ### `events list`
 
-No extra flags. Prints `{support, rawCapabilities, profile, events}`; `support` and `rawCapabilities` come from the raw handshake, and `events` holds every page of `events/list`.
+No extra flags. Prints `{support, rawCapabilities, protocolVersion, profile, events}` (`protocolVersion` when observed); `support` and `rawCapabilities` come from the raw handshake, and `events` holds every page of `events/list`.
 
 ### `events poll <name>`
 
@@ -278,6 +278,8 @@ Streams journal entries as NDJSON on stdout, one per line: `{seq, kind, origin, 
 | `--mode <mode>` | `push` (`events/stream`), `poll` or `webhook`. Default: `webhook` when a receiver flag (`--public-url`, `--listen`, `--insecure-local-receiver`) is given, otherwise `push` if the event offers it, otherwise `poll`. |
 | `--duration <seconds>` | Stop after this many seconds |
 | `--max-events <n>` | Stop after this many delivered events |
+| `--ttl <seconds>` | Webhook mode only: requested subscription lifetime in seconds (default `600`). Cannot be combined with `--no-expiry`. |
+| `--no-expiry` | Webhook mode only: request no expiry (`ttlMs: null`). Cannot be combined with `--ttl`. |
 | `--cursor <cursor>` | Start from this cursor (default `null`, start from now) |
 | `--max-age-ms <ms>` | `maxAgeMs` sent with the poll, stream or subscribe request |
 | `--listen <host:port>` | Webhook mode: where the local receiver listens (default `127.0.0.1:0`) |
@@ -293,7 +295,7 @@ Sends one `events/subscribe` for a receiver you run yourself and prints the resu
 | `--callback-url <url>` | Your receiver's `https` callback URL (required) |
 | `--event-args <json>` | Event arguments (default `{}`) |
 | `--secret-file <path>` | Read the webhook secret from this file. If the file is missing or empty, a new secret is generated and written there with mode `0600`. The secret is never printed. |
-| `--ttl-ms <ms>` | Requested lifetime. Default: the profile's (`draft`: one hour; `chatgpt`: omitted) |
+| `--ttl-ms <ms>` | Requested lifetime. Default: the profile's (`beta` and `draft`: one hour; `chatgpt`: omitted) |
 | `--no-expiry` | Request no expiry (`ttlMs: null`) |
 | `--cursor <cursor>` | Replay from this cursor (default `null`) |
 | `--max-age-ms <ms>` | `maxAgeMs` for the request |
@@ -957,7 +959,7 @@ Launch a goal run. **Spends model credits**: fans out into `targets × iteration
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--goal <id-or-name>` | Yes | Goal name or ID (`--journey` is a deprecated alias) |
+| `--goal-id <id>` | Yes | Goal ID from `goals list` (`--journey` is a deprecated alias). `--goal` is the goal's task text on `goals create`, not a selector |
 | `--project <id-or-name>` | No | Project name or ID (defaults to the most recently updated project) |
 | `--idempotency-key <key>` | No | Replay guard: a retry with the same key returns the run already started and starts no second runner |
 | `--expected-sponsored <n>` | No | How many of this launch's conversations you expect to be sponsored (paid from MCPJam's per-user allowance instead of your organization's credits). If the actual split differs, the launch is refused with a `409` and nothing is created. Omit to accept whatever split applies. |
@@ -1182,9 +1184,11 @@ With `--format json`, a single machine-readable startup object (public URL, serv
 
 Grade a server locally, from your machine, against the URL you supply. No account required. Results are printed to stdout and never uploaded.
 
+The server URL is a positional argument, not `--url`: `mcpjam readiness check claude https://your-server.com/mcp`. Of the shared connection flags, these commands take only `--access-token`, `--credentials-file`, `--header` (repeatable) and `--timeout <ms>`.
+
 ### `readiness check claude`
 
-Grade a server against Anthropic's connector-directory rules. Uses shared connection flags (see [`server` commands](#server-commands)) plus:
+Grade a server against Anthropic's connector-directory rules. Takes the server URL as `<url>` plus:
 
 | Flag | Description |
 |------|-------------|
@@ -1192,14 +1196,12 @@ Grade a server against Anthropic's connector-directory rules. Uses shared connec
 
 ### `readiness check openai`
 
-Grade a server against OpenAI's app-directory rules. `--submission-mode` is required and never inferred.
+Grade a server against OpenAI's app-directory rules. Takes the server URL as `[url]`; omit it for a package-only submission mode and pass `--package <path>` instead. `--submission-mode` is required and never inferred.
 
 | Flag | Description |
 |------|-------------|
 | `--submission-mode <mode>` | Declared submission shape: `mcp-only`, `mcp-imported-skills`, `mcp-package`, or `mcp-imported-skills-package` |
 | `--reporter <reporter>` | `json-summary` or `junit-xml` CI report output |
-
-Uses shared connection flags.
 
 ### `readiness check muse`
 
@@ -1210,7 +1212,7 @@ Grade a server against Meta's Muse connector guidelines. Free; no AI observation
 | `--submission-profile <path>` | JSON submission profile (overview, contacts, docs, credentials, tool classes). Without it the submission verdict stays `incomplete`. |
 | `--reporter <reporter>` | `json-summary` or `junit-xml` CI report output |
 
-Uses shared connection flags (see [`server` commands](#server-commands)).
+Takes the server URL as `<url>`.
 
 ---
 
@@ -2863,7 +2865,7 @@ When `MCPJAM_API_KEY` is set to an active `sk_` key, `logout` prints a warning t
 |------|---------|
 | `0` | Success / all checks passed |
 | `1` | Command ran but reported a failure |
-| `2` | Invalid arguments or configuration. Also `events` commands against a server that did not declare `capabilities.events` (`EVENTS_NOT_DECLARED`, unless `--force`), and `events watch` when no delivery mode fits both the event and the profile |
+| `2` | Invalid arguments or configuration. Also `events` commands against a server that did not declare the selected Events capability (`capabilities.extensions["io.modelcontextprotocol/events"]` for `beta`, or `capabilities.events` for `draft` and `chatgpt`; `EVENTS_NOT_DECLARED`, unless `--force`), and `events watch` when no delivery mode fits both the event and the profile |
 | `3` | `oauth conformance`, `oauth conformance-suite`, `tasks conformance`, and `events conformance`: the run was incomplete; nothing failed, but applicable checks could not run, so it is neither a pass nor a spec violation |
 | `6` | `tasks watch` only: the task needs input this run could not answer. Answer it with `tasks update`, or re-run with `--interactive` in a TTY |
 | `7` | `tasks watch` only: `--duration-ms` elapsed before the task reached a terminal status |

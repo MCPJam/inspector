@@ -14,13 +14,26 @@ import {
   startEvalRun,
   executorProviders,
   type EvalIdentityOptions,
+  type EvalRunContext,
 } from "./eval-run-start.js";
+import type {
+  McpjamAuthContext,
+  McpjamGetAuth,
+} from "./mcpjam-model-lease.js";
 import {
   assertEvalCaptureWithinLimit,
   DEFAULT_MAX_CAPTURED_BYTES,
   EvalCaptureLimitError,
 } from "./eval-capture-limit.js";
 import { formatRunSummaryTable } from "./eval-summary.js";
+import {
+  EvalObserverErrors,
+  EvalRunEvents,
+  callObserver,
+  caseProgress,
+  eventsForRun,
+  type EvalObserverError,
+} from "./eval-run-events.js";
 import {
   evaluateCaseRun,
   RunEvaluatorContextError,
@@ -120,6 +133,33 @@ import {
 import { resolveServerReplayConfigs } from "./server-replay-configs.js";
 import { buildHostSnapshotMetadata } from "./host-config/internal.js";
 import { canonicalizeCheckRole } from "./predicates/policy.js";
+
+const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
+
+function toMcpjamFallbackAuth(
+  connection: EvalRunContext["connection"]
+):
+  | (McpjamAuthContext & {
+      project?: string;
+      explicit?: boolean;
+      apiKey?: string;
+    })
+  | undefined {
+  const auth = connection.auth;
+  if (!auth) return undefined;
+  let getAuth = fallbackAuthGetters.get(auth);
+  if (!getAuth) {
+    getAuth = () => auth.getAuth();
+    fallbackAuthGetters.set(auth, getAuth);
+  }
+  return {
+    getAuth,
+    ...(auth.headers ? { headers: auth.headers } : {}),
+    ...(connection.project ? { project: connection.project } : {}),
+    ...(connection.explicit ? { explicit: true } : {}),
+    ...(connection.apiKey ? { apiKey: connection.apiKey } : {}),
+  };
+}
 
 function snapshotEvaluator<T extends AnyEvaluator>(evaluator: T): T {
   return {
@@ -593,7 +633,7 @@ export interface EvalRunResult {
   captureCompleteness?: "partial";
   runEvaluation?: CaseRunEvaluation;
   /** Observer failures never rewrite measured iteration outcomes. */
-  observerErrors?: { callback: "onProgress" | "onFailure"; message: string }[];
+  observerErrors?: EvalObserverError[];
   iterations: number;
   successes: number;
   failures: number;
@@ -897,6 +937,7 @@ export class EvalTest {
     if (cancelledBeforeRun) cancel();
     else externalSignal?.addEventListener("abort", cancel, { once: true });
     let started = false;
+    const observerErrors = new EvalObserverErrors();
     const deadline =
       options.runTimeoutMs === undefined
         ? undefined
@@ -947,27 +988,11 @@ export class EvalTest {
         controller.signal.throwIfAborted();
       started = true;
       this.lastReportingReceipt = notRequestedReceipt("disabled");
-      const observerErrors: NonNullable<EvalRunResult["observerErrors"]> = [];
-      const observe = (
-        callback: "onProgress" | "onFailure",
-        invoke: () => unknown
-      ) => {
-        const recordFailure = () =>
-          observerErrors.push({
-            callback,
-            message: `${callback} callback failed`,
-          });
-        try {
-          const observed = invoke();
-          if (
-            typeof (observed as { then?: unknown } | null)?.then === "function"
-          ) {
-            void Promise.resolve(observed).catch(recordFailure);
-          }
-        } catch {
-          recordFailure();
-        }
-      };
+      const events =
+        eventsForRun(options.__evalRunContext) ??
+        new EvalRunEvents(
+          options.onProgress ? [caseProgress(options.onProgress)] : []
+        );
       const runTelemetry = options.__suppressTelemetry
         ? undefined
         : startSdkRunTelemetry("eval_test", { iterations: options.iterations });
@@ -981,7 +1006,6 @@ export class EvalTest {
         const concurrency = options.concurrency ?? 5;
         const retries = options.retries ?? 0;
         const timeoutMs = options.timeoutMs ?? 30000;
-        const onProgress = options.onProgress;
 
         let completedCount = 0;
         const billingState: { error?: unknown } = {};
@@ -1001,6 +1025,9 @@ export class EvalTest {
           options.mcpjam?.failOnToolError
         );
         this.lastEvaluationConfig = evaluationConfig;
+        const mcpjamFallbackAuth = runContext
+          ? toMcpjamFallbackAuth(runContext.connection)
+          : undefined;
 
         const runSingleIteration = async (
           iterationIndex: number
@@ -1040,9 +1067,11 @@ export class EvalTest {
                 // when multiple iterations run concurrently
                 budget = wrapBillableExecutor(
                   wrapAgentWithAbortSignal(
-                    // Leases are minted on the server this run started on.
+                    // Leases are minted on the server this run started on;
+                    // `createModelFromString` decides when the run's credential applies.
                     agent.withOptions({
                       mcpjamBaseUrl: runContext.connection.baseUrl,
+                      ...(mcpjamFallbackAuth ? { mcpjamFallbackAuth } : {}),
                     }),
                     abortController.signal
                   ),
@@ -1310,10 +1339,15 @@ export class EvalTest {
               evaluatorResults: scores.map(toEvaluatorResult),
             };
           } finally {
-            const completed = ++completedCount;
-            if (onProgress) {
-              observe("onProgress", () => onProgress(completed, total));
-            }
+            events.emit(
+              {
+                type: "iterationFinish",
+                caseId: this.config.id,
+                completed: ++completedCount,
+                total,
+              },
+              observerErrors
+            );
           }
         };
 
@@ -1385,14 +1419,16 @@ export class EvalTest {
         }
 
         // Call onFailure callback if there are any failures
-        if (options.onFailure && runResult.failures > 0) {
-          observe("onFailure", () =>
-            options.onFailure!(this.getFailureReport())
+        const { onFailure } = options;
+        if (onFailure && runResult.failures > 0) {
+          callObserver(
+            () => onFailure(this.getFailureReport()),
+            () => observerErrors.record("onFailure")
           );
         }
 
-        if (options.onProgress || options.onFailure)
-          runResult.observerErrors = observerErrors;
+        if (events.observed || onFailure)
+          runResult.observerErrors = observerErrors.errors;
         try {
           if (runContext)
             await this.autoSaveRunIfConfigured(runResult, options, agent);
@@ -1431,6 +1467,7 @@ export class EvalTest {
     } finally {
       clearTimeout(deadline);
       externalSignal?.removeEventListener("abort", cancel);
+      observerErrors.seal();
       this.running = false;
     }
   }

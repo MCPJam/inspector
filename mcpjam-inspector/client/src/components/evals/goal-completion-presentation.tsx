@@ -3,7 +3,7 @@ import { Gavel, Wrench } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { isRequiredRole } from "@mcpjam/sdk/predicates";
-import type { EvalSuiteRun } from "./types";
+import type { EvalIteration, EvalSuiteRun } from "./types";
 import type { RunCaseGroup } from "./run-case-groups";
 import {
   formatScore,
@@ -48,10 +48,21 @@ export function goalJudgeNeedsOrgModel(
   );
 }
 
-export function goalJudgeIsRequired(run: EvalSuiteRun | null): boolean {
-  return isRequiredRole(
-    run?.judgeConfigOverride?.goalCompletion?.role ??
-      run?.configSnapshot?.judgeConfig?.goalCompletion?.role,
+export function goalJudgeIsRequired(
+  run: EvalSuiteRun | null,
+  iterations: readonly EvalIteration[] = [],
+): boolean {
+  const override = run?.judgeConfigOverride?.goalCompletion?.role;
+  if (override != null) return isRequiredRole(override);
+
+  // The suite snapshot may include a legacy advisory default added after launch.
+  const suiteRole = run?.configSnapshot?.judgeConfig?.goalCompletion?.role;
+  if (!iterations.length) return isRequiredRole(suiteRole);
+  return iterations.some((iteration) =>
+    isRequiredRole(
+      iteration.testCaseSnapshot?.acceptancePolicy?.goalCompletion.role ??
+        suiteRole,
+    ),
   );
 }
 

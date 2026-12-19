@@ -62,6 +62,7 @@ export interface ThreadAppHandle {
   toolMetadata?: Record<string, unknown>;
   appToolsEnabled: boolean;
   resourcesEnabled?: boolean;
+  resourceListingEnabled?: boolean;
   contextEnabled?: boolean;
   messageEnabled?: boolean;
   contextSnapshot?: import("@/shared/plugin-model-context").PluginContextSnapshot;

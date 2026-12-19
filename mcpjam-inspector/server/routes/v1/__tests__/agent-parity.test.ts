@@ -80,13 +80,17 @@ describe("agent parity", () => {
 });
 
 describe("agent parity scanner", () => {
-  it("ignores JSX placeholder text but keeps calls and function props", () => {
+  it("ignores JSX display values but keeps calls and function props", () => {
     const root = mkdtempSync(join(tmpdir(), "agent-parity-"));
     const path = join(root, "input.tsx");
     try {
       writeFileSync(
         path,
         `<>
+          <div className="md:hidden" />
+          <div className={cn("size-8", (runIdSet || !byRun) && "lg:hidden")} />
+          <div className={cn(useQuery("lg:visibility") ? "sm:block" : "xl:hidden")} />
+          <div className={cn(useQuery("md:style"), useQuery("sm:style"))} />
           <Input placeholder="orders:prompt" />
           <Input placeholder={("orders:filter")} />
           <Input placeholder={\`orders:help\`} />
@@ -98,8 +102,11 @@ describe("agent parity scanner", () => {
           />
         </>`,
       );
-      expect(backendNamesIn([path], root, new Set())).toEqual(
+      expect(backendNamesIn([path], root, PREFIXES)).toEqual(
         new Map([
+          ["lg:visibility", ["input.tsx"]],
+          ["md:style", ["input.tsx"]],
+          ["sm:style", ["input.tsx"]],
           ["orders:detail", ["input.tsx"]],
           ["orders:hint", ["input.tsx"]],
           ["orders:list", ["input.tsx"]],
