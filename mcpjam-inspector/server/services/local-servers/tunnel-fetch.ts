@@ -34,6 +34,21 @@ export class LocalTunnelError extends Error {
   }
 }
 
+/**
+ * Where a server's config keeps the last refusal its connection met. The
+ * MCP transport rethrows a fetch error in its own words, and by the time a
+ * setup error is written only its text is left, so the refusal is kept here
+ * and read back through `localTunnelFailureIn`.
+ */
+const LAST_FAILURE = Symbol("mcpjam.localTunnelFailure");
+type FailureHolder = { failure?: LocalTunnelError };
+
+/** The last refusal a local server's connection met, if its config has one. */
+export function localTunnelFailureIn(config: unknown): LocalTunnelError | undefined {
+  if (!config || typeof config !== "object") return undefined;
+  return (config as { [LAST_FAILURE]?: FailureHolder })[LAST_FAILURE]?.failure;
+}
+
 /** The named failure in an error or any of its causes. */
 export function localTunnelFailureOf(error: unknown): LocalTunnelError | null {
   for (let current = error, depth = 0; current && depth < 6; depth++) {
@@ -93,7 +108,7 @@ async function failureFor(
   if (error === "tunnel_offline" || error === "tunnel_disconnected") {
     return new LocalTunnelError(
       "machine_disconnected",
-      `"${name}" runs on your machine, and its connection to MCPJam dropped: the mcpjam command that shares it stopped or lost its network. Keep that command running, then try again.`,
+      `"${name}" runs on your machine, and its connection to MCPJam dropped: the mcpjam command that shares it stopped or lost its network. Start it again and keep it running, then retry.`,
     );
   }
   if (error === "tunnel_busy") {
@@ -119,6 +134,7 @@ export function withLocalTunnelKey(
   fetchImpl: typeof fetch,
   entry: LocalTunnelEntry,
   transport: "header" | "query" = localTunnelKeyTransport(),
+  holder?: FailureHolder,
 ): typeof fetch {
   return async (input, init) => {
     let target: RequestInfo | URL = input;
@@ -136,7 +152,27 @@ export function withLocalTunnelKey(
     }
     const response = await fetchImpl(target, requestInit);
     const failure = await failureFor(response, entry);
+    if (holder) holder.failure = failure ?? undefined;
     if (failure) throw failure;
     return response;
   };
+}
+
+/**
+ * Points a server config's fetch at its local tunnel, and keeps the last
+ * refusal on the config for the setup error to name. `transport` builds the
+ * config's fetch around the tunnel's: the tunnel reads the relay's answers
+ * raw, under any filter that blanks bodies a server shouldn't show.
+ */
+export function attachLocalTunnel<T extends { baseFetch?: typeof fetch }>(
+  config: T,
+  entry: LocalTunnelEntry,
+  transport: (wrapRaw: (fetchFn: typeof fetch) => typeof fetch) => typeof fetch,
+): T {
+  const holder: FailureHolder = {};
+  config.baseFetch = transport((raw) =>
+    withLocalTunnelKey(raw, entry, localTunnelKeyTransport(), holder),
+  );
+  Object.assign(config, { [LAST_FAILURE]: holder });
+  return config;
 }

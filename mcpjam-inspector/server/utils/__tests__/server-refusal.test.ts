@@ -72,6 +72,32 @@ describe("server refusal descriptions", () => {
     expect(error.setupFailureSource).toBe("oauth_refresh");
   });
 
+  it("reports a member's machine that isn't connected as unreachable, not refused", () => {
+    const offline = new WebRouteError(
+      403,
+      ErrorCode.FORBIDDEN,
+      '"echo" runs on your machine, and MCPJam isn\'t connected to it now.',
+      { refusalReason: "local_server_offline" },
+    );
+    nameServerRefusal(offline, "srv_local", "echo");
+    expect(offline.status).toBe(409);
+    expect(offline.code).toBe(ErrorCode.SERVER_UNREACHABLE);
+    expect(offline.message).toContain("isn't connected to it now");
+    expect(offline.details?.serverRefusalReason).toBe("unreachable");
+
+    // Another member's machine is a refused permission, and stays one.
+    const notOwner = new WebRouteError(
+      403,
+      ErrorCode.FORBIDDEN,
+      '"echo" runs on Ada\'s machine, and only their runs can reach it.',
+      { refusalReason: "local_server_not_owner" },
+    );
+    nameServerRefusal(notOwner, "srv_local", "echo");
+    expect(notOwner.status).toBe(403);
+    expect(notOwner.code).toBe(ErrorCode.FORBIDDEN);
+    expect(notOwner.details?.serverRefusalReason).toBe("other");
+  });
+
   it("keeps internal failures intact", () => {
     const error = new WebRouteError(
       500,

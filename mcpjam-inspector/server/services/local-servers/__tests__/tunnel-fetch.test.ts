@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  attachLocalTunnel,
   LOCAL_TUNNEL_KEY_HEADER,
   LocalTunnelError,
+  localTunnelFailureIn,
   localTunnelFailureOf,
   localTunnelKeyTransport,
   withLocalTunnelKey,
@@ -110,5 +112,26 @@ describe("withLocalTunnelKey", () => {
     });
     expect(localTunnelFailureOf(wrapped)).toBe(named);
     expect(localTunnelFailureOf(new Error("other"))).toBeNull();
+  });
+});
+
+describe("attachLocalTunnel", () => {
+  it("keeps the last refusal on the config, through copies, until a request gets through", async () => {
+    let answer = relayAnswer(503, { error: "tunnel_offline" });
+    const inner = vi.fn(async () => answer);
+    const config = attachLocalTunnel(
+      { url: URL_BASE } as { url: string; baseFetch?: typeof fetch },
+      ENTRY,
+      (wrapRaw) => wrapRaw(inner),
+    );
+    await expect(config.baseFetch!(URL_BASE)).rejects.toBeInstanceOf(LocalTunnelError);
+    // Configs are copied on their way to the manager.
+    const copied = { ...config, preferSSE: false };
+    expect(localTunnelFailureIn(copied)?.failure).toBe("machine_disconnected");
+
+    answer = new Response("{}", { status: 200 });
+    await config.baseFetch!(URL_BASE);
+    expect(localTunnelFailureIn(copied)).toBeUndefined();
+    expect(localTunnelFailureIn({ url: URL_BASE })).toBeUndefined();
   });
 });

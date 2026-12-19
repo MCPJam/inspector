@@ -27,6 +27,7 @@ import {
   type RunGitMetadataValue,
 } from "../evals/run-git-metadata";
 import { projectRunRollup } from "../evals/project-run-suite-groups";
+import { isLocalRun, RunLocalBadge } from "../evals/run-local-badge";
 import {
   runEffectiveOutcome,
   type RunOutcomeFields,
@@ -249,6 +250,7 @@ export function EvaluateHistoryRow({
       rows.map((row) => [resolveRunOrigin(row) ?? "ui", row]),
     ).values(),
   ];
+  const localRun = rows.find((row) => isLocalRun(row.runSummary ?? {}));
   const createdAt = historyTimestamp(representative.createdAt);
   const clientRows = rows.map(
     (row) =>
@@ -338,6 +340,7 @@ export function EvaluateHistoryRow({
               </span>
             );
           })}
+          <RunLocalBadge run={localRun?.runSummary ?? {}} />
         </div>
       </TableCell>
       {showAccounts ? (

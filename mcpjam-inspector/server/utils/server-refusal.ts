@@ -17,7 +17,11 @@ export function describeServerRefusal(input: {
   const name = `"${input.serverName}"`;
   if (input.refusalReason?.startsWith("local_server_")) {
     // A server on a member's own machine: Convex says whose and what to run.
-    return { reason: "other", message: input.message };
+    return {
+      reason:
+        input.refusalReason === "local_server_offline" ? "unreachable" : "other",
+      message: input.message,
+    };
   }
   if (input.refusalReason === "hosted_requires_https") {
     return {
@@ -91,6 +95,12 @@ export function nameServerRefusal(
     serverName,
     serverRefusalReason: described.reason,
   };
+  // A member's machine that isn't connected now is unreachable, not a
+  // refused permission: a CI caller must not read it as a dead credential.
+  if (error.details.refusalReason === "local_server_offline") {
+    error.status = 409;
+    error.code = ErrorCode.SERVER_UNREACHABLE;
+  }
 }
 
 export function skippedServerDetails(

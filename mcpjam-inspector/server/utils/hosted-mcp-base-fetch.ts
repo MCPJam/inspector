@@ -64,15 +64,23 @@ const MCP_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
  * attached later through `connectToServer`, and a per-server `baseFetch` still
  * wins where one is set deliberately (the conformance runners set their own).
  */
-export function hostedMcpBaseFetch(): typeof fetch {
+export function hostedMcpBaseFetch(
+  /**
+   * Wraps the raw transport, under the answer filter below: a local tunnel
+   * reads the relay's own refusals there before their bodies are blanked.
+   */
+  wrapRaw: (fetchFn: typeof fetch) => typeof fetch = (fetchFn) => fetchFn,
+): typeof fetch {
   return withServerCheckSignal(
     withHostedMcpAnswerBodies(
-      createStreamingPinnedFetch({
-        targetLabel: "MCP server",
-        chainTimeoutMs: MCP_CHAIN_TIMEOUT_MS,
-        bodyIdleTimeoutMs: MCP_BODY_IDLE_TIMEOUT_MS,
-        maxResponseBytes: MCP_MAX_RESPONSE_BYTES,
-      }),
+      wrapRaw(
+        createStreamingPinnedFetch({
+          targetLabel: "MCP server",
+          chainTimeoutMs: MCP_CHAIN_TIMEOUT_MS,
+          bodyIdleTimeoutMs: MCP_BODY_IDLE_TIMEOUT_MS,
+          maxResponseBytes: MCP_MAX_RESPONSE_BYTES,
+        }),
+      ),
     ),
   );
 }

@@ -189,7 +189,7 @@ import {
 } from "../../services/service-credential.js";
 import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
 import {
-  withLocalTunnelKey,
+  attachLocalTunnel,
   type LocalTunnelEntry,
 } from "../../services/local-servers/tunnel-fetch";
 
@@ -1481,7 +1481,7 @@ export function toHttpConfig(
   const localTunnel = authResponse.serverConfig.localTunnel;
   if (localTunnel) {
     // A member's own machine: the key rides each request, never the url.
-    config.baseFetch = withLocalTunnelKey(hostedMcpBaseFetch(), localTunnel);
+    attachLocalTunnel(config, localTunnel, hostedMcpBaseFetch);
   }
   if (authResponse.serverConfig.journeyReferenceVersion !== undefined ||
       usesJourneyReferenceAddress(config.url)) {

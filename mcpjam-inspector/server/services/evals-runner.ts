@@ -400,7 +400,7 @@ import {
 import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
 import { admitSandbox, caseAdmission, CAPACITY_TIMEOUT, CASE_WAIT_MS, type SandboxWait } from "./evals/sandbox-admission.js";
-import { localTunnelFailureOf } from "./local-servers/tunnel-fetch";
+import { localTunnelFailureIn, localTunnelFailureOf } from "./local-servers/tunnel-fetch";
 
 export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
@@ -1347,11 +1347,14 @@ function throwSetupPhaseError(args: {
   environment: RunEvalSuiteOptions["config"]["environment"] | undefined;
   /** The observer's explanation, when it recorded one for this failure. */
   detail?: SetupFailureDetail;
+  /** The server's config, which keeps a local tunnel's last refusal. */
+  serverConfig?: unknown;
 }): never {
   const credentialFailure = credentialFailureMessage(args.error);
   const failureLine =
     credentialFailure ??
-    localTunnelFailureOf(args.error)?.message ??
+    (localTunnelFailureOf(args.error) ?? localTunnelFailureIn(args.serverConfig))
+      ?.message ??
     args.detail?.line;
   const serverLabel = getServerLabelForEvalError(
     args.serverId,
@@ -1532,6 +1535,7 @@ async function getEvalToolsForAiSdkOrThrow(args: {
       error: chosen.error,
       environment: args.environment,
       detail: observer?.failureDetail(chosen.serverId, chosen.phase),
+      serverConfig: args.mcpClientManager.getServerConfig?.(chosen.serverId),
     });
   }
 
@@ -1575,6 +1579,7 @@ export function throwIfEvalToolSnapshotFailed(args: {
     phase: chosen.phase,
     error: new Error(chosen.error),
     environment: args.environment,
+    serverConfig: args.mcpClientManager.getServerConfig?.(chosen.serverId),
   });
 }
 
