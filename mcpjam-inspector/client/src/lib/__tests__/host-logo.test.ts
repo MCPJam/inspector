@@ -53,6 +53,13 @@ describe("resolveHostLogoByName", () => {
     expect(resolveHostStyleByName("Codex QA")).toBe("codex");
   });
 
+  it("places renamed Le Chat and mcp-jam clients", () => {
+    expect(resolveHostLogoByName("Le Chat QA")).toBe(getHostLogoSrc("mistral"));
+    expect(resolveHostLogoByName("mcp-jam QA")).toBe(getHostLogoSrc("mcpjam"));
+    // "Single chat" contains "le chat".
+    expect(resolveHostStyleByName("Single chat bot")).toBeNull();
+  });
+
   it("places a plain known name", () => {
     expect(resolveHostLogoByName("Claude")).toContain("claude");
   });
@@ -93,6 +100,9 @@ describe("resolveHostLogoByName", () => {
     );
     expect(resolveHostStyleByName("Codex CLI")).toBe("codex-cli");
     expect(resolveHostStyleByName("Grokbot")).toBe("grokbot");
+    expect(resolveHostStyleByName("Grokbot via Cursor")).toBe("grokbot");
+    expect(resolveHostStyleByName("Cursor - Grok")).toBe("grokbot");
+    expect(resolveHostStyleByName("Gemini - Grok")).toBe("gemini");
     expect(resolveHostStyleByName("Muse")).toBe("muse");
     // The families themselves are unaffected.
     expect(resolveHostStyleByName("ChatGPT")).toBe("chatgpt");

@@ -35,7 +35,7 @@ export function resolveWebHostAlias(hostId: string | null | undefined) {
  * mark. That mark is never wrong, just anonymous, which beats an empty circle.
  */
 const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
-  [/mcpjam/i, "mcpjam"],
+  [/mcp-?jam/i, "mcpjam"],
   // BEFORE the bare /claude[ -]?code/i: "Claude Code Desktop" and "Claude
   // Code Web" are their own hosts.
   [/claude[ -]?code[ -]?desktop/i, "claude-code-desktop"],
@@ -64,6 +64,10 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   // Skip GitHub names so "GitHub Copilot in VS Code" reaches /vs ?code/i and
   // bare "GitHub Copilot" falls back to the generic mark instead of Microsoft 365.
   [/^(?!.*github).*copilot/i, "copilot"],
+  // BEFORE both Cursor hints: Grokbot's connector sends Cursor's handshake, so
+  // a name like "Grokbot via Cursor" is Grokbot. Other names that mention Grok
+  // keep their own host and reach the bare /grok/i below.
+  [/grok.*cursor|cursor.*grok/i, "grokbot"],
   // BEFORE the bare /cursor/i, same ordering trap as claude-code above: a host
   // named "Cursor CLI" must resolve to the `cursor-cli` id, not to `cursor`.
   // The two happen to share a logo file today, so this is about the resolved ID
@@ -81,7 +85,7 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/grok/i, "grokbot"],
   [/\bmuse\b/i, "muse"],
   [/slack/i, "slack"],
-  [/mistral/i, "mistral"],
+  [/mistral|\ble chat\b/i, "mistral"],
 ];
 
 /**
