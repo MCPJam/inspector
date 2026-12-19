@@ -2571,6 +2571,9 @@ describe("operation catalog consistency", () => {
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
     get_eval_coverage: { project: "p" },
+    explore_eval_goals: { project: "p", requestId: "r",personaId:"a",input:{manualGoal:"Plan"} },
+    review_eval_goals: { project: "p", requestId: "r" },
+    decide_eval_goal: { project: "p", requestId: "r",suggestionId:"manual",decision:{action:"reject"} },
     plan_eval_benchmark: { project: "p", suiteId: "s", repetitions: 1 },
     run_eval_benchmark: {
       project: "p", suiteId: "s", repetitions: 1, planHash: "a".repeat(64),
@@ -3065,6 +3068,20 @@ describe("operation catalog consistency", () => {
     send_feedback: { kind: "bug", summary: "the run page crashes" },
   };
 
+  it("keeps goal research and decisions out of read-only tools", () => {
+    const operation = (name: string) =>
+      ALL_OPERATIONS.find((op) => op.name === name);
+    expect(operation("explore_eval_goals")).toMatchObject({
+      readOnly: false,
+      risk: "spend",
+    });
+    expect(operation("decide_eval_goal")).toMatchObject({
+      readOnly: false,
+      risk: "none",
+    });
+    expect(operation("review_eval_goals")?.readOnly).toBe(true);
+  });
+
   it("keeps tool-safe names and accepts each operation's minimal input", () => {
     expect(Object.keys(MINIMAL_INPUTS).sort()).toEqual(
       ALL_OPERATIONS.map((operation) => operation.name).sort()
@@ -3290,6 +3307,8 @@ describe("operation catalog consistency", () => {
       "add_session_note",
       "update_session_note",
       "remove_session_note",
+      "explore_eval_goals",
+      "decide_eval_goal",
       "run_eval_benchmark",
       "pin_eval_benchmark_journey",
       "request_benchmark_approval",
