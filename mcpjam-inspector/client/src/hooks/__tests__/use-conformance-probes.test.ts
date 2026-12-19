@@ -585,8 +585,11 @@ describe("Tasks probe", () => {
       "tasks-listen-no-progress-or-log",
       "tasks-partial-update-keeps-unanswered",
     ];
-    // Probes an unknown task id.
-    const noTool = ["tasks-invalid-task-id-rejected"];
+    // Probe an unknown task id.
+    const noTool = [
+      "tasks-invalid-task-id-rejected",
+      "tasks-undeclared-unknown-task-rejected",
+    ];
     expect([...callsTool, ...noTool].sort()).toEqual(
       [...MCP_TASKS_CHECK_IDS].sort(),
     );
