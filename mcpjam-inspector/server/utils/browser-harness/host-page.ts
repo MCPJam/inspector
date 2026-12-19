@@ -44,6 +44,9 @@ import {
   settleToolData,
   type ToolDataDelivery,
 } from "./tool-data-delivery";
+import { createFollowUpForwarding } from "./follow-ups";
+import type { ClientPageFrame } from "./client-page-run";
+import type { ClientIntent, IntentReceipt } from "../../../shared/client-session/types";
 
 type ReadResourceHandler = NonNullable<HostBridgeCallbacks["onReadResourceV2"]>;
 
@@ -71,6 +74,8 @@ export interface HostPageRenderOptions {
   toolOutput?: unknown;
   /** Max wait for ui/initialize before reporting bridge_timeout. */
   renderTimeoutMs: number;
+  /** On the client page: the view that shows this App and the App as admitted, as JSON. */
+  clientPage?: string;
 }
 
 export interface HostPageRenderResult {
@@ -81,6 +86,8 @@ export interface HostPageRenderResult {
   mountError?: string;
   /** What happened to the tool data sent after the handshake. */
   toolData?: ToolDataDelivery;
+  /** The client page refused the App, and with it the run's page. */
+  setupFailure?: true;
 }
 
 interface ActiveWidget {
@@ -90,17 +97,7 @@ interface ActiveWidget {
 }
 
 const activeWidgets = new Map<string, ActiveWidget>();
-const pendingFollowUpForwarding = new Set<Promise<void>>();
-const followUpForwardingErrors: unknown[] = [];
-
-async function waitForPendingFollowUps(): Promise<void> {
-  while (pendingFollowUpForwarding.size > 0) {
-    await Promise.all([...pendingFollowUpForwarding]);
-  }
-  if (followUpForwardingErrors.length > 0) {
-    throw followUpForwardingErrors.shift();
-  }
-}
+const followUps = createFollowUpForwarding(() => window.__mcpjamHostFollowUp);
 
 declare global {
   interface Window {
@@ -147,7 +144,14 @@ declare global {
       setAppTabs: (tabs: readonly RailAppTab[], activeId: string | null) => void;
       waitForPendingFollowUps: () => Promise<void>;
       updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
+      /** The client page only: draws the session's view, or says why it couldn't. */
+      showClientPage?: (frame: ClientPageFrame) => string | undefined;
     };
+    /** exposeBinding installed by Node: the client page's session dispatch. */
+    __mcpjamSessionDispatch?: (payload: {
+      workspaceId: string;
+      intent: ClientIntent;
+    }) => Promise<IntentReceipt>;
   }
 }
 
@@ -299,23 +303,7 @@ async function renderWidget(
       // `ui/message`: a widget asking the host to put a user message into the
       // chat. We forward it to Node (mirroring `onCallTool`) so the runner can
       // run it as a new turn, instead of silently dropping it.
-      onSendFollowUp: (text) => {
-        const forward = window.__mcpjamHostFollowUp;
-        if (!forward) {
-          followUpForwardingErrors.push(new Error("Host follow-up binding unavailable"));
-          return;
-        }
-        const receipt = Promise.resolve().then(() =>
-          forward({ widgetId: opts.widgetId, text }),
-        ).then(
-          () => undefined,
-          (error: unknown) => {
-            followUpForwardingErrors.push(error);
-          },
-        );
-        pendingFollowUpForwarding.add(receipt);
-        void receipt.then(() => pendingFollowUpForwarding.delete(receipt));
-      },
+      onSendFollowUp: (text) => followUps.forward(opts.widgetId, text),
     },
   });
 
@@ -418,7 +406,7 @@ window.__mcpjamHarness = {
   dismissWidget,
   selectWidget,
   setAppTabs: (tabs, activeId) => ensureWorkspace().setAppTabs(tabs, activeId),
-  waitForPendingFollowUps,
+  waitForPendingFollowUps: followUps.waitForPending,
   updatePresentation: (value, controlsOnly) => {
     currentWorkspaceId = value.sharedWorkspace?.id;
     if (controlsOnly || value.sharedWorkspace)

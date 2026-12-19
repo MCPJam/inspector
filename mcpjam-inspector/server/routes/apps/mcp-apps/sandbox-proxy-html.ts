@@ -148,6 +148,8 @@ export function buildSandboxProxyFrameAncestors(
 
 let rendered: string | null = null;
 
+type ViewContext = { htmlSha256: string; hostOrigin: string; admissionId: string };
+
 /**
  * The proxy document with both placeholders replaced.
  *
@@ -159,19 +161,33 @@ let rendered: string | null = null;
  * the bundled module with `"<html></html>"`, and a serving helper that threw
  * on that would turn an unrelated test's fixture into a failure here.
  */
-export function renderSandboxProxyHtml(context?: { htmlSha256: string; hostOrigin: string; admissionId: string }): string {
+export function renderSandboxProxyHtml(context?: ViewContext): string {
   if (rendered !== null) return rendered.replace('"__MCPJAM_VIEW_CONTEXT__"', () => JSON.stringify(context ?? null));
-  const html = MCP_APPS_SANDBOX_PROXY_HTML.replace(
-    '"__MCPJAM_RECORDER_SHIM__"',
-    () => JSON.stringify(RECORDER_SHIM_JS),
-  ).replace('"__MCPJAM_HOST_ORIGINS__"', () =>
-    JSON.stringify(sandboxProxyHostOriginPatterns()),
-  ).replace('"__MCPJAM_WEBMCP_POLYFILL__"', () =>
-    JSON.stringify(WEBMCP_VIEW_POLYFILL_JS),
-  ).replace('/*__MCPJAM_WEBMCP_RELAY__*/', () => WEBMCP_RELAY_SOURCE);
+  const html = proxyHtmlFor(sandboxProxyHostOriginPatterns());
   const result = HOSTED_MODE ? withoutLocalFrameSources(html) : html;
   rendered = result;
   return result.replace('"__MCPJAM_VIEW_CONTEXT__"', () => JSON.stringify(context ?? null));
+}
+
+/** The proxy document with every placeholder but the view context filled in. */
+function proxyHtmlFor(hostOrigins: string[]): string {
+  return MCP_APPS_SANDBOX_PROXY_HTML.replace(
+    '"__MCPJAM_RECORDER_SHIM__"',
+    () => JSON.stringify(RECORDER_SHIM_JS),
+  ).replace('"__MCPJAM_HOST_ORIGINS__"', () =>
+    JSON.stringify(hostOrigins),
+  ).replace('"__MCPJAM_WEBMCP_POLYFILL__"', () =>
+    JSON.stringify(WEBMCP_VIEW_POLYFILL_JS),
+  ).replace('/*__MCPJAM_WEBMCP_RELAY__*/', () => WEBMCP_RELAY_SOURCE);
+}
+
+/**
+ * The proxy document a run's browser serves at one App's own origin. Its one
+ * host is the run page, so it takes the App's document from nowhere else,
+ * and only the bytes the harness admitted.
+ */
+export function renderRunPageProxyHtml(context: ViewContext): string {
+  return withoutLocalFrameSources(proxyHtmlFor([context.hostOrigin])).replace('"__MCPJAM_VIEW_CONTEXT__"', () => JSON.stringify(context));
 }
 
 /** Test-only: drop the memo so a `vi.mock` of the config is observable. */

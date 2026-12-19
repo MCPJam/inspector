@@ -2,6 +2,7 @@ import { driveClientControl, type ScriptedClientAction } from "./browser-harness
 import { ModelInputGate, OUTSIDE_APP } from "./browser-harness/model-input-gate";
 import { appDocument, scriptedTarget } from "./browser-harness/app-frames";
 import { listWorkspaceEntries, openWorkspaceEntry, workspaceEntryFor, type WorkspaceEntry } from "./browser-harness/host-controls";
+import { ClientPageSetupError, type ClientPageRun } from "./browser-harness/client-page-run";
 import { DEFAULT_BROWSER_HOST_CAPABILITIES } from "./browser-host-capabilities.js";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
 import { HarnessViewDocument } from "./browser-harness/view-document.js";
@@ -78,6 +79,7 @@ import { sanitizeDomain } from "./sandbox-csp-policy";
 import {
   HARNESS_CLIENT_CONTROL_BUNDLE,
   HARNESS_CLIENT_CONTROL_CSS,
+  HARNESS_CLIENT_PAGE_BUNDLE,
   HARNESS_PAGE_BUNDLE,
 } from "./browser-harness/HarnessPageBundle.generated";
 import { withAbort } from "./harness/forwarding/execution-gate";
@@ -338,6 +340,8 @@ export interface McpAppBrowserHarnessOptions {
   getWorkspacePresentation?: () => HarnessPresentation;
   onWorkspaceIntent?: (intent: RunWorkspaceIntent) => Promise<void>;
   canOpenWorkspaceApps?: boolean;
+  /** The shared workspace draws the client page (`client-page-swarms`). */
+  clientPage?: ClientPageRun;
   /** Dispatch a widget-initiated tools/call (app->host). */
   callTool: (
     serverId: string,
@@ -460,6 +464,9 @@ export class McpAppBrowserHarness {
 
   private get retainsWidgets(): boolean {
     return !!this.opts.getWorkspacePresentation?.()?.sharedWorkspace;
+  }
+  private get clientPage() {
+    return this.retainsWidgets ? this.opts.clientPage : undefined;
   }
   private consoleErrors: string[] = [];
   private blockedRequests: string[] = [];
@@ -597,6 +604,19 @@ export class McpAppBrowserHarness {
     return this.mounted.has(id);
   }
 
+  /**
+   * The mounted Apps as the client page's tabs list them. The active App is the
+   * one the last render, step or action named: the side panel shows it, and
+   * only its own calls reach the host; the others stay mounted, hidden.
+   */
+  openApps() {
+    return [...this.mounted].map(([id, { serverId, title }]) => ({ id, serverId, title, active: id === this.activeWidgetId }));
+  }
+
+  async showClientPage(): Promise<void> {
+    if (this.page) await this.clientPage?.show(this.page);
+  }
+
   async showMountedApp(id: string): Promise<boolean> {
     if (!this.mounted.has(id) || this.closing) return false;
     await this.selectMountedWidget(id, true);
@@ -619,6 +639,7 @@ export class McpAppBrowserHarness {
 
   private async updateAppTabs(): Promise<void> {
     if (!this.retainsWidgets || !this.page) return;
+    if (this.clientPage) return this.showClientPage();
     const catalog = this.opts.getWorkspacePresentation?.().appCatalog?.servers;
     const titles = new Map<string, number>();
     for (const { title } of this.mounted.values()) titles.set(title, (titles.get(title) ?? 0) + 1);
@@ -676,6 +697,7 @@ export class McpAppBrowserHarness {
 
   async showWorkspace(controlsOnly = false): Promise<void> {
     await this.ensureLaunched();
+    if (this.clientPage) return this.showClientPage();
     const presentation = this.opts.getWorkspacePresentation?.() ?? {};
     await this.page?.evaluate(({ value, controls }) => {
       (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
@@ -861,7 +883,9 @@ export class McpAppBrowserHarness {
       if (p !== mainPage) void p.close().catch(() => {});
     });
 
-    if (this.retainsWidgets) await this.page.exposeBinding(
+    // The client page acts only through its session's dispatch.
+    const clientPage = this.clientPage;
+    if (this.retainsWidgets && !clientPage) await this.page.exposeBinding(
       "__mcpjamAppTab",
       async (source, payload: { workspaceId?: unknown; action?: unknown; id?: unknown }) => {
         // Host chrome acts as the user, so it refuses while a model action runs.
@@ -882,7 +906,7 @@ export class McpAppBrowserHarness {
       },
     );
 
-    if (this.opts.onWorkspaceIntent) {
+    if (this.opts.onWorkspaceIntent && !clientPage) {
       await this.page.exposeBinding(
         "__mcpjamSessionIntent",
         async (source, payload: { workspaceId?: unknown; intent?: RunWorkspaceIntent }) => {
@@ -904,6 +928,12 @@ export class McpAppBrowserHarness {
         },
       );
     }
+
+    // The page acts as the person, so it waits while the model acts.
+    if (clientPage) await this.page.exposeBinding("__mcpjamSessionDispatch", (source, payload: unknown) => clientPage.dispatch(payload, {
+      fromPage: this.isHostBindingSource(source) && !this.closing,
+      acting: this.modelInput.acting || !!this.clientDecisionPending,
+    }));
 
     // app->host tools/call funneled from the in-page bridge.
     await this.page.exposeBinding(
@@ -1115,9 +1145,10 @@ export class McpAppBrowserHarness {
     );
 
     const basePolicy = buildSandboxProxyWidgetCsp();
+    // The client page reaches each App's view tools through its proxy's relay.
     await this.viewDocument.load(this.page, this.retainsWidgets ? retainedAppHostPolicy(basePolicy) : basePolicy, [
-      ...(this.opts.enableViewTools ? [WEBMCP_RELAY_SOURCE] : []),
-      HARNESS_PAGE_BUNDLE,
+      ...(this.opts.enableViewTools && !clientPage ? [WEBMCP_RELAY_SOURCE] : []),
+      clientPage ? HARNESS_CLIENT_PAGE_BUNDLE : HARNESS_PAGE_BUNDLE,
     ]);
   }
 
@@ -1155,7 +1186,8 @@ export class McpAppBrowserHarness {
         if (!this.page || !this.mounted.has(input.toolCallId)) return observed;
         await this.selectMountedWidget(input.toolCallId);
         const presentation = this.opts.getWorkspacePresentation?.();
-        if (presentation)
+        if (this.clientPage) await this.showClientPage();
+        else if (presentation)
           await this.page.evaluate(
             (value) =>
               (
@@ -1291,9 +1323,11 @@ export class McpAppBrowserHarness {
     const cspContent = buildSandboxProxyWidgetCsp(input.cspMeta);
     const policedHtml = injectCspMeta(input.html, cspContent, this.opts.enableViewTools ? `<script>${WEBMCP_VIEW_POLYFILL_JS}</script>` : "");
     let viewUrl: string | undefined;
-    if (retain) {
+    // The renderer's sandbox proxy injects the CSP and view-tool shims itself.
+    const clientPage = this.clientPage?.render(input, this.viewDocument.mountProxy(input.toolCallId, input.html, cspContent, allowedSources));
+    if (retain && !clientPage) {
       viewUrl = this.viewDocument.mountWidget(input.toolCallId, policedHtml, cspContent, allowedSources);
-    } else {
+    } else if (!retain) {
       this.widgetCspSources = allowedSources;
       await this.viewDocument.load(page, cspContent, [
         ...(this.opts.enableViewTools ? [WEBMCP_RELAY_SOURCE] : []),
@@ -1314,7 +1348,7 @@ export class McpAppBrowserHarness {
         {
           widgetId: input.toolCallId,
           enableViewTools: this.opts.enableViewTools,
-          html: viewUrl ? "" : policedHtml,
+          html: viewUrl || clientPage ? "" : policedHtml,
           viewUrl,
           presentation: this.opts.getWorkspacePresentation?.(),
           hostCapabilities:
@@ -1330,6 +1364,7 @@ export class McpAppBrowserHarness {
           toolInput: input.toolInput,
           toolOutput: input.toolOutput,
           renderTimeoutMs: this.budgets.renderTimeoutMs,
+          ...(clientPage && { clientPage }),
         },
       );
     } catch (err) {
@@ -1347,6 +1382,10 @@ export class McpAppBrowserHarness {
     // carry them out on the observation so the runner can drain them.
     const renderFollowUps = this.followUpBuffer.splice(0);
 
+    if (pageResult.setupFailure) {
+      await this.unmount(input.toolCallId);
+      throw new ClientPageSetupError(pageResult.mountError ?? "The run page couldn't show this App.");
+    }
     if (!pageResult.mounted) {
       await this.unmount(input.toolCallId);
       return {
@@ -2230,6 +2269,7 @@ interface HarnessPageRenderResult {
   blank: boolean;
   mountError?: string;
   toolData?: ToolDataDelivery;
+  setupFailure?: true;
 }
 
 // Shape of the in-page harness API (defined in host-page.ts, installed on the

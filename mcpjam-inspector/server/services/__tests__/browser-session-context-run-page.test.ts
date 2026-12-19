@@ -8,6 +8,7 @@ import { MCPClientManager } from "@mcpjam/sdk";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createBrowserSessionContext } from "../browser-session-context.js";
 import { isChromiumInstalled, McpAppBrowserHarness } from "../../utils/mcp-app-browser-harness.js";
+import { ClientPageSetupError, SHARED_ORIGIN_REFUSAL } from "../../utils/browser-harness/client-page-run.js";
 
 const HAS_CHROMIUM = await isChromiumInstalled();
 
@@ -152,4 +153,129 @@ describe.skipIf(!HAS_CHROMIUM)("the run page through the browser session", () =>
       }
     }
   }, 60_000);
+
+  it("draws the client page with its switch on: a sidebar App in the side panel, a decision inert beside it", async () => {
+    const { manager, executeTool } = partsServer();
+    let modelPage: McpAppBrowserHarness | undefined;
+    let drawnInert: boolean | undefined;
+    const render = McpAppBrowserHarness.prototype.renderWidget;
+    const decide = McpAppBrowserHarness.prototype.performClientAction;
+    const renderSpy = vi
+      .spyOn(McpAppBrowserHarness.prototype, "renderWidget")
+      .mockImplementation(function (this: McpAppBrowserHarness, input) {
+        modelPage = this;
+        return render.call(this, input);
+      });
+    const decideSpy = vi
+      .spyOn(McpAppBrowserHarness.prototype, "performClientAction")
+      .mockImplementation(async function (
+        this: McpAppBrowserHarness,
+        action,
+        signal,
+      ) {
+        // While the decision page decides, the model's page shows the card it can't use.
+        const approve = modelPage!["page"]!.getByRole("button", {
+          name: "Approve",
+          includeHidden: true,
+        });
+        await approve.waitFor({ state: "attached" });
+        drawnInert = await approve.evaluate(
+          (button) => button.closest("[inert]") !== null,
+        );
+        return decide.call(this, action, signal);
+      });
+    const ctx = await createBrowserSessionContext({
+      mcpClientManager: manager,
+      logScope: "sessionSimulation",
+      clientPage: true,
+      getWorkspacePresentation: () => ({
+        messages: [{ role: "user", text: "Open the parts library" }],
+      }),
+    });
+    try {
+      await ctx.startWorkspace({ ...WORKSPACE, hasClientDecisions: true });
+      const [library] = await ctx.listPersonaAppControls();
+      expect(await ctx.clickPersonaAppControl(library!)).toMatchObject({
+        ok: true,
+      });
+      expect(executeTool).toHaveBeenCalledExactlyOnceWith(
+        "parts",
+        "library",
+        {},
+        expect.anything(),
+      );
+      const page = modelPage!["page"]!;
+      expect(
+        await page
+          .getByRole("region", { name: "Conversation" })
+          .getByText("Open the parts library")
+          .count(),
+      ).toBe(1);
+      expect(
+        await page
+          .getByRole("tablist", { name: "Side panel" })
+          .getByRole("tab", { name: "library" })
+          .count(),
+      ).toBe(1);
+      // The persona reads the App's own controls inside its sandbox proxy.
+      expect(
+        (await ctx.listPersonaAppControls()).map(({ name }) => name),
+      ).toEqual(["Reserve seat", "Part details"]);
+
+      await ctx.performClientAction({
+        control: {
+          kind: "approval",
+          requestId: "write-1",
+          toolName: "save_part",
+          input: { id: 7 },
+        },
+        expected: true,
+      });
+      expect(drawnInert).toBe(true);
+      await vi.waitFor(async () =>
+        expect(
+          await page
+            .getByRole("button", { name: "Approve", includeHidden: true })
+            .count(),
+        ).toBe(0),
+      );
+    } finally {
+      try {
+        await ctx.dispose();
+      } finally {
+        renderSpy.mockRestore();
+        decideSpy.mockRestore();
+      }
+    }
+  }, 60_000);
+});
+
+describe("the run page on the client page through the browser session", () => {
+  it("stops the run when the client page can't show an App, rather than show it another way", async () => {
+    const { manager } = partsServer();
+    const renderSpy = vi
+      .spyOn(McpAppBrowserHarness.prototype, "renderWidget")
+      .mockRejectedValue(new ClientPageSetupError(SHARED_ORIGIN_REFUSAL));
+    const ctx = await createBrowserSessionContext({
+      mcpClientManager: manager,
+      clientPage: true,
+    });
+    try {
+      await expect(
+        ctx.renderPinnedToolResult({
+          toolCallId: "app",
+          toolName: "library",
+          serverId: "parts",
+          toolInput: {},
+          output: {},
+        }),
+      ).rejects.toThrow(SHARED_ORIGIN_REFUSAL);
+    } finally {
+      try {
+        await ctx.dispose();
+      } finally {
+        renderSpy.mockRestore();
+      }
+    }
+  });
 });
