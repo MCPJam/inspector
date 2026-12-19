@@ -22,6 +22,9 @@ import {
   type EvalV2IterationEvidence,
 } from "../contract/verdict-aggregate.js";
 import { projectStageDerivation } from "../contract/stage-derivation.js";
+import { scoreResultSchema } from "../contract/schemas.js";
+import { toEvaluatorResult } from "../contract/evaluator-derive.js";
+import type { EvaluatorResult } from "../contract/evaluator-types.js";
 import { STAGE_MEASUREMENTS_METADATA_KEY } from "../contract/stage-measurements.js";
 import { DEFAULT_TEMPERATURE_V2 } from "../host-config/defaults.js";
 import type { EvalRunContext } from "../eval-run-start.js";
@@ -47,7 +50,7 @@ import {
 } from "./inference.js";
 import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.js";
 import { reportedChallenge } from "./auth-challenge-observer.js";
-import { authRequiredIssueMessage } from "./case-run-base.js";
+import { authRequiredIssueMessage, refusalIssues } from "./case-run-base.js";
 import type { PlannedCase, SuiteFilePlan } from "./preflight.js";
 import type {
   SuiteFileAuthRequired,
@@ -94,7 +97,7 @@ export type ExecuteCaseOnEngineArgs = {
   payIteration?: (iterationNumber: number) => Promise<void>;
   events: EvalRunEvents;
   /** The refusal the case's model calls hit, if any (from the model factory). */
-  refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string };
+  refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string };
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 };
 
@@ -236,6 +239,15 @@ function stageOf(
     : stage;
 }
 
+/** The app's score rows, as the evaluator results `onEvent` reports. */
+function evaluatorResultsOf(metadata: Record<string, unknown> | undefined): EvaluatorResult[] {
+  const rows: unknown[] = Array.isArray(metadata?.scores) ? metadata.scores : [];
+  return rows.flatMap((row) => {
+    const parsed = scoreResultSchema.safeParse(row);
+    return parsed.success ? [toEvaluatorResult(parsed.data)] : [];
+  });
+}
+
 function observe(
   caseId: string,
   iteration: SuiteFileCaseEngineIteration,
@@ -291,6 +303,7 @@ export async function executeCaseOnEngine(
   const total = planned.testCase.iterations;
   const issues: SuiteFileRunIssue[] = [];
   let billingRefusal: string | undefined;
+  const started = new Set<number>();
   const result = await args
     .engine({
       testCase: planned.testCase,
@@ -318,6 +331,8 @@ export async function executeCaseOnEngine(
           }
           throw error;
         }
+        started.add(iterationNumber);
+        args.events.emit({ type: "iterationStart", caseId, iterationNumber });
       },
     })
     .catch((error: unknown) => {
@@ -366,6 +381,25 @@ export async function executeCaseOnEngine(
           }
         : iteration;
     const observed = observe(caseId, withRefusal, refusal.kind);
+    // As the SDK's own case path reports each iteration (`eval-test-events.ts`):
+    // the engine's own status, though the report names a refusal as the cause.
+    const status = lifecycleOf(iteration.status);
+    const { error } = observed.evidence;
+    args.events.emit(
+      started.has(iterationNumber)
+        ? {
+            type: "iterationFinish",
+            caseId,
+            iterationNumber,
+            status,
+            passed: withRefusal.passed && status !== "cancelled",
+            evaluatorResults: evaluatorResultsOf(withRefusal.metadata),
+            ...(error ? { error } : {}),
+            completed: index + 1,
+            total,
+          }
+        : { type: "iterationNotStarted", caseId, completed: index + 1, total }
+    );
     observations.push(observed.observation);
     evidence.push(observed.evidence);
     hash ??= observed.hash;
@@ -399,6 +433,11 @@ export async function executeCaseOnEngine(
       message: `The case could not be executed: MCPJam did not meter an iteration for ${planned.model.effectiveModel} (${billingRefusal}); the remaining work was not started.`,
       caseId,
     });
+  }
+  // A model refusal raises the issue the SDK's own case path raises; the
+  // metering refusal above already did for billing.
+  if (refusal.kind !== undefined && !(refusal.kind === "billing" && billingRefusal !== undefined)) {
+    issues.push(...refusalIssues([refusal.kind], planned.model, refusal.orgPolicyCode, caseId));
   }
   const state = evidence.some((entry) => ["cancelled", "skipped", "pending"].includes(entry.status))
     ? "interrupted"
@@ -480,16 +519,17 @@ export async function executeCaseOnAppEngine(
   const { plan, planned } = args;
   const model = planned.model;
   const connection = args.credentials.mcpjam;
-  const refusal: { kind?: SuiteFileRefusalAttribution; error?: string } = {};
+  const refusal: { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string } = {};
   const buildModel = attributingModelFactory(
     args.buildBaseModel,
     model.rail,
     (kind, error) => {
       if (!isTerminalRefusal(kind)) return;
       refusal.kind ??= kind;
+      if (kind === "orgPolicy") refusal.orgPolicyCode ??= orgPolicyRefusalCode(error);
       refusal.error ??=
         kind === "orgPolicy"
-          ? `${orgPolicyRefusalMessage(model.effectiveModel, orgPolicyRefusalCode(error))} (${refusalMessage(error)})`
+          ? `${orgPolicyRefusalMessage(model.effectiveModel, refusal.orgPolicyCode)} (${refusalMessage(error)})`
           : refusalMessage(error);
       args.onStop(kind);
       args.caseController.abort(new Error(`stopped: ${refusal.error}`));

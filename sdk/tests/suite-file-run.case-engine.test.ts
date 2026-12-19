@@ -5,6 +5,8 @@
  * Inspector (`local-run/__tests__/run-case-locally.test.ts`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APICallError, generateText } from "ai";
+import { scriptedModel } from "./support/scripted-model.js";
 import {
   EvalBillingError,
   payEvalIteration,
@@ -21,6 +23,7 @@ import type {
   SuiteFileCaseEngineIteration,
 } from "../src/suite-file-run/case-engine.js";
 import type { RunSuiteFileOptions } from "../src/suite-file-run/types.js";
+import type { EvalRunEvent } from "../src/eval-run-event-types.js";
 import {
   servePolicyTargetFixture,
   type PolicyTargetFixture,
@@ -250,6 +253,111 @@ describe("runSuiteFile on a case engine", () => {
     ]);
     const billing = result.issues.find((issue) => issue.category === "billing");
     expect(billing?.message).toContain("Platform billing is unavailable.");
+  });
+
+  it("raises the issue a model refusal calls for, as the SDK's own path does", async () => {
+    const events: EvalRunEvent[] = [];
+    const { run } = createSuiteFileRunner({
+      createLanguageModel: (model) =>
+        scriptedModel(model, () => ({
+          error: new APICallError({
+            message: "invalid x-api-key",
+            url: "https://api.anthropic.com/v1/messages",
+            requestBodyValues: {},
+            statusCode: 401,
+            isRetryable: false,
+          }),
+        })) as never,
+      // Calls the case's model once, as the app's engine would; the refusal's
+      // stop cancels the iteration.
+      caseEngine: async (input) => {
+        await input.beforeIteration?.(1);
+        const error = await generateText({ model: input.createModel(), prompt: "Read note 7" }).then(
+          () => "no refusal",
+          (cause: unknown) => String(cause)
+        );
+        return {
+          iterations: [
+            {
+              iterationNumber: 1,
+              status: "cancelled",
+              passed: false,
+              error,
+              toolCalls: [],
+              usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+              durationMs: 1,
+            },
+          ],
+        };
+      },
+    });
+
+    const result = await run(
+      suite({ iterations: 1 }),
+      options({ onEvent: (event) => void events.push(event) })
+    );
+
+    expect(result.termination).toBe("stopped");
+    expect(result.cases[0]?.iterations[0]).toMatchObject({ status: "failed", refusal: "credentials" });
+    // The event keeps the engine's status, as the SDK's own path sends it.
+    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+      status: "cancelled",
+      passed: false,
+    });
+    expect(
+      result.issues
+        .filter((issue) => issue.category === "credentials")
+        .map((issue) => issue.code)
+    ).toEqual(["CREDENTIALS_REJECTED"]);
+  });
+
+  it("reports each iteration's run events, as the SDK's own path does", async () => {
+    const events: EvalRunEvent[] = [];
+    const score = {
+      scorerId: "predicate:read",
+      scorerVersion: "1",
+      definitionHash: "sha256:def",
+      status: "scored",
+      value: 1,
+      passThreshold: 1,
+      passed: true,
+      deterministic: true,
+    };
+    const { run } = createSuiteFileRunner({
+      caseEngine: async (input) => {
+        const iterations: SuiteFileCaseEngineIteration[] = [];
+        for (let n = 1; n <= input.testCase.iterations; n += 1) {
+          await input.beforeIteration?.(n);
+          iterations.push({ ...passed(n), metadata: { scores: [score] } });
+        }
+        return { iterations };
+      },
+    });
+
+    await run(
+      suite({ iterations: 2 }),
+      options({ onEvent: (event) => void events.push(event) })
+    );
+
+    const perIteration = events.flatMap((event) =>
+      event.type === "iterationStart" || event.type === "iterationFinish"
+        ? [`${event.type}:${event.iterationNumber}`]
+        : []
+    );
+    expect(perIteration).toEqual([
+      "iterationStart:1",
+      "iterationStart:2",
+      "iterationFinish:1",
+      "iterationFinish:2",
+    ]);
+    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+      status: "completed",
+      passed: true,
+      evaluatorResults: [expect.objectContaining({ evaluatorId: "predicate:read" })],
+    });
+    expect(events.find((event) => event.type === "runFinish")).toMatchObject({
+      iterations: { finished: 2, passed: 2 },
+    });
   });
 
   it("names the app's engine even when the engine failed", async () => {
