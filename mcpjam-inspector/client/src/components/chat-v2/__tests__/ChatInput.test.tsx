@@ -27,16 +27,19 @@ import { ChatInput } from "../chat-input";
 import { useState } from "react";
 import { act } from "@testing-library/react";
 import {
-  __resetComposerFormStore,
-  registerComposerForm,
-  useComposerFormStore,
+  composerFormStore,
+  type ComposerFormState,
 } from "@/components/elicitation/composer-form-store";
+import { pageStore } from "@/test/page-stores";
 import {
   ScenarioHostStyleProvider,
   ScenarioHostThemeProvider,
 } from "@/contexts/scenario-client-style-context";
 import type { ModelDefinition } from "@/shared/types";
 import { authFetch } from "@/lib/session-token";
+
+const registerComposerForm: ComposerFormState["registerForm"] = (...args) =>
+  pageStore(composerFormStore).getState().registerForm(...args);
 
 vi.mock("@/hooks/useCreditBalance", () => ({
   useCreditBalance: () => ({
@@ -2023,7 +2026,6 @@ describe("ChatInput", () => {
       search: vi.fn(async () => []),
       select: vi.fn(),
     };
-    afterEach(() => __resetComposerFormStore());
 
     it("hides the composer while a form is pending and restores the draft", () => {
       const view = render(
@@ -2034,7 +2036,7 @@ describe("ChatInput", () => {
       expect(screen.getByDisplayValue("my draft")).toBeVisible();
       // The slot exists before any form arrives, so the card never flashes
       // as a modal first.
-      expect(useComposerFormStore.getState().slots).toHaveLength(1);
+      expect(pageStore(composerFormStore).getState().slots).toHaveLength(1);
 
       let releaseFirst!: () => void;
       act(() => {
@@ -2068,7 +2070,7 @@ describe("ChatInput", () => {
       act(() => releaseFirst());
       expect(status).toHaveTextContent("Waiting for your answer");
       expect(status).not.toHaveTextContent("more waiting");
-      act(() => __resetComposerFormStore());
+      act(() => pageStore(composerFormStore).setState({ forms: [] }));
       view.rerender(
         <ChatInput {...defaultProps} value="my draft" mentions={mentions} />
       );
@@ -2081,7 +2083,7 @@ describe("ChatInput", () => {
         <ChatInput {...defaultProps} value="my draft" formWorkspaceId="chat-a" />
       );
       const region = screen.getByTestId("composer-form-region");
-      const slots = useComposerFormStore.getState().slots;
+      const slots = pageStore(composerFormStore).getState().slots;
       expect(slots).toHaveLength(1);
       expect(slots[0]!.workspaceId).toBe("chat-a");
       // The card is portaled into the composer, never a modal fallback.

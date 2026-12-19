@@ -7,15 +7,13 @@ import {
   CollapsibleTrigger,
 } from "@mcpjam/design-system/collapsible";
 import { cn } from "@/lib/utils";
-import {
-  AUTH_CHALLENGE_PERMANENT_MESSAGE,
-  connectAuthChallenge,
-  dismissAuthChallenge,
-  useAuthChallengeCards,
-  type AuthChallengeCard as AuthChallengeCardModel,
-  type AuthChallengeConnectResult,
-  type AuthChallengeSurface,
+import type {
+  AuthChallengeCard as AuthChallengeCardModel,
+  AuthChallengeConnectResult,
+  AuthChallengeSurface,
 } from "@/lib/auth-challenge-lifecycle";
+import { AUTH_CHALLENGE_PERMANENT_MESSAGE } from "@/shared/auth-challenge";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { AUTH_CHALLENGE_EXPIRED_MESSAGE } from "@/lib/chat-auth-recovery";
 import type { ServerWithName } from "@/state/app-types";
 
@@ -67,6 +65,7 @@ export function AuthChallengeCard({
   onResult,
   className,
 }: AuthChallengeCardProps) {
+  const { signIn } = useClientPageServices();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [waitingMessage, setWaitingMessage] = useState<string>();
@@ -79,7 +78,7 @@ export function AuthChallengeCard({
     setConnecting(true);
     setWaitingMessage(undefined);
     try {
-      const result = await connectAuthChallenge(card, server, {
+      const result = await signIn.connect(card, server, {
         // Only a real user gesture may send the browser to an authorization
         // server; a scripted `.click()` is not trusted.
         isTrusted: event.nativeEvent.isTrusted,
@@ -138,7 +137,7 @@ export function AuthChallengeCard({
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => dismissAuthChallenge(card)}
+            onClick={() => signIn.dismiss(card)}
             disabled={connecting}
           >
             Not now
@@ -192,7 +191,7 @@ export function AuthChallengeCards({
   onResult?: (result: AuthChallengeConnectResult) => void;
   className?: string;
 }) {
-  const cards = useAuthChallengeCards(surface, server?.name);
+  const cards = useClientPageServices().signIn.useCards(surface, server?.name);
   if (!server || cards.length === 0) return null;
   return (
     <div className={cn("space-y-2", className)}>
@@ -221,7 +220,7 @@ export function AuthChallengeCardsForSurface({
   resolveServer: (serverName: string) => ServerWithName | undefined;
   className?: string;
 }) {
-  const cards = useAuthChallengeCards(surface);
+  const cards = useClientPageServices().signIn.useCards(surface);
   const [message, setMessage] = useState<string | null>(null);
   if (cards.length === 0 && !message) return null;
   return (

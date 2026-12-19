@@ -1,10 +1,16 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, cleanup, act, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render as renderBare, cleanup, act, screen, fireEvent, waitFor } from "@testing-library/react";
 import {
   MrtrElicitationHost,
   __resetMrtrHostElection,
 } from "../MrtrElicitationHost";
 import { useMrtrElicitationStore } from "@/stores/mrtr-elicitation-store";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 /**
  * PR7 (§12.6) — the reused elicitation dialog is now mounted on the chat

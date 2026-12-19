@@ -28,9 +28,9 @@ import { OwnedPluginFormHost } from "../OwnedPluginFormHost";
 import { createThreadAppApi } from "../../host-workspace/thread-app-api";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import {
-  __resetComposerFormStore,
-  useComposerFormStore,
+  composerFormStore,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
 const scope = {
   projectId: "p",
   hostId: "h",
@@ -49,7 +49,6 @@ const handle = {
   serverId: "s",
 };
 afterEach(() => {
-  __resetComposerFormStore();
   vi.useRealTimers();
   vi.resetAllMocks();
   state.rows = [];
@@ -170,6 +169,7 @@ it.each(cases)(
             handle,
             context!.signal,
             vi.fn(),
+            pageStore(composerFormStore),
             { name, arguments: args },
             context!.onInputPending,
           ),
@@ -218,7 +218,7 @@ it.each(cases)(
       });
       await vi.waitFor(() =>
         expect(
-          useComposerFormStore.getState().forms[0]?.operation,
+          pageStore(composerFormStore).getState().forms[0]?.operation,
         ).toBeDefined(),
       );
       expect(screen.queryByRole("dialog")).toBeNull();

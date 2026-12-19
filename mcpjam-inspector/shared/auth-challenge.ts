@@ -27,6 +27,10 @@ export const AUTH_CHALLENGE_NOTICE_DATA_PART_TYPE =
 /** The continuation `reason` for a mid-session sign-in. */
 export const AUTH_CHALLENGE_REASON = "authorization_required" as const;
 
+/** The text for a server that asked for sign-in again right after one. */
+export const AUTH_CHALLENGE_PERMANENT_MESSAGE =
+  "This server asked for sign-in again after you signed in. Check that your account has access to it, then try again.";
+
 /** Where the challenge came from. A 403 step-up keeps its own wire. */
 export type AuthRequiredSource = "http_401" | "tool_result_meta";
 

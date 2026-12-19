@@ -1,6 +1,6 @@
 import { hostComposerClasses } from "@/lib/host-composer-presentation";
 import {
-  registerComposerSlot,
+  useComposerFormStore,
   useComposerForms,
 } from "@/components/elicitation/composer-form-store";
 import { ComposerFormStatus } from "./chat-input/form-status";
@@ -676,13 +676,14 @@ export function ChatInput({
   // when the last pending form is answered.
   const formWorkspaceId = formWorkspaceIdProp ?? mentions?.workspaceId;
   const pendingForms = useComposerForms(formWorkspaceId);
+  const registerComposerSlot = useComposerFormStore((s) => s.registerSlot);
   const formCardActive = pendingForms.length > 0;
   const formSlotRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = formSlotRef.current;
     if (!formWorkspaceId || !element) return;
     return registerComposerSlot(formWorkspaceId, element);
-  }, [formWorkspaceId]);
+  }, [formWorkspaceId, registerComposerSlot]);
   const formCardWasActive = useRef(formCardActive);
   useEffect(() => {
     // The draft comes back with focus once the last form is answered.
