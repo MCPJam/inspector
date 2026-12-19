@@ -94,6 +94,9 @@ jobs:
       - name: Dependency intake script tests
         run: node --test .github/scripts/dependency-intake.test.mjs
 
+      - name: Test the flake-hunt log parser and ranking
+        run: node --test .github/scripts/flake-hunt.test.mjs
+
       # The scripts behind prepare-release.yml, main-push-guard.yml,
       # release-trigger.yml, main-tests.yml's report and
       # release.yml's plan. Release itself runs rarely, so this is where a
