@@ -252,9 +252,10 @@ In about five minutes you create a suite from a connected server, generate cases
     }, 600_000);
     ```
 
-    Run it locally with a one-time CLI login:
+    Run it locally with a one-time CLI login (install `@mcpjam/cli` first if you don't have it yet):
 
     ```bash
+    npm i -g @mcpjam/cli
     mcpjam cloud login
     export ANTHROPIC_API_KEY=sk-ant-...
     npx vitest run evals/notes.test.ts
