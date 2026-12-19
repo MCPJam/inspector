@@ -187,7 +187,7 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";

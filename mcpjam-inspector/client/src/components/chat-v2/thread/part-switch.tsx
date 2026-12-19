@@ -39,12 +39,8 @@ import { TextPart } from "./parts/text-part";
 import { toast } from "@/lib/toast";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
-import {
-  callTool,
-  executeToolApi,
-  getToolServerId,
-  ToolServerMap,
-} from "@/lib/apis/mcp-tools-api";
+import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import {
   detectUIType,
   getUIResourceUri,
@@ -275,6 +271,7 @@ function LivePartSwitch({
   void messageParts;
 
   const appState = useSharedAppState();
+  const { callTool, executeToolApi } = useClientPageServices().servers;
   const widgetContext =
     readMcpWidgetContext(
       (part as { resultProviderMetadata?: unknown }).resultProviderMetadata,
@@ -472,7 +469,7 @@ function LivePartSwitch({
     const toolServerId =
       renderOverride?.serverId ??
       providerMetadataServerId ??
-      getToolServerId(toolInfo.toolName, toolServerMap) ??
+      toolServerMap[toolInfo.toolName] ??
       readToolResultServerId(rawToolOutput);
     const serverId =
       toolServerId && !appState.servers[toolServerId]

@@ -18,7 +18,10 @@ import {
   originOf,
   type NormalizedError,
 } from "@mcpjam/sdk/browser";
-import { isCredentialBearingPath, isErrorCaptureSurface } from "./PosthogUtils";
+import {
+  isCredentialBearingPath,
+  isErrorCaptureSurface,
+} from "./session-privacy";
 import { getConvexRequestId } from "./convex-error";
 
 export type ReportLevel = "fatal" | "error" | "warning" | "info";

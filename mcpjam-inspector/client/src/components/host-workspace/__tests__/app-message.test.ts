@@ -47,6 +47,7 @@ describe("App message host adapter", () => {
       return new Response(JSON.stringify({ preparationToken: "p".repeat(43) }));
     });
     const result = await prepareNewAppMessage(
+      authFetch,
       {
         projectId: "project",
         hostId: "host",
