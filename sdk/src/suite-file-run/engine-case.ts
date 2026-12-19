@@ -381,8 +381,10 @@ export async function executeCaseOnEngine(
           }
         : iteration;
     const observed = observe(caseId, withRefusal, refusal.kind);
-    // As the SDK's own case path reports each iteration (`eval-test-events.ts`).
-    const { status, error } = observed.evidence;
+    // As the SDK's own case path reports each iteration (`eval-test-events.ts`):
+    // the engine's own status, though the report names a refusal as the cause.
+    const status = lifecycleOf(iteration.status);
+    const { error } = observed.evidence;
     args.events.emit(
       started.has(iterationNumber)
         ? {

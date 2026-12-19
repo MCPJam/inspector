@@ -256,6 +256,7 @@ describe("runSuiteFile on a case engine", () => {
   });
 
   it("raises the issue a model refusal calls for, as the SDK's own path does", async () => {
+    const events: EvalRunEvent[] = [];
     const { run } = createSuiteFileRunner({
       createLanguageModel: (model) =>
         scriptedModel(model, () => ({
@@ -267,8 +268,10 @@ describe("runSuiteFile on a case engine", () => {
             isRetryable: false,
           }),
         })) as never,
-      // Calls the case's model once, as the app's engine would, and fails.
+      // Calls the case's model once, as the app's engine would; the refusal's
+      // stop cancels the iteration.
       caseEngine: async (input) => {
+        await input.beforeIteration?.(1);
         const error = await generateText({ model: input.createModel(), prompt: "Read note 7" }).then(
           () => "no refusal",
           (cause: unknown) => String(cause)
@@ -277,7 +280,7 @@ describe("runSuiteFile on a case engine", () => {
           iterations: [
             {
               iterationNumber: 1,
-              status: "failed",
+              status: "cancelled",
               passed: false,
               error,
               toolCalls: [],
@@ -289,10 +292,18 @@ describe("runSuiteFile on a case engine", () => {
       },
     });
 
-    const result = await run(suite({ iterations: 1 }), options());
+    const result = await run(
+      suite({ iterations: 1 }),
+      options({ onEvent: (event) => void events.push(event) })
+    );
 
     expect(result.termination).toBe("stopped");
-    expect(result.cases[0]?.iterations[0]?.refusal).toBe("credentials");
+    expect(result.cases[0]?.iterations[0]).toMatchObject({ status: "failed", refusal: "credentials" });
+    // The event keeps the engine's status, as the SDK's own path sends it.
+    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+      status: "cancelled",
+      passed: false,
+    });
     expect(
       result.issues
         .filter((issue) => issue.category === "credentials")
