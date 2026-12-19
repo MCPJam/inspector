@@ -102,6 +102,25 @@ const PREREGISTERED_CLIENT_ID_ERROR =
   "Client ID is required for pre-registered registration. Add one under " +
   "Advanced settings, or switch Registration to Dynamic (DCR).";
 
+function normalizeServerUrl(input: string): string | null {
+  const value = input.trim();
+  if (!value || /^[\\/]/.test(value)) return null;
+
+  // A numeric port makes localhost:3000 a host, not a custom URL scheme.
+  const hasScheme = /^[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$))/i.test(value);
+  const candidate = hasScheme ? value : `https://${value}`;
+  if (!URL.canParse(candidate)) return null;
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  if (/^\.+$/.test(parsed.hostname)) return null;
+  if (hasScheme) {
+    return /^https?:\/\//i.test(value) ? value : parsed.href;
+  }
+  return ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
+    ? `http://${value}`
+    : candidate;
+}
+
 const describeRegistrationStrategy = (strategy: string): string => {
   if (strategy === "cimd") return "CIMD (URL-based)";
   if (strategy === "dcr") return "Dynamic (DCR)";
@@ -230,20 +249,23 @@ export function OAuthProfileModal({
     [headerRows],
   );
 
-  const getValidatedProfileValues = () => {
-    const trimmedUrl = draft.serverUrl.trim();
+  const resolveServerUrl = () => {
+    const serverUrl = normalizeServerUrl(draft.serverUrl);
+    if (serverUrl && serverUrl !== draft.serverUrl) {
+      setDraft((prev) => ({ ...prev, serverUrl }));
+    }
+    return serverUrl;
+  };
 
-    if (!trimmedUrl) {
+  const getValidatedProfileValues = () => {
+    if (!draft.serverUrl.trim()) {
       setError("Server URL is required");
       return null;
     }
 
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(trimmedUrl);
-    } catch (err) {
-      console.error("Invalid OAuth target URL", err);
-      setError("Enter a valid MCP base URL (e.g., https://example.com)");
+    const serverUrl = resolveServerUrl();
+    if (!serverUrl) {
+      setError("Enter a valid server URL starting with http:// or https://.");
       return null;
     }
 
@@ -272,10 +294,9 @@ export function OAuthProfileModal({
     setError(null);
 
     return {
-      trimmedUrl,
+      serverUrl,
       trimmedClientId,
       trimmedClientSecret,
-      parsedUrl,
     };
   };
 
@@ -317,7 +338,7 @@ export function OAuthProfileModal({
     const formData: ServerFormData = {
       name: trimmedName,
       type: "http",
-      url: validated.trimmedUrl,
+      url: validated.serverUrl,
       headers: Object.keys(headerMap).length ? headerMap : undefined,
       useOAuth: true,
       authMethod: "oauth",
@@ -341,7 +362,7 @@ export function OAuthProfileModal({
       await onSave({
         formData,
         profile: {
-          serverUrl: validated.trimmedUrl,
+          serverUrl: validated.serverUrl,
           clientId: validated.trimmedClientId,
           clientSecret: validated.trimmedClientSecret,
           scopes: draft.scopes.trim(),
@@ -440,6 +461,7 @@ export function OAuthProfileModal({
                 <Input
                   id="oauth-profile-server-url"
                   value={draft.serverUrl}
+                  onBlur={resolveServerUrl}
                   onChange={(event) =>
                     setDraft((prev) => ({
                       ...prev,
