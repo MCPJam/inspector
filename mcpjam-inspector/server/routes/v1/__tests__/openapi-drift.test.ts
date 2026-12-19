@@ -115,6 +115,15 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "Plumbing for the MCP server, CLI and chat tools; its values name betas.",
     routes: ["get /me/features"],
   },
+  // The CLI's `--local` opens and closes these for one command; the flag is
+  // the surface a developer uses (EFTW-139).
+  {
+    reason: "Plumbing for the CLI's --local, which is the documented surface.",
+    routes: [
+      "post /projects/{projectId}/local-servers",
+      "post /projects/{projectId}/local-servers/{serverId}/close",
+    ],
+  },
   // Mock servers answer to the `mock-servers-enabled` flag, which the backend
   // checks on every call. The SDK client carries the surface in the meantime.
   // Document these routes when the flag comes off.

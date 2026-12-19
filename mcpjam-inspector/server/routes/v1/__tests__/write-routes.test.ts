@@ -882,6 +882,79 @@ describe("v1 write routes", () => {
         expect(prepareEvalRunMock).not.toHaveBeenCalled();
       });
 
+      it("binds a --local server in place of the environment's server of that name", async () => {
+        mockHappyCreate();
+        mockEnvSuite();
+
+        const res = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          {
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            localServers: [{ name: "env server", serverId: "s_local_row" }],
+          }
+        );
+
+        expect(res.status).toBe(202);
+        // The manager connects the local row, never the saved server it
+        // stands in for, and the run learns which names are local.
+        expect(createAuthorizedManagerMock.mock.calls[0][3]).toEqual([
+          "s_local_row",
+          "s_plugin",
+        ]);
+        expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+          serverIds: ["s_local_row", "s_plugin"],
+          serverNames: ["env server", "plugin server"],
+          localServers: [{ name: "env server", serverId: "s_local_row" }],
+        });
+      });
+
+      it("refuses a --local name the suite doesn't use, and localServers with serverIds", async () => {
+        mockHappyCreate();
+        mockEnvSuite();
+
+        const unknown = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          {
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            localServers: [{ name: "nope", serverId: "s_local_row" }],
+          }
+        );
+        expect(unknown.status).toBe(400);
+        expect(((await unknown.json()) as { message?: string }).message).toContain(
+          'no server named "nope"'
+        );
+
+        const mixed = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          {
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            serverIds: ["s_env_live"],
+            localServers: [{ name: "env server", serverId: "s_local_row" }],
+          }
+        );
+        expect(mixed.status).toBe(400);
+
+        // A run that writes the suite would save a server one machine has.
+        const refreshing = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          {
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            refreshSnapshot: true,
+            localServers: [{ name: "env server", serverId: "s_local_row" }],
+          }
+        );
+        expect(refreshing.status).toBe(400);
+        expect(prepareEvalRunMock).not.toHaveBeenCalled();
+      });
+
       it("requires a suiteId with an environment, before any authoring", async () => {
         mockHappyCreate();
         mockEnvSuite();

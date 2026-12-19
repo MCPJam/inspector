@@ -15,6 +15,10 @@ export function describeServerRefusal(input: {
   oauthRequired?: boolean;
 }): { reason: ServerRefusalReason; message: string } {
   const name = `"${input.serverName}"`;
+  if (input.refusalReason?.startsWith("local_server_")) {
+    // A server on a member's own machine: Convex says whose and what to run.
+    return { reason: "other", message: input.message };
+  }
   if (input.refusalReason === "hosted_requires_https") {
     return {
       reason: input.refusalReason,

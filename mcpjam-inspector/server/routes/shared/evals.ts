@@ -184,6 +184,7 @@ import {
   followBearer,
   type RunBearer,
 } from "../../utils/run-bearer.js";
+import { pairServerNames } from "../../services/local-servers/run-binding.js";
 
 const toolChoiceSchema = z.union([
   z.enum(["auto", "none", "required"]),
@@ -700,6 +701,8 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
  * {@link EvalRunProvenance} beside the mutation call that has to honour it.
  */
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
+  /** `--local` (EFTW-139): the suite's servers bound to the member's local rows. */
+  localServers?: Array<{ name: string; serverId: string }>;
   benchmark?: import("../../services/evals/benchmark-launch.js").BenchmarkLaunch;
   journey?: HostedJourneyLaunch;
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
@@ -2813,7 +2816,9 @@ export async function prepareEvalRun(
             suiteServerSkills: Boolean(request.sharedSkillBearer),
             runtimeVenue: requestedVenue,
             ...(environmentLocalHarness ? { runnerCapabilities: localHarnessCapabilities([environmentLocalHarness]) } : {}),
-            ...(provenance.source === "github_check" ? { serversReplaced: true } : {}),
+            ...(provenance.source === "github_check" || request.localServers?.length
+              ? { serversReplaced: true }
+              : {}),
             projectId,
             environmentId,
           }).catch((error) => {
@@ -2841,8 +2846,10 @@ export async function prepareEvalRun(
   // the backend keeps the environment's client, model, skills and image and
   // replaces only its servers (`githubCheckServerOverride`), so the manager
   // holds that server, never the environment's own.
+  // A `--local` binding replaces the same way.
   const githubCheckEnvironmentLaunch =
-    Boolean(environmentLaunch) && provenance.source === "github_check";
+    Boolean(environmentLaunch) &&
+    (provenance.source === "github_check" || Boolean(request.localServers?.length));
   const resolvedServerIds = resolveServerIdsOrThrow(
     environmentLaunch && !githubCheckEnvironmentLaunch
       ? environmentServerRefsForManager(environmentLaunch, clientManager)
@@ -2934,6 +2941,9 @@ export async function prepareEvalRun(
     persistedServerRefs,
     serverNames,
   });
+  const localServerOverride = request.localServers?.length
+    ? pairServerNames(persistedServerRefs, serverNames)
+    : undefined;
 
   const launchHostConfig = experiment?.reviewed?.hostConfig ?? environmentHostConfig ?? await loadSuiteHostConfig(
     convexClient, resolvedSuiteId, environmentLaunch?.hostId ?? namedHostId,
@@ -3031,6 +3041,7 @@ export async function prepareEvalRun(
     runGroupId,
     environmentId,
     ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
+    ...(localServerOverride ? { localServerOverride } : {}),
     // All three preconditions come from the SAME resolution the tool snapshot
     // was captured against. The revision alone is not enough: an environment
     // pins a `hostId` and optionally an attachment, both dereferenced live, so
@@ -3350,7 +3361,8 @@ export async function prepareEvalRun(
     namedHostId,
   );
 
-  const replayConfigsToStore = request.evalAccounts
+  // A local run's servers live on a member's machine: nothing to replay from.
+  const replayConfigsToStore = request.evalAccounts || request.localServers?.length
     ? []
     : filterAndRemapReplayConfigs(
         clientManager.getServerReplayConfigs(),

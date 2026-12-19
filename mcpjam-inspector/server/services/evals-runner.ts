@@ -400,6 +400,7 @@ import {
 import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
 import { admitSandbox, caseAdmission, CAPACITY_TIMEOUT, CASE_WAIT_MS, type SandboxWait } from "./evals/sandbox-admission.js";
+import { localTunnelFailureOf } from "./local-servers/tunnel-fetch";
 
 export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
@@ -1348,7 +1349,10 @@ function throwSetupPhaseError(args: {
   detail?: SetupFailureDetail;
 }): never {
   const credentialFailure = credentialFailureMessage(args.error);
-  const failureLine = credentialFailure ?? args.detail?.line;
+  const failureLine =
+    credentialFailure ??
+    localTunnelFailureOf(args.error)?.message ??
+    args.detail?.line;
   const serverLabel = getServerLabelForEvalError(
     args.serverId,
     args.environment,

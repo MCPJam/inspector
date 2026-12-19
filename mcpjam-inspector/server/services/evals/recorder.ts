@@ -738,6 +738,7 @@ export const startSuiteRunWithRecorder = async ({
   mode,
   environmentOverride,
   githubCheckServerOverride,
+  localServerOverride,
   toolSnapshot,
   toolSnapshotDebug,
   iterationOverride,
@@ -810,6 +811,8 @@ export const startSuiteRunWithRecorder = async ({
     serverName: string;
     projectServerId: string;
   }>;
+  /** The run's servers with `--local` rows in place (EFTW-139). */
+  localServerOverride?: Array<{ serverName: string; projectServerId: string }>;
   toolSnapshot?: ServerToolSnapshot;
   toolSnapshotDebug?: Record<string, unknown>;
   /**
@@ -983,6 +986,7 @@ export const startSuiteRunWithRecorder = async ({
       ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
+      ...(localServerOverride ? { localServerOverride } : {}),
       ...discovery,
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),

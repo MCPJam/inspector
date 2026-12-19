@@ -188,6 +188,10 @@ import {
   WORKOS_API_KEY_FEATURE,
 } from "../../services/service-credential.js";
 import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import {
+  withLocalTunnelKey,
+  type LocalTunnelEntry,
+} from "../../services/local-servers/tunnel-fetch";
 
 // ── Zod Schemas ──────────────────────────────────────────────────────
 
@@ -601,6 +605,8 @@ export type ConvexAuthorizeResponse = {
     xaaClientAuth?: "none" | "private_key_jwt";
     /** Present for a mock server's id: dial it in process, whatever its address says. */
     mock?: MockAuthorizeEntry;
+    /** Present only for the owner of a local server: its tunnel's key (EFTW-139). */
+    localTunnel?: LocalTunnelEntry;
   };
   internalLogContext?: InternalLogContext;
 };
@@ -928,6 +934,9 @@ export async function authorizeServerAs(
         ...(typeof options?.accessVersion === "number"
           ? { accessVersion: options.accessVersion }
           : {}),
+        // As in `authorizeBatch`: a local Inspector reaches http:// servers on
+        // its own machine (its doctor, Reports conformance, readiness).
+        ...(!HOSTED_MODE ? { localRuntime: true } : {}),
       }),
       ...(options?.signal ? { signal: options.signal } : {}),
     });
@@ -1469,6 +1478,11 @@ export function toHttpConfig(
       ? { toolCallCancellation: initializePins.toolCallCancellation }
       : {}),
   };
+  const localTunnel = authResponse.serverConfig.localTunnel;
+  if (localTunnel) {
+    // A member's own machine: the key rides each request, never the url.
+    config.baseFetch = withLocalTunnelKey(hostedMcpBaseFetch(), localTunnel);
+  }
   if (authResponse.serverConfig.journeyReferenceVersion !== undefined ||
       usesJourneyReferenceAddress(config.url)) {
     return bindJourneyReferenceServer(

@@ -316,6 +316,10 @@ import {
   isHostedCatalogModel,
 } from "../../services/hosted-model-catalog.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
+import {
+  bindLocalServers,
+  localBindingsOfRun,
+} from "../../services/local-servers/run-binding.js";
 
 let modelLookupCache: {
   hosted: ModelDefinition[];
@@ -737,6 +741,12 @@ const createEvalRunSchema = RunEvalsRequestSchema.omit({
     // disjoint — a body can only satisfy one. Normalized to the internal shape
     // before `prepareEvalRun`, so nothing downstream learns there were two.
     matchOptionsOverride: matchOptionsInputSchema.optional(),
+    // `--local` (EFTW-139): suite servers bound to the caller's local servers.
+    localServers: z
+      .array(z.object({ name: z.string().trim().min(1), serverId: z.string().min(1) }))
+      .min(1)
+      .max(20)
+      .optional(),
   })
   // STRICT on the object, before the refinements: ZodEffects has no `.strict()`.
   // An unknown key is a 400, not a silently-dropped field on a spend route.
@@ -744,6 +754,13 @@ const createEvalRunSchema = RunEvalsRequestSchema.omit({
   .refine((body) => body.suiteId || (body.tests?.length ?? 0) > 0, {
     message: "Provide suiteId (rerun) and/or inline tests",
   })
+  // A local run never writes the suite: its servers live on one machine.
+  .refine(
+    (body) =>
+      !body.localServers ||
+      (body.suiteId && !body.serverIds?.length && !body.tests?.length && !body.refreshSnapshot),
+    { message: "localServers runs a saved suite as it is: pass suiteId, without serverIds, tests or refreshSnapshot." },
+  )
   .refine((body) => !body.hosts || !body.suiteId, {
     message:
       "hosts is only supported when creating an inline suite; update an existing suite's hosts first.",
@@ -1834,6 +1851,10 @@ function toRunDto(run: RunDoc) {
     // Which account the run used on each server, as the API key's owner may
     // see it. Omitted when the run recorded none. See `toRunAccountsProjection`.
     ...toRunAccountsProjection(run.accountsAtRun),
+    // A run that reached servers on its member's own machine (EFTW-139).
+    ...(run.localServers?.length
+      ? { local: { memberName: run.ranAsName ?? null, servers: run.localServers } }
+      : {}),
     notes: run.notes ?? null,
     environment: toRunEnvironmentDto(run),
     ...(run.client
@@ -4833,7 +4854,7 @@ async function launchSingle(
           serverIds: [experiment.request.mockServerId],
           serverNames: body.serverNames,
         }
-      : await resolveLaunchServers({
+      : bindLocalServers(body.localServers, await resolveLaunchServers({
       convexAuthToken,
       projectId,
       suiteId: body.suiteId,
@@ -4845,7 +4866,7 @@ async function launchSingle(
       ...(body.ephemeralEnvironment === true
         ? { ephemeralEnvironment: true }
         : {}),
-    });
+    }));
   if (experiment && !serverIds.includes(experiment.request.mockServerId)) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The launch target must include the round's mock.");
   }
@@ -6211,7 +6232,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
     (typeof snapshot?.namedHostId === "string"
       ? snapshot.namedHostId
       : undefined);
-  const servers = await resolveLaunchServers({
+  const suiteServers = await resolveLaunchServers({
     convexAuthToken: token,
     projectId,
     suiteId,
@@ -6221,6 +6242,9 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
     requestedServerIds: [],
     requestedServerNames: undefined,
   });
+  // A `--local` run reruns against the same machine, or is refused by name.
+  const localServers = localBindingsOfRun(sourceRun!, suiteServers.serverIds);
+  const servers = bindLocalServers(localServers, suiteServers);
   const runHostConfig = await loadSuiteHostConfig(
     readClient,
     suiteId,
@@ -6245,6 +6269,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
         rerunScope: body.scope,
         ...(body.notes !== undefined ? { notes: body.notes } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(localServers ? { localServers } : {}),
       },
       suiteRerun: true,
       accountSource: {

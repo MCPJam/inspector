@@ -44,6 +44,7 @@ import { assertLazyEvalSkillsSupported, type EvalSkillAccess } from "./server-sk
 import type { RunPinnedPluginVersion } from "./run-plugin-snapshot.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { loadEvalRunAccountPlan, type EvalAccountPlan } from "./suite-account-choices.js";
+import { refuseLocalReplay } from "../local-servers/run-binding.js";
 
 export type ExecuteSuiteReplayFromRunParams = {
   convexClient: ConvexHttpClient;
@@ -123,6 +124,8 @@ export async function prepareSuiteReplayFromRun(
   );
 
   if (!replayMetadata?.hasServerReplayConfig && !replayMetadata?.hasPerCaseAccounts) {
+    // A `--local` run stores none: its servers live on a member's machine.
+    refuseLocalReplay(replayMetadata?.localServers);
     throw new Error("This run does not have stored replay config");
   }
 

@@ -90,6 +90,7 @@ import publicModels from "./public-models.js";
 import hostCatalog from "./host-catalog.js";
 import browserSessions from "./browser-sessions.js";
 import tunnels from "./tunnels.js";
+import localServers from "./local-servers.js";
 import readiness from "./readiness.js";
 import reportExport from "./report-export.js";
 import directoryReviewerAttempts from "./directory-reviewer-attempts.js";
@@ -416,6 +417,7 @@ v1.route("/", capabilities);
 // would actually matter.
 v1.route("/", evalDisclosure);
 v1.route("/", tunnels);
+v1.route("/", localServers);
 v1.route("/", browserSessions);
 // Production traffic (PT-1): members read counts and calls, metadata only;
 // admins manage producer credentials and the ingest switch. Convex checks

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 
-// Covers the v1 tunnel surface: create (pre-read → createServerIfMissing →
-// grant mint → updateServer), the response whitelist (no secret/secretHash
-// passthrough), existed/previous* derivation, and the close proxy that must
+// Covers the v1 tunnel surface: create (the caller's listed local server,
+// EFTW-139, then the grant; no server is ever updated), the response
+// whitelist (no secret/secretHash passthrough), and the close proxy that must
 // never touch the server record.
 
 const {
@@ -135,7 +137,7 @@ describe("v1 tunnel routes", () => {
     process.env.CONVEX_URL = "https://convex.example.com";
     process.env.CONVEX_HTTP_URL = "https://convex-http.example.com";
     validateGuestTokenMock.mockResolvedValue({ valid: false });
-    convexMutationMock.mockResolvedValue("srv_1");
+    convexMutationMock.mockResolvedValue({ serverId: "srv_1", created: true });
   });
 
   afterEach(() => {
@@ -145,15 +147,19 @@ describe("v1 tunnel routes", () => {
   });
 
   describe("POST /projects/:projectId/tunnels", () => {
-    it("creates the server, mints the grant, stores the URL, and whitelists the response", async () => {
+    const openedCalls = () =>
+      convexMutationMock.mock.calls.map((call) => [
+        getFunctionName(call[0]),
+        call[1],
+      ]);
+
+    it("registers the caller's listed local server, mints the grant, changes no server, and whitelists the response", async () => {
       const fetchMock = stubBackendFetch();
       const response = await request(
         makeApp(),
         "POST",
         "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
+        { name: "everything" }
       );
 
       expect(response.status).toBe(201);
@@ -163,198 +169,69 @@ describe("v1 tunnel routes", () => {
         name: "everything",
         existed: false,
         slug: "calm-otter",
+        // The bearer URL is for the caller's own terminal; nothing stores it.
         url: GRANT.url,
         connectToken: "ct_abc",
         connectTokenExpiresAt: 1234,
         relayWsUrl: "wss://relay.example.com/agent",
         secretVersion: 7,
       });
-      // The plaintext secret and its hash must never pass through.
       expect(body).not.toHaveProperty("secret");
       expect(body).not.toHaveProperty("secretHash");
-
-      // createServerIfMissing then updateServer, with the transport
-      // conversion + enable in the update.
-      expect(convexMutationMock).toHaveBeenNthCalledWith(
-        1,
-        "servers:createServerIfMissing",
-        {
-          projectId: "p1",
-          name: "everything",
-          enabled: true,
-          transportType: "http",
-        }
-      );
-      expect(convexMutationMock).toHaveBeenNthCalledWith(
-        2,
-        "servers:updateServer",
-        {
-          serverId: "srv_1",
-          url: GRANT.url,
-          transportType: "http",
-          enabled: true,
-        }
-      );
-
+      // One Convex write, the local server itself; no server update.
+      expect(openedCalls()).toEqual([
+        [
+          "tunnels:openLocalServer",
+          {
+            projectId: "p1",
+            name: "everything",
+            targetKind: "url",
+            listed: true,
+          },
+        ],
+      ]);
       const calls = fetchMock.mock.calls.map((call) => String(call[0]));
-      expect(calls[0]).toContain("/v1/project-servers?projectId=p1");
-      expect(calls[1]).toContain(
-        "/tunnels/token?serverId=srv_1&transport=relay"
-      );
-      const tokenInit = fetchMock.mock.calls[1]?.[1] as RequestInit;
-      expect(
-        new Headers(tokenInit.headers as HeadersInit).get("authorization")
-      ).toBe("Bearer tok");
+      expect(calls).toEqual([
+        expect.stringContaining("/tunnels/token?serverId=srv_1&transport=relay"),
+      ]);
     });
 
-    it("reports existed + previous config when the name collides", async () => {
-      stubBackendFetch({
-        projectServers: {
-          items: [
-            {
-              id: "srv_1",
-              name: "everything",
-              transportType: "stdio",
-              url: null,
-            },
-          ],
-        },
-      });
-
+    it("passes a stdio target's kind, and says when it reopened an existing tunnel", async () => {
+      stubBackendFetch();
+      convexMutationMock.mockResolvedValue({ serverId: "srv_1", created: false });
       const response = await request(
         makeApp(),
         "POST",
         "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
+        { name: "everything", kind: "stdio" }
       );
-
       expect(response.status).toBe(201);
       const body = (await response.json()) as Record<string, unknown>;
       expect(body.existed).toBe(true);
-      expect(body.previousTransportType).toBe("stdio");
       expect(body).not.toHaveProperty("previousUrl");
+      expect(body).not.toHaveProperty("previousTransportType");
+      expect(openedCalls()[0]?.[1]).toMatchObject({ targetKind: "stdio" });
     });
 
-    it("includes previousUrl when overwriting a differing hand-configured URL", async () => {
-      stubBackendFetch({
-        projectServers: {
-          items: [
-            {
-              id: "srv_1",
-              name: "everything",
-              transportType: "http",
-              url: "https://hand-configured.example.com/mcp",
-            },
-          ],
-        },
-      });
-
+    it("refuses a name another server holds, in the platform's words", async () => {
+      stubBackendFetch();
+      convexMutationMock.mockRejectedValue(
+        new ConvexError({
+          code: "CONFLICT",
+          message:
+            'This project already has a server named "everything", and mcpjam cloud tunnel won\'t change it.',
+        })
+      );
       const response = await request(
         makeApp(),
         "POST",
         "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
+        { name: "everything" }
       );
-
-      const body = (await response.json()) as Record<string, unknown>;
-      expect(body.existed).toBe(true);
-      expect(body.previousUrl).toBe("https://hand-configured.example.com/mcp");
-    });
-
-    it("omits previousUrl on a same-tunnel re-run (only the secret rotated)", async () => {
-      stubBackendFetch({
-        projectServers: {
-          items: [
-            {
-              id: "srv_1",
-              name: "everything",
-              transportType: "http",
-              // Same endpoint as the fresh grant, older ?k= secret: the
-              // normal rotation path, not an overwrite worth warning about.
-              url: GRANT.url.replace("plain-secret", "old-secret"),
-            },
-          ],
-        },
-      });
-
-      const response = await request(
-        makeApp(),
-        "POST",
-        "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
-      );
-
-      const body = (await response.json()) as Record<string, unknown>;
-      expect(body.existed).toBe(true);
-      expect(body).not.toHaveProperty("previousUrl");
-    });
-
-    it("serializes overlapping creates: mint + persist is a per-server critical section", async () => {
-      const events: string[] = [];
-      let releaseFirstMint: (() => void) | undefined;
-      const firstMintGate = new Promise<void>((resolve) => {
-        releaseFirstMint = resolve;
-      });
-      let mintCalls = 0;
-
-      const fetchMock = vi.fn(async (target: RequestInfo | URL) => {
-        const url = String(target);
-        if (url.includes("/v1/project-servers")) {
-          return Response.json({ items: [] });
-        }
-        if (url.includes("/tunnels/token")) {
-          mintCalls += 1;
-          const call = mintCalls;
-          events.push(`mint${call}`);
-          if (call === 1) await firstMintGate;
-          return Response.json({
-            ...GRANT,
-            url: `${GRANT.url}&mint=${call}`,
-            secretVersion: call,
-          });
-        }
-        throw new Error(`Unexpected fetch in test: ${url}`);
-      });
-      global.fetch = fetchMock as unknown as typeof fetch;
-      convexMutationMock.mockImplementation(
-        async (name: string, args: { url?: string }) => {
-          if (name === "servers:updateServer") {
-            events.push(`update${args.url?.includes("mint=1") ? 1 : 2}`);
-          }
-          return "srv_1";
-        }
-      );
-
-      const app = makeApp();
-      const first = request(app, "POST", "/api/v1/projects/p1/tunnels", {
-        name: "everything",
-      });
-      await vi.waitFor(() => expect(mintCalls).toBe(1));
-      const second = request(app, "POST", "/api/v1/projects/p1/tunnels", {
-        name: "everything",
-      });
-
-      // While the first request's mint is parked, the second must queue on
-      // the lock instead of starting its own mint.
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      expect(mintCalls).toBe(1);
-
-      releaseFirstMint!();
-      const [firstResponse, secondResponse] = await Promise.all([
-        first,
-        second,
-      ]);
-      expect(firstResponse.status).toBe(201);
-      expect(secondResponse.status).toBe(201);
-      // No interleaving: each mint's URL is persisted before the next mint
-      // (which revokes it at the edge) can begin.
-      expect(events).toEqual(["mint1", "update1", "mint2", "update2"]);
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(response.status).toBeLessThan(500);
+      const body = (await response.json()) as { message?: string };
+      expect(body.message).toContain("won't change it");
     });
 
     it("rejects a missing name with the v1 validation envelope", async () => {
@@ -365,127 +242,28 @@ describe("v1 tunnel routes", () => {
         "/api/v1/projects/p1/tunnels",
         {}
       );
-
       expect(response.status).toBe(400);
-      const body = (await response.json()) as { code?: string };
-      expect(body.code).toBe("VALIDATION_ERROR");
+      expect(((await response.json()) as { code?: string }).code).toBe(
+        "VALIDATION_ERROR"
+      );
       expect(convexMutationMock).not.toHaveBeenCalled();
     });
 
-    it("revokes the minted grant when storing the URL fails", async () => {
-      const fetchMock = stubBackendFetch();
-      convexMutationMock.mockImplementation(async (name: string) => {
-        if (name === "servers:updateServer") {
-          throw new Error("convex write failed");
-        }
-        return "srv_1";
-      });
-
-      const response = await request(
-        makeApp(),
-        "POST",
-        "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
-      );
-
-      // The v1 envelope derives the status from the public code:
-      // INTERNAL_ERROR -> 500.
-      expect(response.status).toBe(500);
-      const body = (await response.json()) as { message?: string };
-      expect(body.message).toContain("convex write failed");
-      // The caller never received the grant — its secret must not stay live.
-      const closeCall = fetchMock.mock.calls.find((call) =>
-        String(call[0]).includes("/tunnels/close")
-      );
-      expect(closeCall).toBeDefined();
-      expect(JSON.parse(String((closeCall?.[1] as RequestInit).body))).toEqual({
-        serverId: "srv_1",
-      });
-    });
-
-    it("maps grant mint failures to SERVER_UNREACHABLE without storing a URL", async () => {
+    it("maps grant mint failures to SERVER_UNREACHABLE", async () => {
       stubBackendFetch({
-        token: { error: "relay down" },
+        token: { ok: false, error: "Tunnel service not configured" },
         tokenStatus: 503,
       });
-
       const response = await request(
         makeApp(),
         "POST",
         "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
+        { name: "everything" }
       );
-
       expect(response.status).toBe(502);
-      const body = (await response.json()) as {
-        code?: string;
-        message?: string;
-      };
+      const body = (await response.json()) as { code?: string; message?: string };
       expect(body.code).toBe("SERVER_UNREACHABLE");
-      expect(body.message).toContain("relay down");
-      // createServerIfMissing ran; updateServer must not have.
-      expect(convexMutationMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("404s the project when the backend pre-read rejects it", async () => {
-      stubBackendFetch({
-        projectServers: { code: "NOT_FOUND", message: "Project not found" },
-        projectServersStatus: 404,
-      });
-
-      const response = await request(
-        makeApp(),
-        "POST",
-        "/api/v1/projects/nope/tunnels",
-        {
-          name: "everything",
-        }
-      );
-
-      expect(response.status).toBe(404);
-      expect(((await response.json()) as { code?: string }).code).toBe(
-        "NOT_FOUND"
-      );
-    });
-
-    it("fails fast when CONVEX_URL is missing", async () => {
-      stubBackendFetch();
-      delete process.env.CONVEX_URL;
-
-      const response = await request(
-        makeApp(),
-        "POST",
-        "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
-      );
-
-      expect(response.status).toBe(500);
-      const body = (await response.json()) as { message?: string };
-      expect(body.message).toContain("CONVEX_URL");
-    });
-
-    it("fails fast when CONVEX_HTTP_URL is missing", async () => {
-      stubBackendFetch();
-      delete process.env.CONVEX_HTTP_URL;
-
-      const response = await request(
-        makeApp(),
-        "POST",
-        "/api/v1/projects/p1/tunnels",
-        {
-          name: "everything",
-        }
-      );
-
-      expect(response.status).toBe(500);
-      const body = (await response.json()) as { message?: string };
-      expect(body.message).toContain("CONVEX_HTTP_URL");
+      expect(body.message).toContain("Tunnel service not configured");
     });
   });
 
