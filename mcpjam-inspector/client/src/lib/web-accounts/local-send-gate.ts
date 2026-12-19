@@ -1,10 +1,7 @@
 import { delay } from "@/lib/delay";
 import type { WebClientVendor } from "@/shared/web-clients";
 import { webClientName, webClientSite } from "./clients";
-import {
-  LOCAL_BROWSER_INSTALL_COMMAND,
-  type LocalWebClientStatus,
-} from "./local-sign-in";
+import type { LocalWebClientStatus } from "./local-sign-in";
 
 /*
  * Whether a prompt to Claude web or ChatGPT web on this computer can go now,
@@ -67,7 +64,7 @@ export const localSendFailures = {
   inUse: (vendor: WebClientVendor) =>
     `${webClientName(vendor)} is busy with another chat on this computer. Send again when that chat finishes.`,
   browserMissing: (vendor: WebClientVendor) =>
-    `${webClientName(vendor)} needs a browser that isn't installed. Run ${LOCAL_BROWSER_INSTALL_COMMAND}, then send again.`,
+    `${webClientName(vendor)} needs Chromium. Install it from the browser pane, then send again.`,
   relayReplaced: (vendor: WebClientVendor) =>
     `Another MCPJam Inspector on this computer is using ${webClientName(vendor)}, so your message wasn't sent. Close it, restart this one, then send again.`,
   relayUnreachable: (vendor: WebClientVendor) =>

@@ -11,6 +11,7 @@ import {
   type LocalWebClientStatus,
 } from "@/lib/web-accounts/local-sign-in";
 import {
+  installLocalWebClientBrowser,
   useLocalWebClientStore,
   watchLocalWebClient,
 } from "@/stores/local-web-client-store";
@@ -124,8 +125,7 @@ function paneCopy(
         chip: "Browser not installed",
         icon: "alert",
         tone: "destructive",
-        note: `${site} works once the browser is installed. Run the command above.`,
-        action: "check",
+        note: `${site} works once Chromium is installed. Install it above.`,
       };
     case "relay_unreachable":
       return {
@@ -166,14 +166,53 @@ const reportFailure = (fallback: string) => (error: unknown) =>
     error instanceof Error && error.message ? error.message : fallback,
   );
 
-/** The install command, whole: it wraps rather than being cut off. */
-function BrowserInstallBanner() {
+/**
+ * Installs Chromium from the pane. A failed install says why and offers to
+ * try again. Outside the desktop app the command stays as a fallback, whole:
+ * it wraps rather than being cut off.
+ */
+function BrowserInstallBanner({
+  vendor,
+  error,
+}: {
+  vendor: WebClientVendor;
+  /** The installer's reason, after a failed install. */
+  error?: string;
+}) {
+  const failed = error !== undefined;
+  const install = () =>
+    installLocalWebClientBrowser(vendor).catch(
+      reportFailure("Couldn't start the Chromium install. Try again."),
+    );
   return (
     <div
       role="alert"
-      className="flex shrink-0 items-start gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-foreground"
+      className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-foreground"
     >
-      <span className="shrink-0 py-0.5">Run</span>
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 py-0.5" data-testid="browser-install-message">
+          {failed
+            ? `Chromium didn't install.${error ? ` ${error}` : ""}`
+            : `${webClientName(vendor)} needs Chromium to open ${webClientSite(vendor)}. It's about 150 MB.`}
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          className="h-6 shrink-0 px-2 text-xs"
+          onClick={install}
+        >
+          {failed ? "Try again" : "Install Chromium"}
+        </Button>
+      </div>
+      {window.isElectron ? null : <BrowserInstallCommand />}
+    </div>
+  );
+}
+
+function BrowserInstallCommand() {
+  return (
+    <div className="flex items-start gap-2 text-muted-foreground">
+      <span className="shrink-0 py-0.5">Or run</span>
       <code
         className="min-w-0 flex-1 whitespace-pre-wrap break-words py-0.5 font-mono"
         data-testid="browser-install-command"
@@ -306,7 +345,14 @@ export function useLocalWebClientPaneParts(
           className="h-1 shrink-0 rounded-none"
         />
       ) : state === "browser_missing" ? (
-        <BrowserInstallBanner />
+        <BrowserInstallBanner
+          vendor={vendor}
+          error={
+            status?.browser.state === "failed"
+              ? (status.browser.error ?? "")
+              : undefined
+          }
+        />
       ) : null,
     blocker: (
       <div

@@ -387,13 +387,11 @@ describe("a local web client environment", () => {
 describe("the local Inspector's startup", () => {
   const turn = { runtimeId: "chatgpt-web" as const, projectId: "p", runId: "r" };
 
-  it("sets the environment with no flag file, except in the desktop app", async () => {
+  it("sets the environment with no flag file, desktop app included", async () => {
     // No flag answers from the shell this runs in, so the gate refuses.
     vi.stubEnv("MCPJAM_FEATURE_FLAGS_FILE", "");
     vi.stubEnv("MCPJAM_FEATURE_FLAGS", "");
-    mountWebClientRuntime(new Hono(), { hosted: false, electron: true });
-    expect(await webClientEnvironmentFor(turn)).toBeUndefined();
-    mountWebClientRuntime(new Hono(), { hosted: false, electron: false });
+    mountWebClientRuntime(new Hono(), { hosted: false });
     // Installed, so a turn reaches the per-member gate rather than "isn't set up".
     await expect(webClientEnvironmentFor(turn)).rejects.toThrow("Sign in to use ChatGPT web.");
   });

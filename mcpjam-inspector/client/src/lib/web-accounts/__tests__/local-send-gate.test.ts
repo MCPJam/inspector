@@ -128,6 +128,12 @@ describe("waitUntilSendable", () => {
     },
   );
 
+  it("points to the pane's install button when Chromium is missing", () => {
+    expect(localSendFailures.browserMissing("chatgpt")).toBe(
+      "ChatGPT web needs Chromium. Install it from the browser pane, then send again.",
+    );
+  });
+
   it("waits for the relay to connect, then sends", async () => {
     const run = gate([
       status({ relay: "connecting" }),

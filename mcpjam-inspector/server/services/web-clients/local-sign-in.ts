@@ -9,6 +9,8 @@
  * a new one in the background and reads `checking` until it finishes.
  * `POST /:vendor/sign-in` opens the window and answers, with a fresh check,
  * once the person closes it. `POST /:vendor/sign-in/show` raises that window.
+ * `POST /browser/install` installs Playwright's Chromium, or joins the install
+ * already running, and answers with the browser's state.
  */
 import { Hono, type Context } from "hono";
 import {
@@ -19,6 +21,7 @@ import {
 import {
   getChromiumInstallState,
   isChromiumInstalled,
+  startChromiumInstall,
   type ChromiumInstallState,
 } from "../../utils/browser-rendering-setup.js";
 import { verifiedFlagSubject } from "../../utils/flag-identity.js";
@@ -41,7 +44,12 @@ import {
 import { webClientsRelay, type WebClientsRelay, type WebClientsRelayState } from "./public-origin.js";
 
 export type LocalSignInState = "checking" | "signed_in" | "signed_out" | "in_use" | "browser_missing";
-export type LocalBrowserState = { state: "ready" | "installing" | "missing" | "failed"; percent?: number };
+/** `error` is the installer's reason, on `failed` only. */
+export type LocalBrowserState = {
+  state: "ready" | "installing" | "missing" | "failed";
+  percent?: number;
+  error?: string;
+};
 /**
  * Whether the vendor's app can reach this Inspector's connectors. `replaced`:
  * another Inspector on this computer took the address, and keeps it until it
@@ -64,6 +72,8 @@ export type LocalSignInDeps = {
   openWindow?: (options: { profileDir: string; url: string }) => Promise<SignInWindow>;
   raiseWindow?: (options: { profileDir: string; url: string; executablePath: string }) => Promise<void>;
   browserState?: () => Promise<LocalBrowserState>;
+  /** Starts the install, or joins the one running. */
+  installBrowser?: () => Promise<unknown>;
   /** The relay's state, opening it with the member's bearer when it isn't up. */
   relayState?: (bearer: string | undefined) => Promise<LocalRelayState>;
   now?: () => number;
@@ -88,7 +98,7 @@ export async function localBrowserState(
     return install.percent === undefined ? { state: "installing" } : { state: "installing", percent: install.percent };
   }
   if (await isInstalled()) return { state: "ready" };
-  return { state: install.status === "failed" ? "failed" : "missing" };
+  return install.status === "failed" ? { state: "failed", error: install.error } : { state: "missing" };
 }
 
 /**
@@ -127,6 +137,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
   const openWindow = deps.openWindow ?? openSignInWindow;
   const raiseWindow = deps.raiseWindow ?? raiseSignInWindow;
   const browserState = deps.browserState ?? localBrowserState;
+  const installBrowser = deps.installBrowser ?? startChromiumInstall;
   const relayState = deps.relayState ?? localRelayState();
   const now = deps.now ?? Date.now;
 
@@ -190,6 +201,11 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
       404,
     );
   });
+  app.post("/browser/install", async (c) => {
+    await installBrowser();
+    return c.json({ browser: await browserState() });
+  });
+
   const vendorOf = (c: Context) => WEB_CLIENT_VENDORS.find((vendor) => vendor === c.req.param("vendor"));
   const unknownVendor = (c: Context) => c.json({ error: "Use claude or chatgpt as the web client." }, 404);
   const checkFailed = (c: Context, vendor: WebClientVendor, error: unknown) => {
