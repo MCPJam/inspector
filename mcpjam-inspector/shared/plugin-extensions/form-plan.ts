@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { RE2JS } from "re2js";
 import {
+  OPENAI_FORM_ACCEPT_OPTIONS_PROPERTY_KEY,
   OpenAIFormSchema,
   createOpenAIFormContentSchema,
   type OpenAIForm,
@@ -22,6 +23,8 @@ export class PluginFormError extends Error {
     readonly field?: string,
     /** The schema keyword this client doesn't support, when that's why. */
     readonly keyword?: string,
+    /** Why the form is refused, for the Logs panel, when it isn't `keyword`. */
+    readonly reason?: string,
   ) {
     super(message);
   }
@@ -258,6 +261,54 @@ export function pluginFormSchemaTooLarge(raw: unknown) {
   );
 }
 
+/**
+ * Field groups and submit options name fields by key. OpenAI's own request
+ * helpers refuse a form whose references are wrong, but the parser it exports
+ * doesn't check them, so the client does, with the same rules.
+ */
+function assertFormReferences(schema: OpenAIForm) {
+  const submit = schema[OPENAI_FORM_ACCEPT_OPTIONS_PROPERTY_KEY];
+  const grouped = schema["x-openai-groups"]?.flatMap(
+    (group) => group.properties,
+  );
+  if (
+    grouped &&
+    (new Set(grouped).size !== grouped.length ||
+      grouped.some(
+        (name) => name === submit || !Object.hasOwn(schema.properties, name),
+      ))
+  )
+    throw new PluginFormError(
+      "PLUGIN_FORM_UNSUPPORTED",
+      undefined,
+      undefined,
+      "Its field groups must name fields the form has, each at most once, and never the submit-option field.",
+    );
+  if (submit === undefined) return;
+  const field = Object.hasOwn(schema.properties, submit)
+    ? schema.properties[submit]
+    : undefined;
+  const values =
+    field?.type !== "string"
+      ? undefined
+      : "oneOf" in field && field.oneOf
+        ? field.oneOf.map((option) => option.const)
+        : "enum" in field
+          ? field.enum
+          : undefined;
+  if (
+    !values?.length ||
+    new Set(values).size !== values.length ||
+    (!schema.required?.includes(submit) && values.includes(""))
+  )
+    throw new PluginFormError(
+      "PLUGIN_FORM_UNSUPPORTED",
+      field ? submit : undefined,
+      undefined,
+      "Its submit options must come from a single-choice field with distinct values, and an optional one can't offer an empty value.",
+    );
+}
+
 /** Shared whole-request admission; an absent effect port cannot be advertised away. */
 export function compilePluginForm(
   raw: unknown,
@@ -278,6 +329,7 @@ export function compilePluginForm(
   if (entries.length > 64) throw new PluginFormError("PLUGIN_FORM_TOO_LARGE");
   if (schema.required?.some((name) => !Object.hasOwn(schema.properties, name)))
     throw new PluginFormError("PLUGIN_FORM_UNSUPPORTED");
+  assertFormReferences(schema);
   for (const [name, field] of entries) {
     const input = pluginFormResources(field);
     const richOptions = pluginFormOptions(field);
@@ -439,7 +491,8 @@ export function pluginFormUnsupportedDiagnostic(
       ? error.message
       : code;
     field = error.field;
-    if (error.keyword)
+    if (error.reason) reason = error.reason;
+    else if (error.keyword)
       reason = `It uses "${error.keyword}", which this client doesn't support.`;
   } else if (error instanceof z.ZodError) {
     const issue = error.issues[0];
