@@ -25,6 +25,7 @@ import {
   resolveHostTools,
   type TrustedSandboxBinding,
 } from "../../utils/built-in-tools/registry.js";
+import { admitModelTools } from "@/shared/client-presentation/model-tools";
 import {
   advertisesBrowser,
   appendBrowserRefusalContext,
@@ -111,7 +112,7 @@ export async function prepareManagedTools(args: {
   >;
   connections: Pick<
     Awaited<ReturnType<typeof prepareManagedConnections>>,
-    "validatedPageTools"
+    "validatedPageTools" | "presentation"
   >;
   /** The Playground box the route booked right after setup, if it did. */
   earlyPlaygroundBox?: ReturnType<typeof startPlaygroundBoxEarly>;
@@ -138,7 +139,7 @@ export async function prepareManagedTools(args: {
     executionScope,
     scenarioParticipant,
   } = args.setup;
-  let { validatedPageTools } = args.connections;
+  let { validatedPageTools, presentation } = args.connections;
   // The Playground box (see PLAYGROUND FALLBACK below) needs this turn's
   // secrets only to check a member's own credential, so otherwise it is booked
   // while the secrets read is in flight. Booked early only when none of the
@@ -617,7 +618,7 @@ export async function prepareManagedTools(args: {
       }
     | undefined;
   const browserSuppression = recordBrowserSuppression();
-  const builtInTools = resolveHostTools(
+  const hostTools = resolveHostTools(
     {
       builtInToolIds: turnBuiltInToolIds,
       // Computer comes exclusively from the server-resolved runtime config —
@@ -704,6 +705,9 @@ export async function prepareManagedTools(args: {
       },
     },
   );
+  // Only the built-in tools the client's surface offers its model.
+  const builtInTools =
+    hostTools && admitModelTools(hostTools, presentation.modelTools).tools;
 
   // Blueprint knowledge/maintenance: when this turn advertises bash, append
   // the pinned image's model-facing context to the system prompt. Tri-state
