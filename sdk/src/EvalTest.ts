@@ -969,6 +969,10 @@ export class EvalTest {
     options = { ...options, signal: controller.signal };
     const identityOptions = options;
     try {
+      if (!joined) {
+        events.startRun(options.surface, 1, options.iterations);
+        events.startCase(this.config.id, 0, 1, options.iterations);
+      }
       if (
         !cancelledBeforeAdmission &&
         !options.__suppressMcpjamAutoSave &&
@@ -992,10 +996,6 @@ export class EvalTest {
             controller.signal
           ),
         };
-      }
-      if (!joined) {
-        events.startRun(options.surface, 1, options.iterations);
-        events.startCase(this.config.id, 0, 1, options.iterations);
       }
       // Keep never-admitted cancellation results local. Receiptless uploads
       // can reserve quota and charge for their iterations.
@@ -1254,7 +1254,7 @@ export class EvalTest {
                     : timeoutTriggered
                       ? "timed_out"
                       : "failed",
-                  prompts: iterationAgent?.getPromptHistory() ?? [],
+                  prompts: budget?.executor.getPromptHistory() ?? [],
                   error: lastError,
                 });
 

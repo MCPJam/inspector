@@ -7,7 +7,7 @@ import {
   EvalBillingError,
   payEvalIteration,
 } from "../src/eval-iteration-payment.js";
-import { EvalEventQueue } from "../src/eval-run-event-queue.js";
+import { EvalEventQueue, scrubStrings } from "../src/eval-run-event-queue.js";
 import type { EvalRunEvent } from "../src/eval-run-event-types.js";
 import { EvalObserverErrors, EvalRunEvents } from "../src/eval-run-events.js";
 import type { MCPClientManager } from "../src/mcp-client-manager/MCPClientManager.js";
@@ -267,6 +267,44 @@ describe("EvalTest onEvent", () => {
       ]);
     });
 
+    it("without the attempt before's trace when a retry's agent can't be made", async () => {
+      const { events, onEvent } = recorder();
+      const base = executor();
+      let made = 0;
+      const agent: HostExecutor = {
+        ...base,
+        withOptions: (options) => {
+          if (++made === 2) throw new Error("no agent for attempt 2");
+          return base.withOptions(options);
+        },
+      };
+      const test = new EvalTest({
+        id: "c_retry_setup",
+        name: "retry setup",
+        test: async (attemptAgent) => {
+          await attemptAgent.run("try");
+          throw new Error("attempt 1 broke");
+        },
+      });
+      await test.run(agent, {
+        iterations: 1,
+        retries: 1,
+        mcpjam: { enabled: false },
+        onEvent,
+      });
+      expectPaired(events, 2);
+      const executions = events.flatMap((event) =>
+        event.type === "executionFinish" ? [event] : []
+      );
+      expect(
+        executions.map((event) => [event.attempt, event.tokens.total])
+      ).toEqual([
+        [1, 12],
+        [2, 0],
+      ]);
+      expect(JSON.stringify(executions[1]?.trace ?? {})).not.toContain("try");
+    });
+
     it("once per attempt when grading throws and the agent runs again", async () => {
       const scoring = EvalTest.prototype as unknown as {
         scoreIteration: (...args: unknown[]) => Promise<unknown>;
@@ -410,6 +448,27 @@ describe("EvalTest onEvent", () => {
       });
     });
 
+    it("sends run and case events when reporting setup fails", async () => {
+      const { events, onEvent } = recorder();
+      await expect(
+        evalCase("c_setup").run(executor(), {
+          iterations: 2,
+          mcpjam: { expectedIterations: 3 },
+          onEvent,
+        })
+      ).rejects.toThrow("expectedIterations");
+      expect(types(events)).toEqual([
+        "runStart",
+        "caseStart",
+        "caseFinish",
+        "runFinish",
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        termination: "errored",
+        iterations: { planned: 2, finished: 0 },
+      });
+    });
+
     it("sends only run and case events when cancelled before it starts", async () => {
       const { events, onEvent } = recorder();
       const progress: number[] = [];
@@ -496,21 +555,43 @@ describe("EvalTest onEvent", () => {
   });
 
   it("never waits for a slow callback while iterations run", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Lets a runner that waits for onEvent fail rather than hang.
+    const fallback = setTimeout(() => release(), 2_000);
     const received: string[] = [];
-    const result = await evalCase("c_slow").run(executor(), {
+    let heldWhenSecondRan = false;
+    let iteration = 0;
+    const test = new EvalTest({
+      id: "c_slow",
+      name: "c_slow",
+      test: async (agent) => {
+        if (++iteration === 2) {
+          heldWhenSecondRan = received.length === 0;
+          release();
+        }
+        await agent.run("slow");
+        return true;
+      },
+    });
+    const result = await test.run(executor(), {
       iterations: 2,
       concurrency: 1,
-      timeoutMs: 15,
       mcpjam: { enabled: false },
       onEvent: async (event) => {
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        if (event.type === "runStart") await held;
         received.push(event.type);
       },
     });
+    clearTimeout(fallback);
+    expect(heldWhenSecondRan).toBe(true);
     expect(result.iterationDetails.map((row) => row.status)).toEqual([
       "completed",
       "completed",
     ]);
+    expect(received[0]).toBe("runStart");
     expect(received.at(-1)).toBe("runFinish");
     expect(result.observerErrors).toEqual([]);
   });
@@ -559,10 +640,14 @@ describe("EvalEventQueue", () => {
   it("stops waiting at the limit, counts what is left, and drops it", async () => {
     const errors = new EvalObserverErrors();
     const seen: number[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const queue = new EvalEventQueue<number>(
       async (value) => {
         seen.push(value);
-        await new Promise(() => {});
+        await held;
       },
       errors,
       (value) => value
@@ -577,6 +662,10 @@ describe("EvalEventQueue", () => {
           "onEvent was still handling 3 events 0.02 seconds after the run ended; the run stopped waiting for them.",
       },
     ]);
+    // The call that was running ends; the two queued behind it never start.
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(seen).toEqual([1]);
     queue.push(4);
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(seen).toEqual([1]);
@@ -599,6 +688,31 @@ describe("EvalRunEvents", () => {
       termination: "errored",
       error: "key [redacted] was rejected",
     });
+  });
+
+  it("finishes a run whose failure has no text", async () => {
+    const { events, onEvent } = recorder();
+    const stream = new EvalRunEvents([], { onEvent });
+    stream.startRun("sdk", 1, 1);
+    await stream.finishRun({
+      aborted: true,
+      failure: { error: Object.create(null) },
+    });
+    expect(events.at(-1)).toMatchObject({
+      type: "runFinish",
+      termination: "aborted",
+      error: "An error that has no text",
+    });
+  });
+});
+
+describe("scrubStrings", () => {
+  it("scrubs keys as well as values", () => {
+    expect(
+      scrubStrings({ "sk-secret": ["sk-secret", 1] }, (text) =>
+        text.replaceAll("sk-secret", "[redacted]")
+      )
+    ).toEqual({ "[redacted]": ["[redacted]", 1] });
   });
 });
 
@@ -662,6 +776,28 @@ describe("EvalSuite onEvent", () => {
     });
     expect(result.aggregate.successes).toBe(1);
     expect(result.observerErrors).toEqual([
+      { callback: "onEvent", message: "onEvent callback failed" },
+    ]);
+  });
+
+  it("keeps onEvent's warnings on the result when reporting fails", async () => {
+    const suite = new EvalSuite({ mcpjam: { enabled: false } });
+    suite.add(evalCase("c_only"));
+    vi.spyOn(
+      EvalSuite.prototype as unknown as {
+        autoSaveSuiteRunIfConfigured: () => Promise<void>;
+      },
+      "autoSaveSuiteRunIfConfigured"
+    ).mockRejectedValue(new Error("upload failed"));
+    await expect(
+      suite.run(executor(), {
+        iterations: 1,
+        onEvent: () => {
+          throw new Error("broken");
+        },
+      })
+    ).rejects.toThrow("upload failed");
+    expect(suite.getResults()?.observerErrors).toEqual([
       { callback: "onEvent", message: "onEvent callback failed" },
     ]);
   });

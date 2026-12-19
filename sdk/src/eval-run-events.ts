@@ -300,24 +300,31 @@ export class EvalRunEvents {
     const { state } = this;
     if (!state.started || state.ended) return;
     state.ended = true;
-    for (const open of [...state.open.values()])
-      (open.client ? this.forClient(open.client) : this).finishCase(
-        open.caseId
+    try {
+      for (const open of [...state.open.values()])
+        (open.client ? this.forClient(open.client) : this).finishCase(
+          open.caseId
+        );
+      const termination =
+        outcome.termination ?? runTermination(outcome.aborted, outcome.failure);
+      const { planned, finished, passed } = state;
+      this.emit({
+        type: "runFinish",
+        termination,
+        passed:
+          outcome.passed ??
+          (termination === "completed" &&
+            passed === planned &&
+            finished === passed),
+        iterations: { planned, finished, passed, failed: finished - passed },
+        ...(outcome.failure && { error: messageOf(outcome.failure.error) }),
+      });
+    } catch (error) {
+      state.errors.record(
+        "onEvent",
+        `The run's last event could not be sent: ${messageOf(error)}`
       );
-    const termination =
-      outcome.termination ?? runTermination(outcome.aborted, outcome.failure);
-    const { planned, finished, passed } = state;
-    this.emit({
-      type: "runFinish",
-      termination,
-      passed:
-        outcome.passed ??
-        (termination === "completed" &&
-          passed === planned &&
-          finished === passed),
-      iterations: { planned, finished, passed, failed: finished - passed },
-      ...(outcome.failure && { error: messageOf(outcome.failure.error) }),
-    });
+    }
     await state.queue?.close();
   }
 }
@@ -339,8 +346,13 @@ export async function asOwnRun<T>(
   }
 }
 
+/** The error's text; never throws, even for a value with no text form. */
 export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  try {
+    return error instanceof Error ? error.message : String(error);
+  } catch {
+    return "An error that has no text";
+  }
 }
 
 /** How a run that returned, or threw `failure.error`, ended. */

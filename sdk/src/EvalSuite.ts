@@ -750,13 +750,17 @@ export class EvalSuite {
         : [],
       { onEvent: options.onEvent, errors: observerErrors }
     );
-    const result = await asOwnRun(
-      events,
-      () => options.signal?.aborted === true,
-      () => this.runCases(scope, executor, options, events)
-    );
-    if (options.onEvent) result.observerErrors = observerErrors.errors;
-    return result;
+    try {
+      return await asOwnRun(
+        events,
+        () => options.signal?.aborted === true,
+        () => this.runCases(scope, executor, options, events)
+      );
+    } finally {
+      // Also when reporting fails after the cases ran.
+      if (options.onEvent && scope.result)
+        scope.result.observerErrors = observerErrors.errors;
+    }
   }
 
   /**

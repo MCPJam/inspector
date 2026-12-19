@@ -79,13 +79,16 @@ export function jsonCopy<T>(value: T): T | undefined {
   }
 }
 
-/** Applies `scrub` to every string in plain objects and arrays. */
+/** Applies `scrub` to every string, keys included, in objects and arrays. */
 export function scrubStrings<T>(value: T, scrub: (text: string) => string): T {
   if (typeof value === "string") return scrub(value) as T;
   if (Array.isArray(value))
     return value.map((item: unknown) => scrubStrings(item, scrub)) as T;
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, scrubStrings(item, scrub)])
+    Object.entries(value).map(([key, item]) => [
+      scrub(key),
+      scrubStrings(item, scrub),
+    ])
   ) as T;
 }

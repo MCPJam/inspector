@@ -115,14 +115,20 @@ describe("runSuiteFile onEvent", () => {
       plannedCases: 2,
       plannedIterations: 4,
     });
-    expect(
-      events.find((event) => event.type === "executionFinish")
-    ).toMatchObject({
+    const execution = events.find((event) => event.type === "executionFinish");
+    expect(execution).toMatchObject({
       caseId: "c_one",
       iterationNumber: 1,
       attempt: 1,
-      trace: { messages: expect.arrayContaining([]) },
     });
+    // The prompt, the read_note call and its result all reach the trace.
+    const transcript =
+      execution?.type === "executionFinish"
+        ? JSON.stringify(execution.trace?.messages ?? [])
+        : "";
+    expect(transcript).toContain("Read note 7");
+    expect(transcript).toContain("read_note");
+    expect(transcript).toContain('"role":"tool"');
     expect(events.at(-1)).toMatchObject({
       termination: "completed",
       passed: true,
