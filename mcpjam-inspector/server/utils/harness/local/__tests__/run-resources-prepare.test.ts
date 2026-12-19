@@ -41,7 +41,7 @@ import { stopLocalHarnessWorkspace } from "../session-registry.js";
 
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
-describe.skipIf(process.platform === "win32")("prepareLocalHarnessRun", () => {
+describe("prepareLocalHarnessRun", () => {
   beforeEach(async () => {
     env.home = await mkdtemp(join(tmpdir(), "mcpjam-prepare-"));
     vi.clearAllMocks();
