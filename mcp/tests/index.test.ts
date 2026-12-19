@@ -474,6 +474,38 @@ describe("tools listed per caller", () => {
     expect(fetched.filter((url) => url.endsWith("/accounts"))).toEqual([accounts("pb")]);
   });
 
+  it.each([
+    { name: "explore_eval_goals", path: "explore", args: { personaId: "person", input: { manualGoal: "Plan" } } },
+    { name: "review_eval_goals", path: "review", args: {} },
+    { name: "decide_eval_goal", path: "decide", args: { suggestionId: "manual", decision: { action: "reject" } } },
+  ])("requires the selected organization for $name with duplicate projects", async ({ name, path, args }) => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview"];
+    const projects = "https://app.example.test/api/v1/projects";
+    const endpoint = projects + "/pb/eval-goals/" + path;
+    const organizations = ["a", "b"].map((organizationId) => ({ organizationId, enabled }));
+    stubOutboundFetch({
+      [FEATURES_URL]: { enabled, organizations },
+      [projects]: {
+        items: organizations.map(({ organizationId }) => ({ id: "p" + organizationId, name: "Shared", organizationId })),
+      },
+      [endpoint]: { requestId: "draft" },
+    });
+    const send = (project: string, org?: string) => {
+      const req = mcpRequest("tools/call", {
+        name,
+        arguments: { project, requestId: "draft", ...args },
+      }, token);
+      if (org) req.headers.set("McpJam-Organization-Id", org);
+      return worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    };
+    expect(await (await send("Shared")).text()).toContain("Tool " + name + " not found");
+    expect((await jsonRpcResult(await send("pa", "b"))).isError).toBe(true);
+    expect(fetched.some((url) => url.includes("/eval-goals/"))).toBe(false);
+    expect((await jsonRpcResult(await send("Shared", "b"))).isError).not.toBe(true);
+    expect(fetched.filter((url) => url.includes("/eval-goals/"))).toEqual([endpoint]);
+  });
+
   it("binds Coverage to a fresh membership on list and call", async () => {
     const token = await authkitToken();
     const enabled = ["evals-preview"];
