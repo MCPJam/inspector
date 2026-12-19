@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { getScenarioOAuthRowCopy } from "@/components/hosted/scenario-oauth-copy";
 import { Button } from "@mcpjam/design-system/button";
 import { ScenarioRecordingConsentDialog } from "@/components/hosted/ScenarioRecordingConsentDialog";
+import { useFinishingTimedOut } from "@/components/hosted/study-frame/use-finishing-timed-out";
 import type { HostedOAuthServerDescriptor } from "@/hooks/hosted/use-hosted-oauth-gate";
 import type { HostedOAuthState } from "@/lib/hosted-oauth-resume";
-
-const FINISHING_TIMEOUT_MS = 10_000;
 
 export function ScenarioHostOnboardingOverlays({
   showConsent,
@@ -43,29 +41,10 @@ export function ScenarioHostOnboardingOverlays({
    */
   onSkipAuthorization?: () => void;
 }) {
-  const [finishingTimedOut, setFinishingTimedOut] = useState(false);
-
-  /** When still "finishing", any change to which servers or statuses are in-flight restarts the slow-timeout timer. */
-  const finishingOAuthSignature = useMemo(() => {
-    if (!isFinishingOAuth) return "";
-    return [...pendingOAuthServers]
-      .map(({ server, state }) => `${server.serverId}:${state.status}`)
-      .sort()
-      .join("|");
-  }, [isFinishingOAuth, pendingOAuthServers]);
-
-  useEffect(() => {
-    if (!isFinishingOAuth) {
-      setFinishingTimedOut(false);
-      return;
-    }
-    setFinishingTimedOut(false);
-    const timer = window.setTimeout(
-      () => setFinishingTimedOut(true),
-      FINISHING_TIMEOUT_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [isFinishingOAuth, finishingOAuthSignature]);
+  const finishingTimedOut = useFinishingTimedOut(
+    isFinishingOAuth,
+    pendingOAuthServers,
+  );
 
   const showFinishingLayer = showAuthPanel && isFinishingOAuth;
   const showAuthListLayer = showAuthPanel && !isFinishingOAuth;
