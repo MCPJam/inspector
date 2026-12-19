@@ -135,6 +135,27 @@ test("fails a Playground tool the page reaches, naming it, even when baselined",
   ]);
 });
 
+test("fails a Playground tool behind a baselined crossing", async () => {
+  const ADAPTER = "client/src/stores/adapter.ts";
+  const LOGS = "client/src/components/logger-view.tsx";
+  const root = fixture({
+    [PAGE]:
+      'import { adapter } from "@/stores/adapter";\nexport const page = adapter;\n',
+    [ADAPTER]:
+      'import { LoggerView } from "@/components/logger-view";\nexport const adapter = LoggerView;\n',
+    [LOGS]: "export function LoggerView() {}\n",
+  });
+  const baselined = [
+    { group: "client-workspace", from: PAGE, to: ADAPTER, owner: "PR 6" },
+  ];
+  const report = await check(root, { baseline: baselined });
+  assert.deepEqual(report.unexpected, []);
+  assert.deepEqual(report.stale, []);
+  assert.deepEqual(describeProblems(report), [
+    `Playground tool "logs" (${LOGS}) is reachable from client-workspace: ${PAGE} > ${ADAPTER} > ${LOGS}. Draw it from devtools.view("logs"); a Playground tool is never baselined`,
+  ]);
+});
+
 test("lets the handle's views import a tool, while the page imports the handle only as a type", async () => {
   const HANDLE =
     "client/src/components/playground-tools/playground-tools-handle.ts";
