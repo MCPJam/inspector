@@ -13,6 +13,13 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   recover: vi.fn(),
   quote: vi.fn(),
+  accounts: vi.fn(),
+}));
+vi.mock("@/hooks/use-soft-query", () => ({ useSoftQuery: mocks.accounts }));
+vi.mock("@/lib/feature-flags", () => ({ useFeatureFlagEnabled: () => true }));
+vi.mock("convex/react", async (original) => ({
+  ...await original<typeof import("convex/react")>(),
+  useMutation: () => vi.fn(),
 }));
 vi.mock("@/components/evals/use-eval-handlers", () => ({
   useJourneyRunLaunch: () => mocks,
@@ -54,6 +61,7 @@ const props = {
   projectId: "project-1",
   suite,
   caseId: "case-1",
+  persona: { personaRefId: "persona-1", name: "Leo" },
   revisionId: "r1",
   revision: 1,
   pinned: true,
@@ -87,9 +95,36 @@ beforeEach(() => {
   saveJourneyRunAttempt(attemptScope, null);
   mocks.start.mockReset();
   mocks.recover.mockReset();
+  mocks.accounts.mockReset().mockReturnValue({ data: { canEdit: false, servers: [] } });
   mocks.quote.mockImplementation((current) =>
     current ? quote : { status: "idle", error: null, estimate: null },
   );
+});
+
+it("drops a revoked identity without substituting an account in open preflight", async () => {
+  mocks.accounts.mockReturnValue({ data: { canEdit: true, servers: [{
+    serverId: "server", serverName: "Hotels", status: "ready", choices: [],
+    selected: { connectionId: "private-id", label: "Test guest" },
+  }] } });
+  const { rerender } = render(<JourneyRunReview {...props} />);
+  expect(mocks.accounts).not.toHaveBeenCalled();
+  await chooseTarget();
+  expect(mocks.accounts).toHaveBeenCalledWith("testSuiteAccountSelections:getPersonaAccounts", {
+    projectId: "project-1", suiteId: "suite-1", environmentId: "env-a", personaId: "persona-1",
+  });
+  expect(screen.getByText("Saved test accounts for Leo")).toBeVisible();
+  expect(screen.getByText("Run as Test guest")).toBeVisible();
+  expect(screen.queryByText(/private-id/)).toBeNull();
+  mocks.accounts.mockReturnValue({ data: { canEdit: true, servers: [{
+    serverId: "server", serverName: "Hotels", status: "unavailable",
+    choices: [{ connectionId: "other-id", label: "Other guest" }],
+  }] } });
+  rerender(<JourneyRunReview {...props} />);
+  expect(screen.getByText(/Choose another test account/)).toBeVisible();
+  expect(screen.queryByText(/Test guest|Other guest/)).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Hotels: Run as" }))
+    .toHaveTextContent("Reconnect a test account");
+  expect(mocks.start).not.toHaveBeenCalled();
 });
 
 const toolSteps: TestStep[] = [{
