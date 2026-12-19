@@ -23,6 +23,7 @@ import type {
   SuiteFileCaseEngineIteration,
 } from "../src/suite-file-run/case-engine.js";
 import type { RunSuiteFileOptions } from "../src/suite-file-run/types.js";
+import type { EvalRunEvent } from "../src/eval-run-event-types.js";
 import {
   servePolicyTargetFixture,
   type PolicyTargetFixture,
@@ -297,6 +298,55 @@ describe("runSuiteFile on a case engine", () => {
         .filter((issue) => issue.category === "credentials")
         .map((issue) => issue.code)
     ).toEqual(["CREDENTIALS_REJECTED"]);
+  });
+
+  it("reports each iteration's run events, as the SDK's own path does", async () => {
+    const events: EvalRunEvent[] = [];
+    const score = {
+      scorerId: "predicate:read",
+      scorerVersion: "1",
+      definitionHash: "sha256:def",
+      status: "scored",
+      value: 1,
+      passThreshold: 1,
+      passed: true,
+      deterministic: true,
+    };
+    const { run } = createSuiteFileRunner({
+      caseEngine: async (input) => {
+        const iterations: SuiteFileCaseEngineIteration[] = [];
+        for (let n = 1; n <= input.testCase.iterations; n += 1) {
+          await input.beforeIteration?.(n);
+          iterations.push({ ...passed(n), metadata: { scores: [score] } });
+        }
+        return { iterations };
+      },
+    });
+
+    await run(
+      suite({ iterations: 2 }),
+      options({ onEvent: (event) => void events.push(event) })
+    );
+
+    const perIteration = events.flatMap((event) =>
+      event.type === "iterationStart" || event.type === "iterationFinish"
+        ? [`${event.type}:${event.iterationNumber}`]
+        : []
+    );
+    expect(perIteration).toEqual([
+      "iterationStart:1",
+      "iterationStart:2",
+      "iterationFinish:1",
+      "iterationFinish:2",
+    ]);
+    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+      status: "completed",
+      passed: true,
+      evaluatorResults: [expect.objectContaining({ evaluatorId: "predicate:read" })],
+    });
+    expect(events.find((event) => event.type === "runFinish")).toMatchObject({
+      iterations: { finished: 2, passed: 2 },
+    });
   });
 
   it("names the app's engine even when the engine failed", async () => {
