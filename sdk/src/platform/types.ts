@@ -4267,23 +4267,41 @@ export type PlatformDoctorReport = ServerDoctorResult<unknown>;
 
 /**
  * Response of `POST /projects/{p}/tunnels` — the relay grant the caller
- * hosts the tunnel WebSocket with, plus the registered server record's
- * identity. The `url` embeds the plaintext `?k=` bearer secret (also
- * persisted on the server record so evals/scenarios can target it); treat
- * the whole grant as a credential. Re-creating rotates the secret and
- * revokes the previous grant.
+ * hosts the tunnel WebSocket with, plus the registered server's identity.
+ * The `url` embeds the plaintext `?k=` bearer secret for the caller's own
+ * terminal; the server record keeps only the address, and MCPJam hands the
+ * key to its owner's runs alone. Treat the whole grant as a credential.
+ * Re-creating rotates the secret and revokes the previous grant.
  */
 export interface PlatformTunnelGrant {
   serverId: string;
   name: string;
-  /** True when a server record with this name already existed. */
+  /** True when the caller had already registered this name. */
   existed: boolean;
-  /** Previous URL, present when the existing record's URL was replaced. */
+  /** Sent by older APIs, which overwrote a saved server of the same name. */
   previousUrl?: string;
-  /** Previous transport, present when the record existed (e.g. "stdio"). */
+  /** Sent by older APIs, which overwrote a saved server of the same name. */
   previousTransportType?: string;
   slug: string;
   /** Public tunnel URL with the `?k=` bearer secret. */
+  url: string;
+  /** Bearer for the relay edge WebSocket handshake. */
+  connectToken: string;
+  connectTokenExpiresAt?: number;
+  relayWsUrl: string;
+  secretVersion?: number;
+}
+
+/**
+ * Response of `POST /projects/{p}/local-servers`: what the caller needs to
+ * hold its local server's tunnel. `url` is the tunnel's address without a
+ * key: MCPJam derives the key itself and hands it only to the caller's own
+ * runs, so nothing here lets anyone else reach the machine.
+ */
+export interface PlatformLocalServer {
+  serverId: string;
+  name: string;
+  slug: string;
   url: string;
   /** Bearer for the relay edge WebSocket handshake. */
   connectToken: string;

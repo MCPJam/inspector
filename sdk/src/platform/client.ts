@@ -212,6 +212,7 @@ import type {
   PlatformProjectServer,
   PlatformServerGroup,
   PlatformSessionsPage,
+  PlatformLocalServer,
   PlatformTunnelClosed,
   PlatformTunnelGrant,
   PlatformMuseReadinessStartBody,
@@ -4370,13 +4371,45 @@ export class PlatformApiClient extends ReportClient {
    * previous grant, so this is also the rotation path.
    */
   createTunnel(
-    params: { projectId: string; name: string },
+    params: { projectId: string; name: string; kind?: "url" | "stdio" },
     options?: RequestOptions
   ): Promise<PlatformTunnelGrant> {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(params.projectId)}/tunnels`,
-      { body: { name: params.name } },
+      { body: { name: params.name, ...(params.kind ? { kind: params.kind } : {}) } },
+      options
+    );
+  }
+
+  /**
+   * `POST /projects/{p}/local-servers` — open (or reopen) the caller's local
+   * server for `name`, which only the caller's own runs reach, and return the
+   * grant the caller holds its tunnel with. No saved server changes.
+   */
+  openLocalServer(
+    params: { projectId: string; name: string; kind: "url" | "stdio" },
+    options?: RequestOptions
+  ): Promise<PlatformLocalServer> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(params.projectId)}/local-servers`,
+      { body: { name: params.name, kind: params.kind } },
+      options
+    );
+  }
+
+  /** `POST /projects/{p}/local-servers/{s}/close` — close its tunnel. */
+  closeLocalServer(
+    params: { projectId: string; serverId: string },
+    options?: RequestOptions
+  ): Promise<PlatformTunnelClosed> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(
+        params.projectId
+      )}/local-servers/${encodeURIComponent(params.serverId)}/close`,
+      {},
       options
     );
   }

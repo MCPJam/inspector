@@ -562,6 +562,7 @@ export type {
   PlatformServerConnectionCandidate,
   PlatformServerConnectionCreateBody,
   PlatformServerConnectionError,
+  PlatformLocalServer,
   PlatformTunnelClosed,
   PlatformTunnelGrant,
   PublicCheck,

@@ -221,6 +221,7 @@ import {
   writeReporterResult,
 } from "../lib/reporting.js";
 import { preflightCloudCredentials } from "../lib/cloud-context.js";
+import { closesLocalRuns, openLocalRun, parseLocalServerFlags } from "../lib/local-servers.js";
 import {
   addProjectOption,
   platformOptionsOf,
@@ -3424,6 +3425,10 @@ export function registerEvalCommands(program: Command): void {
       "Retry key for a lost launch response; for --file, one is minted and printed when omitted"
     )
     .addOption(runModeOption())
+    .option(
+      "--local <name=url-or-command...>",
+      "Run the suite's server of that name from this machine, at a URL or by a command. Waits for the run and closes the server after."
+    )
     .option("--wait", "Wait for every started run to reach a terminal status")
     .option(
       "--wait-timeout <ms>",
@@ -3493,7 +3498,7 @@ export function registerEvalCommands(program: Command): void {
       "--approval-reason <text>",
       "Why the approximations named by --allow-approximated are acceptable for this run (1-500 characters). Recorded on the run by the server."
     )
-    .action(
+    .action(closesLocalRuns(
       async (
         options: PlatformOptions & {
           allowApproximated?: string[];
@@ -3529,6 +3534,7 @@ export function registerEvalCommands(program: Command): void {
           matchOptions?: string;
           idempotencyKey?: string;
           mode?: EvalRunMode;
+          local?: string[];
           wait?: boolean;
           waitTimeout?: string;
           reporter?: string;
@@ -3542,6 +3548,8 @@ export function registerEvalCommands(program: Command): void {
         if (!options.file && !options.suite) {
           throw usageError("Provide --suite <id-or-name> or --file <path>.");
         }
+        const local = parseLocalServerFlags(options.local);
+        if (local.length) options.wait = true;
         if (
           options.iterations !== undefined &&
           options.repetitions !== undefined
@@ -3602,6 +3610,16 @@ export function registerEvalCommands(program: Command): void {
             throw error;
           }
         }
+        const localRun = local.length
+          ? await openLocalRun({
+              platform: platformOptionsOf(command),
+              projectSelector: resolved.project ?? options.project,
+              specs: local,
+              timeoutMs: globalOptions.timeout,
+              quiet: globalOptions.quiet,
+              command: "mcpjam cloud eval run --local",
+            })
+          : undefined;
         let result: RunEvalSuiteResult;
         try {
           result = await runPlatformCommand(
@@ -3708,6 +3726,7 @@ export function registerEvalCommands(program: Command): void {
                         ? { idempotencyKey: options.idempotencyKey }
                         : {}),
                       ...(options.mode ? { mode: options.mode } : {}),
+                      ...(localRun ? { localServers: localRun.bindings } : {}),
                       ...(approvals ? { approvals } : {}),
                       ...composeField(options),
                     },
@@ -3762,6 +3781,7 @@ export function registerEvalCommands(program: Command): void {
                       ? { idempotencyKey: options.idempotencyKey }
                       : {}),
                     ...(options.mode ? { mode: options.mode } : {}),
+                    ...(localRun ? { localServers: localRun.bindings } : {}),
                     ...composeField(options),
                   },
                   {
@@ -4180,7 +4200,7 @@ export function registerEvalCommands(program: Command): void {
 
         setProcessExitCode(code);
       }
-    );
+    ));
 
   addProjectOption(
     evals
@@ -4704,11 +4724,15 @@ export function registerEvalCommands(program: Command): void {
       )
       .option("--wait", "Wait for the rerun to reach a terminal status")
       .option(
+        "--local <name=url-or-command...>",
+        "Open the run's servers from this machine again, by name. Waits for the rerun and closes them after."
+      )
+      .option(
         "--wait-timeout <ms>",
         "Maximum time to wait for completion (default 2100000; a run held for its judge gets up to 31 more minutes unless this flag is set)"
       )
       .option("--json", "Print machine-readable JSON (same as --format json)")
-  ).action(
+  ).action(closesLocalRuns(
     async (
       runId: string,
       options: PlatformOptions & {
@@ -4717,6 +4741,7 @@ export function registerEvalCommands(program: Command): void {
         dryRun?: boolean;
         notes?: string;
         idempotencyKey?: string;
+        local?: string[];
         wait?: boolean;
         waitTimeout?: string;
         json?: boolean;
@@ -4728,6 +4753,11 @@ export function registerEvalCommands(program: Command): void {
           "Pass --failed: rerunning the cases that did not pass is the only rerun scope."
         );
       }
+      const local = parseLocalServerFlags(options.local);
+      if (local.length && options.dryRun) {
+        throw usageError("--dry-run starts nothing, so it opens no --local servers.");
+      }
+      if (local.length) options.wait = true;
       if (options.waitTimeout !== undefined && !options.wait) {
         throw usageError("--wait-timeout requires --wait.");
       }
@@ -4775,6 +4805,16 @@ export function registerEvalCommands(program: Command): void {
                 { signal }
               );
               return { projectId, preview };
+            }
+            if (local.length) {
+              await openLocalRun({
+                client,
+                projectSelector: projectId,
+                specs: local,
+                timeoutMs: globalOptions.timeout,
+                quiet: globalOptions.quiet,
+                command: "mcpjam cloud eval rerun --local",
+              });
             }
             const rerun = await client.rerunEvalRun(
               {
@@ -4879,7 +4919,7 @@ export function registerEvalCommands(program: Command): void {
         );
       }
     }
-  );
+  ));
 
   addProjectOption(
     evals

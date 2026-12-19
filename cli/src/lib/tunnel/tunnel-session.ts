@@ -43,42 +43,59 @@ export interface TunnelSessionResult {
   reason?: string;
 }
 
-export interface TunnelSessionDeps {
+/** The grant a session holds: `cloud tunnel`'s, or a `--local` server's. */
+export interface TunnelGrantLike {
+  serverId: string;
+  slug: string;
+  url: string;
+  connectToken: string;
+  relayWsUrl: string;
+}
+
+type GrantResult = { grant: TunnelGrantLike };
+
+export interface TunnelSessionDeps<R extends GrantResult = CreateTunnelResult> {
   /**
    * POST /projects/:id/tunnels — also the rotation path. The signal aborts
    * when stop() lands while the mint is in flight; implementations must
    * wire it into the request. (A mint whose response already won the race
    * is revoked by the session's stopped-guards instead.)
    */
-  createGrant(signal: AbortSignal): Promise<CreateTunnelResult>;
+  createGrant(signal: AbortSignal): Promise<R>;
   /**
    * Best-effort grant revocation on Ctrl-C. The signal aborts when the
    * grace period expires — implementations must wire it into the request
    * so a hung backend can't keep the process alive past the timeout.
    */
-  closeGrant(result: CreateTunnelResult, signal: AbortSignal): Promise<void>;
+  closeGrant(result: R, signal: AbortSignal): Promise<void>;
   startBridge(serverId: string): Promise<LocalBridgeLike>;
   connectRelay(options: {
-    grant: CreateTunnelResult["grant"];
+    grant: R["grant"];
     localAddr: string;
     onPermanentFailure: (reason: string, closeCode: number) => void;
   }): RelayConnectionLike;
   /** Status line sink (stderr). */
   log(message: string): void;
   /** Fires on the initial grant and again after each rotation. */
-  onGrant?(result: CreateTunnelResult, rotated: boolean): void;
+  onGrant?(result: R, rotated: boolean): void;
+  /** The command to run again after a takeover; `mcpjam cloud tunnel` by default. */
+  command?: string;
   /** Clock seam for tests. */
   now?(): number;
   /** Grace period for closeGrant on stop; tests shrink it. */
   closeGrantTimeoutMs?: number;
 }
 
-function permanentCloseMessage(reason: string, closeCode: number): string {
+function permanentCloseMessage(
+  reason: string,
+  closeCode: number,
+  command = "mcpjam cloud tunnel",
+): string {
   if (closeCode === CLOSE_REPLACED) {
-    return "Tunnel taken over: another session registered a tunnel for this server. Re-run `mcpjam cloud tunnel` here to take it back.";
+    return `Tunnel taken over: another session registered a tunnel for this server. Re-run \`${command}\` here to take it back.`;
   }
   if (closeCode === CLOSE_CONTROL_PLANE) {
-    return "Tunnel closed or re-created elsewhere (another `mcpjam cloud tunnel` session for this server, or closed from the platform). Re-run `mcpjam cloud tunnel` to recreate it.";
+    return `Tunnel closed or re-created elsewhere (another \`${command}\` session for this server, or closed from the platform). Re-run \`${command}\` to recreate it.`;
   }
   return reason;
 }
@@ -103,8 +120,8 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export class TunnelSession {
-  private grantResult: CreateTunnelResult | null = null;
+export class TunnelSession<R extends GrantResult = CreateTunnelResult> {
+  private grantResult: R | null = null;
   private bridge: LocalBridgeLike | null = null;
   private connection: RelayConnectionLike | null = null;
   private remintAttempts = 0;
@@ -128,7 +145,7 @@ export class TunnelSession {
   private settle!: (result: TunnelSessionResult) => void;
   private readonly closed: Promise<TunnelSessionResult>;
 
-  constructor(private readonly deps: TunnelSessionDeps) {
+  constructor(private readonly deps: TunnelSessionDeps<R>) {
     this.closed = new Promise<TunnelSessionResult>((resolve) => {
       this.settle = (result) => {
         if (this.settled) return;
@@ -143,7 +160,7 @@ export class TunnelSession {
    * with the grant once the relay handshake succeeded; throws on startup
    * failure (after cleaning up whatever was started).
    */
-  async start(): Promise<CreateTunnelResult> {
+  async start(): Promise<R> {
     try {
       const result = await this.mintGrant();
       this.grantResult = result;
@@ -167,7 +184,7 @@ export class TunnelSession {
     }
   }
 
-  private async mintGrant(): Promise<CreateTunnelResult> {
+  private async mintGrant(): Promise<R> {
     const aborter = new AbortController();
     this.mintAborter = aborter;
     try {
@@ -242,7 +259,7 @@ export class TunnelSession {
     this.settle({ exitCode: 0 });
   }
 
-  private async dial(result: CreateTunnelResult): Promise<void> {
+  private async dial(result: R): Promise<void> {
     this.dialing = true;
     this.pendingPermanent = null;
     try {
@@ -301,7 +318,7 @@ export class TunnelSession {
       }
       return;
     }
-    void this.fail(permanentCloseMessage(reason, closeCode));
+    void this.fail(permanentCloseMessage(reason, closeCode, this.deps.command));
   }
 
   private async remint(): Promise<void> {

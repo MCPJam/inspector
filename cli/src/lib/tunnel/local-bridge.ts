@@ -72,13 +72,21 @@ const NON_FORWARDED_RESPONSE_HEADERS = new Set([
   "transfer-encoding",
 ]);
 
+/**
+ * Marks the bridge's own "nothing answered at the target" reply, so MCPJam
+ * can tell it from the server's answers and say what to do on this machine.
+ */
+export const LOCAL_BRIDGE_MARKER_HEADER = "x-mcpjam-local-bridge";
+
 function writeJson(
   res: http.ServerResponse,
   status: number,
   payload: unknown,
+  headers: Record<string, string> = {},
 ): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
+    ...headers,
     "content-type": "application/json",
     "content-length": Buffer.byteLength(body),
   });
@@ -160,9 +168,12 @@ function proxyHttpRequest(
       res.destroy();
       return;
     }
-    writeJson(res, 502, {
-      error: `Local target unreachable: ${error.message}`,
-    });
+    writeJson(
+      res,
+      502,
+      { error: "local_target_unreachable", message: error.message },
+      { [LOCAL_BRIDGE_MARKER_HEADER]: "1" },
+    );
   });
   res.on("close", () => upstream.destroy());
   req.pipe(upstream);

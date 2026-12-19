@@ -982,6 +982,8 @@ export type EvalRunFileKnobs = {
   idempotencyKey?: string;
   compose?: RunEvalSuiteInput["compose"];
   mode?: RunEvalSuiteInput["mode"];
+  /** `--local`: the suite servers this machine runs for the run. */
+  localServers?: RunEvalSuiteInput["localServers"];
   /**
    * Per-run approval of `approximated` imported cases, by AUTHORED case id.
    *
@@ -1338,6 +1340,7 @@ export async function executeEvalRunFromFile(
         ...(knobs.matchOptions ? { matchOptions: knobs.matchOptions } : {}),
         ...(knobs.compose ? { compose: knobs.compose } : {}),
         ...(knobs.mode ? { mode: knobs.mode } : {}),
+        ...(knobs.localServers ? { localServers: knobs.localServers } : {}),
         ...(importApprovals ? { importApprovals } : {}),
       },
       {

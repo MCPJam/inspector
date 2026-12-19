@@ -35,6 +35,9 @@ const CLIENT_METHODS_WITHOUT_OPERATION: Readonly<Record<string, string>> = {
     "CLI only: `mcpjam browser` drives a browser session directly; agents use the chat session browser operations.",
   syncFileOwnedEvalSuite:
     "CLI only: `cloud eval run --file` syncs a suite from a local file, which an agent tool has no file system to read.",
+  openLocalServer:
+    "CLI only: `--local` opens a server on the caller's machine for one command and holds its tunnel; an agent tool cannot.",
+  closeLocalServer: "CLI only, with openLocalServer.",
   getEvalRunRerunPreview:
     "Backlog (eval authoring): `cloud eval rerun` calls it directly; no operation yet.",
   rerunEvalRun:

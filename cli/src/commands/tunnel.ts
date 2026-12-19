@@ -94,7 +94,7 @@ export function registerTunnelCommands(program: Command): void {
     tunnel,
     "--server <name>",
     "--id",
-    "Server name to register in the project (an existing server with this name is pointed at the tunnel)",
+    "Server name to register in the project. Only your own runs reach it, and a saved server with this name is never changed.",
   );
   tunnel
     .option(
@@ -206,7 +206,11 @@ export function registerTunnelCommands(program: Command): void {
         const session = new TunnelSession({
           createGrant: (signal) =>
             createTunnelOperation.execute(
-              { project: resolved.project, name: options.server },
+              {
+                project: resolved.project,
+                name: options.server,
+                kind: parsedTarget.kind === "http" ? "url" : "stdio",
+              },
               { client, signal },
             ),
           closeGrant: async (result, signal) => {

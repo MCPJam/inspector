@@ -10,8 +10,9 @@
  * truth) and `mcpjam-inspector/server/services/relay-client.ts` in this
  * repo (the hosted inspector's copy this CLI port tracks). This file is the
  * third hand-mirrored copy. Change them only together (and only by bumping
- * the subprotocol). The only intended divergence here is the injected
- * logger (the CLI has no app logger) and the local request port default.
+ * the subprotocol). The only intended divergences here are the injected
+ * logger (the CLI has no app logger), the local request port default, and
+ * `onRequest`, which tells `--local` how long each request waited.
  * Both copies dial through `@mcpjam/sdk/internal/relay-proxy`, so a tunnel
  * opened behind a corporate proxy reaches the relay from either.
  *
@@ -120,7 +121,12 @@ export interface RelayConnectionOptions {
   publicHost: string;
   logger?: RelayLogger;
   onPermanentFailure?: (reason: string, closeCode: number) => void;
+  /** Each request the edge sends, with how long it waited for a slot there. */
+  onRequest?: (request: { waitedMs: number }) => void;
 }
+
+/** Set by the edge on a request that waited for a free slot. */
+const TUNNEL_WAIT_HEADER = "x-mcpjam-tunnel-wait-ms";
 
 interface LocalRequest {
   req: http.ClientRequest;
@@ -334,7 +340,11 @@ export class RelayConnection {
   private startLocalRequest(frame: Extract<ControlFrame, { t: "req" }>): void {
     const base = new URL(this.options.localAddr);
     const headers: Record<string, string | string[]> = {};
+    let waitedMs = 0;
     for (const [name, value] of frame.headers) {
+      if (name.toLowerCase() === TUNNEL_WAIT_HEADER) {
+        waitedMs = Number(value) || 0;
+      }
       const existing = headers[name];
       if (existing === undefined) headers[name] = value;
       else if (Array.isArray(existing)) existing.push(value);
@@ -351,6 +361,7 @@ export class RelayConnection {
       headers,
     });
     this.local.set(frame.id, { req, resumePoll: null });
+    this.options.onRequest?.({ waitedMs });
 
     req.on("response", (res) => {
       const responseHeaders: [string, string][] = [];

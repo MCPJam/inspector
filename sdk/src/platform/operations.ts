@@ -4404,6 +4404,21 @@ const runEvalSuiteInput = z
         "PERSISTS A NEW HOST-CONFIG SNAPSHOT ON THE SUITE, changing what every future run of it uses — not just this one. Without it a rerun leaves the snapshot frozen, which is what stops newly connected servers from silently contaminating an existing suite. Single-target runs only; rejected with any multi-target launch, where last-writer-wins on a frozen snapshot is never what was meant."
       ),
     compose: composeRunTargetInput.optional(),
+    localServers: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1),
+            serverId: z.string().trim().min(1),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(20)
+      .optional()
+      .describe(
+        "Set by `eval run --local`: suite servers that run on your own machine for this run, each a local server you opened under that server's name. Hold each one's tunnel open until the run finishes."
+      ),
     ...RUN_KNOB_FIELDS,
   })
   .superRefine((input, ctx) => {
@@ -4551,6 +4566,13 @@ export const runEvalSuiteOperation: PlatformOperation<
   execute: (input, context) => executeSuite(input, context),
 };
 
+/**
+ * `--local` binds one run's servers: a fan-out has no single run to bind,
+ * and a run that writes the suite would save a server only one machine has.
+ */
+const LOCAL_SERVERS_ONE_TARGET =
+  "Servers on your machine run in one run of the suite as saved, with its own servers or one environment's. Leave out servers, clients, other environments and refreshSnapshot.";
+
 async function executeSuite(
     rawInput: RunEvalSuiteInput,
     { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }: PlatformOperationContext,
@@ -4568,6 +4590,18 @@ async function executeSuite(
     // the spelling the caller used; the fold has already erased it.
     assertNoServerOverrideWithEnvironment(input);
     assertRunTargetSelectorsCoherent(input, rawInput);
+    if (
+      input.localServers &&
+      (input.servers ||
+        input.environments ||
+        input.host ||
+        input.hosts ||
+        input.allAttached ||
+        input.refreshSnapshot ||
+        (input.compose && expandComposeModelChoices(input.compose).length > 1))
+    ) {
+      throw operationInputError(LOCAL_SERVERS_ONE_TARGET);
+    }
 
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
@@ -4727,6 +4761,12 @@ async function executeSuite(
     if (plan.kind === "target-required") {
       throw operationInputError(targetRequiredMessage(plan));
     }
+    if (
+      input.localServers &&
+      (plan.kind !== "single" || plan.target?.kind === "host")
+    ) {
+      throw operationInputError(LOCAL_SERVERS_ONE_TARGET);
+    }
     if (plan.kind === "group" && input.refreshSnapshot) {
       throw operationInputError(
         "refreshSnapshot cannot be used with a multi-target launch — it PERSISTS one host-config snapshot on the suite, and several runs racing to write it would leave the suite pinned to whichever finished last. Run one target at a time to refresh it."
@@ -4863,6 +4903,7 @@ async function executeSuite(
                 : {}),
               ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
               ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
+              ...(input.localServers ? { localServers: input.localServers } : {}),
               ...knobs,
       };
       const created = await createEvalRunOrReportCompose(composed, () =>
@@ -9223,7 +9264,13 @@ const createTunnelInput = z.object({
     .trim()
     .min(1)
     .describe(
-      "Server name to register the tunnel under. Reusing an existing server's name points that record at the tunnel (its URL is overwritten and stdio records are converted to HTTP)."
+      "Server name to register the tunnel under. Reusing a name you registered before keeps its server and address; a saved server with that name is never changed, and the call is refused instead."
+    ),
+  kind: z
+    .enum(["url", "stdio"])
+    .optional()
+    .describe(
+      "What the tunnel reaches on your machine: a server's URL, or a command MCPJam runs."
     ),
 });
 
@@ -9254,7 +9301,11 @@ export const createTunnelOperation: PlatformOperation<
       input.project
     );
     const grant = await client.createTunnel(
-      { projectId: project.id, name: input.name },
+      {
+        projectId: project.id,
+        name: input.name,
+        ...(input.kind ? { kind: input.kind } : {}),
+      },
       { signal }
     );
     return { project: toSelectedProjectInfo(project), grant };
