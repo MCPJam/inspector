@@ -1,5 +1,41 @@
 # `@mcpjam/sdk` changelog
 
+## 12.7.0
+
+### Minor Changes
+
+- [#9505](https://github.com/MCPJam/inspector/pull/9505) [`2d64f5a`](https://github.com/MCPJam/inspector/commit/2d64f5aaa5c052fa88c804e1d6c65698cd92e439) Thanks [@chelojimenez](https://github.com/chelojimenez)! - The Inspector package exports its eval engine as `@mcpjam/inspector/eval-engine`. It runs one suite-file case on this machine with the same runner the app uses, and records nothing to a backend: results stay in the calling process. The SDK exports the engine's contract, `SuiteFileCaseEngine` with its input, iteration and result types, and its version, `SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION`. A case with saved replies (`inputAnswers`) answers its servers' questions with them, as in the app.
+
+- [#9482](https://github.com/MCPJam/inspector/pull/9482) [`74cc7dd`](https://github.com/MCPJam/inspector/commit/74cc7dd6fae627b443063ae57353621c3bd6c443) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add `onEvent` to `EvalTest.run`, `EvalSuite.run` (including `runWithClient`) and `runSuiteFile`. It receives one event as the run, each case and each iteration start and finish, and each attempt's trace as soon as the agent finishes, before grading: `runStart`, `caseStart`, `iterationStart`, `executionFinish`, `iterationFinish`, `caseFinish` and `runFinish` (suite files also send `identity` and `setup`). Every event names its run, and iteration events name their case, iteration and, across saved clients, the client.
+  
+  The callback only watches: it receives copies, a throw or rejection becomes one warning (`observerErrors`, which `EvalSuiteResult` now has too, or a suite file's `warnings`), and the run waits for it only once the run ends, for 10 seconds at most, then drops and counts what is left. The returned result stays the record; ignore event types you don't recognize.
+
+- [#9465](https://github.com/MCPJam/inspector/pull/9465) [`055fd69`](https://github.com/MCPJam/inspector/commit/055fd69dcdf42f4be3ef7db5eb318586a0e9eb80) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Preview, review and explicitly accept or reject Coverage goals in hosted Evals Preview.
+
+- [#9506](https://github.com/MCPJam/inspector/pull/9506) [`4375b53`](https://github.com/MCPJam/inspector/commit/4375b53b6a4cf4216cfb6207abd6e7737ce5ce80) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` now runs each case on MCPJam's own eval engine, so a suite file is graded the way the app grades it:
+  
+  - Each assertion is graded at its step, and a case stops after a failed gating assertion. Before, every assertion was graded against the whole conversation, so a tool call made in a later turn could pass an earlier assertion.
+  - A turn may take up to 20 model steps (was 10), and an iteration may run for the app's limit, 10 minutes (was 120 seconds). `--iteration-timeout` still sets it, up to 2 hours; `--max-steps` is ignored, with a warning in the report.
+  - With no `--host`, a case runs on the app's default client, as a file suite does in the app: temperature 0.7 unless the file sets one (was the provider's default).
+  - A case with saved replies (`inputAnswers`) answers its servers' questions with them.
+  
+  Results are still never uploaded, and a run still needs an MCPJam login or API key for metering. `runSuiteFile` takes the engine through `createSuiteFileRunner({ caseEngine })`; without one, cases run on the SDK's `EvalTest` as before. A report from the engine names it in `metadata.execution.runner` (`"mcpjam-app"`).
+
+### Patch Changes
+
+- [#9491](https://github.com/MCPJam/inspector/pull/9491) [`676e0e0`](https://github.com/MCPJam/inspector/commit/676e0e011d3dc66d0a3059b5c8c7c6ac7090984e) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Keep compatible hosts in the live catalog when another host requires a harness the SDK does not recognize.
+
+- [#9533](https://github.com/MCPJam/inspector/pull/9533) [`b495fa1`](https://github.com/MCPJam/inspector/commit/b495fa1f3b32494edcce7b034cecfa791435dfe7) Thanks [@chelojimenez](https://github.com/chelojimenez)! - On a case engine (`createSuiteFileRunner({ caseEngine })`, as `mcpjam test` runs), a suite file reports what the SDK's own case path reports:
+  
+  - A model refusal raises the same run issue: `CREDENTIALS_REJECTED`, `AI_POLICY_REFUSED` or `BILLING_REFUSED`. `mcpjam test` reads those for its exit codes, so a rejected key exits 3 again instead of with the verdict's code.
+  - `onEvent` receives each iteration's `iterationStart` and `iterationFinish` events, with the iteration's status, verdict and evaluator results, and the run's totals count them.
+
+- [#9477](https://github.com/MCPJam/inspector/pull/9477) [`9fd9707`](https://github.com/MCPJam/inspector/commit/9fd9707704b196f1dd8ff636b4926a30d1ae5f04) Thanks [@chelojimenez](https://github.com/chelojimenez)! - An eval run's `observerErrors` is final when `run()` resolves. An async `onProgress` or `onFailure` callback that rejects after that is no longer added to a result you already hold.
+
+- [#9483](https://github.com/MCPJam/inspector/pull/9483) [`e6f3063`](https://github.com/MCPJam/inspector/commit/e6f30633ffdaf2b230ade42dd905242768f883b6) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Pass `on_event` in the run options of `EvalTest.run`, `EvalSuite.run`, `EvalSuite.run_with_client` and `run_suite_file` to receive each event of the run, typed as `mcpjam.EvalRunEvent`. A `def` callback runs on a thread of its own and an `async def` one on your event loop; the run waits for it only once the run ends, for 10 seconds at most.
+  
+  Cancelling the task that runs one of these calls now stops the run in the engine too: it sends `runFinish` with `"aborted"`, and the call raises `CancelledError`.
+
 ## 12.6.0
 
 ### Minor Changes
