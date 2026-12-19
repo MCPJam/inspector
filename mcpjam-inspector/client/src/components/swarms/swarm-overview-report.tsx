@@ -152,6 +152,7 @@ function OverviewFindings({
       wave={row.wave}
       personas={personas}
       projectId={projectId}
+      swarmRunGroupId={waveGroupId}
       waveSignals={signals}
       generatedSummary={narratedWaveSummary(insights.status, insights.insights)}
       journeyFindings={envelope?.journeyFindings}
