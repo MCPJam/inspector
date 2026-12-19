@@ -1,6 +1,7 @@
 import { ClientSelector } from "@/components/chat-v2/chat-input/client-selector";
 import { SystemPromptSelector } from "@/components/chat-v2/chat-input/system-prompt-selector";
 import { ChatHistoryRail } from "@/components/chat-v2/history/ChatHistoryRail";
+import { MultiModelEmptyTraceDiagnosticsPanel } from "@/components/chat-v2/multi-model-empty-trace-diagnostics";
 import { EditMessageAction } from "@/components/chat-v2/shared/edit-message-action";
 import { SaveAsTestCaseAction } from "@/components/chat-v2/shared/save-as-test-case-action";
 import { CspWorkbench } from "@/components/chat-v2/thread/csp-workbench";
@@ -19,6 +20,7 @@ import { EnvironmentToolsPane } from "@/components/playground/panes/EnvironmentT
 import { MultiServerToolsPaneInner } from "@/components/playground/panes/MultiServerToolsPane";
 import { ClientStylePillSelector } from "@/components/shared/ClientStylePillSelector";
 import { ResultsPanel } from "@/components/tools/ResultsPanel";
+import SaveRequestDialog from "@/components/tools/SaveRequestDialog";
 import { MultiModelPlaygroundCard } from "@/components/ui-playground/multi-model-playground-card";
 import { PlaygroundCompareLayout } from "@/components/ui-playground/playground-compare-layout";
 import { PlaygroundLeft } from "@/components/ui-playground/PlaygroundLeft";
@@ -43,8 +45,13 @@ export const PLAYGROUND_TOOL_VIEWS = {
   // The debug tabs' Sandbox tab; the others show the tool call's own data.
   "tool-debug-tabs": CspWorkbench,
   "message-edit": EditMessageAction,
-  // The center header's Chat / Trace / Raw, and the body Trace and Raw show.
-  "trace-views": { TraceViewModeTabs, SingleModelTraceDiagnosticsBody },
+  // The center header's Chat / Trace / Raw, the body Trace and Raw show, and
+  // the Trace and Raw compare shows before its first message.
+  "trace-views": {
+    TraceViewModeTabs,
+    SingleModelTraceDiagnosticsBody,
+    MultiModelEmptyTraceDiagnosticsPanel,
+  },
   "request-payloads": EvalRawPayloadInspector,
   logs: LoggerView,
   // The lanes, one lane, and which lane's tools the Tools tab lists.
@@ -53,13 +60,14 @@ export const PLAYGROUND_TOOL_VIEWS = {
     MultiModelPlaygroundCard,
     ComparePaneSelect,
   },
-  // The Tools tab with an environment, with servers, with none, and the
-  // plugin tools a chat includes.
+  // The Tools tab with an environment, with servers, with none, the plugin
+  // tools a chat includes, and its Save request dialog.
   "tool-runs": {
     EnvironmentToolsPane,
     MultiServerToolsPaneInner,
     PlaygroundLeft,
     IncludedPluginToolsSection,
+    SaveRequestDialog,
   },
   "results-panel": ResultsPanel,
   // A sent prompt's action, and the tip offered for a prompt asked before.

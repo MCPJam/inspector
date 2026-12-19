@@ -19,6 +19,7 @@ export const PLAYGROUND_TOOL_MODULES: Readonly<
     "@/components/evals/single-model-trace-diagnostics-body",
     "@/components/evals/trace-viewer",
     "@/components/evals/trace-raw-view",
+    "@/components/chat-v2/multi-model-empty-trace-diagnostics",
   ],
   "request-payloads": ["@/components/evals/eval-raw-payload-inspector"],
   logs: ["@/components/logger-view"],
@@ -44,6 +45,7 @@ export const PLAYGROUND_TOOL_MODULES: Readonly<
     "@/components/ui-playground/PlaygroundLeft",
     "@/components/playground/panes/**",
     "@/components/playground/IncludedPluginToolsSection",
+    "@/components/tools/SaveRequestDialog",
   ],
   "results-panel": ["@/components/tools/ResultsPanel"],
   "save-as-test-case": [

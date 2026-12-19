@@ -7,7 +7,7 @@ import {
   PopoverTrigger,
 } from "@mcpjam/design-system/popover";
 import { ServerPickerServerList } from "@mcpjam/design-system/server-picker-panel";
-import { AddServerModal } from "@/components/connection/AddServerModal";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { SearchInput } from "@/components/ui/search-input";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
@@ -40,6 +40,8 @@ export function PlaygroundServerConnectButton({
 }: PlaygroundServerConnectButtonProps) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  // Add server comes only from the Playground's devtools handle.
+  const AddServerModal = useClientPageDevtools()?.view("add-server");
   const [query, setQuery] = useState("");
   const [pendingName, setPendingName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -235,7 +237,7 @@ export function PlaygroundServerConnectButton({
           )}
         </PopoverContent>
       </Popover>
-      {onAddServer ? (
+      {onAddServer && AddServerModal ? (
         <AddServerModal
           isOpen={adding}
           onClose={() => setAdding(false)}
