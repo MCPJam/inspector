@@ -17,9 +17,11 @@ import type { AppAction } from "@/state/app-types";
 import {
   describeError,
   isNormalizedError,
+  originOf,
   type MCPServerConfig,
   type NormalizedError,
 } from "@mcpjam/sdk/browser";
+import { describeConnectFailure } from "@/lib/connect-failure";
 import { track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
@@ -75,27 +77,6 @@ export function resolveConnectFailureNormalized(
   );
 }
 
-function resolveTelemetryError(
-  action: Extract<AppAction, { type: "CONNECT_FAILURE" }>,
-): { slug: string; rawCode?: number | string } {
-  if (typeof action.normalized?.slug === "string" && action.normalized.slug) {
-    return {
-      slug: action.normalized.slug,
-      rawCode: action.normalized.rawCode,
-    };
-  }
-  const derived = action.error
-    ? describeError(new Error(action.error), { surface: "mcpServer" })
-    : undefined;
-  return {
-    slug: derived?.slug || "internal/unknown",
-    rawCode:
-      action.normalized?.rawCode !== undefined
-        ? action.normalized.rawCode
-        : derived?.rawCode,
-  };
-}
-
 /** How a failed attempt ended, from what the failure action carries. */
 export function classifyConnectFailure(
   action: Extract<AppAction, { type: "CONNECT_FAILURE" }>,
@@ -134,11 +115,16 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
         const attempt = pending.get(action.name);
         pending.delete(action.name);
         const isSuccess = action.type === "CONNECT_SUCCESS";
-        const resolved = isSuccess ? undefined : resolveTelemetryError(action);
+        // Every failure carries a slug and an origin, even one that reached
+        // the client as bare text: the connect phase files it under
+        // `connect/unclassified` rather than leaving the slug off.
+        const failure = isSuccess
+          ? undefined
+          : describeConnectFailure(action.error, action.normalized);
         const outcome = isSuccess
           ? "success"
-          : classifyConnectFailure(action, resolved?.slug);
-        const rawCode = outcome === "cancelled" ? undefined : resolved?.rawCode;
+          : classifyConnectFailure(action, failure?.slug);
+        const rawCode = outcome === "cancelled" ? undefined : failure?.rawCode;
         track("server_connect_outcome", {
           outcome,
           flow: attempt?.flow ?? "background",
@@ -147,7 +133,7 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
             ? transportOf(action.config)
             : (attempt?.transport ?? null),
           ...(outcome === "failure" || outcome === "timeout"
-            ? { error_slug: resolved!.slug }
+            ? { error_slug: failure!.slug, error_origin: originOf(failure!) }
             : {}),
           ...(typeof rawCode === "number" ? { http_status: rawCode } : {}),
           ...(attempt ? { duration_ms: now() - attempt.startedAt } : {}),
