@@ -2309,6 +2309,14 @@ describe("tier derives from operation.risk", () => {
       tier: "excluded",
       reason: EXCLUDED_FROM_AGENT.request_benchmark_approval,
     },
+    explore_eval_goals: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.explore_eval_goals,
+    },
+    decide_eval_goal: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.decide_eval_goal,
+    },
     run_eval_benchmark: {
       tier: "excluded",
       reason: EXCLUDED_FROM_AGENT.run_eval_benchmark,

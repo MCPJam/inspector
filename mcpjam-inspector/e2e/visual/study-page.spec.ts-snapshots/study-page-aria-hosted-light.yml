@@ -1,0 +1,20 @@
+- region "Notifications alt+T"
+- banner:
+  - heading "ChatGPT" [level=1]
+  - button "MCPJam":
+    - img "MCPJam"
+  - button "Copy link"
+  - button "What to try — 3 unchecked": What to try 3 unchecked
+- status
+- paragraph: What's the weather in Lisbon this weekend?
+- time: 12:00 PM
+- button "Copy message"
+- article:
+  - status
+  - button "get_weather"
+  - paragraph: It's sunny and 21°C in Lisbon. Pack light layers and sunglasses; a thin jacket is enough for the evenings by the river.
+  - button "Copy message"
+  - time: 12:00 PM
+- textbox "Message…"
+- button "Start voice input"
+- button "Send message" [disabled]

@@ -94,7 +94,7 @@ export function SwarmSessionReport({
     <div className="space-y-2">
       {executionLabel && (
         <p className="text-xs text-muted-foreground">
-          Execution: {executionLabel}
+          {executionLabel}
         </p>
       )}
       {reason && (
