@@ -30,6 +30,7 @@ import {
   payEvalIteration,
 } from "../eval-iteration-payment.js";
 import type { McpjamModelLeaseScope } from "../mcpjam-model-lease.js";
+import type { EvalRunEvents } from "../eval-run-events.js";
 import { redactTelemetryString } from "../telemetry-redaction.js";
 import type {
   SuiteFileCaseEngine,
@@ -54,7 +55,6 @@ import type {
   SuiteFileIterationEvidence,
   SuiteFileRefusalAttribution,
   SuiteFileRunIssue,
-  SuiteFileRunProgressEvent,
   SuiteFileToolPolicyBlock,
 } from "./types.js";
 
@@ -92,7 +92,7 @@ export type ExecuteCaseOnEngineArgs = {
   signal: AbortSignal;
   /** Meters one iteration before it starts; throws `EvalBillingError` when refused. */
   payIteration?: (iterationNumber: number) => Promise<void>;
-  progress: (event: SuiteFileRunProgressEvent) => void;
+  events: EvalRunEvents;
   /** The refusal the case's model calls hit, if any (from the model factory). */
   refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string };
   onStop: (kind: SuiteFileRefusalAttribution) => void;
@@ -319,7 +319,7 @@ export async function executeCaseOnEngine(
           }
           throw error;
         }
-        args.progress({ type: "iteration", caseId, completed, total });
+        args.events.emit({ type: "iterationFinish", caseId, completed, total });
         completed += 1;
       },
     })
@@ -410,17 +410,18 @@ export async function executeCaseOnEngine(
       entry.status === "pending"
   );
   const snapshot = planned.test.getEvaluationConfigSnapshot();
+  const state = interrupted ? "interrupted" : "completed";
   const run: SuiteFileCaseRun = {
     ...args.base,
     evaluationConfigHash: hash ?? snapshot.hash,
     scorerIds: scorerIds.size
       ? [...scorerIds]
       : snapshot.definitions.map((definition) => definition.scorerId),
-    state: interrupted ? "interrupted" : "completed",
+    state,
     iterations: evidence,
   };
-  args.progress({ type: "iteration", caseId, completed: total, total });
-  args.progress({ type: "caseFinish", caseId, state: run.state });
+  args.events.emit({ type: "iterationFinish", caseId, completed: total, total });
+  args.events.emit({ type: "caseFinish", caseId, state });
   return {
     run,
     ...(result.limits ? { limits: result.limits } : {}),
@@ -450,7 +451,7 @@ export type AppEngineCaseArgs = {
   caseController: AbortController;
   /** The caller's own iteration timeout (`RunSuiteFileOptions`), if it set one. */
   iterationTimeoutMs?: number;
-  progress: (event: SuiteFileRunProgressEvent) => void;
+  events: EvalRunEvents;
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 };
 
@@ -546,7 +547,7 @@ export async function executeCaseOnAppEngine(
         args.caseController.signal
       );
     },
-    progress: args.progress,
+    events: args.events,
     refusalFor: () => refusal,
     onStop: args.onStop,
   });
