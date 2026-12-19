@@ -32,6 +32,11 @@
       "import": "./dist/internal/network-proxy.js",
       "default": "./dist/internal/network-proxy.js"
     },
+    "./internal/relay-proxy": {
+      "types": "./dist/internal/relay-proxy.d.ts",
+      "import": "./dist/internal/relay-proxy.js",
+      "default": "./dist/internal/relay-proxy.js"
+    },
     "./internal/report-plugin": {
       "types": "./dist/internal/report-plugin.d.ts",
       "import": "./dist/internal/report-plugin.js",
@@ -274,6 +279,7 @@
     "@xmldom/xmldom": "^0.8.13",
     "ai": "7.0.137",
     "ajv": "^8.20.0",
+    "https-proxy-agent": "^7.0.6",
     "jszip": "^3.10.2",
     "ollama-ai-provider-v2": "^4.0.1",
     "posthog-node": "^5.54.1",

@@ -55,6 +55,8 @@ export const options: Options = {
     "src/context-compaction/index.ts",
     "src/internal/deployment.ts",
     "src/internal/network-proxy.ts",
+    // The tunnel relay's proxy dialer, shared by the CLI and the Inspector.
+    "src/internal/relay-proxy.ts",
     // How platform operations appear as MCP tools, shared by the hosted MCP
     // server and `mcpjam mcp`.
     "src/internal/mcp-surface.ts",

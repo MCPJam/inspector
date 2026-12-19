@@ -22,7 +22,7 @@
 import http from "node:http";
 import { WebSocket } from "ws";
 import { logger } from "../utils/logger";
-import { relayProxyAgent } from "./relay-proxy-agent";
+import { relayProxyAgent } from "@mcpjam/sdk/internal/relay-proxy";
 
 export const RELAY_SUBPROTOCOL = "mcpjam-tunnel.v1";
 
@@ -180,7 +180,8 @@ export class RelayConnection {
       agent: relayProxyAgent(
         this.options.relayWsUrl,
         process.env,
-        attempt.signal
+        attempt.signal,
+        (message) => logger.warn(message)
       ),
     });
     this.ws = ws;

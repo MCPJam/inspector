@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HttpsProxyAgent } from "https-proxy-agent";
-import { relayProxyAgent } from "../relay-proxy-agent.js";
+import { relayProxyAgent } from "../relay-proxy.js";
 
 const RELAY = "wss://agent.tunnels.mcpjam.com/agent";
 const PROXY = "http://proxy.corp:3128";

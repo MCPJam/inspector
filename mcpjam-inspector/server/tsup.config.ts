@@ -136,6 +136,7 @@ export default defineConfig({
     "@mcpjam/sdk/internal/telemetry",
     "@mcpjam/sdk/internal/context-compaction",
     "@mcpjam/sdk/internal/network-proxy",
+    "@mcpjam/sdk/internal/relay-proxy",
   ],
   esbuildOptions(options) {
     options.platform = "node";
@@ -170,6 +171,10 @@ export default defineConfig({
       "@mcpjam/sdk/internal/network-proxy": join(
         rootDir,
         "../sdk/dist/internal/network-proxy.js",
+      ),
+      "@mcpjam/sdk/internal/relay-proxy": join(
+        rootDir,
+        "../sdk/dist/internal/relay-proxy.js",
       ),
       "@mcpjam/sdk": join(rootDir, "../sdk/dist/index.js"),
       "@mcpjam/sdk/operations": join(rootDir, "../sdk/dist/operations.js"),
