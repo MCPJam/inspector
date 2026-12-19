@@ -52,6 +52,7 @@ vi.mock("../../../routes/web/mcpjam-platform-client.js", () => ({
 }));
 
 import { prepareManagedTools } from "../managed-tools.js";
+import { resolveClientPresentation } from "@/shared/client-presentation/resolve";
 import { TurnResources } from "../resources.js";
 import { TurnTiming } from "../../../utils/turn-timing.js";
 import { BROWSER_REFUSAL_MODEL_CONTEXT } from "../../../utils/built-in-tools/browser-refusal.js";
@@ -113,7 +114,10 @@ async function runTurn(args: {
       resources: new TurnResources(() => {}),
       timing: new TurnTiming(),
       setup,
-      connections: { validatedPageTools: [] },
+      connections: {
+        validatedPageTools: [],
+        presentation: resolveClientPresentation(null, "playground"),
+      },
     });
     await result.scenarioBox?.release();
     return c.json({});

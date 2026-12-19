@@ -214,6 +214,7 @@ export async function handleManagedChatTurn(
       validatedAppTools,
       validatedPageTools,
       validatedWidgetModelContext,
+      presentation,
     } = connections;
     timing.mark("connections");
     // What the turn persists under, and so what its binding check validates.
@@ -508,8 +509,8 @@ export async function handleManagedChatTurn(
             : {}),
           appTools: validatedAppTools,
           pageTools: validatedPageTools,
-          // The Playground's own conversation only: a study has no Events pane.
-          ...(isDirectChat
+          // MCP Events tools are the Playground's: a study has no Events pane.
+          ...(presentation.modelTools.playgroundTools
             ? { eventTools: eventToolsFromBody(body.eventTools) }
             : {}),
           widgetModelContext: deliverContext ? validatedWidgetModelContext : [],

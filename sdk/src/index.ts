@@ -556,6 +556,7 @@ export type {
 export {
   LOCAL_EVAL_RUN_REPORT_KIND,
   LOCAL_VERDICT_AUTHORITY,
+  SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION,
   SUITE_FILE_RUN_DEFAULT_CONCURRENCY,
   SUITE_FILE_RUN_DEFAULT_ITERATION_TIMEOUT_MS,
   SUITE_FILE_RUN_DEFAULT_MAX_STEPS,
@@ -577,6 +578,10 @@ export type {
   McpjamInferenceConnection,
   RunSuiteFileOptions,
   SuiteFileAuthRequired,
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineInput,
+  SuiteFileCaseEngineIteration,
+  SuiteFileCaseEngineResult,
   SuiteFileCaseRun,
   SuiteFileImportApproval,
   SuiteFileInferenceMode,
