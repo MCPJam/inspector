@@ -1,7 +1,5 @@
 {
   "crossings": [
-    {"group":"run-page","from":"client/src/contexts/active-host-client-capabilities-context.tsx","to":"client/src/state/app-state-context.tsx","owner":"PR 3"},
-    {"group":"run-page","from":"client/src/lib/host-compat/use-host-catalog.ts","to":"client/src/lib/analytics.ts","owner":"PR 3"},
     {"group":"conversation-thread","from":"client/src/components/auth-challenge/AuthChallengeCard.tsx","to":"client/src/lib/auth-challenge-lifecycle.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/components/auth-challenge/ChatAuthChallengeCards.tsx","to":"client/src/lib/auth-challenge-lifecycle.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/components/chat-v2/chat-input/plugin-server-icon.tsx","to":"client/src/state/app-state-context.tsx","owner":"PR 4"},
@@ -36,7 +34,6 @@
     {"group":"conversation-thread","from":"client/src/components/host-workspace/OwnedModelApp.tsx","to":"client/src/components/elicitation/composer-form-store.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/components/host-workspace/OwnedModelApp.tsx","to":"client/src/lib/session-token.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/components/host-workspace/thread-app-api.ts","to":"client/src/lib/session-token.ts","owner":"PR 4"},
-    {"group":"conversation-thread","from":"client/src/contexts/active-host-client-capabilities-context.tsx","to":"client/src/state/app-state-context.tsx","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/contexts/db-user-ready-context.tsx","to":"client/src/stores/session-refresh-store.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/contexts/saved-client-context.ts","to":"client/src/stores/client-context-store.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/hooks/use-actor-can-query.ts","to":"convex/react","owner":"PR 4"},
@@ -65,7 +62,6 @@
     {"group":"conversation-thread","from":"client/src/lib/extension-operation-health.ts","to":"client/src/lib/analytics.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/lib/feature-flags.ts","to":"posthog-js","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/lib/feature-flags.ts","to":"posthog-js/react","owner":"PR 4"},
-    {"group":"conversation-thread","from":"client/src/lib/host-compat/use-host-catalog.ts","to":"client/src/lib/analytics.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/lib/owned-legacy-input.ts","to":"client/src/components/elicitation/composer-form-store.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/lib/plugin-extension-logs.ts","to":"client/src/stores/traffic-log-store.ts","owner":"PR 4"},
     {"group":"conversation-thread","from":"client/src/lib/PosthogUtils.ts","to":"client/src/lib/guest-session.ts","owner":"PR 4"},
