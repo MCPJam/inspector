@@ -14,6 +14,7 @@ import { useReadinessResource } from "./use-readiness-resource";
 const SCAN_LIMIT = 100;
 type RunHistory = {
   checkedAt?: number;
+  gradedPackage?: { id: string; name: string; version?: string };
   original?: Awaited<ReturnType<typeof getHostedReadinessReport>>["findings"];
   unavailable?: true;
 };
@@ -90,9 +91,9 @@ export function useResultHistory(
   const rows = history.state === "ready" ? history.value : undefined;
   const current = rows?.current;
   const isChatgpt = readinessKind === "openai";
-  const versionId = isChatgpt && !rows?.capped ? current?.pluginVersionId : undefined;
-  const resultPackage = usePluginVersion(plugins?.length ? versionId : undefined)?.pluginId;
-  const packageId = plugins?.find(({ pluginId }) => pluginId === resultPackage)?.pluginId;
+  const versionId = isChatgpt ? current?.pluginVersionId : undefined;
+  const version = usePluginVersion(plugins?.length ? versionId : undefined);
+  const packageId = plugins?.find(({ pluginId }) => pluginId === version?.pluginId)?.pluginId;
   const plugin = useProjectPlugin(packageId);
   // The oldest run on a full page is not a confirmed baseline.
   const baselineId = rows?.capped ? undefined : rows?.completed.filter((run) =>
@@ -106,12 +107,19 @@ export function useResultHistory(
   const report = useReadinessResource(needsReport ? loadReport : undefined);
   if (
     (submissionId && resultsRunId && history.state === "loading") ||
-    (versionId && (!plugins || (plugins.length > 0 && !resultPackage))) ||
+    (versionId && (!plugins || (plugins.length > 0 && !version))) ||
     (packageId && !plugin) ||
     (needsReport && report.state === "loading")
   ) return undefined;
-  const checkedAt = current?.updatedAt;
-  if (current && baselineId === current.id) return { checkedAt };
-  if (current && report.state === "ready") return { checkedAt, original: report.value.findings };
-  return { checkedAt, unavailable: true };
+  const result = {
+    checkedAt: current?.updatedAt,
+    gradedPackage: plugin && {
+      id: plugin.pluginId,
+      name: plugin.displayName,
+      version: version?.declaredVersion,
+    },
+  };
+  if (current && baselineId === current.id) return result;
+  if (current && report.state === "ready") return { ...result, original: report.value.findings };
+  return { ...result, unavailable: true };
 }
