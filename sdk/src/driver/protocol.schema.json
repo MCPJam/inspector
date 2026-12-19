@@ -3009,6 +3009,9 @@
               "onFailure": {
                 "$ref": "#/$defs/CallbackRef"
               },
+              "onEvent": {
+                "$ref": "#/$defs/CallbackRef"
+              },
               "mcpjam": {
                 "$ref": "#/$defs/MCPJamReportingConfig"
               }
@@ -3332,6 +3335,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -4542,6 +4548,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -12286,6 +12295,9 @@
                 "maximum": 9007199254740991
               },
               "onProgress": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               }
             },

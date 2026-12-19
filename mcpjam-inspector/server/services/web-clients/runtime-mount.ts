@@ -13,6 +13,8 @@
  */
 import type { Hono } from "hono";
 import { createDefaultWebAccountRoutes } from "./account-routes-default.js";
+import { hostedDesk } from "./lease-service.js";
+import { serviceCalls } from "./hold-service.js";
 import { webClientService } from "./backend-connector-resolver.js";
 import { createHostedWebClientEnvironmentFactory } from "./hosted-web-client-runtime.js";
 import { createLocalWebClientEnvironmentFactory } from "./local-web-client-environment.js";
@@ -32,7 +34,11 @@ export function mountWebClientRuntime(
   app.route("/api/web-clients", createDefaultWebAccountRoutes());
   if (options.hosted) {
     const service = webClientService();
-    setWebClientEnvironment(createHostedWebClientEnvironmentFactory(service ? { service } : {}));
+    setWebClientEnvironment(createHostedWebClientEnvironmentFactory({
+      service,
+      frontDesk: (client, projectId, actor) =>
+        hostedDesk(client, projectId, actor, serviceCalls(client)),
+    }));
     setWebRecovery(service ? createHostedWebRecovery(service) : undefined);
     return;
   }

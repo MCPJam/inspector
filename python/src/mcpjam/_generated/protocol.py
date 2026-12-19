@@ -390,6 +390,7 @@ class EvalSuiteRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    on_event: Any | None = Field(default=None, alias="onEvent")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
@@ -463,6 +464,7 @@ class EvalTestRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    on_event: Any | None = Field(default=None, alias="onEvent")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
@@ -2715,6 +2717,7 @@ class RunSuiteFileOptions(_Model):
     max_steps: int | None = Field(default=None, alias="maxSteps")
     setup_timeout_ms: int | None = Field(default=None, alias="setupTimeoutMs")
     on_progress: Any | None = Field(default=None, alias="onProgress")
+    on_event: Any | None = Field(default=None, alias="onEvent")
 
 
 class EventsConformanceReceiverOptionsTls(_Model):

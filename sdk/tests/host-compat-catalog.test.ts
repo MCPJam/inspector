@@ -483,6 +483,22 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
     }
   });
 
+  it("skips only hosts requiring an unknown harness", () => {
+    const hosts = bundled().hostsById;
+    const future = { ...minimalHost("future"), harness: "future-runtime" };
+    const parsed = hostCompatCatalogSchema.parse({
+      hostsById: { ...hosts, future },
+    });
+    expect(parsed).toEqual(hostCompatCatalogSchema.parse({ hostsById: hosts }));
+    expect(Object.keys(parsed.hostsById)).toEqual(Object.keys(hosts));
+  });
+
+  it.each([null, 42, "", " "])("rejects malformed harness %j", (harness) => {
+    const host = { ...minimalHost("broken"), harness };
+    expect(hostCompatCatalogSchema.safeParse({ hostsById: { host } }).success)
+      .toBe(false);
+  });
+
   it("strips unknown keys instead of failing", () => {
     const catalog = bundled() as Record<string, unknown>;
     catalog.futureTopLevelField = { anything: true };
