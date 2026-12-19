@@ -66,7 +66,7 @@ How the client renders and sandboxes MCP App views (`ui://` resources). These se
 - **MCP App support**: advertises the MCP UI extension (`io.modelcontextprotocol/ui`). Views render only when the advertised extension includes `text/html;profile=mcp-app` in `mimeTypes`; the built-in templates do.
 - **`app.*` capabilities**: the host capabilities sent in `ui/initialize`, such as `openLinks`, `serverTools`, `serverResources`, `logging`, `updateModelContext` and `message`. Templates follow each host's published set.
 - **Display modes**: which of `inline`, `fullscreen` and `pip` the client offers, and how it answers a view's display-mode requests.
-- **Inject window.openai**: adds the OpenAI Apps SDK `window.openai` shim to the view. On by default for ChatGPT, Copilot and MCPJam templates; off for Claude and Cursor.
+- **Inject window.openai**: adds the OpenAI Apps SDK `window.openai` shim to the view. On by default for ChatGPT, Codex, Microsoft 365 Copilot (`copilot`), and MCPJam templates; off for Claude, Cursor, and GitHub Copilot Desktop (`github-copilot`).
 - **Browser storage**: three switches, `localStorage`, `sessionStorage` and `IndexedDB`. Turning one off makes only that storage API unavailable to the view.
 - **Same-origin app iframe**: when off, the view runs in an opaque origin, so its requests send `Origin: null`.
 - **Widget tool results**: which parts of a tool result reach a view that called the tool: **Structured content**, **Text**, **Image**, **Audio**, **Embedded resource** and **Resource link**. Turn one off to emulate a host that drops it.

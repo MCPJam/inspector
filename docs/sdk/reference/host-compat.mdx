@@ -13,8 +13,11 @@ import {
   deriveServerRequirements,
   evaluateHostCompat,
   evaluateAllHosts,
+  evaluateMarketHosts,
   scanWidgetSource,
   scanWidgetMeta,
+  scanWidgetPermissionNames,
+  scanWidgetUsage,
   detectHostCompatBridgeFromMeta,
   HostCompatBridge,
 } from "@mcpjam/sdk/host-compat";
@@ -39,7 +42,7 @@ deriveServerRequirements(
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `toolsData` | `HostCompatToolsInput \| null` | Tools list from `ListToolsResult`, plus optional per-tool `_meta` metadata. |
-| `widgetUsage` | `WidgetUsage` | Capability needs derived from scanning widget HTML (from `scanWidgetSource`). Pass `undefined` when HTML hasn't been fetched yet; the result will include an `unknownDimensions` entry. |
+| `widgetUsage` | `WidgetUsage` | Capability needs derived from scanning widget HTML and resource metadata (from `scanWidgetUsage`). Pass `undefined` when widget resources haven't been fetched yet; the result will include an `unknownDimensions` entry. |
 | `connectionFacts` | `ConnectionFacts` | Protocol version negotiated at connect time. |
 
 ### HostCompatToolsInput
@@ -189,50 +192,120 @@ for (const report of reports) {
 
 ---
 
-## scanWidgetSource()
+## evaluateMarketHosts()
 
-Scans widget HTML source to detect which MCP Apps capabilities the widget uses.
+Evaluates a server against the market-host catalog (the bundled fallback by default, or a live-fetched catalog passed in `options.catalog`) and appends tool-result sign-in challenge findings (`tool_result_auth_challenge_ignored`) for tools declaring an `oauth2` security scheme.
 
 ```typescript
-scanWidgetSource(html: string): WidgetUsage
+evaluateMarketHosts(
+  toolsData: HostCompatToolsInput | null | undefined,
+  options?: EvaluateMarketHostsOptions,
+): HostCompatEvaluation
 ```
 
 ### Parameters
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `html` | `string` | Raw HTML of the widget (fetched from the MCP resource URI). |
+| `toolsData` | `HostCompatToolsInput \| null \| undefined` | Tools list input. |
+| `options.widgetUsage` | `WidgetUsage` | Widget capability scan results (from `scanWidgetUsage`). |
+| `options.connectionFacts` | `ConnectionFacts` | Protocol version from connect time. |
+| `options.catalog` | `HostCompatCatalog` | Optional live-fetched catalog to evaluate against instead of the bundled fallback. |
 
-### Returns: WidgetUsage
+### Returns: HostCompatEvaluation
 
-A map from capability name to the list of tool names whose widgets use that capability. An empty object `{}` means the HTML was scanned and no capability usage was found; this is conclusive. `undefined` means the scan hasn't run yet.
+Returns `{ requirements, reports }` with one report per market host profile, including any tool-result sign-in challenge findings.
+
+---
+
+## scanWidgetSource()
+
+Scans widget HTML/JS source to detect which host APIs the widget calls.
 
 ```typescript
-type WidgetUsage = Partial<Record<WidgetCapabilityNeed, string[]>>;
+scanWidgetSource(source: string): Set<WidgetCapabilityNeed>
+```
 
+### Parameters
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `source` | `string` | Raw HTML/JS source of the widget (fetched from the MCP resource URI). |
+
+### Returns: `Set<WidgetCapabilityNeed>`
+
+The set of capability needs matched in the widget source (`"serverTools"`, `"serverResources"`, `"message"`, `"updateModelContext"`, `"openLinks"`, `"downloadFile"`, `"logging"`).
+
+```typescript
 type WidgetCapabilityNeed =
   | "serverTools"
   | "serverResources"
-  | "message"
-  | "updateModelContext"
   | "openLinks"
   | "downloadFile"
+  | "updateModelContext"
+  | "message"
+  | "logging"
   | "sandboxPermissions"
-  | "cspFrameDomains"
-  | "logging";
+  | "cspFrameDomains";
 ```
 
 ---
 
 ## scanWidgetMeta()
 
-Scans a tool's `_meta` bag to detect widget bridge type and app-only status without fetching the HTML.
+Scans a widget resource's `_meta` bag for declared needs (`_meta.ui.csp.frameDomains` and `_meta.ui.permissions`) that don't appear in HTML source scans.
 
 ```typescript
-scanWidgetMeta(meta: Record<string, unknown> | undefined): {
-  bridge: HostCompatBridge;
-  isAppOnly: boolean;
-}
+scanWidgetMeta(meta: unknown): Set<WidgetCapabilityNeed>
+```
+
+### Returns: `Set<WidgetCapabilityNeed>`
+
+A set containing `"cspFrameDomains"` and/or `"sandboxPermissions"` when declared in `_meta.ui`.
+
+---
+
+## scanWidgetPermissionNames()
+
+Reads the exact sandbox permission keys declared in a widget resource's `_meta.ui.permissions`.
+
+```typescript
+scanWidgetPermissionNames(meta: unknown): Set<string>
+```
+
+### Returns: `Set<string>`
+
+The non-empty permission names declared in `_meta.ui.permissions` (or an empty set when none are declared).
+
+---
+
+## scanWidgetUsage()
+
+Runs the L1 widget-usage scan across a server's tools. For each unique widget resource URI, reads the resource via `readResource`, combines `scanWidgetSource()`, `scanWidgetMeta()`, and `scanWidgetPermissionNames()`, and maps each capability need to the tools using that widget.
+
+```typescript
+scanWidgetUsage(
+  toolsData: HostCompatToolsInput | null | undefined,
+  readResource: ReadResourceFn,
+): Promise<WidgetUsage | undefined>
+```
+
+### Parameters
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `toolsData` | `HostCompatToolsInput \| null \| undefined` | Tools list input. |
+| `readResource` | `(uri: string) => Promise<ReadResourceResult>` | Function that reads an MCP UI resource by URI. |
+
+### Returns: `Promise<WidgetUsage | undefined>`
+
+A map from capability name to the tool names whose widgets need it, plus optional `sandboxPermissionNames` and `sandboxPermissionTools`. Returns `{}` when every widget was scanned and no capability needs were found (conclusive), or `undefined` when `toolsData?.tools` is missing or any widget resource failed to read.
+
+```typescript
+type WidgetUsage = Partial<Record<WidgetCapabilityNeed, string[]>> & {
+  sandboxPermissionNames?: string[];
+  sandboxPermissionTools?: Record<string, string[]>;
+};
 ```
 
 ---
