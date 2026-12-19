@@ -25330,7 +25330,7 @@
               "type": "string",
               "pattern": "^webmcp:.+"
             },
-            "description": "Page tools a run may call, each written `webmcp:` followed by the name the site gives the tool, such as `webmcp:search`. Sorted, without duplicates."
+            "description": "Page tools this environment approves, each written `webmcp:` followed by the name the site gives the tool, such as `webmcp:search`. Sorted, without duplicates. Stored but not enforced yet: a run can still call any tool the page offers."
           },
           "allowInteraction": {
             "type": "boolean",

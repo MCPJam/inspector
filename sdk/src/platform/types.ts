@@ -3338,7 +3338,11 @@ export interface PlatformEnvironmentCreateBody {
 export interface PlatformEnvironmentPage {
   /** An `https://` address on a public host, with no username or password. */
   startUrl: string;
-  /** Page tools a run may call, each `webmcp:<the site's own tool name>`. */
+  /**
+   * Page tools this environment approves, each `webmcp:<the site's own tool
+   * name>`. Stored but not enforced yet: a run can still call any tool the
+   * page offers.
+   */
   approvedTools?: string[];
   /** Whether the agent may click and type on the page. Absent means off. */
   allowInteraction?: boolean;
