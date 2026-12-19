@@ -1,3 +1,4 @@
+import { JOURNEY_TARGET_GUIDANCE } from "@/shared/journey-target-guidance";
 import { ErrorCode } from "../web/errors.js";
 import type { V1ErrorCode } from "./contract.js";
 
@@ -18,7 +19,7 @@ export const V1_EVAL_LAUNCH_REFUSALS = {
   },
   [ErrorCode.JOURNEY_ISOLATION_UNAVAILABLE]: {
     code: "CONFLICT",
-    message: "Choose an environment that supports isolated Journey execution.",
+    message: JOURNEY_TARGET_GUIDANCE,
   },
   [ErrorCode.JOURNEY_ISOLATION_BUSY]: {
     code: "CONFLICT",

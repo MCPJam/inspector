@@ -75,7 +75,7 @@ export type ErrorCardProps = {
    * action; a button that only navigates somewhere vaguely related is worse
    * than none.
    */
-  action?: { label: string; onClick: () => void };
+  action?: { label: string; onClick: () => void; disabled?: boolean };
   /**
    * `row` is the server-card density: one line the height of the support
    * pill, with the diagnostic rows behind the clickable title. `card` is the
@@ -626,6 +626,7 @@ export function ErrorCard({
             <Button
               type="button"
               variant="secondary"
+              disabled={action.disabled}
               onClick={action.onClick}
               data-testid="error-card-action"
               className="h-5 shrink-0 gap-1 px-2 text-[11px]"
@@ -724,6 +725,7 @@ export function ErrorCard({
               type="button"
               variant="secondary"
               size="sm"
+              disabled={action.disabled}
               onClick={action.onClick}
               data-testid="error-card-action"
             >

@@ -1,0 +1,26 @@
+# Lean models of MCPJam conformance rules (MACR-65).
+#
+# Development and CI only: nothing here ships in `@mcpjam/sdk` (its package
+# `files` is `dist`), and SDK runs never need Lean. From this folder:
+#   lake build                       # check every proof and the axiom audit
+#   lake exe export-fixtures --write # regenerate fixtures/*.json
+#   lake exe export-fixtures --check # fail on a stale, missing or extra table
+# The SDK replays each exported table in tests/verification/.
+name = "mcpjam-verification"
+defaultTargets = ["Conformance", "Audit", "export-fixtures"]
+
+# A `sorry` is only a warning in Lean, so every warning fails the build.
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "Conformance"
+
+# Fails the build if a theorem rests on an axiom beyond Lean's standard three.
+[[lean_lib]]
+name = "Audit"
+
+[[lean_exe]]
+name = "export-fixtures"
+root = "ExportFixtures"

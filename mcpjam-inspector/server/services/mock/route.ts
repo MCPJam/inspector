@@ -21,6 +21,7 @@
 import { randomUUID } from "node:crypto";
 import {
   buildMock,
+  listMockSkills,
   MockRecordRefusedError,
   NO_REAL_SERVER,
   type MockCallEvent,
@@ -32,6 +33,7 @@ import {
 import type { ManagerCallerContext } from "../../routes/web/auth.js";
 import { logger } from "../../utils/logger.js";
 import type { MockCallMark } from "../../../shared/mock-answer-span.js";
+import { fullManifestDigest } from "../../../shared/server-skill-refs.js";
 import { MOCK_CALLS_HEADER, formatMockCalls } from "./answer-marks.js";
 import { actorDigest, resolveMock, type ResolvedMock } from "./backend.js";
 import { anonymousLiveReal } from "./anonymous-forward.js";
@@ -244,6 +246,25 @@ async function admit(
   return { resolved, caller, bearerToken };
 }
 
+async function reviewedSkillFile(
+  resolved: ResolvedMock,
+  scope: MockDoorContext["journeySkillScope"],
+  uri: string,
+) {
+  if (!scope || scope.serverId !== resolved.mockId) return false;
+  const skill = scope.skills.find((entry) => entry.files.some((file) => file.uri === uri));
+  if (!skill || skill.files.some((file) => scope.excludedUris.includes(file.uri))) return false;
+  const approved = skill.files.find((file) => file.uri === uri);
+  if (!approved) return false;
+  // Use the SDK's own manifest, not a URI prefix or a matching resource template.
+  const listed = await listMockSkills(resolved.definition, []);
+  const resources = listed.find((entry) => entry.uri === skill.uri)?.resources;
+  if (!Array.isArray(resources)) return false;
+  const file = resources.find((entry) => entry.uri === uri);
+  return file?.digest === `sha256:${approved.digest}` &&
+    file.size === approved.size && (await fullManifestDigest(resources)) === skill.manifestDigest;
+}
+
 export async function serveMock(
   request: Request,
   mockId: string,
@@ -254,9 +275,13 @@ export async function serveMock(
   const journey = journeyRun !== undefined;
   const reference = door.kind === "in-process" && !!door.journeyReferenceBase;
   const journeyFacts = journey || reference ? await readRequestFacts(request) : undefined;
+  const skillDoor = door.kind === "in-process" && journey && !reference &&
+    door.pinnedVersion !== undefined && door.profile.advertiseSkillsExtension;
   if (
     journeyFacts &&
     !JOURNEY_DISCOVERY_METHODS.has(journeyFacts.method ?? "") &&
+    !(skillDoor && journeyFacts.method === "skills/list") &&
+    !(skillDoor && journeyRun && journeyFacts.resourceUri) &&
     !((journeyRun || reference) && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)
   ) {
     return mockRefusalResponse("forbidden");
@@ -277,6 +302,10 @@ export async function serveMock(
     return mockRefusalResponse("unavailable");
   }
   const { resolved, caller, bearerToken } = admitted;
+  if (journeyFacts?.resourceUri && (door.kind !== "in-process" ||
+      !await reviewedSkillFile(resolved, door.journeySkillScope, journeyFacts.resourceUri))) {
+    return mockRefusalResponse("forbidden");
+  }
   const facts = journeyFacts ?? await readRequestFacts(request);
   const anonymous = door.kind === "anonymous";
   // A mock token never goes past the token door.

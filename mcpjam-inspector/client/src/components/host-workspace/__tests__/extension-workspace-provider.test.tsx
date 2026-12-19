@@ -38,7 +38,7 @@ const f = vi.hoisted(() => ({
 }));
 vi.mock("../thread-app-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../thread-app-api")>()),
-  createThreadAppApi: (scope: ThreadAppScope) => {
+  createThreadAppApi: (_requests: unknown, scope: ThreadAppScope) => {
     f.scopes.push(scope);
     return {
       discover: (...args: unknown[]) => f.discover(scope, ...args),

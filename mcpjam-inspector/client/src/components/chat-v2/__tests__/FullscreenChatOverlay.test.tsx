@@ -17,6 +17,8 @@ import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provi
 import { FullscreenChatOverlay } from "../fullscreen-chat-overlay";
 import { makeAppInstance } from "@/test/factories";
 import { AppSessionScopeContext } from "../thread/app-session-scope";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 
 // Mock loading-indicator-content so the test can assert which brand path
 // LoadingIndicatorContent took without depending on the registry's actual
@@ -291,7 +293,10 @@ describe("FullscreenChatOverlay", () => {
   });
 
   it("keeps tool-only assistant output details collapsed until expanded", () => {
+    // The Playground's overlay, whose tool cards open to their details.
+    const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
     renderWithProviders(
+      <PlaygroundTools>
       <FullscreenChatOverlay
         {...defaultProps}
         messages={[
@@ -314,6 +319,7 @@ describe("FullscreenChatOverlay", () => {
           }),
         ]}
       />
+      </PlaygroundTools>
     );
 
     expect(screen.getByText("search_docs")).toBeInTheDocument();

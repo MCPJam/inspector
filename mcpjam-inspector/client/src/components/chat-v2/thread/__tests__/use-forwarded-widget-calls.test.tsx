@@ -1,16 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
-  renderHook,
+  render as renderBare,
+  renderHook as renderBareHook,
   screen,
   waitFor,
+  type RenderHookOptions,
 } from "@testing-library/react";
 import { useForwardedWidgetCalls } from "../use-forwarded-widget-calls";
 import { AppSessionScopeContext } from "../app-session-scope";
 import { authFetch } from "@/lib/session-token";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// Forwarded calls go out through the Inspector's services.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
+const renderHook = <Result, Props>(
+  hook: (props: Props) => Result,
+  options?: RenderHookOptions<Props>,
+) => renderBareHook(hook, { wrapper: InspectorPageServices, ...options });
 vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
 vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn() } }));
 vi.mock("../parts/tool-part", () => ({
@@ -61,7 +72,11 @@ describe("forwarded App calls", () => {
       {
         initialProps: { row: "source" },
         wrapper: ({ children }) => (
-          <AppSessionScopeContext.Provider value={scope}>{children}</AppSessionScopeContext.Provider>
+          <InspectorPageServices>
+            <AppSessionScopeContext.Provider value={scope}>
+              {children}
+            </AppSessionScopeContext.Provider>
+          </InspectorPageServices>
         ),
       },
     );

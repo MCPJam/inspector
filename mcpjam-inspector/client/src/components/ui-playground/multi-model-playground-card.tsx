@@ -108,6 +108,7 @@ import {
   useActiveMcpProfile,
 } from "@/contexts/active-mcp-profile-context";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import {
   gateMcpToolResultImageRenderingByModelVisibility,
@@ -123,6 +124,7 @@ import type { DeviceType, DisplayMode } from "@/stores/ui-playground-store";
 import type { BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
 import type { TraceViewMode } from "@/components/evals/trace-view-mode-tabs";
 import { useWidgetModelContextQueue } from "@/hooks/use-widget-model-context-queue";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { fitWidgetModelContext } from "@/lib/widget-model-context";
 import { useComparisonBrowser } from "@/hooks/use-comparison-browser";
 import type {
@@ -435,6 +437,7 @@ export function MultiModelPlaygroundCard({
   outgoingSenderMetadata,
 }: MultiModelPlaygroundCardProps) {
   const themePreset = usePreferencesStore((state) => state.themePreset);
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
   // Resolve effective per-card values from `hostSnapshot` with fall-back
   // to the tab-root provider context. Callers in model mode (or any
   // single-host caller) leave `hostSnapshot` undefined: the card inherits
@@ -645,6 +648,7 @@ export function MultiModelPlaygroundCard({
     pickedModelSelection: selection,
     inheritedEnvironmentModel,
     savedClientConfig: compareKind === "host" ? hostCapsResolver ?? undefined : undefined,
+    deliverWidgetContext: shouldDeliverModelContext(effectiveMcpProfile),
     selectionIntent:
       compareKind === "host" && !modelPicked ? "inherit" : "picked",
     // Bind extension ownership to this lane.
@@ -1618,6 +1622,7 @@ export function MultiModelPlaygroundCard({
       <ActiveHostCapsResolverScope
         activeHost={hostCapsResolver}
         hostStyle={hostStyle}
+        servers={appServers}
       >
         {wrapped}
       </ActiveHostCapsResolverScope>

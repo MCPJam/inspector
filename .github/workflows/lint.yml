@@ -91,6 +91,9 @@ jobs:
       - name: Verify the node_modules cache warmer matches its consumers
         run: node --test .github/scripts/warm-node-modules.test.mjs
 
+      - name: Dependency intake script tests
+        run: node --test .github/scripts/dependency-intake.test.mjs
+
       # The scripts behind prepare-release.yml, main-push-guard.yml,
       # release-trigger.yml, main-tests.yml's report and
       # release.yml's plan. Release itself runs rarely, so this is where a
@@ -221,6 +224,11 @@ jobs:
 
       - name: Typecheck inspector client
         run: npm run typecheck:client -w @mcpjam/inspector
+
+      # The run page's own files: esbuild bundles them without checking types,
+      # and the server typecheck excludes them.
+      - name: Typecheck the run page
+        run: npm run typecheck:harness -w @mcpjam/inspector
 
   # Its own job: the server typecheck builds the whole SDK first (some server
   # imports resolve through its declarations), which is most of its time.

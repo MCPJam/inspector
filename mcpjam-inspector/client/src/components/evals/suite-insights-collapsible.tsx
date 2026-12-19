@@ -210,9 +210,6 @@ function RunInsightsBanner({
  * A control rather than the full {@link GuestSignInMessage} pane: this banner
  * is a single thin row, and the refusal's own copy is already rendered as the
  * narrative beside it. What is missing is the one click that fixes it.
- *
- * The click itself is {@link useInsightSignIn}, shared with the server-quality
- * card so the two sign-in controls cannot drift.
  */
 function InsightSignInAction() {
   const signIn = useInsightSignIn("run_insights_banner");

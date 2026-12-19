@@ -3033,6 +3033,42 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
  * `AGENT_OP_REGISTRY` with a tier, or add it below with a reason.
  */
 export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
+  request_benchmark_approval:
+    "Only the hosted workflow sends an exact plan to a member for approval.",
+  get_benchmark_approval:
+    "Member decisions are resumed by request ID through hosted Preview.",
+  get_eval_coverage: "Goal evidence is available through hosted Preview.",
+  explore_eval_goals: "Public research requires explicit consent to spend in Preview.",
+  review_eval_goals: "Goal discovery is available through hosted Preview.",
+  decide_eval_goal: "Only the member who reviewed the Preview draft can accept or reject it.",
+  plan_eval_benchmark:
+    "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
+  run_eval_benchmark:
+    "Spending requires a reviewed Benchmark plan and its dedicated allowance.",
+  pin_eval_benchmark_journey:
+    "Only the explicit Preview authoring flow should change a saved Journey pin.",
+  search_review_evidence:
+    "Session evidence belongs in the project-scoped hosted Review flow.",
+  propose_review_evidence:
+    "Finding proposals require the hosted Review workflow and member handoff.",
+  get_review_status:
+    "Resume the exact finding in hosted Review, not from the general tool catalog.",
+  get_approval_status:
+    "Allowance reads are scoped to a reviewed plan in hosted Preview.",
+  get_experiment_decision:
+    "The exact round decision is part of hosted Experiment recovery.",
+  propose_finding_evaluator:
+    "The draft needs the accepted finding reference from hosted Review.",
+  get_finding_resolution:
+    "Checking linked evaluator evidence belongs to hosted Review.",
+  start_experiment:
+    "Versioned experiments use the dedicated hosted control and candidate workflow.",
+  submit_experiment_round:
+    "Round spending requires explicit authorization and matching versioned targets.",
+  get_eval_persona_accounts:
+    "Test account choices are limited to authorized Evals Preview launchers on hosted surfaces.",
+  set_eval_persona_account:
+    "Changing test account mappings requires a confirmed selection in Evals Preview.",
   list_eval_journeys:
     "Saved Journey discovery is available in Evals Preview and its REST, SDK, MCP and CLI tools.",
   get_eval_journey_revision:

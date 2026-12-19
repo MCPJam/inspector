@@ -1,6 +1,8 @@
 import { useAppSessionIdentity } from "./use-app-session-identity";
 import { claudeInventoryPartSchema, type ClaudeInventory } from "@/shared/claude-inventory";
 import { useCursorModels } from "./use-cursor-models";
+import { useActiveMcpProfile } from "@/contexts/active-mcp-profile-context";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import type { AppMessageReplyState } from "@/lib/app-message-dispatch";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
@@ -551,11 +553,12 @@ function pluginGlobalTurnFields(
         references: string[];
       }
     | undefined,
+  deliverContext: boolean,
 ) {
   if (!global) return {};
   return {
     pluginGlobalWorkspace: global.workspace,
-    ...(global.references.length
+    ...(deliverContext && global.references.length
       ? { pluginGlobalContextReferences: global.references }
       : {}),
   };
@@ -581,6 +584,8 @@ export interface UseChatSessionOptions {
   /** Display the named setup's exact choice without turning it into a wire override. */
   inheritedEnvironmentModel?: { modelId: string | null; modelSelection?: RequestedModelSelection | null };
   pluginContextReferences?: string[] | ((workspaceId: string) => string[]);
+  /** A comparison column can use a different client from the enclosing tab. */
+  deliverWidgetContext?: boolean;
   /**
    * The Playground's global extension owner. Its Apps have no chat of their
    * own, so their context and messages bind to whichever chat sends the turn.
@@ -2248,6 +2253,8 @@ function isAuthDeniedError(error: unknown): boolean {
 export function useChatSession(
   options: UseChatSessionOptions,
 ): UseChatSessionReturn {
+  const activeProfile = useActiveMcpProfile();
+  const deliverWidgetContext = options.deliverWidgetContext ?? shouldDeliverModelContext(activeProfile);
   const {
     selectedServers,
     directVisibility = "private",
@@ -2888,7 +2895,7 @@ export function useChatSession(
   const [turnAuthorizationRenewal] = useState(() => createTurnAuthorizationRenewal(() => ({
     chatSessionId: chatSessionIdRef.current,
     requestId: harnessStartupRequestRef.current,
-  })));
+  }), authFetch));
   useEffect(() => () => turnAuthorizationRenewal.stop(), [turnAuthorizationRenewal]);
   const [harnessStartupPhase, setHarnessStartupPhase] = useState<HarnessStartupPhase | null>(null);
 
@@ -4470,11 +4477,12 @@ export function useChatSession(
         ...(isHostedDirectChat && pluginWorkspace
           ? {
               pluginWorkspace,
-              pluginContextReferences:
-                typeof options.pluginContextReferences === "function"
+              pluginContextReferences: !deliverWidgetContext
+                ? []
+                : typeof options.pluginContextReferences === "function"
                   ? options.pluginContextReferences(pluginWorkspace.workspaceId)
                   : options.pluginContextReferences ?? [],
-              ...pluginGlobalTurnFields(options.pluginGlobalContext?.()),
+              ...pluginGlobalTurnFields(options.pluginGlobalContext?.(), deliverWidgetContext),
             }
           : {}),
         ...(isHostedDirectChat
@@ -4775,7 +4783,7 @@ export function useChatSession(
             : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
-          ...(widgetModelContext && widgetModelContext.length > 0
+          ...(deliverWidgetContext && widgetModelContext && widgetModelContext.length > 0
             ? { widgetModelContext }
             : {}),
         };
@@ -4821,6 +4829,7 @@ export function useChatSession(
     pluginWorkspace?.version,
     options.pluginContextReferences,
     options.pluginGlobalContext,
+    deliverWidgetContext,
     chatSessionId,
     hostedSelectedServerIds,
     hostedScenarioId,
