@@ -2761,7 +2761,7 @@ export function PlaygroundMain({
     result.status === "ready" ? [result.column] : [],
   );
   const skillsSection = useComparePaneSkillsSection(paneMember ? convexProjectId : null, environmentsEnabled);
-  const confirmEventSwitch = useEventSwitch();
+  const { confirmSwitch: confirmEventSwitch, reset: resetEventReturns, keep: keepPaneEvents } = useEventSwitch();
   const switchingEventClient = useRef<{ row: string; hostId: string; chat: string } | null>(null);
   // A pane on a new target starts a new conversation.
   const handlePaneTarget = useCallback(
@@ -2861,7 +2861,14 @@ export function PlaygroundMain({
   const selectedComparePaneId = useComparePaneStore(
     (state) => state.selectedPaneId ?? state.panes[0]?.paneId ?? null,
   );
+  const clientTranscriptKey = (id: string) =>
+    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const compareHandoff = useCompareEnvironmentHandoff({
+    onKeepHost: (paneId, hostId) => {
+      if (!isMultiHostMode || !keepPaneEvents(paneId, hostId)) return;
+      const transcript = compareTranscriptsRef.current[clientTranscriptKey(paneId)];
+      void startChatWithMessages(cloneUiMessages(transcript ?? []));
+    },
     panes: comparePanes,
     restorePanes,
     setSelectedHostIds,
@@ -3095,8 +3102,6 @@ export function PlaygroundMain({
     [],
   );
 
-  const clientTranscriptKey = (id: string) =>
-    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const handleClientTranscriptSync = useCallback(
     (id: string, transcript: UIMessage[]) => {
       compareTranscriptsRef.current[`host:${activeProjectId}:${multiModelSessionGeneration}:${id}`] =
@@ -4670,13 +4675,14 @@ export function PlaygroundMain({
   }, [availableModels, chatSessionId, selectedModel, setSelectedModel]);
 
   const resetMultiModelSessions = useCallback(() => {
+    resetEventReturns();
     clearComparisonAuthRecovery();
     setComparisonRecovery(null);
     setComparisonRecoveryRequested(false);
     clearMultiModelUiState();
     compareTranscriptsRef.current = {};
     setMultiModelSessionGeneration((previous) => previous + 1);
-  }, [clearMultiModelUiState]);
+  }, [clearMultiModelUiState, resetEventReturns]);
 
   const handleNewChat = useCallback(
     async (options?: { shared?: boolean; isCurrent?: () => boolean }) => {

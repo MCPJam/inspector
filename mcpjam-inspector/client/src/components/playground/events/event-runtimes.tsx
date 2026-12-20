@@ -111,8 +111,9 @@ export function PlaygroundEventsProvider({
   });
   const singleTarget = hideSingle ? lastSingle.current : target;
   const [store] = useState(createRuntimes);
-  const { confirmSwitch, dialog } = useConfirmEventSwitch(store.getState);
+  const { actions, dialog } = useConfirmEventSwitch(store.getState, target.projectId);
   const active = useStore(store, (state) => Object.values(state).some(hasResponses));
+  const paused = useStore(store, (state) => Object.values(state).some((r) => r?.listener && r.bindings.some((b) => b.pausedInChat)));
   const hosted = isHostedMode();
   const local = hosted ? [] : panes.filter((pane) => !pane.environmentId);
   const managed = hosted ? panes : panes.filter((pane) => pane.environmentId);
@@ -168,8 +169,8 @@ export function PlaygroundEventsProvider({
       {group(local, false)}
       {group(managed, true)}
       {dialog}
-      <EventLeaveGuard active={active} get={store.getState} />
-      <EventSwitch.Provider value={confirmSwitch}>{children}</EventSwitch.Provider>
+      {(active || paused) && <EventLeaveGuard active={active} get={store.getState} />}
+      <EventSwitch.Provider value={actions}>{children}</EventSwitch.Provider>
     </Context.Provider>
   );
 }

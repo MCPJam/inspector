@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { createMemoryRouter, RouterProvider, Outlet } from "react-router";
 import { EventReturnSession, useEventSwitch } from "../event-return";
@@ -503,6 +504,82 @@ describe("Automatic event responses", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
+  it("saves an entirely paused chat without warning or re-enabling it", async () => {
+    const navigate = setup();
+    await act(add);
+    const id = runtime!.bindings[0].id;
+    await act(async () => { await runtime!.edit(id, { enabled: false }); });
+    await navigate("/away");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByText("Away");
+    await navigate("/");
+    await waitFor(() => expect(runtime!.bindings[0]).toMatchObject({
+      id, enabled: false, pausedInChat: true, instructions: "Report the ping",
+    }));
+    expect(mocks.create).toHaveBeenCalledOnce();
+  });
+
+  it("explains a canceled switch if the conversation changed during confirmation", async () => {
+    setup();
+    await act(add);
+    const apply = vi.fn();
+    const error = vi.spyOn(toast, "error").mockReturnValue("notice");
+    try {
+      act(() => switchClient.confirmSwitch("", {kind: "host", hostId: "other"}, "Claude", apply));
+      act(() => useEventAgentBridge.getState().set({scope: "new", blockedReason: null, send: async () => true}));
+      fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
+      expect(apply).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("chat changed"));
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("clears remembered instructions on a new chat without removing server subscriptions", async () => {
+    const navigate = setup();
+    await act(add);
+    act(() => switchClient.confirmSwitch("", {kind: "host", hostId: "other-host"}, "Claude", () => {}));
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
+    act(() => switchClient.reset());
+    act(() => useEventAgentBridge.getState().set({scope: "new", blockedReason: null, send: async () => true}));
+    await navigate("/away");
+    await navigate("/");
+    expect(runtime!.bindings).toHaveLength(0);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("keeps only the surviving host's subscription when Compare becomes a single chat", async () => {
+    const store = useComparePaneStore.getState();
+    const pane = { paneId: "a", label: "A", hostId: "default-host", environmentId: null,
+      serverNames: null, events: {client: {}, servers: ["demo"]} };
+    const publish = useEventAgentBridge.getState().set;
+    const agent = { scope: "a1", blockedReason: null, send: async () => true };
+    publish(agent, "a");
+    publish({...agent, scope: "b1"}, "b");
+    store.publishPanes([pane, {...pane, paneId:"b", hostId:"other"}]);
+    setup();
+    await act(add);
+    const id = runtime!.bindings[0].id;
+    act(() => store.selectPane("b"));
+    await act(add);
+    const send = vi.fn(async () => true);
+    act(() => {
+      expect(switchClient.keep("a", "other")).toBe(false);
+      expect(switchClient.keep("a", "default-host")).toBe(true);
+      publish({ ...agent, scope: "single", send });
+      store.publishPanes([]);
+    });
+    await waitFor(() => expect(runtime!.bindings).toMatchObject([{id, enabled:true, agentScope:"single"}]));
+    const feed: UseEventsFeedOptions = mocks.feed.mock.lastCall![0];
+    await act(async () => feed.onNewEntries?.([{
+      seq: 43, kind: "event", origin: "poll", namespace: "live",
+      logicalSubscriptionId: "logical", name: "demo.ping", eventId: "survivor",
+      receivedAt: 43, data: {},
+    }]));
+    expect(send).toHaveBeenCalledOnce();
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves a manually paused response off when the other connection resumes", async () => {
     const navigate = setup();
     await act(add);
@@ -543,10 +620,10 @@ describe("Automatic event responses", () => {
     await act(add);
     const next = { kind: "host" as const, hostId: "third" };
     const apply = vi.fn();
-    act(() => switchClient("b", next, "Claude", apply));
+    act(() => switchClient.confirmSwitch("b", next, "Claude", apply));
     expect(apply).toHaveBeenCalledWith(false);
     apply.mockClear();
-    const request = () => act(() => switchClient("a", next, "Claude", apply));
+    const request = () => act(() => switchClient.confirmSwitch("a", next, "Claude", apply));
     request();
     expect(screen.getByRole("dialog", { name: "Switch from A to Claude?" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

@@ -253,7 +253,7 @@ export function createEventDispatcher(options: {
         if (queue[i].id === id)
           skip(
             queue.splice(i, 1)[0],
-            "Event connection changed before delivery.",
+            "The subscription changed before this event was delivered.",
           );
       }
       revisions.set(id, (revisions.get(id) ?? 0) + 1);

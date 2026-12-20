@@ -13,6 +13,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import { toast } from "sonner";
 import { useBeforeUnload, useBlocker } from "react-router";
 import { EventPauseDialog } from "./EventPauseDialog";
 import type { ComparePaneTarget } from "@/lib/compare-panes";
@@ -24,7 +25,12 @@ import type {
 import { eventAgent } from "./event-agent-bridge";
 
 type Runtime = ReturnType<typeof useRuntime>;
-type Saved = { project: string | null; pane: string; connections: Binding[] };
+type Saved = {
+  project: string | null;
+  pane: string;
+  connections: Binding[];
+  fromCompare?: boolean;
+};
 type Session = Map<string, Saved>;
 const Memory = createContext<Session | null>(null);
 
@@ -36,8 +42,11 @@ export function EventReturnSession({
   actor: string | null;
   children: ReactNode;
 }) {
-  const session = useMemo(() => new Map<string, Saved>(), [actor]);
-  return <Memory.Provider value={session}>{children}</Memory.Provider>;
+  const session = useMemo(
+    () => ({ actor, saved: new Map<string, Saved>() }),
+    [actor],
+  );
+  return <Memory.Provider value={session.saved}>{children}</Memory.Provider>;
 }
 
 function key(
@@ -62,18 +71,24 @@ export function hasResponses(runtime?: Runtime) {
   return !!runtime?.listener && runtime.bindings.some(active);
 }
 
-function remember(session: Session, runtime: Runtime) {
+function remember(session: Session, runtime: Runtime, singleHost?: string) {
   if (!runtime.listener) return;
   const connections = runtime
     .liveBindings()
     .filter((b) => b.subscription && (active(b) || b.pausedInChat))
     .map(({ recentEvents, ...binding }) => binding);
   if (!connections.length) return;
-  session.set(runtime.returnKey, {
-    project: runtime.projectId,
-    pane: runtime.pane?.paneId ?? "",
-    connections,
-  });
+  const fromCompare = singleHost !== undefined;
+  session.set(
+    fromCompare ? key(runtime.projectId, singleHost) : runtime.returnKey,
+    {
+      fromCompare,
+      project: runtime.projectId,
+      pane: fromCompare ? "" : (runtime.pane?.paneId ?? ""),
+      connections,
+    },
+  );
+  return true;
 }
 
 type Switch = (
@@ -82,9 +97,15 @@ type Switch = (
   to: string,
   apply: (withEvents: boolean) => void,
 ) => void;
-export const EventSwitch = createContext<Switch>((_pane, _target, _to, apply) =>
-  apply(false),
-);
+export const EventSwitch = createContext<{
+  confirmSwitch: Switch;
+  reset: () => void;
+  keep: (paneId: string, hostId: string) => boolean;
+}>({
+  confirmSwitch: (_pane, _target, _to, apply) => apply(false),
+  reset: () => {},
+  keep: () => false,
+});
 export function useEventSwitch() {
   return useContext(EventSwitch);
 }
@@ -109,6 +130,7 @@ export function useForgetClosedPanes() {
 
 export function useConfirmEventSwitch(
   get: () => Record<string, Runtime | undefined>,
+  project: string | null,
 ) {
   const session = useContext(Memory);
   const [pending, setPending] = useState<{
@@ -133,8 +155,10 @@ export function useConfirmEventSwitch(
           !live ||
           live.returnKey !== runtime.returnKey ||
           live.agentScope !== runtime.agentScope
-        )
+        ) {
+          toast.error("The chat changed. Select the client again to switch.");
           return;
+        }
         const withEvents =
           hasResponses(live) ||
           (target.kind === "host" &&
@@ -152,8 +176,32 @@ export function useConfirmEventSwitch(
     },
     [get, session],
   );
+  const actions = useMemo(
+    () => ({
+      confirmSwitch,
+      reset() {
+        if (!session) return;
+        for (const [id, saved] of session) {
+          if (saved.project === project) session.delete(id);
+        }
+      },
+      keep(paneId: string, hostId: string) {
+        const runtime = get()[paneId];
+        if (
+          !session ||
+          !runtime ||
+          runtime.projectId !== project ||
+          runtime.pane?.hostId !== hostId ||
+          runtime.pane.environmentId
+        )
+          return false;
+        return !!remember(session, runtime, hostId);
+      },
+    }),
+    [confirmSwitch, get, project, session],
+  );
   return {
-    confirmSwitch,
+    actions,
     dialog: pending && (
       <EventPauseDialog
         change={pending}
@@ -176,8 +224,9 @@ export function EventLeaveGuard({
   active: boolean;
 }) {
   const session = useContext(Memory);
-  return session && active ? (
+  return session ? (
     <Guard
+      active={active}
       compare={Object.values(get()).some((runtime) => !!runtime?.pane)}
       save={() => {
         for (const runtime of Object.values(get()))
@@ -187,12 +236,22 @@ export function EventLeaveGuard({
   ) : null;
 }
 
-function Guard({ save, compare }: { save: () => void; compare: boolean }) {
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      currentLocation.pathname !== nextLocation.pathname,
-  );
+function Guard({
+  save,
+  compare,
+  active,
+}: {
+  save: () => void;
+  compare: boolean;
+  active: boolean;
+}) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (currentLocation.pathname === nextLocation.pathname) return false;
+    if (!active) save();
+    return active;
+  });
   useBeforeUnload((event) => {
+    if (!active) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -255,27 +314,33 @@ export function useEventReturn(
       )
         return;
       session.delete(id);
-      setBindings((existing) => [
-        ...existing,
-        ...saved.connections
-          .filter(
-            (b) =>
-              !existing.some(
-                (item) => item.subscriptionId === b.subscriptionId,
-              ),
-          )
-          .map((b) => ({
-            ...b,
-            ownerScope: scope,
-            agentScope,
-            enabled: afterSeq !== null && !b.pausedInChat,
-            afterSeq: afterSeq ?? b.afterSeq,
-            notice:
-              afterSeq === null
-                ? "Couldn’t resume event responses. Select Resume to try again."
-                : undefined,
-          })),
-      ]);
+      setBindings((previous) => {
+        // The single chat may still hold bindings from before Compare opened.
+        const existing = saved.fromCompare
+          ? previous.filter((item) => item.agentScope === agentScope)
+          : previous;
+        return [
+          ...existing,
+          ...saved.connections
+            .filter(
+              (b) =>
+                !existing.some(
+                  (item) => item.subscriptionId === b.subscriptionId,
+                ),
+            )
+            .map((b) => ({
+              ...b,
+              ownerScope: scope,
+              agentScope,
+              enabled: afterSeq !== null && !b.pausedInChat,
+              afterSeq: afterSeq ?? b.afterSeq,
+              notice:
+                afterSeq === null
+                  ? "Couldn’t resume event responses. Select Resume to try again."
+                  : undefined,
+            })),
+        ];
+      });
     };
     void eventWatermark(hosted, project).then(apply, () => apply(null));
     return () => {

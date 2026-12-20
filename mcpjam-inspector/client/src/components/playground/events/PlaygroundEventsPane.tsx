@@ -118,8 +118,7 @@ export function PlaygroundEventsPane() {
       </div>
       {runtime.bindings.length > 0 ? (
         <p className="border-t p-3 text-[11px] text-muted-foreground">
-          Automatic event responses pause when you leave Playground or switch clients.
-          Events wait for the current reply to finish. Events received while away are skipped.
+          Leaving Playground or switching clients pauses automatic replies. Server subscriptions stay active.
         </p>
       ) : null}
       {runtime.enabled && adding ? (
