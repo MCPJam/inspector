@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { toast } from "@/lib/toast";
 import type {
   LimitActivity,
   LimitRefusal,
@@ -37,6 +38,20 @@ function SurfaceLimitNoticePlain({
     onRetry,
     onSwitchHarness,
     onSignIn,
+    onAskOwner:
+      refusal.category !== "credits"
+        ? () => {
+            const text = `I hit a limit in MCPJam (${refusal.title}): ${refusal.summary}`;
+            if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+              void navigator.clipboard.writeText(text).then(
+                () => toast.success("Copied request for your org owner"),
+                () => toast.info(text),
+              );
+            } else {
+              toast.info(text);
+            }
+          }
+        : undefined,
   });
   const viewer: LimitViewerContext = {
     plan: "free",
