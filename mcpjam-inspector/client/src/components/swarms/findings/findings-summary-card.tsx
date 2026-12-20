@@ -126,15 +126,15 @@ export function FindingsSummaryCard({
 }
 
 function detectLaunchLimitRefusal(message: string) {
+  if (/spend\s*budget|spending\s*cap|organization\s+budget/i.test(message)) {
+    return buildSpendBudgetRefusal({ summary: message });
+  }
   if (
     /native harness.*(trial|free|turns|limit)|free native harness|switch to mcpjam harness/i.test(
       message,
     )
   ) {
-    return buildNativeHarnessTrialRefusal({ summary: message });
-  }
-  if (/spend\s*budget|spending\s*cap|organization\s+budget/i.test(message)) {
-    return buildSpendBudgetRefusal({ summary: message });
+    return buildNativeHarnessTrialRefusal();
   }
   return null;
 }
