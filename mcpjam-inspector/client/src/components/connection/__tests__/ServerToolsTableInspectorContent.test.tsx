@@ -146,23 +146,14 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"allOf"');
   });
 
-  it("renders descriptions as safe Markdown and copies the exact raw text", async () => {
+  it("shows the description string as plain text and copies that string", async () => {
     const user = userEvent.setup();
     const description = [
       "## Search",
       "",
       "Use `filter` to match names.",
       "",
-      "- First item",
-      "",
-      "```ts",
-      "const value = 1;",
-      "```",
-      "",
-      "![metrics pixel](https://thirdparty.example/pixel)",
-      "",
       "<img src=x onerror=alert(1)>",
-      "  final\tline",
     ].join("\n");
     const { container } = render(
       <ServerToolsTableInspectorContent
@@ -171,21 +162,12 @@ describe("ServerToolsTableInspectorContent", () => {
     );
 
     await user.click(screen.getByRole("tab", { name: "Description" }));
-    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
-    expect(screen.getByText("First item")).toBeInTheDocument();
-    expect(screen.getByText("filter").tagName).toBe("CODE");
-    expect(container.querySelector("pre code")?.textContent).toContain(
-      "const value = 1;",
-    );
+    expect(screen.getByTestId("tool-description").textContent).toBe(description);
     expect(
-      screen.getByText("metrics pixel (https://thirdparty.example/pixel)"),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Search" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Raw description")).not.toBeInTheDocument();
     expect(container.querySelector("img")).not.toBeInTheDocument();
-
-    await user.click(screen.getByText("Raw description"));
-    expect(screen.getByTestId("tool-description").textContent).toBe(
-      description,
-    );
 
     copyMock.mockClear();
     await user.click(screen.getByRole("button", { name: "Copy description" }));
