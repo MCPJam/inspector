@@ -45,9 +45,9 @@ export function RpcPayloadDialog({
       }}
     >
       <DialogContent
-        className="flex h-[calc(100dvh-2rem)] max-w-none flex-col gap-3 overflow-hidden p-4 data-[state=open]:zoom-in-50 motion-reduce:animate-none"
+        className="flex h-[80dvh] w-[80vw] max-w-none flex-col gap-3 overflow-hidden p-4 data-[state=open]:zoom-in-50 motion-reduce:animate-none"
         style={{
-          transformOrigin: `${origin.left - 16}px ${origin.top - 16}px`,
+          transformOrigin: `calc(${origin.left}px - 10vw) calc(${origin.top}px - 10dvh)`,
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
