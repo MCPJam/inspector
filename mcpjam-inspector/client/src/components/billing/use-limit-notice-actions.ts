@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { useMutation } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import {
   buildLimitCopyMessage,
   type LimitRefusal,
@@ -10,6 +12,62 @@ import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page"
 import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+
+type OwnerCreditRequestResult = {
+  status: "sent" | "already_sent" | "no_recipients";
+  recipientCount: number;
+  primaryOwnerName: string | null;
+};
+
+const sendOwnerCreditRequestRef = makeFunctionReference<
+  "mutation",
+  {
+    organizationId: string;
+    requestKind: "credits" | "upgrade";
+    creditState?: "low" | "empty";
+  },
+  OwnerCreditRequestResult
+>("billing:sendOwnerCreditRequest");
+
+export function useSendOwnerLimitRequest(options: {
+  organizationId?: string | null;
+  plan?: LimitViewerPlan;
+  refusal?: LimitRefusal | null;
+}): (() => void) | undefined {
+  const sendRequest = useMutation(sendOwnerCreditRequestRef);
+  const { organizationId, plan, refusal } = options;
+  return useCallback(() => {
+    if (!organizationId) return;
+    const requestKind: "credits" | "upgrade" =
+      plan === "free" || refusal?.category === "plan_limit"
+        ? "upgrade"
+        : "credits";
+    void sendRequest({
+      organizationId,
+      requestKind,
+      creditState: "empty",
+    }).then(
+      (result) => {
+        if (result.status === "sent") {
+          toast.success(
+            result.primaryOwnerName
+              ? `Sent email to ${result.primaryOwnerName}`
+              : "Sent email to your organization owner",
+          );
+          return;
+        }
+        if (result.status === "already_sent") {
+          toast.info("Already sent a request to your organization owner today");
+          return;
+        }
+        toast.info("No organization owner email found. Use Copy message instead.");
+      },
+      () => {
+        toast.error("Couldn't send request email. Use Copy message instead.");
+      },
+    );
+  }, [organizationId, plan, refusal, sendRequest]);
+}
 
 export interface LimitNoticeActionHandlers {
   organizationId?: string | null;
