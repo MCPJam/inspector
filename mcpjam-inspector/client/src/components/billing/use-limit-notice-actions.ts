@@ -96,6 +96,22 @@ export function executeLimitMove(
         handlers.onAskOwner();
         return;
       }
+      if (
+        handlers.refusal &&
+        (handlers.refusal.category === "spend_budget" ||
+          handlers.refusal.code === "auto_topup_declined")
+      ) {
+        const text = buildOwnerRequestClipboardText(move, handlers.refusal);
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(text).then(
+            () => toast.success("Copied request for your org owner"),
+            () => toast.info(text),
+          );
+        } else {
+          toast.info(text);
+        }
+        return;
+      }
       useMCPJamLimitDialogStore.getState().notifyLimitHit({
         organizationId: handlers.organizationId ?? undefined,
         userInitiated: true,
