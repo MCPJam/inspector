@@ -3,11 +3,6 @@ import { render, screen } from "@testing-library/react";
 import type { ServerWithName } from "@/state/app-types";
 
 // Stub the heavy children so we can assert which server each surface targets.
-vi.mock("@/components/compat/ConformanceGate", () => ({
-  ConformanceGate: ({ server }: { server: ServerWithName }) => (
-    <div data-testid="conformance">{server.name}</div>
-  ),
-}));
 vi.mock("@/components/compat/HostCompatContent", () => ({
   HostCompatContent: ({ server }: { server: ServerWithName }) => (
     <div data-testid="detail">{server.name}</div>
@@ -34,7 +29,6 @@ describe("HostCompatPage", () => {
     );
     expect(screen.getByText("No connected server")).toBeInTheDocument();
     expect(screen.queryByTestId("detail")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("conformance")).not.toBeInTheDocument();
   });
 
   it("anchors the detail to the first connected server when none is selected", () => {
@@ -46,7 +40,6 @@ describe("HostCompatPage", () => {
       />,
     );
     expect(screen.getByTestId("detail")).toHaveTextContent("a");
-    expect(screen.getByTestId("conformance")).toHaveTextContent("a");
     expect(screen.getByTestId("matrix-highlight")).toHaveTextContent("a");
   });
 

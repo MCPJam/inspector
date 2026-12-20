@@ -2,7 +2,6 @@ import { Boxes } from "lucide-react";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import type { ServerWithName } from "@/state/app-types";
 import { useServerToolsData } from "@/lib/host-compat/use-host-compat";
-import { ConformanceGate } from "@/components/compat/ConformanceGate";
 import { HostCompatContent } from "@/components/compat/HostCompatContent";
 import { HostCompatMatrix } from "@/components/compat/HostCompatMatrix";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -13,9 +12,8 @@ import { buildCompatibilitySnapshot } from "@/lib/webmcp/review-surface-snapshot
  * Standalone Compatibility destination — "does my server work on these hosts?".
  *
  * With multiple connected servers it leads with a servers × hosts matrix
- * (click a row to drill in); the selected server's full report (conformance
- * gate + per-host apps/server findings) renders below. With a single server it
- * is just that report. Reuses the same engine + `HostCompatContent` as the
+ * with the selected server's client report below. With one server it shows
+ * only the report. Reuses the same engine + `HostCompatContent` as the
  * server-detail modal tab.
  *
  * The "Test in host" CTA is intentionally absent on this page: it needs the
@@ -85,8 +83,7 @@ export function HostCompatPage({
           Compatibility
         </h1>
         <p className="text-xs text-muted-foreground">
-          Whether your servers work on each client — spec conformance first, then
-          per-client apps &amp; server gaps.
+          See which app and server features each client supports.
         </p>
       </div>
 
@@ -112,7 +109,6 @@ export function HostCompatPage({
           <h2 className="mb-1.5 text-sm font-medium text-foreground">
             {detailServer.name}
           </h2>
-          <ConformanceGate server={detailServer} location="compat_page" />
           <HostCompatContent
             server={detailServer}
             toolsData={toolsState.data}
