@@ -91,6 +91,32 @@ describe("LoggerView hosted rpc logs", () => {
     useTrafficLogStore.getState().clear();
   });
 
+  it.each(["SEND", "RECEIVE"] as const)("previews %s JSON without toggling the log row", async (direction) => {
+    const user = userEvent.setup();
+    const kind = direction === "SEND" ? "request" : "response";
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "srv-1",
+      direction,
+      method: "tools/list",
+      timestamp: "2026-09-10T12:00:00.000Z",
+      payload: { data: { nested: { value: "needle" } } },
+    });
+    render(<LoggerView />);
+    const row = screen.getByRole("button", { name: /tools\/list/ });
+    const trigger = screen.getByRole("button", { name: "Expand " + kind });
+    await user.click(trigger);
+    expect(screen.getByRole("dialog")).toHaveTextContent(/tools\/list/);
+    await user.click(screen.getByText("Expand all"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("needle");
+    await user.click(screen.getByText("Collapse all"));
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("needle");
+    await user.type(screen.getByLabelText("Search full payload"), "needle");
+    expect(screen.getByText("1 of 1")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(row).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("shows WebMCP records, error styling, source filtering and searchable payloads", async () => {
     const user = userEvent.setup();
     useTrafficLogStore.getState().addMcpServerLog({

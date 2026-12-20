@@ -3,9 +3,11 @@ import { track } from "@/lib/analytics";
 import type { ClientAnalyticsEventName } from "@/shared/analytics-events";
 import {
   AlertCircle,
+  Maximize2,
   Trash2,
   Download,
 } from "lucide-react";
+import { RpcPayloadDialog } from "./rpc-payload-dialog";
 import { LogRow } from "@/components/ui/log-row";
 import { LogToolbar } from "@/components/ui/log-toolbar";
 import { JsonEditor } from "@/components/ui/json-editor";
@@ -333,6 +335,10 @@ export function LoggerView({
 }: LoggerViewProps = {}) {
   const appState = useSharedAppState();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<{
+    item: RenderableRpcItem;
+    trigger: HTMLButtonElement;
+  } | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [serverLogLevels, setServerLogLevels] = useState<
@@ -1062,6 +1068,18 @@ export function LoggerView({
                       )}
                     </>
                   }
+                  action={it.source === "mcp-server" && (
+                    <button
+                      type="button"
+                      aria-label={it.direction === "SEND" ? "Expand request" : "Expand response"}
+                      aria-haspopup="dialog"
+                      title="View full screen"
+                      className="mr-1 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={(event) => setPreview({ item: it, trigger: event.currentTarget })}
+                    >
+                      <Maximize2 className="size-3.5" />
+                    </button>
+                  )}
                   timestamp={new Date(it.timestamp).toLocaleTimeString()}
                 >
                   <div className="max-h-[40vh] overflow-auto">
@@ -1131,6 +1149,17 @@ export function LoggerView({
           </>
         )}
       </div>
+      {preview && (
+        <RpcPayloadDialog
+          title={preview.item.method}
+          request={preview.item.direction === "SEND"}
+          server={getDisplayServerLabel(preview.item)}
+          timestamp={preview.item.timestamp}
+          payload={normalizePayload(preview.item.payload)}
+          trigger={preview.trigger}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }
