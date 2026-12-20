@@ -14,6 +14,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { lastEventsServer } from "../events/subscription-selection";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type {
@@ -34,6 +35,9 @@ const mockListLocal = vi.fn();
 const mockCreateLocal = vi.fn();
 const mockSetLocalState = vi.fn();
 const mockTrack = vi.fn();
+
+let actor = "actor-a";
+vi.mock("@/hooks/use-actor-key", () => ({ useActorKey: () => actor }));
 
 vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -255,6 +259,7 @@ function openSection(name: RegExp | string) {
 
 describe("EventsTab (local)", () => {
   beforeEach(() => {
+    actor = "actor-a";
     localStorage.clear();
     vi.clearAllMocks();
     FakeEventSource.instances = [];
@@ -969,6 +974,46 @@ describe("EventsTab (local)", () => {
     expect(
       screen.getByRole("heading", { name: "pull_request.opened" }),
     ).toBeInTheDocument();
+  });
+
+  it("restores the last selected subscription only for its actor, project and server", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    mockListLocal.mockImplementation(async (serverId: string) => [
+      subscriptionView({ serverId }),
+      subscriptionView({ serverId, id: "esub_2" }),
+    ]);
+    const open = (project = "project-a", server = SERVER) =>
+      render(<EventsTab serverConfig={serverConfig()} serverName={server} localProjectId={project} />);
+    const first = open();
+    fireEvent.click(await screen.findByRole("tab", { name: /^Subscriptions/ }));
+    fireEvent.click(await screen.findByTestId("select-subscription-esub_2"));
+    first.unmount();
+
+    expect(lastEventsServer(actor, "project-a", false)).toBe(SERVER);
+    expect(lastEventsServer(actor, "project-b", false)).toBeNull();
+    expect(lastEventsServer("actor-b", "project-a", false)).toBeNull();
+    expect(lastEventsServer(actor, "project-a", true)).toBeNull();
+    const restored = open();
+    expect(await screen.findByTestId("subscription-esub_2")).toBeVisible();
+    expect(mockCreateLocal).not.toHaveBeenCalled();
+    restored.unmount();
+
+    for (const [user, project, server] of [
+      ["actor-a", "project-b", SERVER],
+      ["actor-a", "project-a", "other"],
+      ["actor-b", "project-a", SERVER],
+    ]) {
+      actor = user;
+      const other = open(project, server);
+      expect(await screen.findByTestId("event-types")).toBeVisible();
+      expect(screen.queryByTestId("subscription-esub_2")).toBeNull();
+      other.unmount();
+    }
+    actor = "actor-a";
+    mockListLocal.mockResolvedValue([subscriptionView({ id: "esub_2", observedState: "removed" })]);
+    open();
+    expect(await screen.findByTestId("event-types")).toBeVisible();
+    expect(screen.queryByTestId("subscription-esub_2")).toBeNull();
   });
 
   it("browses all server subscriptions, including event types no longer listed", async () => {

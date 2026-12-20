@@ -38,6 +38,8 @@ import {
   setLocalEventSubscriptionState,
   type HostedEventSubscriptionRow,
 } from "@/lib/apis/mcp-events-api";
+import { useActorKey } from "@/hooks/use-actor-key";
+import { useSubscriptionSelection } from "./events/subscription-selection";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useEventsAccess } from "@/hooks/use-events-access";
 import { logEventsFeedEntries } from "@/lib/events-traffic";
@@ -91,6 +93,7 @@ const SUBSCRIPTION_LOAD_ERROR =
 
 export function EventsTab(props: EventsTabProps) {
   const hosted = isHostedMode();
+  const actor = useActorKey();
   const { data: access, error } = useEventsAccess(hosted ? props.projectId : null);
   if (hosted && error) {
     return (
@@ -102,13 +105,15 @@ export function EventsTab(props: EventsTabProps) {
   if (hosted && !access) return null;
   return (
     <EventsTabContent
-      key={hosted ? `${props.projectId}:${access?.scope}` : undefined}
+      key={JSON.stringify([actor, props.projectId ?? props.localProjectId, access?.scope])}
+      actor={actor}
       {...props}
     />
   );
 }
 
 function EventsTabContent({
+  actor,
   serverConfig,
   serverName,
   isActive = true,
@@ -118,7 +123,7 @@ function EventsTabContent({
   activeHostId = null,
   activeHost = null,
   serverSignedIn = false,
-}: EventsTabProps) {
+}: EventsTabProps & { actor: string | null }) {
   const hosted = isHostedMode();
   const localScope = projectId ?? localProjectId;
   const hasServer = Boolean(serverConfig && serverName);
@@ -138,7 +143,7 @@ function EventsTabContent({
   const hostChoice = eventsHost.choice;
   const hostName = hostChoice?.name ?? "This client";
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
-  const [workspaceSelected, setWorkspaceSelected] = useState(false);
+  const [workspaceChoice, setWorkspaceSelected] = useState<boolean | null>(null);
   const [subscribing, setSubscribing] = useState(false);
   const [busySubscriptionId, setBusySubscriptionId] = useState<string | null>(
     null,
@@ -150,10 +155,7 @@ function EventsTabContent({
     Map<string, EventsSubscriptionView>
   >(() => new Map());
   const [registryError, setRegistryError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<EventsBrowseTab>("events");
-  const [selectedSubscriptionId, setSelectedSubscriptionId] = useState<
-    string | null
-  >(null);
+  const [tabChoice, setActiveTab] = useState<EventsBrowseTab | null>(null);
   const [selectedOccurrenceSeq, setSelectedOccurrenceSeq] = useState<
     number | null
   >(null);
@@ -183,10 +185,9 @@ function EventsTabContent({
 
   // A different server starts from its own lists.
   useEffect(() => {
-    setActiveTab("events");
-    setSelectedSubscriptionId(null);
+    setActiveTab(null);
     setSelectedOccurrenceSeq(null);
-    setWorkspaceSelected(false);
+    setWorkspaceSelected(null);
   }, [serverName]);
 
   // ── registry ────────────────────────────────────────────────────────────
@@ -296,6 +297,8 @@ function EventsTabContent({
       ),
     [allSubscriptions, serverKey],
   );
+  const [selectedSubscriptionId, setSelectedSubscriptionId] =
+    useSubscriptionSelection(actor, localScope, serverKey, hosted, serverName);
   const subscriptionsByLogicalId = useMemo(
     () =>
       new Map(
@@ -587,6 +590,9 @@ function EventsTabContent({
   const selectedSubscription = serverSubscriptions.find(
     (subscription) => subscription.id === selectedSubscriptionId,
   );
+  // Wait for an accessible subscription. A late registry response must not override a user choice.
+  const activeTab = tabChoice ?? (selectedSubscription ? "subscriptions" : "events");
+  const workspaceSelected = workspaceChoice ?? Boolean(selectedSubscription);
   const selectedOccurrence = visibleEntries.find(
     (entry) => entry.seq === selectedOccurrenceSeq,
   );
@@ -671,6 +677,7 @@ function EventsTabContent({
       }}
       selectedEventName={selectedEventName}
       onSelectEvent={(name) => {
+        setActiveTab("events");
         setSelectedEventName(name);
         setWorkspaceSelected(true);
       }}
