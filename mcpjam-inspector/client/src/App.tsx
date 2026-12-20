@@ -444,6 +444,7 @@ import {
   useAppNavigate,
   useCurrentOrgRoute,
 } from "./lib/app-navigation";
+import { lastEventsServer } from "./components/events/use-events-selection";
 import { ScopedNavigate } from "./components/routing/scoped-navigate";
 import { HostedBrowserScopeProvider } from "./hooks/useHostedBrowserAvailability";
 import {
@@ -4869,6 +4870,16 @@ export default function App() {
       activeTab === "compatibility";
     if (!needsServer || selectedMCPConfig) return;
 
+    if (activeTab === "events") {
+      const previous = lastEventsServer(actorKey, convexProjectId ?? activeProjectId, HOSTED_MODE);
+      const status = previous && projectServers[previous]?.connectionStatus;
+      if (status === "connecting") return;
+      if (previous && status === "connected") {
+        setSelectedServer(previous);
+        return;
+      }
+    }
+
     const firstConnected = Object.entries(projectServers).find(
       ([, server]) => (server as any).connectionStatus === "connected",
     );
@@ -4887,6 +4898,9 @@ export default function App() {
       }
     }
   }, [
+    actorKey,
+    activeProjectId,
+    convexProjectId,
     activeTab,
     selectedMCPConfig,
     projectServers,
