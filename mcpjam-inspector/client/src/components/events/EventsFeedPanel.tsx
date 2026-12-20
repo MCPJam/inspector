@@ -5,6 +5,7 @@ import {
 } from "@mcpjam/design-system/collapsible";
 import { cn } from "@mcpjam/design-system/cn";
 import { ChevronRight } from "lucide-react";
+import { ScrollableJsonView } from "@/components/ui/json-editor";
 import type {
   EventsFeedEntryView,
   EventsRejectionView,
@@ -117,7 +118,16 @@ export function EventOccurrenceDetails({
         <p className="pb-2 text-[11px] text-destructive">{entry.error.code}: {entry.error.message}</p>
       ) : null}
       <CollapsibleContent className="space-y-3 pb-3 pl-5">
-        <EventDataView data={entry.data} />
+        {entry.data !== undefined && (
+          <div data-testid="event-data">
+            <ScrollableJsonView
+              value={entry.data}
+              collapsible
+              defaultExpandDepth={2}
+              containerClassName="max-h-64 rounded-md bg-muted"
+            />
+          </div>
+        )}
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-muted-foreground">
         {entry.eventId ? (
           <div>
