@@ -332,6 +332,10 @@ export function SuiteRunReviewContent({
       ? cases.length
       : cases.reduce((sum, item) => sum + Math.max(1, item.models.length), 0);
   const total = validCount ? variantsPerTarget * count * selectionCount : null;
+  const cooldownBlocked = Boolean(
+    limitRefusal?.recovery.primaryAction === "retry_after_wait" &&
+      (limitRefusal.facts?.retryAfterMs ?? 0) > 0,
+  );
   const startDisabled =
     starting ||
     connecting ||
@@ -339,7 +343,6 @@ export function SuiteRunReviewContent({
     !selectionCount ||
     !cases.length ||
     launchBlocked ||
-    Boolean(limitRefusal?.recovery.primaryAction === "retry_after_wait" && (limitRefusal.facts?.retryAfterMs ?? 0) > 0) ||
     (Boolean(uncertainWrites?.length) && !writesChecked);
   const start = async (action: "run" | "replay") => {
     if (
@@ -446,7 +449,7 @@ export function SuiteRunReviewContent({
     <Button
       className="w-full"
       variant="outline"
-      disabled={startDisabled}
+      disabled={startDisabled || cooldownBlocked}
       onClick={() => void start("replay")}
       {...(nonReplayableCount ? { "aria-describedby": replayWarningId } : {})}
     >
@@ -743,7 +746,7 @@ export function SuiteRunReviewContent({
             )}
           <Button
             className="w-full"
-            disabled={startDisabled}
+            disabled={startDisabled || cooldownBlocked}
             onClick={() => void start("run")}
           >
             {startingAction === "run" ? (

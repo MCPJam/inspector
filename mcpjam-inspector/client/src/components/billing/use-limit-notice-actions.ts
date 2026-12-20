@@ -1,5 +1,10 @@
 import { useCallback } from "react";
-import type { LimitRefusal, ResolvedLimitMove } from "@/shared/limit-refusal";
+import {
+  buildLimitCopyMessage,
+  type LimitRefusal,
+  type LimitViewerPlan,
+  type ResolvedLimitMove,
+} from "@/shared/limit-refusal";
 import { navigateApp } from "@/lib/app-navigation";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { toast } from "@/lib/toast";
@@ -9,6 +14,7 @@ import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 export interface LimitNoticeActionHandlers {
   organizationId?: string | null;
   refusal?: LimitRefusal | null;
+  plan?: LimitViewerPlan;
   onRetry?: () => void;
   onUseByok?: () => void;
   onSwitchHarness?: () => void;
@@ -46,16 +52,10 @@ function navigateToLimitUrl(url: string): void {
 }
 
 function buildOwnerRequestClipboardText(
-  move: ResolvedLimitMove,
   refusal?: LimitRefusal | null,
+  plan?: LimitViewerPlan,
 ): string {
-  const title = refusal?.title || "MCPJam limit reached";
-  const summary = refusal?.summary || "";
-  const destination =
-    refusal?.recovery.targetUrl || move.url || "/billing";
-  return summary
-    ? `I hit a limit in MCPJam (${title}): ${summary} Could you update our plan or billing settings? (${destination})`
-    : `I hit a limit in MCPJam (${title}). Could you update our plan or billing settings? (${destination})`;
+  return buildLimitCopyMessage(refusal, plan ? { plan } : undefined);
 }
 
 export function executeLimitMove(
@@ -80,7 +80,10 @@ export function executeLimitMove(
       handlers.onSignIn?.();
       return;
     case "copy_message": {
-      const text = buildOwnerRequestClipboardText(move, handlers.refusal);
+      const text = buildOwnerRequestClipboardText(
+        handlers.refusal,
+        handlers.plan,
+      );
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(text).then(
           () => toast.success("Copied message for your org owner"),
@@ -94,6 +97,25 @@ export function executeLimitMove(
     case "ask_owner":
       if (handlers.onAskOwner) {
         handlers.onAskOwner();
+        return;
+      }
+      if (
+        handlers.refusal &&
+        (handlers.refusal.category === "spend_budget" ||
+          handlers.refusal.code === "auto_topup_declined")
+      ) {
+        const text = buildOwnerRequestClipboardText(
+          handlers.refusal,
+          handlers.plan,
+        );
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(text).then(
+            () => toast.success("Copied request for your org owner"),
+            () => toast.info(text),
+          );
+        } else {
+          toast.info(text);
+        }
         return;
       }
       useMCPJamLimitDialogStore.getState().notifyLimitHit({
@@ -144,6 +166,7 @@ export function useLimitNoticeActionHandler(
   const {
     organizationId,
     refusal,
+    plan,
     onRetry,
     onUseByok,
     onSwitchHarness,
@@ -159,6 +182,7 @@ export function useLimitNoticeActionHandler(
       executeLimitMove(move, {
         organizationId,
         refusal,
+        plan,
         onRetry,
         onUseByok,
         onSwitchHarness,
@@ -172,6 +196,7 @@ export function useLimitNoticeActionHandler(
     [
       organizationId,
       refusal,
+      plan,
       onRetry,
       onUseByok,
       onSwitchHarness,

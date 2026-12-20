@@ -562,7 +562,8 @@ describe("ErrorBox declined card", () => {
         onResetChat={vi.fn()}
       />,
     );
-    expect(screen.getByText("Update your declined card")).toBeInTheDocument();
+    expect(screen.getByText("Auto-reload is paused")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update card" })).toBeInTheDocument();
     expect(screen.getByText(AUTO_TOPUP_DECLINED_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
@@ -670,38 +671,42 @@ describe("ErrorBox web client sign-in", () => {
 });
 
 describe("ErrorBox LimitNotice live wiring", () => {
-  it("renders role-aware LimitNotice CTAs for spend budget instead of bare Reset chat", () => {
+  it("renders role-aware LimitNotice CTAs for spend cap without reading Out of MCPJam credits", () => {
     const { rerender } = render(
       <ErrorBox
-        message="Organization spend budget reached."
+        message="Organization spend limit reached."
         code="ORGANIZATION_SPEND_BUDGET_REACHED"
         organizationId="org_123"
-        limitViewerContext={{ plan: "pro", role: "owner", activity: "playground" }}
+        limitViewerContext={{ plan: "enterprise", role: "owner", activity: "playground" }}
         onResetChat={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "Open billing" })).toBeInTheDocument();
+    expect(screen.getByText("Organization spend limit reached")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Contact support" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use own API key" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
 
     rerender(
       <ErrorBox
-        message="Organization spend budget reached."
+        message="Organization spend limit reached."
         code="ORGANIZATION_SPEND_BUDGET_REACHED"
         organizationId="org_123"
-        limitViewerContext={{ plan: "pro", role: "member", activity: "playground" }}
+        limitViewerContext={{ plan: "free", role: "member", activity: "playground" }}
         onResetChat={vi.fn()}
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Request budget increase" }),
+      screen.getByRole("button", { name: "Request upgrade" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Clicking sends an email to your organization owner on your behalf/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Use own API key" }),
     ).toBeInTheDocument();
   });
 
-  it("renders disabled countdown retry on mcpjam_rate_limit with no credit upsell", () => {
+  it("renders single-line countdown retry on mcpjam_rate_limit with no credit upsell", () => {
     render(
       <ErrorBox
         message="Too many requests. Try again in 45s."
@@ -711,7 +716,9 @@ describe("ErrorBox LimitNotice live wiring", () => {
         onResetChat={vi.fn()}
       />,
     );
-    expect(screen.getByText("Couldn't reach the model right now")).toBeInTheDocument();
+    expect(
+      screen.getByText("Too many requests right now. Try again in 45s."),
+    ).toBeInTheDocument();
     const retryBtn = screen.getByRole("button", { name: /Try again in/i });
     expect(retryBtn).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Buy credits|Upgrade/i })).not.toBeInTheDocument();

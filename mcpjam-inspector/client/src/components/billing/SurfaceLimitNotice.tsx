@@ -1,12 +1,16 @@
-import type {
-  LimitActivity,
-  LimitRefusal,
-  LimitViewerContext,
+import { useContext } from "react";
+import { toast } from "@/lib/toast";
+import {
+  buildLimitCopyMessage,
+  type LimitActivity,
+  type LimitRefusal,
+  type LimitViewerContext,
 } from "@/shared/limit-refusal";
 import { LimitNotice } from "@/components/billing/LimitNotice";
 import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
+import { AppRouteReactContext } from "@/lib/app-route-context";
 
 export interface SurfaceLimitNoticeProps {
   refusal: LimitRefusal;
@@ -29,13 +33,6 @@ function SurfaceLimitNoticePlain({
   onSignIn,
   className,
 }: SurfaceLimitNoticeProps) {
-  const handleMove = useLimitNoticeActionHandler({
-    organizationId,
-    refusal,
-    onRetry,
-    onSwitchHarness,
-    onSignIn,
-  });
   const viewer: LimitViewerContext = {
     plan: "free",
     role: "owner",
@@ -43,6 +40,28 @@ function SurfaceLimitNoticePlain({
     organizationId: organizationId ?? undefined,
     ...viewerOverride,
   };
+  const handleMove = useLimitNoticeActionHandler({
+    organizationId,
+    refusal,
+    plan: viewer.plan,
+    onRetry,
+    onSwitchHarness,
+    onSignIn,
+    onAskOwner:
+      refusal.category !== "credits"
+        ? () => {
+            const text = buildLimitCopyMessage(refusal, { plan: viewer.plan });
+            if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+              void navigator.clipboard.writeText(text).then(
+                () => toast.success("Copied request for your org owner"),
+                () => toast.info(text),
+              );
+            } else {
+              toast.info(text);
+            }
+          }
+        : undefined,
+  });
   return (
     <LimitNotice
       surface="inline"
@@ -73,11 +92,21 @@ function SurfaceLimitNoticeBillingAware(props: SurfaceLimitNoticeProps) {
 }
 
 export function SurfaceLimitNotice(props: SurfaceLimitNoticeProps) {
-  const fallback = <SurfaceLimitNoticePlain {...props} />;
-  if (!props.organizationId) return fallback;
+  const routeContext = useContext(AppRouteReactContext);
+  const routeOrgId =
+    typeof routeContext?.activeOrganizationId === "string"
+      ? routeContext.activeOrganizationId
+      : null;
+  const effectiveOrgId = props.organizationId ?? routeOrgId;
+  const resolvedProps =
+    effectiveOrgId !== props.organizationId
+      ? { ...props, organizationId: effectiveOrgId }
+      : props;
+  const fallback = <SurfaceLimitNoticePlain {...resolvedProps} />;
+  if (!effectiveOrgId) return fallback;
   return (
     <ErrorBoundary fallback={fallback}>
-      <SurfaceLimitNoticeBillingAware {...props} />
+      <SurfaceLimitNoticeBillingAware {...resolvedProps} />
     </ErrorBoundary>
   );
 }
