@@ -1,4 +1,6 @@
 import { useComparePaneStore } from "@/stores/compare-pane-store";
+import { createMemoryRouter, RouterProvider, Outlet } from "react-router";
+import { EventReturnSession, useEventSwitch } from "../event-return";
 import { useEffect } from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,7 +56,9 @@ vi.mock("@/lib/apis/mcp-events-api", () => ({
 
 let runtime: NonNullable<ReturnType<typeof usePlaygroundEvents>> | null;
 let mounts = 0;
+let switchClient: ReturnType<typeof useEventSwitch>;
 function Consumer() {
+  switchClient = useEventSwitch();
   runtime = usePlaygroundEvents();
   useEffect(() => {
     mounts += 1;
@@ -442,5 +446,121 @@ describe("Compare conversation delivery", () => {
     await expect(pending).rejects.toThrow("client changed");
     expect(mocks.create).not.toHaveBeenCalled();
     expect(runtime?.bindings).toHaveLength(0);
+  });
+});
+
+describe("Automatic event responses", () => {
+  function setup() {
+    const router = createMemoryRouter([{
+      element: <EventReturnSession actor="user"><Outlet /></EventReturnSession>,
+      children: [
+        { path: "/", element: tree() },
+        { path: "/other", element: tree("other-host") },
+        { path: "/away", element: <p>Away</p> },
+      ],
+    }]);
+    render(<RouterProvider router={router} />);
+    return (path: string) => act(async () => { await router.navigate(path); });
+  }
+
+  it("cancels leaving, then resumes without recreating subscriptions or replaying missed events", async () => {
+    const navigate = setup();
+    await act(add);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    try {
+      await navigate("/away");
+      expect(runtime!.bindings[0].enabled).toBe(true);
+      await navigate("/away");
+      expect(confirm).toHaveBeenCalledTimes(2);
+      mocks.watermark.mockResolvedValue({ entries: [], nextAfter: 78 });
+      await navigate("/");
+      await waitFor(() => expect(runtime!.bindings[0]).toMatchObject({
+        afterSeq: 78, enabled: true, instructions: "Report the ping",
+      }));
+      expect(mocks.create).toHaveBeenCalledOnce();
+      expect(mocks.mutation).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("leaves a manually paused response off when the other connection resumes", async () => {
+    const navigate = setup();
+    await act(add);
+    const id = runtime!.bindings[0].id;
+    await act(async () => { await runtime!.edit(id, { enabled: false }); });
+    mocks.create.mockResolvedValueOnce({
+      ...runtime!.bindings[0].subscription,
+      id: "second",
+      logicalId: "second",
+    });
+    await act(add);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      await navigate("/away");
+      await navigate("/");
+      await waitFor(() => expect(runtime!.bindings).toHaveLength(2));
+      expect(runtime!.bindings.map((b) => b.enabled)).toEqual([false, true]);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("fails closed if the latest feed position cannot be checked", async () => {
+    const navigate = setup();
+    await act(add);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      await navigate("/away");
+      mocks.watermark.mockRejectedValueOnce(new Error("offline"));
+      await navigate("/");
+      await waitFor(() => expect(runtime!.bindings[0]?.enabled).toBe(false));
+      expect(runtime!.bindings[0]?.notice).toContain("Resume");
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("asks only about the replaced pane and resumes in its new chat", async () => {
+    const store = useComparePaneStore.getState();
+    const pane = { paneId: "a", label: "A", hostId: "a", environmentId: null,
+      serverNames: null, events: { client: {}, servers: ["demo"] } };
+    const other = { ...pane, paneId: "b", hostId: "b" };
+    const publish = useEventAgentBridge.getState().set;
+    const agent = { scope: "a1", blockedReason: null, send: async () => true };
+    publish(agent, "a");
+    store.publishPanes([pane, other]);
+    setup();
+    await act(add);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    try {
+      const next = { kind: "host" as const, hostId: "third" };
+      const rememberRow = vi.fn();
+      expect(switchClient("b", next, rememberRow)).toBe(true);
+      expect(switchClient("a", next, rememberRow)).toBe(false);
+      expect(rememberRow).not.toHaveBeenCalled();
+      expect(switchClient("a", next, rememberRow)).toBe(true);
+      expect(rememberRow).toHaveBeenCalledOnce();
+      act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
+      expect(runtime!.bindings).toHaveLength(0);
+      act(() => {
+        publish({ ...agent, scope: "a2" }, "a");
+        store.publishPanes([pane, other]);
+      });
+      await waitFor(() => expect(runtime!.bindings[0]?.agentScope).toBe("a2"));
+      expect(mocks.create).toHaveBeenCalledOnce();
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(switchClient("a", next)).toBe(true);
+      act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
+      act(() => store.publishPanes([other]));
+      act(() => {
+        store.publishPanes([pane, other]);
+        store.selectPane("a");
+      });
+      expect(runtime!.bindings).toHaveLength(0);
+      expect(mocks.watermark).toHaveBeenCalledTimes(2);
+    } finally {
+      confirm.mockRestore();
+    }
   });
 });

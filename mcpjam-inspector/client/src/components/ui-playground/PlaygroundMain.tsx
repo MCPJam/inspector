@@ -7,6 +7,7 @@ import {
 } from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
+import { useEventSwitch } from "@/components/playground/events/event-return";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
@@ -161,6 +162,7 @@ import {
   FormEvent,
   useState,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useCallback,
   useMemo,
@@ -2753,15 +2755,18 @@ export function PlaygroundMain({
     result.status === "ready" ? [result.column] : [],
   );
   const skillsSection = useComparePaneSkillsSection(paneMember ? convexProjectId : null, environmentsEnabled);
+  const confirmEventSwitch = useEventSwitch();
+  const switchingEventClient = useRef<{ row: string; hostId: string; chat: string } | null>(null);
   // A pane on a new target starts a new conversation.
   const handlePaneTarget = useCallback(
     (paneId: string, target: ComparePaneTarget) => {
+      if (!confirmEventSwitch(paneId, target)) return;
       delete compareTranscriptsRef.current[
         `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
       ];
       setPaneTarget(paneId, target);
     },
-    [activeProjectId, multiModelSessionGeneration, setPaneTarget],
+    [activeProjectId, multiModelSessionGeneration, setPaneTarget, confirmEventSwitch],
   );
   const connectedServerNames = useMemo(
     () =>
@@ -5004,9 +5009,22 @@ export function PlaygroundMain({
     }
   }, [traceViewsSupported]);
 
+  const detachSwitchedClient = useEffectEvent(() => {
+    // A client switch can mint an empty chat while the previous history row
+    // is still selected. Its pre-send check would discard the first event.
+    const previous = switchingEventClient.current;
+    switchingEventClient.current = null;
+    if (previous && previous.hostId === previewedHostId &&
+        previous.row === activeHistorySessionId && previous.chat !== chatSessionId &&
+        isThreadEmpty && !viewingHistoryReplay) {
+      detachHistorySession("", { silent: true });
+    }
+  });
+
   useEffect(() => {
     setTraceViewMode("chat");
     setPreludeTraceExecutions([]);
+    detachSwitchedClient();
   }, [chatSessionId]);
 
   // Keyboard shortcut for clear chat (Cmd/Ctrl+Shift+K)
@@ -7080,7 +7098,16 @@ export function PlaygroundMain({
           cloudProjectId: convexProjectId,
           currentHostId: previewedHostId ?? null,
           selectedHostIds,
-          onHostChange: (hostId: string) => setPreviewedHostId(hostId),
+          onHostChange: (hostId: string) => {
+            const rememberRow = () => {
+              if (activeHistorySessionId && !isCompareMode && !viewingHistoryReplay) {
+                switchingEventClient.current = { row: activeHistorySessionId, hostId, chat: chatSessionId };
+              }
+            };
+            if (confirmEventSwitch("", { kind: "host", hostId }, rememberRow)) {
+              setPreviewedHostId(hostId);
+            }
+          },
           ...compareHandoff,
           // The saved lineup stays as it is for the Playground; this chip
           // shows only the one client this chat runs.

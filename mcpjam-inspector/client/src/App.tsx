@@ -444,6 +444,7 @@ import {
   useAppNavigate,
   useCurrentOrgRoute,
 } from "./lib/app-navigation";
+import { EventReturnSession } from "./components/playground/events/event-return";
 import { ScopedNavigate } from "./components/routing/scoped-navigate";
 import { HostedBrowserScopeProvider } from "./hooks/useHostedBrowserAvailability";
 import {
@@ -6903,7 +6904,9 @@ export default function App() {
                 ) : null}
                 <AppRouteReactContext.Provider value={routeContext}>
                   {locationContext ? (
-                    <Outlet context={routeContext} />
+                    <EventReturnSession actor={actorKey}>
+                      <Outlet context={routeContext} />
+                    </EventReturnSession>
                   ) : (
                     <NoRouterRouteBody activeTab={activeTab} />
                   )}
