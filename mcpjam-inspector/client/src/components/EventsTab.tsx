@@ -39,7 +39,7 @@ import {
   type HostedEventSubscriptionRow,
 } from "@/lib/apis/mcp-events-api";
 import { useActorKey } from "@/hooks/use-actor-key";
-import { useSubscriptionSelection } from "./events/subscription-selection";
+import { occurrenceKey, useEventsSelection } from "./events/use-events-selection";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useEventsAccess } from "@/hooks/use-events-access";
 import { logEventsFeedEntries } from "@/lib/events-traffic";
@@ -53,7 +53,7 @@ import type {
 import { EventsEmptyHero } from "./events/EventsEmptyHero";
 import type { SubscriptionAction } from "./events/SubscriptionsPanel";
 import { EventsHeader } from "./events/EventsTabSections";
-import { EventsSidebar, type EventsBrowseTab } from "./events/EventsSidebar";
+import { EventsSidebar } from "./events/EventsSidebar";
 import { EventsActivity } from "./events/EventsActivity";
 import { EventSubscribePanel } from "./events/EventSubscribePanel";
 import { useEventsHost } from "./events/use-events-host";
@@ -143,7 +143,6 @@ function EventsTabContent({
   const hostChoice = eventsHost.choice;
   const hostName = hostChoice?.name ?? "This client";
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
-  const [workspaceChoice, setWorkspaceSelected] = useState<boolean | null>(null);
   const [subscribing, setSubscribing] = useState(false);
   const [busySubscriptionId, setBusySubscriptionId] = useState<string | null>(
     null,
@@ -155,10 +154,6 @@ function EventsTabContent({
     Map<string, EventsSubscriptionView>
   >(() => new Map());
   const [registryError, setRegistryError] = useState<string | null>(null);
-  const [tabChoice, setActiveTab] = useState<EventsBrowseTab | null>(null);
-  const [selectedOccurrenceSeq, setSelectedOccurrenceSeq] = useState<
-    number | null
-  >(null);
   const navigate = useAppNavigate();
 
   // ── catalog ─────────────────────────────────────────────────────────────
@@ -169,8 +164,6 @@ function EventsTabContent({
     retry: retryCatalog,
     loadingMore,
     loadMoreEvents,
-    selectedEventName,
-    setSelectedEventName,
   } = useEventsCatalog({ hasServer, serverName, connected });
   const declared =
     catalogState === "ready" && catalog?.support.declared === true;
@@ -182,13 +175,6 @@ function EventsTabContent({
     retryCatalog,
     support?.beta,
   );
-
-  // A different server starts from its own lists.
-  useEffect(() => {
-    setActiveTab(null);
-    setSelectedOccurrenceSeq(null);
-    setWorkspaceSelected(null);
-  }, [serverName]);
 
   // ── registry ────────────────────────────────────────────────────────────
   // The hosted server id comes from the API context, which fills in after
@@ -297,8 +283,9 @@ function EventsTabContent({
       ),
     [allSubscriptions, serverKey],
   );
-  const [selectedSubscriptionId, setSelectedSubscriptionId, rememberSelection] =
-    useSubscriptionSelection(actor, localScope, serverKey, hosted, serverName);
+  const selection = useEventsSelection(actor, localScope, serverKey, hosted, serverName);
+  const selectedEventName = selection.items.events ?? null;
+  const selectedSubscriptionId = selection.items.subscriptions ?? null;
   const subscriptionsByLogicalId = useMemo(
     () =>
       new Map(
@@ -458,7 +445,7 @@ function EventsTabContent({
             ...(value.ttlMs !== undefined ? { ttlMs: value.ttlMs } : {}),
           });
           feed.refreshToken();
-          setSelectedSubscriptionId(String(subscription._id));
+          selection.select("subscriptions", String(subscription._id));
         },
         local: async () => {
           const subscription = await createLocalEventSubscription({
@@ -485,11 +472,9 @@ function EventsTabContent({
               : {}),
           });
           upsertFromResponse(subscription);
-          setSelectedSubscriptionId(subscription.id);
+          selection.select("subscriptions", subscription.id);
         },
       });
-      setActiveTab("subscriptions");
-      setWorkspaceSelected(true);
     } catch (error) {
       toast.error(errorMessage(error, "Could not subscribe. Try again."));
     } finally {
@@ -590,12 +575,13 @@ function EventsTabContent({
   const selectedSubscription = serverSubscriptions.find(
     (subscription) => subscription.id === selectedSubscriptionId,
   );
-  // Wait for an accessible subscription. A late registry response must not override a user choice.
-  const activeTab = tabChoice ?? (selectedSubscription ? "subscriptions" : "events");
-  const workspaceSelected = workspaceChoice ?? Boolean(selectedSubscription);
-  const selectedOccurrence = visibleEntries.find(
-    (entry) => entry.seq === selectedOccurrenceSeq,
-  );
+  const selectedOccurrence = selection.items.occurrences
+    ? visibleEntries.find((entry) => occurrenceKey(entry) === selection.items.occurrences)
+    : undefined;
+  const activeTab =
+    selection.tab === "subscriptions" && selectedSubscriptionId && !selectedSubscription
+      ? "events"
+      : selection.tab;
 
   // ── render ──────────────────────────────────────────────────────────────
   const unsupportedCatalog =
@@ -672,28 +658,23 @@ function EventsTabContent({
       onHide={() => setIsSidebarVisible(false)}
       activeTab={activeTab}
       onTabChange={(tab) => {
-        rememberSelection(tab === "subscriptions" ? selectedSubscriptionId : null);
-        setActiveTab(tab);
-        setWorkspaceSelected(false);
+        if (tab === "subscriptions" && !selectedSubscription) {
+          selection.select(tab, null);
+        } else {
+          selection.select(tab);
+        }
       }}
-      selectedEventName={selectedEventName}
-      onSelectEvent={(name) => {
-        setActiveTab("events");
-        setSelectedEventName(name);
-        setWorkspaceSelected(true);
-      }}
+      selectedEventName={selectedEvent?.name ?? null}
+      onSelectEvent={(name) => selection.select("events", name)}
       subscriptions={serverSubscriptions}
       subscriptionLoadError={subscriptionLoadError}
       selectedSubscriptionId={selectedSubscriptionId}
-      onSelectSubscription={(id) => {
-        setSelectedSubscriptionId(id);
-        setWorkspaceSelected(true);
-      }}
+      onSelectSubscription={(id) => selection.select("subscriptions", id)}
       entries={visibleEntries}
-      selectedOccurrenceSeq={selectedOccurrenceSeq}
+      selectedOccurrenceSeq={selectedOccurrence?.seq ?? null}
       onSelectOccurrence={(seq) => {
-        setSelectedOccurrenceSeq(seq);
-        setWorkspaceSelected(true);
+        const entry = visibleEntries.find((item) => item.seq === seq);
+        if (entry) selection.select("occurrences", occurrenceKey(entry));
       }}
     />
   );
@@ -765,9 +746,9 @@ function EventsTabContent({
   );
 
   const mobileNavigation = {
-    selectionKey: workspaceSelected
+    selectionKey: selection.showDetails
       ? activeTab === "events"
-        ? (selectedEventName ?? "")
+        ? (selectedEvent?.name ?? "")
         : activeTab === "subscriptions"
           ? (selectedSubscription?.id ?? "")
           : selectedOccurrence
@@ -777,8 +758,7 @@ function EventsTabContent({
     selectionPanel: "content" as const,
     contentLabel: "Workspace",
     onBack: () => {
-      setWorkspaceSelected(false);
-      setSelectedEventName(null);
+      selection.select(activeTab, null);
     },
   };
 

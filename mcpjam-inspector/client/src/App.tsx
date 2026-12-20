@@ -444,7 +444,7 @@ import {
   useAppNavigate,
   useCurrentOrgRoute,
 } from "./lib/app-navigation";
-import { lastEventsServer } from "./components/events/subscription-selection";
+import { lastEventsServer } from "./components/events/use-events-selection";
 import { ScopedNavigate } from "./components/routing/scoped-navigate";
 import { HostedBrowserScopeProvider } from "./hooks/useHostedBrowserAvailability";
 import {
