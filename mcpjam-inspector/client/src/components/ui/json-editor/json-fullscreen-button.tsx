@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useState } from "react";
 import { Maximize2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,12 @@ const JsonPayloadDialog = lazy(() =>
   })),
 );
 
+export const JsonPreviewDetails = createContext<{
+  title: string;
+  description?: string;
+  notice?: string;
+}>({ title: "JSON" });
+
 export function JsonFullscreenButton({
   value,
   floating = false,
@@ -16,6 +22,7 @@ export function JsonFullscreenButton({
   value: unknown;
   floating?: boolean;
 }) {
+  const details = useContext(JsonPreviewDetails);
   // Keep the selected snapshot stable while a tool result is streaming.
   const [preview, setPreview] = useState<{
     trigger: HTMLButtonElement;
@@ -46,7 +53,7 @@ export function JsonFullscreenButton({
       {preview && (
         <Suspense fallback={null}>
           <JsonPayloadDialog
-            title="JSON"
+            {...details}
             {...preview}
             onClose={() => setPreview(null)}
           />

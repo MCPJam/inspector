@@ -3,11 +3,10 @@ import { track } from "@/lib/analytics";
 import type { ClientAnalyticsEventName } from "@/shared/analytics-events";
 import {
   AlertCircle,
-  Maximize2,
   Trash2,
   Download,
 } from "lucide-react";
-import { JsonPayloadDialog } from "./ui/json-editor/json-payload-dialog";
+import { JsonPreviewDetails } from "./ui/json-editor/json-fullscreen-button";
 import { LogRow } from "@/components/ui/log-row";
 import { LogToolbar } from "@/components/ui/log-toolbar";
 import { JsonEditor } from "@/components/ui/json-editor";
@@ -335,10 +334,6 @@ export function LoggerView({
 }: LoggerViewProps = {}) {
   const appState = useSharedAppState();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<{
-    item: RenderableRpcItem;
-    trigger: HTMLButtonElement;
-  } | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [serverLogLevels, setServerLogLevels] = useState<
@@ -953,6 +948,9 @@ export function LoggerView({
           <>
             {filteredItems.map((it) => {
               const isExpanded = expanded.has(it.id);
+              const notice = isExpanded && isTruncatedRpcPayload(it.payload)
+                ? describeTruncatedRpcPayload(it.payload)
+                : undefined;
               const isAppsTraffic = it.source === "mcp-apps";
               const isOAuthTraffic = it.source === "oauth";
               const isHttpExchange = it.source === "http";
@@ -1068,18 +1066,6 @@ export function LoggerView({
                       )}
                     </>
                   }
-                  action={it.source === "mcp-server" && (
-                    <button
-                      type="button"
-                      aria-label={it.direction === "SEND" ? "Expand request" : "Expand response"}
-                      aria-haspopup="dialog"
-                      title="View full screen"
-                      className="mr-1 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={(event) => setPreview({ item: it, trigger: event.currentTarget })}
-                    >
-                      <Maximize2 className="size-3.5" />
-                    </button>
-                  )}
                   timestamp={new Date(it.timestamp).toLocaleTimeString()}
                 >
                   <div className="max-h-[40vh] overflow-auto">
@@ -1109,21 +1095,29 @@ export function LoggerView({
                           JSON-RPC envelope is preserved, so the frame's
                           id and method are still worth rendering.
                         */}
-                        {isTruncatedRpcPayload(it.payload) && (
+                        {notice && (
                           <p className="text-muted-foreground px-1 text-xs">
-                            {describeTruncatedRpcPayload(it.payload)}
+                            {notice}
                           </p>
                         )}
-                        <JsonEditor
-                          height="100%"
-                          value={normalizePayload(it.payload) as object}
-                          readOnly
-                          showToolbar={false}
-                          allowMaximize={it.source !== "mcp-server"}
-                          collapsible
-                          defaultExpandDepth={2}
-                          collapseStringsAfterLength={100}
-                        />
+                        <JsonPreviewDetails.Provider
+                          value={{
+                            title: it.source === "mcp-server"
+                              ? `${it.direction === "SEND" ? "Request" : "Response"} · ${it.method}`
+                              : displayMethod,
+                            description: `${getDisplayServerLabel(it)} · ${new Date(it.timestamp).toLocaleTimeString()}`,
+                            notice,
+                          }}
+                        >
+                          <JsonEditor
+                            height="100%"
+                            value={normalizePayload(it.payload)}
+                            viewOnly
+                            collapsible
+                            defaultExpandDepth={2}
+                            collapseStringsAfterLength={100}
+                          />
+                        </JsonPreviewDetails.Provider>
                         {/*
                           The headers this frame rode in, when they can be
                           correlated confidently. Collapsed by default: the
@@ -1150,18 +1144,6 @@ export function LoggerView({
           </>
         )}
       </div>
-      {preview && (
-        <JsonPayloadDialog
-          title={`${preview.item.direction === "SEND" ? "Request" : "Response"} · ${preview.item.method}`}
-          description={`${getDisplayServerLabel(preview.item)} · ${new Date(preview.item.timestamp).toLocaleTimeString()}`}
-          notice={isTruncatedRpcPayload(preview.item.payload)
-            ? describeTruncatedRpcPayload(preview.item.payload)
-            : undefined}
-          payload={normalizePayload(preview.item.payload)}
-          trigger={preview.trigger}
-          onClose={() => setPreview(null)}
-        />
-      )}
     </div>
   );
 }

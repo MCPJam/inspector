@@ -17,7 +17,6 @@ export function LogRow({
   title,
   titleTooltip,
   meta,
-  action,
   timestamp,
   children,
 }: {
@@ -29,7 +28,6 @@ export function LogRow({
   title: ReactNode;
   titleTooltip?: string;
   meta?: ReactNode;
-  action?: ReactNode;
   timestamp: string;
   children?: ReactNode;
 }) {
@@ -49,37 +47,34 @@ export function LogRow({
         expanded && "bg-muted/20",
       )}
     >
-      <div className="flex items-center hover:bg-muted/30">
-        <div
-          role="button"
-          tabIndex={0}
-          aria-expanded={expanded}
-          className="flex h-7 min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 px-2"
-          onClick={onToggle}
-          onKeyDown={onKeyDown}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        className="flex h-7 cursor-pointer select-none items-center gap-1.5 px-2 transition-colors hover:bg-muted/30"
+        onClick={onToggle}
+        onKeyDown={onKeyDown}
+      >
+        <ChevronRight
+          className={cn(
+            "h-3 w-3 flex-shrink-0 text-muted-foreground transition-transform duration-150",
+            expanded && "rotate-90",
+          )}
+        />
+        {badge}
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate font-mono text-xs",
+            isError ? "text-destructive" : "text-foreground",
+          )}
+          title={titleTooltip}
         >
-          <ChevronRight
-            className={cn(
-              "h-3 w-3 flex-shrink-0 text-muted-foreground transition-transform duration-150",
-              expanded && "rotate-90",
-            )}
-          />
-          {badge}
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate font-mono text-xs",
-              isError ? "text-destructive" : "text-foreground",
-            )}
-            title={titleTooltip}
-          >
-            {title}
-          </span>
-          {meta}
-          <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
-            {timestamp}
-          </span>
-        </div>
-        {action}
+          {title}
+        </span>
+        {meta}
+        <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
+          {timestamp}
+        </span>
       </div>
       {expanded && children ? (
         <div className="border-t border-border bg-muted/10 p-2">{children}</div>

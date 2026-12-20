@@ -1,5 +1,19 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from "react";
-import { AlertTriangle } from "lucide-react";
+import {
+  lazy,
+  Suspense,
+  useState,
+  useCallback,
+  useEffect,
+  useRef,
+  useMemo,
+} from "react";
+import { Button } from "@mcpjam/design-system/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@mcpjam/design-system/dialog";
+import { AlertTriangle, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/clipboard";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -11,6 +25,8 @@ import { CodeMirrorJsonEditor } from "./codemirror-json-editor";
 import { JsonEditorToolbar } from "./json-editor-toolbar";
 import { JsonEditorStatusBar } from "./json-editor-status-bar";
 import type { JsonEditorProps, JsonEditorMode } from "./types";
+
+const JsonDraftView = lazy(() => import("./json-draft-view"));
 
 function stringifyValue(value: unknown): string {
   if (value === undefined) {
@@ -129,6 +145,10 @@ function EditableJsonEditor({
 
   // Mode state (controlled or uncontrolled)
   // Always call hooks to preserve hook order even in viewOnly mode
+  const [fullscreenMode, setFullscreenMode] = useState<JsonEditorMode | null>(
+    null,
+  );
+  const expandButton = useRef<HTMLButtonElement>(null);
   const [internalMode, setInternalMode] = useState<JsonEditorMode>("view");
   const mode = readOnly ? "view" : (controlledMode ?? internalMode);
 
@@ -146,13 +166,15 @@ function EditableJsonEditor({
   const hasUnsavedChanges = editor.content !== sourceContent;
   const previousModeRef = useRef<JsonEditorMode>(mode);
   const hasMountedRef = useRef(false);
+  const showDraft =
+    mode === "view" && !readOnly && hasUnsavedChanges && editor.isValid;
   const viewValue = useMemo(() => {
-    if (isRawMode) {
+    if (isRawMode || showDraft) {
       return editor.getParsedValue();
     }
 
     return expandJsonStrings ? expandJsonStringsInValue(value) : value;
-  }, [editor.content, expandJsonStrings, isRawMode, value]);
+  }, [editor.content, expandJsonStrings, isRawMode, showDraft, value]);
 
   useEffect(() => {
     const previousMode = previousModeRef.current;
@@ -206,7 +228,7 @@ function EditableJsonEditor({
 
   const handleCopy = useCallback(async () => {
     let textToCopy: string;
-    if (mode === "edit") {
+    if (fullscreenMode !== null || mode === "edit" || showDraft) {
       textToCopy = editor.content;
     } else if (isRawMode) {
       textToCopy = rawContent ?? "";
@@ -215,7 +237,15 @@ function EditableJsonEditor({
     }
 
     return copyToClipboard(textToCopy);
-  }, [mode, editor.content, value, isRawMode, rawContent]);
+  }, [
+    fullscreenMode,
+    mode,
+    showDraft,
+    editor.content,
+    value,
+    isRawMode,
+    rawContent,
+  ]);
 
   const handleEscape = useCallback(() => {
     if (hasUnsavedChanges) {
@@ -249,99 +279,186 @@ function EditableJsonEditor({
     );
   }
 
-  return (
-    <ErrorBoundary fallback={<JsonEditorErrorFallback />}>
-      <div
+  // The dialog owns its mode so a controlled inline editor can stay in Edit
+  // while previewing the draft, without reformatting or resetting it.
+  const editable =
+    !readOnly &&
+    (mode === "edit" ||
+      !!onChange ||
+      !!onRawChange ||
+      (showToolbar && showModeToggle && !controlledMode));
+  const fullscreen = fullscreenMode !== null && editable && allowMaximize;
+  const activeMode = fullscreen ? fullscreenMode : mode;
+  const editorHeight = fullscreen ? "100%" : (height ?? "100%");
+  const editorMaxHeight = fullscreen ? undefined : maxHeight;
+  const action =
+    allowMaximize &&
+    (!editable ? (
+      <JsonFullscreenButton value={viewValue} />
+    ) : (
+      <Button
+        ref={expandButton}
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={fullscreen ? "Exit fullscreen" : "Expand JSON editor"}
+        title={fullscreen ? "Exit fullscreen" : "Edit full screen"}
+        aria-haspopup={fullscreen ? undefined : "dialog"}
         className={cn(
-          "flex flex-col rounded-lg bg-background overflow-hidden",
-          className,
+          "size-7 shrink-0 p-0 text-muted-foreground hover:text-foreground",
+          !showToolbar &&
+            !fullscreen &&
+            "absolute right-1 top-1 z-30 bg-background/90 shadow-xs",
         )}
-        style={{ height: height ?? "100%", maxHeight }}
+        onClick={(event) => {
+          event.stopPropagation();
+          setFullscreenMode(fullscreen ? null : mode);
+        }}
       >
-        {/* Toolbar */}
-        {showToolbar && (
-          <JsonEditorToolbar
-            mode={mode}
-            onModeChange={handleModeChange}
-            showModeToggle={showModeToggle && !readOnly}
-            readOnly={readOnly}
-            onFormat={editor.format}
-            onCopy={handleCopy}
+        {fullscreen ? (
+          <Minimize2 className="size-3.5" />
+        ) : (
+          <Maximize2 className="size-3.5" />
+        )}
+      </Button>
+    ));
+
+  const panel = (
+    <div
+      className={cn(
+        "relative flex flex-col rounded-lg bg-background overflow-hidden",
+        !fullscreen && className,
+      )}
+      style={{ height: editorHeight, maxHeight: editorMaxHeight }}
+    >
+      {/* Toolbar */}
+      {(showToolbar || fullscreen) && (
+        <JsonEditorToolbar
+          mode={activeMode}
+          onModeChange={fullscreen ? setFullscreenMode : handleModeChange}
+          showModeToggle={fullscreen || (showModeToggle && !readOnly)}
+          readOnly={readOnly}
+          onFormat={editor.format}
+          onCopy={
+            fullscreen && activeMode === "view" && editor.isValid
+              ? undefined
+              : handleCopy
+          }
+          onUndo={editor.undo}
+          onRedo={editor.redo}
+          canUndo={editor.canUndo}
+          canRedo={editor.canRedo}
+          fullscreenAction={action}
+          isValid={editor.isValid}
+          leftContent={toolbarLeftContent}
+          rightContent={toolbarRightContent}
+          error={error}
+        />
+      )}
+
+      {!showToolbar && !fullscreen && editable && action}
+      {/* Content area */}
+      <div className="flex-1 min-h-0 h-full">
+        {fullscreen && activeMode === "view" ? (
+          <Suspense fallback={null}>
+            <JsonDraftView content={editor.content} />
+          </Suspense>
+        ) : activeMode === "view" ? (
+          <JsonEditorView
+            allowMaximize={allowMaximize && !showToolbar && !editable}
+            value={viewValue}
+            height={editorHeight}
+            collapsible={collapsible}
+            defaultExpandDepth={defaultExpandDepth}
+            collapsedPaths={collapsedPaths}
+            onCollapseChange={onCollapseChange}
+            showLineNumbers={showLineNumbers}
+            searchMatches={searchMatches}
+            collapseStringsAfterLength={collapseStringsAfterLength}
+            wrapLongLinesInView={wrapLongLinesInView}
+          />
+        ) : editSurface === "codemirror" ? (
+          <CodeMirrorJsonEditor
+            content={editor.content}
+            onChange={editor.setContent}
+            onCursorChange={editor.setCursorPosition}
             onUndo={editor.undo}
             onRedo={editor.redo}
-            canUndo={editor.canUndo}
-            canRedo={editor.canRedo}
-            fullscreenAction={
-              allowMaximize && mode === "view" && (
-                <JsonFullscreenButton value={viewValue} />
-              )
-            }
+            onEscape={fullscreen ? undefined : handleEscape}
             isValid={editor.isValid}
-            leftContent={toolbarLeftContent}
-            rightContent={toolbarRightContent}
-            error={error}
+            height={editorHeight}
+            maxHeight={editorMaxHeight}
+            showLineNumbers={showLineNumbers}
+            wrapLongLines={wrapLongLinesInEdit}
           />
-        )}
-
-        {/* Content area */}
-        <div className="flex-1 min-h-0 h-full">
-          {mode === "view" ? (
-            <JsonEditorView
-              allowMaximize={allowMaximize && !showToolbar}
-              value={viewValue}
-              height={height ?? "100%"}
-              collapsible={collapsible}
-              defaultExpandDepth={defaultExpandDepth}
-              collapsedPaths={collapsedPaths}
-              onCollapseChange={onCollapseChange}
-              showLineNumbers={showLineNumbers}
-              searchMatches={searchMatches}
-              collapseStringsAfterLength={collapseStringsAfterLength}
-              wrapLongLinesInView={wrapLongLinesInView}
-            />
-          ) : editSurface === "codemirror" ? (
-            <CodeMirrorJsonEditor
-              content={editor.content}
-              onChange={editor.setContent}
-              onCursorChange={editor.setCursorPosition}
-              onUndo={editor.undo}
-              onRedo={editor.redo}
-              onEscape={handleEscape}
-              isValid={editor.isValid}
-              height={height ?? "100%"}
-              maxHeight={maxHeight}
-              showLineNumbers={showLineNumbers}
-              wrapLongLines={wrapLongLinesInEdit}
-            />
-          ) : (
-            <JsonEditorEdit
-              content={editor.content}
-              onChange={editor.setContent}
-              onCursorChange={editor.setCursorPosition}
-              onUndo={editor.undo}
-              onRedo={editor.redo}
-              onEscape={handleEscape}
-              isValid={editor.isValid}
-              height={height ?? "100%"}
-              maxHeight={maxHeight}
-              showLineNumbers={showLineNumbers}
-              wrapLongLinesInEdit={wrapLongLinesInEdit}
-              wrapLongLinesInView={wrapLongLinesInView}
-            />
-          )}
-        </div>
-
-        {/* Status bar (only in edit mode) */}
-        {mode === "edit" && (
-          <JsonEditorStatusBar
-            cursorPosition={editor.cursorPosition}
-            characterCount={editor.content.length}
-            validationError={
-              showValidationErrorInStatusBar ? editor.validationError : null
-            }
+        ) : (
+          <JsonEditorEdit
+            content={editor.content}
+            onChange={editor.setContent}
+            onCursorChange={editor.setCursorPosition}
+            onUndo={editor.undo}
+            onRedo={editor.redo}
+            onEscape={fullscreen ? undefined : handleEscape}
+            isValid={editor.isValid}
+            height={editorHeight}
+            maxHeight={editorMaxHeight}
+            showLineNumbers={showLineNumbers}
+            wrapLongLinesInEdit={wrapLongLinesInEdit}
+            wrapLongLinesInView={wrapLongLinesInView}
           />
         )}
       </div>
+
+      {/* Status bar (only in edit mode) */}
+      {activeMode === "edit" && (
+        <JsonEditorStatusBar
+          cursorPosition={editor.cursorPosition}
+          characterCount={editor.content.length}
+          validationError={
+            showValidationErrorInStatusBar ? editor.validationError : null
+          }
+        />
+      )}
+    </div>
+  );
+
+  return (
+    <ErrorBoundary fallback={<JsonEditorErrorFallback />}>
+      {fullscreen ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setFullscreenMode(null);
+          }}
+        >
+          <DialogContent
+            aria-describedby={undefined}
+            showCloseButton={false}
+            className="flex h-[90dvh] w-[90vw] max-w-none flex-col overflow-hidden p-0"
+            onOpenAutoFocus={(event) => {
+              const field =
+                event.currentTarget instanceof HTMLElement
+                  ? event.currentTarget.querySelector<HTMLElement>(
+                      '[contenteditable="true"], textarea',
+                    )
+                  : null;
+              if (field) {
+                event.preventDefault();
+                field.focus();
+              }
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              expandButton.current?.focus({ preventScroll: true });
+            }}
+          >
+            <DialogTitle className="sr-only">Edit JSON</DialogTitle>
+            {panel}
+          </DialogContent>
+        </Dialog>
+      ) : (
+        panel
+      )}
     </ErrorBoundary>
   );
 }

@@ -1,3 +1,7 @@
+import {
+  PayloadStringFolds,
+  usePayloadStringFolds,
+} from "@/components/ui/json-editor/payload-string";
 import { useJsonTreeState } from "@/components/ui/json-editor/use-json-tree-state";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
@@ -29,10 +33,8 @@ export function FullPayloadPane({
   hasPayload: boolean;
   tree?: boolean;
 }) {
-  const { collapsedPaths, expandAll, collapseAll } = useJsonTreeState({
-    value,
-    defaultExpandDepth: tree ? 2 : undefined,
-  });
+  const { collapsedPaths, expandAll, collapseAll } = useJsonTreeState();
+  const stringFolds = usePayloadStringFolds();
   const [copyFailed, setCopyFailed] = useState(false);
   const [search, setSearch] = useState({ source, query: "", index: 0 });
   const payloadChanged = search.source !== source;
@@ -100,47 +102,59 @@ export function FullPayloadPane({
             </button>
           ) : null}
         </div>
-        <span
-          className="min-w-14 text-center text-xs text-muted-foreground"
-          aria-live="polite"
-        >
-          {matches.length
-            ? `${activeIndex + 1} of ${matches.length}`
-            : query.trim()
-              ? "0 matches"
-              : ""}
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 w-7 p-0"
-          disabled={!matches.length}
-          onClick={() => move(-1)}
-          aria-label="Previous match"
-          title="Previous match"
-        >
-          <ChevronUp className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 w-7 p-0"
-          disabled={!matches.length}
-          onClick={() => move(1)}
-          aria-label="Next match"
-          title="Next match"
-        >
-          <ChevronDown className="h-4 w-4" aria-hidden="true" />
-        </Button>
+        {query.trim() && (
+          <span
+            className="min-w-14 text-center text-xs text-muted-foreground"
+            aria-live="polite"
+          >
+            {matches.length
+              ? `${activeIndex + 1} of ${matches.length}`
+              : "0 matches"}
+          </span>
+        )}
+        {matches.length > 1 && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              onClick={() => move(-1)}
+              aria-label="Previous match"
+              title="Previous match"
+            >
+              <ChevronUp className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              onClick={() => move(1)}
+              aria-label="Next match"
+              title="Next match"
+            >
+              <ChevronDown className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </>
+        )}
         {tree && !query.trim() && (
           <>
-            <Button size="sm" variant="ghost" onClick={expandAll}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                expandAll();
+                stringFolds.setAll(false);
+              }}
+            >
               Expand all
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => collapseAll(value)}
+              onClick={() => {
+                collapseAll(value);
+                stringFolds.setAll(true);
+              }}
             >
               Collapse all
             </Button>
@@ -172,17 +186,19 @@ export function FullPayloadPane({
           }
           data-testid="raw-payload-document"
         >
-          <JsonEditor
-            allowMaximize={!tree}
-            collapsedPaths={collapsedPaths}
-            value={value}
-            viewOnly
-            showLineNumbers
-            collapsible={tree && !query.trim()}
-            wrapLongLinesInView
-            height="100%"
-            searchMatches={searchMatches}
-          />
+          <PayloadStringFolds.Provider value={tree ? stringFolds : null}>
+            <JsonEditor
+              allowMaximize={!tree}
+              collapsedPaths={collapsedPaths}
+              value={value}
+              viewOnly
+              showLineNumbers
+              collapsible={tree && !query.trim()}
+              wrapLongLinesInView
+              height="100%"
+              searchMatches={searchMatches}
+            />
+          </PayloadStringFolds.Provider>
         </div>
       ) : (
         <div
