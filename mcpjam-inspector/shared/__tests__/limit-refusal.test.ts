@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ASK_OWNER_EMAIL_NOTICE,
+  buildLimitCopyMessage,
   formatWaitDuration,
   isByokEligible,
   resolveLimitPresentation,
@@ -290,5 +292,79 @@ describe("resolveLimitPresentation", () => {
       activity: "playground",
     });
     expect(playgroundOwner.primaryMove?.action).toBe("use_byok");
+  });
+
+  it("maps Free members to Request upgrade (never Request credits) and appends the email notice", () => {
+    const res = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "free",
+      role: "member",
+      activity: "evaluate",
+    });
+    expect(res.primaryMove?.action).toBe("ask_owner");
+    expect(res.primaryMove?.label).toBe("Request upgrade");
+    expect(res.secondaryMove?.action).toBe("copy_message");
+    expect(res.whatHappened).toContain(ASK_OWNER_EMAIL_NOTICE);
+  });
+
+  it("handles Enterprise owners and members across credits, plan_limit, and spend_budget", () => {
+    const entOwner = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "enterprise",
+      role: "owner",
+      activity: "swarms",
+    });
+    expect(entOwner.primaryMove?.action).toBe("contact_support");
+    expect(entOwner.secondaryMove?.action).toBe("view_usage");
+
+    const entMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "enterprise",
+      role: "member",
+      activity: "swarms",
+    });
+    expect(entMember.primaryMove?.action).toBe("ask_owner");
+    expect(entMember.primaryMove?.label).toBe("Request credits");
+    expect(entMember.secondaryMove?.action).toBe("copy_message");
+    expect(entMember.whatHappened).toContain(ASK_OWNER_EMAIL_NOTICE);
+  });
+
+  it("keeps P2 headline as Auto-reload is paused and keeps spend_budget distinct from Out of MCPJam credits", () => {
+    const declined = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "auto_topup_declined",
+        title: "Out of MCPJam credits",
+      },
+      { plan: "pro", role: "owner", activity: "playground" },
+    );
+    expect(declined.title).toBe("Auto-reload is paused");
+    expect(declined.primaryMove?.label).toBe("Update card");
+    expect(declined.secondaryMove).toBeNull();
+
+    const spendCap = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+        category: "spend_budget",
+        title: "Out of MCPJam credits",
+      },
+      { plan: "enterprise", role: "owner", activity: "evaluate" },
+    );
+    expect(spendCap.title).toBe("Organization spend limit reached");
+    expect(spendCap.primaryMove?.action).toBe("contact_support");
+    expect(spendCap.secondaryMove?.action).toBe("view_usage");
+  });
+
+  it("builds scenario-specific Copy message strings", () => {
+    expect(buildLimitCopyMessage(CREDITS_REFUSAL, { plan: "free" })).toContain(
+      "upgrade our plan to Pro",
+    );
+    expect(buildLimitCopyMessage(CREDITS_REFUSAL, { plan: "pro" })).toContain(
+      "add credits or update our plan",
+    );
+    expect(
+      buildLimitCopyMessage({
+        ...CREDITS_REFUSAL,
+        code: "auto_topup_declined",
+      }),
+    ).toContain("auto-reload card was declined");
   });
 });
