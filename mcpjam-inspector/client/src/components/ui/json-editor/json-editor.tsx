@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/clipboard";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { expandJsonStringsInValue, useJsonEditor } from "./use-json-editor";
+import { JsonFullscreenButton } from "./json-fullscreen-button";
 import { JsonEditorView } from "./json-editor-view";
 import { JsonEditorEdit } from "./json-editor-edit";
 import { CodeMirrorJsonEditor } from "./codemirror-json-editor";
@@ -49,6 +50,7 @@ export function JsonEditor(props: JsonEditorProps) {
 }
 
 function ViewOnlyJson({
+  allowMaximize = true,
   value,
   expandJsonStrings = false,
   className,
@@ -71,6 +73,7 @@ function ViewOnlyJson({
   return (
     <ErrorBoundary fallback={<JsonEditorErrorFallback />}>
       <JsonEditorView
+        allowMaximize={allowMaximize}
         value={viewValue}
         className={className}
         height={height ?? "100%"}
@@ -98,7 +101,7 @@ function EditableJsonEditor({
   readOnly = false,
   showModeToggle = true,
   showToolbar = true,
-  allowMaximize = false,
+  allowMaximize = true,
   height,
   maxHeight,
   className,
@@ -128,7 +131,6 @@ function EditableJsonEditor({
   // Always call hooks to preserve hook order even in viewOnly mode
   const [internalMode, setInternalMode] = useState<JsonEditorMode>("view");
   const mode = readOnly ? "view" : (controlledMode ?? internalMode);
-  const [isMaximized, setIsMaximized] = useState(false);
 
   // Editor hook for edit mode
   const editor = useJsonEditor({
@@ -227,56 +229,34 @@ function EditableJsonEditor({
     onModeChange?.("view");
   }, [hasUnsavedChanges, editor, onModeChange]);
 
-  const toggleMaximize = useCallback(() => {
-    setIsMaximized((prev) => !prev);
-  }, []);
-
-  // Lightweight render path for view-only mode (after all hooks to preserve hook order)
   if (viewOnly) {
     return (
-      <ErrorBoundary fallback={<JsonEditorErrorFallback />}>
-        <JsonEditorView
-          value={viewValue}
-          className={className}
-          height={height ?? "100%"}
-          maxHeight={maxHeight}
-          collapsible={collapsible}
-          defaultExpandDepth={defaultExpandDepth}
-          collapsedPaths={collapsedPaths}
-          onCollapseChange={onCollapseChange}
-          showLineNumbers={showLineNumbers}
-          searchMatches={searchMatches}
-          collapseStringsAfterLength={collapseStringsAfterLength}
-          wrapLongLinesInView={wrapLongLinesInView}
-        />
-      </ErrorBoundary>
+      <ViewOnlyJson
+        value={viewValue}
+        allowMaximize={allowMaximize}
+        className={className}
+        height={height}
+        maxHeight={maxHeight}
+        collapsible={collapsible}
+        defaultExpandDepth={defaultExpandDepth}
+        collapsedPaths={collapsedPaths}
+        onCollapseChange={onCollapseChange}
+        showLineNumbers={showLineNumbers}
+        searchMatches={searchMatches}
+        collapseStringsAfterLength={collapseStringsAfterLength}
+        wrapLongLinesInView={wrapLongLinesInView}
+      />
     );
   }
-
-  // Calculate container styles
-  const containerStyle: React.CSSProperties = isMaximized
-    ? {
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 50,
-      }
-    : {
-        height: height ?? "100%",
-        maxHeight: maxHeight ?? "none",
-      };
 
   return (
     <ErrorBoundary fallback={<JsonEditorErrorFallback />}>
       <div
         className={cn(
           "flex flex-col rounded-lg bg-background overflow-hidden",
-          isMaximized && "rounded-none",
           className,
         )}
-        style={containerStyle}
+        style={{ height: height ?? "100%", maxHeight }}
       >
         {/* Toolbar */}
         {showToolbar && (
@@ -291,9 +271,11 @@ function EditableJsonEditor({
             onRedo={editor.redo}
             canUndo={editor.canUndo}
             canRedo={editor.canRedo}
-            isMaximized={isMaximized}
-            onToggleMaximize={toggleMaximize}
-            allowMaximize={allowMaximize}
+            fullscreenAction={
+              allowMaximize && mode === "view" && (
+                <JsonFullscreenButton value={viewValue} />
+              )
+            }
             isValid={editor.isValid}
             leftContent={toolbarLeftContent}
             rightContent={toolbarRightContent}
@@ -305,6 +287,7 @@ function EditableJsonEditor({
         <div className="flex-1 min-h-0 h-full">
           {mode === "view" ? (
             <JsonEditorView
+              allowMaximize={allowMaximize && !showToolbar}
               value={viewValue}
               height={height ?? "100%"}
               collapsible={collapsible}
@@ -326,7 +309,7 @@ function EditableJsonEditor({
               onEscape={handleEscape}
               isValid={editor.isValid}
               height={height ?? "100%"}
-              maxHeight={isMaximized ? undefined : maxHeight}
+              maxHeight={maxHeight}
               showLineNumbers={showLineNumbers}
               wrapLongLines={wrapLongLinesInEdit}
             />
@@ -340,7 +323,7 @@ function EditableJsonEditor({
               onEscape={handleEscape}
               isValid={editor.isValid}
               height={height ?? "100%"}
-              maxHeight={isMaximized ? undefined : maxHeight}
+              maxHeight={maxHeight}
               showLineNumbers={showLineNumbers}
               wrapLongLinesInEdit={wrapLongLinesInEdit}
               wrapLongLinesInView={wrapLongLinesInView}

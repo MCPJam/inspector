@@ -7,8 +7,6 @@ import {
   Copy,
   Undo2,
   Redo2,
-  Maximize2,
-  Minimize2,
   Check,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -32,9 +30,7 @@ interface JsonEditorToolbarProps {
   onRedo?: () => void;
   canUndo?: boolean;
   canRedo?: boolean;
-  isMaximized?: boolean;
-  onToggleMaximize?: () => void;
-  allowMaximize?: boolean;
+  fullscreenAction?: ReactNode;
   isValid?: boolean;
   className?: string;
   /** Custom content to render on the left side of the toolbar */
@@ -65,9 +61,7 @@ export function JsonEditorToolbar({
   onRedo,
   canUndo = false,
   canRedo = false,
-  isMaximized = false,
-  onToggleMaximize,
-  allowMaximize = false,
+  fullscreenAction,
   isValid = true,
   className,
   leftContent,
@@ -226,32 +220,7 @@ export function JsonEditorToolbar({
           </TooltipContent>
         </Tooltip>
 
-        {allowMaximize && (
-          <>
-            <div className="w-px h-4 bg-border mx-1" />
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={onToggleMaximize}
-                  className="h-7 w-7 p-0 transition-all duration-200 hover:scale-105"
-                >
-                  {isMaximized ? (
-                    <Minimize2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                <p>{isMaximized ? "Exit fullscreen" : "Fullscreen"}</p>
-              </TooltipContent>
-            </Tooltip>
-          </>
-        )}
-
+        {fullscreenAction}
         {rightContent && (
           <>
             <div className="w-px h-4 bg-border mx-1" />

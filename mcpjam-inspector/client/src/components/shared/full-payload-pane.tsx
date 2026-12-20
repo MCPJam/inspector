@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { JsonEditor } from "@/components/ui/json-editor";
-import { CopyValueButton } from "@/components/connection/shared/CopyValueButton";
+import { CopyValueButton } from "@/components/ui/copy-value-button";
 type Match = { start: number; end: number; index: number; active: boolean };
 function findMatches(source: string, query: string): Match[] {
   if (!query || query.includes("\n")) return [];
@@ -33,6 +33,7 @@ export function FullPayloadPane({
     value,
     defaultExpandDepth: tree ? 2 : undefined,
   });
+  const [copyFailed, setCopyFailed] = useState(false);
   const [search, setSearch] = useState({ source, query: "", index: 0 });
   const payloadChanged = search.source !== source;
   if (payloadChanged) setSearch({ source, query: "", index: 0 });
@@ -149,10 +150,16 @@ export function FullPayloadPane({
           <CopyValueButton
             value={source}
             subject="full payload"
+            onCopyResult={(success) => setCopyFailed(!success)}
             label="Copy JSON"
           />
         ) : null}
       </div>
+      {copyFailed && (
+        <p role="alert" className="text-xs text-destructive">
+          Could not copy JSON. Select the text and copy it manually.
+        </p>
+      )}
       {hasPayload ? (
         <div
           ref={documentRef}
@@ -166,6 +173,7 @@ export function FullPayloadPane({
           data-testid="raw-payload-document"
         >
           <JsonEditor
+            allowMaximize={!tree}
             collapsedPaths={collapsedPaths}
             value={value}
             viewOnly

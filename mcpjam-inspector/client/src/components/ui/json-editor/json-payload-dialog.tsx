@@ -5,26 +5,20 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
-import {
-  describeTruncatedRpcPayload,
-  isTruncatedRpcPayload,
-} from "@/shared/rpc-log-truncation";
-import { FullPayloadPane } from "./shared/full-payload-pane";
+import { FullPayloadPane } from "@/components/shared/full-payload-pane";
 
-export function RpcPayloadDialog({
+export function JsonPayloadDialog({
   title,
-  request,
-  server,
-  timestamp,
+  description,
+  notice,
   payload,
   trigger,
   onClose,
 }: {
   title: string;
-  request: boolean;
-  server: string;
-  timestamp: string;
-  payload: object;
+  description?: string;
+  notice?: string;
+  payload: unknown;
   trigger: HTMLButtonElement;
   onClose: () => void;
 }) {
@@ -45,9 +39,11 @@ export function RpcPayloadDialog({
       }}
     >
       <DialogContent
-        className="flex h-[calc(100dvh-2rem)] max-w-none flex-col gap-3 overflow-hidden p-4 data-[state=open]:zoom-in-50 motion-reduce:animate-none"
+        data-ph-no-capture
+        onClick={(event) => event.stopPropagation()}
+        className="flex h-[80dvh] w-[80vw] max-w-none flex-col gap-3 overflow-hidden p-4 data-[state=open]:zoom-in-50 motion-reduce:animate-none"
         style={{
-          transformOrigin: `${origin.left - 16}px ${origin.top - 16}px`,
+          transformOrigin: `calc(${origin.left}px - 10vw) calc(${origin.top}px - 10dvh)`,
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -56,17 +52,15 @@ export function RpcPayloadDialog({
       >
         <div className="min-w-0 pr-8">
           <DialogTitle className="truncate font-mono text-sm">
-            {request ? "Request" : "Response"} · {title}
+            {title}
           </DialogTitle>
-          <DialogDescription className="truncate text-xs">
-            {server} · {new Date(timestamp).toLocaleTimeString()}
+          <DialogDescription
+            className={description ? "truncate text-xs" : "sr-only"}
+          >
+            {description ?? "Search, expand, or copy JSON."}
           </DialogDescription>
         </div>
-        {isTruncatedRpcPayload(payload) && (
-          <p className="text-xs text-muted-foreground">
-            {describeTruncatedRpcPayload(payload)}
-          </p>
-        )}
+        {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
         {source ? (
           <FullPayloadPane tree source={source} value={payload} hasPayload />
         ) : (

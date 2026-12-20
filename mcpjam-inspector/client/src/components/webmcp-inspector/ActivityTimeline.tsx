@@ -1,3 +1,4 @@
+import { JsonEditor } from "@/components/ui/json-editor";
 import { useMemo, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -305,9 +306,9 @@ function ActivityDetail({ entry }: { entry: WebMcpActivityEntry }) {
       );
     default:
       return (
-        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 text-[11px]">
-          {JSON.stringify(activityPayload(entry), null, 2)}
-        </pre>
+        <div className="max-h-56 overflow-auto rounded border bg-muted/40 text-[11px]">
+          <JsonEditor viewOnly value={activityPayload(entry)} height="auto" showLineNumbers={false} />
+        </div>
       );
   }
 }
@@ -337,9 +338,13 @@ function Payload({
         {truncated ? ` · truncated${bytes ? ` from ${bytes} bytes` : ""}` : ""}
       </p>
       {/* Text, never markup: page output is untrusted. */}
-      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 text-[11px]">
-        {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
-      </pre>
+      <div className="max-h-56 overflow-auto rounded border bg-muted/40 text-[11px]">
+        {typeof value === "string" ? (
+          <pre className="whitespace-pre-wrap break-words p-2">{value}</pre>
+        ) : (
+          <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
+        )}
+      </div>
     </div>
   );
 }

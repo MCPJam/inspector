@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Open a request or response from the traffic log in a near-fullscreen dialog to search, expand, and copy its JSON.
+Expand JSON in Inspector, including requests and responses in the traffic log, to search, fold, and copy it in a near-fullscreen dialog.

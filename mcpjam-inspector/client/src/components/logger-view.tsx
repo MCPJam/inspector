@@ -7,7 +7,7 @@ import {
   Trash2,
   Download,
 } from "lucide-react";
-import { RpcPayloadDialog } from "./rpc-payload-dialog";
+import { JsonPayloadDialog } from "./ui/json-editor/json-payload-dialog";
 import { LogRow } from "@/components/ui/log-row";
 import { LogToolbar } from "@/components/ui/log-toolbar";
 import { JsonEditor } from "@/components/ui/json-editor";
@@ -1119,6 +1119,7 @@ export function LoggerView({
                           value={normalizePayload(it.payload) as object}
                           readOnly
                           showToolbar={false}
+                          allowMaximize={it.source !== "mcp-server"}
                           collapsible
                           defaultExpandDepth={2}
                           collapseStringsAfterLength={100}
@@ -1150,11 +1151,12 @@ export function LoggerView({
         )}
       </div>
       {preview && (
-        <RpcPayloadDialog
-          title={preview.item.method}
-          request={preview.item.direction === "SEND"}
-          server={getDisplayServerLabel(preview.item)}
-          timestamp={preview.item.timestamp}
+        <JsonPayloadDialog
+          title={`${preview.item.direction === "SEND" ? "Request" : "Response"} · ${preview.item.method}`}
+          description={`${getDisplayServerLabel(preview.item)} · ${new Date(preview.item.timestamp).toLocaleTimeString()}`}
+          notice={isTruncatedRpcPayload(preview.item.payload)
+            ? describeTruncatedRpcPayload(preview.item.payload)
+            : undefined}
           payload={normalizePayload(preview.item.payload)}
           trigger={preview.trigger}
           onClose={() => setPreview(null)}
