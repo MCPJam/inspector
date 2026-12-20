@@ -35,7 +35,7 @@ export function JsonFullscreenButton({
         type="button"
         variant="ghost"
         size="sm"
-        title="View full screen"
+        title="Expand to fullscreen"
         aria-label="Expand JSON"
         aria-haspopup="dialog"
         className={cn(

@@ -41,6 +41,25 @@ it.each([
   expect(button).toHaveFocus();
 });
 
+it("returns to the original preview when JSON formatting fails", async () => {
+  const user = userEvent.setup();
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  render(
+    <ExpandableJsonBlock value={circular}>
+      <pre>Original preview</pre>
+    </ExpandableJsonBlock>,
+  );
+  const trigger = screen.getByLabelText("Expand JSON");
+  await user.click(trigger);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t display this data as JSON. Press Esc to return to the original view.",
+  );
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).toHaveFocus();
+});
+
 it("keeps the parent dialog open and the original snapshot while streaming", async () => {
   const user = userEvent.setup();
   const view = (n: number) => (

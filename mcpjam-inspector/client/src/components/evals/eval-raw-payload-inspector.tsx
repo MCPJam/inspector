@@ -103,7 +103,7 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
           </Tabs>
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-border/40 bg-background/50 p-4 text-sm text-muted-foreground" role="status">
-            {hasPayload ? "This payload has no top-level keys." : "No stored payload is available."}
+            {hasPayload ? "This payload has no top-level keys." : "No saved JSON to show."}
           </div>
         )}
       </TabsContent>

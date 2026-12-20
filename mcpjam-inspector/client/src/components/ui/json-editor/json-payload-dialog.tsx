@@ -64,7 +64,9 @@ export function JsonPayloadDialog({
         {source ? (
           <FullPayloadPane tree source={source} value={payload} hasPayload />
         ) : (
-          <p role="alert">This payload could not be formatted as JSON.</p>
+          <p role="alert">
+            Couldn’t display this data as JSON. Press Esc to return to the original view.
+          </p>
         )}
       </DialogContent>
     </Dialog>

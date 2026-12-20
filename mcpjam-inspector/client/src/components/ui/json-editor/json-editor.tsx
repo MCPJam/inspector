@@ -303,7 +303,7 @@ function EditableJsonEditor({
         variant="ghost"
         size="sm"
         aria-label={fullscreen ? "Exit fullscreen" : "Expand JSON editor"}
-        title={fullscreen ? "Exit fullscreen" : "Edit full screen"}
+        title={fullscreen ? "Exit fullscreen" : "Expand to fullscreen"}
         aria-haspopup={fullscreen ? undefined : "dialog"}
         className={cn(
           "size-7 shrink-0 p-0 text-muted-foreground hover:text-foreground",

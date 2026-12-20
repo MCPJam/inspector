@@ -103,7 +103,7 @@ describe("LoggerView hosted rpc logs", () => {
     });
     render(<LoggerView />);
     const row = screen.getByRole("button", { name: /tools\/list/ });
-    expect(screen.queryByTitle("View full screen")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Expand JSON" })).toBeNull();
     await user.click(row);
     const trigger = screen.getByRole("button", { name: "Expand JSON" });
     await user.click(trigger);

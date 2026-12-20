@@ -166,7 +166,7 @@ export function FullPayloadPane({
       </div>
       {copyFailed && (
         <p role="alert" className="text-xs text-destructive">
-          Could not copy JSON. Select the text and copy it manually.
+          Couldn’t copy JSON. Select the text and copy it manually.
         </p>
       )}
       {hasPayload ? (
@@ -201,7 +201,7 @@ export function FullPayloadPane({
           className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-border/40 bg-background/50 p-4 text-sm text-muted-foreground"
           role="status"
         >
-          No stored payload is available.
+          No saved JSON to show.
         </div>
       )}
     </>
