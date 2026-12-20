@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { EventsFeedEntryView } from "@/shared/events-api";
 import type { EventsBrowseTab } from "./EventsSidebar";
 
@@ -51,11 +51,11 @@ function restore(key: string | null): Selection {
   try {
     const saved: unknown = JSON.parse(value);
     if (!Array.isArray(saved)) return fallback;
-    const [tab, id] = saved;
+    const [tab, id, showDetails = true] = saved;
     if (tab !== "events" && tab !== "subscriptions" && tab !== "occurrences")
       return fallback;
     return typeof id === "string"
-      ? { tab, items: { [tab]: id }, showDetails: true }
+      ? { tab, items: { [tab]: id }, showDetails: showDetails === true }
       : { tab, items: {}, showDetails: false };
   } catch {
     return fallback;
@@ -76,16 +76,27 @@ export function useEventsSelection(
     setState({ server, ...restore(key) });
   }
 
+  // An async subscription can finish after navigation or unmount.
+  const current = useRef<typeof state | null>(null);
+  useLayoutEffect(() => {
+    current.current = state;
+    return () => {
+      current.current = null;
+    };
+  }, [state]);
+
   function select(tab: EventsBrowseTab, id?: string | null) {
+    if (current.current !== state) return;
     const items =
       id === undefined
         ? state.items
         : { ...state.items, [tab]: id ?? undefined };
-    setState({ server, tab, items, showDetails: !!id });
+    const showDetails = !!id;
+    setState({ server, tab, items, showDetails });
     if (!key || !scope || !serverName) return;
     try {
       // Keep other tabs' choices in memory. Persist only the active one.
-      localStorage.setItem(key, JSON.stringify([tab, items[tab]]));
+      localStorage.setItem(key, JSON.stringify([tab, items[tab], showDetails]));
       localStorage.setItem(scope, serverName);
     } catch {
       // Storage may be disabled or full. The current selection still works.

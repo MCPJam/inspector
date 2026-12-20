@@ -999,6 +999,44 @@ describe("EventsTab (local)", () => {
     },
   );
 
+  it("keeps the mobile list open when a previously selected event is retained", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    const tab = (
+      <EventsTab serverConfig={serverConfig()} serverName={SERVER} localProjectId="project-a" />
+    );
+    const first = render(tab);
+    await openEventType("issue.created");
+    fireEvent.click(screen.getByRole("tab", { name: /^Occurrences/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Events/ }));
+    expect(screen.getByTestId("mobile-selection")).toBeEmptyDOMElement();
+    first.unmount();
+
+    render(tab);
+    await screen.findByRole("heading", { name: "issue.created" });
+    expect(screen.getByTestId("mobile-selection")).toBeEmptyDOMElement();
+  });
+
+  it("ignores a late subscription selection after switching servers", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([{ name: "tick", delivery: ["poll"] }]));
+    const pending = Promise.withResolvers<EventsSubscriptionView>();
+    mockCreateLocal.mockReturnValueOnce(pending.promise);
+    const tab = (server: string) => (
+      <EventsTab serverConfig={serverConfig()} serverName={server} localProjectId="project-a" />
+    );
+    const view = render(tab(SERVER));
+    await openEventType("tick");
+    fireEvent.click(subscribeButton());
+    await waitFor(() => expect(mockCreateLocal).toHaveBeenCalledTimes(1));
+    view.rerender(tab("other"));
+    await openEventType("tick");
+    await act(async () => {
+      pending.resolve(subscriptionView({ eventName: "tick", mode: "poll" }));
+      await pending.promise;
+    });
+    expect(lastEventsServer(actor, "project-a", false)).toBe("other");
+    expect(screen.getByTestId("mobile-selection")).toHaveTextContent("tick");
+  });
+
   it("reopens the selected event type without subscribing or restoring it after removal", async () => {
     mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
     const tab = <EventsTab serverConfig={serverConfig()} serverName={SERVER} localProjectId="project-a" />;
