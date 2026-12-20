@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import type {
   LimitActivity,
   LimitRefusal,
@@ -7,6 +8,7 @@ import { LimitNotice } from "@/components/billing/LimitNotice";
 import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
+import { AppRouteReactContext } from "@/lib/app-route-context";
 
 export interface SurfaceLimitNoticeProps {
   refusal: LimitRefusal;
@@ -73,11 +75,21 @@ function SurfaceLimitNoticeBillingAware(props: SurfaceLimitNoticeProps) {
 }
 
 export function SurfaceLimitNotice(props: SurfaceLimitNoticeProps) {
-  const fallback = <SurfaceLimitNoticePlain {...props} />;
-  if (!props.organizationId) return fallback;
+  const routeContext = useContext(AppRouteReactContext);
+  const routeOrgId =
+    typeof routeContext?.activeOrganizationId === "string"
+      ? routeContext.activeOrganizationId
+      : null;
+  const effectiveOrgId = props.organizationId ?? routeOrgId;
+  const resolvedProps =
+    effectiveOrgId !== props.organizationId
+      ? { ...props, organizationId: effectiveOrgId }
+      : props;
+  const fallback = <SurfaceLimitNoticePlain {...resolvedProps} />;
+  if (!effectiveOrgId) return fallback;
   return (
     <ErrorBoundary fallback={fallback}>
-      <SurfaceLimitNoticeBillingAware {...props} />
+      <SurfaceLimitNoticeBillingAware {...resolvedProps} />
     </ErrorBoundary>
   );
 }
