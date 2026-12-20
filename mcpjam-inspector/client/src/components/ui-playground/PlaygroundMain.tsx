@@ -7,7 +7,6 @@ import {
 } from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
-import { useEventSwitch } from "@/components/playground/events/event-return";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { capturesModelDispatch, HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
@@ -164,7 +163,6 @@ import {
   FormEvent,
   useState,
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useCallback,
   useMemo,
@@ -354,7 +352,6 @@ import { clientDisplayName } from "@/lib/client-display-name";
 import {
   chipClientLimit,
   paneHostId,
-  paneTargetKey,
   promoteLeadPane,
   singleChatPanes,
   type ComparePaneTarget,
@@ -2761,22 +2758,15 @@ export function PlaygroundMain({
     result.status === "ready" ? [result.column] : [],
   );
   const skillsSection = useComparePaneSkillsSection(paneMember ? convexProjectId : null, environmentsEnabled);
-  const { confirmSwitch: confirmEventSwitch, reset: resetEventReturns, keep: keepPaneEvents } = useEventSwitch();
-  const switchingEventClient = useRef<{ row: string; hostId: string; chat: string } | null>(null);
   // A pane on a new target starts a new conversation.
   const handlePaneTarget = useCallback(
     (paneId: string, target: ComparePaneTarget) => {
-      const { clients, environments } = compareEnvironments.targets;
-      const options = target.kind === "host" ? clients : environments;
-      const to = options.find((item) => paneTargetKey(item.target) === paneTargetKey(target))?.label;
-      confirmEventSwitch(paneId, target, to ?? "another client", () => {
-        delete compareTranscriptsRef.current[
-          `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
-        ];
-        setPaneTarget(paneId, target);
-      });
+      delete compareTranscriptsRef.current[
+        `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
+      ];
+      setPaneTarget(paneId, target);
     },
-    [activeProjectId, multiModelSessionGeneration, setPaneTarget, confirmEventSwitch, compareEnvironments.targets],
+    [activeProjectId, multiModelSessionGeneration, setPaneTarget],
   );
   const connectedServerNames = useMemo(
     () =>
@@ -2861,14 +2851,7 @@ export function PlaygroundMain({
   const selectedComparePaneId = useComparePaneStore(
     (state) => state.selectedPaneId ?? state.panes[0]?.paneId ?? null,
   );
-  const clientTranscriptKey = (id: string) =>
-    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const compareHandoff = useCompareEnvironmentHandoff({
-    onKeepHost: (paneId, hostId) => {
-      if (!isMultiHostMode || !keepPaneEvents(paneId, hostId)) return;
-      const transcript = compareTranscriptsRef.current[clientTranscriptKey(paneId)];
-      void startChatWithMessages(cloneUiMessages(transcript ?? []));
-    },
     panes: comparePanes,
     restorePanes,
     setSelectedHostIds,
@@ -3102,6 +3085,8 @@ export function PlaygroundMain({
     [],
   );
 
+  const clientTranscriptKey = (id: string) =>
+    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const handleClientTranscriptSync = useCallback(
     (id: string, transcript: UIMessage[]) => {
       compareTranscriptsRef.current[`host:${activeProjectId}:${multiModelSessionGeneration}:${id}`] =
@@ -4675,14 +4660,13 @@ export function PlaygroundMain({
   }, [availableModels, chatSessionId, selectedModel, setSelectedModel]);
 
   const resetMultiModelSessions = useCallback(() => {
-    resetEventReturns();
     clearComparisonAuthRecovery();
     setComparisonRecovery(null);
     setComparisonRecoveryRequested(false);
     clearMultiModelUiState();
     compareTranscriptsRef.current = {};
     setMultiModelSessionGeneration((previous) => previous + 1);
-  }, [clearMultiModelUiState, resetEventReturns]);
+  }, [clearMultiModelUiState]);
 
   const handleNewChat = useCallback(
     async (options?: { shared?: boolean; isCurrent?: () => boolean }) => {
@@ -5025,22 +5009,9 @@ export function PlaygroundMain({
     }
   }, [traceViewsSupported]);
 
-  const detachSwitchedClient = useEffectEvent(() => {
-    // A client switch can mint an empty chat while the previous history row
-    // is still selected. Its pre-send check would discard the first event.
-    const previous = switchingEventClient.current;
-    switchingEventClient.current = null;
-    if (previous && previous.hostId === previewedHostId &&
-        previous.row === activeHistorySessionId && previous.chat !== chatSessionId &&
-        isThreadEmpty && !viewingHistoryReplay) {
-      detachHistorySession("", { silent: true });
-    }
-  });
-
   useEffect(() => {
     setTraceViewMode("chat");
     setPreludeTraceExecutions([]);
-    detachSwitchedClient();
   }, [chatSessionId]);
 
   // Keyboard shortcut for clear chat (Cmd/Ctrl+Shift+K)
@@ -5558,14 +5529,13 @@ export function PlaygroundMain({
 
   usePublishEventAgent({
     scope: `${chatSessionId}:${selectedModel ? modelRowKey(selectedModel) : ""}:${previewedHostId ?? ""}`,
-    isBusy: () => isStreamingActive || isPreparingServerForSend || readAppMessageReplyState?.() === "busy",
     blockedReason: !isSessionBootstrapComplete ||
       !isSelectedModelResolved || previewedHostLoading || restoringAdhoc
       ? "Wait for the agent conversation to finish loading."
       : sendInColumn
       ? "Events can't run in a saved column. Open the multi-model session, then trigger the event again."
       : isStreamingActive || isPreparingServerForSend
-        ? "Wait for the current reply to finish before connecting an event."
+        ? "Event skipped while the agent is busy. Trigger it again when the turn finishes."
         : composerDisabled || sendBlocked || conversationSendBlockedRef.current
           ? "The conversation is not ready. Check the agent settings, then trigger the event again."
           : null,
@@ -7115,16 +7085,7 @@ export function PlaygroundMain({
           cloudProjectId: convexProjectId,
           currentHostId: previewedHostId ?? null,
           selectedHostIds,
-          onHostChange: (hostId: string) => {
-            const host = hostList.find((item) => item.hostId === hostId);
-            const to = host ? clientDisplayName(host) : "another client";
-            confirmEventSwitch("", { kind: "host", hostId }, to, (withEvents) => {
-              if (withEvents && activeHistorySessionId && !isCompareMode && !viewingHistoryReplay) {
-                switchingEventClient.current = { row: activeHistorySessionId, hostId, chat: chatSessionId };
-              }
-              setPreviewedHostId(hostId);
-            });
-          },
+          onHostChange: (hostId: string) => setPreviewedHostId(hostId),
           ...compareHandoff,
           // The saved lineup stays as it is for the Playground; this chip
           // shows only the one client this chat runs.

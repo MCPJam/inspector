@@ -11,7 +11,6 @@ import {
   useComparePaneStore,
   type ComparePaneOption,
 } from "@/stores/compare-pane-store";
-import { eventWatermark, useEventReturn } from "./event-return";
 import { useEventSource, type Listener } from "./event-source";
 import { eventServers, LIVE_EVENTS_UNAVAILABLE, readCatalog } from "./event-target";
 export {
@@ -28,6 +27,9 @@ import {
   hostedSubscriptionRowToView,
   type HostedEventSubscriptionRow,
   resolveHostedEventsServerId,
+  fetchLocalEventsFeed,
+  fetchEventsViewerToken,
+  fetchHostedEventsFeed,
 } from "@/lib/apis/mcp-events-api";
 import { logEventsFeedEntries } from "@/lib/events-traffic";
 import type {
@@ -136,6 +138,27 @@ export function useRuntime(
   const setupKey = JSON.stringify([
     scope, agentScope, catalogKey, pane?.events?.revision, suspended,
   ]);
+  useEffect(() => {
+    if (agentScope === undefined) return;
+    if (paneId) {
+      setBindings((previous) =>
+        previous.filter((binding) => binding.agentScope === agentScope),
+      );
+      return;
+    }
+    setBindings((previous) =>
+      previous.map((binding) =>
+        binding.enabled && binding.agentScope !== agentScope
+          ? {
+              ...binding,
+              enabled: false,
+              notice:
+                "Agent or conversation changed. Resume to connect this event here.",
+            }
+          : binding,
+      ),
+    );
+  }, [agentScope, paneId]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
   const [loading, setLoading] = useState(false);
   // A soft read: this list only refreshes the status of hosted connections.
@@ -271,12 +294,6 @@ export function useRuntime(
   useEffect(() => {
     alive.current = true;
     dispatcher.current?.activate();
-    const unsubscribe = useEventAgentBridge.subscribe((state, previous) => {
-      const id = current.current.paneId;
-      const next = id ? state.panes[id] : state.agent;
-      if (next && next !== (id ? previous.panes[id] : previous.agent))
-        dispatcher.current?.drain();
-    });
     // Bindings are foreground state only. The idempotent registry can return
     // shared subscriptions, so never remove them or create hosted trigger jobs.
     const stop = () => {
@@ -298,7 +315,6 @@ export function useRuntime(
     window.addEventListener("pagehide", stop);
     window.addEventListener("pageshow", restore);
     return () => {
-      unsubscribe();
       stop();
       window.removeEventListener("pagehide", stop);
       window.removeEventListener("pageshow", restore);
@@ -339,13 +355,20 @@ export function useRuntime(
     if (enabled && !suspended) void refreshCatalogs.current();
   }, [connectedServers, catalogKey, enabled, suspended]);
 
-  const watermark = () => eventWatermark(hosted, projectId);
-  const returnKey = useEventReturn(
-    projectId, activeHostId, pane, scope, agentScope,
-    enabled && !suspended && !!host && !host.missing &&
-      !pane?.events?.unavailable && !agent?.blockedReason,
-    hosted, setBindings,
-  );
+  const watermark = async () => {
+    const token =
+      hosted && projectId ? await fetchEventsViewerToken(projectId) : null;
+    let after = 0;
+    for (let page = 0; page < 100; page += 1) {
+      const result = token
+        ? await fetchHostedEventsFeed({ ...token, after })
+        : await fetchLocalEventsFeed(after, projectId);
+      if (result.nextAfter <= after) return after;
+      after = result.nextAfter;
+      if (result.entries.length === 0) return after;
+    }
+    throw new Error("The event feed is busy. Wait a moment and try again.");
+  };
 
   /**
    * The one create path. Connect event, the agent's subscribe and the agent's
@@ -727,8 +750,6 @@ export function useRuntime(
     return dispatcher.current?.dispatch(binding.id, entry, true) ?? false;
   };
   return {
-    returnKey,
-    targetId: JSON.stringify(pane?.environmentId ? [null, pane.environmentId] : [activeHostId, null]),
     projectId,
     host,
     hosted,

@@ -246,7 +246,7 @@ describe("mcpjam_subscribe_to_events", () => {
     expect(result.isError).toBeUndefined();
     expect(payload(result).subscription.status).toBe("connecting");
     expect(payload(result).message).toBe(
-      "Subscribed to flight.status_changed. It's connecting and switches to listening on its own. Once it's listening, new events start a turn here while this conversation is open in the Playground; events wait for the current reply to finish.",
+      "Subscribed to flight.status_changed. It's connecting and switches to listening on its own. Once it's listening, new events start a turn here while this conversation is open in the Playground; an event that arrives during another turn is skipped.",
     );
   });
 
@@ -269,7 +269,7 @@ describe("mcpjam_subscribe_to_events", () => {
     );
     expect(payload(result).subscription.status).toBe("listening");
     expect(payload(result).message).toBe(
-      "Subscribed to flight.status_changed. New events start a turn here while this conversation is open in the Playground; events wait for the current reply to finish.",
+      "Subscribed to flight.status_changed. New events start a turn here while this conversation is open in the Playground; an event that arrives during another turn is skipped.",
     );
   });
 
@@ -708,7 +708,7 @@ describe("one conversation's reach", () => {
     expect(runtime.edit).not.toHaveBeenCalled();
   });
 
-  it("tells the agent when a watch waits for a reply", async () => {
+  it("tells the agent when a watch can miss an event", async () => {
     const result = await runEventAgentTool(
       runtime,
       EVENT_AGENT_TOOL_NAMES.subscribe,
@@ -717,7 +717,7 @@ describe("one conversation's reach", () => {
     expect(payload(result).message).toContain(
       "while this conversation is open",
     );
-    expect(payload(result).message).toContain("wait for the current reply");
+    expect(payload(result).message).toContain("skipped");
   });
 });
 

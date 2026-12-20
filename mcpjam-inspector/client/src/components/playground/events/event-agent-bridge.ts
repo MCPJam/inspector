@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import type { EventAgent } from "./event-dispatch";
 
@@ -32,20 +32,9 @@ export function usePublishEventAgent(
 ) {
   const publish = useEventAgentBridge((state) => state.set);
   const { scope, blockedReason, send } = agent;
-  const busy = agent.isBusy?.() ?? false;
-  const check = useRef(agent.isBusy);
-  check.current = agent.isBusy;
   useEffect(() => {
     if (!enabled) return;
-    publish(
-      {
-        scope,
-        blockedReason,
-        send,
-        isBusy: check.current ? () => check.current?.() ?? false : undefined,
-      },
-      paneId,
-    );
+    publish({ scope, blockedReason, send }, paneId);
     return () => publish(null, paneId);
-  }, [scope, busy, blockedReason, send, publish, paneId, enabled]);
+  }, [scope, blockedReason, send, publish, paneId, enabled]);
 }

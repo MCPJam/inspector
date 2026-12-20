@@ -1,9 +1,6 @@
-import { toast } from "sonner";
 import { useComparePaneStore } from "@/stores/compare-pane-store";
-import { createMemoryRouter, RouterProvider, Outlet } from "react-router";
-import { EventReturnSession, useEventSwitch } from "../event-return";
 import { useEffect } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PlaygroundEventsProvider,
@@ -57,9 +54,7 @@ vi.mock("@/lib/apis/mcp-events-api", () => ({
 
 let runtime: NonNullable<ReturnType<typeof usePlaygroundEvents>> | null;
 let mounts = 0;
-let switchClient: ReturnType<typeof useEventSwitch>;
 function Consumer() {
-  switchClient = useEventSwitch();
   runtime = usePlaygroundEvents();
   useEffect(() => {
     mounts += 1;
@@ -418,28 +413,12 @@ describe("Compare conversation delivery", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
-  it("delivers immediately to the free pane and once to the busy pane after its reply", async () => {
-    const { one, two, selectSecond, deliver, publish } = open();
-    await act(add);
-    selectSecond();
-    await act(add);
-    act(() => publish({scope: "one", send: one, blockedReason: "Busy", isBusy: () => true}, first.paneId));
-    await deliver(43);
-    expect(one).not.toHaveBeenCalled();
-    expect(two).toHaveBeenCalledOnce();
-    act(() => publish({scope: "one", send: one, blockedReason: null}, first.paneId));
-    await waitFor(() => expect(one).toHaveBeenCalledOnce());
-    await deliver(43);
-    expect(one).toHaveBeenCalledOnce();
-    expect(two).toHaveBeenCalledOnce();
-  });
-
   it("does not let a busy or replaced chat block another subscriber", async () => {
     const {one, two, selectSecond, deliver, publish, store} = open();
     await act(add);
     selectSecond();
     await act(add);
-    act(() => publish({scope: "one", send: one, blockedReason: "Busy", isBusy: () => true}, first.paneId));
+    act(() => publish({scope: "one", send: one, blockedReason: "Busy"}, first.paneId));
     await deliver(43);
     expect(one).not.toHaveBeenCalled();
     expect(two).toHaveBeenCalledOnce();
@@ -463,191 +442,5 @@ describe("Compare conversation delivery", () => {
     await expect(pending).rejects.toThrow("client changed");
     expect(mocks.create).not.toHaveBeenCalled();
     expect(runtime?.bindings).toHaveLength(0);
-  });
-});
-
-describe("Automatic event responses", () => {
-  function setup() {
-    const router = createMemoryRouter([{
-      element: <EventReturnSession actor="user"><Outlet /></EventReturnSession>,
-      children: [
-        { path: "/", element: tree() },
-        { path: "/other", element: tree("other-host") },
-        { path: "/away", element: <p>Away</p> },
-      ],
-    }]);
-    render(<RouterProvider router={router} />);
-    return (path: string) => act(async () => { await router.navigate(path); });
-  }
-
-  async function leave(navigate: ReturnType<typeof setup>) {
-    await navigate("/away");
-    fireEvent.click(screen.getByRole("button", { name: "Leave Playground" }));
-    await screen.findByText("Away");
-  }
-
-  it("cancels leaving, then resumes without recreating subscriptions or replaying missed events", async () => {
-    const navigate = setup();
-    await act(add);
-    await navigate("/away");
-    expect(screen.getByRole("dialog", { name: "Leave Playground?" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(runtime!.bindings[0].enabled).toBe(true);
-    await leave(navigate);
-    mocks.watermark.mockResolvedValue({ entries: [], nextAfter: 78 });
-    await navigate("/");
-    await waitFor(() => expect(runtime!.bindings[0]).toMatchObject({
-      afterSeq: 78, enabled: true, instructions: "Report the ping",
-    }));
-    expect(mocks.create).toHaveBeenCalledOnce();
-    expect(mocks.mutation).not.toHaveBeenCalled();
-  });
-
-  it("saves an entirely paused chat without warning or re-enabling it", async () => {
-    const navigate = setup();
-    await act(add);
-    const id = runtime!.bindings[0].id;
-    await act(async () => { await runtime!.edit(id, { enabled: false }); });
-    await navigate("/away");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await screen.findByText("Away");
-    await navigate("/");
-    await waitFor(() => expect(runtime!.bindings[0]).toMatchObject({
-      id, enabled: false, pausedInChat: true, instructions: "Report the ping",
-    }));
-    expect(mocks.create).toHaveBeenCalledOnce();
-  });
-
-  it("explains a canceled switch if the conversation changed during confirmation", async () => {
-    setup();
-    await act(add);
-    const apply = vi.fn();
-    const error = vi.spyOn(toast, "error").mockReturnValue("notice");
-    try {
-      act(() => switchClient.confirmSwitch("", {kind: "host", hostId: "other"}, "Claude", apply));
-      act(() => useEventAgentBridge.getState().set({scope: "new", blockedReason: null, send: async () => true}));
-      fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
-      expect(apply).not.toHaveBeenCalled();
-      expect(error).toHaveBeenCalledWith(expect.stringContaining("chat changed"));
-    } finally {
-      error.mockRestore();
-    }
-  });
-
-  it("clears remembered instructions on a new chat without removing server subscriptions", async () => {
-    const navigate = setup();
-    await act(add);
-    act(() => switchClient.confirmSwitch("", {kind: "host", hostId: "other-host"}, "Claude", () => {}));
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
-    act(() => switchClient.reset());
-    act(() => useEventAgentBridge.getState().set({scope: "new", blockedReason: null, send: async () => true}));
-    await navigate("/away");
-    await navigate("/");
-    expect(runtime!.bindings).toHaveLength(0);
-    expect(mocks.mutation).not.toHaveBeenCalled();
-  });
-
-  it("keeps only the surviving host's subscription when Compare becomes a single chat", async () => {
-    const store = useComparePaneStore.getState();
-    const pane = { paneId: "a", label: "A", hostId: "default-host", environmentId: null,
-      serverNames: null, events: {client: {}, servers: ["demo"]} };
-    const publish = useEventAgentBridge.getState().set;
-    const agent = { scope: "a1", blockedReason: null, send: async () => true };
-    publish(agent, "a");
-    publish({...agent, scope: "b1"}, "b");
-    store.publishPanes([pane, {...pane, paneId:"b", hostId:"other"}]);
-    setup();
-    await act(add);
-    const id = runtime!.bindings[0].id;
-    act(() => store.selectPane("b"));
-    await act(add);
-    const send = vi.fn(async () => true);
-    act(() => {
-      expect(switchClient.keep("a", "other")).toBe(false);
-      expect(switchClient.keep("a", "default-host")).toBe(true);
-      publish({ ...agent, scope: "single", send });
-      store.publishPanes([]);
-    });
-    await waitFor(() => expect(runtime!.bindings).toMatchObject([{id, enabled:true, agentScope:"single"}]));
-    const feed: UseEventsFeedOptions = mocks.feed.mock.lastCall![0];
-    await act(async () => feed.onNewEntries?.([{
-      seq: 43, kind: "event", origin: "poll", namespace: "live",
-      logicalSubscriptionId: "logical", name: "demo.ping", eventId: "survivor",
-      receivedAt: 43, data: {},
-    }]));
-    expect(send).toHaveBeenCalledOnce();
-    expect(mocks.create).toHaveBeenCalledTimes(2);
-  });
-
-  it("leaves a manually paused response off when the other connection resumes", async () => {
-    const navigate = setup();
-    await act(add);
-    const id = runtime!.bindings[0].id;
-    await act(async () => { await runtime!.edit(id, { enabled: false }); });
-    mocks.create.mockResolvedValueOnce({
-      ...runtime!.bindings[0].subscription,
-      id: "second",
-      logicalId: "second",
-    });
-    await act(add);
-    await leave(navigate);
-    await navigate("/");
-    await waitFor(() => expect(runtime!.bindings).toHaveLength(2));
-    expect(runtime!.bindings.map((b) => b.enabled)).toEqual([false, true]);
-  });
-
-  it("fails closed if the latest feed position cannot be checked", async () => {
-    const navigate = setup();
-    await act(add);
-    await leave(navigate);
-    mocks.watermark.mockRejectedValueOnce(new Error("offline"));
-    await navigate("/");
-    await waitFor(() => expect(runtime!.bindings[0]?.enabled).toBe(false));
-    expect(runtime!.bindings[0]?.notice).toContain("Resume");
-  });
-
-  it("asks only about the replaced pane and resumes in its new chat", async () => {
-    const store = useComparePaneStore.getState();
-    const pane = { paneId: "a", label: "A", hostId: "a", environmentId: null,
-      serverNames: null, events: { client: {}, servers: ["demo"] } };
-    const other = { ...pane, paneId: "b", hostId: "b" };
-    const publish = useEventAgentBridge.getState().set;
-    const agent = { scope: "a1", blockedReason: null, send: async () => true };
-    publish(agent, "a");
-    store.publishPanes([pane, other]);
-    setup();
-    await act(add);
-    const next = { kind: "host" as const, hostId: "third" };
-    const apply = vi.fn();
-    act(() => switchClient.confirmSwitch("b", next, "Claude", apply));
-    expect(apply).toHaveBeenCalledWith(false);
-    apply.mockClear();
-    const request = () => act(() => switchClient.confirmSwitch("a", next, "Claude", apply));
-    request();
-    expect(screen.getByRole("dialog", { name: "Switch from A to Claude?" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(apply).not.toHaveBeenCalled();
-    request();
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
-    expect(apply).toHaveBeenCalledWith(true);
-    act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
-    expect(runtime!.bindings).toHaveLength(0);
-    act(() => {
-      publish({ ...agent, scope: "a2" }, "a");
-      store.publishPanes([pane, other]);
-    });
-    await waitFor(() => expect(runtime!.bindings[0]?.agentScope).toBe("a2"));
-    expect(mocks.create).toHaveBeenCalledOnce();
-    request();
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
-    act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
-    act(() => store.publishPanes([other]));
-    act(() => {
-      store.publishPanes([pane, other]);
-      store.selectPane("a");
-    });
-    expect(runtime!.bindings).toHaveLength(0);
-    expect(mocks.watermark).toHaveBeenCalledTimes(2);
   });
 });
