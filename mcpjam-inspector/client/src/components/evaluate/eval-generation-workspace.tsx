@@ -229,10 +229,9 @@ function MemberEvalGenerationWorkspace({
           </div>
         ))}
         {error && (() => {
-          const generationLimitRefusal = extractGenerationLimitRefusal(
-            error,
-            errorText,
-          );
+          const generationLimitRefusal = isGenerationServerDiscoveryError(error)
+            ? null
+            : extractGenerationLimitRefusal(error, errorText);
           if (generationLimitRefusal) {
             return (
               <SurfaceLimitNotice
