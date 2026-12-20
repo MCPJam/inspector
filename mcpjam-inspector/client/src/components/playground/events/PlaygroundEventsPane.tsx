@@ -118,8 +118,7 @@ export function PlaygroundEventsPane() {
       </div>
       {runtime.bindings.length > 0 ? (
         <p className="border-t p-3 text-[11px] text-muted-foreground">
-          New event turns stop when you leave Playground. Events received while
-          the agent is busy are skipped.
+          Leaving Playground or switching clients pauses automatic replies. Server subscriptions stay active.
         </p>
       ) : null}
       {runtime.enabled && adding ? (

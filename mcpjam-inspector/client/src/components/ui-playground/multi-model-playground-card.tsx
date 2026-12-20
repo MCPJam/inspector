@@ -643,6 +643,7 @@ export function MultiModelPlaygroundCard({
     hasLiveTimelineContent,
     traceViewsSupported,
     isStreaming,
+    readAppMessageReplyState,
     status,
     isSessionBootstrapComplete,
     submitBlocked,
@@ -1360,6 +1361,7 @@ export function MultiModelPlaygroundCard({
     (submitBlocked && submitBlockReason);
   usePublishEventAgent({
     scope: eventConversationId ?? JSON.stringify([eventPaneId, chatSessionId]),
+    isBusy: () => isStreaming || readAppMessageReplyState?.() === "busy",
     blockedReason: eventBlock || (!readyToSend || submitBlocked || recoveryStatus === "loading"
       ? "Wait for this chat to finish loading."
       : isStreaming

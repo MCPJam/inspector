@@ -394,8 +394,8 @@ async function subscribe(
   // rather than leave the model to read "not listening yet" as a problem.
   const message =
     subscription.status === "connecting"
-      ? `Subscribed to ${resolved.event.name}. It's connecting and switches to listening on its own. Once it's listening, new events start a turn here while this conversation is open in the Playground; an event that arrives during another turn is skipped.`
-      : `Subscribed to ${resolved.event.name}. New events start a turn here while this conversation is open in the Playground; an event that arrives during another turn is skipped.`;
+      ? `Subscribed to ${resolved.event.name}. It's connecting and switches to listening on its own. Once it's listening, new events start a turn here while this conversation is open in the Playground; events wait for the current reply to finish.`
+      : `Subscribed to ${resolved.event.name}. New events start a turn here while this conversation is open in the Playground; events wait for the current reply to finish.`;
   return success({ subscription, message });
 }
 
