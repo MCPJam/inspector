@@ -57,6 +57,7 @@ it("lists OpenAI tools, including a namespace and a built-in", () => {
       },
       { type: "web_search", external_web_access: true },
       { type: "function", function: { name: "bash" } },
+      { type: "custom", custom: { name: "apply_patch" } },
     ],
   };
   expect(projectDispatch(JSON.stringify(request), "a", "openai")).toEqual({
@@ -67,11 +68,12 @@ it("lists OpenAI tools, including a namespace and a built-in", () => {
       ["deferred", "multi_agent_v1.wait_agent"],
       ["inline", "web_search"],
       ["inline", "bash"],
+      ["inline", "apply_patch"],
     ],
   });
 });
 
-it("reads Codex additional_tools only from OpenAI input items", () => {
+it("reads additional and discovered tools only from structured OpenAI input items", () => {
   const item = {
     type: "additional_tools",
     role: "developer",
@@ -88,13 +90,24 @@ it("reads Codex additional_tools only from OpenAI input items", () => {
   };
   const input = [
     { type: "message", role: "user", content: [item] },
-    { type: "tool_search_output", tools: [{ name: "skip" }] },
+    { type: "function_call_output", tools: [{ name: "skip" }] },
+    {
+      type: "tool_search_output",
+      tools: [
+        {
+          type: "namespace",
+          name: "crm",
+          tools: [{ type: "function", name: "lookup", defer_loading: true }],
+        },
+      ],
+    },
     item,
     { ...item, tools: [{ type: "web_search" }] },
   ];
   const project = (tools?: unknown[]) =>
     projectDispatch(JSON.stringify({ tools, input }), "a", "openai");
   const entries = [
+    ["deferred", "crm.lookup"],
     ["inline", "functions.exec"],
     ["inline", "functions.wait"],
     ["inline", "web_search"],
@@ -126,4 +139,13 @@ it("reports what it cannot name as a gap", () => {
   ).toBe(true);
   // An Anthropic tool always has a name, so its type never stands in for one.
   expect(project([{ type: "custom" }])?.partial).toBe(true);
+});
+
+it("preserves a partial attempt when the input scan stops before any tools", () => {
+  const input: unknown[] = Array(2048).fill({ type: "message" });
+  const project = () =>
+    projectDispatch(JSON.stringify({ input }), "a", "openai");
+  expect(project()).toBeUndefined();
+  input.push({ type: "additional_tools", tools: [{ name: "echo" }] });
+  expect(project()).toEqual({ id: "a", entries: [], partial: true });
 });

@@ -67,12 +67,12 @@ export function projectDispatch(
       for (const nested of tool.tools)
         define(nested, tool.name, kind === "deferred");
     } else {
+      const nested = tool.type === "custom" ? tool.custom : tool.function;
       const builtIn =
         tool.type === "function" || tool.type === "custom"
           ? undefined
           : tool.type;
-      const name =
-        tool.name ?? (record(tool.function) ? tool.function.name : builtIn);
+      const name = tool.name ?? (record(nested) ? nested.name : builtIn);
       add(
         kind,
         namespace !== undefined && typeof name === "string"
@@ -83,8 +83,7 @@ export function projectDispatch(
   }
   for (const tool of tools ?? []) define(tool);
   let budget = 2048;
-  // Codex can send definitions as Responses input items instead of top-level
-  // tools. Never descend into messages, tool outputs or argument payloads.
+  // Only read structured Responses tool lists, never message or output text.
   if (wire === "openai" && Array.isArray(request.input)) {
     for (const item of request.input) {
       if (attempt.partial) break;
@@ -92,7 +91,11 @@ export function projectDispatch(
         attempt.partial = true;
         break;
       }
-      if (!record(item) || item.type !== "additional_tools") continue;
+      if (
+        !record(item) ||
+        (item.type !== "additional_tools" && item.type !== "tool_search_output")
+      )
+        continue;
       hasDefinitions = true;
       if (!Array.isArray(item.tools)) {
         attempt.partial = true;
@@ -129,7 +132,9 @@ export function projectDispatch(
       if (record(message)) visit(message.content);
     }
   }
-  return hasDefinitions || attempt.entries.length ? attempt : undefined;
+  return hasDefinitions || attempt.entries.length || attempt.partial
+    ? attempt
+    : undefined;
 }
 
 // Reserve both gap flags before admitting a whole entry or attempt.
