@@ -54,8 +54,8 @@ function buildOwnerRequestClipboardText(
   const destination =
     refusal?.recovery.targetUrl || move.url || "/billing";
   return summary
-    ? `Hi! I hit a limit in MCPJam (${title}): ${summary} Could you update our plan or billing settings? (${destination})`
-    : `Hi! I hit a limit in MCPJam (${title}). Could you update our plan or billing settings? (${destination})`;
+    ? `I hit a limit in MCPJam (${title}): ${summary} Could you update our plan or billing settings? (${destination})`
+    : `I hit a limit in MCPJam (${title}). Could you update our plan or billing settings? (${destination})`;
 }
 
 export function executeLimitMove(

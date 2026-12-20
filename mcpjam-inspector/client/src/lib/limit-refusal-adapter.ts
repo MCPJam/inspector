@@ -210,7 +210,7 @@ export function buildNativeHarnessTrialRefusal(options?: {
     title: "Native harness trial finished",
     summary:
       options?.summary ||
-      "This organization has used its free native harness turns. Upgrade your plan or switch to MCPJam Harness to continue.",
+      "This organization has used its free runs. Upgrade your plan or switch to MCPJam Harness to continue.",
     recovery: {
       version: 2,
       primaryAction: "upgrade_plan",
