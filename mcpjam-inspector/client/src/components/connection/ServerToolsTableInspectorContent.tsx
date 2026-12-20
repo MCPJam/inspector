@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
-import { Streamdown, type StreamdownProps } from "streamdown";
 import {
   Tabs,
   TabsContent,
@@ -20,16 +19,6 @@ import {
 import { CopyValueButton } from "./shared/CopyValueButton";
 
 const EMPTY_TOOLS: ListToolsResultWithMetadata["tools"] = [];
-const DESCRIPTION_MARKDOWN_COMPONENTS: NonNullable<
-  StreamdownProps["components"]
-> = {
-  img: ({ alt, src }) => (
-    <span className="break-all text-xs text-muted-foreground">
-      {alt || "Image"}
-      {src ? ` (${src})` : ""}
-    </span>
-  ),
-};
 
 interface ServerToolsTableInspectorContentProps {
   toolsData: ListToolsResultWithMetadata | null;
@@ -55,44 +44,18 @@ function isDetailView(value: string): value is DetailView {
   return DETAIL_VIEWS.some((view) => view.value === value);
 }
 
-function descriptionUsesMarkdown(description: string): boolean {
-  return (
-    /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|>|```|~~~)/.test(description) ||
-    /[*_`~[\]]/.test(description) ||
-    /<\/?[A-Za-z][^>]*>/.test(description)
-  );
-}
-
 function ToolDescription({ description }: { description: string }) {
-  const markdown = descriptionUsesMarkdown(description);
-
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
         <CopyValueButton value={description} subject="description" />
       </div>
-      {markdown ? (
-        <div className="mcpjam-chat-markdown [overflow-wrap:anywhere] text-sm">
-          <Streamdown components={DESCRIPTION_MARKDOWN_COMPONENTS}>
-            {description}
-          </Streamdown>
-        </div>
-      ) : (
-        <p className="whitespace-pre-wrap break-words text-sm">{description}</p>
-      )}
-      {markdown ? (
-        <details className="border-t border-border/60 pt-3">
-          <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-            Raw description
-          </summary>
-          <pre
-            data-testid="tool-description"
-            className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-xs"
-          >
-            {description}
-          </pre>
-        </details>
-      ) : null}
+      <p
+        data-testid="tool-description"
+        className="whitespace-pre-wrap break-words text-sm"
+      >
+        {description}
+      </p>
     </div>
   );
 }
