@@ -168,7 +168,7 @@ function EditableJsonEditor({
   const previousModeRef = useRef<JsonEditorMode>(mode);
   const hasMountedRef = useRef(false);
   const showDraft =
-    mode === "view" && !readOnly && hasUnsavedChanges && editor.isValid;
+    mode === "view" && !readOnly && hasUnsavedChanges;
   const viewValue = useMemo(() => {
     if (isRawMode || showDraft) {
       return editor.getParsedValue();
@@ -360,7 +360,7 @@ function EditableJsonEditor({
       {!showToolbar && !fullscreen && editable && action}
       {/* Content area */}
       <div className="flex-1 min-h-0 h-full">
-        {fullscreen && activeMode === "view" ? (
+        {activeMode === "view" && (fullscreen || (editable && !editor.isValid)) ? (
           <Suspense fallback={null}>
             <JsonDraftView content={editor.content} />
           </Suspense>

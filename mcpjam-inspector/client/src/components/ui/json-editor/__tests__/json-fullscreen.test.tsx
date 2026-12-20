@@ -211,6 +211,42 @@ it("allows editing when opened from View and keeps read-only panes locked", asyn
   ).toBeNull();
 });
 
+it.each(["value", "raw"])(
+  "keeps an invalid %s draft visible after Escape and a parent render",
+  async (kind) => {
+    const user = userEvent.setup();
+    const pane = () => (
+      <JsonEditor
+        {...(kind === "raw" ? { rawContent: "{}" } : { value: {} })}
+        editSurface="legacy"
+        onValidationError={() => {}}
+      />
+    );
+    const { rerender } = render(pane());
+    await user.click(screen.getByLabelText("Expand JSON editor"));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Edit" }));
+    const draft = '{"unfinished":';
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: draft } });
+    await user.click(dialog.getByRole("button", { name: "View" }));
+    await user.keyboard("{Escape}");
+    rerender(pane());
+    expect(await screen.findByText(/Showing raw text/)).toBeVisible();
+    expect(document.body).toHaveTextContent(draft);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("textbox")).toHaveValue(draft);
+  },
+);
+
+it("copies the exact fullscreen draft including large integers", async () => {
+  const user = userEvent.setup();
+  const draft = '{"id":9007199254740993}';
+  render(<JsonEditor rawContent={draft} />);
+  await user.click(screen.getByLabelText("Expand JSON editor"));
+  await user.click(await screen.findByRole("button", { name: "Copy full payload" }));
+  expect(await navigator.clipboard.readText()).toBe(draft);
+});
+
 it("only shows search arrows for multiple matches", async () => {
   const user = userEvent.setup();
   render(<JsonEditor viewOnly value={["apple", "apricot"]} />);

@@ -1,4 +1,5 @@
-import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
+import { JSON_PREVIEW_HIGHLIGHT_LIMIT, JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { useMemo, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
@@ -332,6 +333,7 @@ function Payload({
   truncated?: boolean;
   bytes?: number;
 }) {
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
     <div className="space-y-1">
       <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -340,10 +342,12 @@ function Payload({
       </p>
       {/* Text, never markup: page output is untrusted. */}
       <div className="max-h-56 overflow-auto rounded border bg-muted/40 text-[11px]">
-        {typeof value === "string" ? (
-          <pre className="whitespace-pre-wrap break-words p-2">
-            <JsonText text={value} />
-          </pre>
+        {typeof value === "string" || text?.length > JSON_PREVIEW_HIGHLIGHT_LIMIT ? (
+          <ExpandableJsonBlock value={value}>
+            <pre className="whitespace-pre-wrap break-words p-2">
+              <JsonText text={text} />
+            </pre>
+          </ExpandableJsonBlock>
         ) : (
           <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
         )}

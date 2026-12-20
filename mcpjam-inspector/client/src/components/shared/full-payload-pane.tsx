@@ -24,11 +24,13 @@ function findMatches(source: string, query: string): Match[] {
 
 export function FullPayloadPane({
   source,
+  copyText = source,
   value,
   hasPayload,
   tree = false,
 }: {
   source: string;
+  copyText?: string;
   value: unknown;
   hasPayload: boolean;
   tree?: boolean;
@@ -162,7 +164,7 @@ export function FullPayloadPane({
         )}
         {hasPayload ? (
           <CopyValueButton
-            value={source}
+            value={copyText}
             subject="full payload"
             onCopyResult={(success) => setCopyFailed(!success)}
             label="Copy JSON"
