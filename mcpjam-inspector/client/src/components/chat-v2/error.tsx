@@ -107,6 +107,7 @@ interface ErrorBoxProps {
   onSignInAndSend?: () => void;
   organizationId?: string | null;
   limitViewerContext?: Partial<LimitViewerContext>;
+  onAskOwner?: () => void;
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -144,6 +145,7 @@ export function ErrorBox({
   onSignInAndSend,
   organizationId,
   limitViewerContext,
+  onAskOwner,
 }: ErrorBoxProps) {
   // Only a mounted `ModelSelector` acts on the providers-tab nonce. Hosted
   // study chats run in minimal mode without one, so there the button would
@@ -158,12 +160,14 @@ export function ErrorBox({
   const handleLimitNoticeMove = useLimitNoticeActionHandler({
     organizationId,
     refusal: structuredLimitRefusal,
+    plan: limitViewerContext?.plan,
     onRetry,
     onUseByok: canOpenProvidersTab
       ? () => useModelPickerIntentStore.getState().requestOpenProvidersTab()
       : onManageOrgProviders,
     onSignIn: onSignInAndSend,
     onBuyCredits: onTopUp,
+    onAskOwner,
   });
   // The billing banners' buttons report the person's next step, then act.
   const reported =
