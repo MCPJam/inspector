@@ -40,6 +40,13 @@ import type {
 import { cn } from "@/lib/chat-utils";
 import { track } from "@/lib/analytics";
 import { Button } from "@mcpjam/design-system/button";
+import { LimitNotice } from "@/components/billing/LimitNotice";
+import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
+import {
+  buildVoiceBudgetRefusal,
+  extractLimitRefusal,
+} from "@/lib/limit-refusal-adapter";
+import type { LimitRefusal } from "@/shared/limit-refusal";
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { PromptsPopover } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import {
@@ -754,6 +761,15 @@ export function ChatInput({
   const [voiceInputState, setVoiceInputState] =
     useState<VoiceInputState>("idle");
   const [voiceInputError, setVoiceInputError] = useState<string | null>(null);
+  const [voiceLimitRefusal, setVoiceLimitRefusal] =
+    useState<LimitRefusal | null>(null);
+  const handleVoiceLimitMove = useLimitNoticeActionHandler({
+    refusal: voiceLimitRefusal,
+    onRetry: () => {
+      setVoiceLimitRefusal(null);
+      setVoiceInputError(null);
+    },
+  });
   const { balance: creditBalance } = useCreditBalance({ includeGuests: true });
   const voiceSecondsRemaining = creditBalance
     ? creditBalance.voiceSecondsRemaining
@@ -1141,6 +1157,9 @@ export function ChatInput({
           error?: unknown;
           message?: unknown;
           code?: unknown;
+          retryAfterMs?: unknown;
+          refusal?: unknown;
+          details?: unknown;
         } | null;
 
         if (!response.ok) {
@@ -1152,6 +1171,25 @@ export function ChatInput({
               : typeof result?.message === "string"
               ? result.message
               : "Voice transcription failed";
+          const extracted = extractLimitRefusal(result);
+          if (extracted) {
+            setVoiceLimitRefusal(extracted);
+          } else if (
+            response.status === 429 ||
+            result?.code === "RATE_LIMITED"
+          ) {
+            const retryMs =
+              typeof result?.retryAfterMs === "number" &&
+              Number.isFinite(result.retryAfterMs)
+                ? result.retryAfterMs
+                : undefined;
+            setVoiceLimitRefusal(
+              buildVoiceBudgetRefusal({
+                summary: message,
+                retryAfterMs: retryMs,
+              }),
+            );
+          }
           throw new Error(message);
         }
 
@@ -1287,12 +1325,14 @@ export function ChatInput({
     }
 
     if (voiceBudgetExhausted) {
+      setVoiceLimitRefusal(buildVoiceBudgetRefusal());
       setVoiceInputError("You've used today's voice budget.");
       return;
     }
 
     try {
       setVoiceInputError(null);
+      setVoiceLimitRefusal(null);
       recordedAudioChunksRef.current = [];
       recordingFinalizedRef.current = false;
       clearStopFallbackTimer();
@@ -1879,11 +1919,24 @@ export function ChatInput({
             </div>
           )}
 
-          {voiceInputError && (
+          {voiceLimitRefusal ? (
+            <div className="px-4 py-1" role="status" aria-live="polite">
+              <LimitNotice
+                surface="inline"
+                refusal={voiceLimitRefusal}
+                viewer={{
+                  plan: "free",
+                  role: "owner",
+                  activity: "playground",
+                }}
+                onAction={handleVoiceLimitMove}
+              />
+            </div>
+          ) : voiceInputError ? (
             <div className="px-4 py-1" role="status" aria-live="polite">
               <p className="text-xs text-destructive">{voiceInputError}</p>
             </div>
-          )}
+          ) : null}
 
           {!voiceInputError &&
             voiceInputState === "recording" &&

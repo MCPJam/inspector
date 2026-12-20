@@ -668,3 +668,53 @@ describe("ErrorBox web client sign-in", () => {
     expect(onSignInAndSend).toHaveBeenCalledOnce();
   });
 });
+
+describe("ErrorBox LimitNotice live wiring", () => {
+  it("renders role-aware LimitNotice CTAs for spend budget instead of bare Reset chat", () => {
+    const { rerender } = render(
+      <ErrorBox
+        message="Organization spend budget reached."
+        code="ORGANIZATION_SPEND_BUDGET_REACHED"
+        organizationId="org_123"
+        limitViewerContext={{ plan: "pro", role: "owner", activity: "playground" }}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Open billing" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use own API key" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="Organization spend budget reached."
+        code="ORGANIZATION_SPEND_BUDGET_REACHED"
+        organizationId="org_123"
+        limitViewerContext={{ plan: "pro", role: "member", activity: "playground" }}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Request budget increase" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Use own API key" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders disabled countdown retry on mcpjam_rate_limit with no credit upsell", () => {
+    render(
+      <ErrorBox
+        message="Too many requests. Try again in 45s."
+        code="mcpjam_rate_limit"
+        retryAfterMs={45_000}
+        onRetry={vi.fn()}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Couldn't reach the model right now")).toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: /Try again in/i });
+    expect(retryBtn).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Buy credits|Upgrade/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
+  });
+});
