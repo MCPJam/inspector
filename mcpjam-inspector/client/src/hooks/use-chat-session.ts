@@ -1213,6 +1213,7 @@ export interface UseChatSessionReturn {
   confirmOtherChatsChecked: () => Promise<void>;
   confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
+  submitBlockReason?: string;
   inputDisabled: boolean;
   /**
    * The surface supplied a hidden environment and this chat's turns carry it
@@ -7947,6 +7948,18 @@ export function useChatSession(
     confirmOtherChatsChecked,
     confirmingOtherChatsChecked,
     submitBlocked,
+    submitBlockReason: submitBlocked
+      ? stoppedTurnSendBlock ||
+        (disableForAuthentication
+          ? "Sign in to send messages in this chat."
+          : stoppingHarness || stopFailed
+            ? "Check that the previous reply stopped before sending another message."
+            : orgPolicyPending || isAuthLoading || authHeadersNotReady || hostedContextNotReady
+              ? "Wait for this chat to finish loading."
+              : orgPolicyBlocksSend
+                ? "Choose a model your organization allows."
+                : "Choose a model this client can use.")
+      : undefined,
     inputDisabled,
     hiddenEnvironmentActive,
   };

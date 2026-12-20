@@ -49,8 +49,9 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
-          disabled={runtime.subscriptionStatusUnavailable}
+          disabled={!!runtime.unavailable || !runtime.enabled}
           onClick={() => {
+            void runtime.refresh();
             setAdding(true);
           }}
         >
@@ -59,13 +60,17 @@ export function PlaygroundEventsPane() {
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {runtime.subscriptionStatusUnavailable ? (
+        {runtime.unavailable ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {runtime.unavailable}
+          </p>
+        ) : runtime.subscriptionStatusUnavailable ? (
           <p role="status" className="text-xs text-muted-foreground">
             Couldn't load event subscriptions. Reload the page to try again.
           </p>
         ) : null}
         {runtime.bindings.length === 0 &&
-        !runtime.subscriptionStatusUnavailable ? (
+        !runtime.subscriptionStatusUnavailable && !runtime.unavailable ? (
           <p className="py-3 text-xs text-muted-foreground">
             Connect a server event to see how your agent responds.
           </p>
@@ -113,13 +118,11 @@ export function PlaygroundEventsPane() {
       </div>
       {runtime.bindings.length > 0 ? (
         <p className="border-t p-3 text-[11px] text-muted-foreground">
-          New event turns stop when you leave Playground. Events received while
-          the agent is busy are skipped.
+          Leaving Playground or switching clients pauses automatic replies. Server subscriptions stay active.
         </p>
       ) : null}
       {runtime.enabled && adding ? (
         <AddPlaygroundEvent
-          key={runtime.host?.id}
           runtime={runtime}
           onClose={() => setAdding(false)}
         />

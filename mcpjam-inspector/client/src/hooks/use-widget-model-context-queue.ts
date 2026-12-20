@@ -31,12 +31,19 @@ export function useWidgetModelContextQueue() {
     },
     [],
   );
+  // Only keep track of entries while an event send is awaiting acceptance.
+  const pending = useRef(new Set<WidgetModelContextEntry>());
   const update = useCallback(
     (toolCallId: string, context: WidgetModelContextUpdate["context"]) => {
       setQueue(
         upsertWidgetModelContextEntry(current.current, toolCallId, context),
       );
       restorableToolCallIds.current?.add(toolCallId);
+      // Even if another turn already consumed this update, an older send
+      // must never put back its superseded copy.
+      for (const entry of pending.current) {
+        if (entry.toolCallId === toolCallId) pending.current.delete(entry);
+      }
     },
     [setQueue],
   );
@@ -75,5 +82,21 @@ export function useWidgetModelContextQueue() {
     },
     [setQueue],
   );
-  return [queue, setQueue, update, restore, retainForMessages] as const;
+  const drain = useCallback(() => {
+    const entries = current.current;
+    setQueue([]);
+    return entries;
+  }, [setQueue]);
+  const reserve = useCallback(() => {
+    const entries = drain();
+    for (const entry of entries) pending.current.add(entry);
+    return {
+      entries,
+      finish(restoreUnsent: boolean) {
+        const unsent = entries.filter((entry) => pending.current.delete(entry));
+        if (restoreUnsent) restore(unsent);
+      },
+    };
+  }, [drain, restore]);
+  return [queue, setQueue, update, restore, retainForMessages, drain, reserve] as const;
 }

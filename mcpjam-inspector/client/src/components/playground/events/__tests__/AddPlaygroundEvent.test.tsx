@@ -122,6 +122,28 @@ describe("AddPlaygroundEvent", () => {
     expect(runtime.add).not.toHaveBeenCalled();
   });
 
+  it("keeps the draft but blocks a changed server and offers tests without live setup", () => {
+    const runtime = runtimeWith({id:"host", name:"Client", modes:["poll"], missing:false});
+    runtime.hosted = true;
+    const dialog = (serverId: string, liveDeliveryConfigured: boolean) => (
+      <AddPlaygroundEvent
+        runtime={{...runtime, catalogs: [{...runtime.catalogs[0], serverId, liveDeliveryConfigured}]}}
+        onClose={vi.fn()}
+      />
+    );
+    const {rerender} = render(dialog("saved", true));
+    fireEvent.click(screen.getByText(flightStatus.name));
+    fireEvent.change(screen.getByLabelText("Instructions"), { target: { value: "Report delays" } });
+    rerender(dialog("replacement", true));
+    expect(screen.getByLabelText("Instructions")).toHaveValue("Report delays");
+    expect(screen.getByRole("button", {name:"Connect event"})).toBeDisabled();
+    rerender(dialog("saved", false));
+    expect(screen.getByText(/Live events aren’t set up/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name:"Connect test event"}));
+    expect(runtime.addTest).toHaveBeenCalledOnce();
+    expect(runtime.add).not.toHaveBeenCalled();
+  });
+
   it("shows the event's parameters and delivery mode from the first frame after picking it", () => {
     const frames = pickEvent(
       runtimeWith({ id: null, name: "MCPJam (built-in)", modes: ["poll", "push", "webhook"], missing: false }),
