@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import type { LimitViewerContext } from "@/shared/limit-refusal";
 
 import { ErrorBox } from "@/components/chat-v2/error";
+import { useSendOwnerLimitRequest } from "@/components/billing/use-limit-notice-actions";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { useCreditTopupPresets } from "@/hooks/useCreditTopup";
 
@@ -53,11 +54,16 @@ function GatedInner({
     topUpEligible: !free && Boolean(canManageCredits) && (presets?.length ?? 0) > 0,
     ...limitViewerContext,
   };
+  const sendOwnerRequest = useSendOwnerLimitRequest({
+    organizationId,
+    plan: effectivePlan,
+  });
   return (
     <ErrorBox
       {...rest}
       organizationId={organizationId}
       limitViewerContext={resolvedContext}
+      onAskOwner={organizationId ? sendOwnerRequest : undefined}
       canTopUp={showCta}
       creditActionLabel={label}
       creditAction={
