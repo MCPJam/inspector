@@ -746,7 +746,7 @@ export function SuiteRunReviewContent({
             )}
           <Button
             className="w-full"
-            disabled={startDisabled}
+            disabled={startDisabled || cooldownBlocked}
             onClick={() => void start("run")}
           >
             {startingAction === "run" ? (
