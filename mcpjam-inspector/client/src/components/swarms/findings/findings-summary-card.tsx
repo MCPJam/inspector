@@ -11,6 +11,11 @@
 
 import { SectionLabel } from "@/components/shared/section-label";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import {
+  buildNativeHarnessTrialRefusal,
+  buildSpendBudgetRefusal,
+} from "@/lib/limit-refusal-adapter";
 
 export function FindingsSummaryCard({
   sessionCount,
@@ -120,9 +125,39 @@ export function FindingsSummaryCard({
   );
 }
 
-export function FindingsLaunchReason({ reason }: { reason?: string | null }) {
+function detectLaunchLimitRefusal(message: string) {
+  if (/native harness.*(trial|free|turns|limit)|free native harness/i.test(message)) {
+    return buildNativeHarnessTrialRefusal({ summary: message });
+  }
+  if (/spend\s*budget|spending\s*cap/i.test(message)) {
+    return buildSpendBudgetRefusal({ summary: message });
+  }
+  return null;
+}
+
+export function FindingsLaunchReason({
+  reason,
+  organizationId,
+}: {
+  reason?: string | null;
+  organizationId?: string | null;
+}) {
   const message = reason?.trim();
   if (!message) return null;
+
+  const limitRefusal = detectLaunchLimitRefusal(message);
+  if (limitRefusal) {
+    return (
+      <div data-testid="findings-launch-reason" className="space-y-2">
+        <SectionLabel>Why sessions didn't run</SectionLabel>
+        <SurfaceLimitNotice
+          refusal={limitRefusal}
+          activity="swarms"
+          organizationId={organizationId}
+        />
+      </div>
+    );
+  }
 
   return (
     <div data-testid="findings-launch-reason">

@@ -20,6 +20,8 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { buildSpendBudgetRefusal } from "@/lib/limit-refusal-adapter";
 import { toast } from "@/lib/toast";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
 import {
@@ -1590,10 +1592,23 @@ export function NewSwarmRunningStep({
                   </p>
                   <p className="mt-0.5">
                     {accountLimit.exhausted > 0
-                      ? `${SWARM_INSUFFICIENT_CREDITS_COPY} Swarm generation requires MCPJam credits even when you use your own API key.`
+                      ? SWARM_INSUFFICIENT_CREDITS_COPY
                       : (accountLimit.message ??
                         "Review your organization's usage limits before retrying.")}
                   </p>
+                  {accountLimit.exhausted === 0 &&
+                    accountLimit.message &&
+                    /spend\s*budget|spending\s*cap/i.test(accountLimit.message) && (
+                      <div className="mt-2">
+                        <SurfaceLimitNotice
+                          refusal={buildSpendBudgetRefusal({
+                            summary: accountLimit.message,
+                          })}
+                          activity="swarms"
+                          organizationId={organizationId}
+                        />
+                      </div>
+                    )}
                   {accountLimit.exhausted > 0 && (
                     <p className="mt-0.5">
                       Completed results are saved. Buying credits does not
