@@ -7,7 +7,10 @@ import {
   type LimitViewerContext,
 } from "@/shared/limit-refusal";
 import { LimitNotice } from "@/components/billing/LimitNotice";
-import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
+import {
+  useLimitNoticeActionHandler,
+  useSendOwnerLimitRequest,
+} from "@/components/billing/use-limit-notice-actions";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
 import { AppRouteReactContext } from "@/lib/app-route-context";
@@ -20,6 +23,7 @@ export interface SurfaceLimitNoticeProps {
   onRetry?: () => void;
   onSwitchHarness?: () => void;
   onSignIn?: () => void;
+  onAskOwner?: () => void;
   className?: string;
 }
 
@@ -31,6 +35,7 @@ function SurfaceLimitNoticePlain({
   onRetry,
   onSwitchHarness,
   onSignIn,
+  onAskOwner,
   className,
 }: SurfaceLimitNoticeProps) {
   const viewer: LimitViewerContext = {
@@ -48,7 +53,8 @@ function SurfaceLimitNoticePlain({
     onSwitchHarness,
     onSignIn,
     onAskOwner:
-      refusal.category !== "credits"
+      onAskOwner ??
+      (refusal.category !== "credits"
         ? () => {
             const text = buildLimitCopyMessage(refusal, { plan: viewer.plan });
             if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -60,7 +66,7 @@ function SurfaceLimitNoticePlain({
               toast.info(text);
             }
           }
-        : undefined,
+        : undefined),
   });
   return (
     <LimitNotice
@@ -79,9 +85,19 @@ function SurfaceLimitNoticeBillingAware(props: SurfaceLimitNoticeProps) {
     origin: props.activity === "evaluate" ? "evals" : "credits",
     limitKind: "credits",
   });
+  const resolvedPlan = props.viewerOverride?.plan ?? effectivePlan;
+  const sendOwnerRequest = useSendOwnerLimitRequest({
+    organizationId: props.organizationId,
+    plan: resolvedPlan,
+    refusal: props.refusal,
+  });
   return (
     <SurfaceLimitNoticePlain
       {...props}
+      onAskOwner={
+        props.onAskOwner ??
+        (props.organizationId ? sendOwnerRequest : undefined)
+      }
       viewerOverride={{
         plan: effectivePlan,
         role: canManageBilling ? "owner" : "member",
