@@ -417,12 +417,28 @@ describe("Compare conversation delivery", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
+  it("delivers immediately to the free pane and once to the busy pane after its reply", async () => {
+    const { one, two, selectSecond, deliver, publish } = open();
+    await act(add);
+    selectSecond();
+    await act(add);
+    act(() => publish({scope: "one", send: one, blockedReason: "Busy", isBusy: () => true}, first.paneId));
+    await deliver(43);
+    expect(one).not.toHaveBeenCalled();
+    expect(two).toHaveBeenCalledOnce();
+    act(() => publish({scope: "one", send: one, blockedReason: null}, first.paneId));
+    await waitFor(() => expect(one).toHaveBeenCalledOnce());
+    await deliver(43);
+    expect(one).toHaveBeenCalledOnce();
+    expect(two).toHaveBeenCalledOnce();
+  });
+
   it("does not let a busy or replaced chat block another subscriber", async () => {
     const {one, two, selectSecond, deliver, publish, store} = open();
     await act(add);
     selectSecond();
     await act(add);
-    act(() => publish({scope: "one", send: one, blockedReason: "Busy"}, first.paneId));
+    act(() => publish({scope: "one", send: one, blockedReason: "Busy", isBusy: () => true}, first.paneId));
     await deliver(43);
     expect(one).not.toHaveBeenCalled();
     expect(two).toHaveBeenCalledOnce();

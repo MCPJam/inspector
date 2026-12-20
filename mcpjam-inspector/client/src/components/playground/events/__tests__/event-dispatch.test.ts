@@ -182,12 +182,12 @@ describe("foreground event dispatch", () => {
       ),
     ).toBe(true);
   });
-  it("refuses disconnected and busy turns without queuing stale work", async () => {
+  it("refuses disconnected and restricted turns without queuing stale work", async () => {
     const f = fixture();
     f.setConnected(false);
     expect(await f.dispatcher.dispatch("binding", f.entry)).toBe(false);
     f.setConnected(true);
-    f.agent().blockedReason = "Agent busy";
+    f.agent().blockedReason = "Sign in";
     expect(
       await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "next" }),
     ).toBe(false);
@@ -271,6 +271,36 @@ describe("foreground event dispatch", () => {
       expect(f.agent().send).not.toHaveBeenCalled();
     },
   );
+  it("queues once per occurrence and rechecks access in order when the chat is free", async () => {
+    const authorize = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const f = fixture(authorize);
+    f.binding().subscription = { desiredState: "active", observedState: "active" };
+    let busy = true;
+    f.agent().isBusy = () => busy;
+    for (const eventId of ["one", "one", "two"])
+      await f.dispatcher.dispatch("binding", { ...f.entry, eventId });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(f.received).toHaveBeenCalledTimes(2);
+    expect(f.result.mock.lastCall?.[2].status).toBe("queued");
+    busy = false;
+    f.dispatcher.drain();
+    await vi.waitFor(() => expect(f.agent().send).toHaveBeenCalledOnce());
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(f.result.mock.lastCall?.[1].eventId).toBe("two");
+  });
+
+  it.each(["invalidate", "dispose"] as const)("drops waiting work on %s", async (action) => {
+    const f = fixture();
+    f.agent().isBusy = () => true;
+    await f.dispatcher.dispatch("binding", f.entry);
+    if (action === "dispose") f.dispatcher.dispose();
+    else f.dispatcher.invalidate("binding");
+    f.agent().isBusy = () => false;
+    f.dispatcher.activate();
+    f.dispatcher.drain();
+    expect(f.agent().send).not.toHaveBeenCalled();
+  });
+
   it("serializes events arriving in the same batch before React renders busy", async () => {
     const f = fixture();
     let release: () => void = () => {};
@@ -286,9 +316,10 @@ describe("foreground event dispatch", () => {
     expect(
       await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "second" }),
     ).toBe(false);
+    expect(send).toHaveBeenCalledOnce();
     release();
     expect(await first).toBe(true);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
   });
   it("shows the turn in the chat as an event card that holds the event data", () => {
     const f = fixture();

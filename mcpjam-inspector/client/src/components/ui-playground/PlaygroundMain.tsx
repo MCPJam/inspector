@@ -5547,13 +5547,14 @@ export function PlaygroundMain({
 
   usePublishEventAgent({
     scope: `${chatSessionId}:${selectedModel ? modelRowKey(selectedModel) : ""}:${previewedHostId ?? ""}`,
+    isBusy: () => isStreamingActive || isPreparingServerForSend || readAppMessageReplyState?.() === "busy",
     blockedReason: !isSessionBootstrapComplete ||
       !isSelectedModelResolved || previewedHostLoading || restoringAdhoc
       ? "Wait for the agent conversation to finish loading."
       : sendInColumn
       ? "Events can't run in a saved column. Open the multi-model session, then trigger the event again."
       : isStreamingActive || isPreparingServerForSend
-        ? "Event skipped while the agent is busy. Trigger it again when the turn finishes."
+        ? "Wait for the current reply to finish before connecting an event."
         : composerDisabled || sendBlocked || conversationSendBlockedRef.current
           ? "The conversation is not ready. Check the agent settings, then trigger the event again."
           : null,

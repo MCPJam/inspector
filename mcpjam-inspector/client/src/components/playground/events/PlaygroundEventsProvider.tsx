@@ -271,6 +271,12 @@ export function useRuntime(
   useEffect(() => {
     alive.current = true;
     dispatcher.current?.activate();
+    const unsubscribe = useEventAgentBridge.subscribe((state, previous) => {
+      const id = current.current.paneId;
+      const next = id ? state.panes[id] : state.agent;
+      if (next && next !== (id ? previous.panes[id] : previous.agent))
+        dispatcher.current?.drain();
+    });
     // Bindings are foreground state only. The idempotent registry can return
     // shared subscriptions, so never remove them or create hosted trigger jobs.
     const stop = () => {
@@ -292,6 +298,7 @@ export function useRuntime(
     window.addEventListener("pagehide", stop);
     window.addEventListener("pageshow", restore);
     return () => {
+      unsubscribe();
       stop();
       window.removeEventListener("pagehide", stop);
       window.removeEventListener("pageshow", restore);

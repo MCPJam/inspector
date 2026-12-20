@@ -72,7 +72,7 @@ const flightEvent = {
   },
 };
 const BUSY =
-  "Event skipped while the agent is busy. Trigger it again when the turn finishes.";
+  "Wait for the current reply to finish before connecting an event.";
 
 let runtime: ReturnType<typeof usePlaygroundEvents> = null;
 function Consumer() {
