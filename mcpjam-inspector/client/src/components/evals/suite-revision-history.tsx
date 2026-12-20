@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 /**
  * A suite's settings history: one row per committed edit, newest first.
@@ -204,12 +205,12 @@ function RevisionDiff({ revisionId }: { revisionId: string }) {
           <dd className="mt-1 grid gap-1 sm:grid-cols-2">
             <ExpandableJsonBlock value={detail.beforeSnapshot?.[key]}>
               <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-muted-foreground">
-                {renderValue(detail.beforeSnapshot?.[key])}
+                <JsonText text={renderValue(detail.beforeSnapshot?.[key])} />
               </pre>
             </ExpandableJsonBlock>
             <ExpandableJsonBlock value={detail.afterSnapshot?.[key]}>
               <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-foreground">
-                {renderValue(detail.afterSnapshot?.[key])}
+                <JsonText text={renderValue(detail.afterSnapshot?.[key])} />
               </pre>
             </ExpandableJsonBlock>
           </dd>

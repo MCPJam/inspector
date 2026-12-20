@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { useMemo, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
@@ -340,7 +341,9 @@ function Payload({
       {/* Text, never markup: page output is untrusted. */}
       <div className="max-h-56 overflow-auto rounded border bg-muted/40 text-[11px]">
         {typeof value === "string" ? (
-          <pre className="whitespace-pre-wrap break-words p-2">{value}</pre>
+          <pre className="whitespace-pre-wrap break-words p-2">
+            <JsonText text={value} />
+          </pre>
         ) : (
           <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
         )}

@@ -1,4 +1,5 @@
 /** A finding's problem and suggested fix. */
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useRef, useState } from "react";
 import { AlertTriangle, ArrowUpRight, Wrench } from "lucide-react";
 import { USER_VALUE_STAGE_LABELS } from "@mcpjam/sdk/contract";
@@ -346,7 +347,7 @@ export function FindingDetailsContent({
                 key={i}
                 className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--code-bg)] p-3 font-code text-xs text-[var(--code-text)]"
               >
-                {json}
+                <JsonText text={json} />
               </pre>
             ))}
         </section>

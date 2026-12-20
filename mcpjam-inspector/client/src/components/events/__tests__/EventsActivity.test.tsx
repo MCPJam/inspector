@@ -11,6 +11,7 @@ import type {
   EventsFeedEntryView,
   EventsSubscriptionView,
 } from "@/shared/events-api";
+import { EventOccurrenceDetails } from "../EventsFeedPanel";
 import { EventsActivity } from "../EventsActivity";
 import type { EventsFeedStatus } from "../use-events-feed";
 
@@ -75,6 +76,26 @@ function activity(
     />
   );
 }
+
+it("lets you collapse nested occurrence data and treats markup as text", () => {
+  const title = "<img src=x onerror=alert(1)>";
+  const occurrence = entry(1, { data: { issue: { title } } });
+  render(
+    <ul>
+      <EventOccurrenceDetails entry={occurrence} />
+    </ul>,
+  );
+
+  const payload = screen.getByTestId("event-data");
+  expect(payload).toHaveTextContent(title);
+  expect(payload.querySelector("img")).toBeNull();
+  const toggle = () =>
+    within(payload).getByRole("button", { name: "Toggle root.issue" });
+  fireEvent.click(toggle());
+  expect(payload).not.toHaveTextContent(title);
+  fireEvent.click(toggle());
+  expect(payload).toHaveTextContent(title);
+});
 
 describe("selected subscription", () => {
   it("follows journal order, scopes by logical ID and keeps copy attached to the expanded arrival", () => {

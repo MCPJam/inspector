@@ -22,6 +22,7 @@ import {
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useEventsAccess } from "@/hooks/use-events-access";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
+import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import { simulationDataFromSchema } from "@/components/events/event-utils";
 import { AddPlaygroundEvent } from "./AddPlaygroundEvent";
@@ -207,16 +208,24 @@ function BindingDialog({
               : `${binding.eventName} · ${binding.serverName}`}
           </DialogDescription>
         </DialogHeader>
-        <Label htmlFor="event-value">
-          {mode === "test" ? "Test event data" : "Instructions"}
-        </Label>
-        <Textarea
-          id="event-value"
-          rows={7}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          className={mode === "test" ? "font-mono text-xs" : ""}
-        />
+        {mode === "test" ? (
+          <EventJsonEditor
+            label="Test event data"
+            showLabel
+            value={value}
+            onChange={setValue}
+          />
+        ) : (
+          <>
+            <Label htmlFor="event-value">Instructions</Label>
+            <Textarea
+              id="event-value"
+              rows={7}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </>
+        )}
         {mode === "edit" ? (
           <details className="text-xs">
             <summary className="cursor-pointer py-2">

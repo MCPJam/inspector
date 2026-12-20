@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
@@ -103,7 +104,7 @@ function Detail({
       </div>
       <ExpandableJsonBlock value={jsonValue}>
         <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-foreground/90">
-          {text}
+          <JsonText text={text} />
         </pre>
       </ExpandableJsonBlock>
     </div>

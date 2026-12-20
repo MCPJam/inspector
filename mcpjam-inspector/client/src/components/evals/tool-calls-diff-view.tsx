@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
@@ -414,7 +415,7 @@ function ValueRender({ value }: { value: unknown }) {
   return (
     <ExpandableJsonBlock value={value}>
       <pre className="mt-1 whitespace-pre-wrap break-all text-foreground/90">
-        {serialized}
+        <JsonText text={serialized} />
       </pre>
     </ExpandableJsonBlock>
   );
