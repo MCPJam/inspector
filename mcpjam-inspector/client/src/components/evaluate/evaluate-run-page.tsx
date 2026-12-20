@@ -480,7 +480,9 @@ export function EvaluateRunPage({
               )}
             </div>
           </header>}
-          {!blindPreview && run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
+          {!blindPreview && (run.manualSkills || isJourneyRun) && !comparing && (
+            <ManualSkillReport runId={run._id} journey={isJourneyRun} />
+          )}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {comparing && !blindPreview ? (

@@ -403,6 +403,144 @@ describe("tools listed per caller", () => {
     );
   }
 
+  it("requires both persona account gates in the selected organization on every call", async () => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview", "eval-account-selection"];
+    const target = { organizationId: "a", enabled: ["evals-preview"] };
+    const projects = "https://app.example.test/api/v1/projects";
+    const project = { id: "p", name: "Example", organizationId: "b" };
+    const accounts = projects + "/p/eval-suites/s/environments/e/personas/person/accounts";
+    stubOutboundFetch({
+      [FEATURES_URL]: {
+        enabled,
+        organizations: [target, { organizationId: "b", enabled }],
+      },
+      [projects]: { items: [project] },
+      [accounts]: { canEdit: false, servers: [] },
+    });
+    const read = "get_eval_persona_accounts";
+    const write = "set_eval_persona_account";
+    const send = async (call = false) => {
+      const req = call
+        ? mcpRequest("tools/call", {
+            name: read,
+            arguments: { project: "p", suiteId: "s", environmentId: "e", personaId: "person" },
+          }, token)
+        : mcpRequest("tools/list", {}, token);
+      req.headers.set("McpJam-Organization-Id", "a");
+      return worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    };
+    const ambiguous = await listedFor(token);
+    const disabled = await (await send()).text();
+    target.enabled = enabled;
+    const available = await (await send()).text();
+    for (const name of [read, write]) {
+      expect(ambiguous).not.toContain(name);
+      expect(disabled).not.toContain(name);
+      expect(available).toContain(name);
+    }
+    expect((await jsonRpcResult(await send(true))).isError).toBe(true);
+    expect(fetched).not.toContain(accounts);
+    project.organizationId = "a";
+    expect(await (await send(true)).text()).toContain("canEdit");
+    target.enabled = ["eval-account-selection"];
+    expect(await (await send(true)).text()).toContain(`Tool ${read} not found`);
+    expect(fetched.filter((url) => url === accounts)).toHaveLength(1);
+  });
+
+  it.each([
+    { name: "get_eval_persona_accounts", args: {}, result: { canEdit: true, servers: [] } },
+    { name: "set_eval_persona_account", args: { serverId: "srv", connectionId: "choice" }, result: { updated: true } },
+  ])("resolves duplicate project names within the selected organization for $name", async ({ name, args, result }) => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview", "eval-account-selection"];
+    const projects = "https://app.example.test/api/v1/projects";
+    const accounts = (id: string) => projects + "/" + id + "/eval-suites/s/environments/e/personas/person/accounts";
+    const organizations = ["a", "b"].map((organizationId) => ({ organizationId, enabled }));
+    stubOutboundFetch({
+      [FEATURES_URL]: { enabled, organizations },
+      [projects]: {
+        items: organizations.map(({ organizationId }) => ({ id: "p" + organizationId, name: "Shared", organizationId })),
+      },
+      [accounts("pb")]: result,
+    });
+    const req = mcpRequest("tools/call", {
+      name,
+      arguments: { project: "Shared", suiteId: "s", environmentId: "e", personaId: "person", ...args },
+    }, token);
+    req.headers.set("McpJam-Organization-Id", "b");
+    const response = await worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    expect((await jsonRpcResult(response)).isError).not.toBe(true);
+    expect(fetched.filter((url) => url.endsWith("/accounts"))).toEqual([accounts("pb")]);
+  });
+
+  it.each([
+    { name: "explore_eval_goals", path: "explore", args: { personaId: "person", input: { manualGoal: "Plan" } } },
+    { name: "review_eval_goals", path: "review", args: {} },
+    { name: "decide_eval_goal", path: "decide", args: { suggestionId: "manual", decision: { action: "reject" } } },
+  ])("requires the selected organization for $name with duplicate projects", async ({ name, path, args }) => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview"];
+    const projects = "https://app.example.test/api/v1/projects";
+    const endpoint = projects + "/pb/eval-goals/" + path;
+    const organizations = ["a", "b"].map((organizationId) => ({ organizationId, enabled }));
+    stubOutboundFetch({
+      [FEATURES_URL]: { enabled, organizations },
+      [projects]: {
+        items: organizations.map(({ organizationId }) => ({ id: "p" + organizationId, name: "Shared", organizationId })),
+      },
+      [endpoint]: { requestId: "draft" },
+    });
+    const send = (project: string, org?: string) => {
+      const req = mcpRequest("tools/call", {
+        name,
+        arguments: { project, requestId: "draft", ...args },
+      }, token);
+      if (org) req.headers.set("McpJam-Organization-Id", org);
+      return worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    };
+    expect(await (await send("Shared")).text()).toContain("Tool " + name + " not found");
+    expect((await jsonRpcResult(await send("pa", "b"))).isError).toBe(true);
+    expect(fetched.some((url) => url.includes("/eval-goals/"))).toBe(false);
+    expect((await jsonRpcResult(await send("Shared", "b"))).isError).not.toBe(true);
+    expect(fetched.filter((url) => url.includes("/eval-goals/"))).toEqual([endpoint]);
+  });
+
+  it("binds Coverage to a fresh membership on list and call", async () => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview"];
+    const organizations = [
+      { organizationId: "a", enabled },
+      { organizationId: "b", enabled: [] },
+    ];
+    const url = "https://app.example.test/api/v1/projects";
+    const project = { id: "p", name: "Example", organizationId: "b" };
+    const coverage = url + "/p/eval-coverage";
+    stubOutboundFetch({
+      [FEATURES_URL]: { enabled, organizations },
+      [url]: { items: [project, { id: "other", name: "Example", organizationId: "b" }] },
+      [coverage]: { items: [{ goalId: "saved" }] },
+    });
+    const send = async (org: string, selector?: string) => {
+      const req = selector
+        ? mcpRequest("tools/call", { name: "get_eval_coverage", arguments: { project: selector } }, token)
+        : mcpRequest("tools/list", {}, token);
+      req.headers.set("McpJam-Organization-Id", org);
+      return worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    };
+    expect(await listedFor(token)).not.toContain("get_eval_coverage");
+    expect(await (await send("b")).text()).not.toContain("get_eval_coverage");
+    expect(await (await send("a")).text()).toContain("get_eval_coverage");
+    expect((await jsonRpcResult(await send("a", "p"))).isError).toBe(true);
+    expect(fetched).not.toContain(coverage);
+    project.organizationId = "a";
+    expect(await (await send("a", "Example")).text()).toContain("saved");
+    organizations[0]!.enabled = [];
+    expect(await (await send("a", "Example")).text()).toContain("Tool get_eval_coverage not found");
+    expect(fetched.filter((u) => u === coverage)).toHaveLength(1);
+    expect(fetched.filter((u) => u === FEATURES_URL)).toHaveLength(6);
+  });
+
   it("lists a beta only to a caller whose organization has it", async () => {
     stubOutboundFetch({
       [FEATURES_URL]: {

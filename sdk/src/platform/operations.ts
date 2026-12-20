@@ -176,6 +176,8 @@ import {
   expireMockSignInOperation,
   listMockSignInsOperation,
 } from "./mock-sign-in-operations.js";
+import { exploreEvalGoalsOperation, reviewEvalGoalsOperation, decideEvalGoalOperation } from "./goal-discovery.js";
+import { getEvalCoverageOperation } from "./eval-coverage.js";
 import { planEvalBenchmarkOperation, runEvalBenchmarkOperation, pinEvalBenchmarkJourneyOperation } from "./eval-benchmark-operations.js";
 import {
   requestBenchmarkApprovalOperation,
@@ -193,6 +195,10 @@ import {
   removeSessionNoteOperation,
   updateSessionNoteOperation,
 } from "./review-operations.js";
+import {
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
+} from "./eval-persona-accounts.js";
 import {
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
@@ -440,6 +446,8 @@ import type {
 } from "./types.js";
 
 export interface PlatformOperationContext {
+  /** Selected by hosted discovery, never by tool arguments. */
+  previewOrganizationId?: string;
   client: PlatformApiClient;
   signal?: AbortSignal;
   /**
@@ -19834,6 +19842,10 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getEvalCoverageOperation,
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
   planEvalBenchmarkOperation,
   runEvalBenchmarkOperation,
   pinEvalBenchmarkJourneyOperation,
@@ -19978,6 +19990,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,

@@ -995,6 +995,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 // Redaction for reports that leave the machine that produced them (a stored,
 // shareable run). Structural drop of raw HTTP evidence plus a credential-shaped

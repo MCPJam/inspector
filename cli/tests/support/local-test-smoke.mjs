@@ -49,6 +49,58 @@ cases:
 `;
 
 /** A minimal Anthropic Messages API: call read_note once, then answer. */
+function isStreamRequest(body) {
+  try {
+    return JSON.parse(body).stream === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The same answer as the JSON one below, as Anthropic's server-sent events. */
+function anthropicStream(n, toolTurn) {
+  const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+  const block = toolTurn
+    ? [
+        event("content_block_start", {
+          index: 0,
+          content_block: { type: "tool_use", id: `toolu_${n}`, name: "read_note", input: {} },
+        }),
+        event("content_block_delta", {
+          index: 0,
+          delta: { type: "input_json_delta", partial_json: JSON.stringify({ id: "7" }) },
+        }),
+      ]
+    : [
+        event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+        event("content_block_delta", {
+          index: 0,
+          delta: { type: "text_delta", text: "The note says buy milk." },
+        }),
+      ];
+  return [
+    event("message_start", {
+      message: {
+        id: `msg_${n}`,
+        type: "message",
+        role: "assistant",
+        model: "claude-haiku-4-5",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 3, output_tokens: 0 },
+      },
+    }),
+    ...block,
+    event("content_block_stop", { index: 0 }),
+    event("message_delta", {
+      delta: { stop_reason: toolTurn ? "tool_use" : "end_turn", stop_sequence: null },
+      usage: { output_tokens: 4 },
+    }),
+    event("message_stop", {}),
+  ].join("");
+}
+
 export async function startAnthropicStub() {
   const requests = [];
   const server = http.createServer((req, res) => {
@@ -63,6 +115,12 @@ export async function startAnthropicStub() {
         return;
       }
       const toolTurn = !body.includes("tool_result");
+      if (isStreamRequest(body)) {
+        // `mcpjam test` runs the app's eval engine, which streams.
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(anthropicStream(requests.length, toolTurn));
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({

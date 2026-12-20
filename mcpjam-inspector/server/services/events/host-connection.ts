@@ -23,6 +23,7 @@ import {
   mirrorToolParamHeadersFromMcpProfile,
 } from "../../utils/effective-auth.js";
 import type { createAuthorizedManager } from "../../routes/web/auth.js";
+import type { NoScreenPresentation } from "../no-screen-presentation.js";
 
 type ManagerOptions = NonNullable<Parameters<typeof createAuthorizedManager>[7]>;
 
@@ -35,10 +36,14 @@ export interface HostManagerArgs {
   >;
 }
 
-/** `createAuthorizedManager`'s host-derived arguments for `host`. */
+/**
+ * `createAuthorizedManager`'s host-derived arguments for `host`, advertising
+ * `presentation`'s capabilities when a trigger run presents its client.
+ */
 export function hostManagerArgs(
   host: HostConnectionSource,
   fallbackTimeoutMs = WEB_CALL_TIMEOUT_MS,
+  presentation?: NoScreenPresentation,
 ): HostManagerArgs {
   const pins = buildHostConnectionPins(host, fallbackTimeoutMs);
   const basePins: ManagerOptions["initializePins"] = pins.initializePins;
@@ -46,7 +51,11 @@ export function hostManagerArgs(
     applyHostParamMirroring(basePins, mirrorToolParamHeadersFromMcpProfile(host.mcpProfile)),
     conformanceKnobsFromMcpProfile(host.mcpProfile),
   );
-  const clientCapabilities = hostClientCapabilities(host);
+  // Presented, a saved `{}` advertises nothing, as on every other surface;
+  // otherwise it reads as the SDK's defaults, as it always has here.
+  const clientCapabilities = presentation
+    ? presentation.clientCapabilities
+    : hostClientCapabilities(host);
   return {
     timeoutMs: pins.timeoutMs,
     ...(clientCapabilities ? { clientCapabilities } : {}),

@@ -129,14 +129,17 @@ describe("the dogfood eval suites", () => {
       "estimate_eval_journey",
       "get_approval_status",
       "get_benchmark_approval",
+      "get_eval_coverage",
       "get_eval_journey_pin",
       "get_eval_journey_revision",
+      "get_eval_persona_accounts",
       "get_experiment_decision",
       "get_finding_resolution",
       "get_review_status",
       "list_eval_journeys",
       "plan_eval_benchmark",
       "propose_finding_evaluator",
+      "review_eval_goals",
       "search_review_evidence",
     ];
     for (const name of privatePreviewReads) {

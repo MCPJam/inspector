@@ -1,3 +1,6 @@
+import type { z } from "zod";
+import { exploreEvalGoalsSchema, reviewEvalGoalsSchema, decideEvalGoalSchema, goalReviewSchema } from "./goal-discovery.js";
+import { evalCoverageQuerySchema, type ProjectCoverageRow } from "./eval-coverage.js";
 import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
 import type {
   ChatApprovalDecision,
@@ -10,6 +13,11 @@ import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
 import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
+import type {
+  EvalPersonaAccountScope,
+  EvalPersonaAccountChange,
+  PlatformEvalPersonaAccounts,
+} from "./eval-persona-accounts.js";
 import type {
   EstimateEvalJourneyBody,
   PlatformEvalJourneyEstimate,
@@ -766,6 +774,11 @@ export const DEFAULT_PLATFORM_USER_AGENT = `mcpjam-sdk/${readSdkVersion()}`;
 function isBrowserPage(): boolean {
   const scope = globalThis as { window?: unknown; document?: unknown };
   return scope.window !== undefined && scope.document !== undefined;
+}
+
+function personaAccountsPath(params: EvalPersonaAccountScope) {
+  const { projectId, suiteId, environmentId, personaId } = params;
+  return `/projects/${encodeURIComponent(projectId)}/eval-suites/${encodeURIComponent(suiteId)}/environments/${encodeURIComponent(environmentId)}/personas/${encodeURIComponent(personaId)}/accounts`;
 }
 
 function evalJourneyPinPath(params: { projectId: string; suiteId: string; caseId: string }) {
@@ -3146,6 +3159,61 @@ export class PlatformApiClient extends ReportClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  exploreEvalGoals(
+    params: { projectId: string; body: z.infer<typeof exploreEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<{requestId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/explore`,
+      { body: exploreEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  reviewEvalGoals(
+    params: { projectId: string; body: z.infer<typeof reviewEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<z.infer<typeof goalReviewSchema>> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/review`,
+      { body: reviewEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  decideEvalGoal(
+    params: { projectId: string; body: z.infer<typeof decideEvalGoalSchema> },
+    options?: RequestOptions
+  ): Promise<{goalId?:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/decide`,
+      { body: decideEvalGoalSchema.parse(params.body) }, options);
+  }
+
+  getEvalPersonaAccounts(
+    params: EvalPersonaAccountScope,
+    options?: RequestOptions
+  ): Promise<PlatformEvalPersonaAccounts> {
+    return this.request("GET", personaAccountsPath(params), {}, options);
+  }
+
+  setEvalPersonaAccount(
+    params: EvalPersonaAccountScope & EvalPersonaAccountChange,
+    options?: RequestOptions
+  ): Promise<{ updated: true }> {
+    const { serverId, connectionId } = params;
+    return this.request("PUT", personaAccountsPath(params), {
+      body: { serverId, connectionId },
+    }, options);
+  }
+
+  getEvalCoverage(
+    params: { projectId: string; benchmarkIds?: string[]; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<ProjectCoverageRow>> {
+    const { projectId, ...input } = params;
+    const { benchmarkIds, ...page } = evalCoverageQuerySchema.parse(input);
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/eval-coverage`,
+      { query: { ...pageQuery(page), benchmarkIds: benchmarkIds?.length ? benchmarkIds.join(",") : undefined } },
       options
     );
   }

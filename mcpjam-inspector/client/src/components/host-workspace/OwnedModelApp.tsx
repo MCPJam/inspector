@@ -35,7 +35,10 @@ import {
   PLUGIN_MODEL_APP_META,
   withoutModelAppControl,
 } from "@/shared/plugin-model-app";
-import { authFetch } from "@/lib/session-token";
+import {
+  useClientPageServices,
+  type AuthFetch,
+} from "@/components/client-workspace/client-page-services";
 import { useWidgetHost } from "../chat-v2/thread/mcp-apps/use-widget-host";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
 import type { AppMessageSender } from "@/lib/app-message-dispatch";
@@ -119,6 +122,7 @@ export function useOwnedModelAppWorkspace(
       ])
     : null;
   const launchHealth = useExtensionLaunchHealth(identity);
+  const { authFetch } = useClientPageServices();
   const observeLaunch = useCallback((token: string) =>
     identity ? launchHealth.begin(token, "thread", launchProfile) : undefined,
     [identity, launchHealth, launchProfile]);
@@ -220,6 +224,7 @@ export function useOwnedModelAppWorkspace(
       )
         return null;
       return prepareNewAppMessage(
+        authFetch,
         {
           projectId: scope.projectId,
           hostId: scope.hostId,
@@ -231,7 +236,7 @@ export function useOwnedModelAppWorkspace(
         live,
       );
     },
-    [identity, epoch],
+    [identity, epoch, authFetch],
   );
   const value = useMemo(
     () => ({
@@ -293,7 +298,11 @@ export function OwnedModelApp({
   );
 }
 
-async function replayModelApp(saved: PluginModelApp, signal: AbortSignal) {
+async function replayModelApp(
+  authFetch: AuthFetch,
+  saved: PluginModelApp,
+  signal: AbortSignal,
+) {
   const { projectId, workspaceId, hostId, serverId, replay } = saved;
   const response = await authFetch("/api/web/apps/plugin-instances/model/replay", {
     method: "POST",
@@ -340,6 +349,8 @@ function ModelApp({
   const marker = opened?.marker ?? initial;
   const handle = opened?.handle;
   const base = useWidgetHost();
+  const services = useClientPageServices();
+  const { authFetch, telemetry } = services;
   const currentPorts = useContext(ModelAppPortsContext);
   // A retained leaf keeps its original workspace admission. Changing chat or
   // account cannot rebind its publications or messages through a new provider.
@@ -372,6 +383,7 @@ function ModelApp({
   // belongs to the original project and workspace.
   const [api] = useState(() =>
     createThreadAppApi(
+      services,
       scope,
       "model/",
       () => ports?.canInvoke?.() ?? true,
@@ -388,7 +400,7 @@ function ModelApp({
         // StrictMode tears down the first mount before this continuation.
         await Promise.resolve();
         if (cancelled) return;
-        owner = await replayModelApp(initial, lifetime.signal);
+        owner = await replayModelApp(authFetch, initial, lifetime.signal);
       }
       if (!owner || cancelled) return;
       launch = ports?.observeLaunch?.(owner.instanceToken);
@@ -442,7 +454,7 @@ function ModelApp({
         }
       });
     };
-  }, [api, initial, lifetime, ports, restore]);
+  }, [api, initial, lifetime, ports, restore, authFetch]);
   const iconSources = useServerIconSources(marker.serverId);
   // Its fullscreen header, side-panel tab and context chip name the saved
   // server, never its raw id.
@@ -534,6 +546,7 @@ function ModelApp({
       withModelAppResources(createThreadAppHost(base, handle, marker.serverId, "model", {
         projectId: scope.projectId,
         displayBehavior: ports?.displayBehavior,
+        telemetry,
       }), base, handle, marker.serverId, api, lifetime.signal),
       base,
       handle,
@@ -568,6 +581,7 @@ function ModelApp({
           signal: lifetime.signal,
           send: ports.sendMessage,
           profile: ports.profile,
+          telemetry,
         })
       : withFiles;
   }, [
@@ -580,6 +594,7 @@ function ModelApp({
     scope.projectId,
     scope.threadId,
     lifetime,
+    telemetry,
   ]);
   const negotiatedHost = useRef<WidgetHost | null>(null);
   // Replacing bridge services aborts outstanding requests, including a form

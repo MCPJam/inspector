@@ -1658,7 +1658,11 @@ export function ToolsRoute() {
   const prefHostStyle = usePreferencesStore((state) => state.hostStyle);
   const hostStyle = activeHost?.hostStyle ?? prefHostStyle;
   return (
-    <ActiveHostCapsResolverScope activeHost={activeHost} hostStyle={hostStyle}>
+    <ActiveHostCapsResolverScope
+      activeHost={activeHost}
+      hostStyle={hostStyle}
+      servers={appState.servers}
+    >
       <div className="h-full overflow-hidden">
         <ProjectScopedToolsTab
           projectId={convexProjectId ?? null}
