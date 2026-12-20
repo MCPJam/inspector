@@ -2775,7 +2775,43 @@ export function PlaygroundMain({
       ),
     [servers],
   );
+  // When viewing a history session the transcript lives on the single chat
+  // session; compare layout would override that render. Matches ChatTabV2.
+  // Multi-host wins over multi-model when both flags accidentally race
+  // (mutually exclusive at the toggle layer below, but defense in depth).
+  const isMultiModelMode =
+    canEnableMultiModel &&
+    multiModelEnabled &&
+    !viewingHistoryReplay &&
+    !isMultiHostMode;
+  // Editing a card's effort changes its comparison key. Only an explicit
+  // edit carries the conversation forward. Adding another card starts fresh.
+  const [eventChatIds, setEventChatIds] = useState<Record<string, string>>({});
+  const modelEventChatId = useCallback((key: string) =>
+    JSON.stringify(["model", multiModelSessionGeneration, eventChatIds[key] ?? key]),
+    [eventChatIds, multiModelSessionGeneration],
+  );
+  const modelPanes = useMemo(
+    () => isMultiModelMode ? modelCompareCards.map(({ key, label, model }) => ({
+      paneId: `model:${key}`,
+      label,
+      logoSrc: getProviderLogo(model.provider, globalThemeMode) ?? undefined,
+      hostId: previewedHostId ?? null,
+      environmentId: null,
+      serverNames: null,
+      events: {
+        conversationId: modelEventChatId(key),
+        client: previewedHost?.config ?? null,
+        servers: selectedServers,
+        unavailable: previewedHostConfigUnresolved,
+      },
+    })) : undefined,
+    [isMultiModelMode, modelCompareCards, modelEventChatId, globalThemeMode, previewedHostId,
+      previewedHost?.config, selectedServers, previewedHostConfigUnresolved],
+  );
   const paneControls = useComparePaneControls({
+    replaying: viewingHistoryReplay,
+    modelPanes,
     sections: skillsSection,
     active: isMultiHostMode,
     panes: comparePanes,
@@ -2854,15 +2890,6 @@ export function PlaygroundMain({
       });
   }, [absentRestoredHostKey, convexProjectId]);
 
-  // When viewing a history session the transcript lives on the single chat
-  // session; compare layout would override that render. Matches ChatTabV2.
-  // Multi-host wins over multi-model when both flags accidentally race
-  // (mutually exclusive at the toggle layer below, but defense in depth).
-  const isMultiModelMode =
-    canEnableMultiModel &&
-    multiModelEnabled &&
-    !viewingHistoryReplay &&
-    !isMultiHostMode;
   // A compare card on a saved model the organization's AI key policy no
   // longer allows never sends (its picker warns on the trigger): a personal
   // key in local mode has no server-side check to refuse it.
@@ -2978,9 +3005,10 @@ export function PlaygroundMain({
     return false;
   };
 
-  const [selectedCompareLaneId, setSelectedCompareLaneId] = useState<
-    string | null
-  >(null);
+  const selectComparePane = useComparePaneStore((state) => state.selectPane);
+  const selectedCompareLaneId = isMultiHostMode && selectedComparePaneId
+    ? `host:${selectedComparePaneId}`
+    : selectedComparePaneId;
 
   // What each column's host actually attaches, resolved by the SAME hook the
   // single pane uses (`effectiveBuiltInToolIds` above). The grid used to
@@ -5504,8 +5532,6 @@ export function PlaygroundMain({
     blockedReason: !isSessionBootstrapComplete ||
       !isSelectedModelResolved || previewedHostLoading || restoringAdhoc
       ? "Wait for the agent conversation to finish loading."
-      : isCompareMode
-      ? "Choose one agent to run events."
       : sendInColumn
       ? "Events can't run in a saved column. Open the multi-model session, then trigger the event again."
       : isStreamingActive || isPreparingServerForSend
@@ -5514,7 +5540,7 @@ export function PlaygroundMain({
           ? "The conversation is not ready. Check the agent settings, then trigger the event again."
           : null,
     send: handleSendFollowUp,
-  });
+  }, undefined, !isCompareMode);
 
   const compareAutoRun = usePlaygroundAutoRun({
     autoRunInput,
@@ -5716,6 +5742,12 @@ export function PlaygroundMain({
       const next = setCompareCardEffort(compareCards, cardKey, effort);
       if (!next) return;
       compareSeedSourceRef.current[next.key] = cardKey;
+      const fresh = crypto.randomUUID();
+      setEventChatIds((ids) => ({
+        ...ids,
+        [next.key]: ids[cardKey] ?? cardKey,
+        [cardKey]: fresh,
+      }));
       // The replaced card unmounts, perhaps mid-restore; left unsettled, its
       // saved column would bring the old effort back on the next reload.
       markComparisonColumnSettled(convexProjectId ?? "local", {
@@ -5725,11 +5757,11 @@ export function PlaygroundMain({
       setCompareSelections(next.selections);
       // A new effort is a new comparison key; the selected tab follows
       // the card rather than falling back to the first one.
-      setSelectedCompareLaneId((current) =>
-        current === `model:${cardKey}` ? `model:${next.key}` : current,
-      );
+      if (selectedCompareLaneId === `model:${cardKey}`) {
+        selectComparePane(`model:${next.key}`);
+      }
     },
-    [compareCards, convexProjectId, setCompareSelections],
+    [compareCards, convexProjectId, setCompareSelections, selectedCompareLaneId, selectComparePane],
   );
 
   // Efforts in the model menu: a model and its effort in one pick; in
@@ -8108,7 +8140,7 @@ export function PlaygroundMain({
                         }))
                   }
                   selectedLaneId={selectedCompareLaneId}
-                  onSelectLane={setSelectedCompareLaneId}
+                  onSelectLane={(id) => selectComparePane(isMultiHostMode ? id.slice("host:".length) : id)}
                   gridTestId={
                     isMultiHostMode
                       ? "playground-multi-host-grid"
@@ -8170,6 +8202,7 @@ export function PlaygroundMain({
                           readinessNotice={resolution.pausedReason}
                           onSendReadinessChange={reportCompareReadiness}
                           compareId={column.compareId}
+                          eventConversationId={JSON.stringify(["host", multiModelSessionGeneration, column.compareId])}
                           compareLabel={column.compareLabel}
                           compareKind="host"
                           compareSubLabel={column.compareSubLabel}
@@ -8295,6 +8328,7 @@ export function PlaygroundMain({
                             key={`${multiModelSessionGeneration}:model:${compareId}`}
                             onSendReadinessChange={reportCompareReadiness}
                             compareId={compareId}
+                            eventConversationId={modelEventChatId(compareId)}
                             compareLabel={entry.label}
                             pluginHostResolved={!previewedHostConfigUnresolved}
                             pluginComputerAttached={!!previewedHost?.config?.computer}

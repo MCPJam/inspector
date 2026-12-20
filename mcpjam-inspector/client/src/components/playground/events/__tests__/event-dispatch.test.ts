@@ -8,7 +8,7 @@ import {
   type EventBinding,
 } from "../event-dispatch";
 
-function fixture() {
+function fixture(authorize?: (binding: EventBinding) => Promise<boolean>) {
   let binding: EventBinding | undefined = {
     id: "binding",
     subscriptionId: "row",
@@ -29,6 +29,7 @@ function fixture() {
   const received = vi.fn();
   const result = vi.fn();
   const dispatcher = createEventDispatcher({
+    authorize,
     binding: () => binding,
     connected: () => connected,
     agent: () => agent,
@@ -66,6 +67,54 @@ function fixture() {
 }
 
 describe("foreground event dispatch", () => {
+  it("skips a timed out or failed access check and releases the pane", async () => {
+    vi.useFakeTimers();
+    try {
+      const authorize = vi.fn()
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockRejectedValueOnce(new Error("private database details"))
+        .mockResolvedValueOnce(true);
+      const f = fixture(authorize);
+      f.binding().subscription = { desiredState: "active", observedState: "active" };
+      const pending = f.dispatcher.dispatch("binding", f.entry);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await pending).toBe(false);
+      expect(await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "two" })).toBe(false);
+      expect(f.agent().send).not.toHaveBeenCalled();
+      for (const [, , outcome] of f.result.mock.calls) {
+        expect(outcome.status).toBe("skipped");
+        expect(outcome.message).toMatch(/verify/);
+        expect(outcome.message).not.toContain("private");
+      }
+      expect(await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "three" })).toBe(true);
+      expect(f.agent().send).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([null, "Sign in"])("uses the current model and restrictions after access resolves (%s)", async (blockedReason) => {
+    const f = fixture(async () => true);
+    f.binding().subscription = { desiredState: "active", observedState: "pending" };
+    const old = f.agent().send;
+    const pending = f.dispatcher.dispatch("binding", f.entry);
+    const send = vi.fn(async () => true);
+    f.setAgent({ ...f.agent(), blockedReason, send });
+    expect(await pending).toBe(!blockedReason);
+    expect(old).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(blockedReason ? 0 : 1);
+    if (blockedReason) expect(f.result.mock.lastCall?.[2]).toEqual({ status: "skipped", message: blockedReason });
+  });
+
+  it("records a blocked test without waking a stopped subscription", async () => {
+    const f = fixture();
+    f.binding().subscription = { desiredState: "active", observedState: "paused_auth" };
+    expect(await f.dispatcher.dispatch("binding", f.entry, true)).toBe(false);
+    expect(f.result.mock.lastCall?.[2]).toMatchObject({status:"skipped", message: expect.stringContaining("stopped")});
+    expect(f.agent().send).not.toHaveBeenCalled();
+  });
+
   it("sends one turn for a replayed event ID, isolated by namespace", async () => {
     const f = fixture();
     expect(await f.dispatcher.dispatch("binding", f.entry)).toBe(true);
