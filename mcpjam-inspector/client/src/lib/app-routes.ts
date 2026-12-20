@@ -23,6 +23,8 @@
  * `buildProjectPath` turns one into the concrete browser path.
  */
 import type { AppSurfaceId } from "@/shared/app-surfaces";
+import { EVALUATE_APP_ROUTES } from "./evaluate-app-routes";
+import { REPORT_APP_ROUTES } from "./report-app-routes";
 
 /**
  * Who owns a route.
@@ -63,6 +65,8 @@ export type AppRouteEntry =
 
 export const APP_ROUTES: readonly AppRouteEntry[] = [
   { path: "redeem", kind: "special", scope: "public", standalone: true, note: "Conference card confirmation outside onboarding and project chrome." },
+  { path: "access-requests/:requestId", kind: "special", scope: "global", note: "Where an approver answers a project access request from the bell or the email." },
+  { path: "web-accounts/:webAccountId/reconnect", kind: "special", scope: "global", note: "Where an admin signs a web account in again; its project rides in the query, as the backend's email links it." },
   {
     path: "settings/appearance",
     kind: "screen",
@@ -130,6 +134,12 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     scope: "global",
   },
   {
+    path: "organizations/:orgId/security",
+    kind: "screen",
+    surfaceId: "organizations",
+    scope: "global",
+  },
+  {
     path: "organizations/:orgId/audit-log",
     kind: "screen",
     surfaceId: "organizations",
@@ -192,6 +202,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     note: "Chrome-less vanity surface (caniuse.dev): no sidebar, no NUX.",
     scope: "public",
   },
+  { path: "compare", kind: "special", scope: "public", note: "Public comparison matrix." }, { path: "upgrade", kind: "special", scope: "global", note: "Checkout in a full-screen page." },
   {
     path: "embed/score",
     kind: "special",
@@ -282,6 +293,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     surfaceId: "compatibility",
     scope: "project",
   },
+  { path: "readiness", kind: "screen", surfaceId: "readiness", scope: "project" },
   {
     path: "oauth-flow",
     kind: "screen",
@@ -341,12 +353,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
   },
   { path: "swarms", kind: "screen", surfaceId: "swarms", scope: "project" },
   { path: "swarms/new", kind: "screen", surfaceId: "swarms", scope: "project" },
-  {
-    path: "swarms/:swarmId",
-    kind: "screen",
-    surfaceId: "swarms",
-    scope: "project",
-  },
+  { path: "swarms/:swarmId", kind: "screen", surfaceId: "swarms", scope: "project" },
   {
     path: "environments",
     kind: "screen",
@@ -360,6 +367,9 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     scope: "project",
   },
   { path: "sessions", kind: "screen", surfaceId: "sessions", scope: "project" },
+  { path: "climbs", kind: "screen", surfaceId: "climbs", scope: "project" },
+  { path: "climbs/:climbId", kind: "screen", surfaceId: "climbs", scope: "project" },
+  ...REPORT_APP_ROUTES,
   {
     path: "playground",
     kind: "screen",
@@ -531,10 +541,12 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     surfaceId: "evals",
     scope: "project",
   },
+  { path: "evals/suite/:suiteId/settings", kind: "screen", surfaceId: "evals", scope: "project" },
+  { path: "evals/suite/:suiteId/settings/evaluators", kind: "screen", surfaceId: "evals", scope: "project" },
   {
     path: "evals/suite/:suiteId/edit",
-    kind: "screen",
-    surfaceId: "evals",
+    kind: "redirect",
+    note: "Old Suite settings address; redirects to …/settings with its query.",
     scope: "project",
   },
   // Runs mode. Same suite screens as Suites mode above, plus the cross-suite
@@ -576,16 +588,18 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     surfaceId: "evals",
     scope: "project",
   },
+  { path: "evals/runs/suite/:suiteId/settings", kind: "screen", surfaceId: "evals", scope: "project" },
+  { path: "evals/runs/suite/:suiteId/settings/evaluators", kind: "screen", surfaceId: "evals", scope: "project" },
   {
     path: "evals/runs/suite/:suiteId/edit",
-    kind: "screen",
-    surfaceId: "evals",
+    kind: "redirect",
+    note: "Old Suite settings address; redirects to …/settings with its query.",
     scope: "project",
   },
   // Public Evaluate. A sibling tree of `/evals`, so
   // the original tab's URLs are untouched. Suites lens only: the new landing's
   // Runs view is in-page state, and the commit lens stays on /evals/runs.
-  { path: "evaluate", kind: "screen", surfaceId: "evaluate", scope: "project" },
+  ...EVALUATE_APP_ROUTES,
   {
     path: "evaluate/create",
     kind: "screen",
@@ -604,14 +618,28 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     surfaceId: "evaluate",
     scope: "project",
   },
+  { path: "evaluate/suite/:suiteId/settings", kind: "screen", surfaceId: "evaluate", scope: "project" },
+  { path: "evaluate/suite/:suiteId/settings/evaluators", kind: "screen", surfaceId: "evaluate", scope: "project" },
   {
     path: "evaluate/suite/:suiteId/edit",
+    kind: "redirect",
+    note: "Old Suite settings address; redirects to …/settings with its query.",
+    scope: "project",
+  },
+  {
+    path: "evaluate/suite/:suiteId/runs/:runId",
     kind: "screen",
     surfaceId: "evaluate",
     scope: "project",
   },
   {
-    path: "evaluate/suite/:suiteId/runs/:runId",
+    path: "evaluate/suite/:suiteId/runs/:runId/cases/:caseId",
+    kind: "screen",
+    surfaceId: "evaluate",
+    scope: "project",
+  },
+  {
+    path: "evaluate/suite/:suiteId/runs/:runId/cases/:caseId/iterations/:iterationId",
     kind: "screen",
     surfaceId: "evaluate",
     scope: "project",

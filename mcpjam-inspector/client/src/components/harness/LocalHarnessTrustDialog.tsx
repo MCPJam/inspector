@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, FolderOpen, Laptop, Loader2 } from "lucide-react";
+import { DEFAULT_LOCAL_HARNESS_ID } from "@/shared/harness-descriptors";
+import { LOCAL_RUNTIME_COPY } from "./local-runtime-copy";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -12,6 +14,7 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { cn } from "@mcpjam/design-system/cn";
 import { track } from "@/lib/analytics";
+import type { LocalHarnessConsentExpectations } from "@/shared/local-harness-consent-terms";
 import type {
   LocalHarnessControllerState,
   LocalHarnessPhase,
@@ -57,6 +60,8 @@ export interface LocalHarnessTrustDialogProps {
     workspaceGrantId: string;
     displayRoot: string;
   } | null>;
+  /** First-time project setup uses the folder selected in this dialog. */
+  onSetup?: (workspaceGrantId: string, expect: LocalHarnessConsentExpectations) => void;
   /**
    * Warm path: the runtime is already verified, so Allow awaits the grant and
    * the original send continues. Cold path: setup starts and this is not
@@ -81,6 +86,7 @@ export function LocalHarnessTrustDialog({
   scopeKey,
   trigger,
   onPickWorkspace,
+  onSetup,
   onAuthorized,
 }: LocalHarnessTrustDialogProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -91,8 +97,12 @@ export function LocalHarnessTrustDialog({
 
   const availability = controller.availability;
   const name = controller.harnessName ?? "Claude Code";
-  const isCodex = controller.harnessId === "codex";
-  const expectedPack = availability?.expectedPack ?? null;
+  const copy = LOCAL_RUNTIME_COPY[controller.harnessId ?? DEFAULT_LOCAL_HARNESS_ID];
+  const installed = controller.runtimeStatus;
+  const expectedPack =
+    onSetup && installed?.state === "ready" && installed.packVersion && installed.digest
+      ? { packVersion: installed.packVersion, treeDigest: installed.digest }
+      : availability?.expectedPack ?? null;
   const suggested = availability?.suggestedWorkspace ?? null;
   const displayRoot =
     controller.workspace?.displayRoot ?? suggested?.displayRoot ?? null;
@@ -119,26 +129,28 @@ export function LocalHarnessTrustDialog({
 
   const primaryLabel = runtimeVerified ? "Allow" : "Install & allow";
 
-  const useSuggestedIfNeeded = async (): Promise<boolean> => {
-    if (controller.workspace !== null) return true;
-    if (suggested === null) return false;
-    const result = await controller.chooseWorkspace({ useSuggested: true });
-    if (!result.ok) {
-      setError(result.message);
-      return false;
-    }
-    return true;
-  };
-
   const handleApprove = async () => {
     if (!canApprove || availability === null || expectedPack === null) return;
+    const expectations = {
+      machineId: availability.machineId!,
+      packVersion: expectedPack.packVersion,
+      treeDigest: expectedPack.treeDigest,
+      permissionProfile: availability.permissionProfile,
+      policyVersion: availability.policyVersion,
+    };
     setWorking(true);
     setError(null);
     try {
-      if (!(await useSuggestedIfNeeded())) {
-        setError(
-          `Choose a folder for ${name} to work in before allowing it.`,
-        );
+      const selection = controller.workspace
+        ? { ok: true as const, workspace: controller.workspace }
+        : await controller.chooseWorkspace({ useSuggested: true });
+      if (!selection.ok) {
+        setError(selection.message);
+        return;
+      }
+      if (onSetup) {
+        onOpenChange(false);
+        onSetup(selection.workspace.workspaceGrantId, expectations);
         return;
       }
       // Recorded HERE — what was shown, at the moment it was agreed to. The
@@ -146,13 +158,7 @@ export function LocalHarnessTrustDialog({
       // difference, so this is the client's half of a comparison rather than
       // anything it is trusted about.
       const approval = controller.captureApproval({
-        expectations: {
-          machineId: availability.machineId!,
-          packVersion: expectedPack.packVersion,
-          treeDigest: expectedPack.treeDigest,
-          permissionProfile: availability.permissionProfile,
-          policyVersion: availability.policyVersion,
-        },
+        expectations,
         scopeKey,
       });
       if (approval === null) {
@@ -265,19 +271,9 @@ export function LocalHarnessTrustDialog({
           </DialogTitle>
           <DialogDescription asChild>
             <div className="space-y-2 text-left leading-relaxed">
-              {isCodex ? (
-                <>
-                  <p>Codex runs with your account’s permissions. With Tool Approval on, commands, file changes and reads need your approval.</p>
-                  <p>Personal Codex and ChatGPT subscriptions don’t cover usage here.</p>
-                  <p>See Details for eval and swarm restrictions.</p>
-                </>
-              ) : (
-                <>
-                  <p>Claude Code can read and change any files your account can access, including files outside this folder.</p>
-                  <p>With Tool Approval on, chat commands and file changes need your approval.</p>
-                  <p>Usage is billed through MCPJam credits or your organization’s API key. Personal Claude subscriptions don’t apply.</p>
-                </>
-              )}
+              {copy.trust.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
             </div>
           </DialogDescription>
         </DialogHeader>
@@ -351,21 +347,20 @@ export function LocalHarnessTrustDialog({
           >
             <dt>Runtime</dt>
             <dd className="font-mono">
-              {/* The pack this build EXPECTS, readable before it is downloaded;
-                  after a grant, the runtime the server actually resolved. */}
-              {controller.consent?.runtime.packVersion ??
+              {/* Show the pack offered for setup or the runtime already granted. */}
+              {(onSetup ? undefined : controller.consent?.runtime.packVersion) ??
                 expectedPack?.packVersion ??
                 "unknown"}{" "}
               ·{" "}
               {(
-                controller.consent?.runtime.digest ?? expectedPack?.treeDigest
+                (onSetup ? undefined : controller.consent?.runtime.digest) ?? expectedPack?.treeDigest
               )?.slice(0, 17) ?? "no digest"}
               …
             </dd>
             <dt>Permissions</dt>
             <dd>
               Turning Tool Approval off requires a separate confirmation, then commands and changes run without asking.
-              {isCodex && " Evals and swarms run locally only on verified platforms. Commands can write only the run folder and a private temp folder, and have no network. Reads are unrestricted. MCP tools run outside that sandbox under your tool policy. Elsewhere, evals and swarms run in the cloud."}
+              {copy.permissions ? ` ${copy.permissions}` : null}
             </dd>
             <dt>Policy</dt>
             <dd className="font-mono">{availability?.policyVersion ?? "—"}</dd>

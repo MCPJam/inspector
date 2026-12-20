@@ -1,5 +1,7 @@
+import type { ActivationAttempt } from "./activation-replacement.js";
 import { pluginFormFileGrants } from "./form-file-grants.js";
 import { pluginFormSources } from "./form-sources.js";
+import { readAfterAdmission } from "./durable-controls.js";
 import { pluginContextMemory } from "./context-memory.js";
 import {
   PluginContextWorkspace,
@@ -290,6 +292,7 @@ export class PluginInstanceRegistry {
     port:
       | PluginInstanceControlPort
       | undefined = createPluginInstanceControlPort(identity),
+    attempt?: ActivationAttempt,
   ) {
     signal.throwIfAborted();
     // Thread, global, file-viewer and quick-action Apps each own their context
@@ -304,11 +307,13 @@ export class PluginInstanceRegistry {
       throw new PluginInvocationError("INSTANCE_STORE_UNAVAILABLE");
     const anchor = activationKey(identity, binding);
     const bindingHash = activationBindingHash(binding);
-    // One durable round trip: the store atomically returns the live original
-    // for this anchor (same token, owner and operation) or issues this
-    // candidate. A separate read first would only add a second round trip.
+    const renewable = !["quick-action", "file"].includes(binding.activation.selector.kind);
     let saved: { token: string; control: DurablePluginInstanceControl };
-    {
+    if (attempt?.mode === "read") {
+      const winner = await port.readActivation?.(anchor, bindingHash, signal);
+      if (!winner) throw new PluginInvocationError("INSTANCE_UNAVAILABLE");
+      saved = winner;
+    } else {
       const token = randomBytes(32).toString("base64url");
       const { runtime, serverId, bindingId, activation, ...root } = binding;
       const control = rootControlSchema.parse({
@@ -344,9 +349,10 @@ export class PluginInstanceRegistry {
           // the same anchor. It never governs lease renewal: quick-action and
           // file anchors are per request (a retry key can never rotate), yet
           // their live leases renew like any other App's.
-          renewable: !["quick-action", "file"].includes(
-            activation.selector.kind,
-          ),
+          renewable,
+          ...(attempt && renewable
+            ? { expectedControlHash: attempt.mode === "open" ? null : attempt.previous.controlHash }
+            : {}),
           snapshotJson,
           ownerHash: pluginInvocationOwnerHash(
             control.instance.owner,
@@ -359,15 +365,34 @@ export class PluginInstanceRegistry {
         },
         signal,
       );
-      signal.throwIfAborted();
     }
+    signal.throwIfAborted();
     const control = this.parseControl(saved.control);
     if (activationBindingHash(bindingFromControl(control)) !== bindingHash)
       throw new PluginInvocationError("ACTIVATION_BINDING_CHANGED");
+    const previous = attempt && attempt.mode !== "open" ? attempt.previous : undefined;
+    const replacedInstanceId =
+      previous?.instanceId !== control.instance.owner.instanceId
+        ? previous?.instanceId
+        : undefined;
+    if (replacedInstanceId) {
+      for (const [oldToken, record] of this.records) {
+        const { owner, subject } = record.instance;
+        if (
+          owner.instanceId !== replacedInstanceId ||
+          identityKey({ ...owner, subject }) !== identityKey(identity)
+        )
+          continue;
+        this.tombstone(oldToken, record.expiresAt);
+        this.release(oldToken, record);
+        break;
+      }
+    }
     const instance = await this.restoreRead(
       saved.token, identity, saved.control, undefined, port, signal,
     );
     return {
+      ...(replacedInstanceId ? { replacedInstanceId } : {}),
       token: saved.token,
       instance,
       /** The current lease; the client renews before it and reopens after. */
@@ -390,9 +415,45 @@ export class PluginInstanceRegistry {
     // An expired copy can't stand in for the context a reply leaves out.
     this.sweep();
     const known = this.records.get(token)?.contextVersion;
-    const saved = await port.read(token, signal, known);
+    const saved = await port.read(token, signal, known).catch((error) => {
+      // Another replica can replace this App. Release its cached resources
+      // only on a definitive refusal, never after a failed network request.
+      const record = this.records.get(token);
+      if (
+        record &&
+        error instanceof PluginInvocationError &&
+        error.code === "INSTANCE_UNAVAILABLE"
+      ) {
+        const { owner, subject } = record.instance;
+        if (identityKey({ ...owner, subject }) === identityKey(identity)) {
+          this.tombstone(token, record.expiresAt);
+          this.release(token, record);
+        }
+      }
+      throw error;
+    });
     signal.throwIfAborted();
     return this.restoreRead(token, identity, saved, known, port, signal);
+  }
+
+  /** Whether this process holds `token`'s control or its close. */
+  holds(token: string) {
+    return this.records.has(token) || this.closed.has(token);
+  }
+
+  /** `getPersistent` for a control the caller already read with `port`. */
+  async getPersistentFrom(
+    token: string,
+    identity: PluginInstanceIdentity,
+    saved: DurablePluginInstanceControl | null,
+    signal: AbortSignal,
+    port: PluginInstanceControlPort,
+  ) {
+    signal.throwIfAborted();
+    if (this.closed.has(token))
+      throw new PluginInvocationError("INSTANCE_UNAVAILABLE");
+    this.sweep();
+    return this.restoreRead(token, identity, saved, undefined, port, signal);
   }
 
   /** `restore` a reply that left out the context at `known`. If this
@@ -781,10 +842,11 @@ export class PluginInstanceRegistry {
     return record.instance;
   }
 
-  /** One authorization's reads (one or two), each the instance's durable
-   * control and the caller's admission query side by side. Both legs are
-   * observed, including late failure of either; neither permits the next
-   * step alone. */
+  /** One authorization's reads (one or two), each the caller's admission
+   * query and then the instance's durable control, so a close anywhere
+   * during the admission wait refuses what follows. Only the first read may
+   * stand on the request's own control read: the receipt claim checks the
+   * App is live and the invoker authorizes again before any dispatch. */
   private fencedReads(
     token: string,
     identity: PluginInstanceIdentity,
@@ -802,18 +864,14 @@ export class PluginInstanceRegistry {
       const standOnControlRead = state.controlRead;
       state.controlRead = false;
       try {
-        const [durable, admission] = await Promise.allSettled([
-          standOnControlRead
-            ? Promise.resolve()
-            : this.getPersistent(token, identity, requestSignal),
-          Promise.resolve().then(query),
-        ]);
+        const admitted = await readAfterAdmission(query, async () => {
+          if (!standOnControlRead)
+            await this.getPersistent(token, identity, requestSignal);
+        });
         requestSignal.throwIfAborted();
-        if (durable.status === "rejected") throw durable.reason;
-        if (admission.status === "rejected") throw admission.reason;
         this.get(token, identity);
         state.reads++;
-        return admission.value;
+        return admitted;
       } finally {
         state.reading = false;
       }

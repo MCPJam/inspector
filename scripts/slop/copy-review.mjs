@@ -42,6 +42,7 @@ export const MODELS = {
 
 /** Beside this script, not in the working tree: the reviewed PR may differ. */
 const RUBRIC_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "../../.agents/skills/ui-copy/SKILL.md");
+const CATALOG_PATH = /^sdk\/src\/error-describer\/(?:[\w-]+-)?catalog\.ts$/;
 /** Strings per classification request. Every string is reviewed; this only splits the calls. */
 export const BATCH = 150;
 
@@ -58,14 +59,38 @@ function readAtBase(base, path) {
   }
 }
 
+function looksLikeCatalogCopy(text) {
+  const trimmed = text.trim();
+  // Keys, anchors and severity use lowercase tokens. Titles can be a single
+  // word, and explanations can contain punctuation or command examples.
+  return /^\p{Lu}/u.test(trimmed) || (/\s/u.test(trimmed) && /\p{L}/u.test(trimmed));
+}
+
+function changedLines(base, path) {
+  const diff = git(["diff", "--no-ext-diff", "--no-textconv", "--unified=0", base, "--", path]);
+  const lines = new Set();
+  for (const [, start, count = "1"] of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+    for (let line = Number(start); line < Number(start) + Number(count); line += 1) {
+      lines.add(line);
+    }
+  }
+  return lines;
+}
+
 /** Copy the change added, with the source line each string starts on. */
 export function collectAdded(base) {
   const items = [];
-  for (const path of changedPaths(base, WORKTREE).filter(isUiFile)) {
+  for (const path of changedPaths(base, WORKTREE)) {
+    const isCatalog = CATALOG_PATH.test(path);
+    if (!isCatalog && !isUiFile(path)) continue;
     if (!existsSync(path)) continue;
     const after = readFileSync(path, "utf8");
     const lines = after.split("\n");
-    for (const { line, text } of addedCopy(readAtBase(base, path), after)) {
+    const options = isCatalog ? {
+      isCopy: looksLikeCatalogCopy,
+      changedLines: changedLines(base, path),
+    } : undefined;
+    for (const { line, text } of addedCopy(readAtBase(base, path), after, options)) {
       items.push({ id: items.length + 1, path, line, text, source: lines[line - 1] ?? "" });
     }
   }
@@ -75,6 +100,15 @@ export function collectAdded(base) {
 /** The skill body without its front matter: the same text the editors load. */
 export function rubric(path = RUBRIC_PATH) {
   return readFileSync(path, "utf8").replace(/^---[\s\S]*?\n---\n/, "");
+}
+
+export async function copyRubric() {
+  const { errorsSection } = await import("../check-error-rules.mjs");
+  const root = resolve(dirname(RUBRIC_PATH), "../../..");
+  return [
+    rubric(),
+    errorsSection(readFileSync(resolve(root, "DESIGN.md"), "utf8")),
+  ].join("\n\n");
 }
 
 const schema = (properties) => ({
@@ -304,7 +338,7 @@ export async function main(argv, call = callClaude) {
   const waived = process.env.SLOP_WAIVER === "true";
   const items = collectAdded(base);
   if (!items.length) return report({ items, findings: [], usd: 0, waived, posted: 0 });
-  const text = rubric();
+  const text = await copyRubric();
   const classified = await classify(items, text, call);
   let usd = cost(classified.usage, MODELS.classify);
   let findings = matchFindings(items, classified.items);

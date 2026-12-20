@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveHostLogoByName, UNKNOWN_HOST_LOGO } from "@/lib/host-logo";
+import {
+  resolveHostLogo,
+  resolveHostLogoByName,
+  resolveHostStyleByName,
+  UNKNOWN_HOST_LOGO,
+} from "@/lib/host-logo";
 import { getHostLogoSrc } from "@/lib/host-ui-metadata";
 
 // Hosts don't persist the catalog template they came from, so both single-select
@@ -8,6 +13,20 @@ import { getHostLogoSrc } from "@/lib/host-ui-metadata";
 // table (HostCanvasSelector) — which made the same custom client render a
 // different mark in each. This helper is the one resolver both now share.
 describe("resolveHostLogoByName", () => {
+  it("distinguishes Copilot Desktop, the CLI and Microsoft 365", () => {
+    expect(resolveHostStyleByName("GitHub Copilot Desktop")).toBe(
+      "github-copilot",
+    );
+    expect(resolveHostStyleByName("GitHub Copilot Desktop QA")).toBe(
+      "github-copilot",
+    );
+    expect(resolveHostStyleByName("GitHub Copilot CLI")).toBe("copilot-cli");
+    expect(resolveHostStyleByName("Microsoft 365 Copilot")).toBe("copilot");
+    expect(resolveHostStyleByName("GitHub Copilot in VS Code")).toBe("vscode");
+    expect(resolveHostStyleByName("GitHub Copilot")).toBeNull();
+    expect(resolveHostLogoByName("GitHub Copilot")).toBe(UNKNOWN_HOST_LOGO);
+  });
+
   it("falls back to the generic MCP mark for a name it cannot place", () => {
     expect(resolveHostLogoByName("Acme Internal Bot")).toBe(UNKNOWN_HOST_LOGO);
     // The return type is a plain string, so the blank cases have to resolve to
@@ -24,10 +43,14 @@ describe("resolveHostLogoByName", () => {
     expect(resolveHostLogoByName("Copilot two")).toContain("copilot");
   });
 
-  it("places a style id the hint table does not list", () => {
-    // `codex` is a real style id but absent from the regex hints, so this only
-    // resolves through the exact-name pass.
-    expect(resolveHostLogoByName("Codex")).toContain("codex");
+  it("places renamed Codex, AgentCore and n8n clients", () => {
+    expect(resolveHostLogoByName("Codex")).toBe(getHostLogoSrc("codex"));
+    expect(resolveHostLogoByName("Codex QA")).toBe(getHostLogoSrc("codex"));
+    expect(resolveHostLogoByName("AgentCore QA")).toBe(
+      getHostLogoSrc("agentcore"),
+    );
+    expect(resolveHostLogoByName("n8n QA")).toBe(getHostLogoSrc("n8n"));
+    expect(resolveHostStyleByName("Codex QA")).toBe("codex");
   });
 
   it("places a plain known name", () => {
@@ -50,5 +73,52 @@ describe("resolveHostLogoByName", () => {
     expect(resolveHostLogoByName("Claude Code")).toBe(
       getHostLogoSrc("claude-code"),
     );
+  });
+
+  it("routes each variant client's name to its own id, not its family's", () => {
+    // Same ordering trap as Claude Desktop: the bare /claude code/ and
+    // /chatgpt/ hints would swallow these names.
+    expect(resolveHostStyleByName("Claude Code Desktop")).toBe(
+      "claude-code-desktop",
+    );
+    expect(resolveHostStyleByName("Claude Code Web")).toBe("claude-code-web");
+    expect(resolveHostStyleByName("Claude iOS")).toBe("claude-ios");
+    expect(resolveHostStyleByName("Claude Android")).toBe("claude-android");
+    expect(resolveHostStyleByName("ChatGPT Desktop")).toBe("chatgpt-desktop");
+    expect(resolveHostStyleByName("ChatGPT iOS")).toBe("chatgpt-ios");
+    expect(resolveHostStyleByName("ChatGPT Android")).toBe("chatgpt-android");
+    expect(resolveHostStyleByName("ChatGPT Work")).toBe("chatgpt-work");
+    expect(resolveHostStyleByName("ChatGPT Work Desktop")).toBe(
+      "chatgpt-work-desktop",
+    );
+    expect(resolveHostStyleByName("Codex CLI")).toBe("codex-cli");
+    expect(resolveHostStyleByName("Grokbot")).toBe("grokbot");
+    expect(resolveHostStyleByName("Muse")).toBe("muse");
+    // The families themselves are unaffected.
+    expect(resolveHostStyleByName("ChatGPT")).toBe("chatgpt");
+    expect(resolveHostStyleByName("Claude Code")).toBe("claude-code");
+  });
+});
+
+describe("resolveHostLogo", () => {
+  it.each(["claude", "chatgpt"])("uses the %s logo for a renamed web client", (host) => {
+    expect(resolveHostLogo({ name: "Browser QA", hostStyle: `web-${host}` })).toBe(
+      getHostLogoSrc(host),
+    );
+  });
+
+  it("uses the saved style over a name it cannot place", () => {
+    expect(resolveHostLogo({ name: "Codex QA", hostStyle: "codex" })).toBe(
+      getHostLogoSrc("codex"),
+    );
+  });
+
+  it("falls back to the name when the style is absent or unregistered", () => {
+    expect(resolveHostLogo({ name: "Cursor (staging)" })).toBe(
+      resolveHostLogoByName("Cursor (staging)"),
+    );
+    expect(
+      resolveHostLogo({ name: "Acme Internal Bot", hostStyle: "not-a-style" }),
+    ).toBe(UNKNOWN_HOST_LOGO);
   });
 });

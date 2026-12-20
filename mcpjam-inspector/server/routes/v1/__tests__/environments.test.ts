@@ -57,6 +57,12 @@ vi.mock("convex/browser", () => ({
   }),
 }));
 
+vi.mock("../../../utils/org-model-config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/org-model-config.js")>()),
+  resolveOrgModelConfig: vi.fn(),
+}));
+
+import { resolveOrgModelConfig } from "../../../utils/org-model-config.js";
 import v1Routes from "../index.js";
 
 function makeApp(): Hono {
@@ -83,6 +89,10 @@ function request(
     }),
   );
 }
+
+/** Convex document-id-shaped ids for the routes that check id shape. */
+const HOST_ID = "h1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const IMAGE_ID = "img1xxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 
 const ENV_ROW = {
   environmentId: "env1",
@@ -801,10 +811,10 @@ describe("v1 project environment routes", () => {
       expect(mismatch.status).toBe(400);
       const badEffort = await request(
         "POST",
-        "/api/v1/projects/p1/environments/ensure-adhoc",
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
         {
           body: {
-            hostId: "h1",
+            hostId: HOST_ID,
             modelSelection: {
               ...SELECTION,
               settings: { reasoningEffort: "turbo" },
@@ -838,8 +848,8 @@ describe("v1 project environment routes", () => {
       });
       const res = await request(
         "POST",
-        "/api/v1/projects/p1/environments/ensure-adhoc",
-        { body: { hostId: "h1", modelSelection: SELECTION } },
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
+        { body: { hostId: HOST_ID, modelSelection: SELECTION } },
       );
       expect(res.status).toBe(200);
       expect(
@@ -1080,6 +1090,26 @@ describe("v1 project environment routes", () => {
       expect(((await res.json()) as { code?: string }).code).not.toBe(
         "VALIDATION_ERROR",
       );
+    });
+
+    it("answers a membership refusal with the same 404 as a missing project", async () => {
+      // The backend's `opaqueRefusal`: one payload for "no such project" and
+      // "not a member". A 403 would tell the caller the project exists.
+      const refusal = new Error(
+        "Uncaught ConvexError: Not authorized for this project",
+      );
+      (refusal as unknown as { data: unknown }).data = {
+        kind: "forbidden",
+        refusal: "membership",
+        message: "Not authorized for this project",
+      };
+      convexQueryMock.mockRejectedValue(refusal);
+      const res = await request(
+        "GET",
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/capabilities",
+      );
+      expect(res.status).toBe(404);
+      expect(((await res.json()) as { code?: string }).code).toBe("NOT_FOUND");
     });
 
     it("does NOT disguise an upstream outage as an old deployment", async () => {
@@ -1382,11 +1412,60 @@ describe("v1 project environment routes", () => {
       environmentId: "env-adhoc",
       projectId: "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       origin: "adhoc" as const,
-      hostId: "h1",
+      hostId: HOST_ID,
       revision: 1,
       createdAt: 1,
       updatedAt: 1,
     };
+
+    it.each([
+      ["openai/gpt-5-nano", 200],
+      ["custom:team:chat", 200],
+      ["vendor/router", 200],
+      ["local:latest", 200],
+      ["custom:team:unknown", 400],
+      ["missing/model", 400],
+    ] as const)("checks Swarm model %s before ensuring", async (modelId, status) => {
+      vi.mocked(resolveOrgModelConfig).mockResolvedValue({
+        providers: [
+          { providerKey: "custom:team", modelIds: ["chat"] },
+          { providerKey: "openrouter", selectedModels: ["vendor/router"] },
+          { providerKey: "ollama", modelIds: ["local:latest"] },
+        ],
+      });
+      convexMutationMock.mockResolvedValue({ environment: ADHOC_ROW, created: true });
+      const res = await request(
+        "POST",
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
+        { body: { hostId: HOST_ID, modelId, validateSwarmModel: true } },
+      );
+      expect(res.status).toBe(status);
+      if (status === 400) {
+        expect(await res.text()).toContain(modelId);
+        expect(convexMutationMock).not.toHaveBeenCalled();
+      } else {
+        expect(convexMutationMock).toHaveBeenCalledWith(
+          "projectEnvironments:ensureAdhocEnvironment",
+          { projectId: ADHOC_ROW.projectId, hostId: HOST_ID, modelId },
+        );
+      }
+    });
+
+    it("keeps explicit none distinct from omission on the same client", async () => {
+      convexMutationMock.mockResolvedValue({ environment: ADHOC_ROW, created: true });
+      for (const selection of [{}, { serverSelection: { mode: "none" } }]) {
+        const res = await request(
+          "POST",
+          "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
+          { body: { hostId: HOST_ID, ...selection } },
+        );
+        expect(res.status).toBe(200);
+        expect(convexMutationMock).toHaveBeenLastCalledWith(
+          "projectEnvironments:ensureAdhocEnvironment",
+          { projectId: ADHOC_ROW.projectId, hostId: HOST_ID, ...selection },
+        );
+      }
+    });
 
     it("forwards the stack, renames sandboxImageId, and marks the row unnamed", async () => {
       convexMutationMock.mockResolvedValue({
@@ -1398,8 +1477,8 @@ describe("v1 project environment routes", () => {
         "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
         {
           body: {
-            hostId: "h1",
-            sandboxImageId: "img1",
+            hostId: HOST_ID,
+            sandboxImageId: IMAGE_ID,
             modelId: "anthropic/claude-haiku-4.5",
           },
         },
@@ -1410,11 +1489,11 @@ describe("v1 project environment routes", () => {
         "projectEnvironments:ensureAdhocEnvironment",
         {
           projectId: "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-          hostId: "h1",
+          hostId: HOST_ID,
           modelId: "anthropic/claude-haiku-4.5",
           // The public name is renamed at the boundary; the internal one must
           // not leak and the public one must not be forwarded.
-          computerEnvironmentId: "img1",
+          computerEnvironmentId: IMAGE_ID,
         },
       );
       const body = (await res.json()) as any;
@@ -1435,7 +1514,7 @@ describe("v1 project environment routes", () => {
       const res = await request(
         "POST",
         "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
-        { body: { hostId: "h1" } },
+        { body: { hostId: HOST_ID } },
       );
       expect(res.status).toBe(200);
       expect(((await res.json()) as any).created).toBe(false);
@@ -1448,7 +1527,7 @@ describe("v1 project environment routes", () => {
       const res = await request(
         "POST",
         "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
-        { body: { hostId: "h1" } },
+        { body: { hostId: HOST_ID } },
       );
       expect(res.status).toBe(400);
       const body = (await res.json()) as any;
@@ -1460,9 +1539,41 @@ describe("v1 project environment routes", () => {
       const res = await request(
         "POST",
         "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
-        { body: { hostId: "h1", computerEnvironmentId: "img1" } },
+        { body: { hostId: HOST_ID, computerEnvironmentId: IMAGE_ID } },
       );
       expect(res.status).toBe(400);
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+
+    // Production Convex redacts a rejected `v.id(...)` argument to the same
+    // "Server Error" a crash produces, so these must never reach it.
+    it.each([
+      ["hostId", { hostId: "h1" }],
+      ["serverAttachmentId", { hostId: HOST_ID, serverAttachmentId: "sa1" }],
+      ["sandboxImageId", { hostId: HOST_ID, sandboxImageId: "img1" }],
+    ])(
+      "answers a malformed %s with 400 before the mutation",
+      async (field, body) => {
+        const res = await request(
+          "POST",
+          "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
+          { body },
+        );
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as { message: string }).message).toContain(
+          field,
+        );
+        expect(convexMutationMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers a malformed project id with 404 before the mutation", async () => {
+      const res = await request(
+        "POST",
+        "/api/v1/projects/p1/environments/ensure-adhoc",
+        { body: { hostId: HOST_ID } },
+      );
+      expect(res.status).toBe(404);
       expect(convexMutationMock).not.toHaveBeenCalled();
     });
   });

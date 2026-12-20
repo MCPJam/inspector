@@ -8,6 +8,51 @@ import {
   type MetricStripPoint,
 } from "./metric-strip-data";
 import { formatCost, formatCostOrDash } from "./helpers";
+import { InfoHint } from "./global-gates-info";
+
+/** Text behind the ⓘ beside a metric's label; absent renders no ⓘ. */
+export type MetricStripHints = {
+  latency?: string;
+  tokens?: string;
+  toolCalls?: string;
+};
+
+/** A section label, with its ⓘ only when the caller explains it. */
+function MetricLabel({ label, hint, aligned }: { label: string; hint?: string; aligned?: boolean }) {
+  return (
+    <div className={cn("flex items-center gap-1", aligned && "h-5 whitespace-nowrap")}>
+      <span className="text-[9px] leading-none font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
+      {hint && (
+        <InfoHint label={`About ${label}`} className="border border-border bg-muted/50">
+          {hint}
+        </InfoHint>
+      )}
+    </div>
+  );
+}
+
+function LatencyPercentiles({
+  p50,
+  p95,
+  valueClassName,
+}: {
+  p50: number | null;
+  p95: number | null;
+  valueClassName: string;
+}) {
+  return (
+    <div className="flex flex-wrap gap-x-2 gap-y-1">
+      {[{ label: "P50", value: p50 }, { label: "P95", value: p95 }].map(({ label, value }) => (
+        <div key={label} className="flex flex-col">
+          <span className={cn("font-semibold tabular-nums tracking-tight text-foreground", valueClassName)}>
+            {value != null ? formatDurationMs(value) : "—"}
+          </span>
+          <span className="mt-1 text-[10px] text-muted-foreground">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function LatencyTrendMetric({
   p50,
@@ -20,8 +65,15 @@ export function LatencyTrendMetric({
   layout = "horizontal",
   matrixCell = false,
   subLabel = "per run",
+  label = "Latency",
+  testId = "metric-strip-latency",
+  sparklineTestId = "metric-sparkline-latency",
   divider,
   bars = false,
+  hint,
+  tooltipPlacement,
+  valuesFirst = false,
+  className,
 }: {
   p50: number | null;
   p95: number | null;
@@ -34,12 +86,20 @@ export function LatencyTrendMetric({
   matrixCell?: boolean;
   /** Caption under the P50/P95 pair. Defaults to "per run" (evals context). */
   subLabel?: string;
+  /** Heading label. Defaults to "Latency" (evals context). */
+  label?: string;
+  testId?: string;
+  sparklineTestId?: string;
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
   bars?: boolean;
+  hint?: string;
+  tooltipPlacement?: "above" | "below";
+  valuesFirst?: boolean;
+  className?: string;
 }) {
   const valueClass = cn(
-    "font-semibold leading-none tabular-nums tracking-tight text-foreground",
+    "font-semibold leading-none tabular-nums tracking-tight text-foreground", valuesFirst && "leading-5!",
     matrixCell ? "text-[12px]" : compact ? "text-[15px]" : "text-[17px]",
   );
 
@@ -60,21 +120,22 @@ export function LatencyTrendMetric({
         "flex min-w-0 flex-col justify-between",
         (divider ?? layout === "horizontal") && "border-l border-border/60",
         matrixCell ? "px-2 py-2" : compact ? "px-3 py-2.5" : "px-4 py-3.5",
+        className,
       )}
-      data-testid="metric-strip-latency"
+      data-testid={testId}
     >
       <div className="min-w-0">
-        <div className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Latency
-        </div>
+        <MetricLabel label={label} hint={hint} aligned={valuesFirst} />
         <div
           className={cn(
             matrixCell
               ? "mt-1 flex flex-col gap-0.5"
-              : cn("mt-2 flex items-baseline", compact ? "gap-3" : "gap-4"),
+              : cn(valuesFirst ? "mt-1" : "mt-2", "flex flex-wrap items-baseline gap-y-1", compact ? "gap-x-3" : "gap-x-4"),
           )}
         >
-          {matrixCell ? (
+          {valuesFirst ? (
+            <LatencyPercentiles p50={p50} p95={p95} valueClassName={valueClass} />
+          ) : matrixCell ? (
             <>
               {latencyRow("P50", p50)}
               {latencyRow("P95", p95)}
@@ -112,7 +173,7 @@ export function LatencyTrendMetric({
             </>
           )}
         </div>
-        {!matrixCell ? (
+        {!matrixCell && !valuesFirst ? (
           <div className="mt-1 text-[10.5px] text-muted-foreground">
             {subLabel}
           </div>
@@ -127,12 +188,13 @@ export function LatencyTrendMetric({
         >
           <EvalDualSparkline
             bars={bars}
+            tooltipPlacement={tooltipPlacement}
             primary={p50Series}
             secondary={p95Series}
             pointLabels={pointLabels}
             formatPrimary={formatDurationMs}
             formatSecondary={formatDurationMs}
-            testId="metric-sparkline-latency"
+            testId={sparklineTestId}
           />
         </div>
       ) : null}
@@ -149,16 +211,22 @@ export function TrendMetric({
   layout = "horizontal",
   matrixCell = false,
   divider,
+  hint,
+  aligned,
+  className,
 }: {
   label: string;
   value: string;
-  sub?: string;
+  sub?: React.ReactNode;
   chart?: React.ReactNode;
   compact?: boolean;
   layout?: "horizontal" | "vertical";
   matrixCell?: boolean;
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
+  hint?: string;
+  aligned?: boolean;
+  className?: string;
 }) {
   return (
     <div
@@ -166,15 +234,14 @@ export function TrendMetric({
         "flex min-w-0 flex-col justify-between",
         (divider ?? layout === "horizontal") && "border-l border-border/60",
         matrixCell ? "px-2 py-2" : compact ? "px-3 py-2.5" : "px-4 py-3.5",
+        className,
       )}
     >
       <div className="min-w-0">
-        <div className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-          {label}
-        </div>
+        <MetricLabel label={label} hint={hint} aligned={aligned} />
         <div
           className={cn(
-            "mt-1 font-semibold leading-none tabular-nums tracking-tight text-foreground",
+            "mt-1 font-semibold leading-none tabular-nums tracking-tight text-foreground", aligned && "leading-5!",
             matrixCell
               ? "truncate text-[12px]"
               : compact
@@ -213,6 +280,8 @@ export function MetricStrip({
   context,
   bars = false,
   showCost = true,
+  hidePassRate = false,
+  hints,
 }: {
   data: MetricStripData | null;
   density?: "default" | "compact";
@@ -224,6 +293,9 @@ export function MetricStrip({
   context?: "history";
   bars?: boolean;
   showCost?: boolean;
+  /** Drop the pass-rate section; the remaining sections share the width evenly. */
+  hidePassRate?: boolean;
+  hints?: MetricStripHints;
 }) {
   if (!data) return null;
 
@@ -471,12 +543,15 @@ export function MetricStrip({
         compact={compact}
         layout={layout}
         matrixCell={matrixCell}
+        hint={hints?.latency}
+        {...(hidePassRate ? { divider: false } : {})}
       />
       {!bars && costSection}
       <TrendMetric
         label="Tokens"
         value={formatCompactNumber(tokenHeadline)}
         sub={tokenSub}
+        hint={hints?.tokens}
         compact={compact}
         layout={layout}
         matrixCell={matrixCell}
@@ -496,6 +571,7 @@ export function MetricStrip({
         label="Tool calls"
         value={formatCompactNumber(toolCallHeadline)}
         sub={toolCallSub}
+        hint={hints?.toolCalls}
         compact={compact}
         layout={layout}
         matrixCell={matrixCell}
@@ -527,18 +603,22 @@ export function MetricStrip({
             : "overflow-visible",
         vertical
           ? "flex flex-col divide-y divide-border/60"
-          : !showCost
-            ? context === "history"
-              ? "grid grid-cols-2 @min-[960px]/history-metrics:grid-cols-[1.4fr_1fr_1fr_1fr]"
-              : "grid grid-cols-2 sm:grid-cols-[1.4fr_1fr_1fr_1fr]"
-            : context === "history"
-              ? "grid grid-cols-2 @min-[960px]/history-metrics:grid-cols-[1.5fr_1.3fr_0.8fr_1fr_0.9fr]"
-              : compact
-                ? "grid grid-cols-2 sm:grid-cols-[1.2fr_1fr_1fr_1fr_1fr]"
-                : "grid grid-cols-[1.4fr_1fr_1fr_1fr_1fr]",
+          : hidePassRate
+            ? showCost
+              ? "grid grid-cols-2 @min-[960px]/history-metrics:grid-cols-4"
+              : "grid grid-cols-2 @min-[960px]/history-metrics:grid-cols-3"
+            : !showCost
+              ? context === "history"
+                ? "grid grid-cols-2 @min-[960px]/history-metrics:grid-cols-[1.4fr_1fr_1fr_1fr]"
+                : "grid grid-cols-2 sm:grid-cols-[1.4fr_1fr_1fr_1fr]"
+              : context === "history"
+                ? "grid grid-cols-2 @min-[960px]/history-metrics:grid-cols-[1.5fr_1.3fr_0.8fr_1fr_0.9fr]"
+                : compact
+                  ? "grid grid-cols-2 sm:grid-cols-[1.2fr_1fr_1fr_1fr_1fr]"
+                  : "grid grid-cols-[1.4fr_1fr_1fr_1fr_1fr]",
       )}
     >
-      {passSection}
+      {hidePassRate ? null : passSection}
       {vertical ? (
         <div
           className={cn(

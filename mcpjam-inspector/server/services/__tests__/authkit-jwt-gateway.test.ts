@@ -58,7 +58,7 @@ async function sign(
   key: CryptoKey,
   opts: {
     iss?: string;
-    aud?: string;
+    aud?: string | string[];
     sub?: string | null;
     sid?: string | null;
     expSecondsFromNow?: number | null;
@@ -82,9 +82,23 @@ async function sign(
 }
 
 describe("classifyAuthKitBearer", () => {
+  it.each([
+    { iss: "https://api.workos.com/" },
+    { iss: OAUTH_ISSUER },
+    { aud: [CLIENT_ID, MCP_AUDIENCE] },
+    { claims: { impersonator: "admin" } },
+    { claims: { act: { sub: "admin" } } },
+  ])("does not certify an ambiguous app session: %o", async (options) => {
+    const token = await sign(trustedPrivate, options);
+    const verdict = await classifyAuthKitBearer(token, deps(() => trustedPublic));
+    expect(verdict.kind).toBe("verified");
+    expect(verdict).not.toHaveProperty("appSession");
+  });
+
   it("verifies a valid token and surfaces sub, sid and org_id", async () => {
     const token = await sign(trustedPrivate);
     await expect(classifyAuthKitBearer(token, deps())).resolves.toEqual({
+      appSession: {issuer: WORKOS_ISSUER, audience: CLIENT_ID, sessionExp: expect.any(Number)},
       kind: "verified",
       sub: SUB,
       sid: SID,
@@ -161,6 +175,7 @@ describe("classifyAuthKitBearer", () => {
     });
     await expect(classifyAuthKitBearer(token, deps())).resolves.toEqual({
       kind: "foreign_audience",
+      sub: SUB,
     });
     // Same issuer, our client id: verified like any other.
     const own = await sign(trustedPrivate, { iss: OAUTH_ISSUER });

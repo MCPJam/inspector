@@ -22,6 +22,15 @@
 /** A command path (`"eval runs"`), or a documented reason for having none. */
 export type CliBinding = { command: string } | { excluded: string };
 
+const hostedPreview = {
+  excluded: "This Preview workflow is limited to hosted MCP and has no CLI command.",
+};
+
+const gatedEnvironmentManagement = {
+  excluded:
+    "Project environment management is gated by organization and has no standalone public CLI commands.",
+};
+
 export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   // ── Organizations ───────────────────────────────────────────────────────
   // Read-only, and the only organization command there is. Member, role,
@@ -51,6 +60,56 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_server_revisions: { command: "cloud projects servers revisions" },
   get_server_revision: { command: "cloud projects servers revision" },
   diff_server_revisions: { command: "cloud projects servers revision-diff" },
+  create_mock_server: { command: "cloud mocks create" },
+  update_mock_server: { command: "cloud mocks update" },
+  get_mock_server: { command: "cloud mocks get" },
+  patch_mock_server: { command: "cloud mocks patch" },
+  refresh_mock_server: { command: "cloud mocks refresh" },
+  open_mock_run: { command: "cloud mocks run open" },
+  reset_mock_run: { command: "cloud mocks run reset" },
+  close_mock_run: { command: "cloud mocks run close" },
+  list_mock_sign_ins: { command: "cloud mocks sign-ins list" },
+  expire_mock_sign_in: { command: "cloud mocks sign-ins expire" },
+  end_mock_sign_in: { command: "cloud mocks sign-ins end" },
+  get_mock_forwarding_policy: { command: "cloud mocks policy get" },
+  set_mock_forwarding_policy: { command: "cloud mocks policy set" },
+  get_review_queue: { command: "cloud review queue" },
+  list_session_notes: { command: "cloud review notes" },
+  add_session_note: { command: "cloud review note" },
+  update_session_note: { command: "cloud review edit-note" },
+  remove_session_note: { command: "cloud review remove-note" },
+  propose_findings: { command: "cloud review propose" },
+  list_review_findings: { command: "cloud review findings" },
+  start_climb: { command: "cloud climbs start" },
+  get_climb: { command: "cloud climbs get" },
+  get_climb_changes: { command: "cloud climbs changes" },
+  list_climbs: { command: "cloud climbs list" },
+  request_benchmark_approval: hostedPreview,
+  get_benchmark_approval: hostedPreview,
+  get_eval_coverage: hostedPreview,
+  explore_eval_goals: hostedPreview,
+  review_eval_goals: hostedPreview,
+  decide_eval_goal: hostedPreview,
+  plan_eval_benchmark: hostedPreview,
+  run_eval_benchmark: hostedPreview,
+  pin_eval_benchmark_journey: hostedPreview,
+  search_review_evidence: hostedPreview,
+  propose_review_evidence: hostedPreview,
+  get_review_status: hostedPreview,
+  get_approval_status: hostedPreview,
+  get_experiment_decision: hostedPreview,
+  propose_finding_evaluator: hostedPreview,
+  get_finding_resolution: hostedPreview,
+  start_experiment: hostedPreview,
+  submit_experiment_round: hostedPreview,
+  submit_climb_round: { command: "cloud climbs round" },
+  stop_climb: { command: "cloud climbs stop" },
+  // ── Evaluation reports (beta) ───────────────────────────────────────────
+  create_report: { command: "cloud reports create" },
+  get_report: { command: "cloud reports get" },
+  list_reports: { command: "cloud reports list" },
+  continue_report: { command: "cloud reports continue" },
+  export_report: { command: "cloud reports export" },
   // `default` runs the same operation as `rename`, with `isDefault` in place
   // of a name.
   list_server_accounts: { command: "cloud server-accounts list" },
@@ -66,7 +125,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   // Flag-gated beta. Bound normally rather than excluded: the server returns a
   // clean "not currently available for your organization" when the flag is off,
   // which is a better answer than a command that does not exist. Same shape as
-  // `environments` and `images` for an org that lacks those.
+  // `images` for an org that lacks access.
   list_goals: { command: "cloud goals list" },
   list_goal_runs: { command: "cloud goals runs" },
   get_goal_run: { command: "cloud goals status" },
@@ -132,6 +191,13 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   create_swarm: { command: "cloud swarms create" },
   update_swarm: { command: "cloud swarms update" },
   archive_swarm: { command: "cloud swarms archive" },
+  get_swarm_run: { command: "cloud swarms status" },
+  list_swarm_run_sessions: { command: "cloud swarms sessions" },
+  plan_swarm_run: { command: "cloud swarms plan" },
+  launch_swarm_run: { command: "cloud swarms run" },
+  stop_swarm_run: { command: "cloud swarms stop" },
+  resume_swarm_run: { command: "cloud swarms resume" },
+  request_swarm_run_judge: { command: "cloud swarms judge" },
 
   // ── Capabilities ────────────────────────────────────────────────────────
   // Nested under projects: the answer is project-scoped (role, org betas,
@@ -208,6 +274,9 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   backtest_eval_run: { command: "cloud eval backtest" },
   backtest_eval_run_judge: { command: "cloud eval judge-backtest" },
   request_eval_run_judge: { command: "cloud eval judge" },
+  request_eval_run_insights: { command: "cloud eval request-insights" },
+  cancel_eval_run_insights: { command: "cloud eval cancel-insights" },
+  build_eval_run_findings: { command: "cloud eval build-findings" },
   list_eval_github_repos: { command: "cloud eval github list" },
   connect_eval_github_repo: { command: "cloud eval github connect" },
   // The pre-rename spellings, still advertised and still bound — to the
@@ -254,6 +323,16 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   },
   list_eval_run_iterations: { command: "cloud eval iterations" },
   get_eval_iteration_trace: { command: "cloud eval trace" },
+  get_eval_persona_accounts: hostedPreview,
+  set_eval_persona_account: hostedPreview,
+  list_eval_journeys: { command: "cloud eval journeys list" },
+  get_eval_journey_revision: { command: "cloud eval journeys read" },
+  save_eval_journey: { command: "cloud eval journeys save" },
+  get_eval_journey_pin: { command: "cloud eval journeys pin" },
+  estimate_eval_journey: { command: "cloud eval journeys estimate" },
+  run_eval_journey: { command: "cloud eval journeys run" },
+  adopt_eval_journey: { command: "cloud eval journeys adopt" },
+  get_eval_iteration_origin: { command: "cloud eval origin" },
   get_eval_run_steps: { command: "cloud eval steps" },
   list_eval_cases: { command: "cloud eval cases list" },
   get_eval_case: { command: "cloud eval cases get" },
@@ -277,19 +356,16 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   delete_client: { command: "cloud clients delete" },
   set_client_servers: { command: "cloud clients servers" },
   duplicate_client: { command: "cloud clients duplicate" },
-  list_project_environments: { command: "cloud environments list" },
-  get_project_environment_capabilities: {
-    excluded:
-      "Not a user-facing command: it answers 'does this deployment accept a model override?', which `environments create --model` / `environments update --model|--clear-model` already ask on the caller's behalf before writing. A standalone command would only invite people to check by hand what the write already checks.",
-  },
-  get_project_environment: { command: "cloud environments get" },
-  resolve_project_environment: { command: "cloud environments resolve" },
-  create_project_environment: { command: "cloud environments create" },
-  ensure_adhoc_environment: { command: "cloud environments ensure-adhoc" },
-  name_environment: { command: "cloud environments name" },
-  update_project_environment: { command: "cloud environments update" },
-  archive_project_environment: { command: "cloud environments archive" },
-  restore_project_environment: { command: "cloud environments restore" },
+  list_project_environments: gatedEnvironmentManagement,
+  get_project_environment_capabilities: gatedEnvironmentManagement,
+  get_project_environment: gatedEnvironmentManagement,
+  resolve_project_environment: gatedEnvironmentManagement,
+  create_project_environment: gatedEnvironmentManagement,
+  ensure_adhoc_environment: gatedEnvironmentManagement,
+  name_environment: gatedEnvironmentManagement,
+  update_project_environment: gatedEnvironmentManagement,
+  archive_project_environment: gatedEnvironmentManagement,
+  restore_project_environment: gatedEnvironmentManagement,
   list_project_plugins: {
     excluded:
       "No `plugins` command group yet — the read surface shipped for the MCP catalog and API first. Bind both plugin reads together when the CLI grows one.",
@@ -320,7 +396,20 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   drive_chat_session_browser: { command: "cloud sessions browser open" },
   observe_chat_session_browser: { command: "cloud sessions browser observe" },
   get_chat_session: { command: "cloud sessions show" },
+  get_chat_turn_approvals: { excluded: "Durable chat turns use the initiating caller’s REST or SDK credential." },
   get_chat_session_trace: { command: "cloud sessions trace" },
+  request_session_export: { command: "cloud sessions export" },
+  get_session_export: { command: "cloud sessions export-status" },
+  get_tool_errors: { command: "cloud sessions tool-errors" },
+  list_export_destinations: { command: "cloud export-destinations list" },
+  get_export_destination: { command: "cloud export-destinations get" },
+  create_export_destination: { command: "cloud export-destinations create" },
+  update_export_destination: { command: "cloud export-destinations update" },
+  delete_export_destination: { command: "cloud export-destinations delete" },
+  test_export_destination: { command: "cloud export-destinations test" },
+  summarize_recorded_app_actions: { command: "cloud sessions summarize-app-actions" },
+  propose_eval_case: { command: "cloud sessions propose-case" },
+  propose_eval_cases: { command: "cloud sessions propose-cases" },
 
   // ── Tunnels ─────────────────────────────────────────────────────────────
   create_tunnel: { command: "cloud tunnel" },
@@ -403,7 +492,62 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   get_readiness_run: { command: "readiness status" },
   list_readiness_runs: { command: "readiness list" },
   cancel_readiness_run: { command: "readiness cancel" },
+  resume_readiness_run: { command: "readiness resume" },
   get_readiness_report: { command: "readiness report" },
+  // `readiness flows` lists the flows, or shows the one it is given.
+  list_directory_flows: { command: "readiness flows" },
+  get_directory_flow: { command: "readiness flows" },
+  create_directory_submission: { command: "readiness submission create" },
+  list_directory_submissions: { command: "readiness submission list" },
+  get_directory_submission: { command: "readiness submission get" },
+  // `readiness submission gate` runs it too, with only `checkGate`.
+  update_directory_submission: { command: "readiness submission set" },
+  delete_directory_submission: { command: "readiness submission delete" },
+  start_directory_submission_run: { command: "readiness submission run" },
+  get_directory_submission_results: {
+    command: "readiness submission results",
+  },
+  // A submission's test plan; `readiness submission run --test-plan-revision`
+  // starts a run that makes its calls.
+  get_directory_submission_test_plan: { command: "readiness submission plan show" },
+  draft_directory_submission_test_plan: { command: "readiness submission plan draft" },
+  save_directory_submission_test_plan: { command: "readiness submission plan save" },
+  get_directory_submission_tool_tests: { command: "readiness submission plan results" },
+  // The eval suite holding a submission's test cases; `evals unlink` runs the
+  // link too, with `null` for what it clears.
+  get_directory_submission_evals: { command: "readiness submission evals show" },
+  set_directory_submission_evals: { command: "readiness submission evals link" },
+  import_directory_submission_test_cases: { command: "readiness submission evals import" },
+  export_directory_submission_test_cases: { command: "readiness submission evals export" },
+  // `readiness reviewer status` lists the attempts, or shows the one it is given.
+  create_reviewer_attempt: { command: "readiness reviewer start" },
+  list_reviewer_attempts: { command: "readiness reviewer status" },
+  get_reviewer_attempt: { command: "readiness reviewer status" },
+  create_reviewer_handoff: { command: "readiness reviewer handoff" },
+  resume_reviewer_attempt: { command: "readiness reviewer resume" },
+  cancel_reviewer_attempt: { command: "readiness reviewer cancel" },
+  // Resuming a submission from its id, and recording what happened in the
+  // directory itself.
+  get_directory_submission_handoff: { command: "readiness submission handoff" },
+  list_directory_submission_findings: {
+    command: "readiness submission findings",
+  },
+  get_directory_submission_finding: { command: "readiness submission finding" },
+  export_directory_submission: { command: "readiness submission export" },
+  get_publishing_pack: { command: "readiness submission pack show" },
+  generate_publishing_pack: { command: "readiness submission pack generate" },
+  update_publishing_pack: { command: "readiness submission pack edit" },
+  verify_publishing_pack_video: { command: "readiness submission pack verify-video" },
+  save_publishing_pack_revision: { command: "readiness submission pack save" },
+  list_publishing_pack_revisions: { command: "readiness submission pack list" },
+  compare_publishing_pack: { command: "readiness submission pack compare" },
+  download_publishing_pack: { command: "readiness submission pack download" },
+  list_directory_submission_events: { command: "readiness submission events" },
+  record_directory_submission_status: { command: "readiness submission status" },
+  record_directory_submission_snapshot: {
+    command: "readiness submission snapshot",
+  },
+  import_directory_finding: { command: "readiness submission import-finding" },
   // Hosted conformance, beside the local `mcpjam conformance` commands: those
   // grade what this machine reaches and record nothing in a project, these
   // run on the platform against a saved server and leave a run to poll.

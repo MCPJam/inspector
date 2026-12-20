@@ -144,6 +144,35 @@ describe("capability capture (C10)", () => {
     expect(resolveEventsSupport(capture.read("s")).handshakeObserved).toBe(false);
   });
 
+  it.each([
+    // The Beta: the extension key, on 2026-07-28's server/discover.
+    ["server/discover", { extensions: { "io.modelcontextprotocol/events": {} } }, { declared: true, beta: true, legacy: false }],
+    // ChatGPT's documented shape on 2026-07-28: top-level `events`.
+    ["server/discover", { events: {} }, { declared: true }],
+    // Both at once (a server targeting ChatGPT and the Beta).
+    ["server/discover", { events: {}, extensions: { "io.modelcontextprotocol/events": {} } }, { declared: true, beta: true, legacy: true }],
+    // 2025 sessions: top-level `events` on initialize.
+    ["initialize", { events: {} }, { declared: true }],
+    // The Beta is defined for 2026-07-28 and later only, and 2025 has no
+    // `extensions` capability, so the key alone on initialize is not Events.
+    ["initialize", { extensions: { "io.modelcontextprotocol/events": {} } }, { declared: false }],
+  ] as const)("reads %s capabilities %j as %j", (method, capabilities, expected) => {
+    const capture = new EventsCapabilityCapture();
+    capture.observe({
+      direction: "send",
+      serverId: "s",
+      message: { jsonrpc: "2.0", id: 1, method },
+    } as any);
+    capture.observe({
+      direction: "receive",
+      serverId: "s",
+      message: { jsonrpc: "2.0", id: 1, result: { capabilities } },
+    } as any);
+    const support = resolveEventsSupport(capture.read("s"));
+    expect(support).toMatchObject({ handshakeObserved: true, ...expected });
+    if (!("beta" in expected)) expect(support.beta).toBeUndefined();
+  });
+
   it("reads an absent events key as undeclared, not unknown", () => {
     const capture = new EventsCapabilityCapture();
     capture.observe({
@@ -159,6 +188,39 @@ describe("capability capture (C10)", () => {
     expect(resolveEventsSupport(capture.read("s"))).toMatchObject({
       handshakeObserved: true,
       declared: false,
+    });
+  });
+
+  it("keeps the raw serverInfo, _meta and supportedVersions parsing drops", () => {
+    const capture = new EventsCapabilityCapture(() => 7);
+    capture.observe({
+      direction: "send",
+      serverId: "s",
+      message: { jsonrpc: "2.0", id: "d", method: "server/discover" },
+    } as any);
+    capture.observe({
+      direction: "receive",
+      serverId: "s",
+      message: {
+        jsonrpc: "2.0",
+        id: "d",
+        result: {
+          supportedVersions: ["2026-07-28", 3],
+          capabilities: { extensions: { "x.example/ext": {} }, vendor: {} },
+          serverInfo: { name: "srv", version: "1", vendorField: "kept" },
+          _meta: { "io.example/build": "abc" },
+        },
+      },
+    } as any);
+    expect(capture.read("s")).toEqual({
+      source: "server/discover",
+      events: undefined,
+      listChanged: false,
+      rawCapabilities: { extensions: { "x.example/ext": {} }, vendor: {} },
+      supportedVersions: ["2026-07-28"],
+      rawServerInfo: { name: "srv", version: "1", vendorField: "kept" },
+      rawMeta: { "io.example/build": "abc" },
+      observedAt: 7,
     });
   });
 });
@@ -210,13 +272,20 @@ describe("profiles (C1)", () => {
     ).toBeUndefined();
   });
 
-  it("refreshes with a lead of max(60 s, 10%)", () => {
+  it("refreshes with a lead of max(60 s, 10%), capped at half the grant", () => {
     expect(
       computeRefreshAt({ now: 0, refreshBefore: 60 * 60 * 1000, healthCheckIntervalMs: 1 })
     ).toBe(54 * 60 * 1000);
     expect(
       computeRefreshAt({ now: 0, refreshBefore: 2 * 60 * 1000, healthCheckIntervalMs: 1 })
     ).toBe(60 * 1000);
+    expect(
+      computeRefreshAt({
+        now: 0,
+        refreshBefore: 60 * 1000,
+        healthCheckIntervalMs: 1,
+      })
+    ).toBe(30 * 1000);
     expect(computeRefreshAt({ now: 10, refreshBefore: 5, healthCheckIntervalMs: 1 })).toBe(
       10
     );
@@ -505,6 +574,26 @@ describe("MemoryEventInbox receive (C3 table)", () => {
     expect(inbox.slotState(slotId)?.state).toBe("expired");
     // Like the Durable Object's `409 slot_expired`: not resurrectable.
     await expect(inbox.reconcile(slotId, "sub_1")).rejects.toThrow(/expired/);
+  });
+
+  it("expires an in-flight delivery before it can consume the replacement's event id", async () => {
+    const inbox = new MemoryEventInbox({ publicOrigin: "https://h" });
+    const { slotId, secret } = await slot(inbox);
+    await inbox.reconcile(slotId, "sub_1");
+    const body = JSON.stringify(event("e1"));
+    const headers = await buildWebhookHeaders({
+      secrets: [secret],
+      webhookId: "e1",
+      timestampSeconds: Math.floor(Date.now() / 1000),
+      body,
+      subscriptionId: "sub_1",
+    });
+    const delivery = inbox.receive({ slotId, headers, body });
+    await inbox.unbind(slotId, { replace: true });
+    expect((await delivery).status).toBe(410);
+    const replacement = await slot(inbox);
+    await signed(inbox, replacement.slotId, event("e1"), "e1", { subscriptionId: "sub_2" });
+    expect(inbox.read(0).entries.map((entry) => entry.slotId)).toEqual([replacement.slotId]);
   });
 
   it("unbinds a paused slot so resume binds a new server id", async () => {

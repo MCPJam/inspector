@@ -8,12 +8,9 @@ import { GuestCreditWallView } from "@/components/billing/GuestCreditWallView";
 import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { useConvexAuth } from "convex/react";
-import {
-  useActiveFeatureFlags,
-  useFeatureFlagVariantKey,
-  usePostHog,
-} from "posthog-js/react";
-import { useEffect, useRef, useState } from "react";
+import { useFeatureFlagVariantKey } from "@/lib/feature-flags";
+import { useLockedFlagVariant } from "@/hooks/use-locked-flag-variant";
+import { useEffect, useRef } from "react";
 import {
   canManageOrgCredits,
   useOrganizationQueries,
@@ -25,7 +22,13 @@ import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 import { CreditsLimitDialogView } from "@/components/billing/CreditsLimitDialogView";
 import { ScenarioOwnerLimitDialogView } from "@/components/billing/ScenarioOwnerLimitDialogView";
+import { NativeHarnessLimitDialog } from "@/components/billing/NativeHarnessLimitDialog";
 import { track } from "@/lib/analytics";
+import {
+  trackBillingErrorAction,
+  trackBillingErrorShown,
+} from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction } from "@/shared/billing-error-event";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 
 /** Preserve the backend's allowance period without guessing a reset time. */
@@ -63,44 +66,35 @@ const normalizeGuestVariant = (
 function GuestCreditWall() {
   const { signIn, signUp } = useInspectorAuth();
   const dismiss = useMCPJamLimitDialogStore((s) => s.dismiss);
-  const posthog = usePostHog();
+  // Set only when a refusal opened the wall; see `MCPJamLimitDialog`.
+  const backendCode = useMCPJamLimitDialogStore((s) => s.backendCode);
+  const refusalSerial = useMCPJamLimitDialogStore((s) => s.refusalSerial);
   // Reading the variant fires the PostHog exposure ($feature_flag_called).
   const rawVariant = useFeatureFlagVariantKey(GUEST_WALL_FLAG);
-  // `useActiveFeatureFlags` is here purely for its `onFeatureFlags`
-  // subscription: it re-renders when flags resolve even if our flag is absent
-  // (the pre-experiment state), which a render-time `hasLoadedFlags` read needs
-  // in order to update. It returns string[] (seeded to [] synchronously) and
-  // never undefined, so it can't answer "have flags loaded?" — hasLoadedFlags
-  // can, and is public on the client.
-  useActiveFeatureFlags();
-  const flagsLoaded = posthog?.featureFlags?.hasLoadedFlags ?? false;
-
-  // Commit the variant once per opening. Initialize synchronously when flags are
-  // already loaded (the common case — the wall shows after the guest has used
-  // the app) to avoid a control→treatment flicker; otherwise hold null until
-  // flags resolve so we never bake in control while PostHog's exposure has
-  // already enrolled a slow guest in treatment.
-  const [committedVariant, setCommittedVariant] = useState<
-    "control" | "treatment" | null
-  >(() => (flagsLoaded ? normalizeGuestVariant(rawVariant) : null));
-
-  // Flags resolved after mount (slow /flags): commit the real value now. We
-  // never commit on a timeout — the control layout already renders as a visual
-  // fallback below while unresolved, so a timeout would add no UX, and pinning
-  // control after N seconds would misattribute a guest whose flag resolves late
-  // to treatment (both the shown copy and the recorded variant). If /flags never
-  // resolves (e.g. an ad blocker), the guest keeps the control fallback and no
-  // impression fires — and a blocked PostHog can't send events anyway, so there
-  // is no impression to lose.
-  useEffect(() => {
-    if (committedVariant !== null || !flagsLoaded) return;
-    setCommittedVariant(normalizeGuestVariant(rawVariant));
-  }, [committedVariant, flagsLoaded, rawVariant]);
+  const committedVariant = useLockedFlagVariant(
+    rawVariant,
+    normalizeGuestVariant,
+  );
 
   // One impression per opening, and only once a variant is committed — reporting
   // the control fallback below early would misattribute a treatment guest.
   const impressionTrackedRef = useRef(false);
+  const refusalShownRef = useRef<number | null>(null);
   useEffect(() => {
+    // Apart from the dialog impression: each refusal that opens or reaches the
+    // wall counts even while flags load (control renders immediately), and the
+    // shared helper merges those within 10 s.
+    if (backendCode && refusalShownRef.current !== refusalSerial) {
+      refusalShownRef.current = refusalSerial;
+      trackBillingErrorShown({
+        errorCode: "credits_exhausted",
+        backendCode,
+        limitKind: "credits",
+        display: "dialog",
+        plan: "guest",
+        role: "guest",
+      });
+    }
     if (committedVariant === null || impressionTrackedRef.current) return;
     impressionTrackedRef.current = true;
     const isTreatment = committedVariant === "treatment";
@@ -115,14 +109,20 @@ function GuestCreditWall() {
       secondary_action: isTreatment ? "see_plans" : null,
       is_identified: false,
     });
-  }, [committedVariant]);
+  }, [backendCode, committedVariant, refusalSerial]);
 
   // Show control until a variant is committed so the guest never sees an empty
   // dialog; the impression above holds until then.
   const isTreatment = committedVariant === "treatment";
   const trackedVariant = committedVariant ?? "control";
+  // Before signing in or leaving, so the activity is where the refusal happened.
+  const reportAction = (action: BillingErrorAction) => {
+    if (backendCode)
+      trackBillingErrorAction({ errorCode: "credits_exhausted", action });
+  };
 
   const handleDismiss = () => {
+    reportAction("dismissed");
     dismiss();
     track("plan_limit_dialog_dismissed", {
       location: "plan_limit_dialog",
@@ -135,6 +135,7 @@ function GuestCreditWall() {
   };
 
   const handleSignIn = () => {
+    reportAction("sign_in");
     // Remember where they were, so WorkOS returns them here rather than the
     // app's front door.
     captureAppSignInReturnPath();
@@ -153,6 +154,7 @@ function GuestCreditWall() {
   // plain sign-in, matching the Figma "Create free account" button. Capture the
   // return path so a new account lands back on the wall's surface, not the root.
   const handleCreateAccount = () => {
+    reportAction("sign_in");
     captureAppSignInReturnPath();
     signUp(permalinkSignInOptions());
     track("plan_limit_create_account_clicked", {
@@ -168,6 +170,7 @@ function GuestCreditWall() {
   // Treatment secondary CTA: open the public pricing page in a new tab so the
   // guest keeps their place in the app (mirrors the Enterprise CTA behavior).
   const handleSeePlans = () => {
+    reportAction("upgrade");
     window.open(GUEST_PRICING_URL, "_blank", "noopener,noreferrer");
     track("plan_limit_see_plans_clicked", {
       location: "plan_limit_dialog",
@@ -201,6 +204,9 @@ export function MCPJamLimitDialog() {
   const limitSurface = useMCPJamLimitDialogStore((s) => s.surface);
   const limitPeriod = useMCPJamLimitDialogStore((s) => s.period);
   const limitShortfall = useMCPJamLimitDialogStore((s) => s.shortfall);
+  // Set only when a refusal opened the dialog; a button opening it is no news.
+  const limitBackendCode = useMCPJamLimitDialogStore((s) => s.backendCode);
+  const refusalSerial = useMCPJamLimitDialogStore((s) => s.refusalSerial);
   const close = useMCPJamLimitDialogStore((s) => s.close);
   const dismiss = useMCPJamLimitDialogStore((s) => s.dismiss);
   const setAuthStatus = useMCPJamLimitDialogStore((s) => s.setAuthStatus);
@@ -213,6 +219,7 @@ export function MCPJamLimitDialog() {
     useOrganizationQueries({ isAuthenticated });
   const appNavigate = useAppNavigate();
   const creditsImpressionTrackedRef = useRef(false);
+  const refusalShownRef = useRef<number | null>(null);
 
   // A User Testing link is billed to the scenario owner, so a tester (guest or
   // signed in) has nothing to buy or sign in to. They get a notice instead, and
@@ -366,11 +373,26 @@ export function MCPJamLimitDialog() {
       // the owner list. Reporting early on the admin path recorded
       // `request_recipient_count: 0` for a button that then appeared.
       ((isKnownNonManager || showCreditsUpgradeRequest) &&
-        isLoadingRequestRecipients) ||
-      creditsImpressionTrackedRef.current
+        isLoadingRequestRecipients)
     ) {
       return;
     }
+    // Apart from the dialog impression: each refusal that opens or reaches the
+    // dialog counts, and the shared helper merges those within 10 s.
+    if (limitBackendCode && refusalShownRef.current !== refusalSerial) {
+      refusalShownRef.current = refusalSerial;
+      trackBillingErrorShown({
+        errorCode: "credits_exhausted",
+        backendCode: limitBackendCode,
+        limitKind: "credits",
+        display: "dialog",
+        activity: limitSurface,
+        organizationId: billingOrgId,
+        plan: creditsUpgrade.effectivePlan,
+        role: billingOrg?.myRole,
+      });
+    }
+    if (creditsImpressionTrackedRef.current) return;
 
     creditsImpressionTrackedRef.current = true;
     track("plan_limit_dialog_shown", {
@@ -403,6 +425,7 @@ export function MCPJamLimitDialog() {
       monthly_supported: creditsUpgrade.monthlySupported,
     });
   }, [
+    billingOrg?.myRole,
     billingOrgId,
     creditsAudience,
     creditsRequestAction,
@@ -417,7 +440,9 @@ export function MCPJamLimitDialog() {
     isLoadingOrganizations,
     isLoadingRequestRecipients,
     isSwarmWall,
+    limitBackendCode,
     limitSurface,
+    refusalSerial,
     requestRecipients.length,
     showCreditsUpgradeRequest,
     showTopupDialog,
@@ -438,16 +463,42 @@ export function MCPJamLimitDialog() {
     wall_kind: "organization_credits",
     origin: "credits",
   };
+  const reportRefusalAction = (
+    action: BillingErrorAction,
+    organizationId: string | null,
+  ) => {
+    if (!limitBackendCode) return;
+    trackBillingErrorAction({
+      errorCode: "credits_exhausted",
+      action,
+      activity: limitSurface,
+      organizationId,
+    });
+  };
   const navigateToBilling = (
     action: "buy_credits" | "byok" | "explore_plans",
   ) => {
     const destinations = {
-      buy_credits: { path: "billing?topup=open", outcome: "billing_opened" },
-      byok: { path: "billing/byok", outcome: "byok_explainer_opened" },
-      explore_plans: { path: "plans", outcome: "billing_opened" },
+      buy_credits: {
+        path: "billing?topup=open",
+        outcome: "billing_opened",
+        billingAction: "buy_credits",
+      },
+      byok: {
+        path: "billing/byok",
+        outcome: "byok_explainer_opened",
+        billingAction: "use_own_key",
+      },
+      explore_plans: {
+        path: "plans",
+        outcome: "billing_opened",
+        billingAction: "upgrade",
+      },
     } as const;
     const orgId = resolveBillingOrgId();
     const destination = destinations[action];
+    // Before navigating, so the activity is where the refusal happened.
+    reportRefusalAction(destination.billingAction, orgId ?? null);
     // Keep the wall open until there is an organization to navigate to.
     if (orgId) {
       dismiss();
@@ -469,6 +520,7 @@ export function MCPJamLimitDialog() {
       organization_id: billingOrgId,
       limit_kind: "credits",
     });
+    reportRefusalAction("dismissed", billingOrgId);
   };
 
   return (
@@ -484,6 +536,7 @@ export function MCPJamLimitDialog() {
         />
       )}
       {showScenarioWall && <ScenarioOwnerLimitDialogView onDismiss={dismiss} />}
+      <NativeHarnessLimitDialog />
       {showGuestDialog && !frontierOpen && <GuestCreditWall />}
       {showCreditWall && (
         <CreditsLimitDialogView
@@ -512,6 +565,9 @@ export function MCPJamLimitDialog() {
           onBuyCredits={handleTopUp}
           onUseOwnKey={handleBYOK}
           onExplorePlans={handleExplorePlans}
+          onRequestUpgrade={() =>
+            reportRefusalAction("request_owner", billingOrgId)
+          }
           onDismiss={handleCreditsDismiss}
         />
       )}

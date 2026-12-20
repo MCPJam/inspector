@@ -44,6 +44,13 @@ export const MCP_APPS_CLAUDE_SURFACE: ResolvedMcpAppsCapabilities =
 export const MCP_APPS_CHATGPT_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_CHATGPT as ResolvedMcpAppsCapabilities;
 
+// The regular web and desktop probe did not cover Work or mobile.
+// Keep their previous toolInfo default unless a profile overrides it.
+const CHATGPT_WORK_AND_MOBILE_SURFACE = Object.freeze({
+  ...MCP_APPS_CHATGPT_SURFACE,
+  toolInfo: true,
+});
+
 export const MCP_APPS_CURSOR_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_CURSOR as ResolvedMcpAppsCapabilities;
 
@@ -92,12 +99,7 @@ export const MCP_APPS_NO_CLAIMS_SURFACE: ResolvedMcpAppsCapabilities =
 export const MCP_APPS_COPILOT_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_COPILOT as ResolvedMcpAppsCapabilities;
 
-/**
- * Goose Desktop 1.38.0 captured MCP Apps surface. Goose renders MCP Apps and
- * exposes a rich HostContext (theme, display modes, style variables), but the
- * captured `ui/initialize.hostCapabilities` only advertised `openLinks`.
- * Keep the rest off until a probe demonstrates those bridge methods.
- */
+/** Use the SDK's verified Goose widget capabilities in the Playground. */
 export const MCP_APPS_GOOSE_SURFACE: ResolvedMcpAppsCapabilities =
   MCP_APPS_GOOSE as ResolvedMcpAppsCapabilities;
 
@@ -133,14 +135,14 @@ export const MCP_APPS_SLACK_SURFACE: ResolvedMcpAppsCapabilities = {
 };
 
 /**
- * Gemini, from its first capture. Mirrors the catalog's
- * `gemini` row and the SDK's `MCP_APPS_GEMINI`.
+ * Gemini, from its first capture and run 2E88-130J. Mirrors the
+ * catalog's `gemini` row and the SDK's `MCP_APPS_GEMINI`.
  *
  * The host enforces CSP against the widget's declaration while advertising no
  * `sandbox` capability at all, which is why `sandboxPermissions` is false
- * beside true CSP values. `serverTools`, `updateModelContext` and
- * `downloadFile` are absent from `hostCapabilities` — a positive signal, not
- * an unasked question.
+ * beside true CSP values. `updateModelContext` and `downloadFile` are absent
+ * from `hostCapabilities` — a positive signal, not an unasked question.
+ * `serverTools` is advertised.
  */
 export const MCP_APPS_GEMINI_SURFACE: ResolvedMcpAppsCapabilities = {
   availableDisplayModes: ["inline", "fullscreen", "pip"],
@@ -150,14 +152,14 @@ export const MCP_APPS_GEMINI_SURFACE: ResolvedMcpAppsCapabilities = {
   resourceTeardown: false,
   toolInfo: true,
   openLinks: true,
-  serverTools: false,
+  serverTools: true,
   serverResources: true,
   logging: true,
   updateModelContext: false,
   message: true,
   sandboxPermissions: false,
   cspFrameDomains: true,
-  cspBaseUriDomains: false,
+  cspBaseUriDomains: true,
   resourcePrefersBorder: true,
   downloadFile: false,
   requestTeardown: false,
@@ -210,8 +212,45 @@ export const HOST_STYLE_CAPABILITIES = {
   "claude-code": {
     mcpAppsCapabilities: MCP_APPS_FULL_SURFACE,
   },
+  // Claude Code in the desktop app and on the web renders through Claude
+  // Desktop's and claude.ai's widget hosts.
+  "claude-code-desktop": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
+  "claude-code-web": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
+  // The Claude phone apps render through claude.ai's widget host too.
+  "claude-ios": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
+  "claude-android": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
   chatgpt: {
     mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  // ChatGPT's desktop app and work mode run the same OpenAI app runtime.
+  "chatgpt-desktop": {
+    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  // The ChatGPT phone apps run it too, in the phone's webview.
+  "chatgpt-ios": {
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  "chatgpt-android": {
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  "chatgpt-work": {
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  "chatgpt-work-desktop": {
+    mcpAppsCapabilities: CHATGPT_WORK_AND_MOBILE_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
   mistral: {
@@ -258,8 +297,72 @@ export const HOST_STYLE_CAPABILITIES = {
       serverResources: { listChanged: false },
     },
   },
+  "github-copilot": {
+    mcpAppsCapabilities: {
+      ...MCP_APPS_NO_CLAIMS_SURFACE,
+      ...{
+        toolCancelled: true,
+        resourcePrefersBorder: true,
+        cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+        cspResourceDomains: {
+          script: true,
+          stylesheet: true,
+          image: true,
+          font: true,
+          media: true,
+        },
+        hostContextChanged: true,
+        resourceTeardown: true,
+        toolInfo: true,
+        openLinks: true,
+        serverTools: true,
+        serverResources: true,
+        logging: true,
+        updateModelContext: true,
+        message: true,
+        sandboxPermissions: true,
+        cspFrameDomains: true,
+        cspBaseUriDomains: true,
+        downloadFile: true,
+        requestTeardown: true,
+        safeAreaInsets: true,
+        availableDisplayModes: ["inline", "fullscreen"],
+        widgetDisplayModeRequests: "accept",
+        serverResourcesList: true,
+        contextDelivery: true,
+        messageContent: {
+          text: true,
+          image: false,
+          audio: false,
+          resource: false,
+          resourceLink: false,
+        },
+        toolResult: {
+          structuredContent: true,
+          content: {
+            text: true,
+            image: true,
+            audio: true,
+            resource: true,
+            resourceLink: true,
+          },
+        },
+      },
+    },
+    hostCapabilitiesReplacement: {
+      updateModelContext: { text: {}, structuredContent: {} },
+    },
+  },
   "copilot-cli": { mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE },
   "cursor-cli": {
+    mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
+  },
+  // Terminal client: no widget rendering.
+  "codex-cli": {
+    mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
+  },
+  // Terminal client, not yet probed: no widget rendering claimed.
+  opencode: {
     mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
   },
   copilot: {
@@ -322,6 +425,15 @@ export const HOST_STYLE_CAPABILITIES = {
     mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
   },
   notion: {
+    mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
+  },
+  // A tools-only client: no widget rendered during its probe.
+  muse: {
+    mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
+  },
+  // Renders widgets, but its probe recorded none, so no MCP Apps capability
+  // is measured and none is claimed.
+  grokbot: {
     mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
   },
   mcpjam: {

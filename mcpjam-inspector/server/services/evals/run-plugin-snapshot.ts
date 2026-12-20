@@ -8,7 +8,7 @@
  * skill's SUPPORTING FILES alongside its SKILL.md. This module turns those two
  * frozen records into the object the turn already knows how to consume.
  *
- * It re-derives nothing:
+ * It does not re-resolve any selection:
  *
  *   - which versions ran        → the run snapshot, verbatim. Re-resolving a
  *                                 plugin to its ACTIVE version would quietly
@@ -29,9 +29,10 @@
  * attribution map and the model addresses `<plugin>/<skill>`.
  *
  * `aggregateHash` is the COMPLETE artifact (SKILL.md + every supporting file);
- * `contentHash` identifies only the SKILL.md envelope. Anything reasoning about
- * "is this the same skill the run used?" wants the former.
+ * `contentHash` identifies only the SKILL.md envelope. Verify that envelope
+ * before deriving the body-only digest expected by the runtime.
  */
+import { createHash } from "node:crypto";
 import {
   resolveEffectiveCapabilities,
   type EffectiveCapabilitySet,
@@ -294,7 +295,7 @@ function attributionFromSnapshot(args: {
 
 /** A downloaded pinned file's bytes, as `runPinnedSkillsToHarnessArtifacts`
  *  stored them (text inline, anything else base64). */
-function downloadedFileBytes(file: PinnedSkillArtifactFile): Uint8Array {
+export function downloadedFileBytes(file: PinnedSkillArtifactFile): Uint8Array {
   return typeof file.content === "string"
     ? new TextEncoder().encode(file.content)
     : new Uint8Array(Buffer.from(file.base64, "base64"));
@@ -419,6 +420,17 @@ export function buildRunCapabilitySet(args: {
             `This run's captured MCP server skill is missing immutable provenance metadata. The run was stopped rather than delivering an ambiguous skill.`
           );
         }
+        const { name, description, content } = pin;
+        // Match the backend's computeSkillHash for a captured server skill.
+        const envelopeHash = createHash("sha256")
+          .update(JSON.stringify({ schemaVersion: 1, name, description, content }))
+          .digest("hex");
+        if (envelopeHash !== pin.contentHash) {
+          throw new RunPluginSnapshotError(
+            pin.modelRef,
+            `Couldn't verify the captured MCP server skill "${pin.modelRef}". Its saved content doesn't match the snapshot. Start a new run with a verified capture.`
+          );
+        }
         return {
           serverSkillId: pin.serverSkillId,
           versionId: pin.serverSkillVersionId,
@@ -427,10 +439,10 @@ export function buildRunCapabilitySet(args: {
           serverLabel: pin.serverLabel,
           ref: pin.modelRef,
           skillUri: pin.skillUri,
-          name: pin.name,
-          description: pin.description,
-          content: pin.content,
-          contentSha256: pin.contentHash,
+          name,
+          description,
+          content,
+          contentSha256: createHash("sha256").update(content).digest("hex"),
           versionHash: pin.aggregateHash ?? pin.contentHash,
           versionNumber: pin.serverSkillVersionNumber,
           capturedAt: pin.serverSkillCapturedAt,

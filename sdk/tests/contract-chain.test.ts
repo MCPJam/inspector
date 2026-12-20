@@ -105,10 +105,11 @@ describe("ITERATION_STATUSES", () => {
     ]);
   });
 
-  it("adds exactly the two pinned statuses", () => {
+  it("adds exactly the three pinned statuses", () => {
     expect([...ITERATION_STATUSES].slice(6)).toEqual([
       "setup_failed",
       "skipped",
+      "left_recording",
     ]);
   });
 

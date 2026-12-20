@@ -1,4 +1,15 @@
 import type { MCPClientManager, ConnectionsByServerId } from "@mcpjam/sdk";
+const serverLabels = new WeakMap<MCPClientManager, Record<string, string>>();
+
+export function setManagerServerLabels(manager: MCPClientManager, names: Record<string, string>) {
+  serverLabels.set(manager, names);
+}
+
+export function managerServerLabel(manager: MCPClientManager, id: string) {
+  const names = serverLabels.get(manager);
+  return names && Object.hasOwn(names, id) ? names[id]?.trim() : undefined;
+}
+
 const connections = new WeakMap<MCPClientManager, ConnectionsByServerId>();
 const taskOwners = new WeakMap<MCPClientManager, Map<string, string>>();
 
@@ -105,10 +116,22 @@ export async function removeServerConnections(
   connections.set(manager, remaining);
 }
 
+/** `accountKey`: the credential id the connect authorized; never a token. */
+type LocalConnectionScope = {
+  serverId: string;
+  projectId: string;
+  accountKey?: string;
+};
 const localScopes = new WeakMap<
   MCPClientManager,
-  Map<string, { serverId: string; projectId: string }>
+  Map<string, LocalConnectionScope>
 >();
+export function getLocalConnectionScope(
+  manager: MCPClientManager,
+  key: string,
+): LocalConnectionScope | undefined {
+  return localScopes.get(manager)?.get(key);
+}
 export function localConnectionKeysForServer(
   manager: MCPClientManager,
   serverId: string,
@@ -133,7 +156,7 @@ export function localConnectionKeysForServer(
 export function registerLocalConnectionScope(
   manager: MCPClientManager,
   key: string,
-  scope: { serverId: string; projectId: string },
+  scope: LocalConnectionScope,
 ) {
   const scopes = localScopes.get(manager) ?? new Map();
   scopes.set(key, scope);

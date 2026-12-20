@@ -1,13 +1,39 @@
-import { useCallback, useMemo, useState } from "react";
+import { eventAgent } from "@/components/playground/events/event-agent-bridge";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { createCompareBroadcast } from "../compare-broadcast";
-import { act, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
 import { MultiModelPlaygroundCard } from "../multi-model-playground-card";
+import { CompareElicitationQueue } from "../compare-elicitation-queue";
+import { getScenarioShellStyle } from "@/lib/scenario-client-style";
 import type { MultiModelCardSummary } from "@/components/chat-v2/model-compare-card-header";
 import type { BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
 import { showPluginNotice } from "@/lib/plugins/plugin-notice-display";
 import type { LiveChatTraceEnvelope } from "@/shared/live-chat-trace";
 import { useBrowserComparisonStore } from "@/stores/browser-comparison-store";
+import { usePaneDisplay } from "@/contexts/pane-display-context";
+import { useHarnessApprovalStop } from "@/hooks/use-harness-approval-stop";
+import type { LocalHarnessAvailabilityView } from "@/lib/local-harness-consent";
+
+const localConsent = vi.hoisted(() => ({
+  pending: false,
+  availability: vi.fn(),
+  query: vi.fn(async () => []),
+  mutation: vi.fn(async () => "cancelled"),
+}));
+vi.mock("convex/react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("convex/react")>(),
+  useConvex: () => localConsent,
+}));
+vi.mock("@/hooks/useComputersEnabled", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/hooks/useComputersEnabled")>(),
+  useLocalHarnessRollouts: () => ({ codex: true, opencode: true }),
+}));
+vi.mock("@/lib/local-harness-consent", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/local-harness-consent")>(),
+  fetchLocalHarnessAvailability: localConsent.availability,
+}));
 
 const composition = vi.hoisted(() => ({ wanted: false, failed: false, blockingError: undefined as string | undefined, inputs: vi.fn() }));
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
@@ -30,6 +56,11 @@ vi.mock("@/hooks/use-playground-hidden-environment", () => ({
 }));
 
 vi.mock("@/lib/plugins/plugin-notice-display", () => ({ showPluginNotice: vi.fn() }));
+
+const traceCost = vi.hoisted(() => ({ on: false }));
+vi.mock("@/hooks/useTraceCostEnabled", () => ({
+  useTraceCostEnabled: () => traceCost.on,
+}));
 
 vi.mock("use-stick-to-bottom", () => {
   const StickToBottomComponent = ({
@@ -57,6 +88,7 @@ vi.mock("@/components/chat-v2/history/chat-history-prefetch", () => ({
   getCachedChatHistoryDetail: historyDetail,
 }));
 let sessionModel: { id: string; name: string; provider: string; hosted?: boolean } | undefined;
+const emptyMessages: UIMessage[] = [];
 const mockUseChatSession = {
   loadChatSession: vi.fn().mockResolvedValue(undefined),
   // Elicitation surface (hosted). These suites never elicit, but the shape
@@ -68,6 +100,8 @@ const mockUseChatSession = {
   dismissUrlElicitationRequired: vi.fn(),
   hiddenEnvironmentActive: false,
   isSessionBootstrapComplete: true,
+  submitBlocked: false,
+  submitBlockReason: undefined,
   // The hook resolves the card's own row; a lazy read because `model` is
   // declared below this mock.
   get selectedModel() {
@@ -78,7 +112,7 @@ const mockUseChatSession = {
   set selectedModel(value: typeof sessionModel) {
     sessionModel = value === model ? undefined : value;
   },
-  messages: [],
+  messages: emptyMessages,
   setMessages: vi.fn(),
   sendMessage: vi.fn(),
   stop: vi.fn(),
@@ -116,9 +150,26 @@ vi.mock("@/components/host-workspace/OwnedModelApp", async (importOriginal) => (
   },
 }));
 vi.mock("@/hooks/use-chat-session", () => ({
-  useChatSession: (options: unknown) => {
+  useChatSession: (options: Parameters<typeof import("@/hooks/use-chat-session").useChatSession>[0]) => {
     lane.chatOptions(options);
-    return mockUseChatSession;
+    const hostId = options.hostedContext?.hostId;
+    const harnessId = hostId === "codex" ? "codex" : "opencode";
+    const [messages, setMessages] = useState<UIMessage[]>(() => [{
+      id: "assistant", role: "assistant", parts: [{
+        type: "dynamic-tool", toolName: "write", toolCallId: "tool",
+        state: "approval-requested", input: {}, approval: { id: `approval-${hostId}` },
+      }],
+    }]);
+    useHarnessApprovalStop({
+      owner: localConsent.pending && hostId !== "claude" ? {
+        projectId: "project-1", chatSessionId: `chat-${hostId}`, harnessId,
+      } : null,
+      dispatchBlocked: useRef(false),
+      localConsentRevoked: options.localHarnessExecution?.consentRevoked,
+      messages: localConsent.pending ? messages : emptyMessages,
+      setMessages,
+    });
+    return localConsent.pending ? { ...mockUseChatSession, messages, setMessages } : mockUseChatSession;
   },
 }));
 vi.mock("@/components/host-workspace/ThreadAppPanel", () => ({
@@ -140,7 +191,14 @@ vi.mock("@/components/host-workspace/CompareLaneWorkspace", () => ({
 }));
 
 vi.mock("@/components/chat-v2/thread", () => ({
-  Thread: (props: unknown) => { lane.thread(props); return <div data-testid="thread" />; },
+  Thread: (props: { messages: UIMessage[] }) => {
+    const display = usePaneDisplay();
+    lane.thread(props);
+    return <div data-testid="thread" data-pane-theme={display?.theme}>
+      {localConsent.pending ? props.messages[0]?.parts[0]?.type === "dynamic-tool" &&
+        props.messages[0].parts[0].state : null}
+    </div>;
+  },
 }));
 
 vi.mock("@/components/evals/trace-viewer", () => ({
@@ -257,7 +315,11 @@ function Harness({
   hostCapsResolver,
   pluginComputerAttached,
   renderPaneHeader,
+  playgroundFormConsumer = false,
+  theme = "light",
 }: {
+  playgroundFormConsumer?: boolean;
+  theme?: "light" | "dark";
   renderPaneHeader?: Parameters<
     typeof MultiModelPlaygroundCard
   >[0]["renderPaneHeader"];
@@ -302,6 +364,7 @@ function Harness({
         {Object.keys(messageFlags).length}
       </div>
       <MultiModelPlaygroundCard
+        playgroundFormConsumer={playgroundFormConsumer}
         active={active}
         renderPaneHeader={renderPaneHeader}
         showIdentityHeader={!!renderPaneHeader}
@@ -331,7 +394,7 @@ function Harness({
         displayMode="inline"
         onDisplayModeChange={vi.fn()}
         hostStyle="chatgpt"
-        effectiveThreadTheme="light"
+        effectiveThreadTheme={theme}
         deviceType="mobile"
         onSummaryChange={(summary) =>
           setSummaries((previous) => ({
@@ -351,6 +414,228 @@ function Harness({
 }
 
 describe("MultiModelPlaygroundCard", () => {
+  it("sends an event to a hidden model card with the original turn metadata and drops it on close", async () => {
+    const paneId = "model:" + String(model.id);
+    const {unmount} = render(<Harness active={false} />);
+    const agent = eventAgent(paneId);
+    expect(agent?.blockedReason).toBeNull();
+    mockUseChatSession.sendMessage.mockResolvedValueOnce(true);
+    const event = { name: "build.failed", receivedAt: 1, origin: "server" as const };
+    expect(await agent?.send("Report this", () => true, event)).toBe(true);
+    expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      text: "Report this", eventAtTurn: event, isCurrent: expect.any(Function),
+    }));
+    expect(await agent?.send("Stale", () => false, event)).toBe(false);
+    unmount();
+    expect(eventAgent(paneId)).toBeNull();
+  });
+
+  it.each([
+    { reset: false, outcome: "restores" },
+    { reset: true, outcome: "discards" },
+  ])("$outcome context after a refused event with reset=$reset", async ({ reset }) => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => {
+      mockUseChatSession.messages = previous;
+    });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const context = { structuredContent: { branch: "main" } };
+    act(() => lane.thread.mock.calls.at(-1)![0].onModelContextUpdate("builds", context));
+    const queued = [{ toolCallId: "builds", context }];
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    mockUseChatSession.sendMessage
+      .mockImplementationOnce(async () => {
+        if (reset) lane.chatOptions.mock.calls.at(-1)![0].onReset();
+        return false;
+      })
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: queued }),
+    );
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: reset ? [] : queued }),
+    );
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [] }),
+    );
+  });
+
+  it("drains the latest update even from an earlier sender and restores a thrown send", async () => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => { mockUseChatSession.messages = previous; });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const send = eventAgent("model:" + String(model.id))!.send;
+    const context = { structuredContent: { branch: "main" } };
+    act(() => lane.thread.mock.calls.at(-1)![0].onModelContextUpdate("builds", context));
+    mockUseChatSession.sendMessage.mockRejectedValueOnce(new Error("Stop pending")).mockResolvedValueOnce(true);
+    await act(async () => {
+      await expect(send("Check", () => true)).rejects.toThrow("Stop pending");
+    });
+    const expected = expect.objectContaining({widgetModelContext: [{toolCallId: "builds", context}]});
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(expected);
+    await act(async () => { await send("Check", () => true); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(expected);
+  });
+
+  it("explains why a pane cannot send an event", () => {
+    const session = { ...mockUseChatSession };
+    Object.assign(mockUseChatSession, {submitBlocked: true, submitBlockReason: "Sign in first."});
+    onTestFinished(() => { Object.assign(mockUseChatSession, session); });
+    render(<Harness />);
+    expect(eventAgent("model:" + String(model.id))?.blockedReason).toBe("Sign in first.");
+  });
+
+  it("does not restore older app data after another send consumed a newer update", async () => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => { mockUseChatSession.messages = previous; });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const thread = () => lane.thread.mock.calls.at(-1)![0];
+    const update = (branch: string) => act(() =>
+      thread().onModelContextUpdate("builds", { structuredContent: { branch } }),
+    );
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    let refuse!: (value: boolean) => void;
+    mockUseChatSession.sendMessage
+      .mockReturnValueOnce(new Promise<boolean>((resolve) => { refuse = resolve; }))
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    update("A");
+    let pending!: Promise<boolean>;
+    act(() => { pending = send(); });
+    update("B");
+    await act(async () => { await thread().sendFollowUpMessage("new"); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [
+        { toolCallId: "builds", context: { structuredContent: { branch: "B" } } },
+      ] }),
+    );
+    await act(async () => { refuse(false); await pending; });
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [] }),
+    );
+  });
+
+  it("shows its own session's form request and answers it on that session", async () => {
+    const previous = mockUseChatSession.pendingElicitations;
+    onTestFinished(() => {
+      mockUseChatSession.pendingElicitations = previous;
+      mockUseChatSession.respondToElicitation.mockReset();
+    });
+    mockUseChatSession.pendingElicitations = [{
+      kind: "request",
+      chatSessionId: mockUseChatSession.chatSessionId,
+      rendezvousId: "rv-ask-name",
+      serverId: "stateless",
+      serverName: "stateless",
+      mode: "form",
+      message: "What's your name?",
+      requestedSchema: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+      },
+      expiresAt: Date.now() + 60_000,
+    }] as never;
+    render(
+      <CompareElicitationQueue>
+        <Harness compareKind="host" playgroundFormConsumer />
+      </CompareElicitationQueue>,
+    );
+
+    expect(await screen.findByText(/What's your name\?/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/name/), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: /accept/i }));
+
+    await waitFor(() =>
+      expect(mockUseChatSession.respondToElicitation).toHaveBeenCalledWith({
+        rendezvousId: "rv-ask-name",
+        action: "accept",
+        content: { name: "Ada" },
+      }),
+    );
+  });
+
+  it("exposes the resolved host pane theme to the widget display context", () => {
+    const previousMessages = mockUseChatSession.messages;
+    onTestFinished(() => {
+      mockUseChatSession.messages = previousMessages;
+    });
+    mockUseChatSession.messages = [
+      { id: "m-1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+    ];
+    const { rerender } = render(<Harness compareKind="host" theme="dark" />);
+
+    expect(screen.getByTestId("thread")).toHaveAttribute(
+      "data-pane-theme",
+      "dark",
+    );
+
+    rerender(<Harness compareKind="host" theme="light" />);
+    expect(screen.getByTestId("thread")).toHaveAttribute(
+      "data-pane-theme",
+      "light",
+    );
+  });
+
+  it("scopes opposite themes over entire sibling panes without changing the workspace", () => {
+    const { container, rerender } = render(
+      <div className="app-theme-scope dark" data-testid="workspace">
+        <Harness theme="light" />
+        <Harness theme="dark" />
+      </div>,
+    );
+    const [light, dark] = screen.getAllByTestId(
+      "multi-model-playground-card-root",
+    );
+    const expectedStyle = getScenarioShellStyle("chatgpt", "light");
+
+    expect(light).toHaveClass(
+      "app-theme-scope",
+      "bg-background",
+      "text-foreground",
+    );
+    expect(light).not.toHaveClass("dark");
+    expect(light).toHaveAttribute("data-thread-theme", "light");
+    expect(light.style.colorScheme).toBe("light");
+    for (const [property, value] of Object.entries(expectedStyle)) {
+      expect(light.style.getPropertyValue(property)).toBe(value);
+    }
+    expect(light).toContainElement(
+      screen.getAllByTestId("compare-card-header")[0],
+    );
+    expect(dark).toHaveClass("app-theme-scope", "dark");
+    expect(dark.style.colorScheme).toBe("dark");
+    expect(
+      container.querySelectorAll(".scenario-host-shell.app-theme-scope"),
+    ).toHaveLength(0);
+
+    rerender(
+      <div className="app-theme-scope" data-testid="workspace">
+        <Harness theme="dark" />
+        <Harness theme="light" />
+      </div>,
+    );
+    expect(screen.getByTestId("workspace")).not.toHaveClass("dark");
+    expect(light).toHaveClass("dark");
+    expect(light.style.colorScheme).toBe("dark");
+    expect(dark).not.toHaveClass("dark");
+    expect(dark.style.colorScheme).toBe("light");
+  });
+
   it("does not borrow the parent Computer when a resolved compare client has none", () => {
     const saved = {
       id: "without_computer", schemaVersion: 2, hostStyle: "chatgpt", modelId: String(model.id),
@@ -409,6 +694,91 @@ describe("MultiModelPlaygroundCard", () => {
     mockUseChatSession.status = "ready";
     mockUseChatSession.hiddenEnvironmentActive = false;
     useBrowserComparisonStore.setState({ clients: {}, selected: {} });
+  });
+
+  it("closes and re-authorizes only the comparison lane whose own consent was revoked", async () => {
+    localConsent.pending = true;
+    onTestFinished(() => { localConsent.pending = false; });
+    let revoked = false;
+    const availability: LocalHarnessAvailabilityView = {
+      available: true,
+      status: "ok",
+      message: null,
+      platform: "darwin",
+      machineId: "machine",
+      keyFingerprint: null,
+      permissionProfile: "workspace-edits",
+      policyVersion: "policy",
+      runtime: null,
+      runtimeStatus: { state: "absent" },
+      runtimeRootConfigured: true,
+      hostedAvailable: false,
+      expectedPack: { packVersion: "1", treeDigest: "sha256:test" },
+      suggestedWorkspace: { displayRoot: "/project" },
+    };
+    localConsent.availability.mockImplementation(async (_project, harness) => ({
+      ok: true,
+      availability: { ...availability, consentRevoked: revoked && harness === "codex" },
+    }));
+    render(<>
+      {(["claude", "codex", "opencode"] as const).map((hostId) => (
+        <div key={hostId} data-testid={hostId}>
+          <MultiModelPlaygroundCard
+            compareId={hostId}
+            compareLabel={hostId}
+            compareKind="host"
+            model={model}
+            comparisonSummaries={[]}
+            selectedServers={[]}
+            broadcastRequest={null}
+            deterministicExecutionRequest={null}
+            stopRequestId={0}
+            executionConfig={{ systemPrompt: "", temperature: 0.7, requireToolApproval: true }}
+            displayMode="inline"
+            onDisplayModeChange={vi.fn()}
+            hostStyle="chatgpt"
+            effectiveThreadTheme="light"
+            deviceType="desktop"
+            onSummaryChange={vi.fn()}
+            onHasMessagesChange={vi.fn()}
+            hostedContext={{ hostId, projectId: "project-1", selectedServerIds: [] }}
+            secondaryLocalConsent={hostId === "claude" ? undefined : {
+              harnessId: hostId, userKey: "member",
+            }}
+          />
+        </div>
+      ))}
+    </>);
+    const claude = within(screen.getByTestId("claude"));
+    const codex = within(screen.getByTestId("codex"));
+    const opencode = within(screen.getByTestId("opencode"));
+    await waitFor(() => {
+      expect(localConsent.availability).toHaveBeenCalledWith("project-1", "codex");
+      expect(localConsent.availability).toHaveBeenCalledWith("project-1", "opencode");
+    });
+    expect(codex.getByText("approval-requested")).toBeVisible();
+    expect(codex.queryByRole("button", { name: "Re-authorize" })).toBeNull();
+    revoked = true;
+    act(() => window.dispatchEvent(new Event("local-harness-consent-changed")));
+    expect(await codex.findByText("output-denied")).toBeVisible();
+    expect(codex.getByText("Folder consent revoked")).toBeVisible();
+    expect(claude.getByText("approval-requested")).toBeVisible();
+    expect(opencode.getByText("approval-requested")).toBeVisible();
+    expect(claude.queryByRole("button", { name: "Re-authorize" })).toBeNull();
+    expect(opencode.queryByRole("button", { name: "Re-authorize" })).toBeNull();
+    expect(localConsent.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      projectId: "project-1", harnessId: "codex", chatSessionId: "chat-codex",
+      approvalIds: ["approval-codex"],
+    });
+    const stopped = lane.thread.mock.calls.filter(([props]) =>
+      props.messages[0]?.parts[0]?.state === "output-denied",
+    ).at(-1)?.[0];
+    expect(stopped).toBeDefined();
+    expect(stopped?.onToolApprovalResponse).toBeUndefined();
+    expect(lastAssistantMessageIsCompleteWithApprovalResponses({ messages: stopped.messages })).toBe(false);
+    expect(mockUseChatSession.addToolApprovalResponse).not.toHaveBeenCalled();
+    fireEvent.click(codex.getByRole("button", { name: "Re-authorize" }));
+    expect(await screen.findByRole("dialog", { name: "Run Codex in /project?" })).toBeVisible();
   });
 
   it("gives a lane with extensions its own owner, shared by its chat turns and its Apps", () => {
@@ -683,11 +1053,58 @@ describe("MultiModelPlaygroundCard", () => {
     });
   });
 
+  it("does not stop the next turn when only the session's stop function changes", async () => {
+    const card = (stopRequestId: number) => (
+      <MultiModelPlaygroundCard
+        compareId={String(model.id)}
+        compareLabel={model.name}
+        compareKind="model"
+        model={model}
+        comparisonSummaries={[]}
+        selectedServers={[]}
+        broadcastRequest={null}
+        deterministicExecutionRequest={null}
+        stopRequestId={stopRequestId}
+        executionConfig={{
+          systemPrompt: "",
+          temperature: 0.7,
+          requireToolApproval: false,
+        }}
+        displayMode="inline"
+        onDisplayModeChange={vi.fn()}
+        hostStyle="chatgpt"
+        effectiveThreadTheme="light"
+        deviceType="mobile"
+        onSummaryChange={vi.fn()}
+      />
+    );
+    const stopForPress = mockUseChatSession.stop;
+    try {
+      const { rerender } = render(card(0));
+      rerender(card(1));
+      await waitFor(() => {
+        expect(stopForPress).toHaveBeenCalledTimes(1);
+      });
+
+      // The chat session hands back a new `stop` whenever its status or
+      // messages change, such as when the next turn starts after a Stop.
+      const stopForNextTurn = vi.fn();
+      mockUseChatSession.stop = stopForNextTurn;
+      rerender(card(1));
+
+      expect(stopForNextTurn).not.toHaveBeenCalled();
+      expect(stopForPress).toHaveBeenCalledTimes(1);
+    } finally {
+      mockUseChatSession.stop = stopForPress;
+    }
+  });
+
   describe("summary while streaming", () => {
     const idleSession = { ...mockUseChatSession };
 
     afterEach(() => {
       Object.assign(mockUseChatSession, idleSession);
+      traceCost.on = false;
     });
 
     // `useChatSession` rebuilds the live trace envelope on every trace event,
@@ -711,6 +1128,7 @@ describe("MultiModelPlaygroundCard", () => {
 
     const streamingCard = (
       onSummaryChange: (summary: MultiModelCardSummary) => void,
+      broadcast: ReturnType<typeof createCompareBroadcast> | null = null,
     ) => (
       <MultiModelPlaygroundCard
         compareId={String(model.id)}
@@ -719,7 +1137,10 @@ describe("MultiModelPlaygroundCard", () => {
         model={model}
         comparisonSummaries={[]}
         selectedServers={[]}
-        broadcastRequest={null}
+        broadcastRequest={broadcast?.request ?? null}
+        claimBroadcastDelivery={(request) =>
+          broadcast?.claim(request, "test-lane") ?? false
+        }
         deterministicExecutionRequest={null}
         stopRequestId={0}
         executionConfig={{
@@ -773,6 +1194,80 @@ describe("MultiModelPlaygroundCard", () => {
       expect(onSummaryChange).toHaveBeenLastCalledWith(
         expect.objectContaining({ status: "running", tokens: 42 }),
       );
+    });
+
+    it("lifts the latest turn's cost when a call is priced, not on every streamed token", () => {
+      traceCost.on = true;
+      const pricedAtToken = (amounts: number[]): LiveChatTraceEnvelope => ({
+        ...envelopeAtToken(),
+        spans: amounts.map((amountUsd, stepIndex) => ({
+          id: `llm-${stepIndex}`,
+          name: "LLM",
+          category: "llm",
+          startMs: 0,
+          endMs: 10,
+          promptIndex: 0,
+          stepIndex,
+          cost: {
+            calculationVersion: 1,
+            currency: "USD",
+            completeness: "complete",
+            amountUsd,
+            source: "provider_reported",
+          },
+        })),
+      });
+      Object.assign(mockUseChatSession, {
+        messages: [
+          { id: "m-1", role: "user", parts: [{ type: "text", text: "hi" }] },
+        ],
+        status: "streaming",
+        isStreaming: true,
+        liveTraceEnvelope: pricedAtToken([0.002]),
+      });
+      const onSummaryChange = vi.fn();
+      const { rerender } = render(streamingCard(onSummaryChange));
+      expect(onSummaryChange).toHaveBeenCalledTimes(1);
+
+      for (let token = 0; token < 100; token++) {
+        Object.assign(mockUseChatSession, {
+          liveTraceEnvelope: pricedAtToken([0.002]),
+        });
+        rerender(streamingCard(onSummaryChange));
+      }
+      expect(onSummaryChange).toHaveBeenCalledTimes(1);
+
+      Object.assign(mockUseChatSession, {
+        liveTraceEnvelope: pricedAtToken([0.002, 0.001]),
+      });
+      rerender(streamingCard(onSummaryChange));
+      expect(onSummaryChange).toHaveBeenCalledTimes(2);
+      expect(onSummaryChange.mock.calls[1]?.[0].cost).toMatchObject({
+        knownSubtotalUsd: 0.003,
+        totalCalls: 2,
+      });
+    });
+
+    it("carries the broadcast its latest prompt answers, and none after a follow-up", () => {
+      mockUseChatSession.messages = [
+        { id: "m-1", role: "user", parts: [{ type: "text", text: "hi" }] },
+      ] as never;
+      const onSummaryChange = vi.fn();
+      const broadcast = createCompareBroadcast(
+        { id: 3, text: "hi", prependMessages: [] },
+        ["test-lane"],
+      );
+      render(streamingCard(onSummaryChange, broadcast));
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      expect(onSummaryChange.mock.calls.at(-1)?.[0].broadcastId).toBe(3);
+
+      act(() =>
+        lane.thread.mock.calls.at(-1)![0].sendFollowUpMessage("And hotels?"),
+      );
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(2);
+      expect(
+        onSummaryChange.mock.calls.at(-1)?.[0].broadcastId,
+      ).toBeUndefined();
     });
   });
 
@@ -1200,6 +1695,19 @@ describe("comparison redirect restoration", () => {
         claimBroadcastDelivery={claim} />,
     );
     expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears failed recovery only when the next event is accepted", async () => {
+    historyDetail.mockRejectedValue(new Error("missing history"));
+    render(<Harness />);
+    await screen.findByRole("alert");
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    mockUseChatSession.sendMessage.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => { await send(); });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await act(async () => { await send(); });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(lane.chatOptions.mock.calls.at(-1)![0].authRecoveryPaused).toBe(false);
   });
 
   it("shows a terminal column error when history fails", async () => {

@@ -13,6 +13,12 @@ import { HOSTED_MODE } from "../config.js";
 import { isOriginCaptureHandled } from "./error-capture-stamp.js";
 import { sentryIdentityMetadata } from "./sentry-request-identity.js";
 import { withConsoleIds } from "./console-log-ids.js";
+import { inspect } from "node:util";
+import {
+  hasDeliveredSecrets,
+  scrubDeliveredSecrets,
+  scrubDeliveredSecretsDeep,
+} from "../../shared/delivered-secret-registry.js";
 
 function withIdentityCapture(capture: () => void): void {
   if (isTrackingDisabled()) return;
@@ -33,9 +39,49 @@ function withIdentityCapture(capture: () => void): void {
   });
 }
 
+export function captureToolNameRejection(tags: Record<string, string>) {
+  withIdentityCapture(() =>
+    Sentry.captureMessage("MCPJam tool name rejected", { level: "error", tags }),
+  );
+}
+
 const isVerbose = () => process.env.VERBOSE_LOGS === "true";
 const isDev = () => process.env.NODE_ENV !== "production";
-const shouldLog = () => isVerbose() || isDev();
+const shouldLog = () => !embedded && (isVerbose() || isDev());
+
+/**
+ * Set when another program runs this code in its own process: the eval
+ * engine `mcpjam test` loads (`server/eval-engine.ts`). That program owns its
+ * terminal and its telemetry, so nothing here prints, and nothing goes to
+ * Sentry or Axiom.
+ */
+let embedded = false;
+
+export function silenceLoggerForEmbeddedUse(): void {
+  embedded = true;
+}
+
+/**
+ * A console argument with every credential the backend delivered replaced
+ * (`delivered-secret-registry.ts`). Returned untouched when it holds none, so
+ * an ordinary error still prints as itself, cause chain and all.
+ */
+function consoleSafe(value: unknown): unknown {
+  if (!hasDeliveredSecrets()) return value;
+  if (typeof value === "string") return scrubDeliveredSecrets(value);
+  if (value === null || typeof value !== "object") return value;
+  const printed = inspect(value);
+  const scrubbed = scrubDeliveredSecrets(printed);
+  return scrubbed === printed ? value : scrubbed;
+}
+
+/**
+ * The first of several console arguments, scrubbed, with `%` escaped: a `%j`
+ * in it would print a later object in full, past what `consoleSafe` read.
+ */
+function consoleFirst(line: string): string {
+  return String(consoleSafe(line)).replace(/%/g, "%%");
+}
 
 /**
  * Print a misconfiguration the operator has to fix on stderr when the logger
@@ -62,6 +108,7 @@ export function printForOperator(message: string): void {
  * reason too.
  */
 function isTrackingDisabled(): boolean {
+  if (embedded) return true;
   const dnt = process.env.DO_NOT_TRACK;
   return dnt === "1" || dnt === "true";
 }
@@ -101,6 +148,17 @@ const dataset = () =>
 const environment = () => resolveEnvironment();
 
 /**
+ * Which Railway deployment wrote the row. A preview duplicated from staging
+ * also inherits `ENVIRONMENT=staging`, so `environment` alone cannot tell its
+ * traffic from staging's; Railway injects these two names into every
+ * deployment itself. Spread after the caller's fields so no caller sets them.
+ */
+const deployment = () => ({
+  deploymentName: process.env.RAILWAY_ENVIRONMENT_NAME,
+  deploymentHost: process.env.RAILWAY_PUBLIC_DOMAIN,
+});
+
+/**
  * Sentry capture for typed events is **opt-in**: pass `{ sentry: true }` at the
  * callsite that owns the error. Auto-capture for any heuristic (e.g. ".failed"
  * suffix) was removed because it caused double-capture when both middleware
@@ -122,7 +180,11 @@ function ingestToAxiom(
 ) {
   const axiom = getAxiom();
   if (!axiom) return;
-  const row = buildLegacyLogRow(message, { ...context, level, environment: environment() }, error);
+  const row = buildLegacyLogRow(
+    message,
+    { ...context, level, environment: environment(), ...deployment() },
+    error,
+  );
   if (level !== "debug" || row.event !== "log.unknown") axiom.ingest(dataset(), [row]);
 }
 
@@ -159,6 +221,7 @@ export function captureOriginErrorToSentry(
   withIdentityCapture(() =>
     Sentry.captureException(error, {
       ...options,
+      extra: scrubDeliveredSecretsDeep(options.extra),
       ...identity,
       tags: { ...options.tags, ...identity.tags },
     }),
@@ -200,7 +263,7 @@ export const logger = {
       // The final Sentry transport reconstructs approved diagnostics.
       withIdentityCapture(() =>
         Sentry.captureException(captured, {
-          extra: { message, ...context },
+          extra: scrubDeliveredSecretsDeep({ message, ...context }),
           ...sentryIdentityMetadata(),
         }),
       );
@@ -209,7 +272,10 @@ export const logger = {
     ingestToAxiom("error", message, context, error);
 
     if (shouldLog()) {
-      console.error(withConsoleIds(message, context), error);
+      console.error(
+        consoleFirst(withConsoleIds(message, context)),
+        consoleSafe(error),
+      );
     }
   },
 
@@ -232,7 +298,7 @@ export const logger = {
     ingestToAxiom("warn", message, context);
 
     if (shouldLog()) {
-      console.warn(withConsoleIds(message, context));
+      console.warn(consoleSafe(withConsoleIds(message, context)));
     }
   },
 
@@ -247,7 +313,7 @@ export const logger = {
     ingestToAxiom("info", message, context);
 
     if (shouldLog()) {
-      console.log(withConsoleIds(message, context));
+      console.log(consoleSafe(withConsoleIds(message, context)));
     }
   },
 
@@ -260,7 +326,11 @@ export const logger = {
   debug(message: string, ...args: unknown[]) {
     ingestToAxiom("debug", message, args.length ? { args } : undefined);
     if (shouldLog()) {
-      console.log(message, ...args);
+      console.log(
+        ...(args.length
+          ? [consoleFirst(message), ...args.map(consoleSafe)]
+          : [consoleSafe(message)]),
+      );
     }
   },
 
@@ -297,7 +367,12 @@ function emit(
   payload: Record<string, unknown>,
   options?: SentryOptions,
 ): void {
-  const fullPayload = buildStrictLogRow(eventName, { ...base }, payload, options?.error);
+  const fullPayload = buildStrictLogRow(
+    eventName,
+    { ...base, ...deployment() },
+    payload,
+    options?.error,
+  );
 
   const axiom = getAxiom();
   if (axiom) {

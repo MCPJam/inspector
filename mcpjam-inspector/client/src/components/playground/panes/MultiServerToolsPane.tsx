@@ -15,7 +15,7 @@
  * `useSavedRequests` is keyed by one `serverKey` and doesn't generalize.
  * The Saved tab renders an empty state pointing this out.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { PlaygroundAuthChallengeCards } from "@/components/auth-challenge/PlaygroundAuthChallengeCards";
 import { Badge } from "@mcpjam/design-system/badge";
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
@@ -59,10 +59,8 @@ import { cn } from "@/lib/utils";
 
 interface InnerProps {
   activeServerNames: string[];
-  /** Harness native built-in tools (display-only). Present for harness hosts. */
+  /** Static harness tool reference. Present for harness hosts. */
   builtinTools?: HarnessBuiltinToolInfo[];
-  /** True when the previewed host runs its harness on THIS machine. */
-  builtinToolsRunLocally?: boolean;
   /**
    * The agent browser's tools, when the previewed host attaches one. Omitted
    * by callers that don't resolve a host (the Evals embedded chat), which just
@@ -70,6 +68,7 @@ interface InnerProps {
    */
   browserTools?: BrowserToolsState;
   previewedHarnessId?: string | null;
+  serverConnectionControl?: ReactNode;
 }
 
 interface Selection {
@@ -81,9 +80,9 @@ interface Selection {
 export function MultiServerToolsPaneInner({
   activeServerNames,
   builtinTools = [],
-  builtinToolsRunLocally = false,
   browserTools,
   previewedHarnessId,
+  serverConnectionControl,
 }: InnerProps) {
   const state = usePlaygroundStateContext();
   const recoveredCall = useUIPlaygroundStore(
@@ -97,12 +96,10 @@ export function MultiServerToolsPaneInner({
       ),
     [activeServerNames, appState.servers],
   );
-  const { flat, collidingNames, loadingByServer, refetch } = useAggregatedTools(
-    activeServerNames,
-    {
+  const { flat, collidingNames, loadingByServer, errorByServer, refetch } =
+    useAggregatedTools(activeServerNames, {
       unavailableServerNames: reconnectingServerNames,
-    },
-  );
+    });
 
   const [selected, setSelected] = useState<Selection | null>(null);
   const [activeTab, setActiveTab] = useState<"tools" | "saved">("tools");
@@ -297,12 +294,11 @@ export function MultiServerToolsPaneInner({
     if (e.key !== "Enter" || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    // Don't hijack Enter while the user is typing in the search box, a
-    // parameter input, or any other editable surface — Enter there means
-    // "submit this field" or "newline", not "execute the tool".
+    // Focused controls keep their native Enter action even with a tool selected.
     if (
-      target.tagName === "TEXTAREA" ||
-      target.tagName === "INPUT" ||
+      target.closest(
+        "button, a[href], input, select, textarea, [role='menuitem']",
+      ) ||
       target.isContentEditable
     ) {
       return;
@@ -357,12 +353,15 @@ export function MultiServerToolsPaneInner({
             previewedHarnessId={previewedHarnessId}
             entries={filteredEntries}
             totalCount={flat.length}
+            serverConnectionControl={serverConnectionControl}
+            failedServerNames={activeServerNames.filter(
+              (name) => errorByServer[name] && !loadingByServer[name],
+            )}
             loading={isLoadingAny || reconnectingServerNames.length > 0}
             reconnecting={reconnectingServerNames.length > 0}
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
             builtinTools={builtinTools}
-            builtinToolsRunLocally={builtinToolsRunLocally}
             {...(browserTools ? { browserTools } : {})}
             selectedBuiltinKey={isListExpanded ? null : builtin.selectedKey}
             onSelectBuiltin={handleSelectBuiltin}
@@ -458,12 +457,13 @@ interface FlatToolListProps {
   previewedHarnessId?: string | null;
   entries: ReturnType<typeof useAggregatedTools>["flat"];
   totalCount: number;
+  serverConnectionControl?: ReactNode;
+  failedServerNames: string[];
   loading: boolean;
   reconnecting: boolean;
   searchQuery: string;
   onSearchQueryChange: (q: string) => void;
   builtinTools: HarnessBuiltinToolInfo[];
-  builtinToolsRunLocally: boolean;
   browserTools?: BrowserToolsState;
   selectedBuiltinKey: string | null;
   onSelectBuiltin: (key: string) => void;
@@ -480,12 +480,13 @@ function FlatToolList({
   previewedHarnessId,
   entries,
   totalCount,
+  serverConnectionControl,
+  failedServerNames,
   loading,
   reconnecting,
   searchQuery,
   onSearchQueryChange,
   builtinTools,
-  builtinToolsRunLocally,
   browserTools,
   selectedBuiltinKey,
   onSelectBuiltin,
@@ -494,18 +495,20 @@ function FlatToolList({
   selected,
   onToggleSelected,
 }: FlatToolListProps) {
-  // A harness host has native built-in tools even with zero MCP-server tools,
-  // and a browser host has the six `browser_*` ones — so the "no tools" empty
-  // state must account for both, or it reports the wrong reason for a list
-  // that is not actually empty.
   const hasAppTools = appGroups.some((group) => group.tools.length > 0);
-  const hasBuiltin =
+  const hasServerStatus =
+    Boolean(serverConnectionControl) || failedServerNames.length > 0;
+  const hasOtherContent =
+    hasServerStatus ||
     hasAppTools ||
-    builtinTools.length > 0 ||
     (browserTools?.tools.length ?? 0) > 0 ||
     Boolean(browserTools?.localConsent || browserTools?.catalogError);
   const uniqueServerIds = [...new Set(entries.map((entry) => entry.serverId))];
   const showServerBadge = uniqueServerIds.length > 1;
+  const searchEmptyMessage =
+    builtinTools.length > 0
+      ? "No server, app, or browser tools match your search."
+      : "No tools match your search";
   const serversChip =
     uniqueServerIds.length === 1
       ? uniqueServerIds[0]
@@ -522,20 +525,20 @@ function FlatToolList({
         />
       </div>
 
-      <div className="flex-1 min-h-0 overflow-auto px-2 pb-2">
-        {loading && entries.length === 0 && !hasBuiltin ? (
+      <div className="flex-1 min-h-0 space-y-3 overflow-auto px-2 pb-2">
+        {loading && entries.length === 0 && !hasOtherContent ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <RefreshCw className="h-5 w-5 text-muted-foreground animate-spin mb-2" />
             <p className="text-xs text-muted-foreground">
               {reconnecting ? "Reconnecting..." : "Loading tools..."}
             </p>
           </div>
-        ) : entries.length === 0 && !hasBuiltin ? (
+        ) : entries.length === 0 && !hasOtherContent ? (
           <div className="text-center py-8 px-4">
             <p className="text-xs text-muted-foreground">
               {totalCount === 0
                 ? "No tools found. Try refreshing and make sure the server is running."
-                : "No tools match your search"}
+                : searchEmptyMessage}
             </p>
           </div>
         ) : (
@@ -559,7 +562,7 @@ function FlatToolList({
               onSelect={onSelectApp}
               previewedHarnessId={previewedHarnessId}
             />
-            {entries.length > 0 ? (
+            {entries.length > 0 || hasServerStatus ? (
               <ToolSourceHeader
                 title="Servers"
                 chip={serversChip}
@@ -569,6 +572,12 @@ function FlatToolList({
                     : "MCP servers attached to this chat."
                 }
               >
+                {serverConnectionControl}
+                {failedServerNames.length > 0 ? (
+                  <p role="status" className="px-3 pb-2 text-xs text-destructive">
+                    {`Couldn't load tools from ${failedServerNames.join(", ")}. Use Refresh tools to try again.`}
+                  </p>
+                ) : null}
                 <div className="space-y-0.5">
                   {entries.map((entry) => {
                     const isSelected =
@@ -677,15 +686,14 @@ function FlatToolList({
                 </div>
               </ToolSourceHeader>
             ) : null}
-            <HarnessBuiltinToolsSection
-              tools={builtinTools}
-              searchQuery={searchQuery}
-              selectedKey={selectedBuiltinKey}
-              onSelect={onSelectBuiltin}
-              localExecution={builtinToolsRunLocally}
-            />
           </div>
         )}
+        <HarnessBuiltinToolsSection
+          tools={builtinTools}
+          searchQuery={searchQuery}
+          selectedKey={selectedBuiltinKey}
+          onSelect={onSelectBuiltin}
+        />
       </div>
     </div>
   );

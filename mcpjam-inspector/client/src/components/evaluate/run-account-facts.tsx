@@ -1,33 +1,39 @@
-import { Fragment, useMemo } from "react";
+import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
+import { useMemo } from "react";
 import { useConvexAuth } from "convex/react";
-import { Badge } from "@mcpjam/design-system/badge";
 import { TableCell } from "@mcpjam/design-system/table";
 import { useProjectServers } from "@/hooks/useProjects";
 import { serverNameFrom } from "@/hooks/use-suite-accounts";
 import {
-  ranAsRole,
+  runAccountName,
   runAccountsByServer,
 } from "@/lib/evals/eval-run-accounts";
+import { runAccountCredentialFacts } from "@/lib/evals/run-account-credentials";
 import type { EvalRunAccount, EvalSuiteRunListItem } from "../evals/types";
-import { Fact } from "./run-launch-context";
+import { AccountName } from "./suite-runs-as";
+import { Button } from "@mcpjam/design-system/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
+import { RunFact } from "./run-fact";
+import { Server } from "lucide-react";
 
 type RunAccountsRecord = Pick<
   EvalSuiteRunListItem,
-  "projectId" | "source" | "accountsAtRun" | "ranAsName"
+  "projectId" | "accountsAtRun"
 >;
 
 type LaunchAccounts = {
   projectId?: string;
-  ranAsName?: string;
-  role: ReturnType<typeof ranAsRole>;
   accounts: EvalRunAccount[];
 };
 
 /**
- * Whose accounts a launch ran with, and which. One launch can fan out into a
- * run per environment, each recording the servers it connected; they share a
- * launcher, so the person comes from the first run that recorded accounts.
- * `null` when none did: a run from before accounts were recorded.
+ * The accounts a launch ran with. One launch can fan out into a run per
+ * environment, each recording the servers it connected. `null` when none did:
+ * a run from before accounts were recorded.
  */
 export function launchAccounts(
   runs: readonly RunAccountsRecord[],
@@ -37,13 +43,11 @@ export function launchAccounts(
   const first = recorded[0];
   return {
     projectId: first.projectId,
-    ranAsName: first.ranAsName,
-    role: ranAsRole(first.source),
     accounts: recorded.flatMap((run) => run.accountsAtRun ?? []),
   };
 }
 
-function useServerName(projectId: string | undefined) {
+export function useServerName(projectId: string | undefined) {
   const { isAuthenticated } = useConvexAuth();
   const { servers } = useProjectServers({
     projectId: projectId ?? null,
@@ -52,84 +56,120 @@ function useServerName(projectId: string | undefined) {
   return useMemo(() => serverNameFrom(servers), [servers]);
 }
 
-/**
- * Why the run ran as this person, after their name. The leading space keeps
- * the name and the tag apart when the cell is read aloud or copied.
- */
-function RoleTag({ role }: { role: string | null }) {
-  if (!role) return null;
-  return (
-    <>
-      {" "}
-      <Badge
-        variant="outline"
-        className="px-1.5 py-0 align-middle text-[10px] font-normal text-muted-foreground"
-      >
-        {role}
-      </Badge>
-    </>
-  );
+/** One account's server, when worth naming, then its token facts. */
+function accountTitle(
+  accounts: readonly EvalRunAccount[],
+  serverId: string,
+  name: string,
+  serverLabel: string | undefined,
+): string | undefined {
+  const facts = accounts
+    .filter(
+      (account) =>
+        account.serverId === serverId && runAccountName(account) === name,
+    )
+    .flatMap((account) => runAccountCredentialFacts(account));
+  const lines = [...(serverLabel ? [serverLabel] : []), ...new Set(facts)];
+  return lines.length ? lines.join(" · ") : undefined;
 }
 
-/** "Asana Dummy, Live · Linear Work": each server, then the accounts it ran with. */
+/**
+ * "[W] Work [P] Personal": each account the run used, once. Hovering one
+ * shows its token facts, and its server when `serverName` is given.
+ */
 function AccountList({
   accounts,
   serverName,
 }: {
   accounts: readonly EvalRunAccount[];
-  serverName: (serverId: string) => string;
+  serverName?: (serverId: string) => string;
 }) {
   return (
-    <>
-      {runAccountsByServer(accounts).map((group, index) => (
-        <Fragment key={group.serverId}>
-          {index > 0 ? <span aria-hidden> · </span> : null}
-          <span className="text-muted-foreground">
-            {serverName(group.serverId)}
-          </span>{" "}
-          <span>{group.names.join(", ")}</span>
-        </Fragment>
-      ))}
-    </>
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {runAccountsByServer(accounts).flatMap((group) =>
+        group.names.map((name) => (
+          <span
+            key={`${group.serverId}:${name}`}
+            title={accountTitle(
+              accounts,
+              group.serverId,
+              name,
+              serverName?.(group.serverId),
+            )}
+            data-testid="run-account-name"
+          >
+            <AccountName name={name} />
+          </span>
+        )),
+      )}
+    </span>
   );
 }
 
-/**
- * The run header's "Ran as" and "Accounts" facts. Nothing for a run that
- * recorded no accounts, so older runs keep the header they had.
- */
-export function RunAccountFacts({
-  runs,
+export function CaseAccounts({
+  run,
+  testCaseId,
 }: {
-  runs: readonly RunAccountsRecord[];
+  run: RunAccountsRecord;
+  testCaseId?: string;
 }) {
-  const launch = launchAccounts(runs);
-  return launch ? <LoadedRunAccountFacts launch={launch} /> : null;
+  const enabled = useEvalAccountSelectionEnabled();
+  if (!enabled || !testCaseId) return null;
+  const accounts = run.accountsAtRun?.filter((account) =>
+    account.cases?.some((record) => record.testCaseId === testCaseId),
+  );
+  return accounts?.length ? <AccountList accounts={accounts} /> : null;
 }
 
-function LoadedRunAccountFacts({ launch }: { launch: LaunchAccounts }) {
+export function RunAccountFacts({ launch }: { launch: LaunchAccounts }) {
   const serverName = useServerName(launch.projectId);
+  const groups = runAccountsByServer(launch.accounts);
   return (
-    <dl
-      className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1"
+    <div
+      className="grid min-w-0 gap-1 text-sm"
       data-testid="evaluate-run-account-facts"
     >
-      {launch.ranAsName ? (
-        <Fact label="Ran as">
-          {launch.ranAsName}
-          <RoleTag role={launch.role} />
-        </Fact>
-      ) : null}
-      <Fact label="Accounts">
-        <AccountList accounts={launch.accounts} serverName={serverName} />
-      </Fact>
-    </dl>
+      {groups.map(({ serverId, names }) => {
+        const accounts = launch.accounts.filter(
+          (account) => account.serverId === serverId,
+        );
+        const visible = new Set(names.slice(0, 2));
+        return (
+          <div
+            key={serverId}
+            className="flex min-w-0 flex-wrap items-center gap-1.5"
+          >
+            <span className="text-muted-foreground">Ran as</span>
+            <AccountList
+              accounts={accounts.filter((account) =>
+                visible.has(runAccountName(account)),
+              )}
+              serverName={groups.length > 1 ? serverName : undefined}
+            />
+            {names.length > 2 && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button size="sm" variant="ghost">
+                    +{names.length - 2} more
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="max-h-64 overflow-y-auto">
+                  <AccountList accounts={accounts} />
+                </PopoverContent>
+              </Popover>
+            )}
+            <span className="text-muted-foreground">on</span>
+            <RunFact icon={Server}>{serverName(serverId)}</RunFact>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
 /**
- * The "Ran as" and "Accounts" cells of one Recent runs row: a dash in each
- * for a launch that recorded no accounts.
+ * The "Account" cell of one Recent runs row: the account names only, or a
+ * dash for a launch that recorded no accounts.
  */
 export function RunAccountCells({
   runs,
@@ -138,33 +178,11 @@ export function RunAccountCells({
 }) {
   const launch = launchAccounts(runs);
   if (!launch) {
-    return (
-      <>
-        <TableCell className="text-muted-foreground">—</TableCell>
-        <TableCell className="text-muted-foreground">—</TableCell>
-      </>
-    );
+    return <TableCell className="text-muted-foreground">—</TableCell>;
   }
-  return <LoadedRunAccountCells launch={launch} />;
-}
-
-function LoadedRunAccountCells({ launch }: { launch: LaunchAccounts }) {
-  const serverName = useServerName(launch.projectId);
   return (
-    <>
-      <TableCell className="whitespace-nowrap" data-testid="run-history-ran-as">
-        {launch.ranAsName ? (
-          <>
-            {launch.ranAsName}
-            <RoleTag role={launch.role} />
-          </>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
-      <TableCell className="max-w-64" data-testid="run-history-accounts">
-        <AccountList accounts={launch.accounts} serverName={serverName} />
-      </TableCell>
-    </>
+    <TableCell className="max-w-64" data-testid="run-history-account">
+      <AccountList accounts={launch.accounts} />
+    </TableCell>
   );
 }

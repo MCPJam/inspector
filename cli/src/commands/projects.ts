@@ -20,7 +20,8 @@ import {
   formatProjectsHuman,
   formatShowServersHuman,
 } from "../lib/projects-render.js";
-import { writeResult } from "../lib/output.js";
+import { setProcessExitCode, writeResult } from "../lib/output.js";
+import { recordCommandOutcome } from "../lib/command-outcome.js";
 import {
   addOrgOption,
   addProjectOption,
@@ -323,7 +324,7 @@ export function registerProjectsCommands(program: Command): void {
       .command("get")
       .description("Get one saved MCP server")
       .option("--project <id-or-name>", "Project name or ID")
-      .requiredOption("--server <id>", "Server ID").action(async (options: PlatformOptions & { server: string }, command) => {
+      .requiredOption("--server <id-or-name>", "Server name or ID").action(async (options: PlatformOptions & { server: string }, command) => {
     const globalOptions = getGlobalOptions(command);
     const platformOptions = platformOptionsOf<PlatformOptions>(command);
     const project = requireProject(command, platformOptions);
@@ -498,7 +499,7 @@ export function registerProjectsCommands(program: Command): void {
             `  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
             `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`
         );
-        process.exitCode = 1;
+        setProcessExitCode(1);
       }
     }
   );
@@ -662,6 +663,7 @@ async function pollConnection(
     | undefined;
   const onInterrupt = () => {
     interrupted = true;
+    recordCommandOutcome("interrupted");
     process.stderr.write(
       "\nStopped watching. The request continues in the cloud — open the link above to finish it.\n"
     );

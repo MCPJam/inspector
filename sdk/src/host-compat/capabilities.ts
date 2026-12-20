@@ -79,17 +79,16 @@ export const MCP_APPS_CLAUDE: McpAppsCapabilities = frozen({
  * 2026-08-19 probe declared `wss://ws.postman-echo.com` and it connected while
  * the undeclared `wss://echo.websocket.org` took a real connect-src violation
  * — no host baseline carries a Postman echo endpoint, so ChatGPT honors the
- * declared connect list. The fetch/xhr canary that passed (`unpkg.com`) is in
- * ChatGPT's own baseline allowlist, which the catalog row carries as
- * `cspDirectives`; it is not evidence the declaration was ignored.
+ * declared connect list. The fetch/xhr canaries are blocked too, and the
+ * catalog row carries no connect or resource baseline.
  *
- * The 2026-08-23 paired probe (captured 2026-08-24Z) declared
- * `fastly.jsdelivr.net`, outside that baseline, and every declared resource
- * subtype loaded in the treatment fixture, so the resource declaration is
- * honored.
+ * The 2026-08-23 paired probe (captured 2026-08-24Z) loaded every resource
+ * subtype from `fastly.jsdelivr.net`, an origin the widget declared, in the
+ * treatment fixture, so the resource declaration is honored.
  */
 export const MCP_APPS_CHATGPT: McpAppsCapabilities = frozen({
   ...MCP_APPS_FULL,
+  toolInfo: false,
   cspConnectDomains: { fetch: true, xhr: true, websocket: true },
   cspResourceDomains: {
     script: true,
@@ -98,7 +97,9 @@ export const MCP_APPS_CHATGPT: McpAppsCapabilities = frozen({
     font: true,
     media: true,
   },
-  downloadFile: false,
+  // `ui/initialize` advertises `downloadFile`. Mirrors the catalog's `chatgpt`
+  // row.
+  downloadFile: true,
   requestTeardown: false,
   // The 2026-09-29 capture (ChatGPT web) sends `hostContext.safeAreaInsets`
   // (all 0) and offers only inline + fullscreen — the `pip` inherited from
@@ -119,8 +120,8 @@ export const MCP_APPS_MISTRAL: McpAppsCapabilities = frozen({
   resourcePrefersBorder: false,
   downloadFile: false,
   requestTeardown: false,
-  // Measured 2026-09-02: the key is absent from hostContext entirely.
-  safeAreaInsets: false,
+  // Correction: sent, all four 0. The earlier probe omitted it.
+  safeAreaInsets: true,
 });
 
 /** Cursor probe (3.14.27; re-confirmed on 3.21.16) — full minus updateModelContext + message. */
@@ -145,35 +146,37 @@ export const MCP_APPS_CURSOR: McpAppsCapabilities = frozen({
   safeAreaInsets: false,
 });
 
-/** Goose Desktop 1.38.0 capture — only openLinks (+ toolInfo) advertised. */
+/** Goose Desktop supports widget tool calls and live theme changes. */
 export const MCP_APPS_GOOSE: McpAppsCapabilities = frozen({
   availableDisplayModes: ["inline", "fullscreen", "pip"],
   toolInputPartial: false,
   toolCancelled: false,
-  hostContextChanged: false,
+  hostContextChanged: true,
   resourceTeardown: false,
   toolInfo: true,
   openLinks: true,
-  serverTools: false,
-  serverResources: false,
-  logging: false,
+  serverTools: true,
+  // Advertised.
+  serverResources: true,
+  logging: true,
   updateModelContext: false,
-  message: false,
+  message: true,
   sandboxPermissions: false,
-  cspFrameDomains: false,
-  cspBaseUriDomains: false,
-  cspConnectDomains: { fetch: false, xhr: false, websocket: false },
+  // Paired run: every origin loaded only once declared.
+  cspFrameDomains: true,
+  cspBaseUriDomains: true,
+  cspConnectDomains: { fetch: true, xhr: true, websocket: true },
   cspResourceDomains: {
-    script: false,
-    stylesheet: false,
-    image: false,
-    font: false,
-    media: false,
+    script: true,
+    stylesheet: true,
+    image: true,
+    font: true,
+    media: true,
   },
   resourcePrefersBorder: true,
   downloadFile: false,
   requestTeardown: false,
-  // Unmeasured; preserves the emulator's existing behavior.
+  // Measured: sent, all four 0.
   safeAreaInsets: true,
   widgetDisplayModeRequests: "accept",
 });
@@ -198,8 +201,8 @@ export const MCP_APPS_COPILOT: McpAppsCapabilities = frozen({
   resourcePrefersBorder: false,
   downloadFile: false,
   requestTeardown: false,
-  // Unmeasured; preserves the emulator's existing behavior.
-  safeAreaInsets: true,
+  // The Microsoft 365 Copilot web probe: the key is absent from hostContext.
+  safeAreaInsets: false,
   widgetDisplayModeRequests: "accept",
 });
 
@@ -235,12 +238,12 @@ export const MCP_APPS_SLACK: McpAppsCapabilities = frozen({
  * `gemini` row.
  *
  * The notable shape here: the host enforces CSP against the widget's
- * declaration (every connect and resource subtype and the frame directive
- * honored it; only `base-uri` refused) while advertising NO `sandbox`
+ * declaration (every connect and resource subtype, the frame directive and,
+ * since run 2E88-130J, `base-uri`) honored it while advertising NO `sandbox`
  * capability at all, which is why `sandboxPermissions` is false beside true
- * CSP values. `serverTools`, `updateModelContext` and `downloadFile` are
- * absent from `hostCapabilities`, which is a positive signal rather than an
- * unasked question.
+ * CSP values. `updateModelContext` and `downloadFile` are absent from
+ * `hostCapabilities`, which is a positive signal rather than an unasked
+ * question. `serverTools` is advertised.
  */
 export const MCP_APPS_GEMINI: McpAppsCapabilities = frozen({
   availableDisplayModes: ["inline", "fullscreen", "pip"],
@@ -249,12 +252,12 @@ export const MCP_APPS_GEMINI: McpAppsCapabilities = frozen({
   logging: true,
   message: true,
   serverResources: true,
-  serverTools: false,
+  serverTools: true,
   updateModelContext: false,
   downloadFile: false,
   sandboxPermissions: false,
   cspFrameDomains: true,
-  cspBaseUriDomains: false,
+  cspBaseUriDomains: true,
   resourcePrefersBorder: true,
   // Absent from `hostContext` entirely.
   safeAreaInsets: false,
@@ -262,11 +265,11 @@ export const MCP_APPS_GEMINI: McpAppsCapabilities = frozen({
 });
 
 /** VS Code 1.130.0 — captured from a live VS Code MCP Apps host probe on
- * 2026-07-23. Advertises inline-only display, typed updateModelContext,
- * downloadFile, and host-context changes. Unexercised behavior deliberately
- * retains the existing emulator defaults. */
+ * 2026-07-23. Advertises typed updateModelContext, downloadFile, and
+ * host-context changes; 1.148.0 adds fullscreen. Unexercised
+ * behavior deliberately retains the existing emulator defaults. */
 export const MCP_APPS_VSCODE: McpAppsCapabilities = frozen({
-  availableDisplayModes: ["inline"],
+  availableDisplayModes: ["inline", "fullscreen"],
   toolInputPartial: true,
   toolCancelled: true,
   hostContextChanged: true,

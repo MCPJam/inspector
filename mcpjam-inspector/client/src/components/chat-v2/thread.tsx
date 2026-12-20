@@ -1,4 +1,5 @@
 import type { HarnessStartupPhase } from "@/shared/harness-startup";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 // Inspector transcript renderer for Playground, Evals, and session review
 // (Sessions, User Testing, Swarms, and share dialogs). Provider-free external
 // embedders use @mcpjam/chat-ui; shared adaptation and primitives live there.
@@ -60,7 +61,8 @@ interface ThreadProps {
   harnessStartupPhase?: HarnessStartupPhase | null;
   chatSessionId?: string;
   messages: UIMessage[];
-  sendFollowUpMessage: (text: string) => void;
+  /** `app` names the App when its `ui/message` sent the text. */
+  sendFollowUpMessage: (text: string, app?: AppMessageAtTurn) => void;
   model: ModelDefinition;
   isLoading: boolean;
   toolsMetadata: Record<string, Record<string, any>>;
@@ -81,7 +83,10 @@ interface ThreadProps {
   fullscreenChatDisabled?: boolean;
   fullscreenChatSendBlocked?: boolean;
   onFullscreenChatStop?: () => void;
-  onToolApprovalResponse?: (options: { id: string; approved: boolean }) => void;
+  onToolApprovalResponse?: (options: {
+    id: string;
+    approved: boolean;
+  }) => void | Promise<boolean>;
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
   minimalMode?: boolean;
@@ -114,6 +119,8 @@ interface ThreadProps {
   onEditUserMessage?: TranscriptThreadProps["onEditUserMessage"];
   /** Blocks editing while a response is streaming. */
   editDisabled?: TranscriptThreadProps["editDisabled"];
+  /** Hides the inline edit button for one specific user message. */
+  disabledEditMessageId?: TranscriptThreadProps["disabledEditMessageId"];
   /**
    * Per-message sender attribution in shared sessions. Both must be supplied
    * for avatars to render; otherwise the transcript looks identical to today.
@@ -197,6 +204,7 @@ export function Thread({
   renderAssistantTurnFooter,
   onEditUserMessage,
   editDisabled,
+  disabledEditMessageId,
   showSenderAvatars,
   resolveSenderAvatar,
   recorder,
@@ -438,6 +446,7 @@ export function Thread({
           renderAssistantTurnFooter={renderAssistantTurnFooter}
           onEditUserMessage={onEditUserMessage}
           editDisabled={editDisabled}
+          disabledEditMessageId={disabledEditMessageId}
           showSenderAvatars={showSenderAvatars}
           resolveSenderAvatar={resolveSenderAvatar}
           recorder={recorder}

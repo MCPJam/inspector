@@ -48,12 +48,8 @@
  * 403, so the route is not an existence oracle for a project the caller cannot
  * see.
  *
- * BETA. The whole surface is behind the `sandboxes-enabled` flag, enforced
- * server-side on WRITES (see the backend's `lib/sandboxesGate.ts`). Reads are
- * deliberately ungated: an empty list leaks nothing, and a fail-closed read
- * gate would blank a legitimately flagged user's screen on any PostHog hiccup.
- * These routes are therefore absent from the public OpenAPI spec and excluded
- * from the MCP/agent/workspace catalogs until GA.
+ * Reads are deliberately open: an empty list leaks nothing. Writes refuse
+ * anonymous guests server-side.
  */
 import type {
   SwarmSessionVerdict,
@@ -84,6 +80,8 @@ import { HOSTED_MODE } from "../../config.js";
 import { requirePersonaInProject } from "./personas.js";
 import { requireSwarmInProject } from "./swarms.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
+import { routeParam } from "./route-param.js";
+import { toGoalJudgeResultProjection } from "./goal-judge-result-projection.js";
 import {
   goalJudgeWriteSchema,
   judgeConfigForWrite,
@@ -91,6 +89,15 @@ import {
   toGoalJudgeDto,
   type GoalJudgeRowFields,
 } from "./goal-judge.js";
+import {
+  frozenGoalDto,
+  goalLineageArgs,
+  goalLineageCreateShape,
+  goalLineageFields,
+  goalLineageUpdateShape,
+  type FrozenGoalCriterion,
+  type GoalLineage,
+} from "./goal-lineage.js";
 
 const goals = new Hono();
 
@@ -123,7 +130,7 @@ function both(
 
 /** The route parameter the surface addresses a goal by. */
 function goalIdParam(c: Context, surface: Surface): string {
-  return c.req.param(surface.legacy ? "journeyId" : "goalId");
+  return routeParam(c, surface.legacy ? "journeyId" : "goalId");
 }
 
 /** Default page size for the paginated reads. Matches the Convex UI's. */
@@ -188,7 +195,9 @@ function nextCursorFrom(result: {
 
 // ── Convex row shapes (hand-mirrored from convex/journeys.ts + journeyRuns.ts) ──
 
-type JourneyRow = GoalJudgeRowFields & {
+type GoalRowExtras = GoalJudgeRowFields & GoalLineage;
+
+type JourneyRow = GoalRowExtras & {
   _id: string;
   projectId: string;
   personaRefId: string;
@@ -233,7 +242,9 @@ type JourneyRunRow = {
     rateLimited: number;
   }>;
   error?: string;
-  snapshot?: {
+  snapshot?: GoalLineage & {
+    goal?: string;
+    rubric?: FrozenGoalCriterion[];
     hosts?: Array<{
       hostId: string;
       hostName?: string;
@@ -258,7 +269,7 @@ type JourneyRunRow = {
   createdAt: number;
 };
 
-type JourneySessionRow = {
+export type JourneySessionRow = {
   criteria?: {
     status: "pending" | "completed" | "failed";
     generation: number;
@@ -286,10 +297,13 @@ type JourneySessionRow = {
   status?: string;
   readiness?: unknown;
   goalScore?: unknown;
+  judges?: unknown;
   startedAt?: number;
   lastActivityAt?: number;
   modelId?: string;
   messageCount?: number;
+  /** Stored tool results, from every server and the client's own tools. */
+  toolCallCount?: number;
   firstMessagePreview?: string;
   personaLabel?: string;
   synthetic?: boolean;
@@ -303,6 +317,7 @@ function toGoalDto(row: JourneyRow, surface: Surface) {
     projectId: row.projectId,
     name: row.name,
     goal: row.goal,
+    ...(surface.legacy ? {} : goalLineageFields(row)),
     personaId: row.personaRefId,
     // The swarm CONTAINER this goal was authored under, if any. Exposed as
     // an opaque id, not as a nested resource — see the header on why "swarm"
@@ -385,7 +400,7 @@ function toGoalRunDto(row: JourneyRunRow, surface: Surface) {
   };
 }
 
-function toGoalSessionDto(
+export function toGoalSessionDto(
   row: JourneySessionRow,
   surface: Surface,
   outcome?: string | null,
@@ -436,7 +451,17 @@ function toGoalSessionDto(
     outcome: outcome ?? null,
     readiness: row.readiness ?? null,
     goalScore: row.goalScore ?? null,
+    // The session's grade as the platform decides it; `goalScore` above is
+    // the judge's stored record. OMITTED when the platform sends none.
+    ...toGoalJudgeResultProjection(row.judges),
     messageCount: row.messageCount ?? 0,
+    /**
+     * Tool results the session stored, from every server and from the
+     * client's own tools. Absent on rows that predate the counter.
+     */
+    ...(row.toolCallCount !== undefined
+      ? { toolCallCount: row.toolCallCount }
+      : {}),
     ...(row.firstMessagePreview !== undefined
       ? { preview: row.firstMessagePreview }
       : {}),
@@ -478,10 +503,29 @@ const maxTurnsField = z.number().int().min(1).max(200);
  */
 const iterationsField = z.number().int().min(1).max(100);
 
+const GOAL_NAME_MAX_CHARS = 120;
+const GOAL_TEXT_MAX_CHARS = 1000;
+const goalNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_NAME_MAX_CHARS,
+    `name: must be at most ${GOAL_NAME_MAX_CHARS} characters`,
+  );
+const goalTextField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_TEXT_MAX_CHARS,
+    `goal: must be at most ${GOAL_TEXT_MAX_CHARS} characters`,
+  );
+
 function createSchemaFor(surface: Surface) {
   return z.strictObject({
-    name: z.string().trim().min(1).max(200).optional(),
-    goal: z.string().trim().min(1).max(4000),
+    name: goalNameField.optional(),
+    goal: goalTextField,
     personaId: z.string().trim().min(1),
     /** Authoring provenance only — which swarm container this was made in. */
     swarmId: z.string().trim().min(1).optional(),
@@ -498,15 +542,24 @@ function createSchemaFor(surface: Surface) {
     setupWrites: z.boolean().optional(),
     /** The goal-completion judge; omitted means the managed defaults. */
     judge: goalJudgeWriteSchema.optional(),
+    ...(surface.legacy ? {} : goalLineageCreateShape),
   });
 }
 
 /** The per-target count off a parsed body, whichever surface parsed it. */
-function iterationsOf(body: {
-  iterations?: number;
-  sessionsPerTarget?: number;
-}): number | undefined {
-  return body.iterations ?? body.sessionsPerTarget;
+function iterationsOf(body: object): number | undefined {
+  // Each surface keys the count by its own name, so the parsed type names
+  // neither; read whichever is there.
+  if ("iterations" in body && typeof body.iterations === "number") {
+    return body.iterations;
+  }
+  if (
+    "sessionsPerTarget" in body &&
+    typeof body.sessionsPerTarget === "number"
+  ) {
+    return body.sessionsPerTarget;
+  }
+  return undefined;
 }
 
 const CREATE_SCHEMAS = {
@@ -530,8 +583,8 @@ function updateSchemaFor(surface: Surface) {
   const noun = surface.legacy ? "journey" : "goal";
   return z
     .strictObject({
-      name: z.string().trim().min(1).max(200).optional(),
-      goal: z.string().trim().min(1).max(4000).optional(),
+      name: goalNameField.optional(),
+      goal: goalTextField.optional(),
       environmentIds: z
         .union([z.array(z.string().min(1)).min(1), z.null()])
         .optional(),
@@ -543,6 +596,7 @@ function updateSchemaFor(surface: Surface) {
       maxTurns: maxTurnsField.optional(),
       setupWrites: z.boolean().optional(),
       judge: goalJudgeWriteSchema.nullable().optional(),
+      ...(surface.legacy ? {} : goalLineageUpdateShape),
     })
     .refine((value) => Object.keys(value).length > 0, {
       message: `Provide at least one ${noun} field to update.`,
@@ -782,7 +836,7 @@ both(
   "/projects/:projectId/goals/:goalId",
   "/projects/:projectId/journeys/:journeyId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     return v1Resource(
       c,
@@ -817,7 +871,7 @@ both(
   "/projects/:projectId/goals",
   "/projects/:projectId/journeys",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const body = await parseJsonBody(
       c,
       surface.legacy ? CREATE_SCHEMAS.legacy : CREATE_SCHEMAS.canonical,
@@ -869,12 +923,14 @@ both(
           ...(judge !== undefined
             ? { judgeConfig: judgeConfigForWrite(judge) }
             : {}),
+          ...goalLineageArgs(body),
           ...(idempotencyKey ? { idempotencyKey } : {}),
         } as never,
       )) as JourneyRow;
     } catch (error) {
       throw translateConvexWriteError(error, {
         resource: surface.legacy ? "Journey" : "Goal",
+        preserveNotFoundMessage: true,
       });
     }
 
@@ -893,7 +949,7 @@ both(
   "/projects/:projectId/goals/:goalId",
   "/projects/:projectId/journeys/:journeyId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const body = await parseJsonBody(
       c,
@@ -917,6 +973,7 @@ both(
           journeyRefId: goalId,
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.goal !== undefined ? { goal: body.goal } : {}),
+          ...goalLineageArgs(body),
           ...(body.hostIds !== undefined ? { hostIds: body.hostIds } : {}),
           // `null` is forwarded VERBATIM — it is the clear signal upstream
           // too, so collapsing it to `undefined` here would turn "stop using
@@ -957,6 +1014,7 @@ both(
     } catch (error) {
       throw translateConvexWriteError(error, {
         resource: surface.legacy ? "Journey" : "Goal",
+        preserveNotFoundMessage: true,
       });
     }
 
@@ -982,7 +1040,7 @@ both(
   "/projects/:projectId/goals/:goalId",
   "/projects/:projectId/journeys/:journeyId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const client = createConvexClient(await getConvexBearerForRequest(c));
     await requireGoalInProject(client, projectId, goalId, surface);
@@ -1009,7 +1067,7 @@ both(
   "/projects/:projectId/goals/:goalId/runs",
   "/projects/:projectId/journeys/:journeyId/runs",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const client = createConvexClient(await getConvexBearerForRequest(c));
     // Preflight, not decoration: `listJourneyRuns` takes a journeyRefId alone
@@ -1046,8 +1104,8 @@ both(
   "/projects/:projectId/goal-runs/:runId",
   "/projects/:projectId/journey-runs/:runId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
-    const runId = c.req.param("runId");
+    const projectId = routeParam(c, "projectId");
+    const runId = routeParam(c, "runId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     const run = await requireRunInProject(client, projectId, runId, surface);
 
@@ -1065,8 +1123,10 @@ both(
       ),
     );
 
+    const frozenGoal = surface.legacy ? undefined : frozenGoalDto(run.snapshot);
     return v1Resource(c, {
       ...toGoalRunDto(run, surface),
+      ...(frozenGoal ? { frozenGoal } : {}),
       ...(insights ? { insights } : {}),
     });
   },
@@ -1079,8 +1139,8 @@ both(
   "/projects/:projectId/goal-runs/:runId/sessions",
   "/projects/:projectId/journey-runs/:runId/sessions",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
-    const runId = c.req.param("runId");
+    const projectId = routeParam(c, "projectId");
+    const runId = routeParam(c, "runId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     const run = await requireRunInProject(client, projectId, runId, surface);
     // Per-session verdicts live on the RUN row (`attempts[].status`), keyed by
@@ -1130,17 +1190,13 @@ both(
 // backend's `cancelJourneyRun` landed there was no way to stop a run at all —
 // a launch made by mistake could only be waited out while it spent model
 // credits.
-//
-// NOT behind the beta gate. Cancelling REDUCES exposure and spend, so an org
-// that has just lost the `sandboxes-enabled` flag must still be able to stop
-// what is already running (see the backend's lib/sandboxesGate.ts).
 both(
   "post",
   "/projects/:projectId/goal-runs/:runId/cancel",
   "/projects/:projectId/journey-runs/:runId/cancel",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
-    const runId = c.req.param("runId");
+    const projectId = routeParam(c, "projectId");
+    const runId = routeParam(c, "runId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     // Same preflight as the reads: `cancelJourneyRun` checks membership but
     // not the project in the path, so without this a member of two projects
@@ -1204,15 +1260,14 @@ both(
 // request that declined to identify itself. Replaying a key returns the
 // ORIGINAL run with `deduped: true` and starts no second runner.
 //
-// BEHIND THE BETA GATE. Launching creates exposure and spend, so the backend
-// enforces `sandboxes-enabled` on the create; an unflagged organization gets
-// FEATURE_UNAVAILABLE through as a 403 with a real message.
+// Launching creates exposure and spend, so the backend refuses anonymous
+// guests on the create.
 both(
   "post",
   "/projects/:projectId/goals/:goalId/runs",
   "/projects/:projectId/journeys/:journeyId/runs",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const client = createConvexClient(await getConvexBearerForRequest(c));
     // Same scoping preflight as the reads, and it matters MORE here: the

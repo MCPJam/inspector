@@ -1,9 +1,10 @@
 import { createPublicKey, verify } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { Agent, request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   isAllowedPath,
   isLoopbackHost,
@@ -67,6 +68,99 @@ async function gateway(
 }
 
 describe("the gateway's front door", () => {
+  it("observes only dispatched messages and excludes requests crossing a rebind", async () => {
+    const peer = Promise.withResolvers<number | null>();
+    const started = Promise.withResolvers<void>();
+    const g = await gateway({
+      resolvePeerPid: async () => { started.resolve(); return peer.promise; },
+      isSupervisedPid: () => true,
+    });
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
+    const send = async (suffix = "") => (await fetch(g.baseUrl + "/v1/messages" + suffix, {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    })).text();
+    const crossing = send();
+    await started.promise;
+    g.hold();
+    g.rebind(fakeLease("next"));
+    g.observeClaude?.(observe);
+    peer.resolve(1);
+    await crossing;
+    await send("/count_tokens");
+    expect(observe).not.toHaveBeenCalled();
+    await send();
+    expect(observe).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'), "anthropic");
+    g.hold();
+    g.rebind(fakeLease("last"));
+    await send();
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it("observes an OpenAI generation with its wire, and no other OpenAI request", async () => {
+    const g = await gateway({
+      upstreamBaseUrl: "https://api.example.test/web/harness/model-proxy/openai/v1",
+    });
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
+    const headers = { authorization: `Bearer ${g.sessionCapability}` };
+    await (await fetch(`${g.baseUrl}/models`, { headers })).text();
+    expect(observe).not.toHaveBeenCalled();
+    const body = '{"tools":[{"type":"function","name":"exec_command"}]}';
+    await (await fetch(`${g.baseUrl}/responses`, { method: "POST", headers, body })).text();
+    expect(observe).toHaveBeenCalledExactlyOnceWith(Buffer.from(body), "openai");
+  });
+
+  it("preserves the upstream response if the observer fails", async () => {
+    const g = await gateway();
+    g.observeClaude?.(() => {
+      throw new Error("fixture");
+    });
+    const response = await fetch(g.baseUrl + "/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    });
+    expect(await response.json()).toEqual({ ok: true });
+  });
+
+  it("keeps only first-generation counts, skipping count_tokens", async () => {
+    const g = await gateway({
+      fetchImpl: async (url) =>
+        new Response(String(url).endsWith("count_tokens") ? "{}" :
+          'data: {"message":{"usage":{"input_tokens":8,"cache_read_input_tokens":5000,' +
+          '"cache_creation_input_tokens":3000,"output_tokens":1}}}\n\n' +
+          'data: {"usage":{"output_tokens":155}}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    });
+    const post = async (path: string, body: unknown) =>
+      (await fetch(g.baseUrl + path, {
+        method: "POST",
+        headers: { "x-api-key": g.sessionCapability },
+        body: JSON.stringify(body),
+      })).text();
+    await post("/v1/messages/count_tokens", {});
+    expect(g.firstGeneration?.()).toBeUndefined();
+    await post("/v1/messages", {
+      tools: [
+        { name: "fixture", input_schema: { type: "object" } },
+        { name: "secret_fixture", input_schema: { type: "object" }, defer_loading: true },
+        { type: "tool_search_tool_regex_20251119" },
+      ],
+      messages: [{ content: [{ type: "tool_result", content: [
+        { type: "tool_reference", tool_name: "secret_fixture" },
+      ] }] }],
+    });
+    await post("/v1/messages", {});
+    expect(g.firstGeneration?.()).toEqual({
+      inlineSchemas: 1, deferredDefinitions: 1, references: 1,
+      inputTokens: 8008, outputTokens: 155, cacheReadTokens: 5000, cacheWriteTokens: 3000,
+    });
+  });
+
   it("binds loopback on a port nobody predicted", async () => {
     const g = await gateway();
     expect(g.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -404,6 +498,113 @@ describe("what the gateway refuses", () => {
     expect(response.status).toBe(200);
   });
 
+  it("looks up who is calling once per connection, and asks if it belongs on every request", async () => {
+    const resolvePeerPid = vi.fn(async () => 4_242);
+    const isSupervisedPid = vi.fn(() => true);
+    const g = await gateway({ resolvePeerPid, isSupervisedPid });
+    const kept = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const first = await postOn(kept, g);
+      const second = await postOn(kept, g);
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect(second.localPort).toBe(first.localPort);
+      expect(resolvePeerPid).toHaveBeenCalledOnce();
+      expect(isSupervisedPid.mock.calls).toEqual([[4_242], [4_242]]);
+    } finally {
+      kept.destroy();
+    }
+    // A new connection is a new caller, and is asked again.
+    const fresh = new Agent({ keepAlive: false });
+    try {
+      expect((await postOn(fresh, g)).status).toBe(200);
+    } finally {
+      fresh.destroy();
+    }
+    expect(resolvePeerPid).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses every request on a connection from outside the process tree", async () => {
+    const resolvePeerPid = vi.fn(async () => 12_345);
+    const g = await gateway({
+      resolvePeerPid,
+      isSupervisedPid: (pid) => pid === 999_999,
+    });
+    const kept = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const first = await postOn(kept, g);
+      const second = await postOn(kept, g);
+      expect([first.status, second.status]).toEqual([403, 403]);
+      expect(second.localPort).toBe(first.localPort);
+      expect(resolvePeerPid).toHaveBeenCalledOnce();
+    } finally {
+      kept.destroy();
+    }
+  });
+
+  it("refuses a kept-alive connection once the session's processes have gone", async () => {
+    // A descendant left behind after every root exited still holds the
+    // socket it opened while it belonged; from then on it is refused.
+    let rootsAlive = true;
+    const g = await gateway({
+      resolvePeerPid: async () => 4_242,
+      isSupervisedPid: () => rootsAlive,
+    });
+    const kept = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const first = await postOn(kept, g);
+      rootsAlive = false;
+      const second = await postOn(kept, g);
+      expect(second.localPort).toBe(first.localPort);
+      expect([first.status, second.status]).toEqual([200, 403]);
+    } finally {
+      kept.destroy();
+    }
+  });
+
+  it("does not lock a connection out for one failed membership check", async () => {
+    // `ownsPid` answers no when it cannot read a process group; it is asked
+    // again on the next request rather than remembered.
+    const isSupervisedPid = vi
+      .fn<(pid: number) => boolean>()
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    const resolvePeerPid = vi.fn(async () => 4_242);
+    const g = await gateway({ resolvePeerPid, isSupervisedPid });
+    const kept = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const first = await postOn(kept, g);
+      const second = await postOn(kept, g);
+      expect(second.localPort).toBe(first.localPort);
+      expect([first.status, second.status]).toEqual([403, 200]);
+      expect(resolvePeerPid).toHaveBeenCalledOnce();
+    } finally {
+      kept.destroy();
+    }
+  });
+
+  it("asks again on the same connection when the platform could not answer", async () => {
+    // No opinion is not an answer worth keeping: the next request on the
+    // connection is checked as if nothing had been asked.
+    const resolvePeerPid = vi
+      .fn<() => Promise<number | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(12_345);
+    const g = await gateway({
+      resolvePeerPid,
+      isSupervisedPid: () => false,
+    });
+    const kept = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const first = await postOn(kept, g);
+      const second = await postOn(kept, g);
+      expect(second.localPort).toBe(first.localPort);
+      expect([first.status, second.status]).toEqual([200, 403]);
+      expect(resolvePeerPid).toHaveBeenCalledTimes(2);
+    } finally {
+      kept.destroy();
+    }
+  });
+
   it("refuses a body past the ceiling on its declared length alone", async () => {
     // Refused before a byte of it is read. Raw HTTP again: undici validates
     // content-length against the body it is given, so it cannot send the
@@ -543,6 +744,39 @@ describe("what the gateway does while a generation is streaming", () => {
 });
 
 /**
+ * One model request through `agent`, read to the end so a kept-alive socket
+ * goes back to the agent for the next request. `localPort` names the
+ * connection it travelled on.
+ */
+function postOn(
+  agent: Agent,
+  g: LocalModelGateway,
+): Promise<{ status: number; localPort: number }> {
+  return new Promise((resolvePromise, reject) => {
+    const req = httpRequest(
+      `${g.baseUrl}/v1/messages`,
+      {
+        method: "POST",
+        agent,
+        headers: {
+          "x-api-key": g.sessionCapability,
+          "content-type": "application/json",
+        },
+      },
+      (res) => {
+        const localPort = res.socket.localPort ?? 0;
+        res.resume();
+        res.on("end", () =>
+          resolvePromise({ status: res.statusCode ?? 0, localPort }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end("{}");
+  });
+}
+
+/**
  * A request built by hand on a socket.
  *
  * `fetch` refuses to send some of the shapes these rules exist to refuse — a
@@ -639,6 +873,33 @@ describe("the host and path rules on their own", () => {
 });
 
 describe("holding a session parked on an approval", () => {
+  it("captures a new first generation when the same Codex gateway starts another prompt", async () => {
+    const g = await gateway({
+      upstreamBaseUrl: "https://api.example.test/web/harness/model-proxy/openai/v1",
+      fetchImpl: async (_url, init) => {
+        const { tools } = JSON.parse(String(init?.body));
+        return Response.json({ usage: { input_tokens: tools.length * 100 } });
+      },
+    });
+    const send = async (names: string[]) =>
+      (await fetch(`${g.baseUrl}/responses`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${g.sessionCapability}` },
+        body: JSON.stringify({
+          tools: names.map((name) => ({ type: "function", name, parameters: { type: "object" } })),
+        }),
+      })).json();
+
+    await send(["first"]);
+    expect(g.firstGeneration?.()).toMatchObject({ inlineSchemas: 1, inputTokens: 100 });
+    g.hold();
+    g.rebind(fakeLease("jti_next_prompt"));
+    g.resetFirstGeneration?.();
+    expect(g.firstGeneration?.()).toBeUndefined();
+    await send(["second", "third"]);
+    expect(g.firstGeneration?.()).toMatchObject({ inlineSchemas: 2, inputTokens: 200 });
+  });
+
   it("refuses model traffic while held, then forwards with the rebound lease on the same port", async () => {
     const seen: string[] = [];
     const g = await gateway({

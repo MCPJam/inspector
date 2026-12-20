@@ -11,6 +11,10 @@
  * Mocks mirror `evals-runner.test.ts`.
  */
 import { logger } from "../../../utils/logger";
+import {
+  createInputAnswerResolver,
+  registerInputAnswerResolver,
+} from "../input-answers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -107,10 +111,6 @@ vi.mock("../../../utils/chat-helpers", async () => {
 // minimal so the engine path can reach its `fetch` to Convex without
 // blowing up on test-mode-incompatible dependencies (zod schema conversion
 // in tool serialization, etc.).
-vi.mock("../../../utils/mcpjam-tool-helpers", () => ({
-  serializeToolsForConvex: vi.fn(() => []),
-}));
-
 vi.mock("@/shared/http-tool-calls", () => ({
   hasUnresolvedToolCalls: vi.fn().mockReturnValue(false),
   executeToolCallsFromMessages: vi.fn().mockResolvedValue([]),
@@ -236,6 +236,7 @@ describe("eval runner reads saved model selections", () => {
       legacySelection?: { source: "legacy"; modelId: string; provider?: string };
       advancedConfig?: Record<string, unknown>;
       promptTurns?: unknown[];
+      steps?: unknown[];
     },
     options: Record<string, unknown> = {},
   ) {
@@ -268,41 +269,33 @@ describe("eval runner reads saved model selections", () => {
   }
 
   /**
-   * A refused case fails the way a missing API key always has: the case
-   * rejects before any iteration starts, and the suite counts it as failed.
+   * A refused case rejects before any iteration starts and the suite counts
+   * it as failed. A configuration refusal (the org's AI-key policy, a missing
+   * key or connection, a model that can't do what the case asks) is the
+   * user's to fix, so it is logged as a warning and never paged.
    */
-  async function expectRefused(pending: Promise<unknown>, code: string) {
-    const errorSpy = vi.spyOn(logger, "error");
-    await pending;
-    const refusal = errorSpy.mock.calls.find(
-      ([message]) => message === "[evals] Test case failed:",
-    )?.[1] as { name?: string; code?: string; message?: string } | undefined;
-    errorSpy.mockRestore();
-    expect(refusal?.name).toBe("ModelResolutionRefusalError");
-    expect(refusal?.code).toBe(code);
-    expect(refusal?.message).toMatch(new RegExp(`^${code}: `));
-  }
-
-  /**
-   * A refusal by the organization's AI-key policy fails the case the same
-   * way, but is logged as a warning: the org's own configuration working as
-   * designed is never paged.
-   */
-  async function expectPolicyRefused(pending: Promise<unknown>, code: string) {
+  async function expectConfigurationRefused(
+    pending: Promise<unknown>,
+    code: string,
+  ) {
     const errorSpy = vi.spyOn(logger, "error");
     const warnSpy = vi.spyOn(logger, "warn");
     await pending;
     const paged = errorSpy.mock.calls.find(
       ([message]) => message === "[evals] Test case failed:",
     );
-    const refusal = warnSpy.mock.calls.find(
+    const refusals = warnSpy.mock.calls.filter(
       ([message]) =>
         message ===
-        "[evals] Test case refused by the organization AI-key policy:",
-    )?.[1] as { code?: string; message?: string } | undefined;
+        "[evals] Test case refused by the organization's AI configuration:",
+    );
+    const refusal = refusals[0]?.[1] as
+      | { code?: string; message?: string }
+      | undefined;
     errorSpy.mockRestore();
     warnSpy.mockRestore();
     expect(paged).toBeUndefined();
+    expect(refusals).toHaveLength(1);
     expect(refusal?.code).toBe(code);
     expect(refusal?.message).toMatch(new RegExp(`^${code}: `));
   }
@@ -357,6 +350,194 @@ describe("eval runner reads saved model selections", () => {
       expect(requestTo("/stream/org")).toBeNull();
     });
   });
+
+  it.each([true, false])(
+    "streams a custom org selection with requireOrgKeys=%s",
+    async (requireOrgKeys) => {
+      const providerKey = "custom:acme";
+      const model = "custom:acme:team/model";
+      const selection: ModelSelection = {
+        modelId: "custom:acme/team/model",
+        source: "org",
+        connectionRef: { kind: "orgProvider", id: "orgprov_acme" },
+        nativeModelId: model,
+        fallback: { provider: "none", model: "none" },
+      };
+      const projectId = `project-custom-${requireOrgKeys}`;
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith("/stream/org/resolve")
+          ? Response.json({ ok: true, runtimeLocation: "cloud", providerKey })
+          : createBackendStreamResponse(),
+      );
+      await run(
+        { model, provider: "custom", selection },
+        {
+          orgModelConfigTarget: { projectId },
+          orgModelConfig: {
+            aiKeyPolicy: { requireOrgKeys },
+            providers: [
+              { providerKey, modelIds: ["team/model"], policyEligibility: { eligible: true } },
+            ],
+          },
+        },
+      );
+      const expected = { projectId, providerKey, model, modelSelection: selection };
+      expect(requestTo("/stream/org/resolve")).toMatchObject(expected);
+      expect(requestTo("/stream/org")).toMatchObject(expected);
+      expect(requestTo("/stream")).toBeNull();
+      expect(createLlmModelMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["unknown", true, "capability_unknown"],
+    ["unsupported", true, "capability_missing"],
+    ["supported", true, null],
+    ["unknown", false, null],
+    ["unknown", true, null, "agent"],
+  ] as const)(
+    "checks saved gateway Tools=%s with Echo=%s (case %#)",
+    async (status, echo, refusal, agent) => {
+      const providerKey = "custom:g1-litellm";
+      const model = "custom:g1-litellm:qa-qwen";
+      const selection: ModelSelection = {
+        modelId: "custom:g1-litellm/qa-qwen",
+        nativeModelId: model,
+        source: "org",
+        connectionRef: { kind: "orgProvider", id: "orgprov_g1" },
+        fallback: { provider: "none", model: "none" },
+      };
+      if (echo) {
+        preparedToolsOverride.current = {
+          echo: {
+            description: "Echo",
+            inputSchema: { type: "object", properties: {} },
+          },
+        };
+      }
+      const recorder = {
+        runId: "run-echo",
+        suiteId: "suite-1",
+        startIteration: vi.fn().mockResolvedValue("iter-echo"),
+        finishIteration: vi.fn(),
+        finalize: vi.fn(),
+      };
+      const projectId = `echo-${status}-${echo}-${agent ?? "prompt"}`;
+      const manager = { ...mcpClientManager };
+      if (agent) {
+        registerInputAnswerResolver(
+          manager as Parameters<typeof registerInputAnswerResolver>[0],
+          createInputAnswerResolver({ answers: [] }),
+        );
+      }
+      const admissions: unknown[] = [];
+      fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/stream/org/resolve"))
+          return createBackendStreamResponse();
+        const body = JSON.parse(String(init.body));
+        if (body.modelWorkload) {
+          admissions.push(body);
+          if (body.modelWorkload.hasTools && refusal) {
+            return Response.json(
+              {
+                ok: false,
+                code: refusal,
+                error:
+                  status === "unknown"
+                    ? `tools support for ${selection.modelId} is not verified.`
+                    : `${selection.modelId} does not support tools.`,
+              },
+              { status: 400 },
+            );
+          }
+        }
+        return Response.json({
+          ok: true,
+          runtimeLocation: "cloud",
+          providerKey,
+        });
+      });
+      await run(
+        {
+          model,
+          provider: "custom",
+          selection,
+          ...(agent && {
+            steps: [
+              {
+                id: "open",
+                kind: "toolCall",
+                serverName: "srv-1",
+                toolName: "echo",
+                arguments: {},
+              },
+              { id: "agent", kind: "agent", instruction: "Read the app" },
+            ],
+          }),
+        },
+        {
+          runId: recorder.runId,
+          recorder,
+          mcpClientManager: manager,
+          orgModelConfigTarget: { projectId },
+          orgModelConfig: {
+            aiKeyPolicy: { requireOrgKeys: true },
+            providers: [
+              {
+                providerKey,
+                modelIds: ["qa-qwen"],
+                policyEligibility: { eligible: true },
+              },
+            ],
+          },
+        },
+      );
+      const expected = {
+        projectId,
+        providerKey,
+        model,
+        modelSelection: selection,
+      };
+      expect(admissions).toEqual(
+        echo && !agent
+          ? [
+              {
+                ...expected,
+                modelWorkload: {
+                  purpose: "evalTarget",
+                  hasTools: true,
+                  hasUserImages: false,
+                },
+              },
+            ]
+          : [],
+      );
+      expect(requestTo("/stream")).toBeNull();
+      expect(createLlmModelMock).not.toHaveBeenCalled();
+      if (agent) {
+        expect(recorder.finishIteration).toHaveBeenCalledTimes(1);
+        return;
+      }
+      if (!refusal) {
+        expect(requestTo("/stream/org")).toMatchObject({
+          ...expected,
+          tools: echo ? [{ name: "echo" }] : [],
+        });
+        return;
+      }
+      expect(requestTo("/stream/org")).toBeNull();
+      expect(recorder.finishIteration).toHaveBeenCalledTimes(1);
+      expect(recorder.finishIteration.mock.calls[0]![0]).toMatchObject({
+        status: "setup_failed",
+        error: expect.stringContaining(
+          status === "unknown" ? "Check Tools" : "choose a model",
+        ),
+        errorDetails: JSON.stringify({ code: refusal }),
+        usage: { totalTokens: 0 },
+        metadata: { evalExecutionFailure: { expectedRefusal: true } },
+      });
+    },
+  );
 
   describe("a STORED legacy selection (own key only)", () => {
     const LEGACY = { source: "legacy" as const, modelId: SAME_ID };
@@ -437,7 +618,7 @@ describe("eval runner reads saved model selections", () => {
 
   describe("scenario 4: org connection gone after save", () => {
     it("refuses credential_missing and never runs on MCPJam's key", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "openrouter", selection: ORG_OPENROUTER },
           {
@@ -455,7 +636,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses credential_missing when the run has no organization to resolve it in", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "openrouter", selection: ORG_OPENROUTER },
           { modelApiKeys: { openrouter: "sk-or-local" } },
@@ -513,12 +694,19 @@ describe("eval runner reads saved model selections", () => {
         iterationId?: string;
         status?: string;
         error?: string;
+        metadata?: Record<string, unknown>;
       };
       expect(finished.iterationId).toBe("iter-refused");
       expect(finished.status).toBe("setup_failed");
       expect(finished.error).toMatch(
         /^Model selection refused — credential_missing: /,
       );
+      // The backend's eval_execution_stopped event skips an expected refusal.
+      expect(finished.metadata?.evalExecutionFailure).toEqual({
+        phase: "setup",
+        reason: "setup_failed",
+        expectedRefusal: true,
+      });
       expect(JSON.stringify(finished)).not.toContain("sk-org");
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -557,11 +745,194 @@ describe("eval runner reads saved model selections", () => {
         iterationId?: string;
         status?: string;
         error?: string;
+        metadata?: Record<string, unknown>;
       };
       expect(finished.iterationId).toBe("iter-bad-profile");
       expect(finished.status).toBe("setup_failed");
       expect(finished.error).toMatch(/^Invalid client profile at mcpProfile\.apps/);
+      expect(finished.metadata?.evalExecutionFailure).toEqual({
+        phase: "setup",
+        reason: "setup_failed",
+      });
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("an Azure OpenAI selection with no deployment", () => {
+    const AZURE_CATALOG: ModelSelection = {
+      modelId: "azure/gpt-5.1-codex-mini",
+      source: "org",
+      connectionRef: { kind: "orgProvider", id: "orgprov_azure" },
+      fallback: { provider: "none", model: "none" },
+    };
+
+    it("refuses the case once, before any /stream/org call, and does not page", async () => {
+      await expectConfigurationRefused(
+        run(
+          {
+            model: AZURE_CATALOG.modelId,
+            provider: "azure",
+            selection: AZURE_CATALOG,
+            promptTurns: [
+              { id: "turn-1", prompt: "One", expectedToolCalls: [] },
+              { id: "turn-2", prompt: "Two", expectedToolCalls: [] },
+            ],
+          },
+          {
+            orgModelConfigTarget: { projectId: "project-1" },
+            orgModelConfig: {
+              providers: [{ providerKey: "azure", apiKey: "sk-azure" }],
+            },
+          },
+        ),
+        "invalid_model",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(streamTextMock).not.toHaveBeenCalled();
+    });
+
+    it("runs a named deployment on /stream/org with that deployment", async () => {
+      await run(
+        {
+          model: "azure/prod-codex-mini",
+          provider: "azure",
+          selection: {
+            ...AZURE_CATALOG,
+            modelId: "azure/prod-codex-mini",
+            nativeModelId: "prod-codex-mini",
+          },
+        },
+        {
+          orgModelConfigTarget: { projectId: "project-1" },
+          orgModelConfig: {
+            providers: [{ providerKey: "azure", apiKey: "sk-azure" }],
+          },
+        },
+      );
+      expect(requestTo("/stream/org")).toMatchObject({
+        providerKey: "azure",
+        modelSelection: { nativeModelId: "prod-codex-mini" },
+      });
+    });
+
+    const AZURE_ORG = {
+      orgModelConfigTarget: { projectId: "project-1" },
+      orgModelConfig: {
+        providers: [{ providerKey: "azure", apiKey: "sk-azure" }],
+      },
+    };
+
+    it("refuses an unlabelled case once, before any /stream/org call", async () => {
+      await expectConfigurationRefused(
+        run(
+          {
+            model: AZURE_CATALOG.modelId,
+            provider: "azure",
+            promptTurns: [
+              { id: "turn-1", prompt: "One", expectedToolCalls: [] },
+              { id: "turn-2", prompt: "Two", expectedToolCalls: [] },
+            ],
+          },
+          AZURE_ORG,
+        ),
+        "invalid_model",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses a case with a legacy selection once, before any /stream/org call", async () => {
+      await expectConfigurationRefused(
+        run(
+          {
+            model: AZURE_CATALOG.modelId,
+            provider: "azure",
+            legacySelection: {
+              source: "legacy",
+              modelId: AZURE_CATALOG.modelId,
+              provider: "azure",
+            },
+          },
+          AZURE_ORG,
+        ),
+        "invalid_model",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves an unlabelled case to the backend when the organization has no Azure connection", async () => {
+      await run(
+        { model: AZURE_CATALOG.modelId, provider: "azure" },
+        {
+          orgModelConfigTarget: { projectId: "project-1" },
+          orgModelConfig: {
+            providers: [{ providerKey: "openai", apiKey: "sk-openai" }],
+          },
+        },
+      );
+      expect(requestTo("/stream/org")).toMatchObject({ providerKey: "azure" });
+    });
+
+    it("still refuses an unlabelled case when the organization's config failed to load", async () => {
+      // The launch routes log a failed config read and pass none: an unknown
+      // config is not a known absence of the Azure connection.
+      await expectConfigurationRefused(
+        run(
+          { model: AZURE_CATALOG.modelId, provider: "azure" },
+          { orgModelConfigTarget: { projectId: "project-1" } },
+        ),
+        "invalid_model",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves an unlabelled case to the backend when the only Azure connection is disabled", async () => {
+      // A client-sent config can carry disabled rows the backend would drop.
+      await run(
+        { model: AZURE_CATALOG.modelId, provider: "azure" },
+        {
+          orgModelConfigTarget: { projectId: "project-1" },
+          orgModelConfig: {
+            providers: [
+              { providerKey: "azure", apiKey: "sk-azure", enabled: false },
+            ],
+          },
+        },
+      );
+      expect(requestTo("/stream/org")).toMatchObject({ providerKey: "azure" });
+    });
+
+    it("refuses on the key policy first when the Azure connection isn't eligible", async () => {
+      // `resolveLocalModelSelection`'s order: adding a deployment wouldn't
+      // let this case run, so the deployment is not what it is refused for.
+      await expectConfigurationRefused(
+        run(
+          { model: AZURE_CATALOG.modelId, provider: "azure" },
+          {
+            orgModelConfigTarget: { projectId: "project-1" },
+            orgModelConfig: {
+              aiKeyPolicy: { requireOrgKeys: true },
+              providers: [
+                {
+                  providerKey: "azure",
+                  exportDenied: true,
+                  policyEligibility: {
+                    eligible: false,
+                    code: "org_keys_required",
+                    message: "This connection can't be used under the policy.",
+                  },
+                },
+              ],
+            },
+          },
+        ),
+        "org_keys_required",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("runs an unlabelled deployment name on /stream/org", async () => {
+      await run({ model: "prod-codex-mini", provider: "azure" }, AZURE_ORG);
+      expect(requestTo("/stream/org")).toMatchObject({ providerKey: "azure" });
     });
   });
 
@@ -624,7 +995,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses a hosted selection with org_keys_required before any provider call", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "anthropic", selection: HOSTED },
           {
@@ -639,7 +1010,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses a local selection even with the request's own key", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-4o",
@@ -665,7 +1036,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses an org connection the backend calls ineligible", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "openrouter", selection: ORG_OPENROUTER },
           {
@@ -679,7 +1050,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses an org connection the backend sent no verdict for (an older backend)", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: "openai/gpt-5-mini", provider: "openai", selection: ORG_OPENAI },
           {
@@ -739,7 +1110,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses a legacy hosted-catalog case instead of running it on /stream", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "anthropic" },
           {
@@ -771,7 +1142,7 @@ describe("eval runner reads saved model selections", () => {
             )
           : createBackendStreamResponse(),
       );
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "custom:acme:llama-3",
@@ -837,11 +1208,15 @@ describe("eval runner reads saved model selections", () => {
       const finished = recorder.finishIteration.mock.calls[0]![0] as {
         status?: string;
         error?: string;
+        metadata?: Record<string, unknown>;
       };
       expect(finished.status).toBe("setup_failed");
       expect(finished.error).toMatch(
         /^Model selection refused — org_keys_required: This organization requires its own provider keys for AI features\./,
       );
+      expect(finished.metadata?.evalExecutionFailure).toMatchObject({
+        expectedRefusal: true,
+      });
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
@@ -878,7 +1253,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("without the local key: credential_missing, not the org key or the hosted twin", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-4o",
@@ -1211,7 +1586,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("local: an effort the model has no control for fails the case, it does not run without it", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-4o",
@@ -1229,7 +1604,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("a stored advancedConfig.reasoningEffort is refused, never run as if applied", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-5",
@@ -1402,11 +1777,19 @@ describe("eval runner reads saved model selections", () => {
       expect(streamTextMock).toHaveBeenCalledOnce();
       // The turn's model asks again before each attempt and runs it on the
       // config that answer carries.
-      const attemptModel = { specificationVersion: "v4", provider: "ollama", modelId: "llama3", supportedUrls: {}, doGenerate: vi.fn(), doStream: vi.fn(async () => ({ stream: "from-fresh-config" })) };
+      const chunk = { type: "text-delta", id: "reply", delta: "from-fresh-config" };
+      const attemptModel = {
+        specificationVersion: "v4", provider: "ollama", modelId: "llama3", supportedUrls: {},
+        doGenerate: vi.fn(),
+        doStream: vi.fn(async () => ({ stream: new ReadableStream({
+          start(controller) { controller.enqueue(chunk); controller.close(); },
+        }) })),
+      };
       admittedFactory.mockClear();
       admittedFactory.mockReturnValueOnce(attemptModel as never);
       const model = (streamTextMock.mock.calls[0][0] as any).model;
-      await expect(model.doStream({ prompt: [] })).resolves.toEqual({ stream: "from-fresh-config" });
+      const { stream } = await model.doStream({ prompt: [] });
+      await expect(stream.getReader().read()).resolves.toEqual({ value: chunk, done: false });
       expect(admittedFactory).toHaveBeenCalledWith(fresh, "llama3", { fetch: expect.any(Function) });
     });
 

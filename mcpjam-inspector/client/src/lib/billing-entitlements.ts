@@ -10,12 +10,24 @@ import type {
   BillingInterval,
   BillingLimitName,
   GateDecision,
+  OrganizationBillingStatus,
   OrganizationPlan,
   PlanCatalog,
   PlanCatalogEntry,
   PremiumnessGateKey,
   PremiumnessState,
 } from "@/hooks/useOrganizationBilling";
+
+export function canShowSubscriptionNotices(
+  billingStatus: Pick<OrganizationBillingStatus, "plan" | "source">,
+): boolean {
+  return (
+    billingStatus.plan !== "free" &&
+    billingStatus.source !== "trial" &&
+    billingStatus.source !== "simulation"
+  );
+}
+
 export function getDisplayPriceCentsForPlan(
   _plan: OrganizationPlan,
   interval: BillingInterval,
@@ -40,13 +52,9 @@ export function getAnnualDiscountPercent(
 }
 
 export const BILLING_FEATURE_BY_TAB = {
-  // Both Evaluate lenses (Suites and Runs) gate on `evals`: they are one tab
-  // now, and this map is keyed by tab id. `cicd` still exists as a backend
-  // feature — server-side ingest enforces it — it just no longer gates a
-  // client route.
+  // Retain the billing identity for saved legacy links.
   evals: "evals",
-  // Evaluate (New) is the same product behind a flag, so it gates on the same
-  // feature — a preview must not be a way around the paywall.
+  // Current Evaluate uses the same suite billing feature.
   evaluate: "evals",
   scenarios: "scenarios",
   // The agent Swarm surface shares the human Scenario's billing feature.
@@ -95,20 +103,14 @@ export function isGateAccessDenied(
  * organization premiumness applies.
  */
 export function isPremiumnessGateDeniedForShell(params: {
-  billingUiEnabled: boolean;
   projectPremiumness: PremiumnessState | undefined;
   organizationPremiumness: PremiumnessState | undefined;
   hasProject: boolean;
   gateKey: PremiumnessGateKey | null;
 }): boolean {
-  const {
-    billingUiEnabled,
-    projectPremiumness,
-    organizationPremiumness,
-    hasProject,
-    gateKey,
-  } = params;
-  if (!billingUiEnabled || !gateKey) {
+  const { projectPremiumness, organizationPremiumness, hasProject, gateKey } =
+    params;
+  if (!gateKey) {
     return false;
   }
   const premiumness =
@@ -474,6 +476,19 @@ export function getEvalIterationLimitFromError(
   };
 }
 
+export const HISTORY_ACCESS_LIMITED_ERROR_CODE = "HISTORY_ACCESS_LIMITED";
+export const HISTORY_ACCESS_UPGRADE_COPY =
+  "Showing the last 7 days. Upgrade to access full history.";
+export const HISTORY_ACCESS_EMPTY_COPY =
+  "You can only view the last 7 days of history on the Free plan. Upgrade to access full history.";
+export const HISTORY_ACCESS_EXPIRED_LINK_COPY =
+  "This page is outside your Free plan's 7-day history window.";
+
+export function isHistoryAccessLimitedError(error: unknown): boolean {
+  const payload = extractBillingErrorPayload(error);
+  return payload?.code === HISTORY_ACCESS_LIMITED_ERROR_CODE;
+}
+
 export function getBillingErrorMessage(
   error: unknown,
   fallback: string,
@@ -485,6 +500,10 @@ export function getBillingErrorMessage(
     // lives on `err.data`; `err.message` is the redacted "Server Error"/Request
     // ID string, which reads as a crash rather than "fix this field".
     return convexErrMessage(error, fallback);
+  }
+
+  if (payload.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
+    return HISTORY_ACCESS_EXPIRED_LINK_COPY;
   }
 
   if (payload.code === "COLLABORATIVE_EDITING_REQUIRED") {
@@ -572,4 +591,19 @@ function rawErrorMessage(error: unknown): string | null {
   return error instanceof Error && typeof error.message === "string"
     ? error.message
     : null;
+}
+
+export function getBillingFlowErrorTelemetry(error: unknown): {
+  error_code?: string;
+} {
+  if (error instanceof Error && error.name === "BillingPopupBlockedError") {
+    return { error_code: "billing_popup_blocked" };
+  }
+  const payload = extractBillingErrorPayload(error);
+  const code =
+    typeof payload?.code === "string" && payload.code.trim().length > 0
+      ? payload.code.trim()
+      : undefined;
+
+  return code ? { error_code: code } : {};
 }

@@ -1,6 +1,11 @@
 import { type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
+import type { ModelCostRollup } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "@/shared/types";
+import { CompareCostRow } from "@/components/chat-v2/compare-cost-row";
+import { COMPARE_COST_SCOPE_LABEL } from "@/components/chat-v2/compare-cost";
+import { useTraceCostEnabled } from "@/hooks/useTraceCostEnabled";
 import {
   ChatTraceViewModeHeaderBar,
   TraceViewModeTabs,
@@ -27,6 +32,17 @@ export interface MultiModelCardSummary {
   interactionCount?: number;
   status: MultiModelCardStatus;
   hasMessages: boolean;
+  /**
+   * The id of the parent's broadcast the latest turn answered. Absent after a
+   * follow-up sent to this card alone, which is a different workload: cards
+   * rank on cost only when every one answered the same broadcast.
+   */
+  broadcastId?: number;
+  /**
+   * The latest turn's cost. Absent while `trace-cost` is off and when no call
+   * on the turn carries cost evidence.
+   */
+  cost?: ModelCostRollup;
 }
 
 function formatCardDuration(durationMs: number | null): string {
@@ -54,6 +70,7 @@ export function ModelCompareCardHeader({
   showComparisonChrome = true,
   /** When true (default), hides the status dot and Tools row — latency/tokens only. Set false for full compare metrics. */
   compactCompareHeader = true,
+  metricsAreLatestTurn = false,
   showIdentityHeader = false,
   logoSrc = null,
   result,
@@ -99,6 +116,8 @@ export function ModelCompareCardHeader({
   /** When false, hides model title and Latency/Tokens/Tools rows (single-model-in-compare mode). */
   showComparisonChrome?: boolean;
   compactCompareHeader?: boolean;
+  /** Latency, tokens and cost describe the latest turn, so they get that heading. */
+  metricsAreLatestTurn?: boolean;
   /**
    * When true, shows a compact host identity row (logo + name) above the
    * Trace/Chat/Raw strip. Independent of `showComparisonChrome` so multi-host
@@ -146,6 +165,7 @@ export function ModelCompareCardHeader({
   identitySummary?: ReactNode;
   className?: string;
 }) {
+  const traceCostEnabled = useTraceCostEnabled();
   if (!showComparisonChrome && !showTraceTabs && !showIdentityHeader) {
     return null;
   }
@@ -204,6 +224,7 @@ export function ModelCompareCardHeader({
     currentToolCount > 0 &&
     currentToolCount === minToolCount;
   const isRunningSummary = summary?.status === "running";
+  const showLatestTurnHeading = traceCostEnabled && metricsAreLatestTurn;
 
   const durationBarPct =
     maxDuration > 0
@@ -242,26 +263,17 @@ export function ModelCompareCardHeader({
       ? "1 interaction"
       : `${currentInteractionCount} interactions`;
 
-  const showResultPill =
-    !hideStatus && !compactCompareHeader && (result === "passed" || result === "failed");
   const showStatusDot =
     !hideStatus && !compactCompareHeader && result == null && !(tabsInline && isRunningSummary);
 
   const resultPill =
-    showResultPill && result === "passed" ? (
-      <span
-        className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
-        aria-label="Passed"
+    !hideStatus && !compactCompareHeader && (result === "passed" || result === "failed") ? (
+      <ResultBadge
+        tone={result}
+        aria-label={result === "passed" ? "Passed" : "Failed"}
       >
-        Passed
-      </span>
-    ) : showResultPill && result === "failed" ? (
-      <span
-        className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-rose-500/15 text-rose-700 dark:bg-rose-400/20 dark:text-rose-300"
-        aria-label="Failed"
-      >
-        Failed
-      </span>
+        {result === "passed" ? "Passed" : "Failed"}
+      </ResultBadge>
     ) : null;
 
   const inlineTraceTabsRow =
@@ -358,7 +370,7 @@ export function ModelCompareCardHeader({
                 <div className="truncate text-sm font-semibold leading-tight">
                   {displayName}
                 </div>
-                {showResultPill ? resultPill : null}
+                {resultPill}
               </div>
               {compareSubLabel ? (
                 <div className="truncate text-[11px] leading-tight text-muted-foreground">
@@ -381,6 +393,11 @@ export function ModelCompareCardHeader({
           </div>
 
           <div className="mt-2 space-y-1.5">
+            {showLatestTurnHeading ? (
+              <div className="text-[10px] font-medium text-muted-foreground">
+                {COMPARE_COST_SCOPE_LABEL}
+              </div>
+            ) : null}
             <div className="flex items-center gap-2">
               <span className="flex w-[52px] shrink-0 items-center gap-1 text-[10px] text-muted-foreground">
                 <span>Latency</span>
@@ -460,6 +477,8 @@ export function ModelCompareCardHeader({
                 </span>
               </div>
             </div>
+
+            <CompareCostRow summary={summary} allSummaries={allSummaries} />
 
             {!compactCompareHeader ? (
               <div className="flex items-center gap-2">

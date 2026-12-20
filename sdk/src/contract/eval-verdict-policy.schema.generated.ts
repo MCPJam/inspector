@@ -164,6 +164,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                       minimum: 0,
                       maximum: 9007199254740991,
                     },
+                    leftRecording: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9007199254740991,
+                    },
                   },
                   additionalProperties: false,
                 },
@@ -218,6 +223,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                       maximum: 9007199254740991,
                     },
                     evaluatorError: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9007199254740991,
+                    },
+                    leftRecording: {
                       type: "integer",
                       minimum: 0,
                       maximum: 9007199254740991,
@@ -292,6 +302,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                       minimum: 0,
                       maximum: 9007199254740991,
                     },
+                    leftRecording: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9007199254740991,
+                    },
                   },
                   additionalProperties: false,
                 },
@@ -346,6 +361,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                       maximum: 9007199254740991,
                     },
                     evaluatorError: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9007199254740991,
+                    },
+                    leftRecording: {
                       type: "integer",
                       minimum: 0,
                       maximum: 9007199254740991,
@@ -477,6 +497,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                         minimum: 0,
                         maximum: 9007199254740991,
                       },
+                      leftRecording: {
+                        type: "integer",
+                        minimum: 0,
+                        maximum: 9007199254740991,
+                      },
                     },
                     additionalProperties: false,
                   },
@@ -531,6 +556,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                         maximum: 9007199254740991,
                       },
                       evaluatorError: {
+                        type: "integer",
+                        minimum: 0,
+                        maximum: 9007199254740991,
+                      },
+                      leftRecording: {
                         type: "integer",
                         minimum: 0,
                         maximum: 9007199254740991,
@@ -605,6 +635,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                         minimum: 0,
                         maximum: 9007199254740991,
                       },
+                      leftRecording: {
+                        type: "integer",
+                        minimum: 0,
+                        maximum: 9007199254740991,
+                      },
                     },
                     additionalProperties: false,
                   },
@@ -659,6 +694,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                         maximum: 9007199254740991,
                       },
                       evaluatorError: {
+                        type: "integer",
+                        minimum: 0,
+                        maximum: 9007199254740991,
+                      },
+                      leftRecording: {
                         type: "integer",
                         minimum: 0,
                         maximum: 9007199254740991,
@@ -733,6 +773,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                         minimum: 0,
                         maximum: 9007199254740991,
                       },
+                      leftRecording: {
+                        type: "integer",
+                        minimum: 0,
+                        maximum: 9007199254740991,
+                      },
                     },
                     additionalProperties: false,
                   },
@@ -787,6 +832,11 @@ export const evalVerdictPolicyJsonSchema: Record<string, unknown> = {
                         maximum: 9007199254740991,
                       },
                       evaluatorError: {
+                        type: "integer",
+                        minimum: 0,
+                        maximum: 9007199254740991,
+                      },
+                      leftRecording: {
                         type: "integer",
                         minimum: 0,
                         maximum: 9007199254740991,

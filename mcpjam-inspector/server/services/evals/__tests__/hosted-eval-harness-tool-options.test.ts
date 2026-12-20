@@ -48,33 +48,39 @@ vi.mock("@ai-sdk/harness/agent", () => ({
   collectHarnessAgentToolApprovalContinuations: vi.fn(() => []),
 }));
 
-vi.mock("../../../utils/harness/registry.js", () => ({
-  buildBrokerDummyAuth: vi.fn(() => ({
-    anthropic: {
-      apiKey: "",
-      authToken: "mcpjam-broker-dummy",
-      baseUrl: "https://broker.example",
-    },
-  })),
-  getHarnessAdapter: vi.fn(() => ({
-    id: "codex",
-    displayName: "Codex",
-    defaultPermissionMode: "allow-all",
-    supportsSkills: false,
-    supportsNativeToolApproval: false,
-    supportsHostExecutedToolApproval: false,
-    supportsMcpToolApproval: false,
-    // The delivery mode under test: no `.mcp.json`, so MCPJam builds the
-    // model-facing MCP tools itself instead of consuming `tools`.
-    mcpDelivery: "mcpjam",
-    supportsModel: vi.fn(() => true),
-    // The dispatch reads the evidence-table verdict; this mock's model is one
-    // the (mocked) runtime runs.
-    modelSupport: vi.fn(() => ({ status: "supported", reason: "test" })),
-    createHarness: vi.fn(() => ({ harnessId: "codex" })),
-    parseToolName: vi.fn((toolName: string) => ({ toolName })),
-  })),
-}));
+vi.mock("../../../utils/harness/registry.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../../utils/harness/registry.js")
+  >();
+  return {
+    ...actual,
+    buildBrokerDummyAuth: vi.fn(() => ({
+      anthropic: {
+        apiKey: "",
+        authToken: "mcpjam-broker-dummy",
+        baseUrl: "https://broker.example",
+      },
+    })),
+    getHarnessAdapter: vi.fn(() => ({
+      id: "codex",
+      displayName: "Codex",
+      defaultPermissionMode: "allow-all",
+      supportsSkills: false,
+      supportsNativeToolApproval: false,
+      supportsHostExecutedToolApproval: false,
+      supportsMcpToolApproval: false,
+      // The delivery mode under test: no `.mcp.json`, so MCPJam builds the
+      // model-facing MCP tools itself instead of consuming `tools`.
+      mcpDelivery: "mcpjam",
+      supportsModel: vi.fn(() => true),
+      // The dispatch reads the evidence-table verdict; this mock's model is one
+      // the (mocked) runtime runs.
+      modelSupport: vi.fn(() => ({ status: "supported", reason: "test" })),
+      createHarness: vi.fn(() => ({ harnessId: "codex" })),
+      parseToolName: vi.fn((toolName: string) => ({ toolName })),
+    })),
+  };
+});
 
 vi.mock("../../../utils/harness/resolve-sandbox.js", () => ({
   resolveHarnessSandbox: vi.fn(async () => ({
@@ -118,13 +124,15 @@ vi.mock("../../../utils/harness/harness-session-state.js", async (
 });
 
 vi.mock("../../../utils/harness/harness-model-broker.js", () => ({
-  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
-  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => ({
     ok: true,
     proxyBaseUrl: "https://broker.example",
   })),
+}));
+vi.mock("../../../utils/harness/harness-box-reservation.js", () => ({
+  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
+  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
 }));
 
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
@@ -187,6 +195,9 @@ function baseParams(
     isAborted: () => false,
     extractToolCalls: () => [],
     projectId: "project-1",
+    evalIterationId: "iteration-1",
+    evalExecutionAttemptId: "attempt-1",
+    evalHostConfigId: "host-config-1",
     harnessSandboxBinding: {
       sandboxRowId: "row-1",
       sandboxId: "sbx-1",
@@ -286,6 +297,6 @@ describe("hosted eval on a host-executed harness builds MCP tools under the HOST
 // AI SDK flag). That is pinned where it is decided —
 // `harness/__tests__/host-executed-mcp-tools.test.ts` and
 // `run-harness-turn-host-executed-options.test.ts` — and is not re-asserted
-// here: an eval that sets `requireToolApproval` on a Codex host is REFUSED by
-// `harnessToolApprovalRefusalReason` before any tool is built, so this file
-// could only ever test the refusal, which has its own coverage.
+// here: an eval runs a harness with the switch off (`turnApprovalPolicy`), so
+// a host's `requireToolApproval` never reaches this projection, and the policy
+// has its own coverage.

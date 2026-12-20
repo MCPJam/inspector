@@ -1,8 +1,15 @@
+import type { RecordedAppTrace } from "../contract/recorded-app-trace.js";
+import type { ClientActionReceipt } from "../contract/client-action-receipt.js";
 import type { PlatformReadinessStartBody } from "./readiness-start-types.js";
 export type {
   PlatformReadinessStartBody,
   PlatformReadinessLazyAuthProbe,
 } from "./readiness-start-types.js";
+import type { PlatformEvalRunAccount } from "./eval-run-account-types.js";
+export type {
+  PlatformEvalRunAccount,
+  PlatformEvalRunAccountIdentity,
+} from "./eval-run-account-types.js";
 export type {
   PlatformConformanceCheck,
   PlatformConformanceReport,
@@ -32,16 +39,33 @@ export type PlatformSwarmJourneyFindingsJob = SwarmJourneyFindingsJob;
 export type { SwarmJourneyFindingsJob };
 
 import type {
+  GoalJudgeResult,
   SwarmSessionVerdict,
   JourneyRunVerdictSummary,
   SwarmReport,
 } from "../contract/index.js";
 import type { CaseJudgeSettings } from "../contract/judge-settings.js";
+import type {
+  CodeEvaluatorInput,
+  SuiteGradingInput,
+  SuiteScriptsInput,
+} from "../contract/code-evaluators.js";
 import type { PlatformGoalJudge } from "./goal-judge.js";
+import type {
+  PlatformFrozenGoal,
+  PlatformGoalLineage,
+} from "./goal-lineage.js";
 export type {
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
 } from "./goal-judge.js";
+export type {
+  PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+  PlatformGoalSource,
+} from "./goal-lineage.js";
 import type {
   JudgeRubric,
   JudgeEvidenceManifest,
@@ -51,6 +75,8 @@ import type {
   BrowserAgentResult,
 } from "./browser-agent-contract.js";
 import type { PlatformBrowserToolPolicy } from "./browser-policy.js";
+import type { PlatformSwarmOverviewSwarmRun } from "./swarm-run-read-types.js";
+import type { PlatformSessionGoalScore } from "./swarm-run-judge-types.js";
 import type { ExecutionRecord } from "../host-config/execution-record.js";
 import type {
   ModelReasoningEffort,
@@ -66,6 +92,16 @@ export type {
   PlatformFindingsJobStatus,
   PlatformReadinessObservationReason,
 } from "./analysis-outcome-types.js";
+import type { PlatformEvalFindingsView } from "./findings-view-types.js";
+export type {
+  PlatformEvalFindingsView,
+  PlatformEvalFindingsViewStatus,
+  PlatformFindingExplanation,
+  PlatformFindingObservationOutcome,
+  PlatformFindingOption,
+  PlatformFindingOptionKind,
+  PlatformFindingProblem,
+} from "./findings-view-types.js";
 export type { PlatformBrowserToolPolicy } from "./browser-policy.js";
 export type PlatformSessionBrowserInput = {
   policy?: PlatformBrowserToolPolicy;
@@ -142,6 +178,8 @@ export type PlatformSessionBrowserOperationResult =
   | { url: string; mediaType?: string }
   | { ok: boolean };
 import type { CaseSource } from "../contract/case-source.js";
+import type { InputAnswer } from "../contract/input-answers.js";
+import type { ToolApproval } from "../contract/tool-approvals.js";
 /**
  * Wire DTOs for the MCPJam Platform API (`/api/v1`).
  *
@@ -611,13 +649,34 @@ export interface PlatformChatSession {
 export type PlatformToolMode = "read_only" | "auto";
 
 /**
+ * One place a bounded agent Playground payload holds less than the original.
+ *
+ * `path` is JSONPath-like and starts at a field of the object that carries
+ * the list: `content[0].text`, `output.structuredContent.items`,
+ * `input["a b"]`.
+ */
+export interface PlatformTruncatedField {
+  path: string;
+  /**
+   * `length`: a string was shortened, and ends in `…[+N chars]`. `items`: an
+   * array kept its first items and ends in an `…[+N items]` item (or, for a
+   * payload whose keys alone are over the limit, an object kept its first
+   * entries). `depth`: nesting, or a circular reference, became a marker
+   * string.
+   */
+  reason: "length" | "items" | "depth";
+  /** The string's length, or the item count, before the cut. */
+  originalLength?: number;
+}
+
+/**
  * One tool call as the agent Playground reports it.
  *
  * `input`/`output` are the RAW wire values — scrubbed of protocol annotations
- * (`_meta`, `$`-prefixed keys) and bounded, with `truncated` set whenever the
- * caller is seeing less than the whole payload. That bounding is announced
- * rather than silent because a shortened tool result an agent believes is
- * complete sends it debugging the wrong thing.
+ * (`_meta`, `$`-prefixed keys) and bounded. Bounding keeps each value's JSON
+ * type, so `output.isError` and every other field that survives still parse.
+ * It is announced rather than silent because a shortened tool result an agent
+ * believes is complete sends it debugging the wrong thing.
  */
 export interface PlatformTurnToolCall {
   toolCallId: string;
@@ -626,7 +685,10 @@ export interface PlatformTurnToolCall {
   status: "ok" | "error";
   output?: unknown;
   errorMessage?: string;
+  /** Set when part of `input` or `output` was cut; see `truncatedFields`. */
   truncated?: true;
+  /** Each cut, with its path under `input` or `output`. */
+  truncatedFields?: PlatformTruncatedField[];
 }
 
 /** One turn's execution trace, in the same span shape eval iterations use. */
@@ -728,7 +790,13 @@ export interface PlatformChatMessage {
   index: number;
   role: string;
   content: unknown;
+  /**
+   * Set when part of `content` was cut. Cut content keeps its JSON type; see
+   * `truncatedFields` for what was shortened.
+   */
   truncated?: true;
+  /** Each cut, with its path under `content`. */
+  truncatedFields?: PlatformTruncatedField[];
 }
 
 /** Session metadata plus a bounded window of raw messages. */
@@ -740,6 +808,14 @@ export interface PlatformChatSessionDetail {
   sessionId: string;
   projectId: string | null;
   origin: string | null;
+  /**
+   * The goal run, and its goal, that produced a goal-run session, in a swarm
+   * run or not; null for any other session. `goalId` is also null when the run
+   * can't be read, so check `goalRunId` to tell the kind of session. Absent on
+   * servers that predate the fields.
+   */
+  goalRunId?: string | null;
+  goalId?: string | null;
   modelId: string | null;
   version: number | null;
   startedAt: number | null;
@@ -750,6 +826,11 @@ export interface PlatformChatSessionDetail {
   messageCount: number | null;
   transcriptUnavailable?: true;
   messages: PlatformChatMessage[];
+  /**
+   * Where the next page starts, present while messages remain. A page can
+   * stop before `limit` to stay under its size ceiling, so follow this rather
+   * than counting.
+   */
   nextMessageIndex?: number;
 }
 
@@ -781,9 +862,43 @@ export interface PlatformChatSessionTraceTurn {
   spansUnavailable?: true;
   /** Fewer spans came back than the turn recorded. */
   spansTruncated?: true;
+  /** The MCP event that started this turn; absent on every other turn. */
+  event?: PlatformChatSessionTraceEvent;
+}
+
+/**
+ * The MCP event that started a turn: a background trigger run, or a
+ * Playground event turn. Identity only: the event's data stays in the
+ * transcript.
+ */
+export interface PlatformChatSessionTraceEvent {
+  name: string;
+  /** The server's id for the event. */
+  eventId?: string;
+  /** When the server says the event occurred, exactly as it sent it. */
+  timestamp?: string;
+  /** When MCPJam received the event, in epoch ms like the turn's `startedAt`. */
+  receivedAt: number;
+  /** The subscription's delivery mode; absent when it is not known. */
+  delivery?: "poll" | "push" | "webhook";
+  /** `server` when the MCP server sent it, `simulation` for a test event. `replay` is reserved. */
+  origin: "server" | "simulation" | "replay";
+  /** MCPJam's id for the event subscription. */
+  subscriptionId?: string;
+  /** The background trigger that ran the turn; background trigger runs only. */
+  triggerId?: string;
+}
+
+export interface RecordedAppOpening {
+  promptIndex: number;
+  toolCallIds: string[];
+  arguments?: Record<string, unknown>;
 }
 
 export interface PlatformChatSessionTrace {
+  recordedAppOpening?: RecordedAppOpening;
+  appRecording?: RecordedAppTrace;
+  clientActions?: ClientActionReceipt[];
   projectId?: string | null;
   chatSessionId?: string;
   sessionId: string;
@@ -1060,6 +1175,11 @@ export interface PlatformEvalRunAttribution {
  * the condensed latest-run projection embedded in `PlatformEvalSuite`.
  */
 export interface PlatformEvalRun {
+  journey?: {
+    caseId: string;
+    revisionId: string;
+    goalCompletion: { role: "required" | "advisory"; threshold: number };
+  };
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -1125,6 +1245,12 @@ export interface PlatformEvalRun {
    * the credential carried no attribution claims.
    */
   attribution?: PlatformEvalRunAttribution;
+  /**
+   * The account the run used on each server, recorded when it started.
+   * ABSENT when the run recorded none (runs from before accounts were
+   * recorded); `[]` means it recorded that it used none.
+   */
+  accounts?: PlatformEvalRunAccount[];
   notes: string | null;
   /**
    * The project environment this run executed against, read from the run's
@@ -1485,9 +1611,12 @@ export type PlatformEvalLlmTouchpointId =
   | "goalCompletion"
   | "groundedness"
   | "rubricChecks"
+  | "customJudges"
   | "serverQuality"
   | "runInsights"
   | "runGroupQuality"
+  | "metadataAttribution"
+  | "suspectedCondition"
   | "evalFindingsPipeline";
 
 export type PlatformDisclosureFires =
@@ -1698,11 +1827,9 @@ export interface PlatformEvalRunCreated {
    */
   deduped?: boolean;
   /**
-   * Echo of the request's `runGroupId`, when one was sent. A LABEL only — it
-   * groups sibling rows for display and carries no quota or launch semantics.
-   * Grouped-launch behaviour (one concurrency slot for a whole fan-out,
-   * validate-all-then-launch) lives on `createEvalRunGroup`, which mints the
-   * id itself. Absent when the request sent none, and on older deployments.
+   * Echo of the request's `runGroupId`. Absent when the request sent none
+   * and on older deployments. Use `createEvalRunGroup` to validate every
+   * target before launching any runs.
    */
   runGroupId?: string;
   /** Per-case upsert outcomes for inline tests; empty on plain reruns. */
@@ -1954,8 +2081,9 @@ export interface PlatformEvalSuiteSettingsBase {
    * API deployments.
    *
    * A FLOOR, not a default: it RAISES a case's own count and never lowers it,
-   * where `verdictPolicyDefaults.repetitions` REPLACES it. A case at 7
-   * resolves to 7 under a floor of 3 and to 3 under a default count of 3.
+   * where `verdictPolicyDefaults.repetitions` applies only to a case that sets
+   * no count of its own. A case at 2 resolves to 3 under a floor of 3 and to 2
+   * under a default count of 3; a case at 7 resolves to 7 under either.
    */
   minimumIterations?: number | null;
   matchOptions: PublicMatchOptions | null;
@@ -1976,6 +2104,12 @@ export interface PlatformEvalSuiteSettingsBase {
      */
     groundedness?: PlatformEvalSuiteGroundednessJudge;
   };
+  /** Code evaluators as stored (EFTW-90). Absent from older deployments. */
+  codeEvaluators?: CodeEvaluatorInput[];
+  /** Setup and cleanup scripts, `null` when the suite has none. */
+  scripts?: SuiteScriptsInput | null;
+  /** Grading box settings, `null` when unset. */
+  grading?: SuiteGradingInput | null;
   /**
    * The stored spelling of which criterion decides this suite's runs.
    *
@@ -2390,6 +2524,15 @@ export interface PlatformEvalCaseBase {
   import?: PlatformEvalCaseImportClaim;
   /** Source of an AI-assisted Markdown case. */
   source?: CaseSource;
+  /** What the run answers when a server asks a question mid-run. */
+  inputAnswers?: InputAnswer[];
+  /** What the run decides when the model calls a tool that needs approval. */
+  toolApprovals?: ToolApproval[];
+  /**
+   * Whether a tool call that returns an error fails the case. False only
+   * when the case turned it off.
+   */
+  failOnToolError?: boolean;
   createdAt: number | null;
   updatedAt: number | null;
 }
@@ -2775,6 +2918,14 @@ export interface PlatformRunCompare {
   };
   baseRun: PlatformRunCompareSide;
   compareRun: PlatformRunCompareSide;
+  /** Saved environment differences for organizations with the Evals preview enabled. */
+  environmentSummary?: {
+    client: "same" | "changed" | "unknown";
+    model: "same" | "changed" | "unknown";
+    serverVersions: "same" | "changed" | "unknown";
+    skillPins: "same" | "changed" | "unknown";
+    accounts: "redacted" | "unknown";
+  };
   /**
    * Run-summary counters — NOT score-contract data. Named `passSummary` here
    * precisely because the internal field is called `scores` and the collision
@@ -3121,6 +3272,9 @@ export interface PlatformAdhocEnvironmentEnsured {
  * always resolves to the same environment.
  */
 export interface PlatformAdhocEnvironmentBody {
+  /** Check the explicit override against hosted and organization models before Swarm launch. */
+  validateSwarmModel?: boolean;
+  serverSelection?: { mode: "none" };
   hostId: string;
   serverAttachmentId?: string;
   modelId?: string;
@@ -3576,6 +3730,18 @@ export interface PlatformEvalInfraError {
   httpStatus?: number;
 }
 
+export interface PlatformEvalIterationOrigin {
+  sourceSessionId: string;
+  goalRunId: string;
+  personaName: string;
+  goal: string;
+}
+
+export interface PlatformEvalIterationOriginResult {
+  /** The verified import origin, when the caller may still read it. */
+  origin: PlatformEvalIterationOrigin | null;
+}
+
 export interface PlatformEvalIteration {
   id: string;
   /**
@@ -3603,13 +3769,15 @@ export interface PlatformEvalIteration {
   iterationNumber: number;
   /**
    * LIFECYCLE, not verdict: `pending`, `running`, `completed`, `failed`,
-   * `cancelled`, `timed_out`, `setup_failed`, `skipped`.
+   * `cancelled`, `timed_out`, `setup_failed`, `skipped`, `left_recording`.
    *
    * A normally-executed trial that graded badly is `completed` with
    * `result: "failed"` — reading `status === "failed"` as "the case failed"
    * counts harness noise as server defects. `setup_failed` (environment never
    * came up) and `skipped` (deliberately not run) are the two states an older
-   * deployment cannot emit.
+   * deployment cannot emit. `left_recording` failed after the run met a
+   * question or approval its recording didn't cover; its `result` is `failed`,
+   * but no rate or gate counts it.
    */
   status: string;
   /** Task verdict once terminal: `"passed" | "failed" | null`. */
@@ -3718,6 +3886,20 @@ export interface PlatformEvalIteration {
    * `readExecutionRecord` and print it with `formatExecutionProvenanceLine`.
    */
   execution?: ExecutionRecord;
+  /**
+   * Where this iteration stands with each judge, as the platform decides it.
+   * ABSENT on servers that predate the field.
+   */
+  judges?: PlatformJudgeResults;
+}
+
+/**
+ * One eval iteration's or goal run session's standing with each judge. The
+ * run-level `PlatformEvalRunJudges` is the grading job's, not an iteration's.
+ */
+export interface PlatformJudgeResults {
+  /** The goal judge's result: read `status` first; it says which fields exist. */
+  goalCompletion: GoalJudgeResult;
 }
 
 /**
@@ -4138,7 +4320,8 @@ export interface PlatformTunnelClosed {
 // execution count is `iterations` — what the UI's Iterations stepper has
 // always written.
 
-export interface PlatformGoal {
+/** Lineage fields (`judgeNote`, `sources`, `possibleGap`) appear when set. */
+export interface PlatformGoal extends PlatformGoalLineage {
   id: string;
   projectId: string;
   name: string;
@@ -4228,6 +4411,8 @@ export interface PlatformGoalRun {
   }>;
   createdAt: number;
   lastHeartbeatAt?: number;
+  /** The goal as this run launched it. Detail read only. */
+  frozenGoal?: PlatformFrozenGoal;
   /** Common insights envelope (detail response only; lists stay compact).
    * Absent on servers deployed before the envelope existed. */
   insights?: PlatformInsightsEnvelope;
@@ -4280,8 +4465,16 @@ export interface PlatformGoalRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
+  /** The session's grade from each judge. Absent on servers that predate it. */
+  judges?: PlatformJudgeResults;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;
@@ -4488,8 +4681,16 @@ export interface PlatformJourneyRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
+  /** The session's grade from each judge. Absent on servers that predate it. */
+  judges?: PlatformJudgeResults;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;
@@ -4752,9 +4953,14 @@ export interface PlatformTraceDestination {
   /**
    * Which traces this destination subscribes to. `direct` is Playground, and
    * only sessions SHARED to the workspace are ever sent — a private Playground
-   * session is excluded server-side and cannot be opted in.
+   * session is excluded server-side and cannot be opted in. `event` selects
+   * background trigger runs; until they export under their own source type (a
+   * server-side rollout), they still match `direct`, as a Playground event
+   * turn always does.
    */
-  sourceTypes: Array<"eval" | "scenario" | "study" | "swarm" | "direct">;
+  sourceTypes: Array<
+    "eval" | "scenario" | "study" | "swarm" | "direct" | "event"
+  >;
   /**
    * False (the default) redacts prompts, outputs, tool arguments and
    * screenshots. The message envelopes still ship, so a vendor's GenAI views
@@ -4989,6 +5195,11 @@ export interface PlatformSwarmOverviewRun {
 /** Project-wide roll-up across recent runs. */
 export interface PlatformSwarmOverview {
   runs: PlatformSwarmOverviewRun[];
+  /**
+   * The same runs grouped by swarm run, each with its state. Absent from
+   * servers that predate the grouping.
+   */
+  swarmRuns?: PlatformSwarmOverviewSwarmRun[];
   runsConsidered: number;
   goalCompletion: {
     gradedCount: number;
@@ -5350,6 +5561,11 @@ export interface PlatformUnifiedFindings {
   };
   canBuild: boolean;
   canEnrich: boolean;
+  /**
+   * One problem per recorded observation, joined by the backend. Absent from
+   * older backends. Check `version` before rendering; render it alone.
+   */
+  findingsView?: PlatformEvalFindingsView;
 }
 
 export interface PlatformInsightsEnvelope {
@@ -5465,8 +5681,22 @@ export interface PlatformEvalCheckRepoConnected {
   outagePolicy: "fail_open" | "fail_closed";
 }
 
-/** Receipt for an eval-run insights (serverQuality) request. 202. */
+/** Receipt for an eval run analysis request. 202. */
 export interface PlatformEvalRunInsightsRequested {
+  runId: string;
+  projectId: string;
+  status: "pending";
+}
+
+/** Receipt for cancelling an eval run's analysis. */
+export interface PlatformEvalRunInsightsCanceled {
+  runId: string;
+  projectId: string;
+  canceled: true;
+}
+
+/** Receipt for a findings build. 202: poll `insights.unifiedFindings.job`. */
+export interface PlatformEvalRunFindingsBuildRequested {
   runId: string;
   projectId: string;
   status: "pending";
@@ -6020,6 +6250,12 @@ export interface PlatformReadinessRun {
   authMode: "headless" | "interactive" | "provided-token" | null;
   capabilities: string[];
   attemptCount: number;
+  /**
+   * The run stopped on the server and waits for the person who started it:
+   * `resumeReadinessRun` runs it again with their credentials. Only they can.
+   * Absent from deployments older than the field: read it as `false`.
+   */
+  resumable?: boolean;
   terminalReason: string | null;
   errorMessage: string | null;
   policySnapshotDate: string | null;
@@ -6029,6 +6265,14 @@ export interface PlatformReadinessRun {
   llmObservations: PlatformReadinessObservationState;
   hasReport: boolean;
   reportUrl: string | null;
+  /** The directory submission the run graded; `null` for a run started from a server. */
+  submissionId: string | null;
+  /** The submission's revision when the run was requested: the answers it graded. */
+  submissionRevision: number | null;
+  /** The stored plugin version a ChatGPT plugin submission's run grades; `null` otherwise. */
+  pluginVersionId: string | null;
+  /** The submission's test plan revision whose calls the run makes; `null` when it names none. */
+  testPlanRevision: number | null;
   createdAt: number;
   updatedAt: number;
 }

@@ -14,7 +14,7 @@
  *   - the wire error chunk shape is unchanged (client contract)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { originOf } from "@mcpjam/sdk";
+import { originOf, type ErrorOrigin } from "@mcpjam/sdk";
 import {
   executeToolCallsFromMessages,
   hasUnresolvedToolCalls,
@@ -75,7 +75,7 @@ vi.mock("@sentry/node", () => ({
   captureMessage: vi.fn(),
 }));
 
-function makeReporter(): {
+function makeReporter(origin: ErrorOrigin = "ambiguous"): {
   reporter: StreamFailureReporter;
   calls: StreamFailureEvent[];
 } {
@@ -84,7 +84,7 @@ function makeReporter(): {
     calls.push(e);
     return {
       normalized: e.normalized ?? ({ slug: "internal/unknown" } as any),
-      origin: "ambiguous",
+      origin,
     };
   };
   return { reporter, calls };
@@ -254,9 +254,10 @@ describe("engine failure telemetry", () => {
         { status: 200, headers: { "Content-Type": "application/json" } },
       ),
     );
-    const { reporter, calls } = makeReporter();
+    const { reporter, calls } = makeReporter("user_config");
+    const onEngineError = vi.fn();
 
-    await runTurn({ failureReporter: reporter });
+    await runTurn({ failureReporter: reporter, onEngineError });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
@@ -264,6 +265,11 @@ describe("engine failure telemetry", () => {
       hop: "user_server_hop",
       errorCode: "user_rate_limit",
     });
+    // The reporter's verdict rides on the event, so the eval driver can tell
+    // a declined failure from one nobody recorded (INSPECTOR-HONO-70).
+    expect(onEngineError).toHaveBeenCalledWith(
+      expect.objectContaining({ reportedOrigin: "user_config" }),
+    );
   });
 
   it("owns a 401 whose body names MCPJam's own managed key", async () => {
@@ -346,6 +352,33 @@ describe("engine failure telemetry", () => {
     expect(originOf(calls[0].normalized)).toBe("user_config");
     // The hop and policy the capture test in error-origin-capture.test.ts
     // decides on: the slug's origin alone has to keep this off Sentry.
+    expect(calls[0].hop).toBe("mcpjam_internal");
+    expect(calls[0].capture).toBeUndefined();
+  });
+
+  it("does not own a 422 that refuses a model with no private provider", async () => {
+    // INSPECTOR-HONO-T: read by status alone the 422 was `internal/unknown`,
+    // which the internal hop promoted to a page.
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          code: "policy_no_zdr_endpoint",
+          error:
+            "openai/gpt-5 has no Gateway or OpenRouter endpoint that satisfies the required zero-retention / no-training policy.",
+          isRetryable: false,
+        }),
+        { status: 422, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const { reporter, calls } = makeReporter();
+
+    await runTurn({ failureReporter: reporter });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].errorCode).toBe("policy_no_zdr_endpoint");
+    expect(calls[0].normalized?.slug).toBe("provider/no_zdr_endpoint");
+    expect(originOf(calls[0].normalized)).toBe("user_config");
     expect(calls[0].hop).toBe("mcpjam_internal");
     expect(calls[0].capture).toBeUndefined();
   });
@@ -577,12 +610,17 @@ describe("engine failure telemetry", () => {
       .fn()
       .mockRejectedValue(new TypeError("fetch failed: ECONNRESET"));
     const { reporter, calls } = makeReporter();
+    const onEngineError = vi.fn();
 
-    await runTurn({ failureReporter: reporter });
+    await runTurn({ failureReporter: reporter, onEngineError });
 
     expect(calls).toHaveLength(1);
     expect(calls[0].source).toBe("mcp.chat-v2.agentic-loop");
     expect(calls[0].transport).toBe("http_stream");
     expect(errorChunks()).toHaveLength(1);
+    // Unclassified and not paged: the driver must still capture this one.
+    expect(onEngineError).toHaveBeenCalledWith(
+      expect.objectContaining({ reportedOrigin: "ambiguous" }),
+    );
   });
 });

@@ -1,4 +1,5 @@
 import { useLegacyFormOperation } from "./use-legacy-form-operation";
+import { legacyFormAnswerApplied } from "@/lib/legacy-form-answers";
 import { useRetainedFormPortal } from "./use-retained-form-portal";
 import { PluginFormPreviewServices } from "./form-app-preview";
 import { formResourcePreviewPorts } from "./form-resource-preview";
@@ -42,6 +43,12 @@ import {
 } from "@/lib/plugin-diagnostics";
 import { pluginDiagnostic } from "@/shared/plugin-diagnostics";
 import {
+  formChoice,
+  observeExtensionOperation,
+  type ExtensionOperationProfile,
+} from "@/lib/extension-operation-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import {
   PluginDescribedError,
   withPluginDeadline,
 } from "@/shared/plugin-operation";
@@ -74,11 +81,13 @@ export function ChatPluginFormHosts({
   current,
   exclude = [],
   presentServices,
+  hostProfile,
 }: {
   current: { projectId: string; workspaceId: string } | null;
   /** Workspaces another host already serves (the global owner's). */
   exclude?: readonly string[];
   presentServices?: OwnedPluginFormPresenter;
+  hostProfile?: ExtensionOperationProfile;
 }) {
   const projects = useRef(new Map<string, string>());
   if (current) projects.current.set(current.workspaceId, current.projectId);
@@ -112,6 +121,7 @@ export function ChatPluginFormHosts({
           workspaceId={workspaceId}
           active={workspaceId === current?.workspaceId}
           presentServices={presentServices}
+          hostProfile={hostProfile}
         />
       ))}
     </>
@@ -125,8 +135,11 @@ export function OwnedPluginFormHost({
   active = true,
   presentServices,
   retainWhileLoading = false,
+  hostProfile,
 }: {
   projectId: string;
+  /** The client's runtime profile, for the answer's recorded outcome. */
+  hostProfile?: ExtensionOperationProfile;
   /** The matched global owner already bounds identity refresh retention. */
   retainWhileLoading?: boolean;
   workspaceId: string;
@@ -207,6 +220,7 @@ export function OwnedPluginFormHost({
             focusOwner.current.scopeKey === scopeKey
           }
           presentServices={presentServices}
+          hostProfile={hostProfile}
           request={{ ...request, kind: "request" }}
         />
       ))}
@@ -221,15 +235,18 @@ function OwnedRequest({
   active,
   canRestoreFocus,
   presentServices,
+  hostProfile,
 }: {
   canRestoreFocus: () => boolean;
   presentServices?: OwnedPluginFormPresenter;
+  hostProfile?: ExtensionOperationProfile;
   request: HostedElicitationRequestEvent;
   projectId: string;
   workspaceId: string;
   active: boolean;
 }) {
   const convex = useConvex();
+  const { telemetry } = useClientPageServices();
   const [resolved, setResolved] = useState(false);
   const [schema, setSchema] = useState<unknown>(request.requestedSchema);
   const [schemaFailed, setSchemaFailed] = useState(false);
@@ -344,10 +361,41 @@ function OwnedRequest({
       setResolved(true);
     }
   };
+  const { operation, resolveTarget } = useLegacyFormOperation(
+    projectId,
+    workspaceId,
+    request,
+  );
   const respond = (answer: HostedElicitationAnswer) => {
     if (pendingAnswer.current) return pendingAnswer.current;
     setSubmitting(true);
-    const pending = sendResponse(answer);
+    // An accept waits for its owner before sending, so an answer applied right
+    // away still counts. A decline or cancel counts once delivered.
+    let applied: Promise<unknown> | undefined;
+    const pending = observeExtensionOperation(
+      {
+        operation: "form_response",
+        profile: hostProfile,
+        choice: formChoice(answer.action),
+        applied: () => applied,
+        telemetry,
+      },
+      async () => {
+        if (answer.action === "accept") {
+          let owned: Awaited<ReturnType<typeof resolveTarget>> | undefined;
+          try {
+            owned = await resolveTarget();
+          } catch (error) {
+            if (answerRef.current) throw error;
+          }
+          // The request closed during the lookup, which withdrew the answer.
+          if (!owned || !answerRef.current)
+            throw new DOMException(undefined, "AbortError");
+          applied = legacyFormAnswerApplied(owned);
+        }
+        await sendResponse(answer);
+      },
+    );
     pendingAnswer.current = pending;
     const settled = () => {
       if (pendingAnswer.current === pending) {
@@ -360,7 +408,6 @@ function OwnedRequest({
   };
   const serverName = request.serverName?.trim() || request.serverId;
   const icons = useServerIconSources(request.serverId);
-  const operation = useLegacyFormOperation(projectId, workspaceId, request);
   const queue = useComposerFormRegistration(
     resolved
       ? null

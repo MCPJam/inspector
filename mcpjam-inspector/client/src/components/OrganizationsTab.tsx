@@ -1,4 +1,9 @@
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
 import {
   DataManagementSettings,
@@ -23,7 +28,6 @@ import {
 import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import { useConvexAuth } from "convex/react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { useFeatureFlagEnabled } from "posthog-js/react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -79,7 +83,9 @@ import {
 } from "@/hooks/useOrganizationBilling";
 import {
   formatPlanName,
+  canShowSubscriptionNotices,
   getBillingErrorMessage,
+  getBillingFlowErrorTelemetry,
   isGateAccessDenied,
 } from "@/lib/billing-entitlements";
 import type { CheckoutIntentWithOrganization } from "@/lib/billing-deep-link";
@@ -93,6 +99,7 @@ import {
 } from "@/lib/billing-upsell";
 import { OrganizationAuditLog } from "./organization/OrganizationAuditLog";
 import { OrganizationSharingPolicyCard } from "./organization/OrganizationSharingPolicyCard";
+import { OrganizationSecuritySection } from "./organization/OrganizationSecuritySection";
 import { OrganizationBillingSection } from "./organization/OrganizationBillingSection";
 import { OrganizationCurrentPlanPanel } from "./organization/OrganizationCurrentPlanPanel";
 import { OrganizationMemberRow } from "./organization/OrganizationMemberRow";
@@ -119,6 +126,10 @@ import {
 } from "@/lib/app-navigation";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import { track } from "@/lib/analytics";
+import {
+  openBillingUrlInNewTab,
+  reserveBillingTab,
+} from "@/lib/billing-portal-tab";
 import {
   beginOrganizationDeletion,
   endOrganizationDeletion,
@@ -207,6 +218,7 @@ function getScheduledBillingChangeCancellationState(
 ): ScheduledBillingChangeCancellationState | null {
   if (
     !billingStatus?.canManageBilling ||
+    !canShowSubscriptionNotices(billingStatus) ||
     !billingStatus.canCancelScheduledBillingChange ||
     billingStatus.stripeCancelAtPeriodEnd
   ) {
@@ -509,11 +521,11 @@ export function OrganizationsTab({
   onOrganizationDeleted,
 }: OrganizationsTabProps) {
   const appNavigate = useAppNavigate();
-  const { user, signIn } = useInspectorAuth();
+  const { user, signIn, isLoading: isWorkOsLoading } = useInspectorAuth();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
 
   const { sortedOrganizations, isLoading } = useOrganizationQueries({
-    isAuthenticated,
+    isAuthenticated: isAuthenticated && Boolean(user),
   });
   const deletingOrganizationIds = useOrganizationDeletionStore(
     (state) => state.deletingOrganizationIds,
@@ -524,7 +536,7 @@ export function OrganizationsTab({
     ? sortedOrganizations.find((org) => org._id === organizationId)
     : null;
 
-  if (isAuthLoading) {
+  if (isAuthLoading || isWorkOsLoading) {
     return (
       <OrganizationStateShell organizationId={organizationId}>
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -601,8 +613,18 @@ export function OrganizationsTab({
 
   const myRole = organization.myRole;
   const hasAccess = myRole === "owner" || myRole === "admin";
+  // Every member may read Security: a member refused under the credential
+  // export policy can see how it is set before asking an admin to change it.
+  const sectionChild =
+    children ??
+    (section === "security" ? (
+      <OrganizationSecuritySection
+        organizationId={organization._id}
+        isAdmin={hasAccess}
+      />
+    ) : undefined);
 
-  if (!hasAccess && !children) {
+  if (!hasAccess && !sectionChild) {
     return <OrganizationAccessRestricted organization={organization} />;
   }
 
@@ -610,7 +632,7 @@ export function OrganizationsTab({
     <OrganizationPage
       organization={organization}
       section={section}
-      children={children}
+      children={sectionChild}
       checkoutIntent={
         checkoutIntent?.organizationId === organization._id
           ? checkoutIntent
@@ -720,11 +742,7 @@ function OrganizationPage({
     enabled: isAuthenticated,
     includeSeatPaymentIntent: true,
   });
-  const billingEntitlementsUiEnabled = useFeatureFlagEnabled(
-    "billing-entitlements-ui",
-  );
   const unlimitedCredits = useUnlimitedCredits();
-  const billingUiEnabled = billingEntitlementsUiEnabled === true;
   const slackAgentSettingsEnabled = useSlackAgentSettingsEnabled();
   const discordAgentEnabled = useDiscordAgentEnabled();
   // The client flag decides whether to ADVERTISE the section. The section
@@ -738,7 +756,8 @@ function OrganizationPage({
   const activeSection: OrganizationRouteSection =
     section === "api-keys" ||
     section === "plans" ||
-    section === "data-management"
+    section === "data-management" ||
+    section === "security"
       ? section
       : section === "models"
         ? "models"
@@ -788,7 +807,6 @@ function OrganizationPage({
     const viewKey = `${organization._id}:${activeSection}`;
     if (
       billingViewTrackedKeyRef.current === viewKey ||
-      !billingUiEnabled ||
       isLoadingBilling ||
       isLoadingPlanCatalog ||
       !billingStatus
@@ -813,7 +831,6 @@ function OrganizationPage({
   }, [
     activeSection,
     billingStatus,
-    billingUiEnabled,
     checkoutIntent,
     isLoadingBilling,
     isLoadingPlanCatalog,
@@ -821,14 +838,11 @@ function OrganizationPage({
     trackBillingEvent,
   ]);
   const memberInviteGate = resolveBillingGateState({
-    billingUiEnabled,
     organizationId: organization._id,
     billingStatus,
     premiumness: organizationPremiumness,
     gate: BILLING_GATES.memberInvites,
-    isLoading:
-      billingUiEnabled &&
-      (isLoadingBilling || isLoadingOrganizationPremiumness),
+    isLoading: isLoadingBilling || isLoadingOrganizationPremiumness,
   });
   const memberUpsellTeaser = getBillingUpsellTeaser({
     planCatalog,
@@ -1029,6 +1043,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1092,6 +1107,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1193,6 +1209,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1335,8 +1352,10 @@ function OrganizationPage({
     }
   };
 
-  const auditLogLocked =
-    billingUiEnabled && isGateAccessDenied(organizationPremiumness, "auditLog");
+  const auditLogLocked = isGateAccessDenied(
+    organizationPremiumness,
+    "auditLog",
+  );
   const navigateToSection = (nextSection: OrganizationRouteSection) => {
     appNavigate(buildOrganizationPath(organization._id, nextSection));
   };
@@ -1350,17 +1369,6 @@ function OrganizationPage({
       `${buildOrganizationPath(organization._id, "discord")}?tab=${tab}`,
     );
   };
-  const handleViewBilling = () => navigateToSection("billing");
-
-  const reserveBillingTab = useCallback((): Window | null => {
-    // Electron rejects blank popup reservations in its main-process window
-    // handler. The eventual Stripe URL is opened through the desktop bridge
-    // instead, after the async request returns.
-    if (window.isElectron) return null;
-    const reserved = window.open("", "_blank");
-    if (reserved) reserved.opener = null;
-    return reserved;
-  }, []);
 
   const openBillingUrl = useCallback(
     async (
@@ -1376,21 +1384,7 @@ function OrganizationPage({
         return true;
       }
 
-      if (window.isElectron) {
-        if (window.electronAPI?.app?.openExternal) {
-          await window.electronAPI.app.openExternal(url);
-        } else {
-          // Older desktop builds do not expose the bridge, but their
-          // main-process window handler still opens safe HTTP(S) URLs in the
-          // system browser.
-          window.open(url, "_blank", "noopener,noreferrer");
-        }
-        return true;
-      }
-
-      if (!reservedTab) return false;
-      reservedTab.location.href = url;
-      return true;
+      return openBillingUrlInNewTab(url, reservedTab);
     },
     [navigateBillingInSameTab],
   );
@@ -1432,6 +1426,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1479,6 +1474,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_interval: targetBillingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1562,6 +1558,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1617,6 +1614,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: "free",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1712,6 +1710,7 @@ function OrganizationPage({
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: tier,
         target_interval: billingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1845,7 +1844,6 @@ function OrganizationPage({
             )}
             <OrganizationBillingSection
               organizationId={organization._id}
-              showPlanBilling={billingUiEnabled}
               showCredits={activeSection === "billing"}
               showPlanComparison={activeSection === "plans"}
               billingStatus={billingStatus}
@@ -1866,61 +1864,57 @@ function OrganizationPage({
               checkoutIntent={checkoutIntent}
               onCheckoutIntentConsumed={onCheckoutIntentConsumed}
               currentPlanPanel={
-                billingUiEnabled ? (
-                  <Card className="gap-3 border-0 bg-transparent py-0 shadow-none">
-                    {activeSection !== "plans" ? (
-                      <CardHeader className="flex flex-row items-center justify-between gap-3 p-0">
-                        <h2 className="text-lg font-semibold">Current plan</h2>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          className="h-auto p-0"
-                          onClick={() => navigateToSection("plans")}
-                        >
-                          Compare plans
-                        </Button>
-                      </CardHeader>
+                <Card className="gap-3 border-0 bg-transparent py-0 shadow-none">
+                  {activeSection !== "plans" ? (
+                    <CardHeader className="flex flex-row items-center justify-between gap-3 p-0">
+                      <h2 className="text-lg font-semibold">Current plan</h2>
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0"
+                        onClick={() => navigateToSection("plans")}
+                      >
+                        Compare plans
+                      </Button>
+                    </CardHeader>
+                  ) : null}
+                  <CardContent className="space-y-3 p-0">
+                    {isLoadingBilling ? (
+                      <div className="rounded-md border border-dashed border-border/70 p-3 text-sm text-muted-foreground">
+                        Loading billing details...
+                      </div>
+                    ) : billingStatus && !billingStatus.billingConfigured ? (
+                      <div className="rounded-md border border-dashed border-border/70 p-3 text-sm text-muted-foreground">
+                        Purchases are unavailable here. You can still view the
+                        plans.
+                      </div>
+                    ) : billingStatus ? (
+                      <>
+                        <OrganizationCurrentPlanPanel
+                          billingStatus={billingStatus}
+                          planCatalog={planCatalog}
+                          isLoadingPlanCatalog={isLoadingPlanCatalog}
+                          onChangeBillingInterval={handleChangeBillingInterval}
+                          onCancelScheduledBillingChange={
+                            scheduledBillingChangeCancellation
+                              ? handleOpenScheduledBillingChangeCancelDialog
+                              : undefined
+                          }
+                          cancelScheduledBillingChangeLabel={
+                            scheduledBillingChangeCancellation?.ctaLabel ?? null
+                          }
+                          onManageBilling={handleManageBilling}
+                          isOpeningPortal={isOpeningPortal}
+                        />
+                        {!billingStatus.canManageBilling ? (
+                          <p className="min-w-0 text-sm font-medium text-primary">
+                            Only organization owners can manage billing.
+                          </p>
+                        ) : null}
+                      </>
                     ) : null}
-                    <CardContent className="space-y-3 p-0">
-                      {isLoadingBilling ? (
-                        <div className="rounded-md border border-dashed border-border/70 p-3 text-sm text-muted-foreground">
-                          Loading billing details...
-                        </div>
-                      ) : billingStatus && !billingStatus.billingConfigured ? (
-                        <div className="rounded-md border border-dashed border-border/70 p-3 text-sm text-muted-foreground">
-                          Purchases are unavailable here. You can still view the plans.
-                        </div>
-                      ) : billingStatus ? (
-                        <>
-                          <OrganizationCurrentPlanPanel
-                            billingStatus={billingStatus}
-                            planCatalog={planCatalog}
-                            isLoadingPlanCatalog={isLoadingPlanCatalog}
-                            onChangeBillingInterval={
-                              handleChangeBillingInterval
-                            }
-                            onCancelScheduledBillingChange={
-                              scheduledBillingChangeCancellation
-                                ? handleOpenScheduledBillingChangeCancelDialog
-                                : undefined
-                            }
-                            cancelScheduledBillingChangeLabel={
-                              scheduledBillingChangeCancellation?.ctaLabel ??
-                              null
-                            }
-                            onManageBilling={handleManageBilling}
-                            isOpeningPortal={isOpeningPortal}
-                          />
-                          {!billingStatus.canManageBilling ? (
-                            <p className="min-w-0 text-sm font-medium text-primary">
-                              Only organization owners can manage billing.
-                            </p>
-                          ) : null}
-                        </>
-                      ) : null}
-                    </CardContent>
-                  </Card>
-                ) : null
+                  </CardContent>
+                </Card>
               }
             />
             {billingError ? (
@@ -2014,7 +2008,21 @@ function OrganizationPage({
                                 type="button"
                                 size="sm"
                                 className="mt-1"
-                                onClick={handleViewBilling}
+                                onClick={() => {
+                                  const tier = upgradeTierFor(
+                                    memberInviteGate.upgradePlan,
+                                  );
+                                  if (!tier)
+                                    return navigateToSection("billing");
+                                  openUpgradePage(
+                                    buildUpgradeHref({
+                                      tier,
+                                      source: "member_invite",
+                                      organizationId: organization._id,
+                                      returnTo: window.location.pathname,
+                                    }),
+                                  );
+                                }}
                               >
                                 {memberUpsellCtaLabel}
                               </Button>
@@ -2183,9 +2191,7 @@ function OrganizationPage({
                   </SettingsPageDescription>
                 </header>
                 <div className="space-y-3">
-                  {billingUiEnabled &&
-                  (isLoadingEntitlements ||
-                    isLoadingOrganizationPremiumness) ? (
+                  {isLoadingEntitlements || isLoadingOrganizationPremiumness ? (
                     <div className="rounded-md border border-dashed border-border/70 p-3 text-sm text-muted-foreground">
                       Loading audit log access...
                     </div>
@@ -2198,11 +2204,9 @@ function OrganizationPage({
                       <p className="text-base text-muted-foreground">
                         Audit logs are available on Enterprise plans.
                       </p>
-                      {billingUiEnabled ? (
-                        <Button asChild>
-                          <a href={enterpriseContactHref}>Contact us</a>
-                        </Button>
-                      ) : null}
+                      <Button asChild>
+                        <a href={enterpriseContactHref}>Contact us</a>
+                      </Button>
                       {!billingStatus?.canManageBilling ? (
                         <p className="text-xs text-muted-foreground">
                           Ask an organization owner to upgrade your plan.

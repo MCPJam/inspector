@@ -15,8 +15,8 @@ import {
  * Single-user local installs (not hosted, no INSPECTOR_SERVICE_TOKEN) keep App
  * instance controls in this process instead of the backend service, with the
  * same request contract and rules (expiry, ownership, activation anchors and
- * renewal, context versions, settings documents and Settings App children,
- * close tombstones). Invocation receipts stay in the live invoker, as before.
+ * renewal, model Apps and their discovery, context versions, settings
+ * documents and Settings App children, close tombstones). Invocation receipts stay in the live invoker, as before.
  * Nothing survives a restart: Apps reopen.
  */
 export function pluginLocalStoresEnabled(
@@ -52,6 +52,15 @@ const isSettingsActivation = (snapshotJson: string | undefined) => {
   }
 };
 
+const isModelForm = (snapshotJson: string) => {
+  try {
+    return JSON.parse(snapshotJson)?.kind === "model-form";
+  } catch {
+    // A snapshot that is not JSON is no model form.
+    return false;
+  }
+};
+
 type ControlRow = {
   controlHash: string;
   identityHash: string;
@@ -67,6 +76,8 @@ type ControlRow = {
   contextToken?: string;
   contextVersion?: number;
   contextJson?: string;
+  modelToken?: string;
+  modelThreadHash?: string;
   settingsVersion?: number;
   settingsJson?: string;
   childToken?: string;
@@ -81,7 +92,13 @@ export class LocalPluginControlStore {
   private readonly controls = new Map<string, ControlRow>();
   private readonly anchors = new Map<string, string>();
 
-  constructor(private readonly now: () => number = () => Date.now()) {}
+  constructor(
+    private readonly now: () => number = () => Date.now(),
+    /** The largest suspended model form this store keeps. The backend's
+     * ceiling by default; a single-user install keeps any form the invoker
+     * accepts, since nothing leaves its process. */
+    private readonly modelFormBytes = PLUGIN_INSTANCE_CONTROL_BYTES,
+  ) {}
 
   /** A `createPluginServiceStore`-compatible request handler for `path`. */
   handler(path: string, unavailable: string) {
@@ -258,6 +275,22 @@ export class LocalPluginControlStore {
     return { token: candidate.childToken!, control: this.view(candidate) };
   }
 
+  private retire(row: ControlRow) {
+    Object.assign(row, {
+      closed: true,
+      snapshotJson: undefined,
+      activationToken: undefined,
+      contextToken: undefined,
+      contextJson: undefined,
+      contextVersion: undefined,
+      settingsVersion: undefined,
+      settingsJson: undefined,
+      childToken: undefined,
+      modelToken: undefined,
+      modelThreadHash: undefined,
+    });
+  }
+
   private live(row: ControlRow | undefined, identityHash: string) {
     if (!row) return undefined;
     if (row.identityHash !== identityHash) fail("INSTANCE_DENIED");
@@ -300,7 +333,21 @@ export class LocalPluginControlStore {
           .slice(0, 64)
           .map((row) => row.contextToken!),
       };
-    if (c.action === "list-models") return { tokens: [] };
+    if (c.action === "list-models") {
+      hash(c.threadHash);
+      const tokens = [...this.controls.values()]
+        .filter(
+          (row) =>
+            row.identityHash === c.identityHash &&
+            !row.closed &&
+            row.expiresAt > now &&
+            row.modelThreadHash === c.threadHash &&
+            row.modelToken,
+        )
+        .map((row) => row.modelToken!);
+      if (tokens.length > 64) fail("INSTANCE_LIMIT");
+      return { tokens };
+    }
     hash(c.controlHash);
     const row = this.controls.get(c.controlHash);
     if (row && row.identityHash !== c.identityHash) fail("INSTANCE_DENIED");
@@ -312,20 +359,7 @@ export class LocalPluginControlStore {
     }
     if (c.action === "close") {
       if (row) {
-        Object.assign(row, {
-          closed: true,
-          snapshotJson: undefined,
-          activationToken: undefined,
-          contextToken: undefined,
-          contextJson: undefined,
-          contextVersion: undefined,
-          settingsVersion: undefined,
-          settingsJson: undefined,
-          childToken: undefined,
-        });
-        if (row.activationAnchorHash)
-          this.anchors.delete(row.activationAnchorHash);
-        row.activationAnchorHash = undefined;
+        this.retire(row);
       } else if (c.reserveUnknown) {
         this.controls.set(c.controlHash, {
           controlHash: c.controlHash,
@@ -392,7 +426,7 @@ export class LocalPluginControlStore {
         !row ||
         row.closed ||
         row.expiresAt <= now ||
-        !row.activationAnchorHash
+        !(row.activationAnchorHash || row.modelToken)
       )
         fail("INSTANCE_UNAVAILABLE");
       if (
@@ -411,11 +445,14 @@ export class LocalPluginControlStore {
         return fail("INVALID_INSTANCE_CONTROL");
       }
       const declaration = snapshot.instance?.activation;
+      // A model App's row has no activation; its snapshot says what it is.
       if (
-        snapshot.kind ||
-        !declaration ||
-        (isDurableInteractiveFileDescriptor(declaration.file) &&
-          c.expiresAt > declaration.file.ownership.expiresAt)
+        row!.modelToken
+          ? snapshot.kind !== "model-app" || declaration
+          : snapshot.kind ||
+            !declaration ||
+            (isDurableInteractiveFileDescriptor(declaration.file) &&
+              c.expiresAt > declaration.file.ownership.expiresAt)
       )
         fail("INVALID_INSTANCE_CONTROL");
       row!.expiresAt = c.expiresAt;
@@ -432,24 +469,48 @@ export class LocalPluginControlStore {
       c.expiresAt <= now ||
       c.expiresAt > now + INVOCATION_RECEIPT_TTL_MS ||
       typeof c.snapshotJson !== "string" ||
-      bytes(c.snapshotJson) > PLUGIN_INSTANCE_CONTROL_BYTES
+      bytes(c.snapshotJson) >
+        (isModelForm(c.snapshotJson)
+          ? this.modelFormBytes
+          : PLUGIN_INSTANCE_CONTROL_BYTES)
     )
       fail("INVALID_INSTANCE_CONTROL");
     if (c.contextToken !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(c.contextToken))
       fail("INVALID_INSTANCE_CONTROL");
+    // Model discovery is all or nothing, and never part of an activation.
+    if ((c.modelToken === undefined) !== (c.modelThreadHash === undefined))
+      fail("INVALID_INSTANCE_CONTROL");
+    if (c.modelToken !== undefined) {
+      if (typeof c.modelToken !== "string" || !TOKEN.test(c.modelToken))
+        fail("INVALID_INSTANCE_CONTROL");
+      hash(c.modelThreadHash);
+    }
     const activation = c.activation as
-      | { token: string; anchorHash: string; bindingHash: string; renewable: boolean }
+      | {
+          token: string;
+          anchorHash: string;
+          bindingHash: string;
+          renewable: boolean;
+          expectedControlHash?: string | null;
+        }
       | undefined;
     if (
       c.settings &&
-      (!activation || !isSettingsActivation(c.snapshotJson) || c.contextToken)
+      (!activation ||
+        !isSettingsActivation(c.snapshotJson) ||
+        c.contextToken ||
+        c.modelToken)
     )
       fail("INVALID_SETTINGS_CONTROL");
+    let detach: ControlRow | undefined;
+    let replacing = false;
     if (activation) {
+      if (row) this.live(row, c.identityHash);
       hash(activation.anchorHash);
       hash(activation.bindingHash);
       if (
         !/^[A-Za-z0-9_-]{43}$/.test(activation.token) ||
+        c.modelToken ||
         (c.contextToken && c.contextToken !== activation.token)
       )
         fail("INVALID_INSTANCE_CONTROL");
@@ -457,14 +518,13 @@ export class LocalPluginControlStore {
       const original = originalHash
         ? this.controls.get(originalHash)
         : undefined;
-      if (original) {
-        if (original.identityHash !== c.identityHash) fail("INSTANCE_DENIED");
-        if (!original.closed && original.expiresAt > now) {
-          if (
-            original.activationBindingHash !== activation.bindingHash ||
-            original.activationRenewable !== activation.renewable
-          )
-            fail("ACTIVATION_BINDING_CHANGED");
+      const expected = activation.expectedControlHash;
+      if (typeof expected === "string") hash(expected);
+      if (original && original.identityHash !== c.identityHash) fail("INSTANCE_DENIED");
+      if (original && !original.closed && original.expiresAt > now) {
+        if (original.activationRenewable !== activation.renewable)
+          fail("ACTIVATION_BINDING_CHANGED");
+        if (original.activationBindingHash === activation.bindingHash) {
           // A Settings App opened before its row kept settings gains the
           // slot, when a fresh settings issue would accept its row.
           if (
@@ -479,11 +539,30 @@ export class LocalPluginControlStore {
             control: this.view(original),
           };
         }
-        if (!original.activationRenewable || !activation.renewable)
-          fail("INSTANCE_UNAVAILABLE");
-        this.anchors.delete(activation.anchorHash);
-        original.activationAnchorHash = undefined;
+        if (!original.activationRenewable || expected === undefined)
+          fail("ACTIVATION_BINDING_CHANGED");
+        const previous = JSON.parse(original.snapshotJson!);
+        const next = JSON.parse(c.snapshotJson);
+        const kind = next.instance?.activation?.selector?.kind;
+        const instanceId = previous.instance?.owner?.instanceId;
+        if (
+          previous.kind !== undefined ||
+          next.kind !== undefined ||
+          !["thread", "global", "settings"].includes(kind) ||
+          previous.instance?.activation?.selector?.kind !== kind ||
+          typeof instanceId !== "string"
+        )
+          fail("INVALID_INSTANCE_CONTROL");
+        if (original.controlHash !== expected)
+          return { conflict: { controlHash: original.controlHash, instanceId } };
+        replacing = true;
+      } else if (typeof expected === "string") {
+        fail("INSTANCE_UNAVAILABLE");
+      } else if (original && (!original.activationRenewable || !activation.renewable)) {
+        fail("INSTANCE_UNAVAILABLE");
       }
+      if (original && row) fail("INSTANCE_CONTROL_CHANGED");
+      detach = original;
     }
     if (row) {
       this.live(row, c.identityHash);
@@ -491,6 +570,9 @@ export class LocalPluginControlStore {
         row.ownerHash !== c.ownerHash ||
         row.snapshotJson !== c.snapshotJson ||
         row.expiresAt !== c.expiresAt ||
+        row.contextToken !== c.contextToken ||
+        row.modelToken !== c.modelToken ||
+        row.modelThreadHash !== c.modelThreadHash ||
         (row.settingsVersion !== undefined) !== !!c.settings
       )
         fail("INSTANCE_CONTROL_CHANGED");
@@ -499,7 +581,8 @@ export class LocalPluginControlStore {
         [...this.controls.values()].some((other) => other.ownerHash === c.ownerHash)
       )
         fail("INSTANCE_CONTROL_CHANGED");
-      if (this.liveFor(c.identityHash, now) >= 512) fail("INSTANCE_LIMIT");
+      if (!replacing && this.liveFor(c.identityHash, now) >= 512)
+        fail("INSTANCE_LIMIT");
       const inserted: ControlRow = {
         controlHash: c.controlHash,
         identityHash: c.identityHash,
@@ -519,8 +602,18 @@ export class LocalPluginControlStore {
         ...(c.contextToken
           ? { contextToken: c.contextToken, contextVersion: 0 }
           : {}),
+        ...(c.modelToken
+          ? { modelToken: c.modelToken, modelThreadHash: c.modelThreadHash }
+          : {}),
         ...(c.settings ? { settingsVersion: 0 } : {}),
       };
+      // All checks must pass before either map changes. A failed issue leaves
+      // the original activation reachable, including at the live-row limit.
+      if (detach) {
+        if (replacing) this.retire(detach);
+        detach.activationAnchorHash = undefined;
+        detach.activationToken = undefined;
+      }
       this.controls.set(c.controlHash, inserted);
       if (activation) this.anchors.set(activation.anchorHash, c.controlHash);
     }
@@ -544,4 +637,9 @@ export class LocalPluginControlStore {
   }
 }
 
-export const localPluginControls = new LocalPluginControlStore();
+/** A local install keeps model forms up to the invoker's own params limit
+ * (512 KiB) with room for the record around them. */
+export const localPluginControls = new LocalPluginControlStore(
+  undefined,
+  576 * 1024,
+);

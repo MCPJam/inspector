@@ -29,7 +29,10 @@ const harnessState = vi.hoisted(() => ({
   createSessionError: null as Error | null,
   session: {
     sessionId: "session-1",
+    hasUnfinishedTurn: vi.fn(() => false),
+    suspendTurn: vi.fn(async () => ({ type: "suspended-turn" })),
     stop: vi.fn(async () => ({})),
+    detach: vi.fn(async () => ({ type: "resume-session" })),
     destroy: vi.fn(async () => {}),
     // The file-capable sandbox session the turn's `onSandboxSession` receives.
     writeTextFile: vi.fn(async () => {}),
@@ -163,14 +166,16 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
 });
 
 vi.mock("../harness-model-broker.js", () => ({
-  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
-  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
-  renewHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => ({
     ok: true,
     proxyBaseUrl: "https://broker.example",
   })),
+}));
+vi.mock("../harness-box-reservation.js", () => ({
+  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
+  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
+  renewHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("../mcp-config.js", async (importOriginal) => {
@@ -186,12 +191,15 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 
 import { runHarnessTurn } from "../run-harness-turn";
 import {
-  releaseHarnessBoxReservation,
-  reserveHarnessBox,
   revokeHarnessModelBroker,
   startHarnessModelBroker,
 } from "../harness-model-broker.js";
+import {
+  releaseHarnessBoxReservation,
+  reserveHarnessBox,
+} from "../harness-box-reservation.js";
 import { resolveHarnessSandbox } from "../resolve-sandbox.js";
+import { claimHarnessSessionState, commitHarnessSessionState } from "../harness-session-state.js";
 import { getHarnessCredentialReadiness } from "../../computers/control-plane-client.js";
 import { EXTERNAL_ACCOUNT_PLAN_WALL_TEXTS } from "../external-account-plan-wall";
 
@@ -225,7 +233,12 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     mcpClientManager: { getServerConfig: vi.fn() },
     selectedServers: [],
     requireToolApproval: false,
-    sourceType: "eval",
+    ...(overrides.sourceType ? {} : {
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+    }),
     harness: "cursor",
     environmentId: "env-1",
     harnessSandboxBinding: { sandboxRowId: "sandbox-1", sandboxId: "box-1" },
@@ -238,6 +251,11 @@ beforeEach(() => {
   loginState.install.mockReset().mockResolvedValue(undefined);
   loginState.clear.mockReset().mockResolvedValue(undefined);
   harnessState.session.destroy.mockClear();
+  harnessState.session.detach.mockClear();
+  harnessState.session.suspendTurn.mockClear();
+  harnessState.session.hasUnfinishedTurn.mockReset().mockReturnValue(false);
+  vi.mocked(claimHarnessSessionState).mockClear();
+  vi.mocked(commitHarnessSessionState).mockClear();
   harnessState.finalText = "done";
   harnessState.createSessionError = null;
   providerState.lastArgs = undefined;
@@ -353,41 +371,51 @@ describe("runHarnessTurn — external-account (org key)", () => {
     expect(registryState.createHarness).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [
-      "a User Testing turn",
-      "scenario",
-      "Choose a different client for this study.",
-    ],
-    [
-      "an MCP Events run",
-      "event",
-      "Use it there, or choose a different client.",
-    ],
-  ])(
-    "refuses %s before asking about any key",
-    async (_label, sourceType, next) => {
-      const onEngineError = vi.fn();
-      await runHarnessTurn(
-        baseOptions({
-          sourceType,
-          scenarioId: "scenario-1",
-          onEngineError,
-        }) as never,
-        "none",
-      );
-      expect((onEngineError.mock.calls[0]![0] as Error).message).toBe(
-        `Cursor CLI runs only in the Playground, evals and swarms. ${next}`,
-      );
-      expect(getHarnessCredentialReadiness).not.toHaveBeenCalled();
-      expect(reserveHarnessBox).not.toHaveBeenCalled();
-      expect(registryState.createHarness).not.toHaveBeenCalled();
-    },
-  );
+  it("refuses a User Testing turn before asking about any key", async () => {
+    const onEngineError = vi.fn();
+    await runHarnessTurn(
+      baseOptions({
+        sourceType: "scenario",
+        scenarioId: "scenario-1",
+        onEngineError,
+      }) as never,
+      "none",
+    );
+    expect((onEngineError.mock.calls[0]![0] as Error).message).toBe(
+      "Cursor CLI runs only in the Playground, evals, swarms and the API. " +
+        "Choose a different client for this study.",
+    );
+    expect(getHarnessCredentialReadiness).not.toHaveBeenCalled();
+    expect(reserveHarnessBox).not.toHaveBeenCalled();
+    expect(registryState.createHarness).not.toHaveBeenCalled();
+  });
 
   it("hands the box back at teardown (the claim is held, not leaked)", async () => {
     await runHarnessTurn(baseOptions() as never, "none");
     expect(releaseHarnessBoxReservation).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops typed before anything runs on a box a preparation left uncertain", async () => {
+    vi.mocked(reserveHarnessBox).mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: "The box was retired.",
+      code: "box_retired",
+    });
+    const onEngineError = vi.fn();
+    await runHarnessTurn(baseOptions({ onEngineError }) as never, "none");
+    expect(onEngineError).toHaveBeenCalledTimes(1);
+    expect(onEngineError.mock.calls[0]![0]).toMatchObject({
+      phase: "setup",
+      message:
+        "This conversation's computer was replaced. Send your message again.",
+      infra: { source: "sandbox_setup", code: "box_retired", httpStatus: 409 },
+    });
+    // No box opened, no command or login in it, and no claim to hand back.
+    expect(providerState.lastArgs).toBeUndefined();
+    expect(harnessState.session.run).not.toHaveBeenCalled();
+    expect(loginState.install).not.toHaveBeenCalled();
+    expect(releaseHarnessBoxReservation).not.toHaveBeenCalled();
   });
 
   it("runs with broker delivery killed — it has no broker to disable", async () => {
@@ -450,14 +478,26 @@ describe("runHarnessTurn — the CLI's vendor tokens leave the box", () => {
 });
 
 describe("credential cleanup failure", () => {
-  it("destroys the session and releases its reservation when clearing fails", async () => {
+  it.each([false, true])("destroys the hosted Eval session when clearing fails (unfinished: %s)", async (unfinished) => {
+    harnessState.session.hasUnfinishedTurn.mockReturnValue(unfinished);
     loginState.clear.mockRejectedValueOnce(
       new Error("Cursor login cleanup could not be confirmed."),
     );
     const onEngineError = vi.fn();
-    await runHarnessTurn(baseOptions({ onEngineError }) as never, "none");
+    await runHarnessTurn(baseOptions({
+      onEngineError,
+      harnessMcpProxy: {
+        plane: "web-authorized",
+        mode: "direct",
+        publicBaseUrl: "https://inspector.test",
+      },
+    }) as never, "none");
+    expect(claimHarnessSessionState).toHaveBeenCalledTimes(1);
     expect(harnessState.session.destroy).toHaveBeenCalledTimes(1);
     expect(releaseHarnessBoxReservation).toHaveBeenCalledTimes(1);
+    expect(harnessState.session.detach).not.toHaveBeenCalled();
+    expect(harnessState.session.suspendTurn).not.toHaveBeenCalled();
+    expect(commitHarnessSessionState).not.toHaveBeenCalled();
     expect(onEngineError).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining("cleanup") }),
     );

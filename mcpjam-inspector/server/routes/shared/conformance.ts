@@ -37,6 +37,7 @@ import {
   type OAuthConformanceConfig,
   type MCPOAuthReadinessId,
   type OAuthConformanceProfile,
+  type OAuthInsufficientScopeProbe,
   type OpenAISubmissionMode,
 } from "@mcpjam/sdk";
 import type { ConformanceProbes } from "./conformance-probes.js";
@@ -52,6 +53,13 @@ import {
   type OAuthConformanceSession,
 } from "../../services/conformance-oauth-sessions.js";
 import { createStreamingPinnedFetch } from "../../utils/pinned-fetch.js";
+import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
+import { http1Fetch } from "@mcpjam/sdk/internal/network-proxy";
+import {
+  bindCredentialHeaders,
+  bindHeadersToDestinations,
+  type CredentialHeaderBinding,
+} from "../../utils/credential-header-binding.js";
 import { withHostedMcpAnswerBodies } from "../../utils/hosted-mcp-base-fetch.js";
 import {
   runDirectoryReadiness,
@@ -99,9 +107,16 @@ const CONFORMANCE_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
  * following its redirects unchecked as it did while this comment's predecessor
  * documented the gap.
  *
- * A no-op outside hosted mode, where reaching localhost is the point.
+ * No guard outside hosted mode, where reaching localhost is the point; local
+ * runs only stay on HTTP/1.1 (`localFetch` below).
+ *
+ * With a `binding`, the connection's own credentials (a delivered token, its
+ * stored credential headers) go only to the origins they are bound to.
  */
-export function createConformanceFetch(targetLabel: string): typeof fetch {
+export function createConformanceFetch(
+  targetLabel: string,
+  binding?: CredentialHeaderBinding,
+): typeof fetch {
   const fetchFn = createStreamingPinnedFetch({
     targetLabel,
     // DNS + connect + headers, summed across the redirect chain. Deliberately
@@ -112,13 +127,17 @@ export function createConformanceFetch(targetLabel: string): typeof fetch {
     // SSE without punishing a healthy stream for staying open.
     bodyIdleTimeoutMs: CONFORMANCE_BODY_IDLE_TIMEOUT_MS,
     maxResponseBytes: CONFORMANCE_MAX_RESPONSE_BYTES,
+    // Local runs stay on HTTP/1.1 where Node's fetch would negotiate HTTP/2:
+    // a run connects and disconnects at once, and on Node 26's HTTP/2 that
+    // crashes the process (CQT-216). Hosted runs use the pinned transport.
+    localFetch: http1Fetch,
   });
   // An MCP server's answers are read as MCP (hosted: see
   // `withHostedMcpAnswerBodies`). An OAuth endpoint's are not — its error
   // bodies are what the OAuth suite grades.
-  return targetLabel === "MCP server"
-    ? withHostedMcpAnswerBodies(fetchFn)
-    : fetchFn;
+  const answered =
+    targetLabel === "MCP server" ? withHostedMcpAnswerBodies(fetchFn) : fetchFn;
+  return binding ? bindCredentialHeaders(answered, binding) : answered;
 }
 
 // ── Result shapes shared with clients ───────────────────────────────────
@@ -151,6 +170,10 @@ export interface ResolvedHttpConfig extends ConformanceDeadlineInput {
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
+  /** The connection's delivered credentials, held to their origins. */
+  credentialBinding?: CredentialHeaderBinding;
+  /** A mock's in-process transport: the suite reaches `serverUrl` through it, not the network. */
+  transport?: typeof fetch;
   /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
   protocolVersion?: McpProtocolVersion;
   /** Run only these checks; absent ⇒ every check the revision has. */
@@ -160,6 +183,10 @@ export interface ResolvedHttpConfig extends ConformanceDeadlineInput {
   /** Per-check limit in ms; absent ⇒ the SDK default. */
   checkTimeout?: number;
 }
+
+/** Why the sign-in checks refuse a mock that asks for no sign-in: there is nothing of its own to grade. */
+export const MOCK_HAS_NO_OAUTH =
+  "OAuth checks grade a server's sign-in, and this mock server has none. Add sign-in to the mock, or run them on the server the mock is based on.";
 
 export class UnsupportedTransportError extends Error {
   readonly code = "unsupportedTransport" as const;
@@ -171,6 +198,10 @@ export function assertHttpSupported(
   config: MCPServerConfig,
 ): void {
   const support = canRunConformance(suite, config);
+  // A mock with sign-in is graded at its hosted address, over the network.
+  if (suite === "oauth" && mockTransportOf(config) && !mockSignInAddressOf(config)) {
+    throw new UnsupportedTransportError(MOCK_HAS_NO_OAUTH);
+  }
   if (!support.supported) {
     throw new UnsupportedTransportError(support.reason ?? "Unsupported transport");
   }
@@ -200,7 +231,10 @@ export async function runProtocolConformance(
     // record ("threading a base fetch through the client manager … does not
     // belong in this change") was taken up by the runner, and then by every
     // hosted connection factory when the gap it left became MJ-001.
-    fetchFn: deadlineFetch(createConformanceFetch("MCP server"), signal),
+    fetchFn: deadlineFetch(
+      input.transport ?? createConformanceFetch("MCP server", input.credentialBinding),
+      signal,
+    ),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
   };
@@ -229,9 +263,10 @@ function pinSuiteVersion<T extends MCPServerConfig>(
 export async function runAppsConformance({
   protocolVersion,
   ...serverConfig
-}: MCPAppsConformanceConfig & ConformanceDeadlineInput & {
-  protocolVersion?: McpProtocolVersion;
-}): Promise<{ result: MCPAppsConformanceResult }> {
+}: MCPAppsConformanceConfig &
+  ConformanceDeadlineInput & {
+    protocolVersion?: McpProtocolVersion;
+  }): Promise<{ result: MCPAppsConformanceResult }> {
   return runWithinConformanceDeadline(serverConfig, async (signal) => {
     const test = new MCPAppsConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
@@ -266,6 +301,7 @@ export async function runLocalDirectoryReadiness(input: {
   submissionMode?: OpenAISubmissionMode;
   accessToken?: string;
   customHeaders?: Record<string, string>;
+  credentialBinding?: CredentialHeaderBinding;
 }): Promise<{ result: DirectoryReadinessResult }> {
   const headers: Record<string, string> = { ...(input.customHeaders ?? {}) };
   if (input.accessToken) headers.authorization = `Bearer ${input.accessToken}`;
@@ -275,7 +311,7 @@ export async function runLocalDirectoryReadiness(input: {
     target: input.target,
     submissionMode: input.submissionMode,
     mcpHeaders: Object.keys(headers).length > 0 ? headers : undefined,
-    fetchFn: createConformanceFetch("MCP server"),
+    fetchFn: createConformanceFetch("MCP server", input.credentialBinding),
   });
   return { result };
 }
@@ -314,13 +350,20 @@ export async function runTasksConformance({
 export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   /** Fallback server URL when `oauthProfile.serverUrl` is not set. */
   defaultServerUrl: string;
-  /** Fallback headers when `oauthProfile.customHeaders` is not set. */
+  /** Fallback headers scoped to the origin of `defaultServerUrl`. */
   defaultCustomHeaders?: Record<string, string>;
+  /**
+   * The connection's delivered credentials among those headers, held to the
+   * server's origin: the suite also dials endpoints it discovers elsewhere.
+   */
+  credentialBinding?: CredentialHeaderBinding;
   /** Public callback URL that the authorization server will redirect to. */
   redirectUrl: string;
   oauthProfile?: OAuthConformanceProfile;
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds?: MCPOAuthReadinessId[];
+  /** The tool and scope for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /**
    * Hosted only: the caller starting the run (`principalKey`). Only that
    * caller can then deliver its code or read its result. Local runs omit it.
@@ -334,13 +377,33 @@ export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   onAuthorizationNeeded?: (session: OAuthConformanceSession) => Promise<void>;
 }
 
+function httpOrigin(value: string): string | undefined {
+  const url = URL.parse(value);
+  return url?.protocol === "https:" || url?.protocol === "http:"
+    ? url.origin
+    : undefined;
+}
+
 export async function startOAuthConformance(
   input: StartOAuthConformanceInput,
 ): Promise<StartOAuthConformanceResult> {
   const serverUrl = input.oauthProfile?.serverUrl || input.defaultServerUrl;
-  const customHeaders =
-    normalizeCustomHeaders(input.oauthProfile?.customHeaders) ??
-    input.defaultCustomHeaders;
+  const defaultOrigin = httpOrigin(input.defaultServerUrl);
+  const explicit = normalizeCustomHeaders(input.oauthProfile?.customHeaders);
+  const inherited =
+    !explicit && defaultOrigin && httpOrigin(serverUrl) === defaultOrigin
+      ? input.defaultCustomHeaders
+      : undefined;
+  const transport = createConformanceFetch("OAuth endpoint", input.credentialBinding);
+  // The runner drops saved Authorization and generates its own OAuth credentials.
+  // Discovery can change origins even when the starting URL matches.
+  const fetchFn = inherited
+    ? bindHeadersToDestinations(
+        transport,
+        Object.keys(inherited).filter((name) => name.toLowerCase() !== "authorization"),
+        (url) => httpOrigin(url) === defaultOrigin,
+      )
+    : transport;
 
   const deadline = createConformanceDeadline(input);
   const session = createSession({
@@ -374,7 +437,7 @@ export async function startOAuthConformance(
         }
       : undefined,
     scopes: input.oauthProfile?.scopes,
-    customHeaders,
+    customHeaders: explicit ?? inherited,
     redirectUrl: input.redirectUrl,
     // The negative checks (invalid client, mismatched redirect, invalid token,
     // http:// DCR redirect) are part of the OAuth suite, not an opt-in extra:
@@ -382,13 +445,16 @@ export async function startOAuthConformance(
     // The runner only reaches them once the happy path passes end to end.
     oauthConformanceChecks: true,
     ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+    ...(input.insufficientScopeProbe
+      ? { insufficientScopeProbe: input.insufficientScopeProbe }
+      : {}),
     // The OAuth suite dials URLs it DISCOVERS — authorization, token,
     // registration and metadata endpoints all come out of the target's own
     // documents — so the profile URL it was handed is the one address here that
     // was ever checkable up front. Every request goes through the hop-checking
     // fetch instead. Requests that ask for `redirect: "manual"` keep their 3xx:
     // this suite grades redirects, and following one would erase the evidence.
-    fetchFn: deadlineFetch(createConformanceFetch("OAuth endpoint"), deadline.signal),
+    fetchFn: deadlineFetch(fetchFn, deadline.signal),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
   };
@@ -456,7 +522,11 @@ export function cancelOAuthConformance(input: { sessionId: string; owner?: strin
 export interface SubmitOAuthConformanceCodeInput {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
+  /** RFC 9207 `iss` from the callback, for the runner's issuer check. */
+  iss?: string;
   /** The caller that started the run; see `StartOAuthConformanceInput.owner`. */
   owner?: string;
 }
@@ -470,6 +540,9 @@ export function submitOAuthConformanceCode(
     input.code,
     input.state,
     input.owner,
+    input.iss,
+    input.codeParameterCount,
+    input.stateParameterCount,
   );
 }
 

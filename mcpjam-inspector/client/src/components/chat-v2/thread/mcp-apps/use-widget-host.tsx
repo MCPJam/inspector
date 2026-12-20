@@ -18,13 +18,13 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ClientCspToastGroup } from "@/lib/client-csp-toast";
+import { withoutThemeBoundColors } from "@/lib/host-context-colors";
 import {
   HOSTED_MODE,
   SANDBOX_ORIGIN,
   VIEW_MOUNT_MODE,
   VIEW_SUBDOMAINS_ENABLED,
 } from "@/lib/config";
-import { authFetch } from "@/lib/session-token";
 import { artifactStableKey, fetchArtifact } from "@/lib/artifact-urls";
 import { useChatAppDisplayBehavior } from "@/contexts/chat-app-display-behavior-context";
 import { useIsScenarioSurface } from "@/contexts/scenario-surface-context";
@@ -41,6 +41,7 @@ import { useSavedClient, useEffectiveHostContext } from "@/contexts/saved-client
 import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
 import { usePaneDisplay } from "@/contexts/pane-display-context";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import type { CspViolation } from "@/stores/widget-debug-store";
 import { compareCspPolicies } from "../csp-workbench/csp-header";
@@ -67,9 +68,6 @@ import {
   extractHostSafeAreaInsets,
   stableStringifyJson,
 } from "@/lib/client-config";
-import { listResources, readResource } from "@/lib/apis/mcp-resources-api";
-import { listPrompts } from "@/lib/apis/mcp-prompts-api";
-import { listResourceTemplates } from "@/lib/apis/mcp-resource-templates-api";
 import { fetchMcpAppsWidgetContent } from "./fetch-widget-content";
 import { createSandboxViewServices } from "./sandbox-view-services";
 import { CheckoutDialogV2 } from "./checkout-dialog-v2";
@@ -191,23 +189,39 @@ export function useWidgetHost(): WidgetHostImpl {
   const webManagedServersRef = useRef(webManagedServers);
   webManagedServersRef.current = webManagedServers;
 
-  const services = useMemo<WidgetHostServices>(
-    () => ({
-      ...createSandboxViewServices(() => webManagedServersRef.current),
-      fetchWidgetContent: fetchMcpAppsWidgetContent,
-      readResource,
-      listResources,
-      listPrompts,
+  // The surface's own requests, so the renderer sends nothing the page's
+  // surface didn't provide.
+  const pageServices = useClientPageServices();
+  const services = useMemo<WidgetHostServices>(() => {
+    const { authFetch, servers } = pageServices;
+    return {
+      ...createSandboxViewServices(
+        pageServices,
+        () => webManagedServersRef.current,
+      ),
+      showRecoveryToast: (message, retry) => {
+        const id = toast.error(message, {
+          duration: Infinity,
+          action: { label: "Try again", onClick: retry },
+        });
+        return () => { toast.dismiss(id); };
+      },
+      fetchWidgetContent: (request) =>
+        fetchMcpAppsWidgetContent(request, authFetch),
+      readResource: servers.readResource,
+      listResources: servers.listResources,
+      listPrompts: servers.listPrompts,
       listResourceTemplates: (serverId: string) =>
-        listResourceTemplates(serverId, { forceHosted: webManagedServersRef.current }),
+        servers.listResourceTemplates(serverId, {
+          forceHosted: webManagedServersRef.current,
+        }),
       authFetch,
       // Cached widget HTML arrives as a short-lived artifact link; these let
       // the renderer renew an expired one and ignore a re-minted one.
       fetchArtifact: (url: string) => fetchArtifact(url),
       artifactCacheKey: artifactStableKey,
-    }),
-    [],
-  );
+    };
+  }, [pageServices]);
 
   const displayBehavior = useChatAppDisplayBehavior();
   const surface = useMemo<WidgetSurfaceInfo>(
@@ -256,7 +270,20 @@ export function useWidgetHost(): WidgetHostImpl {
   // against the live profile; the renderer recomputes via `environment.profileKey`.
   const activeMcpProfileRef = useRef(activeMcpProfile);
   activeMcpProfileRef.current = activeMcpProfile;
-  const draftHostContext = useEffectiveHostContext();
+  const effectiveHostContext = useEffectiveHostContext();
+  const paneTheme = paneDisplay?.theme;
+  const draftHostContext = useMemo(() => {
+    if (!paneTheme) return effectiveHostContext;
+    const next: Record<string, unknown> = {
+      ...effectiveHostContext,
+      theme: paneTheme,
+    };
+    const configuredTheme = extractHostTheme(effectiveHostContext);
+    if (configuredTheme && configuredTheme !== paneTheme) {
+      return withoutThemeBoundColors(next);
+    }
+    return next;
+  }, [effectiveHostContext, paneTheme]);
   const isPlaygroundActive = useUIPlaygroundStore((s) => s.isPlaygroundActive);
   const playgroundLocale = useUIPlaygroundStore((s) => s.globals.locale);
   const playgroundTimeZone = useUIPlaygroundStore((s) => s.globals.timeZone);
@@ -264,6 +291,9 @@ export function useWidgetHost(): WidgetHostImpl {
   const playgroundCapabilities = useUIPlaygroundStore((s) => s.capabilities);
   const playgroundSafeAreaInsets = useUIPlaygroundStore(
     (s) => s.safeAreaInsets,
+  );
+  const playgroundSafeAreaPreset = useUIPlaygroundStore(
+    (s) => s.safeAreaPreset,
   );
   const sharedDeviceType = useUIPlaygroundStore((s) => s.deviceType);
   const playgroundDeviceType = paneDisplay?.deviceType ?? sharedDeviceType;
@@ -279,6 +309,7 @@ export function useWidgetHost(): WidgetHostImpl {
       // minimal projections the renderer inspects (no `HostConfigMcpProfileV1`).
       profileKey: stableStringifyJson(activeMcpProfile ?? null),
       profileSandbox: activeMcpProfile?.apps?.sandbox,
+      blockModelOnlyCalls: activeMcpProfile?.apps?.blockModelOnlyCalls,
       profileHostInfo: activeMcpProfile?.apps?.uiInitialize?.hostInfo,
       draftHostContext,
       isPlaygroundActive,
@@ -287,6 +318,10 @@ export function useWidgetHost(): WidgetHostImpl {
       playgroundDisplayMode: savedClient ? extractHostDisplayMode(draftHostContext) ?? "inline" : playgroundDisplayMode,
       playgroundCapabilities: savedClient ? extractHostDeviceCapabilities(draftHostContext) : playgroundCapabilities,
       playgroundSafeAreaInsets: savedClient ? extractHostSafeAreaInsets(draftHostContext) : playgroundSafeAreaInsets,
+      playgroundSafeAreaOverride:
+        !savedClient &&
+        isPlaygroundActive &&
+        playgroundSafeAreaPreset !== "none",
       playgroundDeviceType,
     }),
     [
@@ -304,6 +339,7 @@ export function useWidgetHost(): WidgetHostImpl {
       playgroundDisplayMode,
       playgroundCapabilities,
       playgroundSafeAreaInsets,
+      playgroundSafeAreaPreset,
       playgroundDeviceType,
     ],
   );
@@ -361,7 +397,11 @@ export function useWidgetHost(): WidgetHostImpl {
   const setWidgetHtml = useWidgetDebugStore((s) => s.setWidgetHtml);
   const setSandboxApplied = useWidgetDebugStore((s) => s.setSandboxApplied);
   const appendLifecycle = useWidgetDebugStore((s) => s.appendLifecycle);
-  const addTrafficLog = useTrafficLogStore((s) => s.addLog);
+  // Logged bridge traffic also goes to the surface's observers: in the
+  // Inspector, the server canvas and a signed-in chat's saved App activity.
+  const addTrafficLog = pageServices.useObservedAppTraffic(
+    useTrafficLogStore((s) => s.addLog),
+  );
   const cspTelemetryLimiterRef = useRef(new CspViolationTelemetryLimiter());
   const cspToastGroupRef = useRef(
     new ClientCspToastGroup(
@@ -444,9 +484,10 @@ export function useWidgetHost(): WidgetHostImpl {
           applied?.headerString,
           violation.originalPolicy,
         ),
+        reportMessage: pageServices.telemetry.reportMessage,
       });
     },
-    [],
+    [pageServices],
   );
   const clearCspViolationsAndTelemetry = useCallback(
     (toolCallId: string) => {

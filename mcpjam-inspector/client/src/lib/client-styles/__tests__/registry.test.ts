@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { seedHostTemplate } from "@mcpjam/sdk/host-config/templates";
 import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import {
   CHATGPT_HOST_STYLE,
@@ -11,20 +12,31 @@ import {
   MCPJAM_HOST_STYLE,
   N8N_HOST_STYLE,
   NOTION_HOST_STYLE,
+  OPENAI_APPS_FULL_SURFACE,
   PERPLEXITY_HOST_STYLE,
   SLACK_HOST_STYLE,
   SPEC_DEFAULT_HOST_CAPABILITIES,
   VSCODE_HOST_STYLE,
   findHostStyle,
+  getCompatRuntimeForStyle,
   getHostCapabilitiesForStyle,
   getHostStyleOrDefault,
   isKnownHostStyleId,
   listHostStyles,
+  listSelectableHostStyles,
   registerHostStyle,
   type HostStyleDefinition,
 } from "..";
 
 describe("host-styles registry", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "only shows %s when it is the saved style",
+    (id) => {
+      expect(listSelectableHostStyles().map((style) => style.id)).not.toContain(id);
+      expect(listSelectableHostStyles(id).map((style) => style.id)).toContain(id);
+    },
+  );
+
   it("registers built-in host styles by id", () => {
     expect(findHostStyle("mcpjam")).toBe(MCPJAM_HOST_STYLE);
     expect(findHostStyle("claude")).toBe(CLAUDE_HOST_STYLE);
@@ -45,6 +57,19 @@ describe("host-styles registry", () => {
     expect(cli?.mcp.protocolOverride).toBe(UIType.MCP_APPS);
     expect(cli?.mcp.compatRuntime?.openaiApps).toBeUndefined();
     expect(COPILOT_HOST_STYLE.mcp.compatRuntime?.openaiApps).toBe(true);
+  });
+
+  it("registers GitHub Copilot Desktop apart from the CLI and Microsoft 365", () => {
+    const desktop = findHostStyle("github-copilot");
+    expect(desktop?.chatUi.label).toBe("GitHub Copilot Desktop");
+    expect(desktop?.mcp.platform).toBe("desktop");
+    expect(desktop?.mcp.protocolOverride).toBe(UIType.MCP_APPS);
+    expect(desktop?.mcp.compatRuntime?.openaiApps).toBeUndefined();
+    expect(desktop).not.toBe(findHostStyle("copilot-cli"));
+    expect(desktop).not.toBe(COPILOT_HOST_STYLE);
+    expect(
+      desktop?.mcp.resolveStyleVariables("dark"),
+    ).toHaveProperty("--color-background-primary");
   });
 
   it("returns undefined for unknown ids", () => {
@@ -148,9 +173,9 @@ describe("host-styles registry", () => {
       message: { text: {} },
       downloadFile: {},
     });
-    // ChatGPT keeps serverResources / logging, but the probe reports no
-    // downloadFile support. Model context and messages advertise every
-    // content type in OpenAI's Supported Content table, not just text.
+    // ChatGPT keeps serverResources / logging and advertises downloadFile.
+    // Model context and messages advertise every content type in OpenAI's
+    // Supported Content table, not just text.
     expect(getHostCapabilitiesForStyle("chatgpt")).toEqual({
       openLinks: {},
       serverTools: {},
@@ -164,6 +189,7 @@ describe("host-styles registry", () => {
         structuredContent: {},
       },
       message: { text: {}, image: {}, resourceLink: {}, resource: {} },
+      downloadFile: {},
     });
   });
 
@@ -211,9 +237,24 @@ describe("host-styles registry", () => {
     expect(getHostCapabilitiesForStyle("perplexity")).toEqual({});
   });
 
-  it("keeps Goose to its probed openLinks-only advertised surface", () => {
+  it("uses the Copilot Desktop capabilities and fonts in widget previews", () => {
+    const desktop = findHostStyle("github-copilot")?.mcp;
+    const { mcpProfile } = seedHostTemplate("github-copilot");
+    expect(desktop?.mcpAppsCapabilities).toMatchObject(
+      mcpProfile?.apps?.mcpAppsOverrides
+    );
+    const css = desktop?.fontCss;
+    expect(css).toContain('font-family:"Monaspace Neon"');
+    expect(css).toContain("font-style:normal;font-weight:700");
+  });
+
+  it("enables verified Goose tool calls, resources, logging and text messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},
+      serverTools: {},
+      serverResources: {},
+      logging: {},
+      message: { text: {} },
     });
   });
 
@@ -277,4 +318,21 @@ describe("host-styles registry", () => {
       /already registered/
     );
   });
+});
+
+describe("ChatGPT phone styles", () => {
+  it.each(["chatgpt-ios", "chatgpt-android"] as const)(
+    "%s injects the full surface minus the three methods the phones lack",
+    (id) => {
+      expect(getCompatRuntimeForStyle(id)).toEqual({
+        injected: true,
+        capabilities: {
+          ...OPENAI_APPS_FULL_SURFACE,
+          notifyIntrinsicHeight: false,
+          setOpenInAppUrl: false,
+          selectFiles: false,
+        },
+      });
+    }
+  );
 });

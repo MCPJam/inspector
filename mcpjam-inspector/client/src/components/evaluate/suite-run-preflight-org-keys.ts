@@ -4,12 +4,18 @@
  * of a launch can't run on the organization's providers. The backend refuses
  * the same launch; this lets the sheet say so before Start.
  *
+ * Also, with or without the policy: an Azure OpenAI model saved without a
+ * deployment, which no attempt can run.
+ *
  * Kept apart from `suite-run-preflight.tsx`, which composes these problems
  * with the server and environment checks.
  */
 import type { OrgModelProvider } from "@/hooks/use-org-model-config";
 import type { OrgVisibleConfig } from "@/components/chat-v2/shared/model-helpers";
-import { isUsableOrgConnection } from "@/components/chat-v2/shared/org-ai-policy";
+import {
+  hasReadyOrgDefault,
+  isUsableOrgConnection,
+} from "@/components/chat-v2/shared/org-ai-policy";
 import { MANAGED_DEFAULT_JUDGE_MODEL } from "@/components/shared/session-quality/judge-config";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
 import { CHOOSE_ORG_JUDGE_MODEL } from "@/components/evals/judge-model-picker";
@@ -18,7 +24,15 @@ import {
   classifyModelIdProvider,
   isRuntimeAccountModel,
 } from "@/shared/model-provider";
+import { claudeWebOrgKeysRefusal } from "@/shared/claude-web-models";
 import { isMCPJamProvidedModel } from "@/shared/types";
+import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
+import {
+  AZURE_PROVIDER_KEY,
+  azureDeploymentMissingReason,
+  azureDeploymentName,
+  hasAzureConnection,
+} from "@/shared/azure-deployment";
 import {
   harnessDisplayName,
   harnessNoRunnableModelReason,
@@ -67,6 +81,7 @@ export type PreflightHost = {
   modelSelection?: PreflightSelection | null;
   selectionKnown?: boolean;
   harness?: string | null;
+  agentLoop?: string | null;
 };
 
 /** Unknown client selections are left to the backend's launch checks. */
@@ -108,8 +123,8 @@ export type PreflightOrgConfig = {
 };
 
 /**
- * The judge a launch requires: `default` grades on the platform default (none
- * while the organization requires its own keys: a judge must be chosen);
+ * An unpicked judge uses the organization's default under its key policy
+ * and the platform default otherwise.
  * `explicit` names a saved model.
  */
 export type PreflightJudge =
@@ -121,10 +136,13 @@ export type PreflightJudge =
     };
 
 /**
- * The problem for a required judge nobody chose, under the policy: the same
- * sentence as the judge picker's unset trigger and the backend's refusal.
+ * The judge picker's prompt when no organization default is ready.
  */
 export { CHOOSE_ORG_JUDGE_MODEL };
+export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
+/** Blocks launch with recovery shown directly in the run model picker. */
+export const ORG_MODEL_PICKER_BLOCKED = Symbol("organization model picker blocked");
+export type OrgConfigProblem = string | typeof ORG_MODEL_PICKER_BLOCKED;
 
 /**
  * Whether a connection matching `predicate` is usable under the policy:
@@ -278,39 +296,134 @@ function orgKeyHarnessProblem(
   return `${prefix} ${reason}`;
 }
 
+/** An explicit judge, read as the model it grades with. */
+function judgePreflightModel(
+  judge: Extract<PreflightJudge, { kind: "explicit" }>,
+): PreflightModel {
+  return {
+    model: judge.modelId,
+    provider:
+      classifyModelIdProvider(judge.modelId)?.provider ??
+      judge.modelId.split("/")[0] ??
+      "",
+    selection: judge.selection ?? { source: "hosted" },
+  };
+}
+
 function orgKeyJudgeProblem(
   orgConfig: PreflightOrgConfig,
   judge: PreflightJudge,
 ): string | null {
-  // No default judge runs on the organization's keys: a person picks one.
-  if (judge.kind === "default") return CHOOSE_ORG_JUDGE_MODEL;
-  return orgKeyModelProblem(
-    orgConfig,
-    {
-      model: judge.modelId,
-      provider:
-        classifyModelIdProvider(judge.modelId)?.provider ??
-        judge.modelId.split("/")[0] ??
-        "",
-      selection: judge.selection ?? { source: "hosted" },
-    },
-    "The judge",
+  if (judge.kind === "default") {
+    return hasReadyOrgDefault(orgConfig.aiReadiness?.operations)
+      ? null
+      : CHOOSE_ORG_JUDGE_MODEL;
+  }
+  return orgKeyModelProblem(orgConfig, judgePreflightModel(judge), "The judge");
+}
+
+/**
+ * An Azure OpenAI model that runs on the organization's connection without a
+ * deployment: Azure runs only the deployments an admin named, so every
+ * attempt would be refused. A legacy or unlabelled row runs there too, and
+ * its saved id is what the runner sends. With no enabled Azure connection,
+ * the missing connection is the problem, as the runner reports it, so there
+ * is no deployment problem to name.
+ */
+function azureDeploymentProblem(
+  orgConfig: PreflightOrgConfig,
+  model: PreflightModel,
+): string | null {
+  if (model.selectionKnown === false) return null;
+  if (
+    orgModelConnection(orgConfig, model)?.providerKey !== AZURE_PROVIDER_KEY
+  ) {
+    return null;
+  }
+  if (!hasAzureConnection(orgConfig.providers)) return null;
+  const orgSelection =
+    model.selection?.source === "org" ? model.selection : undefined;
+  return azureDeploymentName({
+    modelId: orgSelection?.modelId ?? model.model,
+    nativeModelId: orgSelection?.nativeModelId,
+  })
+    ? null
+    : azureDeploymentMissingReason(model.model);
+}
+
+/**
+ * Every problem with the organization's AI configuration a launch can't
+ * start with, once each: under the key policy, {@link orgKeyProblemsOf}; with
+ * or without it, an Azure model or judge saved without a deployment. Like the
+ * runner, the policy is checked first: a model the policy already refuses
+ * gets no deployment problem, since adding a deployment wouldn't let it run.
+ * No problems while the config is unknown.
+ */
+type OrgPickerAvailability = {
+  noOrgModels?: boolean;
+  modelPickerCanReplace?: boolean;
+  judgePickerCanReplace?: boolean;
+};
+
+export function orgConfigProblemsOf(
+  orgConfig: PreflightOrgConfig | undefined,
+  models: readonly PreflightModel[],
+  judge?: PreflightJudge,
+  availability?: OrgPickerAvailability,
+): OrgConfigProblem[] {
+  if (!orgConfig) return [];
+  const policy = orgRequiresOwnKeys(orgConfig);
+  const problems = new Set(
+    policy ? orgKeyProblemsOf(orgConfig, models, judge, availability) : [],
   );
+  for (const model of models) {
+    if (policy && orgKeyProblemsOf(orgConfig, [model]).length > 0) continue;
+    const problem = azureDeploymentProblem(orgConfig, model);
+    if (problem) problems.add(problem);
+  }
+  if (
+    judge?.kind === "explicit" &&
+    !(policy && orgKeyJudgeProblem(orgConfig, judge))
+  ) {
+    const problem = azureDeploymentProblem(
+      orgConfig,
+      judgePreflightModel(judge),
+    );
+    if (problem) problems.add(problem);
+  }
+  return [...problems];
 }
 
 /**
  * Every required dependency of a launch that can't run on the organization's
- * providers, once each: each model (a harness client's first: its vendor
- * key, a harness with no organization-key path, else the vendor it needs),
- * then the judge.
+ * providers, once each: each model (Claude web, on a claude.ai account,
+ * first; then a harness client's: its vendor key, a harness with no
+ * organization-key path, else the vendor it needs), then the judge.
  */
 export function orgKeyProblemsOf(
   orgConfig: PreflightOrgConfig,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
-): string[] {
-  const problems = new Set<string>();
+  {
+    noOrgModels,
+    modelPickerCanReplace = false,
+    judgePickerCanReplace = modelPickerCanReplace,
+  }: OrgPickerAvailability = {},
+): OrgConfigProblem[] {
+  const problems = new Set<OrgConfigProblem>();
+  const emulatedModelProblems = new Set<string>();
   for (const model of models) {
+    // A Claude web client, or a claude.ai model, runs on a claude.ai account,
+    // never on an organization's key: the same rule the Playground reads.
+    const claudeWeb = claudeWebOrgKeysRefusal({
+      requireOrgKeys: true,
+      modelId: model.model,
+      harnessId: model.harness,
+    });
+    if (claudeWeb) {
+      problems.add(claudeWeb);
+      continue;
+    }
     // Before the sentinel skip below: Cursor Auto names no model, and the
     // key decides it all the same.
     if (model.harness && orgKeyHarnessName(model.harness)) {
@@ -332,10 +445,25 @@ export function orgKeyProblemsOf(
     const problem =
       orgKeyHarnessProblem(orgConfig, model, model.model) ??
       orgKeyModelProblem(orgConfig, model, model.model);
-    if (problem) problems.add(problem);
+    if (problem) {
+      problems.add(modelPickerCanReplace && !model.harness ? ORG_MODEL_PICKER_BLOCKED : problem);
+      if (!model.harness) emulatedModelProblems.add(problem);
+    }
   }
   const judgeProblem = judge ? orgKeyJudgeProblem(orgConfig, judge) : null;
-  if (judgeProblem) problems.add(judgeProblem);
+  // An emulated target and its judge have the same first step when the
+  // pickers have no organization models. Harnesses can need a specific key.
+  if (noOrgModels && emulatedModelProblems.size) {
+    for (const problem of emulatedModelProblems) problems.delete(problem);
+    problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    if (judgeProblem && !judgePickerCanReplace) return [...problems];
+  }
+  if (judgeProblem) {
+    if (judgePickerCanReplace) problems.add(CHOOSE_ORG_JUDGE_MODEL);
+    else if (noOrgModels && judgeProblem === CHOOSE_ORG_JUDGE_MODEL) {
+      problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    } else problems.add(judgeProblem);
+  }
   return [...problems];
 }
 
@@ -344,8 +472,7 @@ export function orgKeyProblemsOf(
  * preflight reads it: whenever grading is on and either automatic or
  * required. Unset fields resolve to the backend's defaults, and grading is on
  * and automatic by default, so a suite that never touched its judge settings
- * still needs one. Under the policy that judge must be chosen: there is no
- * default judge on the organization's keys.
+ * still needs one.
  */
 export function preflightJudgeOf(
   suite: Pick<EvalSuite, "judgeConfig">,

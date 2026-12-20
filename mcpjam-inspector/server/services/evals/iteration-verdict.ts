@@ -27,16 +27,23 @@ import {
   buildIterationTranscript,
   evaluatePredicates,
   extractToolErrors,
+  type IterationTranscript,
   type PredicateResult,
   type ToolErrorRecord,
 } from "@/shared/eval-matching";
 import { finalizePassedForEval } from "@mcpjam/sdk";
 import {
+  annotateToolCallsWithInventoryKeys,
+  declarationsToToolInventory,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
+  withPinnedDeclarationInventory,
+  type PinnedCallServerLink,
   type SelectionToolLike,
 } from "./transcript-evidence";
 import type { AgentActivityAssessment } from "./agent-activity";
+import type { AccountRouting } from "./account-routing";
+import { evaluateWithPinnedResults, type PinnedCallRecord } from "./pinned-call-grading";
 
 type EvalArgs = Parameters<typeof evaluateMultiTurnResults>;
 type TranscriptArgs = Parameters<typeof buildIterationTranscript>[0];
@@ -90,6 +97,14 @@ export interface EvalIterationVerdictInput {
   selectionToolAnnotations?: Record<string, Record<string, unknown>>;
   toolDeclarations?: import("@mcpjam/sdk/predicates").TranscriptToolDeclaration[];
   declarationsCaptured?: "complete" | "partial" | "absent";
+  accountRouting?: AccountRouting;
+  connectionKeys?: ReadonlyMap<string, string>;
+  pinnedCalls?: readonly PinnedCallRecord[];
+  /**
+   * The questions servers asked and the calls the client decided. Absent
+   * where the runner could not see them, so the decision checks fail closed.
+   */
+  clientDecisions?: IterationTranscript["clientDecisions"];
 
   // ── gates ──
   iterationError: string | undefined;
@@ -103,6 +118,19 @@ export interface EvalIterationVerdictInput {
   agentActivity?: AgentActivityAssessment;
 }
 
+/**
+ * The gate inputs the verdict read, handed out for the platform score rows.
+ * Declared here, not beside the rows, so this module still never sees the
+ * score contract: the rows are built FROM this, never read back by it.
+ */
+export type PlatformGateEvidence = {
+  failOnToolError: boolean;
+  trace: FinalizeTrace;
+  pinnedToolErrors: readonly ToolErrorRecord[];
+  iterationError: string | undefined;
+  scriptedCheckFailures: ReadonlyArray<{ toolName: string; reason: string }>;
+};
+
 export interface EvalIterationVerdict {
   /**
    * The matcher result. `passed` is the MATCHER verdict (un-gated) — mirroring
@@ -115,6 +143,11 @@ export interface EvalIterationVerdict {
   passed: boolean;
   /** `[…case-level, …per-turn]` — the persisted `metadata.predicates` ordering. */
   predicateResults: PredicateResult[];
+  /**
+   * The gate inputs the checks above read, for the platform score rows. Rows
+   * built from the same evidence cannot disagree with this verdict.
+   */
+  platformGates: PlatformGateEvidence;
 }
 
 export function buildEvalIterationVerdict(
@@ -136,14 +169,40 @@ export function buildEvalIterationVerdict(
   // Extracted once, outside the `effectivePredicates` guard's branch, so the
   // capture states describe THIS iteration rather than whether anybody
   // happened to author a check over it.
-  const evidence = extractTranscriptEvidence(input.trace);
+  const evidence = extractTranscriptEvidence(input.trace, input.accountRouting, input.connectionKeys);
+  const caseToolInventory = input.selectionTools
+    ? withPinnedDeclarationInventory(
+        toTranscriptToolInventory(
+          input.selectionTools,
+          input.selectionToolAnnotations,
+          {
+            toolDeclarations: input.toolDeclarations,
+            connectionKeys: input.connectionKeys,
+          },
+        ),
+        input.toolDeclarations,
+        input.pinnedCalls,
+      )
+    : input.declarationsCaptured === "complete" && input.toolDeclarations
+      ? declarationsToToolInventory(input.toolDeclarations)
+      : undefined;
+  const casePinnedCalls = projectPinnedCallsToCaseIndices(
+    input.pinnedCalls,
+    evaluation.promptSummaries,
+  );
   const casePredicateResults = input.effectivePredicates?.length
-    ? evaluatePredicates(
-        buildIterationTranscript({
+    ? evaluateWithPinnedResults(
+        withClientDecisions(buildIterationTranscript({
           trace: input.trace as TranscriptArgs["trace"],
           // `evaluation.toolsCalled` already includes widget calls (merged into
           // the matcher input by the caller).
-          toolCalls: evaluation.toolsCalled,
+          toolCalls: annotateToolCallsWithInventoryKeys(
+            evaluation.toolsCalled,
+            input.trace,
+            input.accountRouting,
+            casePinnedCalls,
+            caseToolInventory,
+          ),
           usage: input.usage,
           renderObservations: input.renderObservations,
           // Pinned turns have no trace; thread their tool errors explicitly.
@@ -156,16 +215,12 @@ export function buildEvalIterationVerdict(
           timingsCaptured: evidence.timingsCaptured,
           toolDeclarations: input.toolDeclarations,
           declarationsCaptured: input.declarationsCaptured,
-          ...(input.selectionTools
-            ? {
-                toolInventory: toTranscriptToolInventory(
-                  input.selectionTools,
-                  input.selectionToolAnnotations,
-                ),
-              }
+          ...(caseToolInventory !== undefined
+            ? { toolInventory: caseToolInventory }
             : {}),
-        }),
+        }), input.clientDecisions),
         input.effectivePredicates,
+        input.pinnedCalls,
       )
     : [];
 
@@ -179,12 +234,19 @@ export function buildEvalIterationVerdict(
   let passed = finalizePassedForEval({
     matchPassed: evaluation.passed,
     trace: input.trace,
-    // A failed per-turn cycle (`iterationError`) must not sneak through as a
-    // pass on negative / zero-expected-tool cases.
     iterationError: input.iterationError,
     failOnToolError: input.failOnToolError,
     predicateResults,
   });
+
+  // A failed per-turn cycle (`iterationError`) must not sneak through as a
+  // pass on negative / zero-expected-tool cases. Checked here on its own
+  // because the shared gate skips it whenever `failOnToolError` is false, and
+  // turning that off forgives a tool that answered with an error, not a turn
+  // that never finished.
+  if (passed && input.iterationError?.trim()) {
+    passed = false;
+  }
 
   // A pinned (model-free) tool call's error never enters the trace, so the
   // `failOnToolError` trace gate is blind to it — apply it explicitly.
@@ -205,5 +267,55 @@ export function buildEvalIterationVerdict(
     passed = false;
   }
 
-  return { evaluation, passed, predicateResults };
+  return {
+    evaluation,
+    passed,
+    predicateResults,
+    platformGates: {
+      failOnToolError: input.failOnToolError,
+      trace: input.trace,
+      pinnedToolErrors: input.pinnedToolErrors,
+      iterationError: input.iterationError,
+      scriptedCheckFailures: input.scriptedCheckFailures,
+    },
+  };
+}
+
+function projectPinnedCallsToCaseIndices(
+  pinnedCalls: readonly PinnedCallRecord[] | undefined,
+  promptSummaries: readonly {
+    promptIndex: number;
+    actualToolCalls: readonly unknown[];
+  }[],
+): PinnedCallServerLink[] | undefined {
+  if (!pinnedCalls?.length) return undefined;
+  const turnOffsets = new Map<number, number>();
+  let offset = 0;
+  for (const summary of promptSummaries) {
+    turnOffsets.set(summary.promptIndex, offset);
+    offset += summary.actualToolCalls.length;
+  }
+  const projected: PinnedCallServerLink[] = [];
+  for (const pinned of pinnedCalls) {
+    if (pinned.turnOrdinal === undefined || pinned.callIndices.length === 0) {
+      continue;
+    }
+    const start = turnOffsets.get(pinned.turnOrdinal);
+    if (start === undefined) continue;
+    projected.push({
+      toolName: pinned.toolName,
+      declaredServerKey: pinned.declaredServerKey,
+      // `mergeToolCallsByPromptIndex` places a turn's base (pinned) calls
+      // before any widget calls merged into the same turn.
+      callIndices: pinned.callIndices.map((_, i) => start + i),
+    });
+  }
+  return projected.length > 0 ? projected : undefined;
+}
+
+function withClientDecisions(
+  transcript: IterationTranscript,
+  clientDecisions: IterationTranscript["clientDecisions"],
+): IterationTranscript {
+  return clientDecisions ? { ...transcript, clientDecisions } : transcript;
 }

@@ -1,9 +1,12 @@
-import { beforeEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { withDataRouter } from "./settings-sheet-harness";
-import { render, screen } from "@testing-library/react";
+import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { useResultNavigation } from "../use-result-navigation";
+import { previewResultOrigin } from "../../evaluate/authoring/preview-result-navigation";
 import userEvent from "@testing-library/user-event";
 import { SuiteIterationsView } from "../suite-iterations-view";
 import type { EvalSuite } from "../types";
+import type { CaseStepsPageProps } from "../../evaluate/case-steps/case-steps-page";
 import { OUT_OF_CREDITS_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 
 // The judge model picker's logo reads the preferences store.
@@ -12,6 +15,11 @@ vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({
+  origin: vi.fn(),
+  navigate: vi.fn(),
+  insights: vi.fn(),
+  savedRuns: new Map<string, unknown>(),
+  diff: vi.fn(async () => new Promise<never>(() => {})),
   useMutation: vi.fn(() => vi.fn()),
   useQuery: vi.fn(),
   suiteHeader: vi.fn(),
@@ -24,6 +32,17 @@ const mocks = vi.hoisted(() => ({
     (_queries: Record<string, { args: { runId: string } }>) =>
       ({}) as Record<string, unknown>,
   ),
+}));
+
+vi.mock("@/lib/app-navigation", async (original) => ({
+  ...(await original<typeof import("@/lib/app-navigation")>()),
+  useAppNavigate: () => mocks.navigate,
+}));
+vi.mock("../../evaluate/authoring/use-preview-result-origin", () => ({
+  useVerifiedPreviewResultOrigin: mocks.origin,
+}));
+vi.mock("../../shared/actionable-insights/use-insights-envelope", () => ({
+  useInsightsEnvelope: mocks.insights,
 }));
 
 const creditsState = vi.hoisted(() => ({
@@ -53,8 +72,9 @@ vi.mock("@/hooks/useProjectEnvironments", () => ({
 }));
 
 vi.mock("../test-template-editor", () => ({
-  TestTemplateEditor: ({ readOnly, openCompareIterationId, onRunCase, launchReview }: any) => (
+  TestTemplateEditor: ({ readOnly, openCompareIterationId, onRunCase, launchReview, onEditJudge }: any) => (
     <div data-testid="case-workspace" data-readonly={String(readOnly)} data-iteration={openCompareIterationId} data-run-block={launchReview?.disabledReason} data-run-clients={JSON.stringify(Array.from(launchReview?.hostNamesById ?? []))} data-run-environments={JSON.stringify(launchReview?.environments)}>
+      {onEditJudge && <button onClick={onEditJudge}>Open suite settings</button>}
       <button onClick={() => onRunCase("case-1", {
         suiteOverride: { _id: "suite-1", environmentIds: ["one-run"] },
         iterationOverride: 3, ephemeralEnvironment: true, throwOnFailure: true,
@@ -63,13 +83,55 @@ vi.mock("../test-template-editor", () => ({
   ),
 }));
 
+// Off for the whole file, so every other case opens in today's editor.
+const stepsEditor = vi.hoisted(() => ({
+  enabled: false as boolean | undefined,
+}));
+vi.mock("@/hooks/use-test-case-steps-editor-enabled", () => ({
+  useTestCaseStepsEditorEnabled: () => stepsEditor.enabled,
+}));
+vi.mock(
+  "../../evaluate/case-steps/case-steps-page",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../evaluate/case-steps/case-steps-page")
+    >()),
+    CaseStepsPage: ({
+      testCaseId,
+      readOnly,
+      onRunCase,
+      onDeleteTestCasesBatch,
+      navigation,
+    }: Partial<CaseStepsPageProps>) => (
+      <div
+        data-testid="case-steps-page"
+        data-case={testCaseId}
+        data-readonly={String(readOnly)}
+        data-run={String(Boolean(onRunCase))}
+      >
+        <button onClick={() => void onDeleteTestCasesBatch?.([testCaseId!])}>
+          Delete case
+        </button>
+        <button
+          onClick={() =>
+            navigation?.toTestEdit("suite-1", testCaseId!, { checks: true })
+          }
+        >
+          Open evaluators
+        </button>
+      </div>
+    ),
+  }),
+);
+
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: async () => null }),
+  useAction: () => mocks.diff,
   useMutation: (name: any) => (mocks.useMutation as any)(name),
   useQuery: (name: any, args: any) => (mocks.useQuery as any)(name, args),
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
   // Per-run row loads (Evaluate only); legacy suite views request none.
-  useQueries: (queries: any) => queries.selectedRun ? { selectedRun: {
+  useQueries: (queries: any) => queries.selectedRun ? { selectedRun: mocks.savedRuns.get(queries.selectedRun.args.runId) ?? {
     _id: queries.selectedRun.args.runId, suiteId: "suite-1", createdBy: "u", runNumber: 1,
     configRevision: "r", configSnapshot: { tests: [], environment: { servers: [] } },
     status: "completed", result: "failed", createdAt: 2, completedAt: 3, source: "ui",
@@ -723,6 +785,35 @@ describe("SuiteIterationsView cloud-sandbox gate", () => {
     );
   });
 
+  it("keeps the suite's own scripts out of the reason a replay is given", () => {
+    // New runs need the suite's scripts; a replay runs the run's frozen config.
+    cloudState.ephemeralAvailable = false;
+    renderView({ ...baseSuite, scripts: { runSetup: "seed" } });
+    expect(mocks.suiteHeader).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evalRunsDisabledReason: expect.stringMatching(
+          /can't run MCPJam cloud sandboxes/,
+        ),
+        evalReplayDisabledReason: null,
+      }),
+    );
+  });
+
+  it("gives a replay the pinned-image block too", () => {
+    cloudState.ephemeralAvailable = false;
+    renderView({
+      ...baseSuite,
+      environment: { servers: [], computerEnvironmentId: "img-1" },
+    });
+    expect(mocks.suiteHeader).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evalReplayDisabledReason: expect.stringMatching(
+          /can't run MCPJam cloud sandboxes/,
+        ),
+      }),
+    );
+  });
+
   it("passes no reason when the pinned suite CAN reach cloud sandboxes", () => {
     renderView({
       ...baseSuite,
@@ -1154,6 +1245,159 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     expect(navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-1");
   });
 
+  describe("Compare with paginated history", () => {
+    const mock = { tests: [], environment: { servers: ["same-mock"] } };
+    const page = {
+      suiteDetailOverview: true,
+      runHistoryStatus: "CanLoadMore",
+      runs: [otherRun, { ...detailRun, configSnapshot: mock, runNumber: 4 }],
+    };
+    const route = { type: "run-detail", suiteId: "suite-1" };
+
+    beforeEach(() => {
+      mocks.diff.mockClear();
+      for (const run of page.runs) mocks.savedRuns.set(run._id, run);
+      for (const round of [0, 1]) {
+        mocks.savedRuns.set(`round-${round}`, {
+          ...detailRun,
+          _id: `round-${round}`,
+          configSnapshot: mock,
+          runNumber: round + 2,
+          experimentOrigin: { kind: round ? "change" : "baseline" },
+        });
+      }
+    });
+    afterEach(() => {
+      mocks.savedRuns.clear();
+      mocks.origin.mockReset();
+      mocks.navigate.mockReset();
+      mocks.insights.mockReset();
+    });
+
+    it.each([
+      ["unverified", null, "suite-1"],
+      ["different suite", previewResultOrigin("previewTab=experiments&climb=c1", "suite-1"), "suite-2"],
+    ] as const)("uses ordinary Compare navigation for %s", (_, origin, suiteId) => {
+      const navigation = { ...noopNav, toRunDetail: vi.fn() };
+      const { result } = renderHook(() => useResultNavigation("suite-1", origin, navigation));
+      result.current(suiteId, "run-1", undefined, { comparison: true });
+      expect(navigation.toRunDetail).toHaveBeenCalledWith(suiteId, "run-1", undefined, { comparison: true });
+      expect(mocks.navigate).not.toHaveBeenCalled();
+    });
+
+    it.each(["previewTab=benchmarks&benchmark=suite-1", "previewTab=experiments&climb=c1"])(
+      "keeps %s through Compare runs, open run and Back",
+      async (search) => {
+        mocks.origin.mockReturnValue({ search, label: "Back to Preview" });
+        mocks.insights.mockReturnValue({ status: "completed", findings: [] });
+        const run = { ...route, runId: "run-1" };
+        const path = "/evaluate/suite/suite-1/runs/run-1";
+        const result = renderOverview({ ...page, route: run });
+        await waitFor(() => expect(screen.getByText("Findings (0)")).toBeVisible());
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-open"));
+        expect(mocks.navigate).toHaveBeenCalledWith(`${path}/compare?${search}`);
+        result.unmount();
+        const comparison = renderOverview({ ...page, route: { ...run, comparison: true } });
+        expect(screen.queryByText("Findings (0)")).toBeNull();
+        const table = within(screen.getByTestId("run-comparison-page"));
+        const sibling = table.getAllByRole("row").find(
+          (row) => row.closest("tbody") && !row.hasAttribute("aria-current"),
+        );
+        if (!sibling) throw new Error("Expected another run in Compare");
+        await userEvent.click(within(sibling).getByRole("button"));
+        expect(mocks.navigate).toHaveBeenLastCalledWith(`/evaluate/suite/suite-1/runs/run-0?${search}`);
+        await userEvent.click(screen.getByRole("button", { name: "Back to run" }));
+        expect(mocks.navigate).toHaveBeenLastCalledWith(`${path}?${search}`);
+        comparison.unmount();
+        renderOverview({ ...page, route: run });
+        await waitFor(() => expect(screen.getByText("Findings (0)")).toBeVisible());
+      },
+    );
+
+    it.each(["previewTab=benchmarks&benchmark=suite-1", "previewTab=experiments&climb=c1"])(
+      "keeps %s through manual skill Compare and Back",
+      async (search) => {
+        mocks.origin.mockReturnValue({ search, label: "Back to Preview" });
+        mocks.insights.mockReturnValue({ status: "completed", findings: [] });
+        const run = { ...route, runId: "run-1" };
+        const path = "/evaluate/suite/suite-1/runs/run-1";
+        const manual = { ...detailRun, manualSkills: { serverId: "server", excludedUris: [] } };
+        mocks.savedRuns.set(run.runId, manual);
+        const props = { ...page, runs: [otherRun, manual] };
+        const result = renderOverview({ ...props, route: run });
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-open"));
+        expect(screen.queryByText("Findings (0)")).toBeNull();
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-option-run-0"));
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-confirm"));
+        expect(mocks.navigate).toHaveBeenCalledWith(`${path}?compareTo=run-0&${search}`);
+        result.unmount();
+        mocks.diff.mockRejectedValueOnce(new Error("Diff unavailable"));
+        const diff = renderOverview({ ...props, route: { ...run, compareToRunId: "run-0" } });
+        expect(screen.queryByText("Findings (0)")).toBeNull();
+        await userEvent.click(await screen.findByRole("button", { name: "Back to run" }));
+        expect(mocks.navigate).toHaveBeenLastCalledWith(`${path}?insights=1&${search}`);
+        diff.unmount();
+        renderOverview({ ...props, route: run });
+        await waitFor(() => expect(screen.getByText("Findings (0)")).toBeVisible());
+      },
+    );
+
+    it("opens a round on the real result with scoped Back and saved findings", async () => {
+      mocks.origin.mockImplementation(({ experimentsAvailable }) => experimentsAvailable && ({
+        path: "/evaluate/preview?tab=experiments&climb=c1",
+        label: "Back to Climb",
+        search: "previewTab=experiments&climb=c1",
+      }));
+      mocks.insights.mockReturnValue({ status: "completed", findings: [] });
+      try {
+        renderOverview({ route: { ...route, runId: "round-1" } });
+        await waitFor(() => expect(screen.getByTestId("evaluate-run-page")).toBeVisible());
+        expect(screen.getByRole("button", { name: "Back to Climb" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Findings (0)" })).toBeVisible();
+        expect(mocks.insights).toHaveBeenCalledWith({ kind: "eval_run", suiteRunId: "round-1" });
+      } finally {
+        mocks.origin.mockReset();
+        mocks.insights.mockReset();
+      }
+    });
+
+    it.each(["round-0", "round-1"])("keeps %s readable without Compare navigation", async (runId) => {
+      const navigation = { ...noopNav, toRunDetail: vi.fn() };
+      renderOverview({ ...page, route: { ...route, runId } }, navigation);
+      expect(screen.getByTestId("evaluate-run-page")).toBeInTheDocument();
+      const button = screen.getByTestId("evaluate-run-compare-open");
+      expect(button).toBeDisabled();
+      await userEvent.click(button);
+      expect(navigation.toRunDetail).not.toHaveBeenCalled();
+    });
+
+    it.each(["round-0", "round-1"])("does not open Compare from a %s URL", (runId) => {
+      renderOverview({ ...page, route: { ...route, runId, comparison: true } });
+      expect(screen.queryByTestId("run-comparison-page")).toBeNull();
+    });
+
+    it.each([["round-0", "run-1"], ["run-1", "round-1"]])("does not request an experiment pair %s vs %s", (runId, compareToRunId) => {
+      renderOverview({ ...page, route: { ...route, runId, compareToRunId } });
+      expect(mocks.diff).not.toHaveBeenCalled();
+    });
+
+    it("opens Compare for an older ordinary run and includes the original and same mock", async () => {
+      const navigation = { ...noopNav, toRunDetail: vi.fn() };
+      const older = { ...route, runId: "older" };
+      const { unmount } = renderOverview({ ...page, route: older }, navigation);
+      await userEvent.click(screen.getByTestId("evaluate-run-compare-open"));
+      expect(navigation.toRunDetail).toHaveBeenCalledWith("suite-1", "older", undefined, { comparison: true });
+      unmount();
+      renderOverview({ ...page, route: { ...older, comparison: true } });
+      expect(screen.getByTestId("run-comparison-page").querySelectorAll("tbody tr")).toHaveLength(3);
+    });
+
+    it("still requests a pair with an older ordinary run outside the page", () => {
+      renderOverview({ ...page, route: { ...route, runId: "run-1", compareToRunId: "older" } });
+      expect(mocks.diff).toHaveBeenCalledWith(expect.objectContaining({ baseRunId: "older", compareRunId: "run-1" }));
+    });
+  });
+
   it("opens Evaluate (New) run page instead of the unified split", () => {
     renderOverview({
       suiteDetailOverview: true,
@@ -1171,6 +1415,65 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     expect(screen.queryByText(/All runs/i)).toBeNull();
     expect(screen.queryByTestId("suite-header")).toBeNull();
   });
+
+  it.each([
+    { state: "ready", canConfigure: true },
+    { state: "ready", canConfigure: false },
+    { state: "ready", canConfigure: undefined },
+    { state: "loading", canConfigure: undefined },
+    { state: "unavailable", canConfigure: undefined },
+  ])(
+    "only links to judge settings with confirmed access ($state, $canConfigure)",
+    async ({ state, canConfigure }) => {
+      capabilitiesResult.current = {
+        state,
+        capabilities:
+          state === "ready"
+            ? { permissions: { "suite.configure": canConfigure } }
+            : null,
+      };
+      const navigation = { ...noopNav, toSuiteEdit: vi.fn() };
+      try {
+        const { unmount } = renderOverview(
+          {
+            projectId: "project-1",
+            suiteDetailOverview: true,
+            runs: [detailRun],
+            route: { type: "run-detail", suiteId: "suite-1", runId: "run-1" },
+          },
+          navigation,
+        );
+        const { onEditJudge } = mocks.evaluateRunContent.mock.calls.at(-1)![0];
+        expect(onEditJudge).toEqual(
+          canConfigure ? expect.any(Function) : undefined,
+        );
+        unmount();
+
+        renderOverview(
+          {
+            suiteDetailOverview: true,
+            evaluateCaseEditor: true,
+            route: { type: "test-edit", suiteId: "suite-1", testId: "case-1" },
+          },
+          navigation,
+        );
+        if (canConfigure) {
+          await userEvent.click(screen.getByRole("button", { name: "Open suite settings" }));
+          expect(navigation.toSuiteEdit).toHaveBeenCalledWith(
+            "suite-1",
+            undefined,
+            "evaluators",
+          );
+        } else {
+          expect(
+            screen.queryByRole("button", { name: "Open suite settings" }),
+          ).not.toBeInTheDocument();
+        }
+      } finally {
+        capabilitiesResult.current = { state: "unavailable", capabilities: null };
+      }
+    },
+  );
 
   it("reads only the open run's rows when history comes from run metrics", () => {
     const row = { _id: "iter-1", suiteRunId: "run-1", testCaseId: "case-1" };
@@ -1250,5 +1553,147 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     expect(screen.getByTestId("suite-dashboard")).toBeInTheDocument();
     expect(screen.getByText(/All runs/i)).toBeInTheDocument();
     expect(screen.queryByTestId("evaluate-run-page")).toBeNull();
+  });
+});
+
+describe("SuiteIterationsView behind eval-test-case-steps-editor", () => {
+  const savedCase = {
+    _id: "case-1",
+    testSuiteId: "suite-1",
+    createdBy: "u",
+    title: "Case 1",
+    query: "Prompt",
+    models: [],
+    runs: 1,
+    expectedToolCalls: [],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stepsEditor.enabled = false;
+  });
+
+  afterEach(() => {
+    stepsEditor.enabled = false;
+  });
+
+  const renderCase = (
+    route: Record<string, unknown>,
+    props: Partial<Record<string, unknown>> = {},
+    navigation = noopNav,
+  ) =>
+    render(
+      withDataRouter(
+        <SuiteIterationsView
+          suite={baseSuite}
+          cases={[savedCase as any]}
+          iterations={[]}
+          allIterations={[]}
+          runs={[]}
+          runsLoading={false}
+          aggregate={null}
+          onRerun={vi.fn()}
+          onCancelRun={vi.fn()}
+          onDelete={vi.fn()}
+          onDeleteRun={vi.fn()}
+          onDirectDeleteRun={vi.fn().mockResolvedValue(undefined)}
+          connectedServerNames={new Set()}
+          canDeleteSuite={false}
+          rerunningSuiteId={null}
+          cancellingRunId={null}
+          deletingSuiteId={null}
+          deletingRunId={null}
+          availableModels={[]}
+          route={
+            {
+              type: "test-edit",
+              suiteId: "suite-1",
+              testId: "case-1",
+              ...route,
+            } as any
+          }
+          navigation={navigation}
+          evaluateCaseEditor
+          onRunCase={vi.fn()}
+          {...(props as any)}
+        />,
+      ),
+    );
+
+  it("waits while the flag loads instead of opening today's editor", () => {
+    stepsEditor.enabled = undefined;
+    renderCase({});
+    expect(screen.getByTestId("suite-rows-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("case-workspace")).toBeNull();
+    expect(screen.queryByTestId("case-steps-page")).toBeNull();
+  });
+
+  it("keeps today's editor with the flag off", () => {
+    stepsEditor.enabled = false;
+    renderCase({});
+    expect(screen.getByTestId("case-workspace")).toBeInTheDocument();
+    expect(screen.queryByTestId("case-steps-page")).toBeNull();
+  });
+
+  it("opens a saved case in the steps editor with the flag on", () => {
+    stepsEditor.enabled = true;
+    renderCase({});
+    expect(screen.getByTestId("case-steps-page")).toHaveAttribute(
+      "data-case",
+      "case-1",
+    );
+    expect(screen.queryByTestId("case-workspace")).toBeNull();
+  });
+
+  it.each([
+    ["the evaluators page", { checks: true }, {}],
+    ["a link into past results", { openCompare: true }, {}],
+    ["a link to one iteration", { iteration: "it-1" }, {}],
+    ["a Describe draft", { testId: "draft:describe" }, {}],
+    ["the legacy Evals tab", {}, { evaluateCaseEditor: false }],
+  ])("keeps today's editor for %s with the flag on", (_name, route, props) => {
+    stepsEditor.enabled = true;
+    renderCase(route, props);
+    expect(screen.getByTestId("case-workspace")).toBeInTheDocument();
+    expect(screen.queryByTestId("case-steps-page")).toBeNull();
+  });
+
+  it("passes the suite's lock, and Run only to a viewer who can run", () => {
+    stepsEditor.enabled = true;
+    renderCase({}, { readOnlyConfig: true });
+    const page = screen.getByTestId("case-steps-page");
+    expect(page).toHaveAttribute("data-readonly", "true");
+    expect(page).toHaveAttribute("data-run", "true");
+  });
+
+  it("keeps a direct guest on today's editor, which has their runner", () => {
+    stepsEditor.enabled = true;
+    renderCase({}, { isDirectGuest: true });
+    expect(screen.getByTestId("case-workspace")).toBeInTheDocument();
+    expect(screen.queryByTestId("case-steps-page")).toBeNull();
+  });
+
+  it("opens a New case from Add manually in the steps editor with the flag on", () => {
+    stepsEditor.enabled = true;
+    renderCase({ testId: "draft:prompt" });
+    expect(screen.getByTestId("case-steps-page")).toHaveAttribute(
+      "data-case",
+      "draft:prompt",
+    );
+    expect(screen.queryByTestId("case-workspace")).toBeNull();
+  });
+
+  it("hands the page the suite's delete and navigation", async () => {
+    stepsEditor.enabled = true;
+    const onDeleteTestCasesBatch = vi.fn().mockResolvedValue(undefined);
+    const navigation = { ...noopNav, toTestEdit: vi.fn() };
+    renderCase({}, { onDeleteTestCasesBatch }, navigation);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Delete case" }));
+    await user.click(screen.getByRole("button", { name: "Open evaluators" }));
+    expect(onDeleteTestCasesBatch).toHaveBeenCalledWith(["case-1"]);
+    expect(navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-1", {
+      checks: true,
+    });
   });
 });

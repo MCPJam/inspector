@@ -237,10 +237,12 @@ vi.mock("../harness-session-state.js", async (importOriginal) => ({
 }));
 vi.mock("../harness-model-broker.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../harness-model-broker.js")>()),
+  revokeHarnessModelBroker: vi.fn(async () => ({ ok: true })),
+}));
+vi.mock("../harness-box-reservation.js", () => ({
   reserveHarnessBox: vi.fn(async () => ({ ok: true })),
   renewHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
-  revokeHarnessModelBroker: vi.fn(async () => ({ ok: true })),
 }));
 
 import { runHarnessTurn } from "../run-harness-turn";
@@ -257,6 +259,7 @@ script.recorded = () =>
 function manager() {
   const value = {
     getServerConfig: vi.fn(() => ({ url: "https://server.test/mcp", timeout: 300_000 })),
+    getAllToolAnnotations: vi.fn(() => ({})),
     getInitializationInfo: vi.fn(() => ({
       transport: "streamable-http",
       protocolVersion: "2025-11-25",
@@ -287,7 +290,14 @@ function turn(messages: ModelMessage[]) {
     harness: "cursor",
     hostId: "host-1",
     chatSessionId: "chat-1",
-    onConversationComplete: vi.fn(async () => ({ outcome: "saved" })),
+    onConversationComplete: vi.fn(async (
+      _messages: unknown,
+      _trace: unknown,
+      commit?: Record<string, unknown>,
+    ) => {
+      if (commit) agentState.saved = commit;
+      return { outcome: "saved" as const };
+    }),
   };
 }
 

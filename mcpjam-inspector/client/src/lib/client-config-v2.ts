@@ -183,6 +183,7 @@ export type HostConfigInputV2 = {
    * configs; Cursor's template explicitly sets it to `false`.
    */
   respectToolVisibility: boolean;
+  runUnloadedToolCalls?: boolean;
   /**
    * Host-level opt-in for progressive MCP tool discovery
    * (`search_mcp_tools` / `load_mcp_tools` meta-tools instead of sending
@@ -307,6 +308,7 @@ export type HostConfigDtoV2 = {
    * coerces `undefined` to the spec default (`true`).
    */
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   /** Surfaced verbatim — see HostConfigInputV2.progressiveToolDiscovery. */
   progressiveToolDiscovery?: boolean;
   requireNativeToolDiscovery?: boolean;
@@ -442,6 +444,7 @@ export function hostConfigDtoToInput(dto: HostConfigDtoV2): HostConfigInputV2 {
     // DTO carries `undefined` when the persisted row predates this
     // feature; treat that as the spec default (filter app-only tools).
     respectToolVisibility: dto.respectToolVisibility ?? true,
+    runUnloadedToolCalls: dto.runUnloadedToolCalls,
     progressiveToolDiscovery: dto.progressiveToolDiscovery,
     requireNativeToolDiscovery: dto.requireNativeToolDiscovery,
     modelVisibleMcpToolResults: dto.modelVisibleMcpToolResults
@@ -693,6 +696,17 @@ export function hostCapabilitiesOverrideToMatrix(
     logging: legacy.logging !== undefined,
     updateModelContext: legacy.updateModelContext !== undefined,
     message: legacy.message !== undefined,
+    ...(legacy.message && typeof legacy.message === "object"
+      ? {
+          messageContent: {
+            text: "text" in legacy.message,
+            image: "image" in legacy.message,
+            audio: "audio" in legacy.message,
+            resource: "resource" in legacy.message,
+            resourceLink: "resourceLink" in legacy.message,
+          },
+        }
+      : {}),
     downloadFile: legacy.downloadFile !== undefined,
   };
 }
@@ -1046,6 +1060,7 @@ export function hostConfigInputsEqual(
   if (a.temperature !== b.temperature) return false;
   if (a.requireToolApproval !== b.requireToolApproval) return false;
   if (a.respectToolVisibility !== b.respectToolVisibility) return false;
+  if (a.runUnloadedToolCalls !== b.runUnloadedToolCalls) return false;
   // Optional boolean: undefined / true / false are three distinct states
   // (backend hashes them distinctly). A strict !== covers all three since
   // we never coerce undefined to false elsewhere in the input pipeline.

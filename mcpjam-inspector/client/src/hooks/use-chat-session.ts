@@ -1,9 +1,20 @@
+import { claudeInventoryPartSchema, type ClaudeInventory } from "@/shared/claude-inventory";
 import { useCursorModels } from "./use-cursor-models";
+import { useActiveMcpProfile } from "@/contexts/active-mcp-profile-context";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
+import type { AppMessageReplyState } from "@/lib/app-message-dispatch";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
+import { isClaudeWebModelId } from "@/shared/claude-web-models";
+import { harnessModelSupport, harnessPinnedVersion } from "@/shared/harness-model-support";
+import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
-import { useHarnessApprovalStop } from "./use-harness-approval-stop";
+import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { isHarness } from "@mcpjam/sdk/host-config/internal";
 import { createTurnAuthorizationRenewal } from "@/lib/turn-authorization-renewal";
+import { createStoppedTurnRecovery, type StopScope } from "@/lib/stopped-turn-persistence";
 import { createPersistReceiptRecovery } from "@/lib/persist-receipt-recovery";
 import { appToolInvocationEvent, appToolInvocations } from "@/shared/app-tool-rendezvous";
 import { fulfillHarnessAppTool } from "@/components/playground/fulfill-harness-app-tool";
@@ -40,6 +51,10 @@ import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
+import {
+  LOCAL_PLAYGROUND_MRTR_VERSION,
+  type LocalPlaygroundElicitationEvent,
+} from "@/shared/local-playground-elicitation";
 /**
  * useChatSession
  *
@@ -70,6 +85,7 @@ import {
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { trackChatBannerRefusal } from "@/lib/billing-error-telemetry";
 import { askStdioCommandApprovalForChatError } from "@/lib/stdio-command-approval";
 import {
   convertToModelMessages,
@@ -145,12 +161,14 @@ import { loadPickedTarget, savePickedTarget } from "@/lib/playground-picked-targ
 import { withReasoningEffort } from "@/lib/reasoning-effort-selection";
 import { resolveModelSelection } from "@/lib/model-selection";
 import {
+  harnessChoiceRefusalReason,
   harnessDefaultModel,
   harnessPickerModels,
   isNoRunnableHarnessModel,
   noRunnableHarnessModel,
   type HarnessModelTarget,
 } from "@/lib/harness-model-locks";
+import type { ModelSelectorHarnessScope } from "@/components/chat-v2/chat-input/model-selector";
 import {
   getDefaultModel,
   isMCPJamProvidedModelMenuItem,
@@ -160,6 +178,7 @@ import {
   GUEST_LOCKED_MODEL_REASON,
   OUT_OF_CREDITS_MODEL_REASON,
   composeAvailableModels,
+  orgKeysDisallowedRow,
 } from "@/components/chat-v2/shared/available-models";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
@@ -188,6 +207,7 @@ import {
 } from "@/shared/model-request-payload";
 import { countTextTokens } from "@/lib/apis/mcp-tokenizer-api";
 import { authFetch } from "@/lib/session-token";
+import type { HarnessBoxPreparationRequest } from "@/hooks/use-harness-box-preparation";
 import {
   classifyScenarioAccessResponse,
   patchBodyAccessVersion,
@@ -232,13 +252,18 @@ import {
   buildToolRenderOverridesFromSnapshots,
 } from "@/components/evals/trace-viewer-adapter";
 import { useSharedChatWidgetCapture } from "@/hooks/useSharedChatWidgetCapture";
+import { useAppActivityCapture } from "@/hooks/use-app-activity-capture";
 import {
   ingestHostedHttpLogs,
   ingestHostedRpcLogs,
   useTrafficLogStore,
 } from "@/stores/traffic-log-store";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
-import type { ChatRewind, WidgetModelContextEntry } from "@/shared/chat-v2";
+import type {
+  ChatMultiModelColumn,
+  ChatRewind,
+  WidgetModelContextEntry,
+} from "@/shared/chat-v2";
 import {
   isScopeStepUpDataPart,
   isScopeStepUpFinishedDataPart,
@@ -272,6 +297,7 @@ import {
 import { parseToolResultAuthChallenge } from "@mcpjam/sdk/browser";
 import {
   getTraceSpansDurationMs,
+  liveChatTraceTurnEvents,
   mergeLiveChatTraceUsage,
   rebaseTraceSpans,
   type LiveChatTraceEnvelope,
@@ -280,6 +306,11 @@ import {
   type LiveChatTraceToolCall,
   type LiveChatTraceUsage,
 } from "@/shared/live-chat-trace";
+import { readEventAtTurn, type EventAtTurn } from "@/shared/event-at-turn";
+import {
+  readAppMessageAtTurn,
+  type AppMessageAtTurn,
+} from "@/shared/app-message-at-turn";
 import {
   applyPreviewSpansUserMessageIndices,
   buildLiveChatPreviewSpans,
@@ -292,6 +323,7 @@ import {
 import {
   HOSTED_ELICITATION_VERSION,
   HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
   isHostedElicitationDataPart,
   type HostedElicitationAction,
   type HostedElicitationRequestEvent,
@@ -304,7 +336,16 @@ import {
   snapshotPageToolsForTurn,
 } from "@/lib/webmcp-inspector/chat-dispatch";
 import { pageToolCallNeedsApproval } from "@/shared/client-fulfilled-tools";
-import { createUiAwareApprovalResponseHandler } from "@/lib/webmcp/ui-tool-approval";
+import {
+  eventToolCallNeedsApproval,
+  isEventAgentToolName,
+  type EventAgentToolName,
+  type EventToolsSnapshot,
+} from "@/shared/event-agent-tools";
+import {
+  createUiAwareApprovalResponseHandler,
+  findPartByApprovalId,
+} from "@/lib/webmcp/ui-tool-approval";
 import { respondToChatElicitation } from "@/lib/apis/elicitation-api";
 import {
   HOSTED_MRTR_VERSION,
@@ -317,8 +358,11 @@ import { acknowledgeHostedMrtrContinuation, cancelHostedMrtrContinuation } from 
 import {
   buildMrtrChatResumeBody,
   buildOwnedMrtrChatResumeBody,
+  createInlineFormOutcomes,
+  createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
+import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
 import {
   useHostedMrtrStore,
   type HostedMrtrRound,
@@ -351,6 +395,8 @@ import { getTrackedTaskScope, getOwnedTaskScope } from "@/lib/task-tracker";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useHarnessAgentActivityStore } from "@/stores/harness-agent-activity-store";
 import { useHarnessLiveOutputStore } from "@/stores/harness-live-output-store";
+import { isToolNotificationDataPart } from "@/shared/tool-notification";
+import { useToolNotificationStore } from "@/stores/tool-notification-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { ingestHostedRpcLogsFromResponse } from "@/lib/apis/web/rpc-logs";
 import type { ExecutionConfig } from "@/lib/chat-execution-config";
@@ -395,7 +441,13 @@ const HARNESS_RESET_MESSAGES: Record<HarnessResetReason, string | null> = {
     "Started a new session — couldn't resume the previous one, so earlier context isn't available.",
   "runtime-changed":
     "Started a new session because this client's runtime changed, so earlier context isn't available.",
+  "sandbox-restored":
+    "This conversation's computer was replaced. The agent still has the conversation, but files from earlier turns are gone.",
   "legacy-cold-resume": null,
+  "web-chat-gone":
+    "Started a new chat on the client's site because the earlier one couldn't be reopened, so earlier messages aren't in its context.",
+  "web-chat-not-continued":
+    "Started a new chat on the client's site because this Inspector doesn't have the earlier one, so earlier messages aren't in its context.",
 };
 
 // User-facing copy for a scenario ephemeral-sandbox notice, keyed by reason.
@@ -422,10 +474,10 @@ const SANDBOX_NOTICE_MESSAGES: Record<SandboxNoticeReason, string> = {
 // local to avoid coupling the hook to the registry's `__internal` export.
 const APP_TOOL_ALIAS_REGEX = /^app_[a-z0-9]{8}$/i;
 
-function resolveSystemPrompt(value: string | null | undefined): string {
+function resolveSystemPrompt(value: string | null | undefined, fallback: string): string {
   return typeof value === "string" && value.trim().length > 0
     ? value
-    : DEFAULT_SYSTEM_PROMPT;
+    : fallback;
 }
 
 function getOrgProviderKeyForModel(model: ModelDefinition): string | null {
@@ -499,17 +551,29 @@ function pluginGlobalTurnFields(
         references: string[];
       }
     | undefined,
+  deliverContext: boolean,
 ) {
   if (!global) return {};
   return {
     pluginGlobalWorkspace: global.workspace,
-    ...(global.references.length
+    ...(deliverContext && global.references.length
       ? { pluginGlobalContextReferences: global.references }
       : {}),
   };
 }
 
 export interface UseChatSessionOptions {
+  playgroundFormConsumer?: boolean;
+  onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
+  /**
+   * Called after the person's answers to a suspended server question round are
+   * sent, with the chat and the messages as they were when the person submitted.
+   */
+  onMrtrRoundAnswered?: (
+    round: HostedMrtrRound,
+    responses: Record<string, MrtrElicitationResponse>,
+    origin: { chatSessionId: string; messages: readonly UIMessage[] },
+  ) => void;
   /** A card's saved choice; its connection and settings remain authoritative. */
   pickedModelSelection?: RequestedModelSelection;
   selectionIntent?: "picked" | "inherit";
@@ -518,6 +582,8 @@ export interface UseChatSessionOptions {
   /** Display the named setup's exact choice without turning it into a wire override. */
   inheritedEnvironmentModel?: { modelId: string | null; modelSelection?: RequestedModelSelection | null };
   pluginContextReferences?: string[] | ((workspaceId: string) => string[]);
+  /** A comparison column can use a different client from the enclosing tab. */
+  deliverWidgetContext?: boolean;
   /**
    * The Playground's global extension owner. Its Apps have no chat of their
    * own, so their context and messages bind to whichever chat sends the turn.
@@ -549,6 +615,7 @@ export interface UseChatSessionOptions {
   harnessModelTarget?: HarnessModelTarget | null;
   /** The client's own configured model: the harness fallback's first choice. */
   preferredModelId?: string | null;
+  claudeRawScope?: string | null;
   /** Visibility to apply when persisting a new direct chat */
   directVisibility?: "private" | "project";
   /** Sanitized organization provider config for org-backed projects */
@@ -593,6 +660,7 @@ export interface UseChatSessionOptions {
    */
   localHarnessExecution?: {
     requested: boolean;
+    consentRevoked?: boolean;
     resolveSendTarget: () => {
       serverAuthorized?: boolean;
       target: LocalHarnessTargetIds;
@@ -654,6 +722,7 @@ export interface UseChatSessionOptions {
    * affect the next send without remounting.
    */
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   /** Host-level MCP tool-result content/resource visibility policy. */
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   /** Host-level UI rendering policy for MCP tool-returned images. */
@@ -674,6 +743,8 @@ export interface UseChatSessionOptions {
    * its own. Read through a ref so it reaches the body builder at POST time.
    */
   comparePane?: boolean;
+  /** Saves this chat as a column of a multi-model session. */
+  multiModelColumn?: ChatMultiModelColumn;
   /**
    * Definitions for those built-in tools, as the model is shown them — used by
    * the RAW view of a reopened session and nowhere else.
@@ -694,6 +765,22 @@ export interface UseChatSessionOptions {
    * run code on a third-party site.
    */
   usePageTools?: boolean;
+  /**
+   * The Playground's MCP Events agent tools (`event-agent-tools.ts`):
+   * `snapshot` is read at POST time to advertise them, and `execute` fulfils
+   * each call. Absent on surfaces with no Events pane.
+   */
+  eventAgentTools?: {
+    snapshot: (
+      selectedServers?: readonly string[],
+    ) => EventToolsSnapshot | undefined;
+    execute: (
+      name: EventAgentToolName,
+      toolCallId: string,
+      input: unknown,
+      selectedServers?: readonly string[],
+    ) => Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>;
+  };
   /** Callback when chat is reset */
   onReset?: (reason?: ChatSessionResetReason) => void;
 }
@@ -735,6 +822,8 @@ export interface SetSelectedModelOptions {
 
 export interface UseChatSessionReturn {
   harnessStartupPhase: HarnessStartupPhase | null;
+  /** A new hosted Claude Code or Codex chat whose computer can be set up early. */
+  harnessBoxPreparation: HarnessBoxPreparationRequest | null;
   /**
    * Elicitation requests whose tool call is blocked on this user right now.
    * Turn-scoped: they arrive as transient stream parts and are dropped when the
@@ -742,12 +831,15 @@ export interface UseChatSessionReturn {
    * then. FIFO — surfaces render `[0]`.
    */
   pendingElicitations: HostedElicitationRequestEvent[];
-  /** Submit accept/decline/cancel. Resolves once the answer is durable. */
+  /**
+   * Submit accept/decline/cancel. Resolves once the answer is durable: `true`
+   * when the server took it, `false` when it was refused or couldn't be sent.
+   */
   respondToElicitation: (answer: {
     rendezvousId: string;
     action: HostedElicitationAction;
     content?: Record<string, unknown>;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   elicitationResponding: boolean;
   /** -32042 notices — display-only, anchored to the failed tool call. */
   urlElicitationRequired: HostedElicitationUrlRequiredEvent[];
@@ -770,11 +862,24 @@ export interface UseChatSessionReturn {
     /** Ephemeral SEP-1865 widget context for the next model turn. */
     pluginMessage?: PluginMessageIntent;
     isCurrent?: () => boolean;
+    /**
+     * Prompt and skill turns for this send. Written into the thread only
+     * after the dispatch-time admission check, so a refused send does not
+     * leave them behind for the next try to append again.
+     */
+    prependMessages?: UIMessage[];
 
     pluginMentions?: PluginMentionSelection[];
     /** Items an App's editable draft left in the composer, sent as-is. */
     extraParts?: UIMessage["parts"];
     widgetModelContext?: WidgetModelContextEntry[];
+    /**
+     * The MCP event that started this turn. Sent with every request of the
+     * turn, its continuations included, until the next send in this session.
+     */
+    eventAtTurn?: EventAtTurn;
+    /** The MCP App whose `ui/message` this send is; carried like `eventAtTurn`. */
+    appMessageAtTurn?: AppMessageAtTurn;
     /**
      * Resolves `true` once the message was actually dispatched, `false` on
      * every fail-closed preflight path (server-id resolution failed, or the
@@ -824,7 +929,36 @@ export interface UseChatSessionReturn {
      */
     onBeforeBranch?: () => void;
   }) => Promise<{ previousChatSessionId: string } | null>;
+  /**
+   * Sends into a new branch holding the whole transcript (a multi-model
+   * column), with the same composer context an ordinary send carries.
+   */
+  branchFromThread: (
+    options: Omit<
+      Parameters<UseChatSessionReturn["rewindToMessage"]>[0],
+      "messageId"
+    > &
+      Pick<
+        Parameters<UseChatSessionReturn["sendMessage"]>[0],
+        | "pluginMentions"
+        | "extraParts"
+        | "widgetModelContext"
+        | "eventAtTurn"
+        | "appMessageAtTurn"
+        | "isCurrent"
+      > & {
+        /** Attached prompt and skill messages, copied in after the transcript. */
+        prependMessages?: UIMessage[];
+        /**
+         * Runs when the branch went live but its send never ran. The reset
+         * that minted it cleared the composer's queued context, which is
+         * still owed to the next send.
+         */
+        onDispatchRefused?: () => void;
+      },
+  ) => Promise<{ previousChatSessionId: string } | null>;
   stop: () => void;
+  discardRejectedTurn: (priorMessages: UIMessage[]) => void;
   status: "submitted" | "streaming" | "ready" | "error";
   error: Error | undefined;
   /**
@@ -845,14 +979,17 @@ export interface UseChatSessionReturn {
    * `availableModels` — notably during the first renders after a load, when
    * an org-managed provider config is still in flight. `selectedModel` is a
    * derived fallback in that window; callers must not write it back to
-   * storage. See BACK2-628.
+   * storage. A verified OpenCode default can also resolve the model.
    */
   isSelectedModelResolved: boolean;
+  isUsingOpenCodeDefault: boolean;
   selectedModelIds: string[];
   setSelectedModelIds: (modelIds: string[]) => void;
   multiModelEnabled: boolean;
   setMultiModelEnabled: (enabled: boolean) => void;
   availableModels: ModelDefinition[];
+  /** The client `availableModels` is locked for, for the model picker. */
+  modelHarnessScope: ModelSelectorHarnessScope;
   /** The authorized catalog before this session's harness filter. */
   catalogModels: ModelDefinition[];
   isMcpJamModel: boolean;
@@ -918,11 +1055,12 @@ export interface UseChatSessionReturn {
   // Tool approval
   requireToolApproval: boolean;
   setRequireToolApproval: (value: boolean) => void;
+  /** `true` once the response reached the chat, `false` when it couldn't be given. */
   addToolApprovalResponse: (options: {
     id: string;
     approved: boolean;
     reason?: string;
-  }) => void;
+  }) => Promise<boolean>;
 
   // Actions
   resetChat: () => void;
@@ -961,6 +1099,7 @@ export interface UseChatSessionReturn {
       toolRenderOverrides?: Record<string, ToolRenderOverride>;
     },
   ) => Promise<{ chatSessionId: string } | null>;
+  recoverStoppedChat: (chatSessionId: string) => Promise<boolean>;
   loadChatSession: (
     session: {
       chatSessionId: string;
@@ -970,6 +1109,7 @@ export interface UseChatSessionReturn {
         temperature?: number;
         requireToolApproval?: boolean;
         respectToolVisibility?: boolean;
+        runUnloadedToolCalls?: boolean;
         modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
         mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
         selectedServers?: string[];
@@ -999,6 +1139,7 @@ export interface UseChatSessionReturn {
         requestPayloadsBlobUrl?: string | null;
         modelId?: string;
         pageToolsAtTurn?: MintedPageToolRecord[];
+        eventAtTurn?: EventAtTurn;
       }>;
     },
     options?: {
@@ -1036,6 +1177,11 @@ export interface UseChatSessionReturn {
 
   // Live trace state
   liveTraceEnvelope: LiveChatTraceEnvelope | null;
+  claudeRaw?: {
+    entries: LiveChatTraceRequestPayloadEntry[];
+    turns: { turnId: string; inventory?: ClaudeInventory }[];
+    generatedPreview?: LiveChatTraceRequestPayloadEntry["payload"];
+  };
   requestPayloadHistory: LiveChatTraceRequestPayloadEntry[];
   hasTraceSnapshot: boolean;
   /** True when Timeline can show recorded and/or preview waterfall rows. */
@@ -1043,10 +1189,16 @@ export interface UseChatSessionReturn {
   traceViewsSupported: boolean;
 
   // Computed state for UI
+  readAppMessageReplyState: () => AppMessageReplyState;
   isStreaming: boolean;
   canStopApproval: boolean;
   disableForAuthentication: boolean;
+  stoppedTurnSendBlock: string | null;
+  /** Records that the owner checked the unknown results from their other chats. */
+  confirmOtherChatsChecked: () => Promise<void>;
+  confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
+  submitBlockReason?: string;
   inputDisabled: boolean;
   /**
    * The surface supplied a hidden environment and this chat's turns carry it
@@ -1106,7 +1258,15 @@ function createLockedInitialModel(modelId: string): ModelDefinition {
   };
 }
 
+interface ClaudeRawScope {
+  viewer: string;
+  chatSessionId: string;
+  workOsUserId?: string | null;
+  hostedHostId?: string | null;
+}
+
 interface LiveTraceTurnState {
+  claude?: { scope: ClaudeRawScope; inventory: ClaudeInventory };
   turnId: string;
   promptIndex: number;
   spans: EvalTraceSpan[];
@@ -1132,6 +1292,8 @@ interface LiveTraceTurnState {
   finishReason?: string;
   /** Persisted model id (rehydration only). */
   modelId?: string;
+  /** The MCP event that started this turn: from `turn_start` live, or the persisted trace. */
+  event?: EventAtTurn;
 }
 
 interface LiveTraceAccumulatorState {
@@ -1207,6 +1369,8 @@ export interface HydratedTurnTrace {
    * array, which means "this turn advertised none".
    */
   pageToolsAtTurn?: MintedPageToolRecord[];
+  /** The MCP event that started this turn, as the backend reader returned it. */
+  eventAtTurn?: EventAtTurn;
 }
 
 interface PersistedWidgetSnapshot {
@@ -1237,6 +1401,7 @@ async function resolveHydratedTurnTraces(
         requestPayloadsBlobUrl?: string | null;
         modelId?: string;
         pageToolsAtTurn?: MintedPageToolRecord[];
+        eventAtTurn?: EventAtTurn;
       }>
     | undefined,
 ): Promise<HydratedTurnTrace[] | undefined> {
@@ -1295,6 +1460,7 @@ async function resolveHydratedTurnTraces(
           );
         }
       }
+      const eventAtTurn = readEventAtTurn(trace.eventAtTurn);
       return {
         turnId: trace.turnId,
         promptIndex: trace.promptIndex,
@@ -1308,6 +1474,7 @@ async function resolveHydratedTurnTraces(
         ...(trace.pageToolsAtTurn !== undefined
           ? { pageToolsAtTurn: trace.pageToolsAtTurn }
           : {}),
+        ...(eventAtTurn ? { eventAtTurn } : {}),
       };
     }),
   );
@@ -1378,6 +1545,7 @@ function buildLiveTraceStateFromTurnTraces(
       ...(trace.pageToolsAtTurn !== undefined
         ? { pageToolsAtTurn: trace.pageToolsAtTurn }
         : {}),
+      ...(trace.eventAtTurn ? { event: trace.eventAtTurn } : {}),
     };
   }
 
@@ -1387,7 +1555,7 @@ function buildLiveTraceStateFromTurnTraces(
     messages: [],
     events: [],
     requestPayloadHistory: ordered.flatMap(
-      (trace) => trace.requestPayloads ?? [],
+      (trace) => trace.requestPayloads?.filter(entry => entry.turnId === trace.turnId) ?? [],
     ),
     activeTurnId: null,
     activeTurnHasSnapshot: false,
@@ -1452,8 +1620,12 @@ export function shouldAutoSendCompletedClientToolCalls(
   ) {
     return false;
   }
-  const message = options.messages.at(-1);
-  if (!message || message.role !== "assistant") return false;
+  return lastStepClientToolCalls(options.messages).length > 0;
+}
+
+function lastStepClientToolCalls(messages: UIMessage[]) {
+  const message = messages.at(-1);
+  if (!message || message.role !== "assistant") return [];
   const lastStepStartIndex = message.parts.reduce(
     (lastIndex, part, index) =>
       part.type === "step-start" ? index : lastIndex,
@@ -1461,10 +1633,8 @@ export function shouldAutoSendCompletedClientToolCalls(
   );
   return message.parts
     .slice(lastStepStartIndex + 1)
-    .some(
-      (part) =>
-        isToolUIPart(part) && isClientFulfilledToolName(getToolName(part)),
-    );
+    .filter(isToolUIPart)
+    .filter((part) => isClientFulfilledToolName(getToolName(part)));
 }
 
 // SEP-2350: a JSON-RPC message that carries a `result` (and no `error`) is a
@@ -1706,6 +1876,7 @@ function applyLiveTraceEvent(
             actualToolCalls: prev?.actualToolCalls ?? [],
             usage: prev?.usage,
             startedAtMs: event.startedAtMs,
+            ...(event.event ? { event: event.event } : {}),
           },
         },
         activeTurnId: event.turnId,
@@ -1817,6 +1988,7 @@ function buildLiveTraceEnvelope(
   const turns: LiveChatTraceEnvelope["turns"] = [];
   let usage: LiveChatTraceUsage | undefined;
   const actualToolCalls: LiveChatTraceToolCall[] = [];
+  const turnEvents = liveChatTraceTurnEvents(state.turnOrder.map((id) => state.turns[id]));
   let nextOffsetMs = 0;
   let traceStartedAtMs: number | undefined;
 
@@ -1871,6 +2043,7 @@ function buildLiveTraceEnvelope(
     actualToolCalls: dedupeTraceToolCalls(actualToolCalls),
     events: state.events,
     turns,
+    ...(turnEvents.length > 0 ? { turnEvents } : {}),
     requestPayloads:
       state.requestPayloadHistory.length > 0
         ? state.requestPayloadHistory
@@ -1937,14 +2110,6 @@ function mergePreviewSpansIntoLiveEnvelope(
 }
 
 function isTransientMessage(message: UIMessage): boolean {
-  if (
-    message.role === "system" &&
-    (message as { metadata?: { source?: string } }).metadata?.source ===
-      "server-instruction"
-  ) {
-    return true;
-  }
-
   return message.id?.startsWith("widget-state-") ?? false;
 }
 
@@ -2073,6 +2238,8 @@ function isAuthDeniedError(error: unknown): boolean {
 export function useChatSession(
   options: UseChatSessionOptions,
 ): UseChatSessionReturn {
+  const activeProfile = useActiveMcpProfile();
+  const deliverWidgetContext = options.deliverWidgetContext ?? shouldDeliverModelContext(activeProfile);
   const {
     selectedServers,
     directVisibility = "private",
@@ -2094,6 +2261,7 @@ export function useChatSession(
     pickedModelSelection,
     selectionIntent = "picked",
     rememberPickedTarget = false,
+    playgroundFormConsumer = false,
   } = options;
   // Caller-provided (Playground): send local only when it will actually run
   // there. Consent-gated `engine`, device-scoped token — both from the caller.
@@ -2195,9 +2363,9 @@ export function useChatSession(
   appToolsRegistryRef.current = appToolsRegistry;
   const appState = useMaybeSharedAppState();
   const initialModelId = executionConfig?.modelId;
-  const initialSystemPrompt = resolveSystemPrompt(
-    executionConfig?.systemPrompt,
-  );
+  const defaultSystemPrompt = isWebClientRuntimeId(harnessModelTarget?.harnessId)
+    ? ""
+    : DEFAULT_SYSTEM_PROMPT;
   const initialTemperature = executionConfig?.temperature ?? 0.7;
   const initialRequireToolApproval =
     executionConfig?.requireToolApproval ?? false;
@@ -2243,11 +2411,13 @@ export function useChatSession(
   const authIsMemberRef = useRef(false);
   const [isSessionBootstrapComplete, setIsSessionBootstrapComplete] =
     useState(false);
-  const [systemPrompt, setSystemPromptState] = useState(initialSystemPrompt);
-  const setSystemPrompt = useCallback((prompt: string) => {
-    setSystemPromptState(resolveSystemPrompt(prompt));
-  }, []);
+  const [configuredSystemPrompt, setSystemPrompt] = useState(executionConfig?.systemPrompt ?? "");
+  const systemPrompt = resolveSystemPrompt(configuredSystemPrompt, defaultSystemPrompt);
   const [temperatureOverride, setTemperatureOverride] = useState<number | undefined>(undefined);
+  const [openCodeDefaultTemperature, setOpenCodeDefaultTemperature] = useState<{
+    target: string;
+    value: number;
+  }>();
   /**
    * The scenario whose transcript this surface may resume across a refresh, or
    * null for every other surface.
@@ -2298,16 +2468,61 @@ export function useChatSession(
    * noise.
    */
   const persistReceiptRef = useRef<PersistReceiptData | null>(null);
+  const stoppedTurnScopeRef = useRef<StopScope | null>(null);
+  const [{ recover: recoverStoppedTurn, recoverProject: recoverStoppedProject }] = useState(() => createStoppedTurnRecovery(authFetch, {
+    open: () => window.sessionStorage,
+    failed: (error) => reportCaught(error, { source: "interrupted_chat_save_marker" }),
+  }, (scope, turnId) => {
+    const current = stoppedTurnScopeRef.current;
+    if (current?.subject !== scope.subject || current.projectId !== scope.projectId ||
+        current.chatSessionId !== scope.chatSessionId) return false;
+    toast.error("Couldn't confirm the stopped reply was saved. Check your chat history.", {
+      id: `stopped-save-${scope.chatSessionId}-${turnId}`,
+    });
+    return true;
+  }));
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
+  const workOsUserId = workOsUser?.id;
+  // Returning to the same actor after losing access must not revive live names.
+  const claudeScope = useMemo(
+    () =>
+      options.claudeRawScope
+        ? { viewer: options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId }
+        : undefined,
+    [options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId],
+  );
+  const recoverStoppedChat = useCallback(async (targetChatId: string) => {
+    if (!workOsUserId || !hostedProjectId) return false;
+    try {
+      const receipts = await recoverStoppedTurn({
+        subject: workOsUserId, projectId: hostedProjectId, chatSessionId: targetChatId,
+      });
+      return receipts.some((receipt) => receipt?.outcome === "saved" || receipt?.outcome === "duplicate");
+    } catch (error) {
+      reportCaught(error, { source: "interrupted_chat_persistence" });
+      return false;
+    }
+  }, [hostedProjectId, recoverStoppedTurn, workOsUserId]);
   useEffect(() => {
     persistReceiptGenerationRef.current++;
-    return () => { persistReceiptGenerationRef.current++; };
-  }, [chatSessionId]);
+    if (workOsUserId && hostedProjectId) {
+      const scope = { subject: workOsUserId, projectId: hostedProjectId, chatSessionId };
+      stoppedTurnScopeRef.current = scope;
+      void recoverStoppedProject(scope)
+        .catch((error: unknown) => reportCaught(error, { source: "interrupted_chat_persistence" }));
+    }
+    return () => {
+      stoppedTurnScopeRef.current = null;
+      persistReceiptGenerationRef.current++;
+    };
+  }, [recoverStoppedProject, workOsUserId, hostedProjectId, chatSessionId]);
   /** Session + turn the in-flight turn belongs to; set at `turn_start`. */
   const receiptTurnIdentityRef = useRef<{
     chatSessionId: string;
     turnId: string;
+    requestId: string | null;
+    claudeRawScope?: ClaudeRawScope;
   } | null>(null);
   /**
    * Whether the turn that just ended was ABORTED rather than allowed to finish.
@@ -2336,6 +2551,7 @@ export function useChatSession(
   const lastFinishRef = useRef<{
     chatSessionId: string;
     finishReason: string | undefined;
+    interrupted: boolean;
   } | null>(null);
   /**
    * What the latest auto-resume decision held back, and for which session.
@@ -2374,12 +2590,26 @@ export function useChatSession(
    * before it — the same late-binding shape the transport refs use.
    */
   const ownedMrtrAnswers = useRef(new Map<string, ReturnType<typeof createPrivateFormAnswer>>());
-  useEffect(() => () => { for (const answer of ownedMrtrAnswers.current.values()) answer.dispose(); ownedMrtrAnswers.current.clear(); }, []);
+  const [inlineFormOutcomes] = useState(createInlineFormOutcomes);
+  useEffect(() => {
+    // An inline form's answer (a Codex turn) is applied when the running
+    // turn's open tool call that asked for it has its output.
+    const release = ownLegacyFormAnswers(({ toolCallId }) =>
+      toolCallId &&
+      (statusRef.current === "submitted" || statusRef.current === "streaming")
+        ? inlineFormOutcomes.track(toolCallId, messagesRef.current)
+        : undefined,
+    );
+    const answers = ownedMrtrAnswers.current;
+    return () => { release(); for (const answer of answers.values()) answer.dispose(); answers.clear(); };
+  }, [inlineFormOutcomes]);
+  const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
+  const [mrtrResumeOutcomes] = useState(createMrtrResumeOutcomes);
   const mrtrResumeSenderRef = useRef<
     | ((
         round: HostedMrtrRound,
         responses: Record<string, MrtrElicitationResponse>,
-      ) => Promise<void>)
+      ) => Promise<false | { applied?: Promise<unknown> }>)
     | null
   >(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
@@ -2450,6 +2680,11 @@ export function useChatSession(
   // project default for direct chat, etc.) — and the hook just threads it
   // into the request body. Held in a ref so a mid-session flip is
   // reflected on the very next send without remounting.
+  const runUnloadedToolCallsRef = useRef<boolean | undefined>(undefined);
+  const resumedRunUnloadedToolCallsRef = useRef<boolean | undefined>(undefined);
+  runUnloadedToolCallsRef.current =
+    options.runUnloadedToolCalls ??
+    options.executionConfig?.runUnloadedToolCalls;
   const progressiveToolDiscoveryRef = useRef<boolean | undefined>(undefined);
   // Prefer the top-level option when set (used by paths that don't go
   // through ExecutionConfig — e.g. the playground per-host column), but
@@ -2497,11 +2732,18 @@ export function useChatSession(
     options.builtInToolIds ?? options.executionConfig?.builtInToolIds;
   const comparePaneRef = useRef(false);
   comparePaneRef.current = options.comparePane === true;
+  const multiModelColumnRef = useRef(options.multiModelColumn);
+  multiModelColumnRef.current = options.multiModelColumn;
   // Read through a ref for the same reason the ids above are: the transport's
   // body builder is created once and must see the CURRENT value at POST time,
   // not the one captured when the transport was memoized.
   const usePageToolsRef = useRef(false);
   usePageToolsRef.current = options.usePageTools === true;
+  const eventAgentToolsRef = useRef(options.eventAgentTools);
+  eventAgentToolsRef.current = options.eventAgentTools;
+  // The Events tools reach only the servers selected for this conversation.
+  const eventToolServersRef = useRef<readonly string[]>(selectedServers);
+  eventToolServersRef.current = selectedServers;
   const isHostedGuest = HOSTED_MODE && !workOsUser && !isWorkOsLoading;
   const sharedGuestMode =
     isHostedGuest && !isAuthLoading && !!hostedProjectId && !!hostedScenarioId;
@@ -2591,7 +2833,16 @@ export function useChatSession(
           ? { operationLabel: event.operationLabel }
           : {}),
         requests: event.inputRequests,
-        ...(event.pluginModelOperation ? { pluginModelOperation: event.pluginModelOperation, pluginFormProfile: event.pluginFormProfile, pluginFormServiceScope: event.pluginFormServiceScope } : {}),
+        // Owned chat rounds come only from an emulated turn (`chatPluginFormPlan`
+        // gives harness turns none), so they run the ChatGPT profile.
+        ...(event.pluginModelOperation
+          ? {
+              pluginModelOperation: event.pluginModelOperation,
+              pluginFormProfile: event.pluginFormProfile,
+              pluginFormServiceScope: event.pluginFormServiceScope,
+              hostProfile: "chatgpt" as const,
+            }
+          : {}),
         expiresAt: event.expiresAt,
         timestamp: new Date().toISOString(),
       };
@@ -2605,7 +2856,12 @@ export function useChatSession(
             // user's answers) rather than silently dropping a live round.
             throw new Error("Chat is not ready to resume this operation.");
           }
-          await send(round, responses);
+          // The chat the person answered in, in case they move to another
+          // before the answers are sent.
+          const origin = { chatSessionId: chatSessionIdRef.current, messages: messagesRef.current };
+          const sent = await send(round, responses);
+          if (sent) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
+          return sent || undefined;
         },
         cancel: () => withdraw("dismissed by user"),
       });
@@ -2618,7 +2874,7 @@ export function useChatSession(
   const [turnAuthorizationRenewal] = useState(() => createTurnAuthorizationRenewal(() => ({
     chatSessionId: chatSessionIdRef.current,
     requestId: harnessStartupRequestRef.current,
-  })));
+  }), authFetch));
   useEffect(() => () => turnAuthorizationRenewal.stop(), [turnAuthorizationRenewal]);
   const [harnessStartupPhase, setHarnessStartupPhase] = useState<HarnessStartupPhase | null>(null);
 
@@ -2747,8 +3003,18 @@ export function useChatSession(
   );
 
   const paidFallbackNotices = useRef(new Set<string>());
+  const hasLocalElicitationConsumer = !!options.onLocalElicitationEvent;
+  const {
+    handleDataPart: handleLocalElicitationDataPart,
+    disposeOwners: disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  } = usePlaygroundLocalElicitationStream(
+    chatSessionId,
+    options.onLocalElicitationEvent,
+  );
   const handleStreamDataPart = useCallback(
     (part: unknown) => {
+      if (handleLocalElicitationDataPart(part, chatSessionIdRef.current)) return;
       if (turnAuthorizationRenewal.accept(part)) return;
       const appToolEvent = appToolInvocationEvent(part);
       if (appToolEvent) {
@@ -2801,6 +3067,24 @@ export function useChatSession(
               data.reason,
             );
         }
+        return;
+      }
+      if (part && typeof part === "object" && "type" in part && part.type === "data-claudeInventory") {
+        const scope = claudeScope;
+        const expected = receiptTurnIdentityRef.current;
+        const parsed = claudeInventoryPartSchema.safeParse(part);
+        if (!scope || !parsed.success || expected?.claudeRawScope !== scope ||
+            expected.chatSessionId !== chatSessionIdRef.current) return;
+        const { turnId, claudeInventory: inventory } = parsed.data.data;
+        if (turnId !== expected.turnId) return;
+        setLiveTraceState(current => {
+          const turn = current.turns[turnId];
+          if (!turn) return current;
+          return {
+            ...current,
+            turns: { ...current.turns, [turnId]: { ...turn, claude: { scope, inventory } } },
+          };
+        });
         return;
       }
       if (!isTraceEventDataPart(part)) {
@@ -2945,6 +3229,11 @@ export function useChatSession(
           // on stream end) and the answer re-drives a fresh chat turn.
           const event = part.data;
           const store = useHostedMrtrStore.getState();
+          if (event.pluginModelOperation)
+            mrtrResumeOutcomes.settle(
+              event.pluginModelOperation.toolCallId,
+              event.kind === "resolved" ? event : undefined,
+            );
           if (event.kind === "resolved") {
             store.resolveContinuation(event.continuationId);
             if (event.pluginModelOperation) {
@@ -3029,7 +3318,7 @@ export function useChatSession(
           const accept = (receipt: PersistReceiptData) => {
             const expectedTurn = receiptTurnIdentityRef.current;
             if (receipt.chatSessionId !== chatSessionIdRef.current ||
-                (receipt.turnId && expectedTurn?.turnId && receipt.turnId !== expectedTurn.turnId)) return false;
+                (receipt.turnId && expectedTurn?.turnId && receipt.turnId !== expectedTurn.turnId && receipt.turnId !== expectedTurn.requestId)) return false;
             const prior = persistReceiptRef.current;
             if (receipt.outcome === "failed" && prior?.chatSessionId === receipt.chatSessionId &&
                 prior.turnId === receipt.turnId && (prior.outcome === "saved" || prior.outcome === "duplicate")) return false;
@@ -3077,6 +3366,9 @@ export function useChatSession(
         } else if (isHarnessSubagentStepDataPart(part)) {
           // A subagent's step, shown live on its Agent call's card.
           useHarnessAgentActivityStore.getState().applyStep(part.data);
+        } else if (isToolNotificationDataPart(part)) {
+          // A progress or log record a server sent while this tool call ran.
+          useToolNotificationStore.getState().apply(part.data);
         } else if (isHarnessToolOutputDataPart(part)) {
           // A running command's output, shown live on its activity row.
           useHarnessLiveOutputStore
@@ -3120,6 +3412,8 @@ export function useChatSession(
         receiptTurnIdentityRef.current = {
           chatSessionId: chatSessionIdRef.current,
           turnId: part.data.turnId,
+          claudeRawScope: claudeScope,
+          requestId: harnessStartupRequestRef.current,
         };
         persistReceiptRef.current = null;
         persistReceiptGenerationRef.current++;
@@ -3133,13 +3427,16 @@ export function useChatSession(
       setLiveTraceState((current) => applyLiveTraceEvent(current, part.data));
     },
     [
+      claudeScope,
       hostedProjectId,
       hostedHostId,
       hostedPresentationHostId,
       appState,
+      handleLocalElicitationDataPart,
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
+      mrtrResumeOutcomes,
     ],
   );
 
@@ -3167,7 +3464,7 @@ export function useChatSession(
     // sync its version baseline — or detach it — on the wrong conversation.
     if (receipt && (receipt.chatSessionId !== chatSessionIdRef.current ||
         (receipt.turnId && receiptTurnIdentityRef.current?.turnId &&
-         receipt.turnId !== receiptTurnIdentityRef.current.turnId))) {
+         receipt.turnId !== receiptTurnIdentityRef.current.turnId && receipt.turnId !== receiptTurnIdentityRef.current.requestId))) {
       return null;
     }
     return receipt;
@@ -3286,7 +3583,17 @@ export function useChatSession(
       savedModelIds,
     ],
   );
-  const composedModels = useMemo(() => [...baseModels, ...cursorCatalog.models], [baseModels, cursorCatalog.models]);
+  const claudeWebRows = useMemo(
+    () =>
+      harnessModelTarget?.harnessId === "claude-web"
+        ? claudeWebModelRows([...savedModelIds, initialModelId ?? "", preferredModelId ?? ""])
+        : [],
+    [harnessModelTarget?.harnessId, savedModelIds, initialModelId, preferredModelId],
+  );
+  const composedModels = useMemo(
+    () => withClaudeWebRows([...baseModels, ...cursorCatalog.models], claudeWebRows),
+    [baseModels, cursorCatalog.models, claudeWebRows],
+  );
   // A harness client offers only what its runtime can run; see
   // `harnessPickerModels`. Everything below (selection, fallback, the picker
   // and every caller that mirrors the selection back) reads this list. Under
@@ -3305,6 +3612,19 @@ export function useChatSession(
         { requireOrgKeys },
       ),
     [composedModels, baseModels, harnessId, harnessRuntimeVersion, requireOrgKeys],
+  );
+  // The same target, for the picker: `availableModels` is already locked for
+  // it, and passing it on keeps the picker honest if a caller mixes in rows.
+  const modelHarnessScope = useMemo<ModelSelectorHarnessScope>(
+    () => ({
+      targets: [
+        harnessId
+          ? { harnessId, runtimeVersion: harnessRuntimeVersion }
+          : null,
+      ],
+      purpose: "chat",
+    }),
+    [harnessId, harnessRuntimeVersion],
   );
 
   // Compatibility ids can name several providers; keep their hint in state so
@@ -3327,34 +3647,71 @@ export function useChatSession(
     [availableModels],
   );
   const environmentModel = hostedEnvironmentId ? options.inheritedEnvironmentModel : undefined;
+  const harnessFallback = useMemo(
+    () => harnessId ? harnessDefaultModel(
+      availableModels,
+      { harnessId, runtimeVersion: harnessRuntimeVersion },
+      preferredModelId,
+    ) : undefined,
+    [availableModels, harnessId, harnessRuntimeVersion, preferredModelId],
+  );
+  const useOpenCodeDefault = useMemo(() => {
+    if (harnessId !== "opencode" || pickedTarget === hostedTargetKeyValue ||
+        !harnessFallback || !isMCPJamProvidedModelMenuItem(harnessFallback)) return false;
+    const sharedId = savedLeadSelection?.modelId ?? selectedModelId;
+    if (!sharedId || (savedLeadSelection && savedLeadSelection.source !== "hosted") ||
+        (!savedLeadSelection && !availableModels.some((row) =>
+          row.id === sharedId && isMCPJamProvidedModelMenuItem(row)))) return false;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion ?? harnessPinnedVersion(harnessId) };
+    return harnessModelSupport({ ...target, modelId: sharedId }).status !== "supported" &&
+      harnessModelSupport({ ...target, modelId: String(harnessFallback.id) }).status === "supported";
+  }, [availableModels, harnessFallback, harnessId, harnessRuntimeVersion, hostedTargetKeyValue,
+    pickedTarget, savedLeadSelection, selectedModelId]);
+  // The lead preference is shared across Playground clients. If the new
+  // harness refuses that hosted model, use its ordinary fallback only when
+  // it can keep the turn on MCPJam's key. Explicit selections stay pinned.
+  const sharedLead = useMemo(() => {
+    if (useOpenCodeDefault) return undefined;
+    if (savedLeadSelection?.source !== "hosted" || !harnessId ||
+        pickedTarget === hostedTargetKeyValue) return savedLeadSelection;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion };
+    if (!harnessChoiceRefusalReason(savedLeadSelection, target, "chat")) return savedLeadSelection;
+    return harnessFallback && !harnessFallback.disabled && isMCPJamProvidedModelMenuItem(harnessFallback)
+      ? undefined : savedLeadSelection;
+  }, [savedLeadSelection, harnessId, harnessRuntimeVersion, pickedTarget,
+    hostedTargetKeyValue, harnessFallback, useOpenCodeDefault]);
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
-    (!initialModelId && !environmentModel ? savedLeadSelection : undefined);
+    (!initialModelId && !environmentModel ? sharedLead : undefined);
+  const isUsingOpenCodeDefault = useOpenCodeDefault && !savedSelection && !initialModelId && !environmentModel;
   const selectedModel = useMemo<ModelDefinition>(() => {
+    const lockedModel = (id: string) => {
+      const model = createLockedInitialModel(id);
+      return requireOrgKeys && !isRuntimeAccountModel(id) && !isClaudeWebModelId(id)
+        ? orgKeysDisallowedRow(model)
+        : model;
+    };
     if (savedSelection) {
       const candidates = initialModelId
         ? availableModels.filter((row) => String(row.id) === initialModelId &&
             (!pinnedModelProvider || row.provider === pinnedModelProvider))
         : availableModels;
-      return resolveCompareSelectionRow(savedSelection, candidates, hostedOrgModelConfig) ??
-        { ...createLockedInitialModel(savedSelection.modelId), disabledReason: "The saved model or connection is unavailable. Choose a model again." };
+      const resolved = resolveCompareSelectionRow(savedSelection, candidates, hostedOrgModelConfig);
+      if (resolved) return resolved;
+      return requireOrgKeys && savedSelection.source !== "org"
+        ? lockedModel(savedSelection.modelId)
+        : { ...createLockedInitialModel(savedSelection.modelId), disabledReason: "The saved model or connection is unavailable. Choose a model again." };
     }
     if (environmentModel?.modelId) {
       return resolveModelSelection(availableModels, environmentModel.modelId, null) ??
-        createLockedInitialModel(environmentModel.modelId);
+        lockedModel(environmentModel.modelId);
     }
     const fallback =
-      (harnessId
-        ? harnessDefaultModel(
-            availableModels,
-            { harnessId, runtimeVersion: harnessRuntimeVersion },
-            preferredModelId,
-          )
-        : undefined) ??
+      harnessFallback ??
       // A harness host lists the rows it can't run, disabled; none is a
       // default.
       getDefaultModel(
-        selectableModels.length > 0 || harnessId
+        selectableModels.length > 0 || harnessId || requireOrgKeys
           ? selectableModels
           : availableModels,
       ) ??
@@ -3392,6 +3749,7 @@ export function useChatSession(
           // stay unselectable.
           !model.disabled ||
           isRuntimeAccountModel(String(model.id)) ||
+          isClaudeWebModelId(String(model.id)) ||
           model.disabledReason === OUT_OF_CREDITS_MODEL_REASON ||
           isOrgPolicyLockReason(model.disabledReason),
       );
@@ -3399,27 +3757,32 @@ export function useChatSession(
     if (initialModelId) {
       return (
         resolveAvailableModel(initialModelId) ??
-        createLockedInitialModel(initialModelId)
+        lockedModel(initialModelId)
       );
     }
-    if (environmentModel || !selectedModelId) return fallback;
+    if (environmentModel || !selectedModelId || useOpenCodeDefault) return fallback;
     return resolveSelectableModel(selectedModelId) ?? fallback;
   }, [
     availableModels,
+    harnessFallback,
     harnessId,
-    harnessRuntimeVersion,
     initialModelId,
     leadProviderHint,
-    preferredModelId,
     pinnedModelProvider,
     requireOrgKeys,
     selectableModels,
     selectedModelId,
+    useOpenCodeDefault,
     savedSelection,
     environmentModel,
     hostedOrgModelConfig,
   ]);
-  const temperature = temperatureOverride ??
+  const defaultTemperatureEdit = !hostedScenarioId && isUsingOpenCodeDefault &&
+    openCodeDefaultTemperature?.target === hostedTargetKeyValue
+    ? openCodeDefaultTemperature.value
+    : undefined;
+  const requestTemperature = defaultTemperatureEdit ?? temperatureOverride;
+  const temperature = requestTemperature ??
     (savedSelection?.source !== "legacy" ? savedSelection?.settings?.temperature : undefined) ?? initialTemperature;
 
   // Reasoning effort, per model. The state holds only what this hook session
@@ -3486,13 +3849,17 @@ export function useChatSession(
     [effortKey, hostedTargetKeyValue, setPickedTarget, initialModelId, selectedModel, hostedOrgModelConfig],
   );
   const setTemperature = useCallback((value: number, userInitiated = false) => {
-    setTemperatureOverride(value);
+    if (userInitiated && isUsingOpenCodeDefault) {
+      setOpenCodeDefaultTemperature({ target: hostedTargetKeyValue, value });
+    } else {
+      setTemperatureOverride(value);
+      if (userInitiated) setPickedTarget(hostedTargetKeyValue);
+    }
     if (userInitiated) {
-      setPickedTarget(hostedTargetKeyValue);
       setEffortByModel((prev) => ({ ...prev, [effortKey]: undefined }));
       saveRememberedReasoningEffort(effortKey, undefined);
     }
-  }, [effortKey, hostedTargetKeyValue, setPickedTarget]);
+  }, [effortKey, hostedTargetKeyValue, isUsingOpenCodeDefault, setPickedTarget]);
   const setReasoningEffortForModel = useCallback(
     (model: ModelDefinition, effort: ModelReasoningEffort | undefined) => {
       const key = reasoningEffortMemoryKey(model);
@@ -3534,6 +3901,7 @@ export function useChatSession(
     // placeholder, and its default must not be written back as a choice.
     if (hostedOrgModelConfig?.pending) return false;
     if (savedSelection) return !selectedModel.disabled;
+    if (useOpenCodeDefault) return isUsingOpenCodeDefault;
     // Nothing to offer at all: the placeholder is not a choice either.
     if (selectedModel === NO_ORG_MODEL_PLACEHOLDER) return false;
     if (!selectedModelId) return true;
@@ -3551,6 +3919,8 @@ export function useChatSession(
     selectedModel,
     selectedModelId,
     savedSelection,
+    isUsingOpenCodeDefault,
+    useOpenCodeDefault,
   ]);
 
   // Whether the organization's AI key policy leaves this chat no model to
@@ -3573,11 +3943,13 @@ export function useChatSession(
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   });
   orgPolicySendRef.current = {
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   };
 
   const tokenCountSelectionKey = useMemo(() => {
@@ -3682,24 +4054,30 @@ export function useChatSession(
     !hostedScenarioId &&
     localHarnessExecution?.requested === true;
   const isHostedTransport = HOSTED_MODE || hostedRequiresWebChatApi || Boolean(hostedProjectId);
+  const directHarnessOwner = useMemo(() => isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
+    ? { projectId: hostedProjectId, harnessId, chatSessionId } : null, [isHostedTransport, isAuthenticated, hostedProjectId, harnessId, hostedScenarioId, chatSessionId]);
+  const {
+    reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner,
+    confirmOtherChatsChecked, confirming: confirmingOtherChatsChecked,
+  } = useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
   const requestChoice = useMemo(() => chatRequestSelection({
-    intent: effectiveSelectionIntent,
+    intent: defaultTemperatureEdit === undefined ? effectiveSelectionIntent : "picked",
     selection: savedSelection,
     model: selectedModel,
     orgConfig: hostedOrgModelConfig,
     allowLocal: !HOSTED_MODE,
     harnessId,
-    temperature: temperatureOverride,
+    temperature: requestTemperature,
     effortLevels: reasoningEffortOptions(selectedModel,
       reasoningEffortRouteForRow(selectedModel, hostedOrgModelConfig), reasoningEffortHarness),
     effort: fixedReasoningEffort !== undefined ? fixedReasoningEffort :
       effortKey in effortByModel ? effortByModel[effortKey] ?? null : undefined,
-  }), [effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
+  }), [defaultTemperatureEdit, effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
     shouldUseOrgAwareChatApi, fixedReasoningEffort, effortKey, effortByModel,
-    temperatureOverride, reasoningEffortHarness]);
+    requestTemperature, reasoningEffortHarness]);
   const requestChoiceRef = useRef(requestChoice);
   requestChoiceRef.current = requestChoice;
   const requestEffort = requestChoice.kind === "picked" && requestChoice.selection.source !== "legacy"
@@ -3873,15 +4251,16 @@ export function useChatSession(
         parsed?.limitKind === "total" || parsed?.limitKind === "concurrency"
           ? parsed.limitKind
           : undefined;
+      const bannerCode = formatErrorMessage(chatError.message)?.code;
+      // A User Testing tester is not the organization that pays.
+      if (!hostedScenarioId) trackChatBannerRefusal(bannerCode);
       notifyMCPJamLimitError({
         message: chatError.message,
         limitKind,
         ...(hostedScenarioId ? { surface: "scenario" as const } : {}),
         // Follow the banner's own reading, so an error that only quotes a
         // decline still opens the dialog the banner won't replace.
-        showsDeclinedCard:
-          formatErrorMessage(chatError.message)?.code ===
-          AUTO_TOPUP_DECLINED_CODE,
+        showsDeclinedCard: bannerCode === AUTO_TOPUP_DECLINED_CODE,
       });
       if (hostedProjectId) {
         void askStdioCommandApprovalForChatError(
@@ -3897,6 +4276,12 @@ export function useChatSession(
   const pendingWidgetModelContextRef = useRef<
     WidgetModelContextEntry[] | undefined
   >(undefined);
+  // The event the last admitted send in a session started from, or that a
+  // restored session's latest turn records (`loadChatSession`). Unlike widget
+  // context it is not drained: a continuation of that turn carries it too.
+  const turnEventAtTurnRef = useRef<{ chatSessionId: string; event: EventAtTurn } | null>(null);
+  // The App whose `ui/message` the last admitted send was, kept the same way.
+  const turnAppMessageRef = useRef<{ chatSessionId: string; app: AppMessageAtTurn } | null>(null);
   // Convex server ids resolved by the hosted preflight (`hostedEnsureServerIds`)
   // in `sendMessage`, consumed once by the (synchronous) transport body so the
   // hosted send carries real ids for ad-hoc/App servers, not display names.
@@ -3941,6 +4326,7 @@ export function useChatSession(
         ? { ...sendIdentity, selectedServers, requestChoice }
         : sendIdentity,
     ),
+    chatSessionId,
   );
   // Preparing a send waits on server-id preflight; a selection or model change
   // in that window refuses the send.
@@ -4068,11 +4454,12 @@ export function useChatSession(
         ...(isHostedDirectChat && pluginWorkspace
           ? {
               pluginWorkspace,
-              pluginContextReferences:
-                typeof options.pluginContextReferences === "function"
+              pluginContextReferences: !deliverWidgetContext
+                ? []
+                : typeof options.pluginContextReferences === "function"
                   ? options.pluginContextReferences(pluginWorkspace.workspaceId)
                   : options.pluginContextReferences ?? [],
-              ...pluginGlobalTurnFields(options.pluginGlobalContext?.()),
+              ...pluginGlobalTurnFields(options.pluginGlobalContext?.(), deliverWidgetContext),
             }
           : {}),
         ...(isHostedDirectChat
@@ -4085,6 +4472,9 @@ export function useChatSession(
         // and therefore only advertises `elicitation` — when it sees this.
         hostedElicitationVersion: HOSTED_ELICITATION_VERSION,
         hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+        ...(isHostedDirectChat && playgroundFormConsumer
+          ? { hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION }
+          : {}),
         // Handshake: tells the server this bundle can render a suspended MRTR
         // (`input_required`) round AND resume it (§12.5). The server only
         // registers the suspending collector — and therefore only takes the
@@ -4157,6 +4547,7 @@ export function useChatSession(
       api: chatApi,
       fetch: chatFetch,
       body: () => {
+        if (stoppedTurnBlockRef.current) throw new Error(stoppedTurnBlockRef.current);
         if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
         savedClientSendGuard.assertCurrent();
         if (requestChoiceRef.current.kind === "blocked") throw new Error(requestChoiceRef.current.reason);
@@ -4191,6 +4582,11 @@ export function useChatSession(
           rewindRef.current?.chatSessionId === chatSessionIdRef.current
             ? rewindRef.current.lineage
             : undefined;
+        // MCP Events agent tools, for the servers whose catalog says they
+        // declare Events right now.
+        const eventTools = eventAgentToolsRef.current?.snapshot(
+          eventToolServersRef.current,
+        );
         return {
           harnessStartupRequestId: harnessStartupRequestRef.current,
           ...(ownerRequestId
@@ -4219,6 +4615,9 @@ export function useChatSession(
               ? { reasoningEffort: requestEffort }
               : { temperature }),
           systemPrompt,
+          ...(!HOSTED_MODE && hasLocalElicitationConsumer
+            ? { localPlaygroundMrtrVersion: LOCAL_PLAYGROUND_MRTR_VERSION }
+            : {}),
           ...(shouldUseOrgAwareChatApi
             ? buildHostedBody()
             : {
@@ -4291,6 +4690,7 @@ export function useChatSession(
             : {}),
           requireToolApproval: requireToolApprovalRef.current,
           respectToolVisibility: respectToolVisibilityRef.current,
+          runUnloadedToolCalls: runUnloadedToolCallsRef.current ?? resumedRunUnloadedToolCallsRef.current,
           ...(modelVisibleMcpToolResultsRef.current !== undefined
             ? {
                 modelVisibleMcpToolResults:
@@ -4326,6 +4726,9 @@ export function useChatSession(
             : {}),
           ...(rewind ? { rewind } : {}),
           ...(comparePaneRef.current ? { comparePane: true } : {}),
+          ...(multiModelColumnRef.current
+            ? { multiModel: multiModelColumnRef.current }
+            : {}),
           // Preserve []: it explicitly disables the client's built-in tools.
           ...(builtInToolIdsRef.current !== undefined
             ? { builtInToolIds: builtInToolIdsRef.current }
@@ -4346,9 +4749,18 @@ export function useChatSession(
           ...(usePageToolsRef.current
             ? { pageTools: snapshotPageToolsForTurn() }
             : {}),
+          ...(eventTools ? { eventTools } : {}),
+          ...(turnEventAtTurnRef.current?.chatSessionId ===
+          chatSessionIdRef.current
+            ? { eventAtTurn: turnEventAtTurnRef.current.event }
+            : {}),
+          ...(turnAppMessageRef.current?.chatSessionId ===
+          chatSessionIdRef.current
+            ? { appMessageAtTurn: turnAppMessageRef.current.app }
+            : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
-          ...(widgetModelContext && widgetModelContext.length > 0
+          ...(deliverWidgetContext && widgetModelContext && widgetModelContext.length > 0
             ? { widgetModelContext }
             : {}),
         };
@@ -4369,6 +4781,7 @@ export function useChatSession(
     });
   }, [
     savedClientSendGuard,
+    stoppedTurnBlockRef,
     options.savedClientConfig,
     selectedModel,
     requestChoice,
@@ -4386,11 +4799,13 @@ export function useChatSession(
     systemPrompt,
     selectedServers,
     directVisibility,
+    playgroundFormConsumer,
     hostedProjectId,
     pluginWorkspace?.workspaceId,
     pluginWorkspace?.version,
     options.pluginContextReferences,
     options.pluginGlobalContext,
+    deliverWidgetContext,
     chatSessionId,
     hostedSelectedServerIds,
     hostedScenarioId,
@@ -4406,6 +4821,7 @@ export function useChatSession(
     getAzureBaseUrl,
     hostStyle,
     chatFetch,
+    hasLocalElicitationConsumer,
     // Local computer engine: rebuild the transport when the resolved engine or
     // consent token changes, so the header/body reflect a grant or toggle on
     // the very next turn.
@@ -4439,11 +4855,46 @@ export function useChatSession(
   const scopeStepUpResumeInFlightRef = useRef(false);
   const [signInReplayTick, setSignInReplayTick] = useState(0);
 
+  const decideChatAutoResume = (messages: UIMessage[]): {
+    resume: boolean;
+    heldBack?: AutoResumeStopReason;
+  } => {
+    const options = { messages: withoutForwardingGateParts(messages) };
+    if (
+      stoppedTurnBlockRef.current ||
+      harnessStopBlockedRef.current ||
+      lastStepHasPendingApproval(options)
+    ) {
+      return { resume: false };
+    }
+    if (
+      shouldAutoSendCompletedClientToolCalls(
+        options,
+        scopeStepUpResumeInFlightRef.current,
+      )
+    ) {
+      const lastFinish = lastFinishRef.current;
+      const reason = autoResumeStopReason({
+        ...options,
+        finishReason:
+          lastFinish?.chatSessionId === chatSessionIdRef.current
+            ? lastFinish.finishReason
+            : undefined,
+        maxSteps: DEFAULT_TURN_MAX_STEPS,
+      });
+      return reason ? { resume: false, heldBack: reason } : { resume: true };
+    }
+    return {
+      resume: lastAssistantMessageIsCompleteWithApprovalResponses(options),
+    };
+  };
+
   // useChat hook
   const {
     messages,
     sendMessage: baseSendMessage,
     stop,
+    clearError,
     status,
     error,
     setMessages: baseSetMessages,
@@ -4456,18 +4907,28 @@ export function useChatSession(
     experimental_throttle: 50,
     transport: proxyTransport,
     onData: handleStreamDataPart,
-    onError: (error) => { turnAuthorizationRenewal.stop(); handleChatError(error); },
+    onError: (error) => {
+      turnAuthorizationRenewal.stop();
+      disposeLocalElicitationOwners(chatSessionId);
+      mrtrResumeOutcomes.fail(error);
+      inlineFormOutcomes.fail(error);
+      handleChatError(error);
+    },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
     // the SDK's `finally` — after `setStatus({ status: "ready" })` but before
     // React renders that status — so a post-stream effect reading it on the
     // ready transition sees the final request's answer. Client-tool continuations
     // can start before that effect; receipts advance the cursor in onData.
-    onFinish: ({ isAbort, message, finishReason }) => {
+    onFinish: ({ isAbort, isError, isDisconnect, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
+      mrtrResumeOutcomes.finish(isAbort);
+      inlineFormOutcomes.finish(isAbort, message);
+      disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
         finishReason,
+        interrupted: isAbort || isError || isDisconnect,
       };
       baseSetMessages((current) =>
         timestampMessageById(current, message.id, Date.now()),
@@ -4514,6 +4975,41 @@ export function useChatSession(
             addToolOutput,
           });
         }
+        return;
+      }
+
+      // MCP Events agent tools: exact names, run by the Playground's events
+      // runtime. A turn always gets an output, or the stream would wait.
+      if (isEventAgentToolName(toolName)) {
+        // A call that changes a watch waits for the approval pill when the
+        // user turned on Require tool approval: the same predicate and the
+        // same per-turn value the server built the tool from. The approval
+        // response handler runs it.
+        if (
+          eventToolCallNeedsApproval(
+            toolName,
+            turnRequireToolApprovalRef.current,
+          )
+        ) {
+          return;
+        }
+        const executor = eventAgentToolsRef.current;
+        const output = executor
+          ? await executor.execute(
+              toolName,
+              pageToolCallId,
+              pageToolInput,
+              eventToolServersRef.current,
+            )
+          : {
+              content: [{ type: "text" as const, text: "MCP Events aren't available in this chat. Open the Events pane to use them." }],
+              isError: true,
+            };
+        addToolOutput({
+          tool: toolName,
+          toolCallId: pageToolCallId,
+          output,
+        } as Parameters<typeof addToolOutput>[0]);
         return;
       }
 
@@ -4654,34 +5150,13 @@ export function useChatSession(
     // by an automatic follow-up. Bounded like the agent surface: never past a
     // cut-off reply or a spent step budget, or a turn the server can no
     // longer serve is re-posted indefinitely (`autoResumeStopReason`).
-    sendAutomaticallyWhen: (incoming) => {
-      const options = { ...incoming, messages: withoutForwardingGateParts(incoming.messages) };
-      autoResumeHeldBackRef.current = null;
-      if (lastStepHasPendingApproval(options)) return false;
-      if (
-        shouldAutoSendCompletedClientToolCalls(
-          options,
-          scopeStepUpResumeInFlightRef.current,
-        )
-      ) {
-        const lastFinish = lastFinishRef.current;
-        const reason = autoResumeStopReason({
-          ...options,
-          finishReason:
-            lastFinish?.chatSessionId === chatSessionIdRef.current
-              ? lastFinish.finishReason
-              : undefined,
-          maxSteps: DEFAULT_TURN_MAX_STEPS,
-        });
-        if (reason && chatSessionIdRef.current) {
-          autoResumeHeldBackRef.current = {
-            chatSessionId: chatSessionIdRef.current,
-            reason,
-          };
-        }
-        return reason === null;
-      }
-      return lastAssistantMessageIsCompleteWithApprovalResponses(options);
+    sendAutomaticallyWhen: ({ messages }) => {
+      const decision = decideChatAutoResume(messages);
+      autoResumeHeldBackRef.current =
+        decision.heldBack && chatSessionIdRef.current
+          ? { chatSessionId: chatSessionIdRef.current, reason: decision.heldBack }
+          : null;
+      return decision.resume;
     },
   });
   const messagesRef = useRef(messages);
@@ -4691,18 +5166,24 @@ export function useChatSession(
   // routed through the shared defer/fulfill handler; a raw AI SDK approval
   // response would leave a no-execute page tool without a result.
   const addToolApprovalResponse = useMemo(() => {
+    // The SDK call the handler makes, so the wrapper can wait on it.
+    let applied: Promise<void> | undefined;
     const respond = createUiAwareApprovalResponseHandler({
       getMessages: () => messagesRef.current,
-      addToolApprovalResponse: sdkAddToolApprovalResponse,
+      addToolApprovalResponse: (approval) => {
+        applied = Promise.resolve(sdkAddToolApprovalResponse(approval));
+      },
       addToolOutput,
     });
-    return async (response: Parameters<typeof respond>[0]) => {
+    return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
+      if (stoppedTurnBlockRef.current) { toast.error(stoppedTurnBlockRef.current); return false; }
       if (isForwardingApprovalId(response.id)) {
         const result = await authFetch("/api/web/harness-forwarding/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: response.id, approved: response.approved }) });
-        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return; }
+        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return false; }
         const acknowledged: unknown = await result.json();
-        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return; }
-        return sdkAddToolApprovalResponse(response);
+        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return false; }
+        await sdkAddToolApprovalResponse(response);
+        return true;
       }
       const selection = restoredApprovalSelectionRef.current;
       if (reasoningEffortHarness && isHostedTransport && hostedEnsureServerIds &&
@@ -4717,12 +5198,55 @@ export function useChatSession(
           });
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Could not prepare the saved servers for this approval. Try approving again.");
-          return;
+          return false;
         }
       }
-      return respond(response);
+      // MCP Events agent tools are client-fulfilled: approving runs the call
+      // here and supplies its output; denying lets the server settle it.
+      const located = findPartByApprovalId(messagesRef.current, response.id);
+      if (located && isEventAgentToolName(located.toolName)) {
+        if (!response.approved) {
+          await sdkAddToolApprovalResponse(response);
+          return true;
+        }
+        const executor = eventAgentToolsRef.current;
+        const output = executor
+          ? await executor.execute(
+              located.toolName,
+              located.toolCallId,
+              located.input,
+              eventToolServersRef.current,
+            )
+          : {
+              content: [{ type: "text" as const, text: "MCP Events aren't available in this chat. Open the Events pane to use them." }],
+              isError: true,
+            };
+        addToolOutput({
+          tool: located.toolName,
+          toolCallId: located.toolCallId,
+          output,
+        } as Parameters<typeof addToolOutput>[0]);
+        return true;
+      }
+      // Only a call still waiting on this approval takes it; the SDK settles
+      // quietly for an id it no longer has, which would record a decision
+      // nothing applied.
+      if (located?.state !== "approval-requested") return false;
+      applied = undefined;
+      // An approved UI or page tool runs here and says whether it took the
+      // call; anything else goes to the SDK.
+      const fulfilled = respond(response);
+      const sent = applied as Promise<void> | undefined;
+      try {
+        if (fulfilled && !(await fulfilled)) return false;
+        await sent;
+      } catch {
+        toast.error("The approval couldn't be applied. Try again.");
+        return false;
+      }
+      return true;
     };
-  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
+  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef]);
 
   useEffect(() => {
     if (
@@ -4762,7 +5286,7 @@ export function useChatSession(
     const sessionId = chatSessionIdRef.current;
     if (
       !sessionId ||
-      options.authRecoveryPaused ||
+      options.authRecoveryPaused || stoppedTurnSendBlock ||
       scopeStepUpResumeInFlightRef.current
     )
       return;
@@ -4854,6 +5378,9 @@ export function useChatSession(
               scopeStepUpResume: {
                 continuationId: claimed.event.continuationId,
                 toolCallId: claimed.event.toolCallId,
+                ...(claimed.event.kind === "auth_required"
+                  ? { serverId: claimed.event.serverId }
+                  : {}),
               },
             }),
       },
@@ -4896,6 +5423,7 @@ export function useChatSession(
     signInReplayTick,
     pendingRecoveryRevision,
     options.authRecoveryPaused,
+    stoppedTurnSendBlock,
   ]);
 
   // Back/reload must restore waiting cards, and expiry must not depend on a callback.
@@ -5047,6 +5575,18 @@ export function useChatSession(
       round: HostedMrtrRound,
       responses: Record<string, MrtrElicitationResponse>,
     ) => {
+      // Refused before anything is sent, as `sendMessage` refuses, so no
+      // answer is recorded for a resume the transport would turn away. A
+      // throw keeps the round and its answers for a retry once a model is
+      // allowed.
+      const refuseIfPolicyBlocks = () => {
+        const orgPolicy = orgPolicySendRef.current;
+        if (!orgPolicy.blocked) return;
+        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys);
+        toast.error(refusal);
+        throw new Error(refusal);
+      };
+      refuseIfPolicyBlocks();
       const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
         messagesRef.current,
         round.operationLabel,
@@ -5062,20 +5602,34 @@ export function useChatSession(
         toast.error(
           "This chat no longer has the tool call that needed input, so the operation was cancelled.",
         );
-        return;
+        return false;
       }
       // Fire the turn without awaiting the whole stream: the round is answered
       // the moment the request is dispatched, and holding the dialog's
       // `responding` flag for the turn's lifetime would freeze the NEXT round's
-      // dialog behind a spinner. Stream failures surface through `onError`.
+      // dialog behind a spinner. Stream failures surface through `onError`;
+      // an owned answer's outcome waits for the turn through `applied`.
       if (round.pluginModelOperation) {
         let answer = ownedMrtrAnswers.current.get(round.key);
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
         {
           const responsesBlobId = await answer.prepare(responses);
-          void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
+          // The policy can change while the answer uploads.
+          refuseIfPolicyBlocks();
+          const body = buildOwnedMrtrChatResumeBody({
+            operation: round.pluginModelOperation,
+            serverId: round.serverId,
+            continuationId: round.continuationId,
+            round: round.round,
+            responsesBlobId,
+          });
+          return {
+            applied: mrtrResumeOutcomes.track(
+              round.pluginModelOperation.toolCallId,
+              () => baseSendMessage(undefined, { body }),
+            ),
+          };
         }
-        return;
       }
       void baseSendMessage(undefined, {
         body: buildMrtrChatResumeBody({
@@ -5088,10 +5642,12 @@ export function useChatSession(
       }).catch((error) => {
         console.warn("[hosted-mrtr] resume turn failed", error);
       });
+      return {};
     },
-    [baseSendMessage],
+    [baseSendMessage, mrtrResumeOutcomes],
   );
   mrtrResumeSenderRef.current = submitMrtrResume;
+  onMrtrRoundAnsweredRef.current = options.onMrtrRoundAnswered;
 
   // SEP-2350: hold chat-triggered scope step-ups for the duration of the turn.
   //
@@ -5239,6 +5795,7 @@ export function useChatSession(
   >(null);
 
   useEffect(() => {
+    inlineFormOutcomes.observe(messages);
     const persistent = messages.filter(
       (message) => !isTransientMessage(message),
     );
@@ -5260,7 +5817,7 @@ export function useChatSession(
     return () => {
       cancelled = true;
     };
-  }, [messages]);
+  }, [inlineFormOutcomes, messages]);
 
   const [previewWallTick, setPreviewWallTick] = useState(0);
 
@@ -5341,15 +5898,13 @@ export function useChatSession(
    * session originally ran, since they're fetched from currently-connected
    * servers.
    */
-  const requestPayloadHistory = useMemo<
-    LiveChatTraceRequestPayloadEntry[]
-  >(() => {
+  const { requestPayloadHistory, generatedPreview } = useMemo(() => {
     const live = liveTraceState.requestPayloadHistory;
     if (live.length > 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     if (!traceTranscriptFromUi || traceTranscriptFromUi.length === 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     // Host-executed built-ins (today: the six `browser_*` tools) are advertised
     // by the SERVER from the host's config, so they never appear in the
@@ -5386,18 +5941,17 @@ export function useChatSession(
       },
       options.builtInToolDefinitions,
     );
-    return [
-      {
-        turnId: "rehydrated",
-        promptIndex: 0,
-        stepIndex: 0,
-        payload: {
-          system: systemPrompt ?? "",
-          tools,
-          messages: traceTranscriptFromUi,
-        },
-      },
-    ];
+    const generatedPreview = {
+      system: systemPrompt ?? "",
+      tools,
+      messages: traceTranscriptFromUi,
+    };
+    return {
+      generatedPreview,
+      requestPayloadHistory: [
+        { turnId: "rehydrated", promptIndex: 0, stepIndex: 0, payload: generatedPreview },
+      ],
+    };
   }, [
     liveTraceState.requestPayloadHistory,
     liveTraceState.turns,
@@ -5429,6 +5983,25 @@ export function useChatSession(
     messages,
     onStaleHostedAccess: requestRefreshAccessVersion,
   });
+  // Under the snapshot's gate; a scenario chat's backend refuses App activity.
+  useAppActivityCapture({
+    enabled:
+      (HOSTED_MODE || hostedRequiresWebChatApi) &&
+      isAuthenticated &&
+      !hostedScenarioId,
+    ready: status !== "submitted" && status !== "streaming",
+    chatSessionId,
+    messages,
+    persistedSnapshotToolCallIds,
+  });
+
+  const discardRejectedTurn = useCallback(
+    (priorMessages: UIMessage[]) => {
+      baseSetMessages(priorMessages);
+      clearError();
+    },
+    [baseSetMessages, clearError],
+  );
 
   const setMessages = useCallback<
     React.Dispatch<React.SetStateAction<UIMessage[]>>
@@ -5495,6 +6068,23 @@ export function useChatSession(
     syncRestoredToolRenderOverrides,
   ]);
 
+  // The SDK status reaches React after admission. Hold a synchronous lease so
+  // manual and event sends cannot both enter that gap in the same conversation.
+  const activeSendSessions = useRef(new Set<string>());
+  const [, notifySendReleased] = useState(0);
+  const releaseActiveSend = useCallback((sessionId: string) => {
+    if (
+      activeSendSessions.current.delete(sessionId) &&
+      chatSessionIdRef.current === sessionId
+    )
+      notifySendReleased((revision) => revision + 1);
+  }, []);
+  const canStartTurn = useCallback(() =>
+    !scopeStepUpResumeInFlightRef.current &&
+    !activeSendSessions.current.has(chatSessionIdRef.current) &&
+    statusRef.current !== "submitted" && statusRef.current !== "streaming",
+  []);
+
   // Wrapped sendMessage that accepts FileUIPart[]
   const sendMessage = useCallback(
     (options: {
@@ -5508,10 +6098,17 @@ export function useChatSession(
       metadata?: Record<string, unknown>;
       pluginMessage?: PluginMessageIntent;
       isCurrent?: () => boolean;
+      prependMessages?: UIMessage[];
       pluginMentions?: PluginMentionSelection[];
       extraParts?: UIMessage["parts"];
       widgetModelContext?: WidgetModelContextEntry[];
+      eventAtTurn?: EventAtTurn;
+      appMessageAtTurn?: AppMessageAtTurn;
     }) => {
+      if (stoppedTurnBlockRef.current) {
+        toast.error(stoppedTurnBlockRef.current);
+        return Promise.resolve(false);
+      }
       if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
       const {
         text,
@@ -5520,8 +6117,11 @@ export function useChatSession(
         widgetModelContext,
         pluginMessage,
         isCurrent,
+        prependMessages,
         pluginMentions,
         extraParts,
+        eventAtTurn,
+        appMessageAtTurn,
       } = options;
 
       // SEP-2350 turn boundary: a new user turn spins up a fresh per-turn MCP
@@ -5535,7 +6135,7 @@ export function useChatSession(
       // (Only genuinely NEW user turns flow through this wrapper; in-turn
       // continuations — tool-approval responses, tool outputs — reuse the same
       // client and go through `addToolApprovalResponse`/`addToolOutput`.)
-      if (isCurrent && !isCurrent()) return Promise.resolve(false);
+      if (!canStartTurn() || (isCurrent && !isCurrent())) return Promise.resolve(false);
       if (hiddenEnvironmentActive && hostedHiddenEnvironment?.blockingError) {
         toast.error(hostedHiddenEnvironment.blockingError);
         return Promise.resolve(false);
@@ -5544,7 +6144,7 @@ export function useChatSession(
       // here, not only in the composer, so no caller can send around it.
       const orgPolicy = orgPolicySendRef.current;
       if (orgPolicy.blocked) {
-        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending));
+        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys));
         return Promise.resolve(false);
       }
       if (requestChoiceRef.current.kind === "blocked") {
@@ -5554,10 +6154,6 @@ export function useChatSession(
       savedClientSendGuard.begin();
       const sendIsCurrent = sendPreparationGuard.begin();
       chatToolCallRequestIdsRef.current.clear();
-      pendingWidgetModelContextRef.current =
-        widgetModelContext && widgetModelContext.length > 0
-          ? widgetModelContext
-          : undefined;
       // Resolves `true` once `baseSendMessage` has actually been invoked, and
       // `false` on every fail-closed path below. The preflight bails by
       // RETURNING (after surfacing its own toast), not by rejecting, so a caller
@@ -5585,6 +6181,10 @@ export function useChatSession(
         // during the preflight below would post this turn under an unrelated
         // session and ingest it into that transcript.
         const sessionAtSend = chatSessionIdRef.current;
+        let preparedServers: {
+          serverIds: string[];
+          serverNames: string[];
+        } | null = null;
         const browserProjectAtSend = browserProjectIdRef.current;
         // NEVER for an environment target. The environment's servers already
         // carry authoritative Convex ids and are re-resolved server-side; some
@@ -5607,8 +6207,6 @@ export function useChatSession(
             // to the NEW target, so sending would run a message composed for
             // one bundle against another. Fail closed and let the user resend.
             if (hostedTargetKeyRef.current !== targetAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat target changed while this message was being prepared. Send it again to run it against the current selection.",
               );
@@ -5619,20 +6217,16 @@ export function useChatSession(
             // while this message was being prepared, so the POST would land in
             // a transcript this message was never composed for. Fail closed.
             if (chatSessionIdRef.current !== sessionAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat changed while this message was being prepared. Send it again to run it in the current thread.",
               );
               return false;
             }
-            resolvedHostedServersRef.current = {
+            preparedServers = {
               serverIds: resolved.map((r) => r.serverId),
               serverNames: serverNamesSnapshot,
             };
           } catch (error) {
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
             toast.error(
               error instanceof Error
                 ? error.message
@@ -5644,8 +6238,6 @@ export function useChatSession(
         // A scenario's servers come from the scenario, not this selection.
         if (usesWebEngine && !hostedScenarioId && !hostedEnvironmentId && !hostedEnsureServerIds &&
             hostedSelectedServerIds.length !== serverNamesSnapshot.length) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error("Save the selected servers before sending this message.");
           return false;
         }
@@ -5660,8 +6252,6 @@ export function useChatSession(
             );
           }
         } catch (error) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error(
             error instanceof Error
               ? error.message
@@ -5669,11 +6259,18 @@ export function useChatSession(
           );
           return false;
         }
+        let admitted = false;
         try {
-          if (!sendIsCurrent() || (isCurrent && !isCurrent())) {
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
+          const stoppedTurnBlock = stoppedTurnBlockRef.current;
+          if (stoppedTurnBlock || !canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
+            if (stoppedTurnBlock) toast.error(stoppedTurnBlock);
             return false;
+          }
+          // History for this request, written only once the send is admitted.
+          // The session, target, and preparation checks above already ran.
+          // Appending grows the thread, so this does not fork the session.
+          if (prependMessages?.length) {
+            setMessages((prev) => [...prev, ...prependMessages]);
           }
           savedClientSendGuard.assertCurrent();
           const timestampedMetadata = withMessageTimestampMetadata(
@@ -5724,7 +6321,26 @@ export function useChatSession(
           const requestOptions = cancelSignIn
             ? { body: { scopeStepUpCancel: cancelSignIn } }
             : undefined;
+          // Set only once admitted: a send refused while it was prepared (a
+          // cancel, a thread change) must not clear or replace the next one's.
+          pendingWidgetModelContextRef.current =
+            widgetModelContext && widgetModelContext.length > 0
+              ? widgetModelContext
+              : undefined;
+          if (preparedServers)
+            resolvedHostedServersRef.current = preparedServers;
           appMessageTurnRef.current = pluginMessage !== undefined;
+          turnEventAtTurnRef.current = eventAtTurn
+            ? { chatSessionId: sessionAtSend, event: eventAtTurn }
+            : null;
+          // A value the backend would refuse is left out, never sent: the
+          // record is for export, and the chat must not fail on it.
+          const app = readAppMessageAtTurn(appMessageAtTurn);
+          turnAppMessageRef.current = app
+            ? { chatSessionId: sessionAtSend, app }
+            : null;
+          activeSendSessions.current.add(sessionAtSend);
+          admitted = true;
           let sent: Promise<void>;
           if (pluginMessage) {
             sent = baseSendMessage(
@@ -5752,6 +6368,8 @@ export function useChatSession(
           } else {
             sent = baseSendMessage({ text, ...extra }, requestOptions);
           }
+          const release = () => releaseActiveSend(sessionAtSend);
+          void Promise.resolve(sent).then(release, release);
           if (cancelClaim) {
             // The settle effect then clears the marker once the server's
             // finished part or the call's result arrived, and otherwise
@@ -5766,6 +6384,7 @@ export function useChatSession(
             void Promise.resolve(sent).then(settle, settle);
           }
         } catch (error) {
+          if (admitted) releaseActiveSend(sessionAtSend);
           pendingWidgetModelContextRef.current = undefined;
           resolvedHostedServersRef.current = null;
           throw error;
@@ -5777,7 +6396,11 @@ export function useChatSession(
       hostedHiddenEnvironment?.blockingError,
       hiddenEnvironmentActive,
       baseSendMessage,
+      canStartTurn,
+      releaseActiveSend,
+      setMessages,
       savedClientSendGuard,
+      stoppedTurnBlockRef,
       sendPreparationGuard,
       hostedEnsureServerIds,
       hostedSelectedServerIds,
@@ -5812,6 +6435,7 @@ export function useChatSession(
   const resetChat = useCallback(() => {
     skipNextForkDetectionRef.current = true;
     clearPendingSessionHydration();
+    resumedRunUnloadedToolCallsRef.current = undefined;
     resumedModelVisibleMcpToolResultsRef.current = undefined;
     resumedMcpToolResultImageRenderingRef.current = undefined;
     rewindRef.current = null;
@@ -5948,6 +6572,7 @@ export function useChatSession(
       },
     ) => {
       skipNextForkDetectionRef.current = true;
+      resumedRunUnloadedToolCallsRef.current = undefined;
       resumedModelVisibleMcpToolResultsRef.current = undefined;
       resumedMcpToolResultImageRenderingRef.current = undefined;
       rewindRef.current = null;
@@ -5958,6 +6583,13 @@ export function useChatSession(
       // `rewindToMessage`, so a caller can confirm ITS OWN id — not some
       // superseding session change — is the one that actually went live.
       // Existing callers that ignore the return value are unaffected.
+      // An approval belongs to its original session; copied history cannot authorize a tool.
+      const seed = messages.flatMap((message) => {
+        const parts = message.parts.filter((part) => !(isToolUIPart(part) &&
+          part.state === "approval-responded" && part.approval.approved));
+        if (parts.length === message.parts.length) return [message];
+        return parts.length ? [{ ...message, parts }] : [];
+      });
       const nextSessionId = generateId();
       const previousSessionHadBrowser =
         useActiveChatSessionStore.getState().browserSessionId ===
@@ -5975,9 +6607,9 @@ export function useChatSession(
               ],
               metadata: { source: "browser-fork-note" },
             },
-            ...messages,
+            ...seed,
           ]
-        : messages;
+        : seed;
       const hydrationPromise = queueSessionHydration({
         sessionId: nextSessionId,
         messages: branchMessages,
@@ -6035,6 +6667,117 @@ export function useChatSession(
    *   `sendMessage` preflight failed closed, having already surfaced its own
    *   error toast. Callers must stay silent and must not touch bookkeeping.
    */
+  type BranchSendOptions = Omit<{
+      messageId: string;
+      text: string;
+      files?: Array<{
+        type: "file";
+        mediaType: string;
+        filename?: string;
+        url: string;
+      }>;
+      metadata?: Record<string, unknown>;
+      /**
+       * Runs immediately before the branch is minted, and ONLY then — every
+       * refusal above this point returns without calling it.
+       *
+       * Callers detach from the resumed thread here (baseline, pending
+       * selection, `resumedVersion`, the conversation URL). That has to happen
+       * before the branch's turn starts, or the post-stream conflict check
+       * captures a baseline naming the ORIGINAL thread. But doing it in the
+       * caller *before* `rewindToMessage` meant a refusal left the session id
+       * unchanged with its optimistic-concurrency guard already torn down: the
+       * next ordinary send then rewrote the original's row carrying no
+       * `expectedVersion`, silently clobbering turns another tab or device had
+       * added. Deferring to this hook keeps the teardown and the branch
+       * atomic — refuse early and the thread is untouched.
+       */
+      onBeforeBranch?: () => void;
+    }, "messageId">;
+  // Mints a branch holding `prefix`, records where it came from, and sends the
+  // new message into it. Shared by message edits and multi-model columns.
+  const forkAndSend = useCallback(
+    async (
+      prefix: UIMessage[],
+      lineageMessageId: string,
+      reason: ChatRewind["reason"],
+      options: BranchSendOptions &
+        Parameters<UseChatSessionReturn["branchFromThread"]>[0],
+      /** Restored Apps data for tool calls the branch copies. */
+      toolRenderOverrides?: Record<string, ToolRenderOverride>,
+    ): Promise<{ previousChatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
+      const previousChatSessionId = chatSessionIdRef.current;
+
+      // Past every refusal that leaves the thread untouched — safe to detach.
+      options.onBeforeBranch?.();
+
+      const branchSessionId = await startChatWithMessages(prefix, {
+        resetReason: "fork",
+        toolRenderOverrides,
+      });
+
+      // An awaited resolve is not proof of commit: clearPendingSessionHydration
+      // resolves a SUPERSEDED hydration too. If anything switched sessions in
+      // that window, the live id is either still the original or some third
+      // session an interloper installed — sending into either corrupts a row
+      // that has nothing to do with this branch. Refuse instead.
+      if (!(await waitForOwner.current()) || chatSessionIdRef.current !== branchSessionId) {
+        return null;
+      }
+
+      rewindRef.current = {
+        chatSessionId: branchSessionId,
+        lineage: {
+          parentChatSessionId: previousChatSessionId,
+          rewoundFromMessageId: lineageMessageId,
+          reason,
+        },
+      };
+
+      // Read through the ref, NOT the closure: the `sendMessage` captured
+      // before the await belongs to the pre-branch `Chat` instance and would
+      // send the original untruncated history. See `sendMessageRef`.
+      // Awaited, not fire-and-forget. `sendMessage` runs its own async preflight
+      // (hosted server-id resolution) that can fail CLOSED — it surfaces its own
+      // toast and returns without ever calling `baseSendMessage` — and by then
+      // the branch has already been minted. Returning success before that
+      // settles gave the user "New branch created" plus a server-resolution
+      // error, sitting on a truncated prefix whose turn never ran and with the
+      // original detached: exactly the orphan branch the pre-mint readiness
+      // checks exist to prevent.
+      //
+      // Note the fail-closed paths RESOLVE rather than reject, so awaiting alone
+      // proves nothing — hence the boolean. The try/catch covers the remaining
+      // case where the underlying send throws, which would otherwise escape as
+      // an unhandled rejection.
+      let dispatched = false;
+      try {
+        dispatched = await sendMessageRef.current({
+          text: options.text,
+          files: options.files,
+          metadata: options.metadata,
+          pluginMentions: options.pluginMentions,
+          extraParts: options.extraParts,
+          widgetModelContext: options.widgetModelContext,
+          eventAtTurn: options.eventAtTurn,
+          appMessageAtTurn: options.appMessageAtTurn,
+          isCurrent: options.isCurrent,
+        });
+      } catch {
+        options.onDispatchRefused?.();
+        return null;
+      }
+      if (!dispatched) {
+        options.onDispatchRefused?.();
+        return null;
+      }
+
+      return { previousChatSessionId };
+    },
+    [startChatWithMessages, stoppedTurnBlockRef, waitForOwner],
+  );
+
   const rewindToMessage = useCallback(
     async (options: {
       messageId: string;
@@ -6079,68 +6822,45 @@ export function useChatSession(
       if (targetIndex < 0) {
         return null;
       }
-
-      const previousChatSessionId = chatSessionIdRef.current;
-      const prefix = messagesRef.current.slice(0, targetIndex);
-
-      // Past every refusal that leaves the thread untouched — safe to detach.
-      options.onBeforeBranch?.();
-
-      const branchSessionId = await startChatWithMessages(prefix, {
-        resetReason: "fork",
-      });
-
-      // An awaited resolve is not proof of commit: clearPendingSessionHydration
-      // resolves a SUPERSEDED hydration too. If anything switched sessions in
-      // that window, the live id is either still the original or some third
-      // session an interloper installed — sending into either corrupts a row
-      // that has nothing to do with this branch. Refuse instead.
-      if (chatSessionIdRef.current !== branchSessionId) {
-        return null;
-      }
-
-      rewindRef.current = {
-        chatSessionId: branchSessionId,
-        lineage: {
-          parentChatSessionId: previousChatSessionId,
-          rewoundFromMessageId: options.messageId,
-          reason: "message_edit",
-        },
-      };
-
-      // Read through the ref, NOT the closure: the `sendMessage` captured
-      // before the await belongs to the pre-branch `Chat` instance and would
-      // send the original untruncated history. See `sendMessageRef`.
-      // Awaited, not fire-and-forget. `sendMessage` runs its own async preflight
-      // (hosted server-id resolution) that can fail CLOSED — it surfaces its own
-      // toast and returns without ever calling `baseSendMessage` — and by then
-      // the branch has already been minted. Returning success before that
-      // settles gave the user "New branch created" plus a server-resolution
-      // error, sitting on a truncated prefix whose turn never ran and with the
-      // original detached: exactly the orphan branch the pre-mint readiness
-      // checks exist to prevent.
-      //
-      // Note the fail-closed paths RESOLVE rather than reject, so awaiting alone
-      // proves nothing — hence the boolean. The try/catch covers the remaining
-      // case where the underlying send throws, which would otherwise escape as
-      // an unhandled rejection.
-      let dispatched = false;
-      try {
-        dispatched = await sendMessageRef.current({
-          text: options.text,
-          files: options.files,
-          metadata: options.metadata,
-        });
-      } catch {
-        return null;
-      }
-      if (!dispatched) {
-        return null;
-      }
-
-      return { previousChatSessionId };
+      return forkAndSend(
+        messagesRef.current.slice(0, targetIndex),
+        options.messageId,
+        "message_edit",
+        options,
+      );
     },
-    [startChatWithMessages],
+    [forkAndSend],
+  );
+
+  /**
+   * Continues a column opened alone from a multi-model session as a new chat:
+   * the whole transcript is copied into a branch so the session itself stays
+   * as it was. The lineage names the last message kept.
+   */
+  const branchFromThread = useCallback(
+    async (
+      options: Parameters<UseChatSessionReturn["branchFromThread"]>[0],
+    ): Promise<{ previousChatSessionId: string } | null> => {
+      if (
+        statusRef.current === "submitted" ||
+        statusRef.current === "streaming"
+      ) {
+        return null;
+      }
+      const transcript = messagesRef.current;
+      const last = transcript[transcript.length - 1];
+      if (!last) return null;
+      // The branch copies the whole transcript, so its Apps keep the raw
+      // results and widget snapshots the column restored.
+      return forkAndSend(
+        [...transcript, ...(options.prependMessages ?? [])],
+        last.id,
+        "multi_model_column",
+        options,
+        restoredToolRenderOverridesRef.current,
+      );
+    },
+    [forkAndSend],
   );
 
   /**
@@ -6192,6 +6912,7 @@ export function useChatSession(
         toolRenderOverrides?: Record<string, ToolRenderOverride>;
       },
     ): Promise<{ chatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
       const forkSessionId = await startChatWithMessages(messages, {
         resetReason: "fork",
         toolRenderOverrides: options?.toolRenderOverrides,
@@ -6203,7 +6924,7 @@ export function useChatSession(
         ? { chatSessionId: forkSessionId }
         : null;
     },
-    [startChatWithMessages],
+    [startChatWithMessages, stoppedTurnBlockRef],
   );
 
   const loadChatSession = useCallback(
@@ -6217,6 +6938,7 @@ export function useChatSession(
           reasoningEffort?: string;
           requireToolApproval?: boolean;
           respectToolVisibility?: boolean;
+          runUnloadedToolCalls?: boolean;
           modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
           mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
           selectedServers?: string[];
@@ -6366,6 +7088,7 @@ export function useChatSession(
         if (session.resumeConfig?.respectToolVisibility !== undefined) {
           setRespectToolVisibility(session.resumeConfig.respectToolVisibility);
         }
+        resumedRunUnloadedToolCallsRef.current = session.resumeConfig?.runUnloadedToolCalls;
         resumedModelVisibleMcpToolResultsRef.current =
           session.resumeConfig?.modelVisibleMcpToolResults;
         resumedMcpToolResultImageRenderingRef.current =
@@ -6379,8 +7102,18 @@ export function useChatSession(
       restoredApprovalSelectionRef.current = Array.isArray(session.resumeConfig?.selectedServers)
         ? { sessionId: session.chatSessionId, serverNames: [...session.resumeConfig.selectedServers] }
         : null;
+      // A continuation of the restored latest turn (after a tool approval, say)
+      // carries that turn's event, never one this tab sent before the restore.
+      const latestTurn = hydratedTurnTraces?.reduce<HydratedTurnTrace | undefined>(
+        (latest, trace) => (!latest || trace.promptIndex >= latest.promptIndex ? trace : latest),
+        undefined,
+      );
+      turnEventAtTurnRef.current = latestTurn?.eventAtTurn
+        ? { chatSessionId: session.chatSessionId, event: latestTurn.eventAtTurn }
+        : null;
       skipNextForkDetectionRef.current = true;
       rewindRef.current = null;
+      for (const override of Object.values(overrides)) override.restoredChat = true;
       await queueSessionHydration({
         sessionId: session.chatSessionId,
         messages: uiMessages,
@@ -6414,7 +7147,7 @@ export function useChatSession(
   const executionRespectToolVisibility = executionConfig?.respectToolVisibility;
   useEffect(() => {
     if (!isExecutionConfigControlled) return;
-    setSystemPrompt(executionSystemPrompt ?? DEFAULT_SYSTEM_PROMPT);
+    setSystemPrompt(executionSystemPrompt ?? "");
   }, [isExecutionConfigControlled, executionSystemPrompt, setSystemPrompt]);
 
   useEffect(() => {
@@ -6434,6 +7167,23 @@ export function useChatSession(
     setRespectToolVisibility(executionRespectToolVisibility ?? true);
   }, [isExecutionConfigControlled, executionRespectToolVisibility]);
 
+  // Only auth and scope rerun this effect. The id, not the user object, since
+  // AuthKit hands back a new object for the same member on refresh; and the
+  // reset helpers through a ref, since opening a conversation swaps the chat
+  // and with it their identities. Each rerun briefly clears the bootstrap and
+  // unmounts what it gates, Sessions included.
+  const bootstrapResetRef = useRef({
+    clearPendingSessionHydration,
+    setMessages,
+    syncResumedVersion,
+    syncRestoredToolRenderOverrides,
+  });
+  bootstrapResetRef.current = {
+    clearPendingSessionHydration,
+    setMessages,
+    syncResumedVersion,
+    syncRestoredToolRenderOverrides,
+  };
   // Auth headers setup - reset chat after auth changes to ensure transport has correct headers
   useEffect(() => {
     let active = true;
@@ -6506,7 +7256,7 @@ export function useChatSession(
         const hasResolvedBefore = hasResolvedAuthHeadersRef.current;
         const resolvedMemberId =
           resolvedAuthHeaders && authIsMemberRef.current
-            ? workOsUser?.id
+            ? workOsUserId
             : undefined;
         // Token rotation updates transport headers, but must not discard the
         // same member's transcript or detach its pending authorization call.
@@ -6536,12 +7286,13 @@ export function useChatSession(
         ) {
           invalidateChatHistoryPrefetch();
           skipNextForkDetectionRef.current = true;
-          clearPendingSessionHydration();
+          const reset = bootstrapResetRef.current;
+          reset.clearPendingSessionHydration();
           setChatSessionId(generateId());
-          setMessages([]);
+          reset.setMessages([]);
           setPersistedSnapshotToolCallIds([]);
-          syncResumedVersion(null);
-          syncRestoredToolRenderOverrides({});
+          reset.syncResumedVersion(null);
+          reset.syncRestoredToolRenderOverrides({});
           onResetRef.current?.("auth-bootstrap");
         }
 
@@ -6579,11 +7330,7 @@ export function useChatSession(
     hostedProjectId,
     isAuthenticated,
     isHostedGuest,
-    workOsUser,
-    clearPendingSessionHydration,
-    setMessages,
-    syncResumedVersion,
-    syncRestoredToolRenderOverrides,
+    workOsUserId,
   ]);
 
   // Fetch tools metadata
@@ -6812,15 +7559,6 @@ export function useChatSession(
       !hostedHiddenEnvironment?.blockingError);
   const isStreaming = status === "streaming" || status === "submitted";
 
-  // The blocked tool call cannot outlive the stream: when it ends (finished,
-  // stopped, or errored) the server has already resolved every outstanding
-  // elicitation to `cancel`, so any dialog still open is answering into a dead
-  // rendezvous. Drop them instead of letting the user submit into the void.
-  useEffect(() => {
-    if (isStreaming) return;
-    setPendingElicitations((queue) => (queue.length > 0 ? [] : queue));
-  }, [isStreaming]);
-
   const ownedElicitations = useOwnedChatElicitations({
     enabled:
       isAuthenticated && (HOSTED_MODE || hostedRequiresWebChatApi),
@@ -6850,9 +7588,11 @@ export function useChatSession(
               : "That request was already resolved.",
           );
         }
+        return result.ok;
       } catch (error) {
         console.warn("[elicitation] respond failed", error);
         toast.error("Couldn't send your response. The request will time out.");
+        return false;
       } finally {
         setElicitationResponding(false);
       }
@@ -6872,9 +7612,9 @@ export function useChatSession(
    * a suspended operation's stream always ends while its round is pending.)
    */
   const { canStopApproval, stopApproval, stopActiveTurn, stopping: stoppingHarness, stopFailed } = useHarnessApprovalStop({
-    owner: isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
-      ? { projectId: hostedProjectId, harnessId, chatSessionId }
-      : null,
+    owner: directHarnessOwner,
+    localConsentRevoked: localHarnessExecution?.consentRevoked === true,
+    consentRevokedError: formatErrorMessage(error)?.code === LOCAL_FOLDER_CONSENT_REVOKED,
     dispatchBlocked: harnessStopBlockedRef,
     messages,
     setMessages,
@@ -6887,6 +7627,11 @@ export function useChatSession(
     const requestId = harnessStartupRequestRef.current;
     if (requestId && (status === "submitted" || status === "streaming")) {
       void stopActiveTurn(requestId);
+      if (directHarnessOwner && workOsUserId) {
+        const { projectId, chatSessionId } = directHarnessOwner;
+        void recoverStoppedTurn({ subject: workOsUserId, projectId, chatSessionId }, requestId)
+          .catch((error: unknown) => reportCaught(error, { source: "interrupted_chat_persistence" }));
+      }
     }
     turnAuthorizationRenewal.stop();
       harnessStartupRequestRef.current = null;
@@ -6896,10 +7641,37 @@ export function useChatSession(
     const store = useHostedMrtrStore.getState();
     for (const round of store.rounds) void store.cancel(round.key);
     stop();
-  }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn]);
+  }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn, directHarnessOwner, recoverStoppedTurn, workOsUserId]);
+
+  const readAppMessageReplyState = (): AppMessageReplyState => {
+    // Auth recovery claims its turn in an effect, before the SDK can
+    // publish "submitted". Read its lock when dispatch checks readiness.
+    if (scopeStepUpResumeInFlightRef.current) return "busy";
+
+    const lastFinish = lastFinishRef.current;
+    const finishedHere = lastFinish?.chatSessionId === chatSessionId;
+    if (
+      status === "error" ||
+      (!isStreaming && finishedHere && lastFinish.interrupted)
+    ) {
+      return "interrupted";
+    }
+    // The SDK can publish "ready" between linked tool requests.
+    return isStreaming ||
+      activeSendSessions.current.has(chatSessionId) ||
+      canStopApproval ||
+      lastStepHasPendingApproval({ messages }) ||
+      (finishedHere &&
+        (decideChatAutoResume(messages).resume ||
+          lastStepClientToolCalls(messages).some(
+            (part) => part.state === "input-available",
+          )))
+      ? "busy"
+      : "ready";
+  };
 
   const submitBlocked =
-    stoppingHarness || stopFailed ||
+    Boolean(stoppedTurnSendBlock) || stoppingHarness || stopFailed ||
     disableForAuthentication ||
     isAuthLoading ||
     authHeadersNotReady ||
@@ -6923,23 +7695,66 @@ export function useChatSession(
       setHarnessStartupPhase(null);
       turnAuthorizationRenewal.stop();
       harnessStartupRequestRef.current = null;
+      // The server cancels pending elicitations when their stream ends.
+      setPendingElicitations((queue) => (queue.length > 0 ? [] : queue));
     }
   }, [status]);
   useEffect(() => {
+    setActiveChatSessionId(chatSessionId);
     setHarnessStartupPhase(null);
     turnAuthorizationRenewal.stop();
-      harnessStartupRequestRef.current = null;
-  }, [chatSessionId]);
+    harnessStartupRequestRef.current = null;
+    return () => {
+      setActiveChatSessionId(null);
+      disposeLocalElicitationOwners(chatSessionId);
+    };
+  }, [
+    chatSessionId,
+    disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  ]);
+
+  // What the Send would run against (`buildHostedBody`), for a hosted chat on
+  // a client or an environment. A plugin chat's hidden environment is left out.
+  const harnessBoxPreparation: HarnessBoxPreparationRequest | null =
+    HOSTED_MODE && isAuthenticated && hostedProjectId && !hostedScenarioId &&
+    isHarness(harnessId) &&
+    messages.length === 0 && !options.comparePane && !hiddenEnvironmentActive &&
+    (hostedExecutionTarget || hostedHostId)
+      ? {
+          chatSessionId,
+          body: {
+            projectId: hostedProjectId,
+            chatSessionId,
+            selectedServerIds: hostedSelectedServerIds,
+            model: selectedModel,
+            ...(requestChoice.kind === "picked"
+              ? { modelSelection: requestChoice.selection }
+              : {}),
+            ...(hostedExecutionTarget
+              ? {
+                  executionTarget: hostedExecutionTarget,
+                  ...(hostedEnvironmentId && hostedEnvironmentOverrides
+                    ? { environmentOverrides: hostedEnvironmentOverrides }
+                    : {}),
+                }
+              : { hostId: hostedHostId }),
+          },
+        }
+      : null;
 
   return {
+    harnessBoxPreparation,
     harnessStartupPhase: status === "submitted" || status === "streaming" ? harnessStartupPhase : null,
     // Chat state
     messages,
     setMessages,
     rewindToMessage,
+    branchFromThread,
     sendMessage,
     stop: stopChat,
     canStopApproval,
+    readAppMessageReplyState,
     status,
     error,
     autoResumeNotice,
@@ -6949,11 +7764,13 @@ export function useChatSession(
     selectedModel,
     setSelectedModel,
     isSelectedModelResolved,
+    isUsingOpenCodeDefault,
     selectedModelIds,
     setSelectedModelIds,
     multiModelEnabled,
     setMultiModelEnabled,
     availableModels,
+    modelHarnessScope,
     // The authorized catalog before this session's harness filter, so another
     // client's Compare column can apply its own (`resolvePlaygroundClientColumn`).
     catalogModels: composedModels,
@@ -7005,9 +7822,11 @@ export function useChatSession(
     addToolApprovalResponse,
 
     // Actions
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
+    recoverStoppedChat,
     loadChatSession,
     syncResumedVersion,
     consumePersistReceipt,
@@ -7021,6 +7840,14 @@ export function useChatSession(
 
     // Live trace state
     liveTraceEnvelope,
+    claudeRaw: options.claudeRawScope !== undefined ? {
+      entries: liveTraceState.requestPayloadHistory,
+      turns: liveTraceState.turnOrder.map(turnId => {
+        const claude = liveTraceState.turns[turnId]?.claude;
+        return { turnId, inventory: claude && claude.scope === claudeScope ? claude.inventory : undefined };
+      }),
+      generatedPreview,
+    } : undefined,
     requestPayloadHistory,
     hasTraceSnapshot,
     hasLiveTimelineContent,
@@ -7039,7 +7866,22 @@ export function useChatSession(
     // Computed state
     isStreaming,
     disableForAuthentication,
+    stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked,
+    submitBlockReason: submitBlocked
+      ? stoppedTurnSendBlock ||
+        (disableForAuthentication
+          ? "Sign in to send messages in this chat."
+          : stoppingHarness || stopFailed
+            ? "Check that the previous reply stopped before sending another message."
+            : orgPolicyPending || isAuthLoading || authHeadersNotReady || hostedContextNotReady
+              ? "Wait for this chat to finish loading."
+              : orgPolicyBlocksSend
+                ? "Choose a model your organization allows."
+                : "Choose a model this client can use.")
+      : undefined,
     inputDisabled,
     hiddenEnvironmentActive,
   };

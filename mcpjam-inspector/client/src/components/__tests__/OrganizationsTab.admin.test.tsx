@@ -76,6 +76,16 @@ vi.mock("@/hooks/useOrganizations", async () => {
   };
 });
 
+vi.mock("@/hooks/useCredentialExportPolicy", () => ({
+  useCredentialExportPolicy: () => ({
+    exportPolicy: "deny",
+    isLoading: false,
+    error: null,
+    isSaving: false,
+    setExportPolicy: vi.fn(),
+  }),
+}));
+
 vi.mock("@/hooks/useImageUpload", () => ({
   useImageUpload: () => mockUploadImage,
 }));
@@ -511,6 +521,40 @@ describe("OrganizationsTab member management", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("lets a non-admin member read Security, and nothing else", () => {
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [{ ...organization, myRole: "member" }],
+      isLoading: false,
+    });
+
+    const { unmount } = render(
+      <OrganizationsTab organizationId="org-1" section="security" />,
+    );
+    expect(screen.getByRole("heading", { name: "Security" })).toBeVisible();
+    expect(screen.getByTestId("org-credential-export-toggle")).toBeDisabled();
+    expect(
+      screen.getByText("Only organization owners and admins can change this."),
+    ).toBeVisible();
+    expect(screen.queryByText("Access restricted")).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <OrganizationsTab organizationId="org-1" section="data-management" />,
+    );
+    expect(screen.getByText("Access restricted")).toBeInTheDocument();
+  });
+
+  it("gives an admin the Security switch", () => {
+    render(<OrganizationsTab organizationId="org-1" section="security" />);
+
+    expect(screen.getByTestId("org-credential-export-toggle")).toBeEnabled();
+    expect(
+      screen.queryByText(
+        "Only organization owners and admins can change this.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows members section for non-admin members without admin controls", () => {
     currentUserEmail = "member@example.com";
     mockUseOrganizationQueries.mockReturnValue({
@@ -629,6 +673,72 @@ describe("OrganizationsTab member management", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the sign-in prompt and captures the billing return path for a Convex-authenticated guest without a WorkOS user", async () => {
+    const { clearAppSignInReturnPath, readAppSignInReturnPath } =
+      await import("@/lib/app-signin-return-path");
+    clearAppSignInReturnPath();
+    window.history.replaceState({}, "", "/organizations/org-1/billing");
+    const signIn = vi.fn();
+
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    mockUseAuth.mockReturnValue({
+      user: null,
+      isLoading: false,
+      signIn,
+    });
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [],
+      isLoading: false,
+    });
+
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+
+    expect(mockUseOrganizationQueries).toHaveBeenCalledWith({
+      isAuthenticated: false,
+    });
+    expect(
+      screen.getByText("Sign in to manage organizations"),
+    ).toBeInTheDocument();
+    expect(mockUseOrganizationBilling).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(readAppSignInReturnPath()).toBe("/organizations/org-1/billing");
+    expect(signIn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({
+          mcpjamPermalinkReturn: expect.any(String),
+        }),
+      }),
+    );
+    clearAppSignInReturnPath();
+  });
+
+  it("waits on WorkOS auth loading before flashing the organization sign-in prompt", () => {
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    mockUseAuth.mockReturnValue({
+      user: null,
+      isLoading: true,
+      signIn: vi.fn(),
+    });
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [],
+      isLoading: false,
+    });
+
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+
+    expect(screen.getByText("Completing sign-in...")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Sign in to manage organizations"),
+    ).not.toBeInTheDocument();
   });
 
   it("shows pending seat payment only inside the members admin area", async () => {

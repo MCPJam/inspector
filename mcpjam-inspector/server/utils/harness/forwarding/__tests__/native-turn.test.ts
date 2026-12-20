@@ -1,6 +1,7 @@
 import { setManagerOrganization, setManagerResourceHostConfig, setManagerResourceSnapshots } from "../../../mcp-connections";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCPClientManager } from "@mcpjam/sdk";
+import type { HarnessOwnerRef } from "../../harness-session-state.js";
 import { unsealHarnessProxyToken } from "../../harness-proxy-policy-seal";
 import { nativeRpcLogScope } from "../native-rpc-logs";
 import { attributeCursorToolCall, toAcpMcpServers } from "../../mcp-config";
@@ -265,6 +266,91 @@ describe("session-stable forwarding", () => {
     expect(sealed).not.toHaveProperty("profile");
     await first.stop();
     await second.stop();
+  });
+
+  it("seals the Eval evidence decision returned by the session bind", async () => {
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({
+        ok: true,
+        bound: true,
+        laneId: "lane",
+        handles: { server: "lane-session-handle" },
+        harnessEvidence,
+      })),
+    );
+    const prepared = await prepareNativeForwarding({
+      owners: [account],
+      origin: "https://forward.example",
+      expiresAt: Date.now() + 60_000,
+      turnId: "grant-turn-eval",
+      strategy: { plane: "web-authorized", mode: "relay" },
+      authHeader: "private-user-bearer",
+      writer: { write: vi.fn() },
+      session: {
+        owner: {
+          ownerType: "eval-case",
+          projectId: "project-1",
+          harnessId: "claude-code",
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalRunId: "run-1",
+          evalHostConfigId: "host-config-1",
+          modelId: "anthropic/m",
+        } satisfies HarnessOwnerRef,
+        leaseId: "lease-eval",
+        turnId: "lane-turn-eval",
+      },
+    });
+
+    const sealed = unsealHarnessProxyToken(
+      prepared.mcpJson.mcpServers.server.headers!["X-MCPJam-Forwarding-Context"],
+      "server",
+    );
+    expect(sealed?.harnessEvidence).toEqual(harnessEvidence);
+    await prepared.stop();
+  });
+
+  it("gives a runtime that outlives its turn the same config each turn, versioned by its server's tools", async () => {
+    let catalog = "aaaaaaaaaaaaaaaa";
+    const keyed = (turnId: string) =>
+      prepareNativeForwarding({
+        owners: [account],
+        origin: "https://forward.example",
+        expiresAt: Date.now() + 60_000,
+        turnId,
+        strategy: { plane: "web-authorized", mode: "relay" },
+        authHeader: "private-user-bearer",
+        writer: { write: vi.fn() },
+        correlationKey: "mcpjam/toolCallId",
+        session: {
+          owner: { ownerType: "direct-chat", chatSessionId: "chat" } as never,
+          leaseId: `lease-${turnId}`,
+          turnId: `lane-turn-${turnId}`,
+        },
+        toolCatalog: async () => catalog,
+      });
+    const first = await keyed("grant-turn-1");
+    const second = await keyed("grant-turn-2");
+    expect(JSON.stringify(second.mcpJson)).toBe(JSON.stringify(first.mcpJson));
+    const entry = first.mcpJson.mcpServers.server;
+    const url = new URL(entry.url);
+    expect(url.searchParams.get("native")).toBe("1");
+    expect(url.searchParams.get("mcpjam_tools")).toBe(catalog);
+    // A fixed bound past the approval wait, the same on every turn.
+    expect(entry.timeout).toBe(30 * 60_000);
+    expect(entry.headers!.Connection).toBe("close");
+    expect(
+      unsealHarnessProxyToken(entry.headers!["X-MCPJam-Forwarding-Context"], "server"),
+    ).toMatchObject({ session: true, correlationKey: "mcpjam/toolCallId" });
+    // A changed catalog changes only its version.
+    catalog = "bbbbbbbbbbbbbbbb";
+    const third = await keyed("grant-turn-3");
+    expect(new URL(third.mcpJson.mcpServers.server.url).searchParams.get("mcpjam_tools"))
+      .toBe("bbbbbbbbbbbbbbbb");
+    expect(third.mcpJson.mcpServers.server.headers).toEqual(entry.headers);
+    for (const prepared of [first, second, third]) await prepared.stop();
   });
 
   it("binds each turn on the lane and on the owner's grant with the server's own digest", async () => {

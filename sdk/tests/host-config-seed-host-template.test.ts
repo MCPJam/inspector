@@ -18,14 +18,24 @@ const ALL_IDS: HostTemplateId[] = [
   "claude",
   "claude-desktop",
   "claude-code",
+  "claude-code-desktop",
+  "claude-code-web",
+  "claude-ios",
+  "claude-android",
   "chatgpt",
+  "chatgpt-desktop",
+  "chatgpt-ios",
+  "chatgpt-android",
   "mistral",
   "goose",
   "slack",
   "cursor",
   "cursor-cli",
+  "github-copilot",
   "copilot-cli",
   "codex",
+  "codex-cli",
+  "opencode",
   "copilot",
   "vscode",
   "agentcore",
@@ -34,9 +44,20 @@ const ALL_IDS: HostTemplateId[] = [
   "perplexity",
   "cline",
   "notion",
+  "muse",
+  "grokbot",
 ];
 
 describe("seedHostTemplate", () => {
+  it.each([
+    ["chatgpt-work", "chatgpt"],
+    ["chatgpt-work-desktop", "chatgpt-desktop"],
+  ])("rejects %s and recommends %s", (id, replacement) => {
+    expect(() => seedHostTemplate(id as HostTemplateId)).toThrow(
+      `Choose "${replacement}" instead.`
+    );
+  });
+
   it("exposes one HOST_TEMPLATES entry per id", () => {
     expect(HOST_TEMPLATES.map((t) => t.id).sort()).toEqual([...ALL_IDS].sort());
   });
@@ -104,6 +125,15 @@ describe("seedHostTemplate", () => {
         unauthorizedChallengeTrigger: "bearer-header",
       },
       chatgpt: { toolResultAuthChallenge: "prompt" },
+      // Claude Code's app clients connect through claude.ai's connector stack,
+      // and the ChatGPT variants through ChatGPT's, so the same docs apply.
+      "claude-code-desktop": { unauthorizedChallengeTrigger: "bearer-header" },
+      "claude-code-web": { unauthorizedChallengeTrigger: "bearer-header" },
+      "claude-ios": { unauthorizedChallengeTrigger: "bearer-header" },
+      "claude-android": { unauthorizedChallengeTrigger: "bearer-header" },
+      "chatgpt-desktop": { toolResultAuthChallenge: "prompt" },
+      "chatgpt-ios": { toolResultAuthChallenge: "prompt" },
+      "chatgpt-android": { toolResultAuthChallenge: "prompt" },
     };
     for (const id of ALL_IDS) {
       const seeded = seedHostTemplate(id);
@@ -138,14 +168,27 @@ describe("seedHostTemplate", () => {
     const autoHosts = new Set<HostTemplateId>([
       "claude",
       "claude-desktop",
+      "claude-ios",
+      "claude-android",
       "copilot-cli",
     ]);
     const onHosts = new Set<HostTemplateId>([
       "claude-code",
+      "claude-code-desktop",
+      "claude-code-web",
+      "chatgpt",
+      "chatgpt-desktop",
+      "chatgpt-ios",
+      "chatgpt-android",
+      "codex-cli",
+      "opencode",
       "cursor",
+      "cursor-cli",
       "codex",
       "vscode",
       "goose",
+      "grokbot",
+      "notion",
     ]);
 
     for (const id of ALL_IDS) {
@@ -159,11 +202,58 @@ describe("seedHostTemplate", () => {
         const serialized = JSON.parse(JSON.stringify(config));
         expect(serialized.progressiveToolDiscovery, id).toBe(expected);
         if (autoHosts.has(id)) {
-          expect(serialized, id).not.toHaveProperty(
-            "progressiveToolDiscovery"
-          );
+          expect(serialized, id).not.toHaveProperty("progressiveToolDiscovery");
         }
       }
+    }
+  });
+
+  // The SDK templates are hand-written copies of the backend rows; the bundled
+  // catalog is generated from those rows. Comparing the two keeps them in
+  // lockstep without relying on the golden snapshot.
+  it.each(["chatgpt-ios", "chatgpt-android"] as const)(
+    "keeps the %s template in lockstep with its bundled catalog row",
+    (id) => {
+      const seeded = seedHostTemplate(id);
+      const bundled = getCatalogTemplate(BUNDLED_HOST_COMPAT_CATALOG, id);
+      if (!bundled) throw new Error(`Missing catalog row: ${id}`);
+      expect(seeded.mcpProfile?.apps).toEqual(bundled.mcpProfile?.apps);
+      expect(seeded.hostContext?.containerDimensions).toEqual(
+        bundled.hostContext?.containerDimensions
+      );
+    }
+  );
+
+  it("records each ChatGPT phone's own measured facts", () => {
+    const ios = seedHostTemplate("chatgpt-ios").mcpProfile?.apps;
+    const android = seedHostTemplate("chatgpt-android").mcpProfile?.apps;
+    expect(
+      seedHostTemplate("chatgpt-ios").hostContext?.containerDimensions
+    ).toEqual({ maxWidth: 354 });
+    expect(
+      seedHostTemplate("chatgpt-android").hostContext?.containerDimensions
+    ).toEqual({ maxWidth: 371 });
+    expect(ios?.sandbox?.permissions?.allow).toEqual({ microphone: true });
+    expect(android?.sandbox?.permissions?.allow).toEqual({
+      clipboardWrite: true,
+    });
+    expect(ios?.mcpAppsOverrides).not.toHaveProperty("hostContextChanged");
+    expect(android?.mcpAppsOverrides?.hostContextChanged).toBe(true);
+    expect(ios?.mcpAppsOverrides?.cspConnectDomains).toEqual({
+      fetch: true,
+      xhr: true,
+    });
+    expect(android?.mcpAppsOverrides?.cspConnectDomains).toEqual({
+      fetch: true,
+      xhr: true,
+      websocket: true,
+    });
+    for (const apps of [ios, android]) {
+      expect(apps?.compatRuntime?.openaiAppsOverrides).toEqual({
+        selectFiles: false,
+        setOpenInAppUrl: false,
+        notifyIntrinsicHeight: false,
+      });
     }
   });
 
@@ -248,11 +338,23 @@ describe("seedHostTemplate", () => {
     expect(config.modelId).toBe("anthropic/claude-haiku-5.5");
     expect(config.harness).toBe("claude-code");
     expect(config.computer).toEqual({ kind: "personal" });
-    // requireToolApproval must be false — the harness rejects approval-gated turns.
-    expect(config.requireToolApproval).toBe(false);
+    // New clients ask before a tool runs.
+    expect(config.requireToolApproval).toBe(true);
     expect(config.progressiveToolDiscovery).toBe(true);
-    // Bumped with the 2026-10-26 re-probe, from 2.1.259.
-    expect(config.mcpProfile?.initialize?.clientInfo?.version).toBe("2.1.310");
+    // The pinned runtime's version, not the newer CLI the catalog probed.
+    expect(config.mcpProfile?.initialize?.clientInfo?.version).toBe("2.1.290");
+  });
+
+  it("starts new clients from each harness CLI template with tool approval on", () => {
+    for (const id of [
+      "claude-code",
+      "codex-cli",
+      "copilot-cli",
+      "cursor-cli",
+      "opencode",
+    ] as const) {
+      expect(seedHostTemplate(id).requireToolApproval, id).toBe(true);
+    }
   });
 
   it("seeds the real Codex harness + a personal computer", () => {
@@ -269,8 +371,6 @@ describe("seedHostTemplate", () => {
         },
       },
     });
-    // Form only: URL elicitation failed with -32600 on 2026-10-12.
-    expect(config.clientCapabilities?.elicitation).toEqual({ form: {} });
     expect(config.mcpProfile?.apps?.mcpAppsOverrides).toMatchObject({
       cspConnectDomains: { fetch: true, xhr: true, websocket: true },
     });
@@ -280,10 +380,10 @@ describe("seedHostTemplate", () => {
     });
   });
 
-  // None of these profile fields may count as a native-admission gap, so the
-  // real CLI's MCP traffic can be forwarded as it sends it. The seed and the
+  // The CLI's measured handshake, which native admission counts as no gap,
+  // and the settings it checks at the values that add none. The seed and the
   // bundled catalog row it falls back to carry the same values.
-  it("seeds Cursor CLI with the bundled catalog's pass-through profile", () => {
+  it("seeds Cursor CLI with the bundled catalog's measured handshake", () => {
     const passThroughFields = (config: {
       respectToolVisibility?: boolean;
       connectionDefaults: { requestTimeout: number };
@@ -304,8 +404,8 @@ describe("seedHostTemplate", () => {
     expect(passThroughFields(seeded)).toEqual({
       respectToolVisibility: false,
       requestTimeout: 300_000,
-      clientCapabilities: {},
-      initialize: undefined,
+      clientCapabilities: { elicitation: { form: {} } },
+      initialize: { clientInfo: { name: "Cursor", version: "1.0.0" } },
       // The CLI's own negotiation, which native admission counts as no pin.
       versionNegotiation: "legacy-first",
     });
@@ -319,6 +419,7 @@ describe("seedHostTemplate", () => {
     expect(canonicalizeHostConfigV2(seeded).mcpProfile).toEqual({
       profileVersion: 1,
       versionNegotiation: "legacy-first",
+      initialize: { clientInfo: { name: "Cursor", version: "1.0.0" } },
     });
   });
 
@@ -341,6 +442,21 @@ describe("seedHostTemplate", () => {
     expect((light.hostContext as any).theme).toBe("light");
     expect((dark.hostContext as any).theme).toBe("dark");
     expect(light.hostContext).not.toEqual(dark.hostContext);
+  });
+
+  it("keeps the Copilot Desktop preset aligned with the backend after saving", () => {
+    const seeded = seedHostTemplate("github-copilot");
+    const bundled = BUNDLED_HOST_COMPAT_CATALOG.hostsById["github-copilot"];
+    const saved = canonicalizeHostConfigV2(seeded);
+    expect(saved.clientCapabilities).toEqual(bundled.clientCapabilities);
+    expect(saved.mcpProfile).toMatchObject(bundled.mcpProfile);
+    expect(saved.hostContext).toEqual(bundled.hostContext);
+    expect(saved.clientCapabilities).toMatchObject({
+      extensions: { "io.modelcontextprotocol/tasks": {} },
+    });
+    const { fonts } = bundled.hostContext.styles.css;
+    expect(fonts.match(/@font-face/g)).toHaveLength(10);
+    expect(fonts).not.toContain("localhost");
   });
 
   it("keeps Goose HostContext style variables faithful to the raw probe", () => {
@@ -373,6 +489,21 @@ describe("seedHostTemplate", () => {
       });
     }
   });
+
+  it.each(["codex", "chatgpt", "chatgpt-desktop"] as const)(
+    "matches the %s catalog handshake and widget host",
+    (id) => {
+      const seed = seedHostTemplate(id);
+      const host = BUNDLED_HOST_COMPAT_CATALOG.hostsById[id];
+      expect(seed.clientCapabilities).toEqual(host.clientCapabilities);
+      expect(seed.mcpProfile?.initialize?.clientInfo).toEqual(
+        host.mcpProfile.initialize.clientInfo
+      );
+      expect(seed.mcpProfile?.apps?.uiInitialize).toEqual(
+        host.mcpProfile.apps.uiInitialize
+      );
+    }
+  );
 
   it("keeps ChatGPT raw host capabilities faithful to the probe", () => {
     const config = seedHostTemplate("chatgpt", { theme: "dark" });
@@ -409,17 +540,8 @@ describe("seedHostTemplate", () => {
         media: true,
       },
     });
-    expect(config.mcpProfile?.apps?.sandbox?.csp?.cspDirectives).toMatchObject({
-      "connect-src": [
-        "https://cdn.jsdelivr.net",
-        "https://unpkg.com",
-        "https://esm.sh",
-      ],
-      "script-src": [
-        "https://cdn.jsdelivr.net",
-        "https://unpkg.com",
-        "https://esm.sh",
-      ],
+    expect(config.mcpProfile?.apps?.sandbox?.csp?.cspDirectives).toEqual({
+      "base-uri": ["'none'"],
       "frame-src": ["'self'", "data:", "blob:"],
     });
   });
@@ -428,7 +550,8 @@ describe("seedHostTemplate", () => {
     const cspDirectivesOf = (id: HostTemplateId) =>
       seedHostTemplate(id, { theme: "dark" }).mcpProfile?.apps?.sandbox?.csp
         ?.cspDirectives ?? {};
-    // ChatGPT and Codex loaded esm.sh undeclared on every one of these.
+    // ChatGPT and Codex block esm.sh undeclared, with the other CDN canaries,
+    // so neither keeps any connect or resource baseline.
     for (const id of ["chatgpt", "codex"] as const) {
       const directives = cspDirectivesOf(id);
       for (const directive of [
@@ -439,9 +562,7 @@ describe("seedHostTemplate", () => {
         "font-src",
         "media-src",
       ]) {
-        expect(directives[directive], `${id} ${directive}`).toContain(
-          "https://esm.sh"
-        );
+        expect(directives[directive], `${id} ${directive}`).toBeUndefined();
       }
     }
     // Claude's CSP blocked it everywhere, so no directive may list it.
@@ -456,9 +577,8 @@ describe("seedHostTemplate", () => {
 
   it("keeps Cursor CSP subtype findings in the SDK seed", () => {
     const config = seedHostTemplate("cursor", { theme: "dark" });
-    // Bumped with the 2026-10-26 re-probe, from 3.21.16.
     expect(config.mcpProfile?.apps?.uiInitialize?.hostInfo.version).toBe(
-      "3.27.14"
+      "3.32.24"
     );
     expect(config.mcpProfile?.apps?.mcpAppsOverrides).toMatchObject({
       cspConnectDomains: { fetch: true, xhr: true, websocket: true },
@@ -515,34 +635,59 @@ describe("seedHostTemplate", () => {
 
   it("keeps Goose host capabilities faithful to the raw probe", () => {
     const config = seedHostTemplate("goose", { theme: "dark" });
-    const apps = config.mcpProfile?.apps as any;
+    const apps = config.mcpProfile?.apps;
 
-    expect(config.hostCapabilitiesOverride).toEqual({ openLinks: {} });
+    // serverResources and logging were advertised.
+    expect(config.hostCapabilitiesOverride).toEqual({
+      openLinks: {},
+      serverTools: {},
+      serverResources: {},
+      logging: {},
+      message: { text: {} },
+    });
+    expect(apps?.sandbox?.sameOriginAppIframe).toBe(true);
     expect(apps?.mcpAppsOverrides).toMatchObject({
       openLinks: true,
-      serverTools: false,
-      serverResources: false,
-      logging: false,
+      serverTools: true,
+      hostContextChanged: true,
+      toolResult: {
+        structuredContent: true,
+        content: {
+          text: true,
+          image: true,
+          audio: true,
+          resource: true,
+          resourceLink: true,
+        },
+      },
+      serverResources: true,
+      serverResourcesList: false,
+      logging: true,
       updateModelContext: false,
-      message: false,
-      sandboxPermissions: false,
-      cspFrameDomains: false,
-      cspBaseUriDomains: false,
-      cspConnectDomains: { fetch: false, xhr: false },
-      cspResourceDomains: {
-        script: false,
-        stylesheet: false,
+      message: true,
+      messageContent: {
+        text: true,
         image: false,
-        font: false,
-        media: false,
+        audio: false,
+        resource: false,
+        resourceLink: false,
+      },
+      sandboxPermissions: false,
+      // All ten loaded only once declared in paired run AJMB-SK5W.
+      cspFrameDomains: true,
+      cspBaseUriDomains: true,
+      cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+      cspResourceDomains: {
+        script: true,
+        stylesheet: true,
+        image: true,
+        font: true,
+        media: true,
       },
       resourcePrefersBorder: true,
       downloadFile: false,
       requestTeardown: false,
     });
-    expect(apps?.mcpAppsOverrides.cspConnectDomains).not.toHaveProperty(
-      "websocket"
-    );
   });
 
   it("keeps Slack HostContext and capabilities faithful to the raw probe", () => {
@@ -632,7 +777,7 @@ describe("seedHostTemplate", () => {
     });
     expect(config.hostContext).toMatchObject({
       theme: "dark",
-      availableDisplayModes: ["inline"],
+      availableDisplayModes: ["inline", "fullscreen"],
       containerDimensions: { width: 494, maxHeight: 720 },
       locale: "en-us",
       deviceCapabilities: { touch: false, hover: true },
@@ -658,11 +803,11 @@ describe("seedHostTemplate", () => {
     // what VS Code's own MCP client sends.
     expect(profile?.apps?.uiInitialize?.hostInfo).toEqual({
       name: "Visual Studio Code",
-      version: "1.143.1",
+      version: "1.148.0",
     });
     expect(profile?.apps?.compatRuntime).toEqual({ openaiApps: false });
     expect(profile?.apps?.mcpAppsOverrides).toMatchObject({
-      availableDisplayModes: ["inline"],
+      availableDisplayModes: ["inline", "fullscreen"],
       toolInputPartial: true,
       toolCancelled: true,
       hostContextChanged: true,

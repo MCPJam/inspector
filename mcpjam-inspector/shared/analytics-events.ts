@@ -26,9 +26,16 @@
 
 export const ANALYTICS_EVENTS = {
   // One outcome per logical plugin App launch (closed vocabulary, no content).
+  app_admission_recovery: { source: "client" },
+  app_admission_failed: { source: "client" },
   extension_launch_completed: { source: "client" },
+  // One outcome per form response, Settings save or App message
+  // (closed vocabulary, no content; shared/extension-operation-event.ts).
+  extension_operation_completed: { source: "client" },
   // Launch discovery funnel; action is a closed vocabulary (launch-engagement.ts).
   platform_launch_engagement: { source: "client" },
+  // One-time feature callouts (FeatureSpotlight); action is shown | closed.
+  feature_spotlight_engagement: { source: "client" },
   // --- Chat (paired: client event + server twin) ---
   send_message: { source: "client" },
   send_message_server: { source: "server" },
@@ -47,20 +54,51 @@ export const ANALYTICS_EVENTS = {
   eval_suite_run_started: { source: "client" },
   eval_suite_run_started_server: { source: "server" },
 
+  // --- Evals navigation ---
+  // eval_nav_page_viewed: page ("suite"), tab (null outside Suite settings),
+  //   ui ("nav" on a new page), project_id. Ids only, never names.
+  eval_nav_page_viewed: { source: "client" },
+
   // --- Conformance runs (one name everywhere; no server twin) ---
   // The CLI and the SDK send this same name from their own clients, with
   // `run_source` saying where the run came from. Hosted server runs go
   // through the SDK, so the app has no `_server` twin.
   conformance_run_triggered: { source: "client" },
+  conformance_tab_viewed: { source: "client" },
+  // A UI run this page saw finish; outcome is passed | failed | incomplete.
+  conformance_run_completed: { source: "client" },
+  // --- GitHub star ask (github-star-prompt.ts), once per browser ---
+  github_star_prompt_shown: { source: "client" },
+  github_star_prompt_clicked: { source: "client" },
+  github_star_prompt_dismissed: { source: "client" },
+  // The Star button itself; location is header | settings.
+  github_star_button_clicked: { source: "client" },
 
   // --- Public API agent surface (server-authoritative; no client twin) ---
   api_agent_turn_completed: { source: "server" },
+  /**
+   * One Platform API request answered, hosted only
+   * (`server/utils/v1-usage-event.ts`). Route pattern, status, error code,
+   * latency, auth method and the client's declared surface and name. Never
+   * paths, bodies, query strings, error messages or raw user agents. A request
+   * with no identity (a refused credential, a public route) sends nothing, so
+   * failure rates cover authenticated callers; auth failures stay in Axiom.
+   */
+  api_v1_request_completed: { source: "server" },
   /**
    * One agent Playground turn finished (`POST /v1/chat-sessions/messages`).
    * Outcome/count/duration only — the messages and tool payloads on that
    * route are customer conversation content and never ride an event.
    */
   api_chat_session_turn_completed: { source: "server" },
+  /**
+   * One harness turn's response closed, on the browser chat routes, the
+   * public API or a local runtime (`surface`). Where its time went and which
+   * start path it took: closed vocabularies, whole milliseconds and the
+   * verified organization id only (`shared/harness-turn-event.ts`). Never
+   * prompt text, paths, commands, tokens, URLs, sandbox ids or error messages.
+   */
+  harness_turn_completed: { source: "server" },
 
   // --- Directory readiness (server-authoritative; no client twin) ---
   /**
@@ -76,6 +114,9 @@ export const ANALYTICS_EVENTS = {
    * The SERVER URL IS NEVER SENT — it names somebody's private endpoint, and
    * no launch question needs it.
    */
+  directory_publishing_pack_generated_server: { source: "server" },
+  directory_publishing_pack_rehearsed_server: { source: "server" },
+  directory_publishing_pack_exported_server: { source: "server" },
   directory_readiness_run_started_server: { source: "server" },
   /**
    * A hosted readiness run reached a terminal state. Fired from the detached
@@ -148,6 +189,13 @@ export const ANALYTICS_EVENTS = {
   // `organization` group.
   billing_plans_viewed: { source: "client" },
   billing_flow_started: { source: "client" },
+  // The `/upgrade` page: plan, interval, org_state and `source`, categorical.
+  upgrade_page_viewed: { source: "client" },
+  upgrade_interval_changed: { source: "client" },
+  upgrade_payment_submitted: { source: "client" },
+  upgrade_payment_failed: { source: "client" },
+  upgrade_completed: { source: "client" },
+  upgrade_page_left: { source: "client" },
   // A handoff means Checkout or the Stripe portal opened; it does not mean
   // Stripe collected payment. Trusted payment outcomes come from the backend.
   billing_handoff_succeeded: { source: "client" },
@@ -155,6 +203,10 @@ export const ANALYTICS_EVENTS = {
   // paid seat, scheduled plan change, or confirmed cancellation).
   billing_action_succeeded: { source: "client" },
   billing_flow_failed: { source: "client" },
+  // BA-66: one per billing or limit refusal a person sees, then what they did
+  // next. Closed values only (shared/billing-error-event.ts).
+  billing_error_shown: { source: "client" },
+  billing_error_action: { source: "client" },
   credit_topup_checkout_started: { source: "client" },
   credit_topup_checkout_failed: { source: "client" },
   credit_topup_return_cancelled: { source: "client" },
@@ -166,6 +218,9 @@ export const ANALYTICS_EVENTS = {
   app_builder_tab_viewed: { source: "client" },
   app_builder_tool_executed: { source: "client" },
   app_launched: { source: "client" },
+  // Sent before any actor is known; see the strict catalog entries.
+  app_startup_started: { source: "client" },
+  app_startup_blocked: { source: "client" },
   cancel_button_clicked: { source: "client" },
   chat_attachment_button_clicked: { source: "client" },
   chat_cleared: { source: "client" },
@@ -286,7 +341,10 @@ export const ANALYTICS_EVENTS = {
   eval_generate_negative_tests_button_clicked: { source: "client" },
   eval_generate_tests_button_clicked: { source: "client" },
   eval_generate_tests_completed: { source: "client" },
+  eval_case_result_viewed: { source: "client" },
+  eval_iteration_viewed: { source: "client" },
   eval_run_insights_opened: { source: "client" },
+  eval_run_viewed: { source: "client" },
   eval_setup_next_step_button_clicked: { source: "client" },
   eval_setup_start_eval_run_button_clicked: { source: "client" },
   eval_suite_created: { source: "client" },
@@ -306,7 +364,14 @@ export const ANALYTICS_EVENTS = {
   eval_tests_generated_from_sidebar: { source: "client" },
   evals_cross_host_viewed: { source: "client" },
   evaluate_tab_viewed: { source: "client" },
+  evaluate_tour_completed: { source: "client" },
+  evaluate_tour_handoff_ended: { source: "client" },
+  evaluate_tour_opened: { source: "client" },
+  evaluate_tour_skipped: { source: "client" },
+  evaluate_tour_step_viewed: { source: "client" },
   events_tab_viewed: { source: "client" },
+  local_webhook_receiver_selected: { source: "client" },
+  local_webhook_receiver_failed: { source: "client" },
   export_server_clicked: { source: "client" },
   generate_tests_button_clicked: { source: "client" },
   // The Swarms / User Testing gate (REEV-6). `guest_feature_preview_shown`
@@ -344,12 +409,6 @@ export const ANALYTICS_EVENTS = {
   host_toolbar_timezone_changed: { source: "client" },
   import_json_button_clicked: { source: "client" },
   interactive_signin_required: { source: "client" },
-  // Guest "Invite team members" nudge (sidebar CTA shown to signed-out users
-  // on hosted): shown/dismissed measure the gate's conversion funnel; the
-  // sign-up/sign-in clicks themselves reuse `sign_up_button_clicked` /
-  // `login_button_clicked` with location "invite_signup_nudge".
-  invite_signup_nudge_shown: { source: "client" },
-  invite_signup_nudge_dismissed: { source: "client" },
   logger_cleared: { source: "client" },
   logger_collapsed: { source: "client" },
   logger_copy_clicked: { source: "client" },
@@ -403,6 +462,7 @@ export const ANALYTICS_EVENTS = {
    */
   oauth_callback_no_session_recovery: { source: "client" },
   oauth_debugger_error_boundary: { source: "client" },
+  oauth_flow_completed: { source: "client" },
   oauth_flow_tab_next_step_button_clicked: { source: "client" },
   oauth_flow_tab_viewed: { source: "client" },
   ollama_running: { source: "client" },
@@ -422,11 +482,24 @@ export const ANALYTICS_EVENTS = {
   first_run_onboarding_connection_started: { source: "client" },
   first_run_onboarding_connection_succeeded: { source: "client" },
   first_run_onboarding_connection_failed: { source: "client" },
+  // Home setup checklist (BA-10): `step`, `action`, `variant`, optional
+  // `error_slug`, `already_done`, `rest`, and `agent` on onboard_agent copied.
+  // Connect actions include `demo_started` for the Excalidraw demo server.
+  home_checklist_step: { source: "client" },
+  // `outcome` completed | skipped, `done_count`, `already_done`.
+  home_checklist_finished: { source: "client" },
   first_run_onboarding_connection_cancelled: { source: "client" },
   first_run_onboarding_setup_later_clicked: { source: "client" },
   first_run_onboarding_playground_opened: { source: "client" },
   playground_compare_lead_promoted: { source: "client" },
+  playground_repeat_tip_shown: { source: "client" },
+  playground_repeat_tip_clicked: { source: "client" },
+  playground_repeat_tip_dismissed: { source: "client" },
+  playground_test_case_saved: { source: "client" },
   playground_left_rail_tab_changed: { source: "client" },
+  // A multi-model session's first send. `rebuilt` says the same first prompt
+  // already ran side by side in the last 14 days; no prompt text is sent.
+  playground_multi_model_started: { source: "client" },
   playground_right_rail_tab_changed: { source: "client" },
   playground_tab_viewed: { source: "client" },
   playground_tool_run_clicked: { source: "client" },
@@ -447,7 +520,6 @@ export const ANALYTICS_EVENTS = {
   plan_limit_interval_selected: { source: "client" },
   plan_limit_upgrade_clicked: { source: "client" },
   plan_limit_upgrade_failed: { source: "client" },
-  plan_limit_upgrade_resolved: { source: "client" },
   plan_limit_upgrade_returned: { source: "client" },
   plan_limit_dialog_dismissed: { source: "client" },
   plan_limit_enterprise_cta_clicked: { source: "client" },
@@ -458,6 +530,21 @@ export const ANALYTICS_EVENTS = {
   // sign-in vs create-account conversion across control and treatment.
   plan_limit_create_account_clicked: { source: "client" },
   plan_limit_see_plans_clicked: { source: "client" },
+  // 7-day Free history window placements (BA-88): organization-scoped via the
+  // `plan_limit_` prefix. Categorical props only (`surface`, `variant`,
+  // `context`) so PostHog can compare impression -> click -> upgrade conversion
+  // per placement and retire low-performing surfaces.
+  plan_limit_history_notice_shown: { source: "client" },
+  plan_limit_history_upgrade_clicked: { source: "client" },
+  plan_limit_history_expired_link_shown: { source: "client" },
+  // Proactive Sidebar Credits spotlight popover (KES-1554): organization-scoped
+  // via the `plan_limit_` prefix. Tracks impressions, dismissals, CTA clicks,
+  // 1-click owner email sends, and copy-message actions by persona & state.
+  plan_limit_credit_spotlight_shown: { source: "client" },
+  plan_limit_credit_spotlight_dismissed: { source: "client" },
+  plan_limit_credit_spotlight_cta_clicked: { source: "client" },
+  plan_limit_owner_request_sent: { source: "client" },
+  plan_limit_owner_request_copied: { source: "client" },
   // --- Plan confirmation step on the organization plans page ---
   // The modal that stands between an Upgrade/Change plan card and Stripe.
   // `shown` vs `submitted` measures how many confirmations are abandoned, and
@@ -491,11 +578,27 @@ export const ANALYTICS_EVENTS = {
   reconnect_server_clicked: { source: "client" },
   refresh_tools_clicked: { source: "client" },
   remove_server_clicked: { source: "client" },
+  // A hosted guest back on a new calendar day (`client/src/lib/returning-guest.ts`).
+  // visit_number, days_since_last_visit. The prompt events add prompt
+  // ("dialog"), copy_variant and page; sign-up clicks reuse
+  // `sign_up_button_clicked` with location "returning_guest_dialog".
+  returning_guest_detected: { source: "client" },
+  returning_guest_prompt_dismissed: { source: "client" },
+  returning_guest_prompt_shown: { source: "client" },
   run_all_cases_button_clicked: { source: "client" },
   run_selected_case_button_clicked: { source: "client" },
   save_api_key: { source: "client" },
   save_tool_button_clicked: { source: "client" },
   saved_request_item_loaded: { source: "client" },
+  // One impression per visible Auto OAuth dialog. Both events carry
+  // location (auto_oauth_authorization_dialog) and prompt_id (hashed by the
+  // relay). The event properties exclude server names, URLs, and credentials.
+  server_auto_oauth_prompt_shown: { source: "client" },
+  // At most one resolution per impression. decision is continue, not_now,
+  // dismiss (Escape), or superseded (Inspector canceled the attempt).
+  // Join on prompt_id and count impressions without a resolution within
+  // 30 minutes as unanswered. Report dismiss and superseded separately.
+  server_auto_oauth_prompt_resolved: { source: "client" },
   server_card_clicked: { source: "client" },
   // How a connect, reconnect or OAuth completion ended — one per attempt, from
   // `lib/connect-outcome-telemetry.ts`. Props: outcome (success | failure |
@@ -510,6 +613,12 @@ export const ANALYTICS_EVENTS = {
   servers_tab_viewed: { source: "client" },
   share_dialog_opened: { source: "client" },
   sidebar_nav_clicked: { source: "client" },
+  // The always-on sidebar footer card. `prompt` is "guest_signup",
+  // "pro_upgrade" or "owner_request". Guest clicks reuse
+  // `sign_up_button_clicked`; Pro and owner-request clicks fire
+  // `upgrade_button_clicked`; the confirm dialog reuses
+  // `plans_upgrade_confirm_*`. All carry location "sidebar_prompt".
+  sidebar_prompt_shown: { source: "client" },
   stateless_protocol_connect: { source: "client" },
   suite_viewed: { source: "client" },
   swarm_create_generate_completed: { source: "client" },
@@ -528,6 +637,7 @@ export const ANALYTICS_EVENTS = {
   tunnel_created: { source: "client" },
   tunnel_rotated: { source: "client" },
   update_server_button_clicked: { source: "client" },
+  upgrade_button_clicked: { source: "client" },
   xaa_flow_completed: { source: "client" },
   xaa_flow_started: { source: "client" },
   xaa_resource_app_saved: { source: "client" },
@@ -577,6 +687,16 @@ export const ANALYTICS_EVENTS = {
   ui_tool_native_published: { source: "client" },
   ui_tool_native_registration_failed: { source: "client" },
   ui_tool_native_call_completed: { source: "client" },
+
+  // --- Header: "Connect your agent" popover ---
+  // Props: location ("header"). `onboard_agent_setup_copied` adds agent and
+  // copied; `onboard_agent_link_clicked` adds link (setup_guide).
+  onboard_agent_opened: { source: "client" },
+  onboard_agent_setup_copied: { source: "client" },
+  // Deprecated compatibility alias for the saved activation funnel. It mirrors
+  // setup-copy outcomes; legacy install/login labels no longer map to the picker.
+  onboard_agent_command_copied: { source: "client" },
+  onboard_agent_link_clicked: { source: "client" },
 
   // --- Home: shared Slack Connect channel card ---
   // Flag-dark (`shared-slack-channel-enabled`). Props: location ("home"),

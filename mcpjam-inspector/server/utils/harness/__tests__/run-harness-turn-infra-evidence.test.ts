@@ -107,9 +107,6 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
 });
 
 vi.mock("../harness-model-broker.js", () => ({
-  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
-  renewHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
-  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => ({
     ok: true,
@@ -119,6 +116,11 @@ vi.mock("../harness-model-broker.js", () => ({
     proxyBaseUrl: "https://broker.example",
     delivery: "e2b-network-transform",
   })),
+}));
+vi.mock("../harness-box-reservation.js", () => ({
+  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
+  renewHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
+  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("../mcp-config.js", async (importOriginal) => {
@@ -137,10 +139,7 @@ import {
   HarnessSandboxResolutionError,
   resolveHarnessSandbox,
 } from "../resolve-sandbox.js";
-import {
-  reserveHarnessBox,
-  startHarnessModelBroker,
-} from "../harness-model-broker.js";
+import { startHarnessModelBroker } from "../harness-model-broker.js";
 import type { MCPJamEngineErrorEvent } from "../../mcpjam-stream-handler";
 import { classifyEvalInfraError } from "../../../services/evals/infra-error-classification";
 
@@ -161,7 +160,13 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     mcpClientManager: { getServerConfig: vi.fn() },
     selectedServers: [],
     requireToolApproval: false,
-    sourceType: "eval",
+    ...(overrides.sourceType === "direct" ? { chatSessionId: "chat-1" } : {
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: { sandboxRowId: "sandbox-row-1", sandboxId: "sandbox-1" },
+    }),
     harness: "claude-code",
     ...overrides,
   };
@@ -271,7 +276,7 @@ describe("runHarnessTurn — structured failure evidence", () => {
     vi.mocked(resolveHarnessSandbox).mockRejectedValueOnce(
       new HarnessSandboxResolutionError("computer is not ready", 503),
     );
-    const [event] = await runAndCapture();
+    const [event] = await runAndCapture({ sourceType: "direct" });
     expect(event).toMatchObject({
       phase: "setup",
       infra: {

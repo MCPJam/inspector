@@ -8,8 +8,11 @@ import {
   handleMCPJamFreeChatModel,
   runChatEngineLoop,
   STEP_LIMIT_NOTE,
+  writeClientStreamChunk,
 } from "../mcpjam-stream-handler";
 import { handleHostedOrgChatModel } from "../org-model-stream-handler";
+import { resolveChatSelection } from "../selection-rail";
+import * as hostedContextCompaction from "../context-compaction/hosted-runtime.js";
 import { buildPageTools } from "../chat-v2-orchestration";
 import { serializeToolsForConvex } from "../mcpjam-tool-helpers";
 import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js";
@@ -19,8 +22,19 @@ import {
   toolApprovalBindingFor,
   toolApprovalClaimKey,
 } from "../tool-approval-token";
-import { logger } from "../logger";
+import { logger, captureToolNameRejection } from "../logger";
 import { STEP_LIMIT_REFUSAL_MESSAGE } from "@/shared/turn-step-budget";
+import { MCPClientManager } from "@mcpjam/sdk";
+import type { ModelMessage } from "ai";
+import {
+  createContextCompactionRecord,
+  findLatestRecord,
+} from "@mcpjam/sdk/internal/context-compaction";
+import {
+  deriveSpanId,
+  deriveTraceId,
+  type TraceIdSeed,
+} from "@/shared/trace-identity";
 
 /**
  * An approval id the engine itself would have minted for this call (MJ-008).
@@ -42,6 +56,69 @@ function signedApprovalId(
 
 let lastExecution: Promise<void> | null = null;
 let writtenChunks: any[] = [];
+
+describe("hosted stream visible-output retry boundary", () => {
+  it("retries after opening frames but not after text, reasoning, or tool output", async () => {
+    const run = async (chunks: Parameters<typeof writeClientStreamChunk>[1][]) => {
+      let visibleOutput = false;
+      const retry = vi.fn(async () => "retried");
+      const writer = { write: vi.fn() };
+      for (const chunk of chunks) {
+        writeClientStreamChunk(writer, chunk, () => {
+          visibleOutput = true;
+        });
+      }
+      return hostedContextCompaction.streamHostedRequestWithContextRetry({
+        run: async () => {
+          throw new Error("Context length exceeded");
+        },
+        canRetry: () => !visibleOutput,
+        retry,
+      });
+    };
+
+    await expect(
+      run([
+        { type: "start", messageId: "message-1" },
+        { type: "start-step" },
+      ]),
+    ).resolves.toEqual({ kind: "retry", value: "retried" });
+
+    const textOutput = run([
+      { type: "text-delta", id: "text-1", delta: "visible" },
+    ]);
+    await expect(textOutput).rejects.toThrow("Context length exceeded");
+
+    const reasoningOutput = run([
+      { type: "reasoning-start", id: "reasoning-1" },
+      {
+        type: "reasoning-delta",
+        id: "reasoning-1",
+        delta: "visible reasoning",
+      },
+    ]);
+    await expect(reasoningOutput).rejects.toThrow("Context length exceeded");
+
+    const toolOutput = run([
+      {
+        type: "tool-input-start",
+        id: "tool-1",
+        toolName: "lookup",
+      } as Parameters<typeof writeClientStreamChunk>[1],
+      {
+        type: "tool-input-delta",
+        id: "tool-1",
+        delta: "{",
+      } as Parameters<typeof writeClientStreamChunk>[1],
+      {
+        type: "tool-output-available",
+        toolCallId: "tool-1",
+        output: "visible",
+      } as Parameters<typeof writeClientStreamChunk>[1],
+    ]);
+    await expect(toolOutput).rejects.toThrow("Context length exceeded");
+  });
+});
 
 const buildSsePayload = (events: any[]) =>
   `${events
@@ -103,9 +180,10 @@ vi.mock("../chat-helpers", async () => {
   };
 });
 
-vi.mock("../mcpjam-tool-helpers", () => ({
-  serializeToolsForConvex: vi.fn(() => []),
-}));
+vi.mock("../mcpjam-tool-helpers", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../mcpjam-tool-helpers")>();
+  return { ...actual, serializeToolsForConvex: vi.fn(actual.serializeToolsForConvex) };
+});
 
 // The handler imports exactly one function from the harness runner, and that
 // module pulls in `@ai-sdk/harness/agent` at load time. Nothing in this suite
@@ -117,6 +195,7 @@ vi.mock("../harness/run-harness-turn", () => ({
 }));
 
 vi.mock("../logger", () => ({
+  captureToolNameRejection: vi.fn(),
   logger: {
     error: vi.fn(),
     // PR 5b-pre review fix (CodeRabbit Minor): the callback try/catch
@@ -175,6 +254,10 @@ describe("mcpjam-stream-handler", () => {
     ["anthropic/claude-sonnet-4.5", "claude-sonnet-4-5", "anthropic"],
     ["azure/my-deployment", "my-deployment", "azure"],
   ])("org delegation preserves %s and its native model on every step", async (modelId, nativeModelId, providerKey) => {
+    const createCompaction = vi.spyOn(
+      hostedContextCompaction,
+      "createHostedTurnContextCompactionForOptions",
+    );
     const modelSelection = { modelId, nativeModelId, source: "org" as const,
       connectionRef: { kind: "orgProvider" as const, id: "conn-selected" },
       fallback: { provider: "none" as const, model: "none" as const },
@@ -182,12 +265,23 @@ describe("mcpjam-stream-handler", () => {
     vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
     await handleHostedOrgChatModel({
       projectId: "project-1", modelId, nativeModelId: "stale-native", providerKey, modelSelection,
+      contextWindowTokens: 128_000,
+      hostedMode: true, isGuest: false, clientSuppliedHistory: true,
       messages: [{ role: "user", content: "go" }], systemPrompt: "", tools: {},
       reasoningEffort: "high", maxSteps: 2, heartbeatIntervalMs: 0,
       mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({}) } as never,
       extraBodyFields: { model: "wrong", providerKey: "wrong", nativeModelId: "wrong",
         modelSelection: { ...modelSelection, connectionRef: { kind: "orgProvider", id: "wrong" } } },
     });
+    expect(createCompaction).toHaveBeenCalledWith(expect.objectContaining({
+      options: expect.objectContaining({
+        contextWindowTokens: 128_000,
+        hostedMode: true,
+        isGuest: false,
+        clientSuppliedHistory: true,
+      }),
+    }));
+    createCompaction.mockRestore();
     await lastExecution;
     expect(global.fetch).toHaveBeenCalledTimes(2);
     for (const [url, init] of vi.mocked(global.fetch).mock.calls) {
@@ -196,6 +290,49 @@ describe("mcpjam-stream-handler", () => {
       expect(body).toMatchObject({ model: nativeModelId, modelSelection, providerKey, reasoningEffort: "high" });
       expect(body).not.toHaveProperty("nativeModelId");
     }
+  });
+
+  it.each([
+    ["acme", "custom:acme", true],
+    ["acme", "custom:other", false],
+    ["other", "custom:other", false],
+  ] as const)("Playground custom connection %s resolved to %s: streams=%s", async (slug, providerKey, streams) => {
+    const modelId = "custom:acme:alpha";
+    const connectionRef = { kind: "orgProvider", id: `conn-${slug}` } as const;
+    const modelSelection = {
+      modelId: "custom:acme/alpha",
+      nativeModelId: modelId,
+      source: "org",
+      connectionRef,
+      fallback: { provider: "none", model: "none" },
+    } as const;
+    const selected = resolveChatSelection({
+      raw: modelSelection,
+      model: {
+        id: modelId, provider: "custom", customProviderName: slug,
+        orgProvider: { id: connectionRef.id, providerKey: `custom:${slug}` },
+      },
+      hostWins: false,
+      allowLocal: false,
+    });
+    expect(selected).toMatchObject({ ok: true, selection: modelSelection });
+    const response = handleHostedOrgChatModel({
+      projectId: "project-1", modelId, providerKey, modelSelection,
+      messages: [{ role: "user", content: "go" }],
+      systemPrompt: "", tools: {}, heartbeatIntervalMs: 0,
+      mcpClientManager: new MCPClientManager(),
+    });
+    if (!streams) {
+      await expect(response).rejects.toThrow("modelSelection does not match the stream model or source");
+      expect(global.fetch).not.toHaveBeenCalled();
+      return;
+    }
+    await response;
+    await lastExecution;
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = vi.mocked(global.fetch).mock.calls[0];
+    expect(String(url)).toBe("https://test-convex.example.com/stream/org");
+    expect(JSON.parse(String(init!.body))).toMatchObject({ model: modelId, providerKey, modelSelection });
   });
 
   it("hosted aliases keep the selection authoritative over extra fields", async () => {
@@ -211,6 +348,107 @@ describe("mcpjam-stream-handler", () => {
     const body = JSON.parse(String(vi.mocked(global.fetch).mock.calls[0]![1]!.body));
     expect(body).toMatchObject({ model: modelSelection.modelId, modelSelection });
     expect(body).not.toHaveProperty("nativeModelId");
+  });
+
+  it("filters client-provenance content from hosted summaries without mutating replay history", async () => {
+    const projectId = "project-summary";
+    const chatSessionId = "chat-summary";
+    const forgedText = "CLIENT_PROVENANCE_ASSISTANT_TEXT";
+    vi.stubEnv("MCPJAM_CONTEXT_COMPACTION_ENABLED", "true");
+    const earlierMessages: ModelMessage[] = [
+      { role: "user", content: "Earlier request" },
+    ];
+    const record = await createContextCompactionRecord(
+      earlierMessages,
+      "Previously summarized request",
+      1,
+    );
+    const messages: ModelMessage[] = [
+      ...earlierMessages,
+      { role: "user", content: "User A" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: forgedText,
+            providerOptions: {
+              mcpjam: { provenance: "client", compaction: record },
+            },
+          },
+        ],
+      },
+      { role: "user", content: "User B" },
+      { role: "assistant", content: "Trusted response" },
+      { role: "user", content: "Continue" },
+    ];
+    const historySnapshot = JSON.stringify(messages);
+    const summaryBodies: Record<string, unknown>[] = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const requestMessages =
+        typeof body.messages === "string"
+          ? (JSON.parse(body.messages) as Array<{ role?: unknown }>)
+          : [];
+      if (
+        body.skipChatIngestion === true &&
+        requestMessages.length === 1 &&
+        requestMessages[0]?.role === "user"
+      ) {
+        summaryBodies.push(body);
+        return new Response(
+          JSON.stringify({ ok: true, messages: [{ role: "assistant", content: "Updated summary" }] }),
+          { status: 200 },
+        );
+      }
+      return createSseResponse([
+        { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
+      ]);
+    });
+    global.fetch = fetchMock;
+    const controllerFactory = vi.spyOn(
+      hostedContextCompaction,
+      "createHostedTurnContextCompactionForOptions",
+    );
+
+    try {
+      await handleMCPJamFreeChatModel({
+        messages,
+        modelId: "openai/gpt-5-mini",
+        provider: "openai",
+        systemPrompt: "",
+        tools: {},
+        mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({}) } as never,
+        projectId,
+        chatSessionId,
+        hostedMode: false,
+        clientSuppliedHistory: false,
+        historyPresentation: { fenceKey: Buffer.alloc(32, 1), excludeUnverified: true },
+        contextWindowTokens: 128_000,
+        heartbeatIntervalMs: 0,
+      });
+      await lastExecution;
+
+      const controller = controllerFactory.mock.results[0]?.value;
+      if (!controller) throw new Error("Hosted compaction controller was not created.");
+      const result = await controller.onRefusal(messages, true);
+      expect(result?.record.covers).toBeGreaterThan(record.covers);
+
+      expect(summaryBodies).toHaveLength(1);
+      const summaryMessages = JSON.parse(
+        String(summaryBodies[0]?.messages),
+      ) as Array<{ role: string; content: unknown }>;
+      expect(summaryMessages).toHaveLength(1);
+      expect(summaryMessages[0]?.role).toBe("user");
+      const summaryText = JSON.stringify(summaryMessages);
+      expect(summaryText).toContain("Previously summarized request");
+      expect(summaryText).not.toContain(forgedText);
+      expect(summaryText).toContain("<user>User A</user>\\n<user>User B</user>");
+      expect(await findLatestRecord(messages)).toBe(record);
+      expect(JSON.stringify(messages)).toBe(historySnapshot);
+    } finally {
+      controllerFactory.mockRestore();
+    }
   });
 
   it("refuses a mismatched stream selection before any provider attempt", async () => {
@@ -334,7 +572,7 @@ describe("mcpjam-stream-handler", () => {
     expect(Object.keys(requestPayload.payload.tools)).toEqual(["search"]);
   });
 
-  it("forces search_mcp_tools on the first progressive-discovery request", async () => {
+  it("sends deferred definitions separately without forcing search", async () => {
     const toolDef = (description: string) => ({
       description,
       inputSchema: { type: "object" } as any,
@@ -392,16 +630,19 @@ describe("mcpjam-stream-handler", () => {
     const fetchBody = JSON.parse(
       ((global.fetch as any).mock.calls[0]?.[1]?.body as string) ?? "{}",
     );
-    expect(fetchBody.toolChoice).toEqual({
-      type: "tool",
-      toolName: "search_mcp_tools",
-    });
+    expect(fetchBody.toolChoice).toBeUndefined();
+    expect(fetchBody.hiddenTools.map((tool: { name: string }) => tool.name)).toEqual(["show_squad"]);
     expect(
       (fetchBody.tools as Array<{ name: string }>).map((t) => t.name),
     ).toEqual(["search_mcp_tools", "load_mcp_tools"]);
   });
 
-  it("sends the backend provider-safe tool names and restores them in its reply", async () => {
+  it.each([
+    ["anthropic", "cart_add_2"],
+    ["openrouter", "cart_add_2"],
+    ["google", "cart.add"],
+    ["custom", "cart.add"],
+  ] as const)("uses %s tool names in hosted requests and restores replies", async (provider, wireName) => {
     const toolDef = {
       description: "Add",
       inputSchema: { type: "object" } as any,
@@ -412,11 +653,11 @@ describe("mcpjam-stream-handler", () => {
     ]);
     global.fetch = vi.fn().mockResolvedValue(
       createSseResponse([
-        { type: "tool-input-start", toolCallId: "c2", toolName: "cart_add_2" },
+        { type: "tool-input-start", toolCallId: "c2", toolName: wireName },
         {
           type: "tool-input-available",
           toolCallId: "c2",
-          toolName: "cart_add_2",
+          toolName: wireName,
           input: {},
         },
         {
@@ -454,6 +695,7 @@ describe("mcpjam-stream-handler", () => {
         },
       ] as any,
       modelId: "anthropic/claude-sonnet-4.5",
+      provider,
       systemPrompt: "",
       tools: { "cart.add": toolDef, cart_add: toolDef },
       mcpClientManager: {
@@ -467,13 +709,25 @@ describe("mcpjam-stream-handler", () => {
     );
     expect(
       (fetchBody.tools as Array<{ name: string }>).map((t) => t.name),
-    ).toEqual(["cart_add_2", "cart_add"]);
-    expect(fetchBody.messages).toContain('"toolName":"cart_add_2"');
-    expect(fetchBody.messages).not.toContain("cart.add");
+    ).toEqual([wireName, "cart_add"]);
+    expect(fetchBody.messages).toContain(`"toolName":"${wireName}"`);
+    if (wireName !== "cart.add") expect(fetchBody.messages).not.toContain("cart.add");
     const forwardedNames = writtenChunks
       .filter((chunk) => chunk?.type === "tool-input-available")
       .map((chunk) => chunk.toolName);
     expect(forwardedNames).toEqual(["cart.add"]);
+    const snapshot = writtenChunks.find(
+      (chunk) => chunk?.data?.type === "trace_snapshot",
+    )?.data.snapshot;
+    if (wireName === "cart.add") {
+      expect(snapshot?.spans).toContainEqual(expect.objectContaining({ category: "llm" }));
+      expect(snapshot.spans).not.toContainEqual(expect.objectContaining({ toolRenames: expect.anything() }));
+      return;
+    }
+    expect(snapshot?.spans).toContainEqual(expect.objectContaining({
+      category: "llm",
+      toolRenames: [{ originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision", "rule-anthropic"] }],
+    }));
   });
 
   it("scrubs backend-only approval parts while preserving full history for completion callbacks", async () => {
@@ -542,7 +796,10 @@ describe("mcpjam-stream-handler", () => {
         endedAt: expect.any(Number),
         spans: expect.any(Array),
         modelId: expect.any(String),
+        finishReason: "error",
       }),
+      undefined,
+      { state: "failed", dispatch: "not-started" },
     );
   });
 
@@ -703,6 +960,29 @@ describe("mcpjam-stream-handler", () => {
     expect(onStreamComplete.mock.invocationCallOrder[0]).toBeGreaterThan(
       onConversationComplete.mock.invocationCallOrder[0],
     );
+  });
+
+  it.each(["http", "stream"])("reports a hosted %s name rejection once", async (delivery) => {
+    const details = "Invalid 'tools[0].function.name': must match pattern. Private name.";
+    const body = JSON.stringify({ code: "provider_error", message: "Provider refused", error: "Provider refused", details });
+    global.fetch = vi.fn().mockResolvedValue(
+      delivery === "stream"
+        ? createSseResponse([{ type: "error", errorText: body }])
+        : new Response(body, { status: 400 }),
+    );
+    await handleMCPJamFreeChatModel({
+      messages: [{ role: "user", content: "hello" }],
+      modelId: "google/test",
+      provider: "google",
+      systemPrompt: "",
+      tools: {},
+      mcpClientManager: new MCPClientManager(),
+    });
+    await lastExecution;
+    expect(vi.mocked(captureToolNameRejection).mock.calls).toEqual([[{
+      surface: "tool_naming", tool_provider: "google",
+      tool_harness: "direct", tool_restriction: "characters",
+    }]]);
   });
 
   it("skips conversation persistence after stream errors but still runs teardown", async () => {
@@ -883,7 +1163,7 @@ describe("mcpjam-stream-handler", () => {
       messages: [{ role: "user", content: "List my servers" }] as any,
       modelId: "gpt-4.1-mini",
       systemPrompt: "You are helpful",
-      tools: {},
+      tools: { list_servers: {} },
       mcpClientManager: {
         getAllToolsMetadata: vi.fn().mockReturnValue({}),
       } as any,
@@ -1354,6 +1634,215 @@ describe("mcpjam-stream-handler", () => {
     expect(finishChunks[0]).not.toHaveProperty("totalUsage");
   });
 
+  describe("per-call cost from the backend finish metadata", () => {
+    const reportedCost = {
+      calculationVersion: 1,
+      currency: "USD",
+      completeness: "complete",
+      amountUsd: 0.0021,
+      source: "provider_reported",
+      reporter: "gateway",
+      funding: "mcpjam",
+    };
+    const estimatedCost = {
+      calculationVersion: 1,
+      currency: "USD",
+      completeness: "partial",
+      amountUsd: 0.0045,
+      source: "list_price",
+      missing: ["cache_write_rate"],
+      funding: "customer",
+    };
+    const toolStep = (cost: unknown) => [
+      {
+        type: "tool-input-available",
+        toolCallId: "call-1",
+        toolName: "read_docs",
+        input: { topic: "latency" },
+      },
+      {
+        type: "finish",
+        finishReason: "tool-calls",
+        messageMetadata: { inputTokens: 3, outputTokens: 4, totalTokens: 7, cost },
+      },
+    ];
+    const textStep = (cost: unknown) => [
+      { type: "text-start", id: "text-1" },
+      { type: "text-delta", id: "text-1", delta: "ok" },
+      { type: "text-end", id: "text-1" },
+      {
+        type: "finish",
+        finishReason: "stop",
+        messageMetadata: { inputTokens: 10, outputTokens: 5, totalTokens: 15, cost },
+      },
+    ];
+
+    function mockTwoSteps(first: unknown, second: unknown) {
+      let call = 0;
+      global.fetch = vi.fn().mockImplementation(async () => {
+        const events = call === 0 ? toolStep(first) : textStep(second);
+        call += 1;
+        return createSseResponse(events);
+      });
+      vi.mocked(hasUnresolvedToolCalls).mockImplementation(
+        (messages) =>
+          messages.some(
+            (message: any) =>
+              message?.role === "assistant" &&
+              Array.isArray(message.content) &&
+              message.content.some((part: any) => part.type === "tool-call"),
+          ) && !messages.some((message: any) => message?.role === "tool"),
+      );
+      vi.mocked(executeToolCallsFromMessages).mockImplementation(
+        async (messages: any[]) => {
+          const toolResultMessage = {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "call-1",
+                toolName: "read_docs",
+                output: { type: "json", value: { ok: true } },
+                result: { ok: true },
+                serverId: "docs-server",
+              },
+            ],
+          };
+          messages.splice(2, 0, toolResultMessage);
+          return [toolResultMessage] as any;
+        },
+      );
+    }
+
+    const turnInput = {
+      messages: [{ role: "user", content: "Fetch the docs" }] as any,
+      modelId: "openai/gpt-5-mini",
+      systemPrompt: "You are helpful",
+      tools: { read_docs: { _serverId: "docs-server" } } as any,
+      mcpClientManager: {
+        getAllToolsMetadata: vi.fn().mockReturnValue({ read_docs: {} }),
+      } as any,
+    };
+
+    function lastSnapshotSpans(): any[] {
+      const snapshots = writtenChunks
+        .filter((chunk) => chunk?.type === "data-trace-event")
+        .map((chunk) => chunk.data)
+        .filter((event: any) => event.type === "trace_snapshot");
+      return snapshots[snapshots.length - 1].snapshot.spans;
+    }
+
+    it.each([
+      ["hosted /stream", () => handleMCPJamFreeChatModel(turnInput)],
+      [
+        "org cloud /stream/org",
+        () =>
+          handleHostedOrgChatModel({
+            ...turnInput,
+            projectId: "project-1",
+            providerKey: "openai",
+            heartbeatIntervalMs: 0,
+          }),
+      ],
+    ])("puts each step's cost on that step's llm span only (%s)", async (_path, run) => {
+      mockTwoSteps(reportedCost, estimatedCost);
+
+      await run();
+      await lastExecution;
+
+      const spans = lastSnapshotSpans();
+      const llm = spans.filter((span) => span.category === "llm");
+      expect(llm.map((span) => [span.stepIndex, span.cost])).toEqual([
+        [0, reportedCost],
+        [1, estimatedCost],
+      ]);
+      expect(
+        spans.filter((span) => span.category !== "llm" && span.cost),
+      ).toEqual([]);
+
+      // The browser's finish chunk sums the whole turn, so the last call's
+      // cost must not ride along as if it were the turn's.
+      const finish = writtenChunks.find((chunk) => chunk?.type === "finish");
+      expect(finish.messageMetadata).toMatchObject({ inputTokens: 13 });
+      expect(finish.messageMetadata).not.toHaveProperty("cost");
+    });
+
+    it("ignores a malformed cost and keeps the step's tokens", async () => {
+      mockTwoSteps(
+        { ...reportedCost, amountUsd: undefined },
+        { ...estimatedCost, currency: "EUR" },
+      );
+
+      await handleMCPJamFreeChatModel(turnInput);
+      await lastExecution;
+
+      const llm = lastSnapshotSpans().filter((span) => span.category === "llm");
+      expect(llm).toHaveLength(2);
+      for (const span of llm) expect(span).not.toHaveProperty("cost");
+      expect(llm.map((span) => span.inputTokens)).toEqual([3, 10]);
+    });
+
+    // An empty step whose provider answered still counts as a model call: it
+    // keeps an llm span (with cost only when the backend priced it), so the
+    // model-call count and llm token totals match the success path.
+    it.each([
+      [
+        "usage and cost",
+        {
+          inputTokens: 12,
+          outputTokens: 0,
+          totalTokens: 12,
+          cost: reportedCost,
+        },
+        true,
+      ],
+      [
+        "usage without cost",
+        { inputTokens: 12, outputTokens: 0, totalTokens: 12 },
+        true,
+      ],
+      ["neither usage nor cost", undefined, false],
+    ])(
+      "records a step that returned no content, with %s",
+      async (_case, messageMetadata, answered) => {
+        global.fetch = vi
+          .fn()
+          .mockResolvedValue(
+            createSseResponse([
+              { type: "finish", finishReason: "length", messageMetadata },
+            ]),
+          );
+
+        await handleMCPJamFreeChatModel({ ...turnInput, tools: {} });
+        await lastExecution;
+
+        const spans = lastSnapshotSpans();
+        expect(spans.find((span) => span.category === "step")).toMatchObject({
+          status: "error",
+        });
+        const llm = spans.filter((span) => span.category === "llm");
+        expect(llm).toEqual(
+          answered
+            ? [
+                expect.objectContaining({
+                  stepIndex: 0,
+                  status: "error",
+                  inputTokens: 12,
+                }),
+              ]
+            : [],
+        );
+        const cost = messageMetadata?.cost;
+        expect(spans.filter((span) => span.cost)).toEqual(
+          cost ? [expect.objectContaining({ category: "llm", cost })] : [],
+        );
+        expect(writtenChunks.some((chunk) => chunk?.type === "error")).toBe(
+          true,
+        );
+      },
+    );
+  });
+
   it("flushes buffered hosted rpc logs first and streams live hosted rpc logs as data parts", async () => {
     let resolveFetch: ((response: Response) => void) | undefined;
     global.fetch = vi.fn().mockImplementation(
@@ -1408,6 +1897,7 @@ describe("mcpjam-stream-handler", () => {
       },
     });
 
+    await vi.waitFor(() => expect(resolveFetch).toBeDefined());
     resolveFetch?.(
       createSseResponse([
         {
@@ -1585,6 +2075,196 @@ describe("mcpjam-stream-handler", () => {
           },
         ],
       },
+    });
+  });
+
+  // KES-1071: the value each MCP call is sent names the backend tool span the
+  // turn saves. A recording manager stands in for the server; the same test
+  // pins that the wrapper's options reach the manager's closure intact, which
+  // KES-1072's meter relies on too.
+  //
+  // A chat turn is keyed by its run, never its position, in a new session and
+  // in one whose earlier turns were saved before turn identity existed: every
+  // run mints a fresh `turnId`, the save carries it, and `/ingest-chat` keys
+  // its row by it, so the save is always a new row, which the backend marks
+  // `turn` (chatSessionWriteCore). The old rows keep position ids; the
+  // backend's traceExportTurnIdentity "mixed session" test pins that side.
+  const earlierTurn = [
+    { role: "user", content: "an earlier question" },
+    { role: "assistant", content: "an earlier answer" },
+  ];
+  it.each([
+    ["a new chat", true, []],
+    ["a session with turns saved before turn identity", true, earlierTurn],
+    ["a turn with no plan", false, []],
+  ])(
+    "sends each MCP tool call the saved tool span's ids: %s",
+    async (_label, planned, history) => {
+      global.fetch = vi.fn().mockResolvedValue(
+        createSseResponse([
+          { type: "tool-input-available", toolCallId: "call-1", toolName: "echo_meta", input: {} },
+          { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
+        ]),
+      );
+      vi.mocked(hasUnresolvedToolCalls).mockImplementation(
+        (messages) =>
+          messages.some(
+            (message: any) =>
+              message?.role === "assistant" &&
+              Array.isArray(message.content) &&
+              message.content.some((part: any) => part.type === "tool-call"),
+          ) && !messages.some((message: any) => message?.role === "tool"),
+      );
+      const manager = new MCPClientManager();
+      vi.spyOn(manager, "listTools").mockResolvedValue({
+        tools: [{ name: "echo_meta", inputSchema: { type: "object" } }],
+      } as never);
+      const executeTool = vi.fn(async () => ({ content: [{ type: "text", text: "ok" }] }));
+      vi.spyOn(manager, "executeTool").mockImplementation(executeTool as never);
+      vi.mocked(executeToolCallsFromMessages).mockImplementation(
+        async (messages: any[], options: any) => {
+          const result = await options.tools.echo_meta.execute({}, { toolCallId: "call-1", messages });
+          const toolResultMessage = {
+            role: "tool",
+            content: [{ type: "tool-result", toolCallId: "call-1", toolName: "echo_meta",
+              output: { type: "json", value: result }, result }],
+          };
+          messages.push(toolResultMessage);
+          return [toolResultMessage] as any;
+        },
+      );
+      const onConversationComplete = vi.fn();
+      await handleMCPJamFreeChatModel({
+        messages: [
+          ...history,
+          { role: "user", content: "call echo_meta" },
+        ] as any,
+        modelId: "openai/gpt-5-mini",
+        systemPrompt: "",
+        tools: (await manager.getToolsForAiSdk(["srv"])) as any,
+        mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({ echo_meta: {} }) } as any,
+        chatSessionId: "cs_1",
+        ...(planned ? { toolTraceContext: { chatSessionId: "cs_1", scheme: "turn" as const } } : {}),
+        onConversationComplete,
+      });
+      await lastExecution;
+
+      const turnTrace = onConversationComplete.mock.calls[0]![1];
+      const span = turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1");
+      if (!planned) {
+        expect(executeTool.mock.calls[0]![3]).not.toHaveProperty("metadata");
+        expect(span).not.toHaveProperty("traceparent");
+        return;
+      }
+      const valueFor = async (seed: TraceIdSeed) =>
+        `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+      const value = await valueFor({
+        scheme: "turn",
+        turnId: turnTrace.turnId,
+      });
+      expect(turnTrace.turnId).toMatch(/\S/);
+      expect(turnTrace.promptIndex).toBe(history.length / 2);
+      expect(executeTool.mock.calls[0]![3]).toEqual(
+        expect.objectContaining({ metadata: { traceparent: value } }),
+      );
+      expect(span).toMatchObject({ category: "tool", traceparent: value });
+      expect(value).not.toBe(
+        await valueFor({
+          scheme: "position",
+          promptIndex: turnTrace.promptIndex,
+        }),
+      );
+    },
+  );
+
+  it("sends an approved MCP call the saved tool span's ids", async () => {
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "listTools").mockResolvedValue({
+      tools: [{ name: "echo_meta", inputSchema: { type: "object" } }],
+    } as never);
+    const executeTool = vi.fn(async () => ({
+      content: [{ type: "text", text: "ok" }],
+    }));
+    vi.spyOn(manager, "executeTool").mockImplementation(executeTool as never);
+    vi.mocked(executeToolCallsFromMessages).mockImplementation(
+      async (messages: any[], options: any) => {
+        if (
+          !options.filterToolCall({
+            toolCallId: "call-1",
+            toolName: "echo_meta",
+          })
+        )
+          return [];
+        const result = await options.tools.echo_meta.execute(
+          {},
+          { toolCallId: "call-1", messages },
+        );
+        const toolResultMessage = {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "echo_meta",
+              output: { type: "json", value: result },
+              result,
+            },
+          ],
+        };
+        messages.push(toolResultMessage);
+        return [toolResultMessage] as any;
+      },
+    );
+    const approvalId = mintToolApprovalId({
+      call: { toolCallId: "call-1", toolName: "echo_meta", input: {} },
+      binding: toolApprovalBindingFor({ chatSessionId: "cs_1" }),
+    })!;
+    const onConversationComplete = vi.fn();
+    await handleMCPJamFreeChatModel({
+      messages: [
+        { role: "user", content: "call echo_meta" },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-1",
+              toolName: "echo_meta",
+              input: {},
+            },
+            { type: "tool-approval-request", approvalId, toolCallId: "call-1" },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            { type: "tool-approval-response", approvalId, approved: true },
+          ],
+        },
+      ] as any,
+      modelId: "openai/gpt-5-mini",
+      systemPrompt: "",
+      tools: (await manager.getToolsForAiSdk(["srv"])) as any,
+      mcpClientManager: {
+        getAllToolsMetadata: vi.fn().mockReturnValue({ echo_meta: {} }),
+      } as any,
+      chatSessionId: "cs_1",
+      toolTraceContext: { chatSessionId: "cs_1", scheme: "turn" },
+      onConversationComplete,
+    });
+    await lastExecution;
+
+    const turnTrace = onConversationComplete.mock.calls[0]![1];
+    const seed: TraceIdSeed = { scheme: "turn", turnId: turnTrace.turnId };
+    const value = `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+    expect(executeTool.mock.calls[0]![3]).toEqual(
+      expect.objectContaining({ metadata: { traceparent: value } }),
+    );
+    expect(
+      turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1"),
+    ).toMatchObject({
+      category: "tool",
+      traceparent: value,
     });
   });
 
@@ -3634,6 +4314,12 @@ describe("mcpjam-stream-handler", () => {
       });
 
       it("ends with stop, not length, when the last step writes the reply", async () => {
+        vi.mocked(global.fetch).mockResolvedValueOnce(createSseResponse([
+          { type: "text-start", id: "reply" },
+          { type: "text-delta", id: "reply", delta: "The work is complete." },
+          { type: "text-end", id: "reply" },
+          { type: "finish", finishReason: "stop" },
+        ]));
         await runAtStep(5, { maxSteps: 6 });
 
         expect(sentBodies()).toHaveLength(1);

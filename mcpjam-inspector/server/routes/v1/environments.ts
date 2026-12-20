@@ -43,7 +43,12 @@ import { z } from "zod";
 import { ConvexHttpClient } from "convex/browser";
 import type { RequestedModelSelection } from "@mcpjam/sdk";
 import { parseWithSchema, ErrorCode, WebRouteError } from "../web/errors.js";
-import { requireProjectIdArg } from "./convex-id-param.js";
+import { looksLikeConvexId, requireProjectIdArg } from "./convex-id-param.js";
+import { isHostedCatalogModel } from "../../services/hosted-model-catalog.js";
+import {
+  matchOrgProviderForModelId,
+  resolveOrgModelConfig,
+} from "../../utils/org-model-config.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { v1PageJson, v1Resource } from "./envelope.js";
 import { translateConvexWriteError } from "./convex-errors.js";
@@ -452,6 +457,12 @@ const skillSelectionSchema = z.strictObject({
 
 const pluginVersionIdsSchema = z.array(z.string().trim().min(1)).min(1);
 
+/** A body field that must name one Convex document. */
+const convexIdSchema = z
+  .string()
+  .trim()
+  .refine(looksLikeConvexId, "must be an id");
+
 /**
  * `.min(1)` for the same reason every other selection has it: the backend
  * rejects an empty selection with "clear the selection instead", so `[]` is a
@@ -571,18 +582,28 @@ const updateEnvironmentSchema = z
  * Deliberately the create schema's field set: an ad-hoc environment IS an
  * environment, and a second vocabulary for the same axes is how the two
  * descriptions drift.
+ *
+ * The id fields are shape-checked here because Convex rejects an id that
+ * doesn't parse as `v.id(...)` before the mutation runs, and production
+ * redacts that to the same "Server Error" a crash produces, which the write
+ * translator can only answer with a 500.
  */
 const ensureAdhocEnvironmentSchema = z.strictObject({
-  hostId: z.string().trim().min(1),
-  serverAttachmentId: z.string().trim().min(1).optional(),
+  validateSwarmModel: z.boolean().optional(),
+  hostId: convexIdSchema,
+  serverSelection: z.strictObject({ mode: z.literal("none") }).optional(),
+  serverAttachmentId: convexIdSchema.optional(),
   modelId: z.string().trim().min(1).optional(),
   /** See the create schema: the saved selection behind `modelId`. */
   modelSelection: requestedModelSelectionSchema.optional(),
   skillSelection: skillSelectionSchema.optional(),
   secretSelection: secretSelectionSchema.optional(),
   pluginVersionIds: pluginVersionIdsSchema.optional(),
-  sandboxImageId: z.string().trim().min(1).optional(),
-}).superRefine(refineSelectionMatchesModel);
+  sandboxImageId: convexIdSchema.optional(),
+}).superRefine(refineSelectionMatchesModel).refine(
+  (body) => !(body.serverSelection && body.serverAttachmentId),
+  "Choose either a server group or no servers, not both.",
+);
 
 /**
  * Promotion of an ad-hoc row to a named one. `expectedRevision` for the same
@@ -647,10 +668,17 @@ environments.get(
       // is not merely unhelpful but wrong, and sends them to upgrade something
       // that is already current instead of fixing their access.
       if (!isMissingConvexFunctionError(error)) {
-        throw translateConvexError(
-          error,
-          "Environment capabilities could not be read",
-        );
+        // `getCapabilities` checks membership and no role, and refuses a
+        // missing project and a non-member with the same `opaqueRefusal`
+        // (`kind: 'forbidden'`). Both answer 404, so this route never says
+        // whether a project id exists.
+        throw translateConvexWriteError(error, {
+          resource: "Environment",
+          fallbackMessage: "Environment capabilities could not be read",
+          notFoundMessage:
+            "Environment or project not found, or you do not have access to it.",
+          adminFailureIsForbidden: false,
+        });
       }
       capabilities = {};
     }
@@ -824,16 +852,26 @@ environments.post("/projects/:projectId/environments", async (c) => {
 environments.post(
   "/projects/:projectId/environments/ensure-adhoc",
   async (c) => {
-    const projectId = c.req.param("projectId");
+    const projectId = requireProjectIdArg(
+      c.req.param("projectId"),
+      "v1.environments",
+    );
     const body = pinSelectionModel(
       parseWithSchema(ensureAdhocEnvironmentSchema, await readJsonObjectBody(c)),
     );
-    const convexClient = createConvexClient(await getConvexBearerForRequest(c));
-
-    // Same boundary rename as create: the public `sandboxImageId` is the
-    // internal `computerEnvironmentId`, and the spread must not forward the
-    // public name.
-    const { sandboxImageId, ...stack } = body;
+    const bearerToken = await getConvexBearerForRequest(c);
+    const { validateSwarmModel, sandboxImageId, ...stack } = body;
+    if (validateSwarmModel && stack.modelId && !isHostedCatalogModel(stack.modelId)) {
+      const config = await resolveOrgModelConfig({ projectId }, { bearerToken });
+      if (!matchOrgProviderForModelId(config, stack.modelId)) {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          `Model "${stack.modelId}" is unavailable. Choose a hosted model or one configured by your organization.`,
+        );
+      }
+    }
+    const convexClient = createConvexClient(bearerToken);
     let result: { environment: EnvironmentRow; created: boolean };
     try {
       result = (await convexClient.mutation(

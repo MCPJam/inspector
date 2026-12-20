@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   PLAYGROUND_CAPACITY_POLICY,
+  SWARM_SANDBOX_CAPACITY_POLICY,
   withCapacityRetry,
   type CapacityRetryPolicy,
 } from "../capacity-retry.js";
@@ -14,6 +15,7 @@ type Probe = {
   ok: boolean;
   status?: number;
   code?: string;
+  upstreamCode?: string;
   retryAfterMs?: number;
 };
 
@@ -42,6 +44,7 @@ function bench(overrides: Partial<CapacityRetryPolicy<Probe>> = {}) {
 }
 
 const full: Probe = { ok: false, status: 503, code: "at_capacity" };
+const swarmFull: Probe = { ok: false, status: 503, upstreamCode: "at_capacity" };
 const ready: Probe = { ok: true };
 
 describe("withCapacityRetry — settling", () => {
@@ -337,48 +340,56 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     expect(PLAYGROUND_CAPACITY_POLICY.attemptTimeoutMs).toBe(30_000);
   });
 
-  it("reproduces the swarm sandbox loop: five attempts, jittered 4s·2^(n-1) capped 45s", async () => {
-    // Attempts, not wall clock — and jittered, because many targets hit
-    // capacity together and must not retry in lockstep.
+  it("keeps retrying a full Swarm pool until the elapsed run deadline", async () => {
+    const runBudgetMs = 180_000;
+    const runDeadlineAt = 180_000;
+    const runDeadline = new AbortController();
     const b = bench({
-      maxAttempts: 5,
-      baseDelayMs: 4_000,
-      maxDelayMs: 45_000,
-      totalBudgetMs: undefined,
-      attemptTimeoutMs: 30_000,
-      jitter: (d) => d * (0.5 + Math.random() * 0.5),
-      shouldRetry: (r) => !r.ok && (r.status === 503 || r.status === 0),
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      totalBudgetMs: runBudgetMs,
+      jitter: (delay) => delay,
+      signal: runDeadline.signal,
     });
-    const op = vi.fn(async () => full);
+    b.advance(30_000);
+    b.policy.sleep = async (delayMs) => {
+      b.waits.push(delayMs);
+      b.advance(Math.min(delayMs, runDeadlineAt - b.now()));
+      if (b.now() >= runDeadlineAt) runDeadline.abort();
+    };
+    const op = vi.fn(async () => swarmFull);
     const outcome = await withCapacityRetry(op, b.policy);
 
-    expect(op).toHaveBeenCalledTimes(5);
+    expect(op).toHaveBeenCalledTimes(6);
+    expect(b.waits).toEqual([4_000, 8_000, 16_000, 32_000, 45_000, 45_000]);
     expect(outcome).toMatchObject({
       kind: "exhausted",
-      reason: "attempts_exhausted",
+      reason: "aborted",
+      lastResult: swarmFull,
+      attempts: 6,
     });
-    expect(b.waits).toHaveLength(4);
-    const unjittered = [4_000, 8_000, 16_000, 32_000];
-    b.waits.forEach((wait, index) => {
-      expect(wait).toBeGreaterThanOrEqual(unjittered[index]! * 0.5);
-      expect(wait).toBeLessThanOrEqual(Math.min(45_000, unjittered[index]!));
-    });
+    expect(b.now()).toBe(runDeadlineAt);
   });
 
-  it("retries a network error for the swarm but not for the Playground", async () => {
+  it("caps status-0 transport retries at five for the Swarm policy", async () => {
     // `status 0` is a dropped connection. The swarm treats it as transient and
     // retries; the Playground hands it straight back. Collapsing the two
     // `shouldRetry` predicates into one would silently change one of them.
     const dropped: Probe = { ok: false, status: 0 };
 
     const swarm = bench({
-      maxAttempts: 3,
-      totalBudgetMs: undefined,
-      shouldRetry: (r) => !r.ok && (r.status === 503 || r.status === 0),
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
     });
     const swarmOp = vi.fn(async () => dropped);
-    await withCapacityRetry(swarmOp, swarm.policy);
-    expect(swarmOp).toHaveBeenCalledTimes(3);
+    const swarmOutcome = await withCapacityRetry(swarmOp, swarm.policy);
+    expect(swarmOp).toHaveBeenCalledTimes(5);
+    expect(swarm.waits).toEqual([4_000, 8_000, 16_000, 32_000]);
+    expect(swarmOutcome).toMatchObject({
+      kind: "exhausted",
+      reason: "attempts_exhausted",
+      lastResult: dropped,
+      attempts: 5,
+    });
 
     const playground = bench({
       ...PLAYGROUND_CAPACITY_POLICY,
@@ -388,6 +399,88 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     const outcome = await withCapacityRetry(playgroundOp, playground.policy);
     expect(playgroundOp).toHaveBeenCalledTimes(1);
     expect(outcome).toMatchObject({ kind: "settled", result: dropped });
+  });
+
+  it("does not spend the transient retry cap on capacity waits", async () => {
+    const b = bench({
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
+    });
+    const dropped: Probe = { ok: false, status: 0 };
+    const op = vi.fn(async (attempt: number) => {
+      if (attempt <= 6) return swarmFull;
+      return attempt === 7 ? dropped : ready;
+    });
+
+    const outcome = await withCapacityRetry(op, b.policy);
+
+    expect(op).toHaveBeenCalledTimes(8);
+    expect(outcome).toMatchObject({
+      kind: "settled",
+      result: ready,
+      attempts: 8,
+    });
+  });
+
+  it("retains the final network error after capacity waits exhaust transport retries", async () => {
+    const b = bench({
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
+    });
+    const networkFailure: Probe = {
+      ok: false,
+      status: 0,
+      code: "network_error",
+    };
+    const op = vi.fn(async (attempt: number) =>
+      attempt <= 6 ? swarmFull : networkFailure,
+    );
+
+    const outcome = await withCapacityRetry(op, b.policy);
+
+    expect(op).toHaveBeenCalledTimes(11);
+    expect(b.waits).toEqual([
+      4_000,
+      8_000,
+      16_000,
+      32_000,
+      45_000,
+      45_000,
+      45_000,
+      45_000,
+      45_000,
+      45_000,
+    ]);
+    expect(outcome).toMatchObject({
+      kind: "exhausted",
+      reason: "attempts_exhausted",
+      lastResult: networkFailure,
+      attempts: 11,
+    });
+    expect(outcome).not.toMatchObject({ lastResult: full });
+  });
+
+  it("bounds generic 503 retries separately from genuine capacity", async () => {
+    const b = bench({
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
+    });
+    const maintenance: Probe = {
+      ok: false,
+      status: 503,
+      code: "maintenance",
+    };
+    const op = vi.fn(async () => maintenance);
+
+    const outcome = await withCapacityRetry(op, b.policy);
+
+    expect(op).toHaveBeenCalledTimes(5);
+    expect(outcome).toMatchObject({
+      kind: "exhausted",
+      reason: "attempts_exhausted",
+      lastResult: maintenance,
+      attempts: 5,
+    });
   });
 });
 

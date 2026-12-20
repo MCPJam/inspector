@@ -13,6 +13,7 @@ import {
   registeredHarnessIds,
 } from "../registry.js";
 import { createOpenCodeHarness } from "../opencode-adapter.js";
+import { OPENCODE_EVAL_BRIDGE } from "../opencode-resume.js";
 import { toOpenCodeModel, toOpenCodeNativeModel } from "../runtime-model-ids.js";
 import { harnessToolApprovalRefusalReason } from "../harness-availability.js";
 
@@ -39,7 +40,7 @@ describe("the OpenCode adapter", () => {
     expect(adapter.supportsHostExecutedToolApproval).toBe(true);
     expect(adapter.supportsMcpToolApproval).toBe(false);
     expect(adapter.supportsNativeToolApproval).toBe(true);
-    expect(adapter.supportsSkills).toBe(false);
+    expect(adapter.supportsSkills).toBe(true);
     expect(adapter.forwardingRuntime).toBeUndefined();
     expect(adapter.liveApprovalRuntime).toBe(true);
     expect(registeredHarnessIds()).toContain("opencode");
@@ -92,23 +93,14 @@ describe("the OpenCode adapter", () => {
     }
   });
 
-  it("admits an approval-gated host someone can answer", () => {
+  it("admits an approval-gated host", () => {
     expect(
       harnessToolApprovalRefusalReason({
         adapter: getHarnessAdapter("opencode"),
         requireToolApproval: true,
         hasSelectedMcpServers: true,
-        unattended: false,
       }),
     ).toBeUndefined();
-    expect(
-      harnessToolApprovalRefusalReason({
-        adapter: getHarnessAdapter("opencode"),
-        requireToolApproval: true,
-        hasSelectedMcpServers: true,
-        unattended: true,
-      }),
-    ).toMatch(/evals or swarms/i);
   });
 
   it("pins title and compaction to the leased Anthropic model", () => {
@@ -137,6 +129,44 @@ describe("the OpenCode adapter", () => {
     expect(
       vi.mocked(createOpenCode).mock.lastCall?.[0]?.openCodeConfig,
     ).toMatchObject({ experimental: { mcp_timeout: 30 * 60 * 1000 } });
+  });
+
+  it("composes managed API approval and Eval resume guards in one bootstrap", async () => {
+    const harness = createOpenCodeHarness({
+      modelId: "anthropic/claude-haiku-4.5",
+      auth: buildBrokerDummyAuth("opencode", "https://broker.example"),
+      openCodeEval: { resumeSessionId: "saved-eval-session" },
+    });
+    const recipe = await harness.getBootstrap?.({});
+    if (!recipe) throw new Error("The OpenCode harness has no bootstrap recipe.");
+    const bridge = recipe.files.find(
+      (file) => file.path === `${recipe.bootstrapDir}/bridge.mjs`,
+    );
+    if (!bridge || typeof bridge.content !== "string")
+      throw new Error("The OpenCode recipe has no bridge.mjs.");
+
+    expect(bridge.content).toContain(
+      'if (env.MCPJAM_OPENCODE_API_APPROVAL === "1")',
+    );
+    expect(bridge.content).toContain(
+      `const evalBridge = process.env.${OPENCODE_EVAL_BRIDGE} === "1";`,
+    );
+    expect(bridge.content).toContain(
+      "The saved OpenCode session is unavailable for this Eval follow-up.",
+    );
+    expect(bridge.content).toContain("total: value.input + cacheRead + value.cache.write");
+    expect(bridge.content).toContain("noCache: value.input");
+    expect(
+      recipe.files.some(
+        (file) =>
+          file.path === `${recipe.bootstrapDir}/mcpjam-seed-config.mjs`,
+      ),
+    ).toBe(true);
+    expect(
+      recipe.commands.some(({ command }) =>
+        command.includes("npm ci --prefix mcpjam-plugin-config"),
+      ),
+    ).toBe(true);
   });
 
   it("maps Gateway and native Anthropic ids onto OpenCode's hyphenated spelling", () => {

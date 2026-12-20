@@ -55,6 +55,7 @@ import {
   writeAppSignInReturnPath,
 } from "../lib/app-signin-return-path";
 import { getGuestSessionRefusal } from "../lib/guest-session";
+import { hasStoredThemePreference } from "../lib/theme-utils";
 
 // The organization key policy binding has its own tests; here a template
 // seed is created as it is.
@@ -193,6 +194,7 @@ const {
     mockDbUserState: {
       isEnsuringUser: false,
       isUserReady: true,
+      isCurrentUserLoading: false,
     },
     mockHandleOAuthCallback: vi.fn(),
     mockHostedShellGateState: {
@@ -294,6 +296,9 @@ vi.mock("convex/react", async () =>
   (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   useConvexAuth: (...args: unknown[]) => mockUseConvexAuth(...args),
   useQuery: (ref: string, ...args: unknown[]) => {
+    if (ref === "users:getCurrentUser" && mockDbUserState.isCurrentUserLoading) {
+      return undefined;
+    }
     const result = mockUseQuery(ref, ...args);
     if (ref === "users:getCurrentUser" && result === undefined) {
       return existingConvexUser;
@@ -312,6 +317,9 @@ vi.mock("convex/react", async () =>
 
 vi.mock("@/lib/apis/mcp-tools-api", () => ({
   listTools: (...args: unknown[]) => mockListTools(...args),
+  // Read by the services the app's pages get from the router.
+  callTool: vi.fn(),
+  executeToolApi: vi.fn(),
 }));
 
 vi.mock("@workos-inc/authkit-react", () => ({
@@ -321,6 +329,7 @@ vi.mock("@workos-inc/authkit-react", () => ({
 vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({
     capture: mockPosthogCapture,
+    register: vi.fn(),
     featureFlags: mockPosthogState.featureFlags,
     onFeatureFlags: mockPosthogState.onFeatureFlags,
   }),
@@ -348,6 +357,8 @@ vi.mock("sonner", () => ({
   toast: {
     error: vi.fn(),
     success: vi.fn(),
+    custom: vi.fn(),
+    dismiss: vi.fn(),
   },
 }));
 
@@ -391,6 +402,7 @@ vi.mock("../lib/config", () => ({
 
 vi.mock("../lib/theme-utils", () => ({
   getInitialThemeMode: () => "light",
+  hasStoredThemePreference: vi.fn(() => true),
   updateThemeMode: vi.fn(),
   getInitialThemePreset: () => "default",
   updateThemePreset: vi.fn(),
@@ -451,9 +463,6 @@ vi.mock("../components/LearningTab", () => ({
 }));
 vi.mock("../components/TasksTab", () => ({
   TasksTab: () => <div />,
-}));
-vi.mock("../components/ChatTabV2", () => ({
-  ChatTabV2: () => <div />,
 }));
 vi.mock("../components/EvalsTab", () => ({
   EvalsTab: () => <div data-testid="evals-tab">Evals Tab</div>,
@@ -642,6 +651,7 @@ describe("App hosted OAuth callback handling", () => {
     mockConvexAuthState.isLoading = false;
     mockDbUserState.isEnsuringUser = false;
     mockDbUserState.isUserReady = true;
+    mockDbUserState.isCurrentUserLoading = false;
     mockWorkOsAuthState.getAccessToken = vi.fn();
     mockWorkOsAuthState.signIn = vi.fn();
     mockWorkOsAuthState.user = null;
@@ -668,6 +678,9 @@ describe("App hosted OAuth callback handling", () => {
     mockTrack.mockReset();
     vi.mocked(sonnerToast.error).mockReset();
     vi.mocked(sonnerToast.success).mockReset();
+    vi.mocked(sonnerToast.custom).mockClear();
+    vi.mocked(sonnerToast.dismiss).mockClear();
+    vi.mocked(hasStoredThemePreference).mockReturnValue(true);
     mockPlaygroundTabMounts.mockReset();
     mockPlaygroundTabProps.mockReset();
     mockActiveHostServerReconcilerProps.mockReset();
@@ -859,6 +872,13 @@ describe("App hosted OAuth callback handling", () => {
       render(<App />);
       expect(reload).not.toHaveBeenCalled();
       expect(screen.getByTestId("user-setup-error")).toBeInTheDocument();
+    });
+
+    it("keeps app /compare on the startup screen during ensureUser", () => {
+      setup("/compare");
+      mockDbUserState.isEnsuringUser = true;
+      render(<App />);
+      expect(screen.queryByTestId("user-setup-error")).not.toBeInTheDocument();
     });
 
     it("does not reload the hosted chat route", () => {
@@ -2065,9 +2085,6 @@ describe("App hosted OAuth callback handling", () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
     window.history.replaceState({}, "", "/servers");
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseAppState.mockImplementation(() => ({
       ...createAppStateMock(),
       activeOrganizationId: "org-3",
@@ -2181,9 +2198,6 @@ describe("App hosted OAuth callback handling", () => {
       user: null,
       isLoading: false,
     });
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseConvexAuth.mockReturnValue({
       // Hosted guests have a real Convex identity. WorkOS user presence, not
       // this flag, must decide whether paid checkout needs sign-in.
@@ -2219,9 +2233,6 @@ describe("App hosted OAuth callback handling", () => {
     window.history.replaceState({}, "", "/callback?code=oauth-code");
     mockWorkOsAuthState.user = { id: "workos-user-1" };
 
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "organizations:getMyOrganizations") {
         return [
@@ -2259,9 +2270,6 @@ describe("App hosted OAuth callback handling", () => {
     window.history.replaceState({}, "", "/callback?code=oauth-code");
     mockConvexAuthState.isAuthenticated = true;
     mockWorkOsAuthState.user = null;
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "organizations:getMyOrganizations") {
         return [
@@ -2293,6 +2301,44 @@ describe("App hosted OAuth callback handling", () => {
       plan: "team",
       interval: "monthly",
     });
+  });
+
+  it("waits for the WorkOS user before restoring a generic app return path on callback", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    sessionStorage.clear();
+    writeAppSignInReturnPath("/organizations/org-1/billing");
+    window.history.replaceState({}, "", "/callback?code=oauth-code");
+    mockConvexAuthState.isAuthenticated = true;
+    mockWorkOsAuthState.user = null;
+    mockUseQuery.mockImplementation((name: string) => {
+      if (name === "organizations:getMyOrganizations") {
+        return [
+          {
+            _id: "org-1",
+            name: "Org One",
+            updatedAt: 1,
+            createdAt: 1,
+            createdBy: "user-1",
+            myRole: "owner",
+          },
+        ];
+      }
+      return name === "users:getCurrentUser" ? existingConvexUser : undefined;
+    });
+
+    const view = render(<App />);
+
+    expect(window.location.pathname).toBe("/callback");
+    expect(readAppSignInReturnPath()).toBe("/organizations/org-1/billing");
+
+    mockWorkOsAuthState.user = { id: "workos-user-1" };
+    view.rerender(<App />);
+
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/organizations/org-1/billing"),
+    );
+    expect(readAppSignInReturnPath()).toBeNull();
   });
 
   it("falls back to the default callback destination when billing session intent is missing", async () => {
@@ -2867,9 +2913,6 @@ describe("App hosted OAuth callback handling", () => {
     window.history.replaceState({}, "", "/billing");
     mockWorkOsAuthState.user = { id: "workos-user-1" };
 
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "organizations:getMyOrganizations") {
         return [
@@ -2978,9 +3021,6 @@ describe("App hosted OAuth callback handling", () => {
     window.history.replaceState({}, "", "/billing?plan=team&interval=annual");
     mockWorkOsAuthState.user = { id: "workos-user-1" };
 
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "organizations:getMyOrganizations") {
         return [
@@ -3037,9 +3077,6 @@ describe("App hosted OAuth callback handling", () => {
     clearScenarioSession();
     window.history.replaceState({}, "", "/billing?plan=team&interval=annual");
     mockWorkOsAuthState.user = { id: "workos-user-1" };
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     let organizationsLoaded = false;
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "users:getCurrentUser") return existingConvexUser;
@@ -3078,9 +3115,6 @@ describe("App hosted OAuth callback handling", () => {
     clearScenarioSession();
     window.history.replaceState({}, "", "/billing?plan=team&interval=annual");
     mockWorkOsAuthState.user = { id: "workos-user-1" };
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "organizations:getMyOrganizations") {
         return [
@@ -3128,9 +3162,6 @@ describe("App hosted OAuth callback handling", () => {
     window.history.replaceState({}, "", "/billing?plan=team&interval=annual");
     mockWorkOsAuthState.user = { id: "workos-user-1" };
 
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "organizations:getMyOrganizations") {
         return [
@@ -3181,9 +3212,6 @@ describe("App hosted OAuth callback handling", () => {
     window.history.replaceState({}, "", "/billing?plan=team&interval=annual");
     mockWorkOsAuthState.user = { id: "workos-user-1" };
 
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "organizations:getMyOrganizations") {
         return [];
@@ -3203,24 +3231,6 @@ describe("App hosted OAuth callback handling", () => {
       ).not.toBeInTheDocument();
     });
     expect(mockOrganizationsTab).not.toHaveBeenCalled();
-  });
-
-  it("clears billing handoff state when billing is unavailable", async () => {
-    clearHostedOAuthPendingState();
-    clearScenarioSession();
-    window.history.replaceState({}, "", "/billing?plan=team&interval=annual");
-    mockWorkOsAuthState.user = { id: "workos-user-1" };
-    mockUseFeatureFlagEnabled.mockReturnValue(false);
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId("billing-handoff-loading"),
-      ).not.toBeInTheDocument();
-      expect(readPersistedCheckoutIntent()).toBeNull();
-    });
-    expect(sonnerToast.error).toHaveBeenCalledTimes(1);
   });
 
   it("leaves billing usable when checkout parameters are invalid", async () => {
@@ -3442,6 +3452,7 @@ describe("App hosted OAuth callback handling", () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
     window.history.replaceState({}, "", "/organizations/org-gone");
+    mockWorkOsAuthState.user = { id: "user-1" };
 
     mockUseAppState.mockImplementation(() => ({
       ...createAppStateMock(),
@@ -3682,11 +3693,6 @@ describe("App hosted OAuth callback handling", () => {
       serverUrl: "https://mcp.asana.com/sse",
       returnPath: "#scenarios",
     });
-    // User Testing is flag-gated at the route, not just in the sidebar — the
-    // callback can only land back on it for a user who has the flag.
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "sandboxes-enabled",
-    );
     mockCompleteHostedOAuthCallback.mockResolvedValue({
       success: true,
       serverName: "asana",
@@ -3792,6 +3798,26 @@ describe("App hosted OAuth callback handling", () => {
     expect(screen.queryByTestId("playground-tab")).not.toBeInTheDocument();
   });
 
+  it.each(["/embed/host-compare", "/embed/score"])(
+    "keeps a first-run hosted guest on the public embed %s",
+    async (pathname) => {
+      clearHostedOAuthPendingState();
+      clearScenarioSession();
+      mockUnseenOnboardingState();
+      window.history.replaceState({}, "", pathname);
+      mockHandleOAuthCallback.mockReset();
+      mockConvexAuthState.isAuthenticated = true;
+      mockWorkOsAuthState.user = null;
+      mockHostedShellGateState.value = "ready";
+      mockFreshGuestUser();
+
+      render(<App />);
+
+      expect(window.location.pathname).toBe(pathname);
+      expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
+    },
+  );
+
   it("leaves an IdP-initiated visitor on /login instead of auto-routing to Playground", async () => {
     // Same first-run-eligible guest as the test above, at the WorkOS Initiate
     // Login URL. `/login` is not a known tab segment, so the shell resolves it
@@ -3824,6 +3850,37 @@ describe("App hosted OAuth callback handling", () => {
 
     expect(window.location.pathname).toBe("/login");
     expect(screen.queryByTestId("playground-tab")).not.toBeInTheDocument();
+  });
+
+  it("leaves an owner opening a request email on the request instead of Home", async () => {
+    // Same first-run-eligible guest, as a signed-out owner opening the
+    // approve link from a request email in a fresh browser. Without the
+    // guard, onboarding sends them to Home and the request is gone.
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    mockUnseenOnboardingState();
+    window.history.replaceState(
+      {},
+      "",
+      "/access-requests/req_1?decision=approve",
+    );
+    mockHandleOAuthCallback.mockReset();
+    mockConvexAuthState.isAuthenticated = true;
+    mockWorkOsAuthState.user = null;
+    mockHostedShellGateState.value = "ready";
+    mockFreshGuestUser();
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mcp-sidebar")).toBeInTheDocument();
+    });
+
+    expect(window.location.pathname).toBe("/access-requests/req_1");
+    expect(window.location.search).toBe("?decision=approve");
+    expect(
+      screen.queryByRole("heading", { name: "Welcome to MCPJam" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows first-run onboarding on Home from the default route", async () => {
@@ -4781,7 +4838,7 @@ describe("App hosted OAuth callback handling", () => {
     ).toBeDisabled();
 
     const playgroundProps = mockPlaygroundTabProps.mock.calls.at(-1)?.[0] as
-      | { onReady?: () => void }
+      | { onReady?: () => void; onFirstRunPromptConsumed?: () => void }
       | undefined;
     playgroundProps?.onReady?.();
 
@@ -4811,6 +4868,19 @@ describe("App hosted OAuth callback handling", () => {
         authentication: "none",
         tool_count: 6,
       },
+    );
+    expect(mockMCPSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ announcementsEnabled: false }),
+    );
+
+    act(() => playgroundProps?.onFirstRunPromptConsumed?.());
+    expect(mockMCPSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ announcementsEnabled: false }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Finish onboarding" }));
+
+    expect(mockMCPSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ announcementsEnabled: true }),
     );
   });
 
@@ -5135,6 +5205,31 @@ describe("App hosted OAuth callback handling", () => {
     });
   });
 
+  it("holds announcements while the first-run user's record hydrates", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    mockUnseenOnboardingState();
+    window.history.replaceState({}, "", "/tools");
+    vi.mocked(hasStoredThemePreference).mockReturnValue(false);
+    mockDbUserState.isCurrentUserLoading = true;
+
+    const view = render(<App />);
+
+    expect(screen.getByTestId("hosted-oauth-loading")).toBeInTheDocument();
+    expect(mockMCPSidebar).not.toHaveBeenCalled();
+    expect(sonnerToast.custom).not.toHaveBeenCalled();
+    expect(localStorage.getItem("darkDefaultNudgeSeen")).toBeNull();
+
+    mockDbUserState.isCurrentUserLoading = false;
+    mockFreshGuestUser();
+    view.rerender(<App />);
+
+    expect(mockMCPSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ announcementsEnabled: true }),
+    );
+    expect(sonnerToast.custom).toHaveBeenCalledTimes(1);
+  });
+
   it("dismisses first-run onboarding when a guest skips it", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
@@ -5145,6 +5240,7 @@ describe("App hosted OAuth callback handling", () => {
     mockWorkOsAuthState.user = null;
     mockHostedShellGateState.value = "ready";
     mockFreshGuestUser();
+    vi.mocked(hasStoredThemePreference).mockReturnValue(false);
 
     render(<App />);
 
@@ -5154,12 +5250,23 @@ describe("App hosted OAuth callback handling", () => {
       ).toBeInTheDocument();
     });
 
+    expect(mockMCPSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ announcementsEnabled: false }),
+    );
+    expect(sonnerToast.custom).not.toHaveBeenCalled();
+    expect(localStorage.getItem("darkDefaultNudgeSeen")).toBeNull();
+
     fireEvent.click(screen.getByRole("button", { name: "Get started" }));
     fireEvent.click(screen.getByRole("button", { name: "Set up later" }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+
+    expect(mockMCPSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ announcementsEnabled: true }),
+    );
+    expect(sonnerToast.custom).toHaveBeenCalledTimes(1);
 
     expect(window.location.pathname).toBe("/");
     expect(
@@ -5362,6 +5469,10 @@ describe("App hosted OAuth callback handling", () => {
       await screen.findByRole("heading", { name: "Connected to OAuth server" }),
     ).toBeInTheDocument();
     expect(screen.getByText("1 tool ready to use.")).toBeInTheDocument();
+    expect(mockMCPSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ announcementsEnabled: false }),
+    );
+    expect(sonnerToast.custom).not.toHaveBeenCalled();
     expect(
       screen.getByRole("button", { name: "Open Playground" }),
     ).toBeInTheDocument();
@@ -5923,6 +6034,61 @@ describe("App hosted OAuth callback handling", () => {
     expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
   });
 
+  // Deleting your only org leaves no project to wait for: the project state
+  // pins the id to "none" once the org list is known to be empty.
+  it("renders Home for a signed-in user whose organization list loaded empty", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    window.history.replaceState({}, "", "/");
+    mockWorkOsAuthState.user = { id: "workos-user-1" };
+    mockUseQuery.mockImplementation((ref: string) =>
+      ref === "users:getCurrentUser"
+        ? existingConvexUser
+        : ref === "organizations:getMyOrganizations"
+          ? []
+          : undefined,
+    );
+    mockUseAppState.mockImplementation(() => ({
+      ...createAppStateMock(),
+      projects: {},
+      activeProjectId: "none",
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("home-tab")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByTestId("hosted-oauth-loading"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps holding Home for a guest whose project is still provisioning", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    window.history.replaceState({}, "", "/");
+    mockUseQuery.mockImplementation((ref: string) =>
+      ref === "users:getCurrentUser"
+        ? { ...existingConvexUser, isAnonymous: true }
+        : ref === "organizations:getMyOrganizations"
+          ? []
+          : undefined,
+    );
+    mockUseAppState.mockImplementation(() => ({
+      ...createAppStateMock(),
+      projects: {},
+      activeProjectId: "none",
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("hosted-oauth-loading")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
+  });
+
   it("does not flash Home while hosted project and server state hydrate on the default route", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
@@ -6014,114 +6180,33 @@ describe("App hosted OAuth callback handling", () => {
     expect(screen.queryByTestId("playground-tab")).not.toBeInTheDocument();
   });
 
-  it("renders legacy Suites mode when enabled", async () => {
-    clearHostedOAuthPendingState();
-    clearScenarioSession();
-    window.history.replaceState({}, "", "/evals");
-    mockHandleOAuthCallback.mockReset();
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) =>
-        flag === "playground-enabled" || flag === "evaluate-enabled",
-    );
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("evals-tab")).toBeInTheDocument();
-    });
-
-    expect(window.location.pathname).toBe("/evals");
-    expect(screen.queryByTestId("ci-evals-tab")).not.toBeInTheDocument();
-  });
-
-  it("renders legacy Runs mode when enabled", async () => {
-    clearHostedOAuthPendingState();
-    clearScenarioSession();
-    window.history.replaceState({}, "", "/evals/runs");
-    mockHandleOAuthCallback.mockReset();
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) =>
-        flag === "playground-enabled" || flag === "evaluate-enabled",
-    );
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("ci-evals-tab")).toBeInTheDocument();
-    });
-
-    expect(window.location.pathname).toBe("/evals/runs");
-    expect(screen.queryByText("Loading Runs...")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("evals-tab")).not.toBeInTheDocument();
-  });
-
-  it.each([
-    { path: "/conformance", enabled: true },
-    { path: "/conformance/runs/saved-run", enabled: true },
-    { path: "/conformance", enabled: false },
-    { path: "/conformance/runs/saved-run", enabled: false },
-  ])(
-    "waits for the conformance flag on $path before resolving to $enabled",
-    async ({ path, enabled }) => {
+  it.each(["/evals", "/evals/runs"])(
+    "redirects %s to Evaluate",
+    async (legacyPath) => {
       clearHostedOAuthPendingState();
       clearScenarioSession();
-      window.history.replaceState({}, "", `${path}?view=history#saved`);
-      mockPosthogState.featureFlags.hasLoadedFlags = false;
-      let conformanceFlag: boolean | undefined;
-      mockUseFeatureFlagEnabled.mockImplementation((flag: string) =>
-        flag === "mcpjam-conformance" ? conformanceFlag : false,
-      );
+      window.history.replaceState({}, "", legacyPath);
+      mockHandleOAuthCallback.mockReset();
 
-      const { rerender } = render(<App />);
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(window.location.pathname).toBe(path);
-      expect(window.location.search).toBe("?view=history");
-      expect(window.location.hash).toBe("#saved");
-      expect(screen.getByTestId("hosted-oauth-loading")).toBeInTheDocument();
-      expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
-      expect(
-        screen.queryByRole("button", { name: "Run conformance checks" }),
-      ).toBeNull();
+      render(<App />);
 
-      conformanceFlag = enabled;
-      mockPosthogState.featureFlags.hasLoadedFlags = true;
-      rerender(<App />);
       await waitFor(() => {
-        expect(window.location.pathname).toBe(enabled ? path : "/home");
+        expect(screen.getByTestId("evaluate-tab")).toBeInTheDocument();
       });
-      if (enabled) {
-        expect(window.location.search).toBe("?view=history");
-        expect(window.location.hash).toBe("#saved");
-      }
+
+      expect(window.location.pathname).toBe("/evaluate");
+      expect(screen.queryByTestId("evals-tab")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("ci-evals-tab")).not.toBeInTheDocument();
     },
   );
 
-  it("redirects conformance to home when the feature flag is disabled", async () => {
-    clearHostedOAuthPendingState();
-    clearScenarioSession();
-    window.history.replaceState({}, "", "/conformance");
-    mockHandleOAuthCallback.mockReset();
-
-    mockUseFeatureFlagEnabled.mockImplementation(() => false);
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/home");
-    });
-  });
-
-  it.each([false, undefined])("keeps a conformance share link open when its flag is %s", async (conformanceFlag) => {
+  it("keeps a conformance share link open", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
     window.history.replaceState({}, "", "/conformance/shared/share-token");
     mockHandleOAuthCallback.mockReset();
 
-    mockUseFeatureFlagEnabled.mockImplementation((flag: string) =>
-      flag === "mcpjam-conformance" ? conformanceFlag : false,
-    );
+    mockUseFeatureFlagEnabled.mockImplementation(() => false);
 
     render(<App />);
 
@@ -6140,9 +6225,6 @@ describe("App hosted OAuth callback handling", () => {
     clearScenarioSession();
     window.history.replaceState({}, "", "/conformance");
     localStorage.setItem("mcpjam.conformance.lastServer.v1", "beta");
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "mcpjam-conformance",
-    );
     const connected = (name: string) => ({
       name,
       config: { transportType: "http", url: `https://${name}.example/mcp` },
@@ -6245,30 +6327,11 @@ describe("App hosted OAuth callback handling", () => {
     expect(screen.getByTestId("hosts-tab")).toBeInTheDocument();
   });
 
-  it("redirects xaa-flow to home when the xaa flag is disabled", async () => {
+  it("renders xaa-flow", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
     window.history.replaceState({}, "", "/xaa-flow");
     mockHandleOAuthCallback.mockReset();
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("home-tab")).toBeInTheDocument();
-    });
-
-    expect(window.location.pathname).toBe("/home");
-    expect(screen.queryByTestId("xaa-flow-tab")).not.toBeInTheDocument();
-  });
-
-  it("renders xaa-flow when the xaa flag is enabled", async () => {
-    clearHostedOAuthPendingState();
-    clearScenarioSession();
-    window.history.replaceState({}, "", "/xaa-flow");
-    mockHandleOAuthCallback.mockReset();
-    mockUseFeatureFlagEnabled.mockImplementation((flag: string) =>
-      flag === "xaa" ? true : false,
-    );
 
     render(<App />);
 
@@ -6285,9 +6348,6 @@ describe("App hosted OAuth callback handling", () => {
     clearScenarioSession();
     window.history.replaceState({}, "", "/xaa-flow");
     mockHandleOAuthCallback.mockReset();
-    mockUseFeatureFlagEnabled.mockImplementation((flag: string) =>
-      flag === "xaa" ? true : false,
-    );
     const appStateMock = createAppStateMock();
     const currentProjectServers = {
       "current-project-xaa-oauth": {
@@ -6436,9 +6496,6 @@ describe("App hosted OAuth callback handling", () => {
         },
       },
     }));
-    mockUseFeatureFlagEnabled.mockImplementation(
-      (flag: string) => flag === "billing-entitlements-ui",
-    );
     mockUseQuery.mockImplementation((name: string) => {
       if (name === "users:getCurrentUser") {
         return existingConvexUser;

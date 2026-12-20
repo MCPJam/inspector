@@ -59,7 +59,11 @@ vi.mock("@ai-sdk/harness/agent", () => ({
   ),
 }));
 
-vi.mock("../registry.js", () => ({
+vi.mock("../registry.js", async () => ({
+  // The snapshot restore reads the runtime's conversation-state declaration.
+  harnessConversationState: (
+    await vi.importActual<typeof import("../registry.js")>("../registry.js")
+  ).harnessConversationState,
   // Broker-only credential delivery (COMP-23): the turn builds dummy auth
   // pointed at the broker proxy; there is no per-adapter resolveAuth anymore.
   buildBrokerDummyAuth: vi.fn(() => ({
@@ -124,11 +128,6 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
 });
 
 vi.mock("../harness-model-broker.js", () => ({
-  reserveHarnessBox: vi.fn(async () => ({
-    ok: true,
-    credentialRevision: harnessState.leaseRevision,
-  })),
-  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => ({
     ok: true,
@@ -140,6 +139,13 @@ vi.mock("../harness-model-broker.js", () => ({
       credentialRevision: harnessState.leaseRevision,
     },
   })),
+}));
+vi.mock("../harness-box-reservation.js", () => ({
+  reserveHarnessBox: vi.fn(async () => ({
+    ok: true,
+    credentialRevision: harnessState.leaseRevision,
+  })),
+  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("../mcp-config.js", async (importOriginal) => {
@@ -154,10 +160,8 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 
 import { runHarnessTurn } from "../run-harness-turn";
 import { commitHarnessSessionState } from "../harness-session-state.js";
-import {
-  reserveHarnessBox,
-  startHarnessModelBroker,
-} from "../harness-model-broker.js";
+import { startHarnessModelBroker } from "../harness-model-broker.js";
+import { reserveHarnessBox } from "../harness-box-reservation.js";
 import { stampOrgCredentialRevision } from "../org-credential-continuity";
 import { classifyEvalInfraError } from "../../../services/evals/infra-error-classification";
 
@@ -208,6 +212,7 @@ describe("runHarnessTurn on the organization's own key", () => {
       { type: "finish", finishReason: "stop" },
     ];
     harnessState.finalText = "Hi.";
+    harnessState.approvalContinuations = [];
     harnessState.createSession.mockClear();
     harnessState.createHarness.mockClear();
     harnessState.toNativeModel.mockClear();
@@ -219,6 +224,7 @@ describe("runHarnessTurn on the organization's own key", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     harnessState.claimedState = null;
+    harnessState.approvalContinuations = [];
     harnessState.leaseRevision = "rev_a";
     harnessState.streamError = undefined;
     harnessState.recordedRefusal = undefined;
@@ -314,6 +320,25 @@ describe("runHarnessTurn on the organization's own key", () => {
       expect(JSON.parse(error.errorText)).toEqual({
         message: "Model access refused",
         code: "byok_credential_rejected",
+      });
+    });
+
+    it("explains a recorded spend refusal instead of streaming the bare conflict", async () => {
+      harnessState.streamParts = [{ type: "start-step" }];
+      harnessState.streamError = new Error("409 Conflict");
+      harnessState.recordedRefusal = {
+        reason: "spend_admission",
+        at: Date.now() + 60_000,
+      };
+      const result = await runHarnessTurn(options({ modelSelection: undefined }), "ui");
+      const body = await result.response!.text();
+      const chunks = body.split("\n")
+        .filter((line) => line.startsWith("data: {"))
+        .map((line) => JSON.parse(line.slice(6)));
+      const error = chunks.find((chunk) => chunk.type === "error");
+      expect(JSON.parse(error.errorText)).toEqual({
+        message: "Couldn't run Claude Code. Your current plan doesn't cover this request with the credits available. Choose another client or ask an organization admin to review your plan and credits.",
+        code: "spend_admission",
       });
     });
 
@@ -459,7 +484,7 @@ describe("runHarnessTurn on the organization's own key", () => {
     });
   });
 
-  it("a renamed connection (same key) resumes the session", async () => {
+  it("a normal second turn resumes the stamped state on the same org key", async () => {
     claimStampedWith("rev_a");
     const result = await runHarnessTurn(options(), "ui");
     await result.response!.text();
@@ -470,7 +495,7 @@ describe("runHarnessTurn on the organization's own key", () => {
     });
   });
 
-  it("a replaced key starts a fresh runtime session", async () => {
+  it("a replaced key starts fresh instead of resuming the stamped state", async () => {
     claimStampedWith("rev_a");
     harnessState.leaseRevision = "rev_b";
     const result = await runHarnessTurn(options(), "ui");
@@ -479,6 +504,33 @@ describe("runHarnessTurn on the organization's own key", () => {
       Record<string, unknown> | undefined;
     expect(opts?.resumeFrom).toBeUndefined();
     expect(opts?.continueFrom).toBeUndefined();
+  });
+
+  it("continues a parked approval from the stamped state on the same org key", async () => {
+    const paused = {
+      type: "continue-turn",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: { claudeSessionId: "claude-1" },
+      pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+    };
+    harnessState.claimedState = {
+      harnessSessionId: "harness-session-0",
+      computerId: "computer-1",
+      awaitingApproval: true,
+      resumeState: stampOrgCredentialRevision(paused, "rev_a"),
+    };
+    harnessState.approvalContinuations = [
+      { approvalId: "approval-1", toolCallId: "call-1", approved: true },
+    ];
+
+    const result = await runHarnessTurn(options(), "ui");
+    await result.response!.text();
+
+    expect(harnessState.createSession).toHaveBeenCalledWith({
+      sessionId: "harness-session-0",
+      continueFrom: paused,
+    });
   });
 
   it("commits the session state stamped with the lease's credential revision", async () => {

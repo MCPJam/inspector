@@ -45,15 +45,19 @@ vi.mock("../../../config.js", async (importOriginal) => ({
 import clientFlags from "../flags.js";
 import { shutdownAnalytics } from "../../../utils/analytics.js";
 import { CLIENT_FEATURE_FLAG_KEYS } from "../../../../shared/client-feature-flags.js";
+import {
+  LOCAL_HARNESS_IDS,
+  localHarnessRolloutFlag,
+} from "../../../../shared/harness-descriptors.js";
 
 // posthog-js generates a v7 UUID for a visitor it has not identified.
 const ANONYMOUS_ID = "0192a3f1-8c5e-7b3d-8f21-6a4c9e0d1b2f";
 // Each local harness's flag, as answered to anyone the server has not
 // verified as a member who may run it here.
-const LOCAL_HARNESS_FLAGS_OFF = {
-  "local-harness-enabled": false,
-  "local-codex-enabled": false,
-};
+// Every local runtime's rollout flag, each answered here rather than by PostHog.
+const LOCAL_HARNESS_FLAGS_OFF = Object.fromEntries(
+  LOCAL_HARNESS_IDS.map((id) => [localHarnessRolloutFlag(id), false]),
+);
 
 function createApp() {
   const app = new Hono();
@@ -82,6 +86,7 @@ describe("GET /api/web/flags", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await shutdownAnalytics();
   });
 
@@ -89,9 +94,10 @@ describe("GET /api/web/flags", () => {
     mocks.getAllFlags.mockResolvedValueOnce({
       "sandbox-images-enabled": true,
       "guest-credit-wall-copy": "treatment",
-      xaa: false,
+      "learn-more-enabled": false,
       "unlisted-flag": true,
       "registry-enabled": { nested: true },
+      "evals-preview": true,
     });
 
     const { response, body } = await getFlags(`?distinct_id=${ANONYMOUS_ID}`);
@@ -102,20 +108,44 @@ describe("GET /api/web/flags", () => {
         ...LOCAL_HARNESS_FLAGS_OFF,
         "sandbox-images-enabled": true,
         "guest-credit-wall-copy": "treatment",
-        xaa: false,
+        "learn-more-enabled": false,
       },
     });
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("vary")).toContain("Authorization");
   });
 
-  it("answers each local harness flag server-side, never from PostHog alone", async () => {
-    // Without a verified member this machine runs neither harness locally,
-    // whatever PostHog evaluates for the distinct id.
-    mocks.getAllFlags.mockResolvedValueOnce({
-      "local-harness-enabled": true,
-      "local-codex-enabled": true,
+  it("keeps Jamroom's preview override out of the actor-wide bootstrap", async () => {
+    vi.stubEnv("MCPJAM_FEATURE_FLAGS_FILE", "");
+    vi.stubEnv(
+      "MCPJAM_FEATURE_FLAGS",
+      JSON.stringify({ "evals-preview": true, "evaluation-reports": true }),
+    );
+    const { body } = await getFlags(`?distinct_id=${ANONYMOUS_ID}`);
+    expect(body.flags).toEqual({
+      ...LOCAL_HARNESS_FLAGS_OFF,
+      "evaluation-reports": true,
     });
+    expect(mocks.getAllFlags).not.toHaveBeenCalled();
+  });
+
+  it("returns the mock servers flag the Servers card's marker reads", async () => {
+    mocks.getAllFlags.mockResolvedValueOnce({ "mock-servers-enabled": true });
+
+    const { body } = await getFlags(`?distinct_id=${ANONYMOUS_ID}`);
+
+    expect(body).toEqual({
+      flags: { ...LOCAL_HARNESS_FLAGS_OFF, "mock-servers-enabled": true },
+    });
+    expect(mocks.getAllFlags.mock.calls[0][1].flagKeys).toContain("mock-servers-enabled");
+  });
+
+  it("answers each local harness flag server-side, never from PostHog alone", async () => {
+    // Without a verified member this machine runs no runtime locally,
+    // whatever PostHog evaluates for the distinct id.
+    mocks.getAllFlags.mockResolvedValueOnce(
+      Object.fromEntries(LOCAL_HARNESS_IDS.map((id) => [localHarnessRolloutFlag(id), true])),
+    );
 
     const { body } = await getFlags(`?distinct_id=${ANONYMOUS_ID}`);
 
@@ -130,7 +160,9 @@ describe("GET /api/web/flags", () => {
     expect(mocks.getAllFlags).toHaveBeenCalledTimes(1);
     const [distinctId, options] = mocks.getAllFlags.mock.calls[0];
     expect(distinctId).toBe(ANONYMOUS_ID);
-    expect(options.flagKeys).toEqual([...CLIENT_FEATURE_FLAG_KEYS]);
+    expect(options.flagKeys).toEqual(
+      CLIENT_FEATURE_FLAG_KEYS.filter((key) => key !== "evals-preview"),
+    );
     expect(options.flagKeys).not.toContain("unlisted-flag");
     expect(options).not.toHaveProperty("sendFeatureFlagEvents", true);
   });
@@ -141,12 +173,10 @@ describe("GET /api/web/flags", () => {
 
     expect(mocks.getAllFlags.mock.calls[0][1].personProperties).toEqual({
       deployment: "self_hosted",
-      local_browser_security_version: "1",
       platform: "mac",
     });
     expect(mocks.getAllFlags.mock.calls[1][1].personProperties).toEqual({
       deployment: "self_hosted",
-      local_browser_security_version: "1",
     });
   });
 

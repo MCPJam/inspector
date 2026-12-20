@@ -240,6 +240,48 @@ describe("wireRecommendation", () => {
   });
 });
 
+describe("a call nobody could approve", () => {
+  function approvalWire(): SwarmJourneyFindings {
+    const value = brokenWire();
+    const [lead, report] = value.findings;
+    value.findings = [
+      report!,
+      goalRow(lead!, {
+        id: "signal:approvalUnanswered",
+        basis: "populationFact",
+        citations: [],
+        chainStage: "call",
+        chainStageState: null,
+        disposition: "blockedCallingTool",
+        outcomePhrase: "No approver for a tool call",
+        mechanismPhrase: null,
+        fixPhrase: null,
+        mechanismId: null,
+        signal: "approvalUnanswered",
+      }),
+    ];
+    return value;
+  }
+
+  it("names the missing approver and the next step, not a generic stall", () => {
+    const value = approvalWire();
+    const model = derive(value);
+    const goal = model.personas[0]!.goals[0]!;
+    expect(goal.sentiment).toEqual({ label: "Needs approval", tone: "fail" });
+    expect(goal.diagnosisStage).toBe("call");
+    expect(goal.diagnosis.detail).toMatch(/no approver was present/);
+    expect(goal.diagnosis.detail).toMatch(/Require tool approval/);
+    expect(model.personas[0]!.issue).toBe(goal.diagnosis.detail);
+    expect(
+      composeWireFindingsSummary(value, model, { terminal: true }).lines,
+    ).toEqual([
+      "No one could approve a tool call in 1 session.",
+      `"${WIRE_GOAL.title}" for ${WIRE_PERSONA.name}.`,
+      "Turn off Require tool approval for this client, or run it in the Playground.",
+    ]);
+  });
+});
+
 describe("composeWireFindingsSummary", () => {
   it("states the read counts for an unread wave and footnotes its coverage", () => {
     const value = brokenWire();
@@ -476,7 +518,24 @@ describe("the wire headline says what was established", () => {
     const summary = composeWireFindingsSummary(wire, model(wire), {
       terminal: true,
     });
-    expect(summary.lines[0]).toBe("Reply cut off in 2 of 4 sessions read.");
+    expect(summary.lines[0]).toBe("Reply cut off in 2 sessions.");
+  });
+
+  it("can show a recorded fact when no session reports were generated", () => {
+    const original = truncatedWire({ mechanismRows: false });
+    const wire = swarmJourneyFindingsSchema.parse({
+      ...original,
+      population: {
+        ...original.population,
+        read: 0,
+        unread: original.population.started,
+      },
+      findings: original.findings.filter((row) => row.signal).slice(0, 1),
+    });
+    const summary = composeWireFindingsSummary(wire, model(wire), {
+      terminal: true,
+    });
+    expect(summary.lines[0]).toBe("Reply cut off in 1 session.");
   });
 
   it("reports rejected and unverified causes as different footnotes", () => {
@@ -505,6 +564,61 @@ describe("the wire headline says what was established", () => {
       },
     });
     expect(wireFindingsFootnotes(wire).join(" ")).not.toContain("rejected");
+  });
+
+  it.each([1, 3])(
+    "shows only the counted note for %i rejected causes",
+    (rejected) => {
+      const wire = truncatedWire({
+        mechanismRows: false,
+        verification: {
+          proposed: rejected + 2,
+          confirmed: 0,
+          rejected,
+          unverified: 2,
+          omitted: 0,
+        },
+      });
+      wire.coverageNotes = ["mechanismsRejected", "partialRead"];
+
+      expect(wireFindingsFootnotes(wire)).toEqual([
+        SWARM_FINDING_COVERAGE_NOTE_LABELS.partialRead,
+        rejected === 1
+          ? "1 possible cause was rejected."
+          : "3 possible causes were rejected.",
+        "2 possible causes could not be verified.",
+      ]);
+    },
+  );
+
+  it("keeps the generic rejection note when verification counts are absent", () => {
+    const wire = truncatedWire({ mechanismRows: false });
+    delete wire.verification;
+    wire.coverageNotes = ["mechanismsRejected", "partialRead"];
+
+    expect(wireFindingsFootnotes(wire)).toEqual([
+      SWARM_FINDING_COVERAGE_NOTE_LABELS.mechanismsRejected,
+      SWARM_FINDING_COVERAGE_NOTE_LABELS.partialRead,
+    ]);
+  });
+
+  it("keeps the generic rejection note when the rejected count is zero", () => {
+    const wire = truncatedWire({
+      mechanismRows: false,
+      verification: {
+        proposed: 0,
+        confirmed: 0,
+        rejected: 0,
+        unverified: 0,
+        omitted: 0,
+      },
+    });
+    wire.coverageNotes = ["mechanismsRejected", "partialRead"];
+
+    expect(wireFindingsFootnotes(wire)).toEqual([
+      SWARM_FINDING_COVERAGE_NOTE_LABELS.mechanismsRejected,
+      SWARM_FINDING_COVERAGE_NOTE_LABELS.partialRead,
+    ]);
   });
 });
 

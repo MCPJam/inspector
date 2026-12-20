@@ -1,6 +1,12 @@
 import { messagePartPlainText } from "@/shared/plugin-message";
-import { looksLikeErrorPage } from "@/shared/error-page";
+import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 import { PROVIDER_NOT_ALLOWLISTED_CODE } from "@/lib/provider-not-allowlisted";
+import {
+  describeRequestBodyTooLarge,
+  isRequestBodyTooLargeError,
+  REQUEST_BODY_TOO_LARGE_CODE,
+} from "@/lib/chat-request-too-large";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
@@ -451,6 +457,9 @@ const DECLINED_CARD_ERROR: FormattedError = {
 
 export function formatErrorMessage(error: unknown): FormattedError | null {
   if (!error) return null;
+  if (error instanceof ContinuationChangedError) {
+    return { message: error.message, code: error.code, isRetryable: true };
+  }
 
   let errorString: string;
   if (typeof error === "string") {
@@ -523,6 +532,22 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
             retryAfterMs,
           },
         );
+      }
+
+      if (
+        isRequestBodyTooLargeError({
+          code,
+          message,
+          statusCode: parsed.statusCode,
+        })
+      ) {
+        return {
+          message: describeRequestBodyTooLarge().oneLine,
+          details: details ?? errorString,
+          code: REQUEST_BODY_TOO_LARGE_CODE,
+          statusCode: parsed.statusCode ?? 413,
+          isRetryable: false,
+        };
       }
 
       const emptyResponse = summarizeEmptyModelResponse(message);
@@ -610,6 +635,15 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
 
   const protocolPin = summarizeProtocolVersionPin(errorString);
   if (protocolPin) return protocolPin;
+
+  if (isRequestBodyTooLargeError({ message: errorString })) {
+    return {
+      message: describeRequestBodyTooLarge().oneLine,
+      details: errorString,
+      code: REQUEST_BODY_TOO_LARGE_CODE,
+      isRetryable: false,
+    };
+  }
 
   const emptyResponse = summarizeEmptyModelResponse(errorString);
   if (emptyResponse) return emptyResponse;
@@ -704,7 +738,7 @@ function summarizeProtocolVersionPin(raw: string): FormattedError | null {
  */
 function extractErrorPageStatus(html: string): number | undefined {
   const headings = [
-    html.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i)?.[1],
+    errorPageTitle(html),
     html.match(/<h1[^>]*>([\s\S]{0,200}?)<\/h1>/i)?.[1],
   ];
   for (const heading of headings) {

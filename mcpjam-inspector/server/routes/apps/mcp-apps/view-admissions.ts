@@ -1,3 +1,6 @@
+import { AdmissionFailure } from "../../../services/admission-failure.js";
+import { setRequestLogContext } from "../../../utils/request-logger.js";
+import { admissionReasons, type AdmissionReason } from "../../../../shared/admission-reasons.js";
 import { z } from "zod";
 import { bodyLimit } from "hono/body-limit";
 import {
@@ -97,9 +100,10 @@ async function authorizePreparation(
         throw new WebRouteError(
           403,
           ErrorCode.FORBIDDEN,
-          "The App source does not match this server.",
+          "The App source does not match this server.", { admissionReason: "source_mismatch" },
         );
       const options = {
+        ...(parsed.accessScope ? { accessScope: parsed.accessScope } : {}),
         ...(parsed.scenarioId ? { scenarioId: parsed.scenarioId } : {}),
         ...(parsed.accessVersion !== undefined
           ? { accessVersion: parsed.accessVersion }
@@ -126,7 +130,7 @@ async function authorizePreparation(
           if (!input.sourceReceipt) {
             throw new WebRouteError(
               403, ErrorCode.FORBIDDEN,
-              "Reopen this App to read its current document.",
+              "Reopen this App to read its current document.", { admissionReason: "receipt_required" },
             );
           }
           const batch = await authorizeBatch(
@@ -171,11 +175,18 @@ async function authorizePreparation(
     return sandboxViewOwner(c);
   }
   const owner = await sandboxViewOwner(c);
-  if (!c.mcpClientManager.getServerConfig(source.serverId))
+  // A saved App copy (eval run, saved view) has no receipt: its bytes come from
+  // the saved run, not a live read, so drawing it needs no connected server.
+  // Like hosted's already-read bytes above, it grants no server access. Live
+  // reads always carry a receipt and keep this check.
+  if (
+    input.sourceReceipt &&
+    !c.mcpClientManager.getServerConfig(source.serverId)
+  )
     throw new WebRouteError(
       404,
       ErrorCode.NOT_FOUND,
-      "The App server is no longer connected.",
+      "The App server is no longer connected.", { admissionReason: "server_disconnected" },
     );
   return owner;
 }
@@ -205,13 +216,19 @@ export function sandboxViewAdmissionRoutes(): Hono {
     await next();
   });
   routes.post("/view-admissions", async (c) => {
+    let admissionPhase: "recover" | "open" | "renew" | "unknown" = "unknown";
+    let stage: AdmissionReason = "invalid_request";
     try {
       const raw = await c.req.json<Record<string, unknown>>();
       const input = prepareSandboxViewSchema.parse(raw);
+      admissionPhase = input.recover ? "recover" : input.admissionId ? "renew" : "open";
+      stage = "invalid_origin";
       validateSandboxHostOrigin(c, input.hostOrigin);
       const local = servesLocalSandboxViews();
       if (HOSTED_MODE && local) assertLoopbackHostOrigin(input.hostOrigin);
+      stage = "authorization_failed";
       const owner = await authorizePreparation(c, input, raw);
+      stage = "lease_unavailable";
       return c.json(
         local
           ? await sandboxViews.prepare(
@@ -223,17 +240,22 @@ export function sandboxViewAdmissionRoutes(): Hono {
           : await prepareHostedSandboxView(input, owner),
       );
     } catch (error) {
-      if (error instanceof WebRouteError) return webErrorFromRoute(c, error);
-      return webErrorFromRoute(
-        c,
-        new WebRouteError(
-          400,
-          ErrorCode.VALIDATION_ERROR,
-          error instanceof Error
-            ? error.message
-            : "The App document could not be prepared.",
-        ),
+      const routeError = error instanceof WebRouteError ? error : new WebRouteError(
+        400, ErrorCode.VALIDATION_ERROR,
+        error instanceof AdmissionFailure ? error.message : "The App document could not be prepared.",
       );
+      const admissionReason = error instanceof AdmissionFailure ? error.reason
+        : error instanceof WebRouteError
+          ? admissionReasons.find(reason => reason === error.details?.admissionReason)
+            ?? (stage === "lease_unavailable" && error.status === 400 ? "invalid_policy" : stage)
+          : error instanceof z.ZodError || (stage === "invalid_request" && error instanceof SyntaxError)
+            ? "invalid_request" : "unexpected";
+      routeError.details = { ...routeError.details, admissionReason };
+      setRequestLogContext(c, {
+        admissionReason, admissionPhase,
+        ...(error instanceof AdmissionFailure && error.leaseState ? { leaseState: error.leaseState } : {}),
+      });
+      return webErrorFromRoute(c, routeError);
     }
   });
   routes.delete("/view-admissions/:admissionId", async (c) => {

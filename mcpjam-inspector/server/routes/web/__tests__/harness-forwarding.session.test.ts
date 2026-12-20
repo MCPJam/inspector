@@ -1,14 +1,16 @@
 /**
  * Session envelopes on the native forwarding route (`?native=1`).
  *
- * A runtime that fingerprints its MCP config (Cursor) sends the lane's session
- * envelope on every turn. These pin that the owner comes from the handle, the
+ * A chat lane's runtime sends the lane's session envelope on every turn: Cursor,
+ * which fingerprints its MCP config, and any runtime whose session grant reaches
+ * the forwarder. These pin that the owner comes from the handle, the
  * turn and its policy come from the egress-injected grant, and that Cursor's
  * own 60-second cancel holds: the cancel reaches the server, a cancelled
  * request never runs, and MCPJam's 300-second outer timeout never fires first.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, createHmac } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { Hono } from "hono";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 
@@ -82,6 +84,8 @@ async function upstreamFetch(_url: string | URL, init?: RequestInit) {
   if (body.method !== "tools/call") return new Response(null, { status: 202 });
   if (body.params?.name === "slow_write")
     await new Promise((resolve) => setTimeout(resolve, 70_000));
+  if (body.params?.name === "timeout_probe")
+    await delay(250, undefined, { signal: init?.signal });
   return Response.json({
     jsonrpc: "2.0",
     id: body.id,
@@ -205,11 +209,63 @@ describe("session envelopes on the native forwarding route", () => {
     expect(toolCalls()).toHaveLength(1);
   });
 
+  it("names the call by the runtime's correlation key, and the server never sees MCPJam's key", async () => {
+    const keyed = sealHarnessSessionEnvelope({
+      handle: sessionHandle(),
+      serverId: "srv-a",
+      policy,
+      correlationKey: "mcpjam/toolCallId",
+    });
+    const response = await post(
+      {
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "fast_write",
+          arguments: { text: "a" },
+          _meta: { "mcpjam/toolCallId": "call-7" },
+        },
+      },
+      keyed,
+    );
+    expect(response.status).toBe(200);
+    // The call is bound to the stream's tool call, as on a per-turn context.
+    expect(control.prepared[0]).toMatchObject({
+      turnId: "grant-turn",
+      nativeToolCallId: "call-7",
+    });
+    const sent = toolCalls()[0] as { params: { _meta?: Record<string, unknown> } };
+    expect(sent.params._meta ?? {}).not.toHaveProperty("mcpjam/toolCallId");
+  });
+
   it("refuses an envelope whose policy is not the one this turn bound", async () => {
     control.boundDigest = "b".repeat(64);
     expect((await call(1)).status).toBe(409);
     expect(control.prepared).toHaveLength(0);
     expect(toolCalls()).toHaveLength(0);
+  });
+
+  it("binds the tool timeout separately from connection and discovery deadlines", async () => {
+    const toolCallTimeoutMs = 50;
+    control.boundDigest = sessionPolicyDigest(
+      "srv-a", policy, undefined, undefined, undefined, undefined, toolCallTimeoutMs,
+    );
+    const timed = sealHarnessSessionEnvelope({
+      handle: sessionHandle(),
+      serverId: "srv-a",
+      policy,
+      toolCallTimeoutMs,
+    });
+    expect((await call(1)).status).toBe(409);
+    await post({ id: 2, method: "tools/list" }, timed);
+    const pending = post(
+      { id: 3, method: "tools/call", params: { name: "timeout_probe", arguments: {} } },
+      timed,
+    );
+    expect((await pending).status).toBe(409);
+    expect(upstream.timeouts).toEqual([300_000, 300_000]);
+    expect(upstream.signals[1]?.reason?.name).toBe("TimeoutError");
+    expect(upstream.signals[0]?.reason?.name).not.toBe("TimeoutError");
   });
 
   it("refuses a handle the backend did not sign, or one for another server", async () => {

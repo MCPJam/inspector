@@ -35,6 +35,7 @@
  * `server/utils/` for that reason.
  */
 import { scrubCredentialsInText } from "./credential-urls";
+import { scrubDeliveredSecrets } from "./delivered-secret-registry";
 import {
   authHeaderLike,
   jwtLike,
@@ -73,6 +74,9 @@ const FORBIDDEN_KEY_SUBSTRINGS = [
 ];
 
 const ALLOWLISTED_KEYS = new Set(["emaildomain"]);
+
+/** A key that ends in one of these (`email`, `userEmail`) is forbidden too. */
+const FORBIDDEN_KEY_SUFFIXES = ["email"];
 
 /**
  * The LAST word of a key (`toolArgs` → `args`, `request_body` → `body`) that
@@ -174,12 +178,51 @@ const EMAIL_LIKE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
  */
 const URL_LIKE = () => /\b(?:https?|wss?):\/\/[^\s"'`<>(){}]+/gi;
 
-function isForbiddenKey(key: string): boolean {
-  const compact = key.toLowerCase().replace(/[-_\s]/g, "");
-  if (ALLOWLISTED_KEYS.has(compact)) return false;
-  if (compact.endsWith("email")) return true;
+function compactKey(key: string): string {
+  return key.toLowerCase().replace(/[-_\s]/g, "");
+}
+
+/**
+ * Whether a key names a credential (`password`, `apiKey`, `X-MCP-Session-Auth`).
+ * Narrower than what logs redact by key: an address is not a credential, and a
+ * recorded answer keeps one.
+ */
+export function namesCredential(key: string): boolean {
+  const compact = compactKey(key);
   return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
 }
+
+function isForbiddenKey(key: string): boolean {
+  const compact = compactKey(key);
+  if (ALLOWLISTED_KEYS.has(compact)) return false;
+  if (FORBIDDEN_KEY_SUFFIXES.some((s) => compact.endsWith(s))) return true;
+  return namesCredential(key);
+}
+
+/**
+ * The key-name and value-shape rules above as plain data, for code this module
+ * can't be imported into: the MCP Apps recorder rebuilds them inside an app's
+ * iframe, so a field or value that reads as a secret never leaves it. Keys are
+ * compacted as `isForbiddenKey` does; flags drop `g`, which only matters to
+ * `replace`.
+ */
+export const SECRET_SHAPE_RULES = {
+  allowedKeys: [...ALLOWLISTED_KEYS],
+  keySuffixes: FORBIDDEN_KEY_SUFFIXES,
+  keySubstrings: FORBIDDEN_KEY_SUBSTRINGS,
+  valueShapes: [
+    authHeaderLike(),
+    tokenLike(),
+    localSessionProtocolLike(),
+    jwtLike(),
+    urlBasicAuthLike(),
+    EMAIL_LIKE,
+    skKeyLike(),
+    providerTokenLike(),
+    secretParamLike(),
+  ].map(({ source, flags }) => ({ source, flags: flags.replace("g", "") })),
+};
+export type SecretShapeRules = typeof SECRET_SHAPE_RULES;
 
 /** `toolArgs` → `["tool", "args"]`, `request_body` → `["request", "body"]`. */
 function keyWords(key: string): string[] {
@@ -258,8 +301,9 @@ function scrubString(s: string): string {
   // Then URLs: reducing one to its origin also removes any credential in
   // its userinfo or query, so the narrower patterns below never see half of
   // one. Then the same patterns as the model path, with log-specific
-  // replacement strings.
-  return scrubCredentialsInText(s)
+  // replacement strings. Exact values the backend delivered go first of all:
+  // a bare token has no shape for any pattern to find.
+  return scrubCredentialsInText(scrubDeliveredSecrets(s))
     .replace(URL_LIKE(), reduceUrlMatch)
     .replace(authHeaderLike(), "$1[redacted]")
     .replace(tokenLike(), "Bearer [redacted-token]")

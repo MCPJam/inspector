@@ -1,5 +1,9 @@
 import type { GoalJudgePolicy } from "@/shared/judge-defaults";
-import { filterSuppressedSuiteAssertions } from "@mcpjam/sdk/contract";
+import {
+  filterSuppressedSuiteAssertions,
+  resolveCaseAcceptancePolicy,
+} from "@mcpjam/sdk/contract";
+import { ownsToolCheck } from "@/shared/tool-error-policy";
 /**
  * One case's scorers, in the order the chain grades them.
  *
@@ -192,6 +196,11 @@ export type ScorecardProvenance =
    * shows exactly the questions it was asked.
    */
   | "rubricCheck"
+  /**
+   * One custom judge's grade, read like a rubric check from the iteration's
+   * own score rows (`customJudgeIterationRows`).
+   */
+  | "customJudge"
   | "builtin";
 
 /** How a row finds its result on a trial. See `joinTrialResults`. */
@@ -215,7 +224,7 @@ export type ScorecardJoin =
   | { kind: "predicate"; criterionId: string }
   | {
       kind: "judge";
-      slot: "goalCompletion" | "rubricChecks";
+      slot: "goalCompletion" | "rubricChecks" | "customJudges";
       scorerId: string;
     };
 
@@ -275,12 +284,12 @@ export const OBJECTIVE_MODE_SCORE_CAP = 0.85;
 
 export const RUBRIC_SOURCE_HINT: Record<RubricSource, string> = {
   expected_output:
-    "The judge grades against this sentence. Suite criteria also apply.",
+    "The judge uses the expected outcome and any suite criteria.",
   assertions:
-    "No goal sentence — the judge grades against the expected route. Add a sentence to grade the answer itself.",
+    "The judge uses the expected tool route. Add an outcome to grade the answer itself.",
   suite_criteria:
-    "No goal sentence or route — the judge grades against the suite's criteria.",
-  objective: `No rubric — the judge grades against the request itself, with its score capped at ${OBJECTIVE_MODE_SCORE_CAP}.`,
+    "The judge uses the suite criteria.",
+  objective: `The judge uses the prompt when the outcome is blank. Scores are capped at ${OBJECTIVE_MODE_SCORE_CAP}.`,
 };
 
 export const JUDGE_MODE_WORD: Record<JudgeMode, string> = {
@@ -321,11 +330,23 @@ export type ScorecardRow = {
   stepId?: string;
   predicateIndex?: number;
   predicate?: Predicate;
+  expectedToolArguments?: {
+    toolName: string;
+    arguments: Record<string, unknown>;
+  }[];
   widgetAssertion?: WidgetAssertion;
   route?: RouteState;
   judge?: JudgeFacts;
   /** Rubric-check rows only: the question's key, and whether it is a criterion. */
   rubricCheck?: { key: string; criterion: boolean };
+  /**
+   * Custom-judge rows: the library evaluator the judge was added from, and
+   * its output format, both read from the saved verdict.
+   */
+  customJudge?: {
+    evaluatorId?: string;
+    outputKind?: "score" | "passfail";
+  };
   /**
    * The EXPECTED line, for a row whose configuration is neither a predicate
    * nor the route question it belongs to. See `expectationOf`.
@@ -372,6 +393,8 @@ export type CaseScorecardInput = {
   expectedOutput?: string;
   judgeConfigOverride?: EvalJudgeConfigOverride;
   suiteJudgeConfig?: EvalJudgeConfig;
+  outcomePolicy?: boolean;
+  frozenGoalRole?: ScorerUiRole;
   judgePolicy?: GoalJudgePolicy;
   suiteJudgeRubric?: EvalJudgeRubric;
   /**
@@ -454,6 +477,8 @@ const PREDICATE_PURPOSE: Record<PredicateKind, string> = {
   onlyToolsCalled: "Require that nothing else is called",
   firstToolWas: "Require this tool to be reached first",
   responseContains: "Check what the answer says",
+  serverAsked: "Check the server asks this question",
+  approvalDecided: "Check how this tool call was decided",
   responseCloseTo: "Compare the answer to reference text",
   responseMatches: "Check the answer's shape",
   noToolErrors: "Catch tool failures",
@@ -601,12 +626,12 @@ export function routeLabel(state: RouteState): string {
     case "noTool":
       return "No tool should be called";
     case "checks":
-      return "Any route — graded by the evaluators below";
+      return "No specific route required";
     case "unset":
       return "Which tool should handle it?";
     case "locked":
       return state.reason === "modelFree"
-        ? "Pinned tool call — no model route"
+        ? "Pinned tool call (no model route)"
         : "This case does not start with a prompt";
   }
 }
@@ -708,7 +733,7 @@ function resolveRoute(input: CaseScorecardInput): RouteState {
  * fail that assertion. Falling back keeps the page readable — one wrong field
  * beats a blank page — exactly as the suite model does.
  */
-function safeResolveMatchOptions(
+export function safeResolveMatchOptions(
   suiteDefaults: EvalMatchOptions | undefined,
   caseOverride: EvalMatchOptions | undefined,
 ): EvalMatchOptions {
@@ -717,6 +742,23 @@ function safeResolveMatchOptions(
   } catch {
     return { ...MATCH_OPTIONS_DEFAULTS };
   }
+}
+
+function expectedToolArgumentsFor(
+  predicate: Predicate,
+): ScorecardRow["expectedToolArguments"] {
+  if (
+    predicate.type !== "toolCalledWith" ||
+    predicate.args.argumentMatching === "ignore"
+  ) {
+    return undefined;
+  }
+  return [
+    {
+      toolName: predicate.toolName,
+      arguments: predicate.args.args,
+    },
+  ];
 }
 
 function predicateRow(args: {
@@ -728,6 +770,7 @@ function predicateRow(args: {
 }): ScorecardRow {
   const role = roleOfPredicate(args.predicate);
   const kindLabel = scorerKindLabel(args.predicate);
+  const expectedToolArguments = expectedToolArgumentsFor(args.predicate);
   return {
     key: `${args.provenance}:${args.index}`,
     stage: stageOfPredicate(args.predicate),
@@ -739,6 +782,7 @@ function predicateRow(args: {
     editable: args.editable,
     predicateIndex: args.index,
     predicate: args.predicate,
+    ...(expectedToolArguments ? { expectedToolArguments } : {}),
     tooltip: rowTooltip(kindLabel, role, false),
     join: {
       kind: "predicate",
@@ -795,6 +839,7 @@ function stepRows(
     }
     if (!isStepCheckAssert(step) || isWidgetAssertion(step.assertion)) continue;
     const predicate = step.assertion;
+    const expectedToolArguments = expectedToolArgumentsFor(predicate);
     const role = roleOfPredicate(predicate);
     const kindLabel = scorerKindLabel(predicate);
     const scope = stepScope(steps, step.id);
@@ -810,6 +855,7 @@ function stepRows(
       stepNumber,
       stepId: step.id,
       predicate,
+      ...(expectedToolArguments ? { expectedToolArguments } : {}),
       tooltip: rowTooltip(kindLabel, role, true),
       join: {
         kind: "step",
@@ -936,6 +982,7 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
     suiteJudgeRubric: input.suiteJudgeRubric,
     route,
   });
+  const hasRouteEvaluator = route.kind === "tools" || route.kind === "noTool";
 
   const routeRow: ScorecardRow = {
     key: "route",
@@ -943,13 +990,15 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
     provenance: "route",
     label: routeLabel(route),
     kindLabel: "Route",
-    // The matcher is always required: an advisory route is not a route (see
-    // `isToolCalledWithAssert`), so there is nothing here to lower.
-    role: "required",
+    role: hasRouteEvaluator ? "required" : "advisory",
     roleLock: "route",
     editable: route.kind !== "locked",
     route,
-    tooltip: rowTooltip("Tool-call matching", "required", false),
+    tooltip: rowTooltip(
+      "Tool-call matching",
+      hasRouteEvaluator ? "required" : "advisory",
+      false,
+    ),
     ...(route.kind === "tools" || route.kind === "noTool"
       ? {
           join: {
@@ -977,6 +1026,10 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
           role: "required",
           roleLock: "route",
           editable: false,
+          expectedToolArguments: route.tools.map((tool) => ({
+            toolName: tool.toolName,
+            arguments: tool.arguments,
+          })),
           expectation: `Call ${route.tools
             .map((tool) => tool.toolName)
             .filter(Boolean)
@@ -993,7 +1046,22 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
         }
       : null;
 
-  const judgeRole = roleOfJudgeSlot("goalCompletion", input.suiteJudgeConfig);
+  const policy = resolveCaseAcceptancePolicy({
+    defaultAcceptancePolicy: input.outcomePolicy ? "expectedOutcome" : undefined,
+    expectedOutput: input.expectedOutput,
+    enabled: facts.runsForCase,
+    autoRun: facts.suiteMode === "automatic",
+    suiteRole: input.suiteJudgeConfig?.goalCompletion?.role,
+    suiteRequiresNoToolErrors: ownsToolCheck({
+      mode: "extend",
+      list: input.suiteDefaultPredicates ?? [],
+    }),
+    caseRequiresNoToolErrors: ownsToolCheck(input.predicates),
+  });
+  const judgeRole =
+    input.frozenGoalRole ??
+    policy?.goalCompletion.role ??
+    roleOfJudgeSlot("goalCompletion", input.suiteJudgeConfig);
   const judgeRow: ScorecardRow = {
     key: "judge:goalCompletion",
     stage: "userValue",

@@ -8,10 +8,11 @@ import type {
 } from "@mcpjam/sdk/host-config/internal";
 import type { Predicate } from "@mcpjam/sdk/predicates";
 import type { HostComputerResource } from "../utils/built-in-tools/registry.js";
-import type { PinnedSkillArtifact } from "../../shared/skill-types.js";
+import type { PinnedSkillArtifact, PinnedSkillArtifactFile } from "../../shared/skill-types.js";
 import type {
   RunPinnedPluginVersion,
   RunPinnedSkill,
+  RunPinnedSkillFile,
 } from "./evals/run-plugin-snapshot.js";
 import {
   localHarnessCapabilities,
@@ -131,6 +132,7 @@ export interface PinnedHostExecutionSpec {
   agentLoop?: Harness;
   respectToolVisibility?: boolean;
   progressiveToolDiscovery?: boolean;
+  runUnloadedToolCalls?: boolean;
   requireNativeToolDiscovery?: boolean;
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
@@ -281,6 +283,8 @@ export type SwarmAttemptStatus =
 export interface SwarmPersonaNextTurnResponse {
   message: string;
   endSession: boolean;
+  clickIndex?: number;
+  continueControls?: boolean;
 }
 
 /**
@@ -456,6 +460,12 @@ export interface PinnedServerSkill {
   skillUri: string;
 }
 
+export type FetchedPinnedSkill = Omit<PinnedSkillArtifact, "files"> & {
+  aggregateHash?: string;
+  extraFrontmatter?: Record<string, unknown>;
+  files?: Array<RunPinnedSkillFile | PinnedSkillArtifactFile>;
+};
+
 /**
  * Fetch ONE pinned skill's complete runtime artifact for an env-based target:
  * `GET /journey-execution/runs/skill?runId&projectId&targetId&contentHash`,
@@ -463,9 +473,8 @@ export interface PinnedServerSkill {
  * that server's pin among pins sharing the hash. A backend that predates them
  * ignores them and serves the first pin with the hash.
  * Same bearer/authorization as the attempt/heartbeat routes (project member +
- * run launcher). The response mirrors P0.2's complete artifact envelope
- * ({@link PinnedSkillArtifact}) — the shipped backend serves the SKILL.md-only
- * subset, which is the same shape with the optional extensions absent.
+ * run launcher). Newer responses also carry the frozen file manifest and
+ * signed URLs; older body-only pins have no file list.
  *
  * Error contract (consumed by the pinned-skill cache's retry policy):
  *   - 404 → {@link SwarmAgentError} with `status: 404` (never retried — the
@@ -485,7 +494,7 @@ export async function fetchPinnedSkill(
     serverSkill?: PinnedServerSkill;
     signal?: AbortSignal;
   },
-): Promise<PinnedSkillArtifact> {
+): Promise<FetchedPinnedSkill> {
   const query = new URLSearchParams({
     runId: args.runId,
     projectId: args.projectId,
@@ -498,7 +507,7 @@ export async function fetchPinnedSkill(
   }
   const data = await getJson<{
     ok?: boolean;
-    skill?: PinnedSkillArtifact;
+    skill?: FetchedPinnedSkill;
     error?: string;
   }>(
     `${convexHttpUrl}/journey-execution/runs/skill?${query.toString()}`,
@@ -1168,6 +1177,9 @@ export async function swarmPersonaNextTurn(
     // the run's immutable fan-out and refuses the turn when it is missing.
     sessionIdx: number;
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>;
+    appControls?: string[];
+    recentActions?: string[];
+    clientAction?: import("./sessionSimulation/persona-client-driver.js").PersonaClientRequest;
     // Run abort signal. This call can PARK for up to LLM_TIMEOUT_MS (120s) in
     // an uncancellable place; forwarding the run's signal lets a shutdown/cancel
     // abort the parked fetch immediately so the session can unwind.
@@ -1180,6 +1192,8 @@ export async function swarmPersonaNextTurn(
     ok?: boolean;
     message?: string;
     endSession?: boolean;
+    clickIndex?: number;
+    continueControls?: boolean;
     error?: string;
   }>(
     `${convexHttpUrl}/journey-execution/persona-next-turn`,
@@ -1193,6 +1207,9 @@ export async function swarmPersonaNextTurn(
       // would drop exactly the index the backend validates most often.
       sessionIdx: args.sessionIdx,
       transcriptSoFar: args.transcriptSoFar,
+      ...(args.appControls?.length ? { appControls: args.appControls } : {}),
+      ...(args.recentActions?.length ? { recentActions: args.recentActions } : {}),
+      ...(args.clientAction ? { clientAction: args.clientAction } : {}),
     },
     LLM_TIMEOUT_MS,
     args.signal,
@@ -1208,6 +1225,8 @@ export async function swarmPersonaNextTurn(
   return {
     message: data.message,
     endSession: data.endSession === true,
+    ...(Number.isSafeInteger(data.clickIndex) ? { clickIndex: data.clickIndex } : {}),
+    ...(data.continueControls === true ? { continueControls: true } : {}),
   };
 }
 

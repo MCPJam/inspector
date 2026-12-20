@@ -1,3 +1,4 @@
+import "../../../test/support/legacy-api-key-backend.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -17,11 +18,10 @@ const {
   validateApiKeyMock,
   resolveUserByExternalIdMock,
   lookupWorkosKeyBindingMock,
+  localVenueMock,
+  localMachineMock,
+  explainMock,
 } = vi.hoisted(() => {
-  // The evals route resolves its concurrency limit at import time; pin the
-  // env BEFORE the hoisted imports run so a V1_MAX_CONCURRENT_EVAL_RUNS in
-  // the local/CI environment can't skew the gate tests.
-  process.env.V1_MAX_CONCURRENT_EVAL_RUNS = "2";
   return {
     validateGuestTokenMock: vi.fn(),
     prepareEvalRunMock: vi.fn(),
@@ -33,8 +33,22 @@ const {
     validateApiKeyMock: vi.fn(),
     resolveUserByExternalIdMock: vi.fn(),
     lookupWorkosKeyBindingMock: vi.fn(),
+    localVenueMock: vi.fn(),
+    localMachineMock: vi.fn(),
+    explainMock: vi.fn(),
   };
 });
+
+// Whether a harness runs on this machine, stubbed so no test reads this
+// machine's harness state; and the refusal text, passed through by default.
+vi.mock("../../../utils/harness/local/run-resources.js", async (original) => ({
+  ...(await original<typeof import("../../../utils/harness/local/run-resources.js")>()),
+  shouldUseLocalHarness: localVenueMock,
+  isLocalHarnessVenue: localMachineMock,
+}));
+vi.mock("../../../services/evals/explain-harness-refusal.js", () => ({
+  explainEvalHarnessRefusal: explainMock,
+}));
 
 vi.mock("../../../services/guest-token.js", () => ({
   validateGuestTokenDetailedAsync: validateGuestTokenMock,
@@ -89,7 +103,9 @@ vi.mock("convex/browser", () => ({
 import { ConvexHttpClient } from "convex/browser";
 import v1Routes from "../index.js";
 import { convexReadFetch } from "../convex-read-errors.js";
-import { MAX_RUN_GROUP_TARGETS, parseMaxConcurrentRuns } from "../evals.js";
+import { createConvexClient } from "../convex-client.js";
+import { createConvexClients } from "../../shared/evals.js";
+import { MAX_RUN_GROUP_TARGETS } from "../evals.js";
 import {
   __resetHostedModelCatalogForTests,
   __setHostedCatalogForTests,
@@ -177,6 +193,9 @@ describe("v1 write routes", () => {
     process.env.CONVEX_HTTP_URL = "https://convex-http.example.com";
     validateGuestTokenMock.mockResolvedValue({ valid: false });
     mockConvexQueries();
+    localVenueMock.mockResolvedValue(false);
+    localMachineMock.mockReturnValue(false);
+    explainMock.mockImplementation(async ({ admission }) => admission.reason);
   });
 
   afterEach(() => {
@@ -534,6 +553,33 @@ describe("v1 write routes", () => {
         );
       });
 
+      it("carries a frozen run's mode to the run it starts", async () => {
+        const { disconnectAllServers } = mockHappyLaunch();
+        const res = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", mode: "frozen" }
+        );
+        expect(res.status).toBe(202);
+        expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({ mode: "frozen" });
+        await vi.waitFor(() =>
+          expect(disconnectAllServers).toHaveBeenCalledTimes(1)
+        );
+      });
+
+      it("refuses a mode that isn't live or frozen (400, no launch)", async () => {
+        mockHappyLaunch();
+        const res = await request(
+          makeApp(),
+          "POST",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+          { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", mode: "replay" }
+        );
+        expect(res.status).toBe(400);
+        expect(prepareEvalRunMock).not.toHaveBeenCalled();
+      });
+
       it("is absent, not empty, on a launch that approved nothing", async () => {
         const { disconnectAllServers } = mockHappyLaunch();
         const res = await request(
@@ -648,27 +694,9 @@ describe("v1 write routes", () => {
         expect(body.status).toBe("completed");
         expect(body.deduped).toBe(true);
         expect(execute).not.toHaveBeenCalled();
-        // The manager and the concurrency slot are still settled — the
-        // `.finally` that normally does it belongs to an execution that never
-        // happened.
         await vi.waitFor(() =>
           expect(disconnectAllServers).toHaveBeenCalledTimes(1)
         );
-      });
-
-      it("releases the concurrency slot when it skips execution", async () => {
-        // A skipped run that kept its slot would brick the org's quota just as
-        // surely as a leaked one.
-        mockReplay("completed");
-        for (let i = 0; i < 5; i += 1) {
-          const res = await request(
-            makeApp(),
-            "POST",
-            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
-            { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", idempotencyKey: `key_${i}` }
-          );
-          expect(res.status).toBe(202);
-        }
       });
 
       it.each(["pending", "running"])("adopts a replay in %s without another executor", async (status) => {
@@ -1070,6 +1098,106 @@ describe("v1 write routes", () => {
           "NOT_FOUND"
         );
         expect(prepareEvalRunMock).not.toHaveBeenCalled();
+      });
+
+      // PLB-238: a launch that writes the suite is refused up front on a
+      // CI-owned suite, before any connection; a launch that only runs it is not.
+      describe("on a CI-owned suite", () => {
+        const RUNS =
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs";
+        const SUITE_ID = "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx";
+
+        function mockCiSuite(environmentIds: string[] = []): void {
+          mockConvexQueries({
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              declaredSuiteId: "s_from_file",
+              environmentIds,
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+              source: "hostconfigxxxxxxxxxxxxxxxxxxxxxx",
+            }),
+            "projectEnvironments:listEnvironments": () => PROJECT_ENVIRONMENTS,
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+        }
+
+        it.each([
+          [
+            "inline tests",
+            { suiteId: SUITE_ID, serverIds: ["s_alpha"], tests: [inlineTest] },
+            [],
+          ],
+          [
+            // An environment launch writes no snapshot, but still upserts
+            // inline tests, so it is refused like any other.
+            "inline tests in an environment",
+            { suiteId: SUITE_ID, tests: [inlineTest] },
+            ["env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+          ],
+          [
+            "refreshSnapshot",
+            { suiteId: SUITE_ID, suiteRerun: true, refreshSnapshot: true },
+            [],
+          ],
+          [
+            // Not a regression: Convex refused this snapshot write before.
+            "refreshSnapshot on a bare rerun",
+            { suiteId: SUITE_ID, refreshSnapshot: true },
+            [],
+          ],
+        ])(
+          "refuses a launch that writes the suite (%s)",
+          async (_label, body, environmentIds) => {
+            mockHappyCreate();
+            mockCiSuite(environmentIds);
+            const res = await request(makeApp(), "POST", RUNS, body);
+            expect(res.status).toBe(409);
+            expect(
+              ((await res.json()) as { details?: { reason?: string } }).details
+                ?.reason,
+            ).toBe("CI_OWNED_SUITE_READ_ONLY");
+            expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+            expect(prepareEvalRunMock).not.toHaveBeenCalled();
+            expect(convexMutationMock).not.toHaveBeenCalled();
+          },
+        );
+
+        it.each([
+          ["a bare rerun", { suiteId: SUITE_ID }, []],
+          ["an explicit rerun", { suiteId: SUITE_ID, suiteRerun: true }, []],
+          [
+            // Inline tests on a rerun are run, not saved, so they pass.
+            "a rerun with inline tests",
+            { suiteId: SUITE_ID, suiteRerun: true, tests: [inlineTest] },
+            [],
+          ],
+          [
+            // What `eval run --file` sends after syncing the suite.
+            "the CLI's file launch",
+            {
+              suiteId: SUITE_ID,
+              caseIds: ["case1xxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+              sourceHash: "a".repeat(64),
+            },
+            [],
+          ],
+          [
+            "an environment rerun with refreshSnapshot",
+            { suiteId: SUITE_ID, suiteRerun: true, refreshSnapshot: true },
+            ["env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+          ],
+        ])("starts %s", async (_label, body, environmentIds) => {
+          mockHappyCreate();
+          mockCiSuite(environmentIds);
+          const res = await request(makeApp(), "POST", RUNS, body);
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
+        });
       });
     });
 
@@ -1950,17 +2078,8 @@ describe("v1 write routes", () => {
     });
   });
 
-  describe("eval-run concurrency gate", () => {
-    it("parses V1_MAX_CONCURRENT_EVAL_RUNS defensively", () => {
-      expect(parseMaxConcurrentRuns(undefined)).toBe(2);
-      expect(parseMaxConcurrentRuns("bad")).toBe(2); // NaN must not disable the gate
-      expect(parseMaxConcurrentRuns("0")).toBe(2);
-      expect(parseMaxConcurrentRuns("-3")).toBe(2);
-      expect(parseMaxConcurrentRuns("2.5")).toBe(2);
-      expect(parseMaxConcurrentRuns("5")).toBe(5);
-    });
-
-    it("gates a caller at the limit, isolates other bearers, and frees slots on completion", async () => {
+  describe("detached eval launches", () => {
+    it("starts five runs for the same caller before any finishes", async () => {
       const app = makeApp();
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -1987,36 +2106,20 @@ describe("v1 write routes", () => {
           token
         );
 
-      // Limit pinned to 2 by the hoisted V1_MAX_CONCURRENT_EVAL_RUNS stub.
-      expect((await post("tok")).status).toBe(202);
-      expect((await post("tok")).status).toBe(202);
-
-      const gated = await post("tok");
-      expect(gated.status).toBe(429);
-      expect(await gated.json()).toMatchObject({
-        code: "RATE_LIMITED",
-        details: { reason: "CONCURRENT_RUN_LIMIT" },
-      });
-
-      // A different JWT bearer is a different caller — it must not share
-      // the saturated bucket (regression: all JWT callers keyed "anonymous").
-      expect((await post("other-tok")).status).toBe(202);
-
-      // Finishing runs releases slots for the gated caller.
-      for (const release of releaseGates.splice(0)) release();
+      try {
+        const responses = await Promise.all(
+          Array.from({ length: 5 }, () => post("tok"))
+        );
+        expect(responses.map((res) => res.status)).toEqual(Array(5).fill(202));
+        await vi.waitFor(() => expect(releaseGates).toHaveLength(5));
+      } finally {
+        for (const release of releaseGates) release();
+      }
       await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(3)
-      );
-      expect((await post("tok")).status).toBe(202);
-
-      // Drain so later tests start with empty buckets.
-      for (const release of releaseGates.splice(0)) release();
-      await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(4)
+        expect(disconnectAllServers).toHaveBeenCalledTimes(5)
       );
     });
   });
-
 
   describe("POST /eval-run-groups", () => {
     // A suite with two attached hosts — the shape a fan-out is for. The route
@@ -2029,11 +2132,6 @@ describe("v1 write routes", () => {
       ],
     };
 
-    /**
-     * A prepare seam whose `execute` never settles until released, so a test
-     * can observe the group HOLDING its slot. Returns the release handles and
-     * the manager teardown spy.
-     */
     function mockPendingLaunches(perCall?: () => Record<string, unknown>) {
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2168,6 +2266,30 @@ describe("v1 write routes", () => {
       // first would fail a launch the caller approved.
       for (const call of prepareEvalRunMock.mock.calls) {
         expect(call[1]).toMatchObject({ importApprovals: approvals });
+      }
+      await drain(releaseGates, disconnectAllServers, 2);
+    });
+
+    it("runs every target of a fan-out in the mode it asked for", async () => {
+      hostSuiteQueries();
+      const { releaseGates, disconnectAllServers } = mockPendingLaunches();
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          mode: "frozen",
+          targets: [
+            { namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" },
+            { namedHostId: "hostchatgptxxxxxxxxxxxxxxxxxxxxx" },
+          ],
+        }
+      );
+      expect(res.status).toBe(202);
+      expect(prepareEvalRunMock).toHaveBeenCalledTimes(2);
+      for (const call of prepareEvalRunMock.mock.calls) {
+        expect(call[1]).toMatchObject({ mode: "frozen" });
       }
       await drain(releaseGates, disconnectAllServers, 2);
     });
@@ -2332,68 +2454,7 @@ describe("v1 write routes", () => {
       await drain(releaseGates, disconnectAllServers, 2);
     });
 
-    it("holds ONE slot for the whole group, and releases it only after the LAST sibling", async () => {
-      hostSuiteQueries();
-      const { releaseGates, disconnectAllServers } = mockPendingLaunches();
-      const app = makeApp();
-
-      const group = await request(
-        app,
-        "POST",
-        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
-        {
-          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-          targets: [
-            { namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" },
-            { namedHostId: "hostchatgptxxxxxxxxxxxxxxxxxxxxx" },
-          ],
-        }
-      );
-      expect(group.status).toBe(202);
-
-      // Two targets under ONE slot: with the cap at 2, a single further launch
-      // still fits. Charging per target would have exhausted the cap here,
-      // which is what makes a 3-target fan-out unlaunchable.
-      const single = await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-        suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-        serverIds: ["s1"],
-      });
-      expect(single.status).toBe(202);
-
-      // …and the next one is gated, so the group's slot is genuinely held.
-      const gated = await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-        suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-        serverIds: ["s1"],
-      });
-      expect(gated.status).toBe(429);
-
-      // Release exactly ONE sibling: the group still owns its slot.
-      releaseGates.splice(0, 1)[0]!();
-      await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(1)
-      );
-      expect(
-        (
-          await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-            serverIds: ["s1"],
-          })
-        ).status
-      ).toBe(429);
-
-      await drain(releaseGates, disconnectAllServers, 3);
-      expect(
-        (
-          await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-            serverIds: ["s1"],
-          })
-        ).status
-      ).toBe(202);
-      await drain(releaseGates, disconnectAllServers, 4);
-    });
-
-    it("RATE_LIMITs a group when the caller is already at the cap", async () => {
+    it("starts a group while two single runs are active", async () => {
       hostSuiteQueries();
       const { releaseGates, disconnectAllServers } = mockPendingLaunches();
       const app = makeApp();
@@ -2413,15 +2474,11 @@ describe("v1 write routes", () => {
         "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
         { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", targets: [{ namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" }] }
       );
-      expect(res.status).toBe(429);
-      expect(await res.json()).toMatchObject({
-        code: "RATE_LIMITED",
-        details: { reason: "CONCURRENT_RUN_LIMIT" },
-      });
-      await drain(releaseGates, disconnectAllServers, 2);
+      expect(res.status).toBe(202);
+      await drain(releaseGates, disconnectAllServers, 3);
     });
 
-    it("a PARTIAL group releases the slot fully — the failed target never reaches a .finally", async () => {
+    it("keeps a started sibling running when another launch fails", async () => {
       hostSuiteQueries();
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2470,21 +2527,10 @@ describe("v1 write routes", () => {
       // A runtime per-target failure does NOT abort its siblings.
       expect(body.runId).toBe("run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx");
 
-      // The failed target decremented in the launch loop, so releasing the one
-      // started sibling releases the whole group's slot.
       await drain(releaseGates, disconnectAllServers, 1);
-      expect(
-        (
-          await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-            serverIds: ["s1"],
-          })
-        ).status
-      ).toBe(202);
-      await drain(releaseGates, disconnectAllServers, 2);
     });
 
-    it("an ALL-FAILED group releases its slot — a leak here bricks the org's quota", async () => {
+    it("omits the run ID when every group target fails", async () => {
       hostSuiteQueries();
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2515,20 +2561,6 @@ describe("v1 write routes", () => {
       // No first started run to mirror — the deprecated fields stay ABSENT
       // rather than inventing one.
       expect(body.runId).toBeUndefined();
-
-      // The slot must be back. Two fresh single launches both fit.
-      const { releaseGates, disconnectAllServers: d2 } = mockPendingLaunches();
-      for (let i = 0; i < 2; i += 1) {
-        expect(
-          (
-            await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-              serverIds: ["s1"],
-            })
-          ).status
-        ).toBe(202);
-      }
-      await drain(releaseGates, d2, 2);
     });
 
     it("rejects an unattached target with ZERO runs started", async () => {
@@ -2626,6 +2658,75 @@ describe("v1 write routes", () => {
       const body = (await res.json()) as any;
       expect(body.details.reason).toBe("HARNESS_UNAVAILABLE");
       expect(body.message).toContain("Claude");
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    });
+
+    it("admits harness targets this machine runs, asking once per harness with the member's sign-in", async () => {
+      // No cloud computer here: judged as cloud runs, these would be refused.
+      localVenueMock.mockResolvedValue(true);
+      localMachineMock.mockReturnValue(true);
+      hostSuiteQueries({
+        "hosts:getHost": () => ({ config: { harness: "claude-code" } }),
+      });
+      const { releaseGates, disconnectAllServers } = mockPendingLaunches();
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          targets: [
+            { namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" },
+            { namedHostId: "hostchatgptxxxxxxxxxxxxxxxxxxxxx" },
+          ],
+        }
+      );
+      expect(res.status).toBe(202);
+      expect(localVenueMock).toHaveBeenCalledTimes(1);
+      expect(localVenueMock).toHaveBeenCalledWith(
+        "claude-code",
+        "tok",
+        "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        { scope: "unattended" }
+      );
+      expect(prepareEvalRunMock).toHaveBeenCalledTimes(2);
+      await drain(releaseGates, disconnectAllServers, 2);
+    });
+
+    it("says why this machine can't run a harness target, before any target starts", async () => {
+      const explained =
+        "Couldn't run Claude Code on this machine because it isn't set up for this project. Set it up in the Playground, then run the eval again.";
+      explainMock.mockResolvedValue(explained);
+      hostSuiteQueries({
+        "hosts:getHost": () => ({ config: { harness: "claude-code" } }),
+      });
+      mockPendingLaunches();
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          targets: [
+            { namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" },
+            { namedHostId: "hostchatgptxxxxxxxxxxxxxxxxxxxxx" },
+          ],
+        }
+      );
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as any;
+      expect(body.details).toMatchObject({
+        reason: "HARNESS_UNAVAILABLE",
+        harness: "claude-code",
+      });
+      expect(body.message).toBe(
+        `Host "Claude" (hostclaudexxxxxxxxxxxxxxxxxxxxxx): ${explained}`
+      );
+      expect(explainMock).toHaveBeenCalledWith({
+        admission: expect.objectContaining({ ok: false, harness: "claude-code" }),
+        bearer: "tok",
+        projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      });
       expect(prepareEvalRunMock).not.toHaveBeenCalled();
     });
 
@@ -2860,7 +2961,7 @@ describe("v1 write routes", () => {
       await drain(gates2, d2, 2);
     });
 
-    it("does not treat a client-supplied runGroupId on the single-run route as a group", async () => {
+    it("echoes a client-supplied runGroupId on the single-run route", async () => {
       mockConvexQueries({
         "testSuites:getSuiteRunServerSelection": () => ({
           serverIds: ["s_alpha"],
@@ -2877,14 +2978,10 @@ describe("v1 write routes", () => {
 
       const first = await post();
       expect(first.status).toBe(202);
-      // Echoed as a label…
-      expect((await first.json()) as any).toMatchObject({
+      expect(await first.json()).toMatchObject({
         runGroupId: "client-minted",
       });
-      expect((await post()).status).toBe(202);
-      // …and metered as N independent launches, not one group.
-      expect((await post()).status).toBe(429);
-      await drain(releaseGates, disconnectAllServers, 2);
+      await drain(releaseGates, disconnectAllServers, 1);
     });
   });
 
@@ -3155,6 +3252,20 @@ describe("v1 write routes", () => {
       );
     });
 
+    it.each([
+      ["createConvexClient", () => createConvexClient("tok")],
+      ["createConvexClients", () => createConvexClients("tok").convexClient],
+    ])("%s reads through convexReadFetch too", (_factory, create) => {
+      // The shared factories serve most v1 routes and the eval run writes;
+      // their failures reach Sentry through the same strict boundary.
+      create();
+      expect(ConvexHttpClient).toHaveBeenCalledTimes(1);
+      expect(ConvexHttpClient).toHaveBeenCalledWith(
+        "https://convex.example.com",
+        { fetch: convexReadFetch },
+      );
+    });
+
     it("surfaces a RECORDED execution engine, and only when the run has one", async () => {
       // The omission case is pinned by the exact-match assertion above: a run
       // whose snapshot predates the field must not acquire `executionEngine`,
@@ -3173,6 +3284,110 @@ describe("v1 write routes", () => {
       expect((await res.json()) as any).toMatchObject({
         id: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         executionEngine: "harness:claude-code",
+      });
+    });
+
+    /**
+     * The accounts a run used. The backend has already removed every email
+     * this caller may not see, so the route forwards what it was given: an
+     * email the backend kept, and none where it removed one.
+     */
+    describe("accounts", () => {
+      // Fake values only.
+      const PROJECT_ACCOUNT = {
+        serverId: "srvasanaxxxxxxxxxxxxxxxxxxxxxxxx",
+        kind: "shared",
+        connectionId: "connsharedxxxxxxxxxxxxxxxxxxxxxx",
+        name: "QA bot",
+        tokenStoredBy: "Ana Ruiz",
+        tokenStoredAt: 1763372820000,
+        tokenUploaded: true,
+        identity: {
+          source: "token",
+          subject: "qa-bot",
+          issuer: "https://auth.example.com",
+          email: "qa-bot@example.com",
+          emailSource: "token",
+        },
+      };
+      // A teammate's personal account, read by someone else: the backend
+      // kept the name and subject and removed the email.
+      const PERSONAL_ACCOUNT = {
+        serverId: "srvlinearxxxxxxxxxxxxxxxxxxxxxxx",
+        kind: "account",
+        connectionId: "connpersonalxxxxxxxxxxxxxxxxxxxx",
+        name: "test-automation-1",
+        profileId: "profile-123",
+        tokenExpiresAt: 1763376420000,
+        identity: { source: "profile", name: "Test Automation", subject: "profile-123" },
+      };
+
+      it("returns each account on a run read, with an email only where the backend kept one", async () => {
+        convexQueryMock.mockResolvedValueOnce({
+          ...RUN_DOC,
+          accountsAtRun: [PROJECT_ACCOUNT, PERSONAL_ACCOUNT],
+        });
+        const res = await request(
+          makeApp(),
+          "GET",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs/run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        );
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { accounts?: unknown[] };
+        expect(body.accounts).toEqual([
+          {
+            serverId: "srvasanaxxxxxxxxxxxxxxxxxxxxxxxx",
+            accountId: "connsharedxxxxxxxxxxxxxxxxxxxxxx",
+            name: "QA bot",
+            kind: "project",
+            tokenUploaded: true,
+            tokenStoredBy: "Ana Ruiz",
+            tokenStoredAt: 1763372820000,
+            identity: {
+              source: "token",
+              subject: "qa-bot",
+              issuer: "https://auth.example.com",
+              email: "qa-bot@example.com",
+              emailSource: "token",
+            },
+          },
+          {
+            serverId: "srvlinearxxxxxxxxxxxxxxxxxxxxxxx",
+            accountId: "connpersonalxxxxxxxxxxxxxxxxxxxx",
+            name: "test-automation-1",
+            kind: "personal",
+            tokenExpiresAt: 1763376420000,
+            identity: {
+              source: "profile",
+              name: "Test Automation",
+              subject: "profile-123",
+            },
+          },
+        ]);
+        expect(JSON.stringify(body.accounts?.[1])).not.toContain("@");
+      });
+
+      it("lists accounts per run, and omits them on a run that recorded none", async () => {
+        mockConvexQueries({
+          "testSuites:listTestSuiteRuns": () => [
+            { ...RUN_DOC, accountsAtRun: [PERSONAL_ACCOUNT] },
+            { ...RUN_DOC, _id: "run2xxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+          ],
+        });
+        const res = await request(
+          makeApp(),
+          "GET",
+          "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/runs"
+        );
+        expect(res.status).toBe(200);
+        const { items } = (await res.json()) as {
+          items: Array<{ id: string; accounts?: Array<{ name: string }> }>;
+        };
+        expect(items[0]?.accounts?.map((account) => account.name)).toEqual([
+          "test-automation-1",
+        ]);
+        expect(items[1]?.id).toBe("run2xxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+        expect(items[1]).not.toHaveProperty("accounts");
       });
     });
 
@@ -3381,6 +3596,57 @@ describe("v1 write routes", () => {
         usage: { inputTokens: 1100, outputTokens: 242 },
         actualToolCalls: [{ toolName: "echo", arguments: { a: 1 } }],
       });
+    });
+
+    it("times an iteration to finishedAt after a judge write moves updatedAt", async () => {
+      convexQueryMock.mockResolvedValueOnce(RUN_DOC).mockResolvedValueOnce({
+        page: [
+          {
+            _id: "iter1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            suiteRunId: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            iterationNumber: 1,
+            status: "completed",
+            result: "passed",
+            startedAt: 100,
+            finishedAt: 5330,
+            updatedAt: 90_000,
+            testCaseSnapshot: {
+              title: "case",
+              model: "m",
+              provider: "anthropic",
+            },
+          },
+        ],
+        isDone: true,
+        continueCursor: "",
+      });
+      const res = await request(
+        makeApp(),
+        "GET",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs/run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx/iterations",
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        items: Array<Record<string, unknown>>;
+      };
+      expect(body.items[0]?.durationMs).toBe(5230);
+    });
+
+    it.each([
+      [undefined, {}],
+      [{ runUnloadedToolCalls: false, engineVersion: "3.24.1", privateNote: "internal" },
+        { runUnloadedToolCalls: false, engineVersion: "3.24.1" }],
+    ])("exports only recorded discovery settings in an eval trace", async (metadata, expected) => {
+      convexQueryMock
+        .mockResolvedValueOnce(RUN_DOC)
+        .mockResolvedValueOnce({ suiteRunId: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx", metadata });
+      convexActionMock.mockResolvedValueOnce({ messages: [] });
+      const res = await request(
+        makeApp(), "GET",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs/run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx/iterations/iter1xxxxxxxxxxxxxxxxxxxxxxxxxxx/trace",
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ messages: [], ...expected });
     });
 
     it("returns the trace blob and 404s with TRACE_NOT_AVAILABLE when missing", async () => {

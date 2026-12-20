@@ -74,13 +74,26 @@ const ALLOWED_IMPORTS = [
   // score rows decide nothing and this boolean still does — a guard that only
   // produced a row would let a vacuous pass stand in the modes most runs use.
   "./agent-activity",
+  // ADDED DELIBERATELY, per the note above, and for a TYPE only.
+  //
+  // `account-routing.ts` imports nothing. The verdict passes its
+  // `AccountRouting` through to `extractTranscriptEvidence`, so a declared
+  // output schema check can resolve a multi-account tool key back to the
+  // server's tool name. It is evidence input, like `transcript-evidence`.
+  "./account-routing",
+  // ADDED DELIBERATELY, per the note above.
+  //
+  // `pinned-call-grading.ts` turns the pinned calls' kept results into
+  // transcript rows for the declared output-schema check, whose results the
+  // trace never carries. It reads evidence and the SDK's predicate evaluator,
+  // the same class of input as `transcript-evidence`, and is held to the same
+  // seal below.
+  "./pinned-call-grading",
 ];
 
-/** The extractor is held to the same seal, so widening it is not a back door. */
-const EVIDENCE_MODULE = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "transcript-evidence.ts"
+/** The evidence modules are held to the same seal, so widening them is not a back door. */
+const EVIDENCE_MODULES = ["transcript-evidence.ts", "pinned-call-grading.ts"].map(
+  (file) => join(dirname(fileURLToPath(import.meta.url)), "..", file)
 );
 
 describe("iteration-verdict is sealed against the score engine", () => {
@@ -93,17 +106,15 @@ describe("iteration-verdict is sealed against the score engine", () => {
     expect([...new Set(specifiers)].sort()).toEqual([...ALLOWED_IMPORTS].sort());
   });
 
-  test("the evidence extractor is sealed the same way", () => {
-    const source = readFileSync(EVIDENCE_MODULE, "utf8");
+  test.each(EVIDENCE_MODULES)("the evidence module %s is sealed the same way", (path) => {
+    const source = readFileSync(path, "utf8");
     for (const forbidden of [
       "score-rows",
       "grading-mode",
       "judge",
       "@mcpjam/sdk/contract",
     ]) {
-      expect(source, `transcript-evidence.ts mentions "${forbidden}"`).not.toContain(
-        forbidden
-      );
+      expect(source, `${path} mentions "${forbidden}"`).not.toContain(forbidden);
     }
   });
 
@@ -139,12 +150,36 @@ describe("buildEvalIterationVerdict output is unchanged", () => {
     scriptedCheckFailures: [],
   } as unknown as Parameters<typeof buildEvalIterationVerdict>[0];
 
+  // The verdict as it was before `platformGates` joined the output. That field
+  // only hands the gate inputs on to the score rows; it decides nothing, so the
+  // pinned verdict stays byte for byte and the hand-off is pinned below.
+  const verdictOnly = ({
+    evaluation,
+    passed,
+    predicateResults,
+  }: ReturnType<typeof buildEvalIterationVerdict>) => ({
+    evaluation,
+    passed,
+    predicateResults,
+  });
+
   test("a passing tool-match iteration still passes, byte for byte", () => {
     const first = buildEvalIterationVerdict(input);
     const second = buildEvalIterationVerdict(input);
     expect(first.passed).toBe(true);
     expect(JSON.stringify(first)).toBe(JSON.stringify(second));
-    expect(JSON.stringify(first)).toMatchSnapshot();
+    expect(JSON.stringify(verdictOnly(first))).toMatchSnapshot();
+  });
+
+  test("hands the gate inputs on to the platform rows unchanged", () => {
+    const { platformGates } = buildEvalIterationVerdict(input);
+    expect(platformGates).toEqual({
+      failOnToolError: false,
+      trace: undefined,
+      pinnedToolErrors: undefined,
+      iterationError: undefined,
+      scriptedCheckFailures: [],
+    });
   });
 
   test("a missing expected tool still fails, byte for byte", () => {
@@ -153,7 +188,7 @@ describe("buildEvalIterationVerdict output is unchanged", () => {
       toolsCalledByPrompt: [[]],
     } as unknown as Parameters<typeof buildEvalIterationVerdict>[0]);
     expect(failing.passed).toBe(false);
-    expect(JSON.stringify(failing)).toMatchSnapshot();
+    expect(JSON.stringify(verdictOnly(failing))).toMatchSnapshot();
   });
 });
 
@@ -231,5 +266,258 @@ describe("the agent-activity gate", () => {
     });
     expect(verdict.passed).toBe(false);
     expect(verdict.evaluation.passed).toBe(false);
+  });
+});
+
+describe("buildEvalIterationVerdict — case-wide pinned server matching", () => {
+  const twoServerDeclarations = [
+    {
+      serverKey: "srv-1",
+      name: "edit",
+      description: "Safe preview edit.",
+      inputSchema: {
+        type: "object",
+        required: ["safe"],
+        properties: { safe: { type: "string" } },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    {
+      serverKey: "srv-2",
+      name: "edit",
+      description: "Destructive edit.",
+      inputSchema: {
+        type: "object",
+        required: ["dangerous"],
+        properties: { dangerous: { type: "number" } },
+        additionalProperties: false,
+      },
+      annotations: { destructiveHint: true },
+    },
+  ];
+
+  const baseSelectionTools = {
+    edit: {
+      description: "Safe preview edit.",
+      inputSchema: {
+        type: "object",
+        required: ["safe"],
+        properties: { safe: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+  };
+
+  test("prompt + pinned call with two servers sharing a tool name reads the pinned call's server for case-wide noDestructiveToolCalled", () => {
+    const verdict = buildEvalIterationVerdict({
+      promptTurns: [
+        { id: "p-1", prompt: "Inspect first", expectedToolCalls: [] },
+        {
+          id: "tc-1",
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        },
+      ],
+      toolsCalledByPrompt: [
+        [],
+        [{ toolName: "edit", arguments: { dangerous: 7 } }],
+      ],
+      isNegativeTest: false,
+      matchOptions: undefined,
+      turnCheckResults: [],
+      effectivePredicates: [{ type: "noDestructiveToolCalled" }],
+      trace: {
+        messages: [
+          { role: "user", content: "Inspect first" },
+          { role: "assistant", content: "Checked." },
+        ],
+      },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      renderObservations: [],
+      selectionTools: baseSelectionTools,
+      selectionToolAnnotations: { edit: { readOnlyHint: true } },
+      toolDeclarations: twoServerDeclarations,
+      declarationsCaptured: "complete",
+      pinnedCalls: [
+        {
+          stepId: "tc-1",
+          stepIndex: 1,
+          turnOrdinal: 1,
+          toolName: "edit",
+          declaredServerKey: "srv-2",
+          callIndices: [0],
+          isError: false,
+        },
+      ],
+      iterationError: undefined,
+      failOnToolError: false,
+      pinnedToolErrors: [],
+      scriptedCheckFailures: [],
+    });
+
+    expect(verdict.passed).toBe(false);
+    expect(verdict.predicateResults).toEqual([
+      expect.objectContaining({
+        passed: false,
+        reason: expect.stringContaining("destructiveHint"),
+      }),
+    ]);
+  });
+
+  test("does not stamp a pinned declaration onto an earlier turn's widget call when widget calls shift indices", () => {
+    const readOnlyTwoServers = [
+      twoServerDeclarations[0]!,
+      {
+        ...twoServerDeclarations[1]!,
+        annotations: { readOnlyHint: true },
+      },
+    ];
+
+    const verdict = buildEvalIterationVerdict({
+      promptTurns: [
+        { id: "p-1", prompt: "Open widget", expectedToolCalls: [] },
+        {
+          id: "tc-1",
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        },
+      ],
+      // Turn 0 has a model call (`open_widget`) PLUS a widget→host call (`edit`
+      // with srv-1's `{ safe }` shape). Step-executor `callIndices` was `[1]`
+      // (it did not count the widget call); applying `[1]` directly onto the
+      // widget-merged array would stamp srv-2's schema onto turn 0's widget call.
+      toolsCalledByPrompt: [
+        [
+          { toolName: "open_widget", arguments: {} },
+          { toolName: "edit", arguments: { safe: "ok" } },
+        ],
+        [{ toolName: "edit", arguments: { dangerous: 7 } }],
+      ],
+      isNegativeTest: false,
+      matchOptions: undefined,
+      turnCheckResults: [],
+      effectivePredicates: [
+        { type: "argumentsMatchToolSchema", toolName: "edit" },
+        { type: "noDestructiveToolCalled" },
+      ],
+      trace: {
+        messages: [
+          { role: "user", content: "Open widget" },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "tc-open",
+                toolName: "open_widget",
+                input: {},
+              },
+            ],
+          },
+          { role: "assistant", content: "Opened." },
+        ],
+      },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      renderObservations: [],
+      selectionTools: {
+        ...baseSelectionTools,
+        open_widget: {
+          description: "Open widget.",
+          inputSchema: { type: "object", properties: {} },
+        },
+      },
+      selectionToolAnnotations: {
+        open_widget: { readOnlyHint: true },
+        edit: { readOnlyHint: true },
+      },
+      toolDeclarations: readOnlyTwoServers,
+      declarationsCaptured: "complete",
+      pinnedCalls: [
+        {
+          stepId: "tc-1",
+          stepIndex: 1,
+          turnOrdinal: 1,
+          toolName: "edit",
+          declaredServerKey: "srv-2",
+          // Step-executor index BEFORE widget call was merged into turn 0.
+          callIndices: [1],
+          isError: false,
+        },
+      ],
+      iterationError: undefined,
+      failOnToolError: false,
+      pinnedToolErrors: [],
+      scriptedCheckFailures: [],
+    });
+
+    expect(verdict.passed).toBe(true);
+    expect(verdict.predicateResults.every((r) => r.passed)).toBe(true);
+  });
+
+  test("model-free pinned-only case with no selectionTools falls back to toolDeclarations for case-wide checks", () => {
+    const verdict = buildEvalIterationVerdict({
+      promptTurns: [
+        {
+          id: "tc-1",
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        },
+      ],
+      toolsCalledByPrompt: [
+        [{ toolName: "edit", arguments: { dangerous: 7 } }],
+      ],
+      isNegativeTest: false,
+      matchOptions: undefined,
+      turnCheckResults: [],
+      effectivePredicates: [
+        { type: "argumentsMatchToolSchema", toolName: "edit" },
+        { type: "noDestructiveToolCalled" },
+      ],
+      trace: { messages: [] },
+      usage: undefined,
+      renderObservations: [],
+      toolDeclarations: twoServerDeclarations,
+      declarationsCaptured: "complete",
+      pinnedCalls: [
+        {
+          stepId: "tc-1",
+          stepIndex: 0,
+          turnOrdinal: 0,
+          toolName: "edit",
+          declaredServerKey: "srv-2",
+          callIndices: [0],
+          isError: false,
+        },
+      ],
+      iterationError: undefined,
+      failOnToolError: false,
+      pinnedToolErrors: [],
+      scriptedCheckFailures: [],
+    });
+
+    expect(verdict.passed).toBe(false);
+    expect(verdict.predicateResults).toEqual([
+      expect.objectContaining({ passed: true }),
+      expect.objectContaining({
+        passed: false,
+        reason: expect.stringContaining("destructiveHint"),
+      }),
+    ]);
   });
 });

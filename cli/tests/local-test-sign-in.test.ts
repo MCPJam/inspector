@@ -16,7 +16,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { MockLanguageModelV3 } from "ai/test";
+import {
+  scriptedLanguageModel,
+  type ScriptedGeneration,
+} from "./support/scripted-language-model.js";
 import type { SuiteFileAuthRequired, SuiteFileRunResult } from "@mcpjam/sdk";
 import { main } from "../src/index.js";
 import { localSignInHints } from "../src/commands/test.js";
@@ -120,8 +123,7 @@ test("no challenge, no hint", () => {
 let callCounter = 0;
 /** Call list_orders once, then answer with whatever the tool said. */
 function scripted() {
-  return new MockLanguageModelV3({
-    doGenerate: async (options) => {
+  return scriptedLanguageModel((options): ScriptedGeneration => {
       const prompt = options.prompt as unknown as Array<{ role: string }>;
       const afterTool = prompt.some((message) => message.role === "tool");
       const usage = {
@@ -154,7 +156,6 @@ function scripted() {
         usage,
         warnings: [],
       };
-    },
   });
 }
 
@@ -191,6 +192,12 @@ cases:
 test("end to end: the iteration is classified, the report carries it, and stderr says what to run", async (t) => {
   const platform = await evalIdentityFixture();
   t.after(() => platform.close());
+  // `main` reports a failed verdict through `process.exitCode`; restore it so
+  // the verdict this test asserts on does not become the test file's exit.
+  const previousExitCode = process.exitCode;
+  t.after(() => {
+    process.exitCode = previousExitCode;
+  });
   const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-test-sign-in-"));
   const callsFile = path.join(dir, "calls.log");
   mkdirSync(path.join(dir, ".mcpjam", "evals"), { recursive: true });

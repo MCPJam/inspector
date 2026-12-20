@@ -1,11 +1,53 @@
+import { admissionReasons } from "./admission-reasons";
 import { version } from "../package.json";
 import { POSTHOG_PROJECT_KEY } from "./posthog-project";
+import { APP_LOAD_STALL_CODES } from "./app-load-stall";
+import {
+  EXTENSION_OPERATION_ERROR_CODES,
+  EXTENSION_OPERATION_PROPERTIES,
+} from "./extension-operation-event";
+
+import {
+  LOCAL_WEBHOOK_FAILURE_CATEGORIES,
+  LOCAL_WEBHOOK_RECEIVER_KINDS,
+} from "./local-webhook-telemetry";
+import {
+  BILLING_BACKEND_CODES,
+  BILLING_ERROR_ACTIONS,
+  BILLING_ERROR_ACTIVITIES,
+  BILLING_ERROR_CODES,
+  BILLING_ERROR_DISPLAYS,
+  BILLING_ERROR_PLANS,
+  BILLING_ERROR_ROLES,
+  BILLING_LIMIT_KINDS,
+} from "./billing-error-event";
 
 export const TELEMETRY_POLICY_HEADER = "x-mcpjam-telemetry-policy";
 
 /** A closed catalog, not a sanitizer: unlisted events and properties do not leave. */
 type Rule = readonly string[] | "count" | "boolean";
+const GITHUB_STAR_PROMPT = {
+  location: ["header"],
+  trigger: ["conformance", "oauth", "xaa"],
+  reason: ["completed", "return_visit"],
+  has_advice: "boolean",
+} as const satisfies Record<string, Rule>;
+const AUTO_OAUTH_PROMPT = {
+  location: ["auto_oauth_authorization_dialog"],
+} as const satisfies Record<string, Rule>;
+
+/** The largest value a `"count"` field keeps; anything above it is dropped. */
+export const STRICT_COUNT_MAX = 1_000_000;
+
 const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
+  app_admission_recovery: {
+    outcome: ["attempt", "approved", "denied", "timeout", "retry", "unavailable"],
+  },
+  app_admission_failed: {
+    phase: ["open", "renew", "recover"],
+    status: "count",
+    reason: admissionReasons,
+  },
   extension_launch_completed: {
     location: ["host_workspace"],
     launch_kind: ["thread", "global", "file", "quick-action", "settings"],
@@ -13,7 +55,39 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     outcome: ["success", "failure"],
     failure_stage: ["none", "execution", "rendering", "timeout", "unknown"],
     deployment: ["hosted", "self_hosted"],
+    environment: EXTENSION_OPERATION_PROPERTIES.environment,
     source: ["client"],
+  },
+  extension_operation_completed: {
+    ...EXTENSION_OPERATION_PROPERTIES,
+    error_code: EXTENSION_OPERATION_ERROR_CODES,
+  },
+  // Sent at startup, often before the content grant arrives, so most launches
+  // reach the relay as strict. Without this entry every one of them is dropped.
+  app_launched: {
+    location: ["app"],
+    is_authenticated: "boolean",
+    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    deployment: ["hosted", "self_hosted"],
+    // Measures how long the content grant takes, to tune the launch timeout.
+    launch_trigger: ["immediate", "grant", "timeout", "hidden"],
+    policy_wait_ms: "count",
+  },
+  // `app_launched` fires only once an actor is known, so a launch that never
+  // finishes starting is invisible to it. These two are sent before any actor
+  // exists: one per page load, and one when the recovery card appears.
+  app_startup_started: {
+    location: ["app"],
+    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    deployment: ["hosted", "self_hosted"],
+  },
+  app_startup_blocked: {
+    location: ["app"],
+    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    deployment: ["hosted", "self_hosted"],
+    stage: APP_LOAD_STALL_CODES,
+    trigger: ["failure", "deadline"],
+    elapsed_ms: "count",
   },
   send_message: {
     location: ["chat_tab", "ui_playground"],
@@ -41,9 +115,75 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     ],
     run_source: ["ui"],
   },
+  local_webhook_receiver_selected: {
+    receiver_kind: LOCAL_WEBHOOK_RECEIVER_KINDS,
+  },
+  local_webhook_receiver_failed: {
+    receiver_kind: LOCAL_WEBHOOK_RECEIVER_KINDS,
+    failure_category: LOCAL_WEBHOOK_FAILURE_CATEGORIES,
+  },
+  conformance_tab_viewed: { location: ["conformance_tab"] },
+  conformance_run_completed: {
+    location: ["conformance_tab"],
+    run_source: ["ui"],
+    outcome: ["passed", "failed", "incomplete"],
+    has_advice: "boolean",
+    scored: "boolean",
+  },
+  github_star_prompt_shown: GITHUB_STAR_PROMPT,
+  github_star_prompt_clicked: {
+    ...GITHUB_STAR_PROMPT,
+    cta: ["primary", "star_button"],
+  },
+  github_star_prompt_dismissed: {
+    ...GITHUB_STAR_PROMPT,
+    close_reason: ["not_now", "dismiss"],
+  },
+  github_star_button_clicked: { location: ["header", "settings"] },
+  server_auto_oauth_prompt_shown: AUTO_OAUTH_PROMPT,
+  server_auto_oauth_prompt_resolved: {
+    ...AUTO_OAUTH_PROMPT,
+    decision: ["continue", "not_now", "dismiss", "superseded"],
+  },
+  // Desktop and shared-link sessions are strict; without these entries their
+  // billing refusals would be dropped. The organization group never leaves.
+  billing_error_shown: {
+    error_code: BILLING_ERROR_CODES,
+    backend_code: BILLING_BACKEND_CODES,
+    limit_kind: BILLING_LIMIT_KINDS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
+    display: BILLING_ERROR_DISPLAYS,
+    plan: BILLING_ERROR_PLANS,
+    role: BILLING_ERROR_ROLES,
+  },
+  billing_error_action: {
+    error_code: BILLING_ERROR_CODES,
+    action: BILLING_ERROR_ACTIONS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
+  },
   $pageview: {},
+  host_catalog_degraded: {},
   $pageleave: {},
 };
+
+/** Counted signals whose listed properties must all be present and valid. */
+const REQUIRED_PROPERTY_EVENTS: ReadonlySet<string> = new Set([
+  "extension_launch_completed",
+  "extension_operation_completed",
+  "local_webhook_receiver_selected",
+  "local_webhook_receiver_failed",
+  "server_auto_oauth_prompt_shown",
+  "server_auto_oauth_prompt_resolved",
+]);
+
+export function isAutoOAuthPromptEvent(event: unknown): boolean {
+  return (
+    event === "server_auto_oauth_prompt_shown" ||
+    event === "server_auto_oauth_prompt_resolved"
+  );
+}
 
 export function telemetryRouteTemplate(value: unknown): string {
   if (typeof value !== "string") return "/:path";
@@ -60,18 +200,22 @@ export function telemetryRouteTemplate(value: unknown): string {
 export function rebuildStrictPostHogEvent(
   value: unknown,
   actorId?: string,
-): Record<string, unknown> | null {
+  landingHost?: string,
+): { event: string; properties: Record<string, unknown> } | null {
   if (typeof value !== "object" || value === null) return null;
   const event = value as Record<string, unknown>;
   if (typeof event.event !== "string" || !Object.hasOwn(CATALOG, event.event))
     return null;
+  // The relay supplies the request host independently of the event payload.
+  const caniuse = landingHost === "caniuse.dev" || landingHost === "www.caniuse.dev";
+  if (event.event === "host_catalog_degraded" && !caniuse) return null;
   const source =
     typeof event.properties === "object" && event.properties !== null
       ? (event.properties as Record<string, unknown>)
       : {};
-  // An incomplete outcome would count as a successful attempt in the monitor.
-  if (event.event === "extension_launch_completed" &&
-      Object.entries(CATALOG.extension_launch_completed).some(([key, rule]) => {
+  // Incomplete events would skew counts in the monitor.
+  if (REQUIRED_PROPERTY_EVENTS.has(event.event) &&
+      Object.entries(CATALOG[event.event]).some(([key, rule]) => {
         const candidate = source[key];
         return typeof rule !== "string" &&
           (typeof candidate !== "string" || !rule.includes(candidate));
@@ -92,7 +236,7 @@ export function rebuildStrictPostHogEvent(
         typeof candidate === "number" &&
         Number.isInteger(candidate) &&
         candidate >= 0 &&
-        candidate <= 1_000_000
+        candidate <= STRICT_COUNT_MAX
       )
         properties[key] = candidate;
     } else if (rule === "boolean") {
@@ -100,6 +244,12 @@ export function rebuildStrictPostHogEvent(
     } else if (typeof candidate === "string" && rule.includes(candidate)) {
       properties[key] = candidate;
     }
+  }
+  if (
+    caniuse &&
+    (event.event === "$pageview" || event.event === "host_catalog_degraded")
+  ) {
+    properties.$host = landingHost;
   }
   if (event.event === "$pageview" || event.event === "$pageleave") {
     properties.$pathname = telemetryRouteTemplate(

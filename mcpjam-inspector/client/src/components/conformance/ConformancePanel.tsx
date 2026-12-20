@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
 import { Button } from "@mcpjam/design-system/button";
-import { DirectoryReadinessSection } from "@/components/conformance/directory-readiness/DirectoryReadinessSection";
 import { OAuthPopupBlockedDialog } from "@/components/conformance/OAuthPopupBlockedDialog";
 import { ConformanceAdvice, suiteAdviceGroups } from "./ConformanceAdvice";
 import { ConformanceVersionNotice } from "./ConformanceVersionNotice";
 import { liveConformanceVersionRefusal } from "./conformance-version-refusal";
+import { SuiteList, sourceVersionOf } from "./conformance-source-version";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { UncheckedAdvice } from "@/components/conformance/UncheckedAdvice";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -21,20 +20,20 @@ import {
 import {
   notApplicableSubtitle,
   OverallScoreCard,
+  onlyUnscoredChecks,
+  unscoredStops,
   SUITE_COPY,
   SuiteRow,
   VerdictBadge,
 } from "./conformance-ui";
 import {
   CatalogList,
-  CheckRow,
-  OAuthStepRow,
   pendingIdSet,
   type CatalogEntry,
 } from "./ConformanceCheckRows";
 import {
-  APPS_CATALOG,
-  OAUTH_CATALOG,
+  appsCatalog,
+  oauthCatalog,
   protocolCatalog,
   shownTasksCatalog,
   useTasksUpdateCheckEnabled,
@@ -45,7 +44,6 @@ import {
   ConformancePreRun,
   ConformanceTabPanel,
   NO_SERVERS_MESSAGE,
-  RUN_LABEL,
   type ConformanceView,
 } from "./ConformancePageChrome";
 import { toast } from "@/lib/toast";
@@ -57,6 +55,14 @@ import {
   type SuiteState,
 } from "@/hooks/use-conformance-run";
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
+import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
+import { useConformanceHostedOAuthLogin } from "@/components/ci-cd/use-conformance-hosted-oauth-login";
+import { useConformanceRunCompleted } from "./use-conformance-run-completed";
+import { ShownCheckRows, ShownOAuthStepRows } from "./ConformanceShownRows";
+import {
+  ConformanceRunButton,
+  ConformanceRunRequestContext,
+} from "./conformance-run-request";
 import {
   PersistConformanceRun,
   type ConformancePersistConfig,
@@ -71,9 +77,12 @@ export type {
 function SuiteBadge({
   state,
   notApplicable = false,
+  unscored = false,
 }: {
   state: SuiteState;
   notApplicable?: boolean;
+  /** Its checks finished, and none counts toward the score. */
+  unscored?: boolean;
 }) {
   if (state.status === "running") {
     return <VerdictBadge label="RUNNING" tone="neutral" spinning />;
@@ -94,6 +103,7 @@ function SuiteBadge({
       return <VerdictBadge label="FAILED" tone="danger" />;
     }
     if (state.verdict === "incomplete") {
+      if (unscored) return <VerdictBadge label="UNSCORED" tone="neutral" />;
       return <VerdictBadge label="INCOMPLETE" tone="warning" />;
     }
     return <VerdictBadge label="PASSED" tone="success" />;
@@ -159,7 +169,19 @@ function SuiteSection({
             ? state.unavailableReason
             : description
       }
-      badge={<SuiteBadge state={state} notApplicable={appliedToNothing} />}
+      badge={
+        <SuiteBadge
+          state={state}
+          notApplicable={appliedToNothing}
+          unscored={onlyUnscoredChecks(
+            score,
+            unscoredStops(
+              (state as { result?: Parameters<typeof unscoredStops>[0] })
+                .result,
+            ).couldNotRun,
+          )}
+        />
+      }
       score={
         score && score.score !== null
           ? {
@@ -309,6 +331,8 @@ export function ConformanceContent({
     skipOAuth,
   } = snapshot;
 
+  useConformanceRunCompleted(isRunning, pooledScore);
+
   const protocolChecks = useMemo(
     () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin),
     [snapshot.resolvedProtocolVersion, versionPin],
@@ -319,6 +343,7 @@ export function ConformanceContent({
     oauth,
     versionPin,
   );
+  const appsPendingIds = pendingIdSet(apps.result);
   const tasksPendingIds = pendingIdSet(tasks.result);
   // Checks the server refused for credentials. They could not run, so each
   // suite reads INCOMPLETE; one notice above the suites names the next step
@@ -336,7 +361,7 @@ export function ConformanceContent({
     [Array<{ id: string; details?: unknown }> | undefined, Set<string>]
   > = [
     [protocol.result?.checks, protocolPendingIds],
-    [apps.result?.checks, new Set()],
+    [apps.result?.checks, appsPendingIds],
     [tasks.result?.checks, tasksPendingIds],
   ];
   const countScored = (matches: (check: { details?: unknown }) => boolean) =>
@@ -465,49 +490,30 @@ export function ConformanceContent({
   };
   // The Overview of a started run shows the run's own header, not the tabs.
   const liveRun = hasStarted && view === "overview";
+  const ciServerId =
+    liveRun && !isRunning && !isConnecting ? persist?.serverId : undefined;
+  const hasSavedHostedOAuthLogin = useConformanceHostedOAuthLogin(
+    server,
+    persist?.projectId,
+    ciServerId,
+  );
 
-  // DELIBERATELY OUTSIDE `runAll` AND THE POOLED SCORE. A hosted readiness
-  // run takes minutes, so joining the shared `isRunning` would hold the Run
-  // button and the protocol-version select hostage for its duration — and
-  // readiness produces lanes and coverage rather than passed/failed checks,
-  // so there is no number to pool. Each section owns its own run control and
-  // recovers a run still in flight when it mounts, so it shows before the
-  // suites have run, too.
-  //
-  // Behind `mcpjam-directory-readiness` again while directory submissions are
-  // a later phase: the page ships protocol conformance first. `=== true`, so
-  // a missing flag (or one PostHog has not hydrated yet) keeps them hidden
-  // rather than flashing them for users the flag excludes.
-  const directoryReadinessEnabled =
-    useFeatureFlagEnabled("mcpjam-directory-readiness") === true;
   const tasksUpdateCheck = useTasksUpdateCheckEnabled();
-  const readiness = directoryReadinessEnabled ? (
-    <div className="space-y-4">
-      <DirectoryReadinessSection publisher="claude" server={server} />
-      <DirectoryReadinessSection publisher="openai" server={server} />
-      <DirectoryReadinessSection publisher="muse" server={server} />
-    </div>
-  ) : null;
 
+  const runRequest = {
+    run: () => {
+      // Not Run again: this one is on the page's tabs, so Back returns there.
+      onRunFrom?.(view);
+      (onRequestRun ?? handleRun)();
+    },
+    disabled: isRunning || isConnecting || runDisabled,
+  };
   const runButton = (
-    <Button
-      size="sm"
-      onClick={() => {
-        // Not Run again: this one is on the page's tabs, so Back returns there.
-        onRunFrom?.(view);
-        (onRequestRun ?? handleRun)();
-      }}
-      disabled={isRunning || isConnecting || runDisabled}
-    >
-      {isRunning || isConnecting ? (
-        <>
-          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-          {isConnecting ? "Connecting..." : "Running..."}
-        </>
-      ) : (
-        RUN_LABEL
-      )}
-    </Button>
+    <ConformanceRunButton
+      request={runRequest}
+      running={isRunning}
+      connecting={isConnecting}
+    />
   );
   // `!isConnected` hides the alert in the render before the effect above
   // resets the failure.
@@ -549,6 +555,18 @@ export function ConformanceContent({
           shareServerName={persist?.serverId ? server.name : undefined}
           onRunAgain={onRunAgain ? () => onRunAgain(versionPin) : handleRun}
           runDisabled={runDisabled}
+          ciTarget={
+            ciServerId
+              ? conformanceCiTarget(
+                  server,
+                  Object.entries({ protocol, apps, tasks, oauth })
+                    .filter(([, suite]) => !suite.notSelected)
+                    .map(([kind]) => kind),
+                  snapshot.resolvedProtocolVersion,
+                  hasSavedHostedOAuthLogin,
+                )
+              : null
+          }
         />
       ) : (
         <ConformanceHeader
@@ -566,8 +584,10 @@ export function ConformanceContent({
 
       <ConformanceTabPanel view={view}>
         {view === "history" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-            {history}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-8 py-6">
+            <ConformanceRunRequestContext.Provider value={runRequest}>
+              {history}
+            </ConformanceRunRequestContext.Provider>
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-8 pt-6 pb-8">
@@ -638,6 +658,7 @@ export function ConformanceContent({
                   serverIconUrl={serverIconUrl}
                   blockedBySignIn={blockedBySignIn}
                   timedOut={timedOut}
+                  unscoredStopped={unscoredStops(protocol.result, tasks.result)}
                 />
 
                 {waitingOnAuthorization > 0 && (
@@ -663,7 +684,7 @@ export function ConformanceContent({
                   groups={suiteAdviceGroups({ protocol, apps, tasks, oauth })}
                 />
 
-                <div className="mt-3 overflow-hidden rounded-lg border border-border bg-popover">
+                <SuiteList version={sourceVersionOf(snapshot, versionPin)}>
                   <SuiteSection
                     key={`${runVersion}-protocol`}
                     title={SUITE_COPY.protocol.title}
@@ -680,13 +701,11 @@ export function ConformanceContent({
                   >
                     {protocol.result ? (
                       <div>
-                        {protocol.result.checks.map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                            pending={protocolPendingIds.has(check.id)}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={protocol.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={protocolPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -697,17 +716,16 @@ export function ConformanceContent({
                     description={SUITE_COPY.apps.description}
                     state={apps}
                     score={appsScore}
-                    catalog={APPS_CATALOG}
+                    catalog={appsCatalog()}
                     hasResult={Boolean(apps.result)}
                   >
                     {apps.result ? (
                       <div>
-                        {apps.result.checks.map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={apps.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={appsPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -726,13 +744,11 @@ export function ConformanceContent({
                         <UncheckedAdvice
                           unchecked={tasks.result.uncheckedAdvice}
                         />
-                        {tasks.result.checks.map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                            pending={tasksPendingIds.has(check.id)}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={tasks.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={tasksPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -743,7 +759,7 @@ export function ConformanceContent({
                     description={SUITE_COPY.oauth.description}
                     state={oauth}
                     score={oauthScore}
-                    catalog={OAUTH_CATALOG}
+                    catalog={oauthCatalog()}
                     catalogNote="The authorization flow steps are recorded as the run proceeds."
                     hasResult={
                       Boolean(oauth.result) || Boolean(oauth.waitingForAuth)
@@ -767,23 +783,17 @@ export function ConformanceContent({
                       </div>
                     ) : oauth.result ? (
                       <div>
-                        {oauth.result.steps.map((step) => (
-                          <OAuthStepRow
-                            key={`${runVersion}-${step.step}`}
-                            step={step}
-                            pending={oauthUnscored.includes(step.step)}
-                          />
-                        ))}
+                        <ShownOAuthStepRows
+                          steps={oauth.result.steps}
+                          runVersion={runVersion}
+                          unscored={oauthUnscored}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
-                </div>
+                </SuiteList>
               </div>
             )}
-
-            {/* The same slot before and after the first run, so starting it
-                keeps the sections mounted and their selections intact. */}
-            {readiness ? <div className="mt-6">{readiness}</div> : null}
           </div>
         )}
       </ConformanceTabPanel>

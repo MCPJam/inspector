@@ -189,6 +189,7 @@ export async function invokePluginRequest(
         serverCapabilities: live.serverCapabilities,
         transport: live.transport,
         allowedOrigins: [origin],
+        blockModelOnlyCalls: live.blockModelOnlyCalls,
         requiresApproval: live.requiresApproval,
       };
     };
@@ -217,6 +218,7 @@ export async function invokePluginRequest(
                 authorization: import("./invocation.js").ResolvedInvocationContext,
                 next: PluginToolCallParams,
                 signal: AbortSignal,
+                pending?: PluginInvocationSuspension,
               ) => {
                 ran();
                 if (!runtime.resumeMrtr)
@@ -229,6 +231,7 @@ export async function invokePluginRequest(
                   next,
                   input.resume!,
                   signal,
+                  pending,
                 );
                 if (!(result instanceof PluginInvocationSuspension))
                   validateResult?.(result);

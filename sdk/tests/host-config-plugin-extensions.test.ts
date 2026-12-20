@@ -234,22 +234,34 @@ describe("seed templates", () => {
     for (const template of HOST_TEMPLATES) {
       const seeded = template.seed() as unknown as Parameters<typeof resolvePluginExtensions>[0] & HostConfigInputV2;
       const resolved = resolvePluginExtensions(seeded);
-      const seededOn = template.id === "codex" || template.id === "chatgpt";
+      const seededOn = [
+        "codex",
+        "chatgpt",
+        "chatgpt-desktop",
+        "chatgpt-ios",
+        "chatgpt-android",
+      ].includes(template.id);
+      // Codex CLI saves `false`: the CLI sends no OpenAI extension claims,
+      // although the Codex harness would turn them on.
+      const seededOff = template.id === "codex-cli";
       // Claude's templates save nothing; the style default turns them on.
       const claude =
         template.id === "claude" || template.id === "claude-desktop";
       expect(resolved.enabled, template.id).toBe(seededOn || claude);
-      expect(resolved.explicit, template.id).toBe(seededOn);
+      expect(resolved.explicit, template.id).toBe(seededOn || seededOff);
     }
   });
 
-  it("Codex advertises OpenAI's form extensions like the real 0.158 client", () => {
+  it("Codex advertises OpenAI forms and user verification", () => {
     const seeded = byId("codex").seed();
     const extensions = seeded.clientCapabilities.extensions as Record<
       string,
       unknown
     >;
-    expect(extensions["openai/elicitation"]).toEqual({ form: {} });
+    expect(extensions["openai/elicitation"]).toEqual({
+      form: {},
+      userVerification: {},
+    });
     expect(extensions["openai/form"]).toEqual({});
     // And canonicalizes cleanly.
     expect(() => canonicalizeHostConfigV2(seeded)).not.toThrow();

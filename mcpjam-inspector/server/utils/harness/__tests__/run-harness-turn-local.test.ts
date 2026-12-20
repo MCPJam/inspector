@@ -1,22 +1,38 @@
+import { Hono } from "hono";
+import { createHash } from "node:crypto";
+import { MCPClientManager } from "@mcpjam/sdk";
+import { refusedCallResult } from "@/shared/tool-approval";
+import { withEvalNativeModelApprovals, withModelToolApprovals } from "../../../services/evals/model-tool-approvals.js";
+import { startLocalHarnessMcpPlane } from "../local/mcp-plane.js";
+import * as bearerAuth from "../../../middleware/bearer-auth.js";
+import { persistChatSessionToConvex, type PersistedTurnTrace } from "../../chat-ingestion.js";
+import { createStoppedTurnRecovery } from "../../../../client/src/lib/stopped-turn-persistence.js";
+import { buildLiveEffectiveCapabilities } from "../../../services/environments/effective-capabilities";
 import type { UIMessageChunk } from "ai";
 import { generateKeyPair, SignJWT } from "jose";
 import { verifyAuthKitToken } from "../../../services/authkit-jwt.js";
 import { TurnAuthorizationRegistry } from "../../../services/turn-authorization.js";
 import { RevokedSessionCache, setRevokedSessionCacheForTests } from "../../../services/revoked-session-cache.js";
 import { completedTurnPersistence } from "../../../services/completed-turn-persistence.js";
-const localProjection = vi.hoisted(() => vi.fn(async () => ({ tools: {}, keyToServerId: {} })));
+const localProjection = vi.hoisted(() => vi.fn(async () => ({ tools: {}, keyToServerId: {}, toolRegistry: new Map() })));
 vi.mock("../host-executed-mcp-tools.js", () => ({ projectSelectedMcpServersAsHostTools: localProjection }));
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../local/pack-bootstrap.js", () => ({ withLocalRuntimeBootstrap: async (adapter: unknown) => adapter }));
-const parkRegistry = vi.hoisted(() => ({ invalidate: vi.fn(async (_id: string, _reason: string) => {}) }));
-vi.mock("../local/approval-park.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../local/approval-park.js")>()),
-  invalidateParkedLocalSession: parkRegistry.invalidate,
+// The registry is real; `endIfWaiting` records what a turn asks it to end.
+const parkRegistry = vi.hoisted(() => ({
+  endIfWaiting: vi.fn<typeof import("../local/approval-park.js").endParkIfWaiting>(),
+  park: { sessionId: "local-session" },
 }));
+vi.mock("../local/approval-park.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../local/approval-park.js")>();
+  parkRegistry.endIfWaiting.mockImplementation(actual.endParkIfWaiting);
+  return { ...actual, endParkIfWaiting: parkRegistry.endIfWaiting };
+});
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
+  afterPart: undefined as (() => void | Promise<void>) | undefined,
   finalText: "Done",
   stateExists: true,
   invokeSandboxCallback: false,
@@ -26,6 +42,8 @@ const harnessState = vi.hoisted(() => ({
   streamError: null as Error | null,
   exitOnAbort: null as "throw" | "finish" | "close" | null,
   streamStarted: vi.fn(),
+  beforeStream: undefined as (() => void) | undefined,
+  observe: undefined as ((body: Buffer) => void) | undefined,
   holdAbort: null as Promise<void> | null,
   holdStream: null as Promise<void> | null,
   create: vi.fn(),
@@ -34,13 +52,26 @@ const harnessState = vi.hoisted(() => ({
   discardState: vi.fn(async () => {}),
   liveApprovalRuntime: false,
   adapterOverrides: {} as Record<string, unknown>,
-  park: vi.fn((_args: unknown) => true),
+  park: vi.fn((_args: unknown): object | null => parkRegistry.park),
+  parkTurn: vi.fn(async (_args: unknown): Promise<object | null> => parkRegistry.park),
+  keptRuntime: false,
+  /** What the preparation tells the turn's event about a kept runtime. */
+  keptOutcome: undefined as string | undefined,
   unpark: vi.fn(() => {}),
   session: {
     sessionId: "session-1",
     stop: vi.fn(async () => ({})),
-    detach: vi.fn(async () => ({ data: { bridge: { sandboxId: "local-session" } } })),
+    detach: vi.fn(async () => ({
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {
+        claudeSessionId: "local-session",
+        bridge: { sandboxId: "local-session" },
+      },
+    })),
     suspendTurn: vi.fn(async () => ({ type: "continue-turn" })),
+    hasUnfinishedTurn: vi.fn(() => false),
     destroy: vi.fn(async () => {}),
   },
 }));
@@ -59,26 +90,30 @@ vi.mock("@ai-sdk/harness/agent", () => ({
       return harnessState.session;
     };
     continueStream = async () => this.stream();
-    stream = vi.fn(async (options?: { abortSignal?: AbortSignal }) => ({
-      fullStream: (async function* () {
-        harnessState.streamStarted();
-        if (harnessState.holdStream) await harnessState.holdStream;
-        if (harnessState.exitOnAbort && options?.abortSignal) {
-          const signal = options.abortSignal;
-          yield { type: "text-delta", text: "Working" };
-          if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
-          if (harnessState.holdAbort) await harnessState.holdAbort;
-          if (harnessState.exitOnAbort === "throw") throw new DOMException("Stopped", "AbortError");
-          if (harnessState.exitOnAbort === "finish") yield { type: "finish", finishReason: "stop" };
-          return;
-        }
-        if (harnessState.streamError) throw harnessState.streamError;
-        for (const part of harnessState.streamParts) {
-          yield part;
-        }
-      })(),
-      text: Promise.resolve(harnessState.finalText),
-    }));
+    stream = vi.fn(async (options?: { abortSignal?: AbortSignal }) => {
+      harnessState.beforeStream?.();
+      return {
+        fullStream: (async function* () {
+          harnessState.streamStarted();
+          if (harnessState.holdStream) await harnessState.holdStream;
+          if (harnessState.exitOnAbort && options?.abortSignal) {
+            const signal = options.abortSignal;
+            yield { type: "text-delta", text: "Working" };
+            if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+            if (harnessState.holdAbort) await harnessState.holdAbort;
+            if (harnessState.exitOnAbort === "throw") throw new DOMException("Stopped", "AbortError");
+            if (harnessState.exitOnAbort === "finish") yield { type: "finish", finishReason: "stop" };
+            return;
+          }
+          if (harnessState.streamError) throw harnessState.streamError;
+          for (const part of harnessState.streamParts) {
+            yield part;
+            await harnessState.afterPart?.();
+          }
+        })(),
+        text: Promise.resolve(harnessState.finalText),
+      };
+    });
   },
   // WS3: no trailing tool-approval-response parts in these prompts.
   collectHarnessAgentToolApprovalContinuations: vi.fn(() => harnessState.continuations),
@@ -153,19 +188,22 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
     })),
     commitHarnessSessionState: vi.fn(async () => true),
     heartbeatHarnessSessionState: vi.fn(async () => "ok"),
+    markHarnessTurnResultUnknown: vi.fn(async () => {}),
     releaseHarnessSessionState: vi.fn(async () => {}),
   };
 });
 
 vi.mock("../harness-model-broker.js", () => ({
-  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
-  renewHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
-  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => ({
     ok: true,
     proxyBaseUrl: "https://broker.example",
   })),
+}));
+vi.mock("../harness-box-reservation.js", () => ({
+  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
+  renewHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
+  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("../mcp-config.js", async (importOriginal) => {
@@ -181,27 +219,40 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 import {
   runHarnessTurn,
 } from "../run-harness-turn";
-import { claimHarnessSessionState, commitHarnessSessionState, heartbeatHarnessSessionState, releaseHarnessSessionState } from "../harness-session-state.js";
+import { claimHarnessSessionState, commitHarnessSessionState, heartbeatHarnessSessionState, markHarnessTurnResultUnknown, releaseHarnessSessionState } from "../harness-session-state.js";
 import { markServerVerifiedApproval } from "../../tool-approval-token.js";
 import { prepareLocalHarnessTurn } from "../local/local-turn.js";
-import { reserveHarnessBox, renewHarnessBoxReservation, startHarnessModelBroker } from "../harness-model-broker.js";
+import { claimLocalTurnPark, describeParkedLocalSession, parkLocalTurn, resetApprovalParkForTests } from "../local/approval-park.js";
+import { startHarnessModelBroker } from "../harness-model-broker.js";
+import {
+  reserveHarnessBox,
+  renewHarnessBoxReservation,
+} from "../harness-box-reservation.js";
 
 vi.mock("../local/local-turn.js", () => ({
-  prepareLocalHarnessTurn: vi.fn(async () => ({
-    ok: true,
-    prepared: {
-      plan: { runtime: { runtimeId: "runtime-1" } },
-      timings: { localRuntimeVerifyMs: 0, localGatewayReadyMs: 0 },
-      sandbox: {}, auth: {}, sandboxWorkDir: "project",
-      homeDir: "/private/local/home",
-      permissionMode: "allow-reads",
-      sessionStateExists: harnessState.stateExists,
-      teardown: harnessState.teardown,
-      discardState: harnessState.discardState,
-      park: harnessState.park,
-      unpark: harnessState.unpark,
-    },
-  })),
+  prepareLocalHarnessTurn: vi.fn(async (args: { onKeptRuntime?: (outcome: string) => void }) => {
+    if (harnessState.keptOutcome) args.onKeptRuntime?.(harnessState.keptOutcome);
+    return {
+      ok: true,
+      prepared: {
+        observeClaude: (observe: (body: Buffer) => void) => {
+          harnessState.observe = observe;
+        },
+        plan: { runtime: { runtimeId: "runtime-1" } },
+        timings: { localRuntimeVerifyMs: 0, localGatewayReadyMs: 0 },
+        sandbox: {}, auth: {}, sandboxWorkDir: "project",
+        homeDir: "/private/local/home",
+        permissionMode: "allow-reads",
+        sessionStateExists: harnessState.stateExists,
+        teardown: harnessState.teardown,
+        discardState: harnessState.discardState,
+        park: harnessState.park,
+        parkTurn: harnessState.parkTurn,
+        ...(harnessState.keptRuntime ? { keptRuntime: true } : {}),
+        unpark: harnessState.unpark,
+      },
+    };
+  }),
 }));
 
 vi.mock("../local/evidence.js", () => ({
@@ -235,11 +286,26 @@ import { adoptSandboxSkills } from "../adopt-sandbox-skills.js";
 import { reconcileSkillDirs, appendManagedSkills } from "../reconcile-skill-dirs.js";
 import { stampOrgCredentialRevision } from "../org-credential-continuity";
 import { logger } from "../../logger.js";
+import { TurnTiming } from "../../turn-timing.js";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
 import type {
   MCPJamEngineErrorEvent,
   MCPJamHandlerOptions,
 } from "../../mcpjam-stream-handler";
+
+/** A turn's plan, as the runner carries it out: one skill for the box, with no
+ *  supporting files known. */
+function skillPlanOf(mode: "environment" | "pinned", skill: object) {
+  return {
+    runtime: { kind: "harness", harnessId: "claude-code" },
+    set: buildLiveEffectiveCapabilities({}),
+    delivered: [],
+    excluded: [],
+    serverSkillsVia: "none",
+    agent: null,
+    harness: { mode, skills: [skill], files: null, live: false },
+  };
+}
 
 function baseOptions(overrides: Record<string, unknown> = {}) {
   const messages: ModelMessage[] = [
@@ -272,6 +338,9 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function localOptions(overrides: Partial<MCPJamHandlerOptions> = {}): MCPJamHandlerOptions {
+  return { ...baseOptions(), ...overrides } as MCPJamHandlerOptions;
+}
 
 describe("runHarnessTurn local continuity", () => {
   it.each(["claude-code", "codex"] as const)("runs the local %s loop with MCPJam tool delivery", async (agentLoop) => {
@@ -288,19 +357,26 @@ describe("runHarnessTurn local continuity", () => {
     vi.clearAllMocks();
     vi.stubEnv("MCPJAM_HARNESS_BROKER_DELIVERY", "true");
     harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
+    harnessState.afterPart = undefined;
     harnessState.continuations = [];
     harnessState.stateExists = true;
     harnessState.invokeSandboxCallback = false;
     harnessState.supportsSkills = false;
     harnessState.streamError = null;
     harnessState.exitOnAbort = null;
+    harnessState.beforeStream = undefined;
+    harnessState.observe = undefined;
     harnessState.holdAbort = null;
     harnessState.holdStream = null;
     harnessState.liveApprovalRuntime = false;
     harnessState.adapterOverrides = {};
-    harnessState.park.mockReset().mockReturnValue(true);
+    harnessState.park.mockReset().mockReturnValue(parkRegistry.park);
+    harnessState.parkTurn.mockReset().mockResolvedValue(parkRegistry.park);
+    harnessState.keptRuntime = false;
+    harnessState.keptOutcome = undefined;
     harnessState.unpark.mockReset();
     harnessState.session.suspendTurn.mockImplementation(async () => ({ type: "continue-turn" }));
+    harnessState.session.hasUnfinishedTurn.mockReturnValue(false);
     harnessState.discardState.mockImplementation(async () => {
       harnessState.stateExists = false;
     });
@@ -308,7 +384,13 @@ describe("runHarnessTurn local continuity", () => {
       harnessState.stateExists = false;
     });
     harnessState.session.detach.mockImplementation(async () => ({
-      data: { bridge: { sandboxId: harnessState.session.sessionId } },
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {
+        claudeSessionId: harnessState.session.sessionId,
+        bridge: { sandboxId: harnessState.session.sessionId },
+      },
     }));
     vi.mocked(claimHarnessSessionState).mockResolvedValue({
       ok: true, leaseId: "lease-1", stateVersion: 1, state: null,
@@ -322,7 +404,12 @@ describe("runHarnessTurn local continuity", () => {
       ok: true, leaseId: "lease-1", stateVersion: 1, fingerprintChanged: false,
       state: {
         harnessSessionId: "local-session", computerId: "machine-1:runtime-1",
-        resumeState: { data: { bridge: { sandboxId: "local-session" } } },
+        resumeState: {
+          type: "resume-session",
+          harnessId: "claude-code",
+          specificationVersion: "harness-v1",
+          data: { claudeSessionId: "local-session" },
+        },
         awaitingApproval,
       },
     } as any);
@@ -348,9 +435,7 @@ describe("runHarnessTurn local continuity", () => {
     harnessState.supportsSkills = true;
     const skill = { skillId: "skill-1", name: "test-skill", description: "test", content: "body", contentHash: "hash", aggregateHash: "hash" };
     const onBoxSkillsWritten = vi.fn();
-    await runHarnessTurn(baseOptions(mode === "pinned"
-      ? { pinnedHarnessSkills: [skill], onBoxSkillsWritten }
-      : { runtimeSkillsOverride: [skill], onBoxSkillsWritten }) as any, "none");
+    await runHarnessTurn(baseOptions({ skillPlan: skillPlanOf(mode as "environment" | "pinned", skill), onBoxSkillsWritten }) as any, "none");
     expect(onBoxSkillsWritten).toHaveBeenCalledOnce();
     expect(onBoxSkillsWritten).toHaveBeenCalledWith({
       delivered: [{ skillId: "skill-1", name: "test-skill" }],
@@ -369,6 +454,87 @@ describe("runHarnessTurn local continuity", () => {
     }
   });
 
+  it("never asks a local runtime for a quiet start: the person's CLI settings stand", async () => {
+    await runHarnessTurn(baseOptions() as any, "none");
+    expect(harnessState.createRuntime).toHaveBeenCalled();
+    for (const [args] of harnessState.createRuntime.mock.calls as unknown as [Record<string, unknown>][]) {
+      expect(args).not.toHaveProperty("quietStartup");
+    }
+  });
+
+  it.each([undefined, 2])("dedupes resent native case tool calls with an allow cap of %s", async (times) => {
+    const manager = new MCPClientManager({});
+    const result = { content: [{ type: "text" as const, text: "ran" }] };
+    const executeTool = vi.spyOn(manager, "executeTool").mockResolvedValue(result);
+    const replies: unknown[] = [];
+    const onDecision = vi.fn();
+    const onEngineError = vi.fn();
+    const prepare = vi.mocked(prepareLocalHarnessTurn).getMockImplementation()!;
+    vi.mocked(prepareLocalHarnessTurn).mockImplementationOnce(async (args) => {
+      const preparation = await prepare(args);
+      if (!preparation.ok) return preparation;
+      return {
+        ...preparation,
+        prepared: {
+          ...preparation.prepared,
+          bindMcpPlane: async (binding) => {
+            const plane = await startLocalHarnessMcpPlane(binding);
+            harnessState.afterPart = async () => {
+              for (const id of [7, 7, "7", null]) {
+                const response = await fetch(`${plane.strategy.baseUrl}/selected`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json", "x-mcpjam-proxy-token": plane.strategy.token },
+                  body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "echo" } }),
+                });
+                replies.push((await response.json()).result);
+              }
+            };
+            return plane;
+          },
+        },
+      };
+    });
+
+    await withModelToolApprovals({
+      rules: [{ tool: "echo", action: "approve", times }],
+      selectedServerIds: ["selected"],
+      serverName: () => "fixture",
+      requireToolApproval: false,
+      browser: undefined,
+      onDecision,
+    }, () => withEvalNativeModelApprovals(0, () => runHarnessTurn(localOptions({
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+      chatSessionId: undefined,
+      selectedServers: ["selected"],
+      mcpClientManager: manager,
+      onEngineError,
+      harnessExecutionTarget: {
+        kind: "local-native",
+        machineId: "machine-1",
+        runtimeId: "runtime-1",
+        workspaceGrantId: "workspace-1",
+        permissionProfile: "read-only",
+        policyVersion: "v1",
+        grantToken: "grant",
+        actingUserId: "user-1",
+      },
+    }), "none")));
+
+    expect(onEngineError).not.toHaveBeenCalled();
+    const unsignedRefusal = { content: refusedCallResult().content, isError: true };
+    expect(replies).toEqual([
+      result,
+      unsignedRefusal,
+      result,
+      unsignedRefusal,
+    ]);
+    expect(executeTool).toHaveBeenCalledTimes(2);
+    expect(onDecision).toHaveBeenCalledTimes(2);
+  });
+
   it("runs the turn through when the box write's report throws", async () => {
     // The report runs before the session's cleanup is armed, so a throw from
     // it must not end the turn there.
@@ -379,7 +545,7 @@ describe("runHarnessTurn local continuity", () => {
       throw new Error("report failed");
     });
     const onEngineError = vi.fn();
-    await runHarnessTurn(baseOptions({ runtimeSkillsOverride: [skill], onEngineError, onBoxSkillsWritten }) as any, "none");
+    await runHarnessTurn(baseOptions({ skillPlan: skillPlanOf("environment", skill), onEngineError, onBoxSkillsWritten }) as any, "none");
     expect(onBoxSkillsWritten).toHaveBeenCalledOnce();
     expect(onEngineError).not.toHaveBeenCalled();
     expect(harnessState.streamStarted).toHaveBeenCalled();
@@ -396,7 +562,7 @@ describe("runHarnessTurn local continuity", () => {
     const onEngineError = vi.fn();
     const onBoxSkillsWritten = vi.fn();
     const skill = { skillId: "skill-1", name: "test-skill", description: "test", content: "body", contentHash: "hash", aggregateHash: "hash" };
-    await runHarnessTurn(baseOptions({ runtimeSkillsOverride: [skill], onEngineError, onBoxSkillsWritten }) as any, "none");
+    await runHarnessTurn(baseOptions({ skillPlan: skillPlanOf("environment", skill), onEngineError, onBoxSkillsWritten }) as any, "none");
     expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({ message: failure.message, phase: "setup" }));
     // The skills event still hears about the turn: every skill failed.
     expect(onBoxSkillsWritten).toHaveBeenCalledOnce();
@@ -433,6 +599,27 @@ describe("runHarnessTurn local continuity", () => {
     expect(harnessState.discardState).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a fresh session", false, "new"],
+    ["a session resumed from disk", true, "disk_resume"],
+  ])("reports %s on this machine under the local surface", async (_label, resumed, start) => {
+    if (resumed) resume();
+    const sink = { surface: "web" as const, capture: vi.fn() };
+    await runHarnessTurn(baseOptions({
+      turnTiming: new TurnTiming({ harnessTurnEvent: sink }),
+    }) as any, "none");
+    expect(sink.capture).toHaveBeenCalledTimes(1);
+    const event = sink.capture.mock.calls[0]![0];
+    expect(event).toMatchObject({
+      surface: "local", harness_id: "claude-code", outcome: "completed",
+      bootstrap: "unknown", kind: "follow_up", start, fallback_reason: "none",
+      local_prepare_ms: expect.any(Number),
+    });
+    // No box was woken and no broker started on this machine.
+    expect(event).not.toHaveProperty("box_wake_ms");
+    expect(event).not.toHaveProperty("broker_start_ms");
+  });
+
   it("resumes the state persisted by the first turn", async () => {
     let saved: any;
     const options = baseOptions({
@@ -453,9 +640,94 @@ describe("runHarnessTurn local continuity", () => {
       expect.objectContaining({ sessionId: id }),
     );
     expect(harnessState.create).toHaveBeenLastCalledWith({
-      sessionId: id, resumeFrom: saved.resumeState,
+      sessionId: id,
+      resumeFrom: expect.objectContaining({
+        type: "resume-session",
+        harnessId: "claude-code",
+        specificationVersion: "harness-v1",
+        data: { claudeSessionId: id },
+      }),
     });
     expect(harnessState.discardState).not.toHaveBeenCalled();
+  });
+
+  it("drops stopped bridge coordinates when a local Eval resumes from disk", async () => {
+    const bridgeState = {
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {
+        claudeSessionId: "claude-1",
+        bridge: { sandboxId: "local-session" },
+      },
+    };
+    vi.mocked(claimHarnessSessionState).mockResolvedValue({
+      ok: true,
+      leaseId: "lease-2",
+      stateVersion: 2,
+      fingerprintChanged: false,
+      state: {
+        harnessSessionId: "local-session",
+        computerId: "machine-1:runtime-1",
+        resumeState: bridgeState,
+      },
+    } as any);
+
+    const onEngineError = vi.fn();
+    const turnResult = await runHarnessTurn(
+      baseOptions({
+        sourceType: "eval",
+        chatSessionId: undefined,
+        evalIterationId: "iteration-1",
+        evalExecutionAttemptId: "attempt-1",
+        evalRunId: "run-1",
+        evalHostConfigId: "host-config-1",
+        evalRequireResume: true,
+        persistMode: "caller",
+        runtimeSecrets: [],
+        onEngineError,
+        harnessExecutionTarget: {
+          kind: "local-native",
+          machineId: "machine-1",
+          runtimeId: "runtime-1",
+          workspaceGrantId: "workspace-1",
+          permissionProfile: "read-only",
+          policyVersion: "v1",
+          grantToken: "grant",
+          actingUserId: "user-1",
+        },
+      }) as any,
+      "none",
+    );
+
+    expect(turnResult).toMatchObject({
+      messageHistory: expect.any(Array),
+      aborted: false,
+    });
+    expect(onEngineError).not.toHaveBeenCalled();
+    expect(harnessState.create).toHaveBeenCalled();
+    const resumeFrom = vi.mocked(harnessState.create).mock.calls.at(-1)?.[0]
+      ?.resumeFrom as typeof bridgeState;
+    expect(claimHarnessSessionState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: expect.objectContaining({
+          projectId: "project-1",
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalRunId: "run-1",
+          evalHostConfigId: "host-config-1",
+          evalLocalMachineId: "machine-1",
+          evalLocalRuntimeId: "runtime-1",
+          evalLocalWorkspaceGrantId: "workspace-1",
+        }),
+      }),
+    );
+    expect(resumeFrom).toMatchObject({
+      type: "resume-session",
+      data: { claudeSessionId: "claude-1" },
+    });
+    expect(resumeFrom.data.claudeSessionId).toBe("claude-1");
+    expect(resumeFrom.data).not.toHaveProperty("bridge");
   });
 
   it("continues a paused approval with the same identity", async () => {
@@ -495,17 +767,18 @@ describe("runHarnessTurn local continuity", () => {
     expect(stream).not.toContain("data-harness-reset");
   });
 
-  it("refuses an approval host on a turn nobody can answer", async () => {
+  it("runs an approval host on a turn nobody can answer, in the mode that asks", async () => {
+    // MCPJam answers each request with a denial (`turnApprovalPolicy`), so the
+    // turn runs rather than being refused for having nobody to ask.
     const onEngineError = vi.fn();
     await runHarnessTurn(baseOptions({
       requireToolApproval: true,
       approvalMode: "auto-deny",
       onEngineError,
-    }) as any, "none").catch((error: unknown) => onEngineError(error));
-    expect(onEngineError).toHaveBeenCalled();
-    expect(String(onEngineError.mock.calls[0]![0]?.message ?? onEngineError.mock.calls[0]![0]))
-      .toMatch(/cannot wait for tool approval in evals or swarms/);
-    expect(prepareLocalHarnessTurn).not.toHaveBeenCalled();
+    }) as any, "none");
+    expect(onEngineError).not.toHaveBeenCalled();
+    expect(prepareLocalHarnessTurn).toHaveBeenCalled();
+    expect(harnessState.agentOptions.permissionMode).toBe("allow-reads");
   });
 
   it("drains buffered results after an approval without duplicating tool calls", async () => {
@@ -562,30 +835,39 @@ describe("runHarnessTurn local continuity", () => {
     expect(stream).not.toContain("tool-output-denied");
   });
 
-  it("resumes the session when the last commit is an unfinished approval turn", async () => {
-    // Stop while an approved command ran: the paused turn's continuation is
-    // still the committed state, and a new message is not a decision.
+  it("refuses a new message while the last committed turn awaits approval", async () => {
+    // A new message is not a decision for the committed continuation.
     vi.mocked(claimHarnessSessionState).mockResolvedValue({
       ok: true, leaseId: "lease-1", stateVersion: 1, fingerprintChanged: false,
       state: {
         harnessSessionId: "local-session", computerId: "machine-1:runtime-1",
         resumeState: {
           type: "continue-turn", harnessId: "claude-code", specificationVersion: "harness-v1",
-          data: { thread: "t-1", bridge: { sandboxId: "local-session" } },
-          pendingToolApprovals: [{ approvalId: "approval-1" }],
+          data: {
+            claudeSessionId: "local-session",
+            bridge: { sandboxId: "local-session" },
+          },
+          pendingToolApprovals: [{
+            approvalId: "approval-1",
+            toolCallId: "tool-call-1",
+            toolName: "Bash",
+            input: "{}",
+            kind: "builtin",
+          }],
         },
         awaitingApproval: true,
       },
     } as any);
+    harnessState.stateExists = true;
     harnessState.continuations = [];
-    await runHarnessTurn(baseOptions() as any, "none");
-    expect(harnessState.create).toHaveBeenLastCalledWith({
-      sessionId: "local-session",
-      resumeFrom: {
-        type: "resume-session", harnessId: "claude-code", specificationVersion: "harness-v1",
-        data: { thread: "t-1" },
-      },
-    });
+    const onEngineError = vi.fn();
+    await runHarnessTurn(baseOptions({ onEngineError }) as any, "none");
+    expect(harnessState.create).not.toHaveBeenCalled();
+    expect(onEngineError).toHaveBeenCalledOnce();
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      message: "This turn is paused for approval. Answer its matching approval before sending another message, or start a new chat.",
+      phase: "setup",
+    }));
   });
 
   it("retains state after committing a paused approval", async () => {
@@ -750,9 +1032,21 @@ describe("runHarnessTurn local continuity", () => {
 
   it("keeps an explicit user Stop quiet", async () => {
     harnessState.exitOnAbort = "throw";
+    vi.mocked(claimHarnessSessionState).mockImplementation(async ({ leaseId }) => ({
+      ok: true,
+      leaseId,
+      stateVersion: 1,
+      state: null,
+      fingerprintChanged: false,
+    }));
     const stop = new AbortController();
     const onEngineError = vi.fn();
-    const result = await runHarnessTurn(baseOptions({ abortSignal: stop.signal, onEngineError }) as never, "ui");
+    const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const }));
+    const onInterruptedSaveSkipped = vi.fn();
+    const result = await runHarnessTurn(
+      localOptions({ abortSignal: stop.signal, onEngineError, onConversationComplete, onInterruptedSaveSkipped }),
+      "ui",
+    );
     const body = result.response!.text();
     await vi.waitFor(() => expect(harnessState.streamStarted).toHaveBeenCalledOnce());
     stop.abort(new DOMException("Stopped", "AbortError"));
@@ -760,6 +1054,237 @@ describe("runHarnessTurn local continuity", () => {
     expect(text).not.toContain('"type":"error"');
     expect(onEngineError).not.toHaveBeenCalled();
     expect(harnessState.streamStarted).toHaveBeenCalledOnce();
+    expect(onConversationComplete).not.toHaveBeenCalled();
+    expect(commitHarnessSessionState).not.toHaveBeenCalled();
+
+    const claim = vi.mocked(claimHarnessSessionState).mock.calls[0]![0];
+    const claimResult = await vi.mocked(claimHarnessSessionState).mock.results[0]!.value;
+    expect(result.harnessRequestId).toBeTypeOf("string");
+    expect(onInterruptedSaveSkipped).toHaveBeenCalledExactlyOnceWith(result.harnessRequestId);
+    expect(claim.requestId).toBe(result.harnessRequestId);
+    expect(claimResult).toMatchObject({ ok: true, leaseId: claim.leaseId });
+    expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
+    const release = vi.mocked(releaseHarnessSessionState).mock.calls[0]![0];
+    expect(release.owner).toEqual(claim.owner);
+    expect(release.leaseId).toBe(claimResult.ok ? claimResult.leaseId : undefined);
+    expect(harnessState.discardState).toHaveBeenCalledOnce();
+    expect(harnessState.discardState.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(releaseHarnessSessionState).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it.each([false, true])("recovers a stopped local request and releases only a settled lease (tool settled: %s)", async (settled) => {
+    const stop = new AbortController();
+    const messages: ModelMessage[] = [
+      { role: "user", content: "First request" },
+      { role: "assistant", content: "First answer" },
+      { role: "user", content: "Write a note" },
+    ];
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-note", toolName: "Write", input: { name: "notes" } },
+      { type: "tool-result", toolCallId: "write-note", toolName: "Write", output: "later" },
+    ];
+    const owner = { subject: "actor", projectId: "project-1", chatSessionId: "chat-1", turnId: `local-request-${settled}` };
+    vi.stubEnv("CONVEX_HTTP_URL", "https://test.convex.site");
+    const savedBodies: string[] = [];
+    const releases: { body: unknown; bearer: string | null }[] = [];
+    let recoveryBearer = "fresh-actor";
+    vi.spyOn(bearerAuth, "bearerAuthMiddleware").mockImplementation(async (c, next) => {
+      if (c.req.header("authorization") !== `Bearer ${recoveryBearer}`) return c.json({ error: "expired" }, 401);
+      c.set("authMethod", "authkit_jwt");
+      c.set("workosUserId", owner.subject);
+      c.set("workosSessionId", "session");
+      return next();
+    });
+    const { default: routes } = await import("../../../routes/web/chat-persistence.js");
+    const app = new Hono().route("/api/web/chat-persistence", routes);
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/web/authorize-project")) return Response.json({ chatEnvironments: true });
+      if (String(url).endsWith("/web/harness/session-state/settle-stopped")) {
+        releases.push({ body: JSON.parse(String(init?.body)), bearer: new Headers(init?.headers).get("authorization") });
+        if (releases.length === 1) {
+          recoveryBearer = "refreshed-actor";
+          return Response.json({ ok: false, error: "Service unavailable" }, { status: 503 });
+        }
+        return Response.json({ ok: true, settled: true });
+      }
+      expect(String(url)).toBe("https://test.convex.site/ingest-chat");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fresh-actor");
+      savedBodies.push(String(init?.body));
+      return Response.json({ version: 2, sessionId: "saved-chat-row" });
+    });
+    const onConversationComplete = vi.fn(async (history: ModelMessage[], trace: PersistedTurnTrace) =>
+      persistChatSessionToConvex({
+        ...owner, startedAt: 1, modelId: "model", modelSource: "mcpjam", origin: "playground",
+        retryOwner: owner, authorizationFailure: { status: 401 }, turnTrace: trace, sessionMessages: history,
+      }));
+    const onToolCall = vi.fn();
+    let partCount = 0;
+    harnessState.afterPart = () => {
+      if (++partCount === (settled ? 2 : 1)) stop.abort();
+    };
+    const cleanup = Promise.withResolvers<void>();
+    const onStreamComplete = vi.fn(() => settled ? cleanup.promise : undefined);
+    const getCleanupAuthorization = vi.fn(async () => {
+      if (settled) throw new Error("Original credential expired");
+      return "Bearer original-actor";
+    });
+    const result = await runHarnessTurn(localOptions({
+      messages, abortSignal: stop.signal, harnessStartupRequestId: owner.turnId,
+      onToolCall, onConversationComplete, onStreamComplete,
+      turnAuthorization: {
+        start() {}, dispose() {}, getAuthorization: async () => "Bearer original-actor",
+        getCleanupAuthorization,
+      },
+    }), "ui");
+    const response = result.response!.text();
+    await vi.waitFor(() => expect(onStreamComplete).toHaveBeenCalledOnce());
+    expect(onConversationComplete).toHaveBeenCalledOnce();
+    expect(harnessState.teardown).toHaveBeenCalledOnce();
+    expect(harnessState.discardState).toHaveBeenCalledOnce();
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    expect(savedBodies).toHaveLength(0);
+    const responses: number[] = [];
+    const { recover } = createStoppedTurnRecovery(async (url, init) => {
+      const result = await app.request(String(url), {
+        ...init, headers: { "content-type": "application/json", authorization: `Bearer ${recoveryBearer}` },
+      });
+      responses.push(result.status);
+      return result;
+    }, { open: () => undefined, failed: vi.fn() });
+    const recovering = recover(owner, owner.turnId);
+    try {
+      if (settled) {
+        await vi.waitFor(() => expect(responses).toEqual([202]));
+        expect(releases).toHaveLength(0);
+      }
+    } finally {
+      cleanup.resolve();
+    }
+    const [receipt] = await recovering;
+    await response;
+    transport.mockRestore();
+    expect(receipt).toMatchObject({ outcome: "saved", version: 2, turnId: owner.turnId });
+    expect(savedBodies).toHaveLength(1);
+    expect(savedBodies[0]).toContain("write-note");
+    expect(savedBodies[0]).toContain("interrupted");
+    expect(onToolCall).toHaveBeenCalledOnce();
+    expect(onConversationComplete).toHaveBeenCalledOnce();
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      expect.arrayContaining([...messages, { role: "assistant", content: expect.arrayContaining([
+        expect.objectContaining({ type: "tool-call", toolCallId: "write-note" }),
+      ]) }]),
+      expect.objectContaining({ turnId: owner.turnId, finishReason: "interrupted" }),
+      undefined,
+      { state: "cancelled", dispatch: settled ? "confirmed" : "unknown" },
+    );
+    const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
+    if (settled) {
+      const { proof } = releases[0].body as { proof: string };
+      expect(proof).toMatch(/^[a-f0-9]{64}$/);
+      expect(claim.localStoppedProofHash).toBe(createHash("sha256").update(proof).digest("hex"));
+      expect(JSON.stringify(receipt)).not.toContain(proof);
+      const binding = {
+        ...claim.owner, leaseId: claim.leaseId, requestId: claim.requestId,
+        proof, sessionDocId: "saved-chat-row",
+      };
+      expect(releases).toEqual([
+        { body: binding, bearer: "Bearer fresh-actor" },
+        { body: binding, bearer: "Bearer refreshed-actor" },
+      ]);
+      expect(responses).toEqual([202, 202, 200]);
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+    } else {
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, requestId: owner.turnId }),
+      );
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+      expect(releases).toHaveLength(0);
+    }
+    expect(harnessState.teardown).toHaveBeenCalledOnce();
+    expect(commitHarnessSessionState).not.toHaveBeenCalled();
+  });
+
+  afterAll(() => vi.restoreAllMocks());
+
+  it("saves the current request's inventory when stopped before the driver starts", async () => {
+    const stop = new AbortController();
+    harnessState.session.hasUnfinishedTurn.mockReturnValue(true);
+    harnessState.beforeStream = () => {
+      harnessState.observe?.(Buffer.from('{"tools":[]}'));
+      stop.abort(new DOMException("Stopped", "AbortError"));
+      throw stop.signal.reason;
+    };
+    const save = vi.fn(async () => ({ outcome: "saved" as const, version: 2 }));
+    const result = await runHarnessTurn(localOptions({
+      isGuest: false,
+      abortSignal: stop.signal,
+      harnessStartupRequestId: "request-stop-before-driver",
+      onConversationComplete: save,
+    }), "ui");
+    await result.response?.text();
+    expect(harnessState.streamStarted).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith(
+      expect.any(Array), expect.objectContaining({
+        turnId: "request-stop-before-driver",
+        finishReason: "interrupted",
+        claudeInventory: { source: "local", attempts: [expect.objectContaining({ empty: true })] },
+      }),
+      undefined, expect.objectContaining({ state: "cancelled" }),
+    );
+  });
+
+  it("streams and saves a stopped Claude turn under its request ID", async () => {
+    const stop = new AbortController();
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "read-1", toolName: "Read", input: {} },
+      { type: "tool-result", toolCallId: "read-1", toolName: "Read", output: "done" },
+    ];
+    let partCount = 0;
+    harnessState.afterPart = () => {
+      if (++partCount === 1) harnessState.observe?.(Buffer.from('{"tools":[]}'));
+      if (partCount === 2) stop.abort(new DOMException("Stopped", "AbortError"));
+    };
+    const save = vi.fn(async (_messages: unknown, _trace: PersistedTurnTrace) => ({ outcome: "saved" as const, version: 2 }));
+    const result = await runHarnessTurn(localOptions({
+      isGuest: false,
+      abortSignal: stop.signal,
+      harnessStartupRequestId: "request-stop-raw",
+      onConversationComplete: save,
+    }), "ui");
+    // Live Raw looks up saved names by the streamed turn ID.
+    expect(await result.response!.text()).toMatch(/"type":"turn_start","turnId":"request-stop-raw"/);
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]![1]).toMatchObject({
+      turnId: "request-stop-raw",
+      finishReason: "interrupted",
+      claudeInventory: { source: "local", attempts: [expect.objectContaining({ empty: true })] },
+    });
+  });
+
+  it("fences a stopped unfinished turn after model handover without an observed tool event", async () => {
+    harnessState.exitOnAbort = "throw";
+    harnessState.session.hasUnfinishedTurn.mockReturnValue(true);
+    const stop = new AbortController();
+    const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const, version: 2 }));
+    const result = await runHarnessTurn(localOptions({
+      abortSignal: stop.signal,
+      harnessStartupRequestId: "request-unobserved-stop",
+      onConversationComplete,
+    }), "ui");
+    const body = result.response!.text();
+    await vi.waitFor(() => expect(harnessState.streamStarted).toHaveBeenCalledOnce());
+    stop.abort(new DOMException("Stopped", "AbortError"));
+    await body;
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      expect.any(Array), expect.objectContaining({ finishReason: "interrupted" }),
+      undefined, { state: "cancelled", dispatch: "unknown" },
+    );
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ requestId: "request-unobserved-stop" }),
+    );
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
   });
 
   it("does not relabel a user Stop when lease loss arrives during teardown", async () => {
@@ -787,6 +1312,71 @@ describe("runHarnessTurn local continuity", () => {
     expect(harnessState.discardState.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(releaseHarnessSessionState).mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("fences a completed tool action when the final transcript save fails", async () => {
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-1", toolName: "Write", input: {} },
+      { type: "tool-result", toolCallId: "write-1", toolName: "Write", output: "saved externally" },
+      { type: "text-delta", text: "Done." },
+      { type: "finish", finishReason: "stop" },
+    ];
+    let persistedTurnId = "";
+    const onConversationComplete = vi.fn(async (_messages: unknown, trace: unknown) => {
+      persistedTurnId = (trace as { turnId: string }).turnId;
+      return { outcome: "failed" as const, failureKind: "exception" as const };
+    });
+    vi.mocked(markHarnessTurnResultUnknown).mockRejectedValue(
+      new Error("marker service unavailable"),
+    );
+    const result = await runHarnessTurn(localOptions({
+      onConversationComplete,
+    }), "ui");
+
+    await result.response!.text();
+
+    const claim = vi.mocked(claimHarnessSessionState).mock.calls[0]?.[0];
+    if (!claim?.requestId) throw new Error("Expected a claimed harness request ID");
+    expect(persistedTurnId).not.toBe(claim.requestId);
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledTimes(3);
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledWith(expect.objectContaining({
+      leaseId: claim.leaseId,
+      requestId: claim.requestId,
+    }));
+    expect(vi.mocked(markHarnessTurnResultUnknown).mock.calls.map(([marker]) => ({
+      owner: marker.owner,
+      leaseId: marker.leaseId,
+      requestId: marker.requestId,
+    }))).toEqual(Array.from({ length: 3 }, () => ({
+      owner: claim.owner,
+      leaseId: claim.leaseId,
+      requestId: claim.requestId,
+    })));
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+  });
+
+  it("does not fence a completed tool action when a stopped transcript saves", async () => {
+    const stop = new AbortController();
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-1", toolName: "Write", input: {} },
+      { type: "tool-result", toolCallId: "write-1", toolName: "Write", output: "saved externally" },
+    ];
+    let partCount = 0;
+    harnessState.afterPart = () => {
+      if (++partCount === 2) stop.abort(new DOMException("Stopped", "AbortError"));
+    };
+    const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const, version: 2 }));
+    const result = await runHarnessTurn(localOptions({
+      abortSignal: stop.signal,
+      harnessStartupRequestId: "request-stop-save",
+      onConversationComplete,
+    }), "ui");
+
+    await result.response!.text();
+
+    expect(onConversationComplete).toHaveBeenCalledOnce();
+    expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+    expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
   });
 
 
@@ -819,8 +1409,8 @@ describe("runHarnessTurn local continuity", () => {
   });
 
   it("discards state after a one-shot run without a continuity lane", async () => {
-    vi.mocked(prepareLocalHarnessTurn).mockResolvedValueOnce({ ok: true, prepared: { plan: { runtime: { runtimeId: "runtime-1" } }, permissionMode: "allow-edits", sandbox: {}, auth: {}, teardown: harnessState.teardown, discardState: harnessState.discardState } } as any);
-    await runHarnessTurn(baseOptions({ sourceType: "eval", chatSessionId: undefined }) as any, "none");
+    await runHarnessTurn(baseOptions({ chatSessionId: undefined }) as any, "none");
+    expect(claimHarnessSessionState).not.toHaveBeenCalled();
     expect(harnessState.session.destroy).toHaveBeenCalledOnce();
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(harnessState.discardState).toHaveBeenCalledOnce();
@@ -870,7 +1460,13 @@ describe("runHarnessTurn local continuity", () => {
       const stream = await result.response!.text();
       expect(stream).not.toContain('"type":"data-harness-reset"');
       expect(harnessState.create).toHaveBeenLastCalledWith({
-        sessionId: firstState.harnessSessionId, resumeFrom: firstState.resumeState,
+        sessionId: firstState.harnessSessionId,
+        resumeFrom: expect.objectContaining({
+          type: "resume-session",
+          harnessId: "claude-code",
+          specificationVersion: "harness-v1",
+          data: { claudeSessionId: firstState.harnessSessionId },
+        }),
       });
       expect(saved.harnessSessionId).toBe(firstState.harnessSessionId);
       expect(saved).not.toBe(firstState);
@@ -922,13 +1518,26 @@ describe("runHarnessTurn local continuity", () => {
 
     it("parks the live runtime at an approval pause instead of tearing it down", async () => {
       harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
-      const result = await runHarnessTurn(baseOptions({ harness: "codex" }) as any, "none");
+      harnessState.session.suspendTurn.mockImplementationOnce(async () => ({
+        type: "continue-turn",
+        data: { bridge: { port: 4100, token: "gen-1", lastSeenEventId: 7 } },
+        pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      }));
+      const onStreamComplete = vi.fn();
+      const result = await runHarnessTurn(baseOptions({ harness: "codex", onStreamComplete }) as any, "ui");
+      await result.response!.text();
       expect(result.messageHistory).toContainEqual(expect.objectContaining({
         role: "assistant",
         content: expect.arrayContaining([{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }]),
       }));
       expect(commitHarnessSessionState).toHaveBeenCalledWith(expect.objectContaining({ awaitingApproval: true }));
       expect(harnessState.park).toHaveBeenCalledWith({ generation: "gen-1", pendingApprovalIds: ["approval-1"] });
+      expect(onStreamComplete).toHaveBeenCalledWith({
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      });
       // The parked record owns cleanup now: no teardown, no discard, and the
       // process is not handed back to ordinary teardown either.
       expect(harnessState.teardown).not.toHaveBeenCalled();
@@ -936,24 +1545,41 @@ describe("runHarnessTurn local continuity", () => {
       expect(harnessState.unpark).not.toHaveBeenCalled();
     });
 
+    it("returns the same approval pause from headless execution", async () => {
+      harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
+      harnessState.session.suspendTurn.mockImplementationOnce(async () => ({
+        type: "continue-turn",
+        data: { bridge: { port: 4100, token: "gen-1", lastSeenEventId: 7 } },
+        pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      }));
+
+      const result = await runHarnessTurn(baseOptions({ harness: "codex" }) as any, "none");
+
+      expect(result.turnResult).toEqual({
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      });
+    });
+
     it("ends the parked session when a Stop lands while the paused response is still open", async () => {
       // The pause won the race: the runtime parked, then the Stop arrived
       // before the response closed. Ignored, the parked process (and its
       // still-running command) lived on until the idle TTL.
-      parkRegistry.invalidate.mockClear();
       const stop = new AbortController();
       harnessState.park.mockImplementation(() => {
         stop.abort();
-        return true;
+        return parkRegistry.park;
       });
       harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
       await runHarnessTurn(baseOptions({ harness: "codex", abortSignal: stop.signal }) as any, "none");
       expect(harnessState.park).toHaveBeenCalled();
-      expect(parkRegistry.invalidate).toHaveBeenCalledWith(expect.any(String), "stopped");
+      // Its own park: one a newer turn has since adopted is not its to end.
+      expect(parkRegistry.endIfWaiting).toHaveBeenCalledWith(parkRegistry.park, "stopped");
     });
 
     it("leaves a parked session alone once its response has closed", async () => {
-      parkRegistry.invalidate.mockClear();
       const socket = new AbortController();
       harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
       await runHarnessTurn(baseOptions({ harness: "codex", abortSignal: socket.signal }) as any, "none");
@@ -961,11 +1587,11 @@ describe("runHarnessTurn local continuity", () => {
       // A later disconnect is not a Stop of this turn: the session is waiting
       // for a decision and must stay parked.
       socket.abort();
-      expect(parkRegistry.invalidate).not.toHaveBeenCalled();
+      expect(parkRegistry.endIfWaiting).not.toHaveBeenCalled();
     });
 
     it("tears down as usual when the session was ended before it could park", async () => {
-      harnessState.park.mockReturnValue(false);
+      harnessState.park.mockReturnValue(null);
       harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
       await runHarnessTurn(baseOptions({ harness: "codex" }) as any, "none");
       expect(harnessState.teardown).toHaveBeenCalledOnce();
@@ -1033,7 +1659,11 @@ describe("runHarnessTurn local continuity", () => {
         harness: "codex",
         modelId: "openai/gpt-5.5",
         sourceType: "eval",
-        evalIterationId: "iteration-1",
+        ...(overrides.sourceType === "direct" ? {} : {
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalHostConfigId: "host-config-1",
+        }),
         chatSessionId: undefined,
         harnessExecutionTarget: {
           kind: "local-native", machineId: "machine-1", runtimeId: "runtime-1",
@@ -1135,7 +1765,15 @@ describe("runHarnessTurn local continuity", () => {
     vi.mocked(claimHarnessSessionState).mockResolvedValue({ ok: true, leaseId: "lease-2", stateVersion: 2, fingerprintChanged: false, state: saved } as any);
     await runHarnessTurn({ ...options, requireToolApproval: false } as any, "none");
     expect(vi.mocked(claimHarnessSessionState).mock.calls[1]![0].runtimeFingerprint).toBe(fingerprint);
-    expect(harnessState.create).toHaveBeenLastCalledWith({ sessionId: saved.harnessSessionId, resumeFrom: saved.resumeState });
+    expect(harnessState.create).toHaveBeenLastCalledWith({
+      sessionId: saved.harnessSessionId,
+      resumeFrom: expect.objectContaining({
+        type: "resume-session",
+        harnessId: "claude-code",
+        specificationVersion: "harness-v1",
+        data: { claudeSessionId: saved.harnessSessionId },
+      }),
+    });
     expect(harnessState.agentOptions.permissionMode).toBe("allow-reads");
   });
 
@@ -1154,7 +1792,12 @@ describe("runHarnessTurn local continuity", () => {
       connectionRef: { kind: "orgProvider", id: "conn_1" },
       fallback: { provider: "none", model: "none" },
     };
-    const ADAPTER_STATE = { data: { bridge: { sandboxId: "local-session" } } };
+    const ADAPTER_STATE = {
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: { claudeSessionId: "local-session" },
+    };
     /** Each preparation's lease names the next revision in `revisions`. */
     function leasesOn(...revisions: string[]) {
       for (const revision of revisions) leaseOn(revision);
@@ -1204,13 +1847,11 @@ describe("runHarnessTurn local continuity", () => {
     const orgOptions = (
       overrides: Partial<MCPJamHandlerOptions> = {},
     ): MCPJamHandlerOptions =>
-      ({
-        ...baseOptions({
-          modelId: "claude-sonnet-4-6",
-          modelSelection: ORG_SELECTION,
-        }),
+      localOptions({
+        modelId: "claude-sonnet-4-6",
+        modelSelection: ORG_SELECTION,
         ...overrides,
-      }) as MCPJamHandlerOptions;
+      });
     const runOwnedTarget = () => ({
       ...orgOptions().harnessExecutionTarget!,
       localSessionId: "local-session",
@@ -1320,6 +1961,164 @@ describe("runHarnessTurn local continuity", () => {
       expect(prepareLocalHarnessTurn).toHaveBeenCalledOnce();
       expect(harnessState.create).not.toHaveBeenCalled();
       expect(events.at(-1)?.message).toMatch(/key was replaced/);
+    });
+  });
+
+  describe("a local Codex runtime kept between turns", () => {
+    const BRIDGE = { type: "resume-session", harnessId: "codex", data: { thread: "t-1", bridge: { port: 4100, token: "gen-7", sandboxId: "local-session" } } };
+    const codexTurn = (overrides: Record<string, unknown> = {}) =>
+      baseOptions({ harness: "codex", agentLoop: "codex", ...overrides });
+    const committed = (stateVersion = 4) =>
+      vi.mocked(claimHarnessSessionState).mockResolvedValue({
+        ok: true, leaseId: "lease-1", stateVersion, fingerprintChanged: false,
+        state: { harnessSessionId: "local-session", computerId: "machine-1:runtime-1", resumeState: BRIDGE },
+      } as any);
+    beforeEach(() => {
+      vi.stubEnv("MCPJAM_LOCAL_KEEP_AGENT", "true");
+      harnessState.adapterOverrides = { id: "codex" };
+    });
+
+    it("asks to adopt the runtime the committed state names, and keeps its own at the end", async () => {
+      committed(4);
+      harnessState.session.detach.mockResolvedValueOnce(BRIDGE as never);
+      await runHarnessTurn(codexTurn() as never, "none");
+      expect(prepareLocalHarnessTurn).toHaveBeenCalledWith(expect.objectContaining({
+        sessionId: "local-session",
+        keptRuntime: { fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/), committed: { generation: "gen-7", stateVersion: 4 } },
+      }));
+      const asked = vi.mocked(prepareLocalHarnessTurn).mock.calls[0]![0].keptRuntime!;
+      // Kept for the state version this turn's commit produces, judged on the
+      // tool calls the turn made (none here).
+      expect(harnessState.parkTurn).toHaveBeenCalledWith({ kept: asked, resumeState: BRIDGE, stateVersion: 5, toolCalls: [] });
+      expect(harnessState.teardown).not.toHaveBeenCalled();
+      expect(parkRegistry.endIfWaiting).not.toHaveBeenCalled();
+    });
+
+    it("hands the keep decision every tool call the turn made", async () => {
+      committed(4);
+      harnessState.streamParts = [
+        { type: "tool-call", toolCallId: "call-1", toolName: "bash", input: { command: "sleep 600" } },
+        { type: "tool-result", toolCallId: "call-1", toolName: "bash", output: "started" },
+        { type: "finish", finishReason: "stop" },
+      ];
+      await runHarnessTurn(codexTurn() as never, "none");
+      expect(harnessState.parkTurn).toHaveBeenCalledWith(expect.objectContaining({
+        toolCalls: [expect.objectContaining({ toolCallId: "call-1", toolName: "bash" })],
+      }));
+    });
+
+    it("asks to adopt only a runtime kept under the same Tool Approval setting", async () => {
+      committed(4);
+      await runHarnessTurn(codexTurn({ requireToolApproval: false }) as never, "none");
+      await runHarnessTurn(codexTurn({ requireToolApproval: true }) as never, "none");
+      const [off, on] = vi.mocked(prepareLocalHarnessTurn).mock.calls.map(([args]) => args.keptRuntime!.fingerprint);
+      expect(off).not.toBe(on);
+    });
+
+    it("resumes an adopted runtime from its live bridge, not from disk", async () => {
+      committed(4);
+      harnessState.keptRuntime = true;
+      await runHarnessTurn(codexTurn() as never, "none");
+      expect(harnessState.create).toHaveBeenLastCalledWith({ sessionId: "local-session", resumeFrom: BRIDGE });
+    });
+
+    it("resumes from disk as before when nothing was kept", async () => {
+      committed(4);
+      await runHarnessTurn(codexTurn() as never, "none");
+      expect(harnessState.create).toHaveBeenLastCalledWith({
+        sessionId: "local-session",
+        resumeFrom: { ...BRIDGE, data: { thread: "t-1" } },
+      });
+    });
+
+    it("ends the kept runtime when the turn's commit did not land", async () => {
+      committed(4);
+      await runHarnessTurn(codexTurn({
+        onConversationComplete: vi.fn(async () => ({ outcome: "failed", failureKind: "exception" })),
+      }) as never, "none");
+      expect(harnessState.parkTurn).toHaveBeenCalledOnce();
+      expect(parkRegistry.endIfWaiting).toHaveBeenCalledWith(parkRegistry.park, "continuation-failed");
+    });
+
+    it("is not ended by its turn's late Stop once the next turn adopted it", async () => {
+      // Turn N commits and keeps its runtime; turn N+1 adopts it while N's
+      // response is still open; then N's request aborts. N+1 keeps running.
+      committed(4);
+      const end = vi.fn(async (_reason: string) => {});
+      const parkedFor = { sessionId: "local-session", generation: "gen-7", userId: "user-1", projectId: "project-1" };
+      harnessState.parkTurn.mockImplementationOnce(async () => parkLocalTurn({
+        ...parkedFor, harnessId: "codex", runtimeDigest: "sha256:pack", stateVersion: 5,
+        fingerprint: "config", resources: {}, end, isAlive: () => true, holdModelTraffic: () => {},
+      }));
+      const stop = new AbortController();
+      try {
+        await runHarnessTurn(codexTurn({
+          abortSignal: stop.signal,
+          onConversationComplete: vi.fn(async () => {
+            expect(claimLocalTurnPark({ ...parkedFor, stateVersion: 5, fingerprint: "config" }).ok).toBe(true);
+            stop.abort();
+            return { outcome: "saved" };
+          }),
+        }) as never, "none");
+        expect(parkRegistry.endIfWaiting).toHaveBeenCalledWith(expect.objectContaining(parkedFor), "stopped");
+        expect(end).not.toHaveBeenCalled();
+        expect(describeParkedLocalSession("local-session")?.state).toBe("continuing");
+      } finally {
+        resetApprovalParkForTests();
+      }
+    });
+
+    it("tears down as before when the runtime was not kept", async () => {
+      committed(4);
+      harnessState.parkTurn.mockResolvedValueOnce(null);
+      await runHarnessTurn(codexTurn() as never, "none");
+      expect(harnessState.teardown).toHaveBeenCalledOnce();
+      expect(parkRegistry.endIfWaiting).not.toHaveBeenCalled();
+    });
+
+    it("reports an adopted runtime to the turn's event as a warm start on this machine", async () => {
+      committed(4);
+      harnessState.keptRuntime = true;
+      harnessState.keptOutcome = "adopted";
+      const sink = { surface: "web" as const, capture: vi.fn() };
+      await runHarnessTurn(codexTurn({
+        turnTiming: new TurnTiming({ harnessTurnEvent: sink }),
+      }) as never, "none");
+      expect(sink.capture).toHaveBeenCalledOnce();
+      expect(sink.capture.mock.calls[0]![0]).toMatchObject({
+        surface: "local", harness_id: "codex", kind: "follow_up", outcome: "completed",
+        start: "warm", fallback_reason: "none",
+      });
+    });
+
+    it.each([
+      "configuration_changed", "superseded", "lifetime", "process_died",
+      "runtime_update", "authorization_revoked", "renewal_failed",
+      "idle_expired", "evicted", "shutdown", "switched_off",
+    ])("reports a runtime it did not adopt (%s) as a resume from saved files that says why", async (reason) => {
+      committed(4);
+      harnessState.keptOutcome = reason;
+      const sink = { surface: "web" as const, capture: vi.fn() };
+      await runHarnessTurn(codexTurn({
+        turnTiming: new TurnTiming({ harnessTurnEvent: sink }),
+      }) as never, "none");
+      expect(sink.capture.mock.calls[0]![0]).toMatchObject({
+        surface: "local", start: "disk_resume", fallback_reason: reason,
+      });
+    });
+
+    it("asks for nothing and keeps nothing with the switch off, or for Claude Code", async () => {
+      committed(4);
+      vi.stubEnv("MCPJAM_LOCAL_KEEP_AGENT", "false");
+      await runHarnessTurn(codexTurn() as never, "none");
+      vi.stubEnv("MCPJAM_LOCAL_KEEP_AGENT", "true");
+      harnessState.adapterOverrides = { id: "claude-code" };
+      await runHarnessTurn(baseOptions() as never, "none");
+      for (const [args] of vi.mocked(prepareLocalHarnessTurn).mock.calls) {
+        expect(args).not.toHaveProperty("keptRuntime");
+      }
+      expect(harnessState.parkTurn).not.toHaveBeenCalled();
+      expect(harnessState.teardown).toHaveBeenCalledTimes(2);
     });
   });
 });

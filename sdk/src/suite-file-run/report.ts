@@ -112,6 +112,7 @@ const iterationSchema = z
       "timed_out",
       "setup_failed",
       "skipped",
+      "left_recording",
     ]),
     taskVerdict: z.enum(["passed", "failed"]).optional(),
     evaluatorError: z.boolean().optional(),
@@ -217,6 +218,8 @@ export const localEvalRunMetadataSchema = z
       .object({
         mode: z.literal("local"),
         engine: z.literal("emulated"),
+        /** Present when the cases ran on the MCPJam app's eval engine. */
+        runner: z.literal("mcpjam-app").optional(),
         host: z
           .object({
             templateId: z.string().nullable(),
@@ -424,7 +427,7 @@ function caseLine(
 }
 
 /** One phrase for an iteration a sign-in challenge interrupted. */
-function authRequiredLabel(
+export function authRequiredLabel(
   authRequired: NonNullable<
     LocalEvalRunMetadata["cases"][number]["iterations"][number]["authRequired"]
   >
@@ -682,12 +685,17 @@ function exclusionSummary(
  * cases are decided, iterations are evidence — and nothing is recounted: the
  * verdict is the decision's, read, not derived.
  */
+/** Whose defaults a run with no host template used. */
+function defaultsOf(meta: LocalEvalRunMetadata): "app" | "SDK" {
+  return meta.execution.runner === "mcpjam-app" ? "app" : "SDK";
+}
+
 export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   const meta = report.metadata;
   const lines: string[] = [];
   const host = meta.execution.host.templateId
     ? `emulated host "${meta.execution.host.templateId}"`
-    : "no host template (SDK defaults)";
+    : `no host template (${defaultsOf(meta)} defaults)`;
   lines.push(
     `Local run — ${VERDICT_WORD[meta.verdict]} (${meta.verdictAuthority}; local execution, ${host})`
   );
@@ -874,7 +882,7 @@ export function renderLocalRunHtmlSection(
     .join("\n  ");
   const host = meta.execution.host.templateId
     ? `emulated host template "${meta.execution.host.templateId}"`
-    : "no host template (SDK defaults)";
+    : `no host template (${defaultsOf(meta)} defaults)`;
   return `<section class="local-run">
   <h2>Local run</h2>
   <p>Execution: <strong>local</strong>, ${escapeHtml(host)}. Verdict authority: ${escapeHtml(meta.verdictAuthority)} (policy v${meta.verdictPolicyVersion}). SDK ${escapeHtml(meta.execution.sdkVersion)}.</p>

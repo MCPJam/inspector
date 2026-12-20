@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   Children,
@@ -25,6 +25,16 @@ vi.mock("@/stores/traffic-log-store", async () => {
   return {
     ...actual,
     subscribeToRpcStream: vi.fn(() => () => {}),
+  };
+});
+
+// A local web client turn's frames arrive under the project server's id.
+vi.mock("@/lib/apis/web/context", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/apis/web/context")>("@/lib/apis/web/context");
+  return {
+    ...actual,
+    localServerNameForId: (serverId: string) =>
+      serverId === "wd71project" ? "excalidraw" : actual.localServerNameForId(serverId),
   };
 });
 
@@ -74,6 +84,7 @@ import {
   useTrafficLogStore,
 } from "@/stores/traffic-log-store";
 import { subscribeToOAuthDebuggerRequests } from "@/lib/oauth/oauth-debugger-navigation";
+import { setApiContext } from "@/lib/apis/web/context";
 
 describe("LoggerView hosted rpc logs", () => {
   beforeEach(() => {
@@ -131,6 +142,51 @@ describe("LoggerView hosted rpc logs", () => {
 
     expect(screen.getByText("Notion")).toBeInTheDocument();
     expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+  });
+
+  it("names a local web client turn's rows by the server's name and filters them by it", () => {
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "wd71project",
+      direction: "SEND",
+      method: "tools/call",
+      timestamp: "2026-12-02T12:00:00.000Z",
+      payload: {},
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "unknown-id",
+      direction: "SEND",
+      method: "tools/list",
+      timestamp: "2026-12-02T12:00:01.000Z",
+      payload: {},
+    });
+
+    const { unmount } = render(<LoggerView />);
+    expect(screen.getByText("excalidraw")).toBeInTheDocument();
+    expect(screen.queryByText("wd71project")).not.toBeInTheDocument();
+    expect(screen.getByText("unknown-id")).toBeInTheDocument();
+    unmount();
+
+    render(<LoggerView serverIds={["excalidraw"]} />);
+    expect(screen.getByText("tools/call")).toBeInTheDocument();
+    expect(screen.queryByText("tools/list")).not.toBeInTheDocument();
+  });
+
+  it("shows a row filtered by server name once the project's server names load after it", () => {
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "wd71later",
+      direction: "SEND",
+      method: "tools/call",
+      timestamp: "2026-12-02T12:00:00.000Z",
+      payload: {},
+    });
+    render(<LoggerView serverIds={["linear"]} />);
+    expect(screen.queryByText("tools/call")).not.toBeInTheDocument();
+    try {
+      act(() => setApiContext({ projectId: "project-1", serverIdsByName: { linear: "wd71later" } }));
+      expect(screen.getByText("tools/call")).toBeInTheDocument();
+    } finally {
+      act(() => setApiContext(null));
+    }
   });
 
   it("searches by hosted server name and copies both server name and id", async () => {

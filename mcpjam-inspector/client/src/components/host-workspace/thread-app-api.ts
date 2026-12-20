@@ -1,12 +1,16 @@
-import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
+import { announceReplacement } from "./app-replacement";
+import { stopWithOutcome, watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
 import { readTransferredFile, writeTransferredFile } from "./file-transfer";
 import { PLUGIN_FILE_MEDIA_TYPE } from "@/shared/plugin-file-transfer";
-import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { pluginOnboardingSpecSchema } from "@/shared/plugin-onboarding";
 import { z } from "zod";
 import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
-import { authFetch } from "@/lib/session-token";
+import type {
+  AuthFetch,
+  ClientPageServices,
+} from "@/components/client-workspace/client-page-services";
 import type { FetchWidgetContentResponse } from "@mcpjam/widget-react";
 import type { PluginWorkspaceDescriptor } from "@/shared/plugin-workspace";
 import {
@@ -20,6 +24,12 @@ import {
 import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 
 export type ThreadAppToolResult = z.infer<typeof mcpAppToolResultSchema>;
+
+/** What an App's owner sends through its surface: its API, and an operation's form rounds. */
+export type ThreadAppRequests = Pick<
+  ClientPageServices,
+  "authFetch" | "driveOwnedPluginMrtr"
+>;
 
 /** A plugin server's id, or a plugin that has no server and onboards by itself. */
 export type PluginOnboardingTarget = string | { pluginId: string };
@@ -35,6 +45,7 @@ export interface ThreadAppDeclaration {
   title: string;
   kind: "thread" | "global" | "quick-action" | "file";
   resourceUri?: string;
+  unopenable?: string[];
   /** The entrypoint tool's `icons` (sidebar and pane-tab icon). */
   toolIcons?: PluginIconMetadata["toolIcons"];
   /** The server's icons: the fallback when the tool declares none. Resolve
@@ -59,6 +70,7 @@ export interface ThreadAppHandle {
   toolMetadata?: Record<string, unknown>;
   appToolsEnabled: boolean;
   resourcesEnabled?: boolean;
+  resourceListingEnabled?: boolean;
   contextEnabled?: boolean;
   messageEnabled?: boolean;
   contextSnapshot?: import("@/shared/plugin-model-context").PluginContextSnapshot;
@@ -85,18 +97,26 @@ export class ThreadAppError extends Error {
   readonly description?: string;
   /** For ambiguous deep links: the plugins the link could mean. */
   readonly candidates?: readonly string[];
+  /** The host answered with this code, so it recorded the outcome. */
+  readonly fromHost?: true;
   constructor(
     readonly code: string,
-    details: { description?: string; candidates?: readonly string[] } = {},
+    details: {
+      description?: string;
+      candidates?: readonly string[];
+      fromHost?: boolean;
+    } = {},
   ) {
     super(code);
     this.description = details.description ?? describePluginError(code);
     if (details.candidates?.length) this.candidates = details.candidates;
+    if (details.fromHost) this.fromHost = true;
   }
 }
 
 /** Retry transport loss using the same immutable body, never a replacement operation. */
-async function post(
+async function postThrough(
+  authFetch: AuthFetch,
   path: string,
   body: unknown,
   signal: AbortSignal,
@@ -157,10 +177,20 @@ function accepted(response: Response, value: Record<string, unknown>) {
                 .slice(0, 16),
             }
           : {}),
+        fromHost: typeof value.code === "string",
       },
     );
 }
-export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canInvoke: () => boolean = () => true) {
+export function createThreadAppApi(
+  { authFetch, driveOwnedPluginMrtr }: ThreadAppRequests,
+  scope: ThreadAppScope,
+  routePrefix = "",
+  canInvoke: () => boolean = () => true,
+  /** The client this owner's Apps run as, for their form outcomes. */
+  hostProfile: () => ExtensionLaunchProfile | undefined = () => undefined,
+) {
+  const post = (path: string, body: unknown, signal: AbortSignal) =>
+    postThrough(authFetch, path, body, signal);
   const owner = {
     projectId: scope.projectId,
     pluginWorkspace: scope.pluginWorkspace,
@@ -399,11 +429,16 @@ export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canI
     ) => {
       if (!handle.fileCapabilities?.write)
         throw new ThreadAppError("INSTANCE_RESOURCE_UNAVAILABLE");
-      const response = await writeTransferredFile({
-        ...owner,
-        instanceToken: handle.instanceToken,
-        operationId: crypto.randomUUID(),
-      }, params, signal);
+      const response = await writeTransferredFile(
+        authFetch,
+        {
+          ...owner,
+          instanceToken: handle.instanceToken,
+          operationId: crypto.randomUUID(),
+        },
+        params,
+        signal,
+      );
       const { value } = await parseAppResponse(response, signal);
       accepted(response, value);
       return value;
@@ -536,6 +571,7 @@ export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canI
         .safeParse(value);
       if (!handle.success)
         throw new ThreadAppError("INSTANCE_RESPONSE_INVALID");
+      announceReplacement(value.replacedInstanceId);
       return { ...handle.data, serverId };
     },
     invoke: async (
@@ -574,10 +610,13 @@ export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canI
             signal,
             onInputPending,
           );
-          return post(
-            path, { ...next, ...(authorization ? { authorization } : {}) }, signal,
-          ).finally(stop);
+          return stopWithOutcome(
+            post(path, { ...next, ...(authorization ? { authorization } : {}) }, signal),
+            stop,
+            (reply) => accepted(reply.response, reply.value),
+          );
         },
+        authFetch,
       );
       let reply = await send(body);
       if (
@@ -608,6 +647,7 @@ export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canI
           projectId: scope.projectId,
           workspaceId: scope.pluginWorkspace.workspaceId,
         },
+        hostProfile: hostProfile(),
         submit: async (resume) => {
           const next = await send({ ...body, resume });
           accepted(next.response, next.value);

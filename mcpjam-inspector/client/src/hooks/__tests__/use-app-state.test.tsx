@@ -30,7 +30,6 @@ const {
     effectiveProjects: {},
     setConvexActiveProjectId: vi.fn(),
     clearConvexActiveProjectSelection: vi.fn(),
-    useLocalFallback: false,
     remoteProjects: [],
     isLoadingRemoteProjects: false,
     effectiveActiveProjectId: "none",
@@ -187,7 +186,6 @@ describe("useAppState active organization recovery", () => {
     convexAuthState.isLoading = false;
     Object.assign(projectStateValue, {
       effectiveProjects: {},
-      useLocalFallback: false,
       remoteProjects: [],
       isLoadingRemoteProjects: false,
       isLoadingProjects: false,
@@ -195,41 +193,6 @@ describe("useAppState active organization recovery", () => {
     });
     useProjectStateMock.mockReturnValue(projectStateValue);
     useServerStateMock.mockReturnValue(serverStateValue);
-  });
-
-  it("reports actual WorkOS identity, not guest Convex authentication", () => {
-    const record = vi.fn();
-    window.electronAPI = { diagnostics: { record } } as any;
-    const props = {
-      currentUserId: null as string | null,
-      isWorkOsLoading: true,
-      currentActorKey: "guest",
-      hasOrganizations: false,
-      isLoadingOrganizations: false,
-      validOrganizations: [],
-    };
-    const hook = renderHook((p) => useAppState(p), { initialProps: props });
-    try {
-      expect(record).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: "loading" }),
-      );
-      hook.rerender({ ...props, isWorkOsLoading: false });
-      expect(record).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: "guest" }),
-      );
-      hook.rerender({
-        ...props,
-        isWorkOsLoading: false,
-        currentUserId: "private-user",
-      });
-      expect(record).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: "signed_in" }),
-      );
-      expect(JSON.stringify(record.mock.calls)).not.toContain("private-user");
-    } finally {
-      hook.unmount();
-      delete window.electronAPI;
-    }
   });
 
   it("keeps OAuth membership IDs stable until the membership query changes", () => {
@@ -264,7 +227,7 @@ describe("useAppState active organization recovery", () => {
     ).toBeUndefined();
   });
 
-  it("recovers a stale stored org to the first owned organization", async () => {
+  it("recovers a stale stored org to the first owner in local mode even with a session hint", async () => {
     localStorage.setItem("active-organization-id:user-1", "org-stale");
 
     const { result } = renderHook(() =>
@@ -275,7 +238,7 @@ describe("useAppState active organization recovery", () => {
         hasOrganizations: true,
         isLoadingOrganizations: false,
         validOrganizations: [
-          { _id: "org-member", myRole: "member" },
+          { _id: "org-member", myRole: "member", isSessionOrganization: true },
           { _id: "org-owned", myRole: "owner" },
         ],
       }),
@@ -408,7 +371,6 @@ describe("useAppState active organization recovery", () => {
     });
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
-      useLocalFallback: false,
     });
 
     const hookProps = {
@@ -490,7 +452,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     rerender({
       ...hookProps,
@@ -522,7 +483,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     const hookProps = {
       currentUserId: "user-1",

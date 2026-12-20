@@ -14,8 +14,8 @@ import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const handlers = vi.hoisted(() => ({
   mcpjamFree: vi.fn(async (_options: unknown) => new Response("mcpjam")),
-  hostedOrg: vi.fn(async () => new Response("org-hosted")),
-  localOrg: vi.fn(async () => new Response("org-local")),
+  hostedOrg: vi.fn(async (_options: unknown) => new Response("org-hosted")),
+  localOrg: vi.fn(async (_options: unknown) => new Response("org-local")),
   direct: vi.fn((_options: unknown) => new Response("direct")),
 }));
 
@@ -56,9 +56,15 @@ vi.mock("../chat-v2-orchestration.js", () => ({
   buildWidgetModelContextSystemPrompt: vi.fn(() => ""),
 }));
 
-vi.mock("../mcp-tool-result-model-output.js", () => ({
-  convertToMcpjamModelMessages: vi.fn(async () => []),
-}));
+vi.mock("../mcp-tool-result-model-output.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../mcp-tool-result-model-output.js")
+  >();
+  return {
+    ...actual,
+    convertToMcpjamModelMessages: vi.fn(actual.convertToMcpjamModelMessages),
+  };
+});
 
 // A scope step-up resume is built from the live MCP session; a stand-in
 // resume is all dispatch needs to see.
@@ -77,7 +83,18 @@ vi.mock("../harness/harness-proxy-strategy.js", () => ({
   })),
 }));
 
+// The delivery event is a PostHog capture; these tests read what it is handed.
+const reported = vi.hoisted(() => ({
+  delivered: vi.fn(),
+  box: vi.fn(),
+}));
+vi.mock("../../services/environments/skills-delivered-event.js", () => ({
+  reportSkillsDelivered: reported.delivered,
+  reportBoxSkillsDelivered: reported.box,
+}));
+
 import { streamWebChatTurn } from "../web-chat-turn";
+import * as orgConfig from "../org-model-config.js";
 
 function args(
   modelDefinition: {
@@ -85,6 +102,7 @@ function args(
     provider: string;
     name?: string;
     hosted?: boolean;
+    contextLength?: number;
   },
   /** `null` = a non-harness host. */
   harness: "claude-code" | null = "claude-code",
@@ -131,6 +149,7 @@ describe("streamWebChatTurn model dispatch", () => {
     handlers.hostedOrg.mockClear();
     handlers.localOrg.mockClear();
     handlers.direct.mockClear();
+    reported.delivered.mockClear();
     // stubEnv (not a bare assignment) so the value is restored after each
     // test and can't leak into suites that assert CONVEX_HTTP_URL is unset.
     vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example.com");
@@ -145,9 +164,13 @@ describe("streamWebChatTurn model dispatch", () => {
     const { pluginModelContextMessage } = await import(
       "../../../shared/plugin-model-context.js"
     );
-    vi.mocked(conversion.convertToMcpjamModelMessages).mockResolvedValueOnce([
-      { role: "user", content: "actual question" },
-    ]);
+    const uiMessages = [
+      {
+        id: "user-1",
+        role: "user",
+        parts: [{ type: "text", text: "actual question" }],
+      },
+    ];
     const pluginContext = pluginModelContextMessage([
       {
         instanceId: "owned",
@@ -159,6 +182,7 @@ describe("streamWebChatTurn model dispatch", () => {
     await streamWebChatTurn(
       args({ id: "openai/gpt-5-nano", provider: "openai" }, null, {
         pluginContext,
+        uiMessages,
       }) as never,
     );
     const sent = handlers.mcpjamFree.mock.calls[0]?.[0] as {
@@ -184,9 +208,20 @@ describe("streamWebChatTurn model dispatch", () => {
         enhancedSystemPrompt: "",
         scrubMessages: (m: unknown[]) => m,
       } as never);
-      vi.mocked(conversion.convertToMcpjamModelMessages).mockResolvedValueOnce([
-        { role: "user", content: [{ type: "image", image: "private-image" }] },
-      ]);
+      const uiMessages = [
+        {
+          id: "user-image",
+          role: "user",
+          parts: [
+            { type: "text", text: "Describe this image." },
+            {
+              type: "file",
+              mediaType: "image/png",
+              url: "data:image/png;base64,aGVsbG8=",
+            },
+          ],
+        },
+      ];
       if (refused)
         vi.mocked(config.resolveOrgProviderRuntime).mockRejectedValueOnce(
           new Error("tools unsupported"),
@@ -201,10 +236,9 @@ describe("streamWebChatTurn model dispatch", () => {
           },
         });
       const pending = streamWebChatTurn(
-        args(
-          { id: "llama3", provider: "ollama", hosted: false },
-          null,
-        ) as never,
+        args({ id: "llama3", provider: "ollama", hosted: false }, null, {
+          uiMessages,
+        }) as never,
       );
       if (refused) await expect(pending).rejects.toThrow("tools unsupported");
       else await pending;
@@ -224,6 +258,37 @@ describe("streamWebChatTurn model dispatch", () => {
       expect(handlers.localOrg).toHaveBeenCalledTimes(refused ? 0 : 1);
     },
   );
+
+  it("reports the skills the prepared turn holds, not the plan it started with", async () => {
+    // The connected servers' own skills join the plan once `prepareChatV2` has
+    // connected them, so the plan alone undercounts a live turn.
+    const orchestration = await import("../chat-v2-orchestration.js");
+    const planned = { runtime: { kind: "agent" }, delivered: [] };
+    const effective = {
+      runtime: { kind: "agent" },
+      delivered: [
+        {
+          skillId: "skill://acme/refunds/SKILL.md",
+          ref: "acme/refunds",
+          name: "refunds",
+        },
+      ],
+    };
+    vi.mocked(orchestration.prepareChatV2).mockResolvedValueOnce({
+      allTools: {},
+      enhancedSystemPrompt: "",
+      scrubMessages: (m: unknown[]) => m,
+      effectiveSkills: effective,
+    } as never);
+    await streamWebChatTurn(
+      args({ id: "openai/gpt-5-nano", provider: "openai" }, null, {
+        skills: planned,
+        skillsSurface: "playground",
+      }) as never,
+    );
+    expect(reported.delivered).toHaveBeenCalledTimes(1);
+    expect(reported.delivered).toHaveBeenCalledWith("playground", effective);
+  });
 
   it("fences every tool result on the direct-provider path, as its prompt says", async () => {
     await streamWebChatTurn(
@@ -335,6 +400,61 @@ describe("streamWebChatTurn model dispatch", () => {
     expect(handlers.hostedOrg).not.toHaveBeenCalled();
   });
 
+  describe("the servers' instructions", () => {
+    const SECTION = "# MCP Server Instructions\n\n## docs\nSearch first.";
+    const preparedWithInstructions = async () =>
+      vi
+        .mocked((await import("../chat-v2-orchestration.js")).prepareChatV2)
+        .mockResolvedValueOnce({
+        allTools: {},
+        enhancedSystemPrompt: "",
+        serverInstructions: SECTION,
+        resolvedTemperature: undefined,
+        scrubMessages: (m: unknown[]) => m,
+      } as never);
+
+    it("ride the MCPJam-hosted hand-off, where a harness turn uses them", async () => {
+      await preparedWithInstructions();
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai" }) as never,
+      );
+      expect(handlers.mcpjamFree.mock.calls[0]?.[0]).toMatchObject({
+        serverInstructions: SECTION,
+      });
+    });
+
+    it("ride the organization-key hand-off too", async () => {
+      await preparedWithInstructions();
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai", hosted: false }, null) as never,
+      );
+      expect(handlers.hostedOrg.mock.calls[0]?.[0]).toMatchObject({
+        serverInstructions: SECTION,
+      });
+    });
+
+    it("leave the old per-server instruction messages out of the model's history", async () => {
+      const convert = vi.mocked(
+        (await import("../mcp-tool-result-model-output.js"))
+          .convertToMcpjamModelMessages,
+      );
+      convert.mockClear();
+      const legacy = {
+        id: "server-instruction-docs",
+        role: "system",
+        parts: [{ type: "text", text: "Server docs instructions: Search first." }],
+        metadata: { source: "server-instruction", serverName: "docs" },
+      };
+      const user = { id: "u1", role: "user", parts: [{ type: "text", text: "hi" }] };
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai" }, "claude-code", {
+          uiMessages: [legacy, user],
+        }) as never,
+      );
+      expect(convert.mock.calls[0]?.[0]).toEqual([user]);
+    });
+  });
+
   it("routes a BARE MCPJam-hosted id + provider to the MCPJam path (harness runs)", async () => {
     await streamWebChatTurn(
       args({ id: "gpt-5-nano", provider: "openai" }) as never,
@@ -370,6 +490,7 @@ describe("streamWebChatTurn model dispatch", () => {
     await streamWebChatTurn({
       ...turn,
       persist: { ...turn.persist, setupEnvironment: environment, setupConnectionPolicyIncomplete: true },
+      runtime: { ...turn.runtime, hostedMode: true, isGuest: false },
     } as never);
     expect(handlers.hostedOrg).toHaveBeenCalledTimes(1);
     expect(handlers.mcpjamFree).not.toHaveBeenCalled();
@@ -381,6 +502,8 @@ describe("streamWebChatTurn model dispatch", () => {
     });
     expect(handlers.hostedOrg.mock.lastCall?.[0]).toMatchObject({
       maxSteps: 30,
+      hostedMode: true,
+      isGuest: false,
     });
     capture.mockRestore();
   });
@@ -611,9 +734,13 @@ describe("streamWebChatTurn model dispatch", () => {
       expect("reasoningEffort" in opts).toBe(false);
     });
 
-    it("org cloud: forwards the effort to the hosted org handler", async () => {
+    it("org cloud: forwards the context window and effort to the hosted org handler", async () => {
       await streamWebChatTurn(
-        args({ id: "gpt-4.1-mini-custom", provider: "openai" }, null, {
+        args({
+          id: "gpt-4.1-mini-custom",
+          provider: "openai",
+          contextLength: 128_000,
+        }, null, {
           reasoningEffort: "low",
         }) as never,
       );
@@ -621,6 +748,7 @@ describe("streamWebChatTurn model dispatch", () => {
         string,
         unknown
       >;
+      expect(opts.contextWindowTokens).toBe(128_000);
       expect(opts.reasoningEffort).toBe("low");
     });
 
@@ -735,5 +863,176 @@ describe("streamWebChatTurn model dispatch", () => {
       ).rejects.toThrow(/cannot both be applied/);
       expect(handlers.localOrg).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("streamWebChatTurn trace context plan", () => {
+  beforeEach(() => {
+    handlers.mcpjamFree.mockClear();
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example.com");
+    vi.stubEnv("MCPJAM_TRACE_CONTEXT_ENABLED", "1");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function turn(
+    prepareExtra: Record<string, unknown>,
+    edit: (turn: ReturnType<typeof args>) => void = () => {},
+  ) {
+    const built = args({ id: "openai/gpt-5-nano", provider: "openai" }, null, prepareExtra);
+    built.persist.chatSessionId = "cs_1" as never;
+    edit(built);
+    return built;
+  }
+
+  const planSent = async (built: ReturnType<typeof args>) => {
+    await streamWebChatTurn(built as never);
+    return (handlers.mcpjamFree.mock.calls[0]?.[0] as { toolTraceContext?: unknown })
+      .toolTraceContext;
+  };
+
+  // KES-1073: all four handlers take the partial-turn hook (F5).
+  it.each([
+    ["the MCPJam engine", () => {}, handlers.mcpjamFree],
+    ["a hosted organization key", (t: ReturnType<typeof args>) => {
+      t.prepare.modelDefinition = { name: "m", id: "org-custom", provider: "openai" } as never;
+    }, handlers.hostedOrg],
+    ["a personal key", (t: ReturnType<typeof args>) => {
+      t.prepare.modelDefinition = { name: "m", id: "m1", provider: "openai", hosted: false } as never;
+      Object.assign(t.prepare, { directProvider: {} });
+    }, handlers.direct],
+    ["an organization key run on this machine", (t: ReturnType<typeof args>) => {
+      t.prepare.modelDefinition = { name: "m", id: "llama3", provider: "ollama", hosted: false } as never;
+      vi.mocked(orgConfig.deriveOrgProviderKey).mockReturnValueOnce({ ok: true, key: "ollama" });
+      vi.mocked(orgConfig.isLocalRuntimeEligible).mockReturnValueOnce(true);
+      vi.mocked(orgConfig.resolveOrgProviderRuntime).mockResolvedValueOnce({
+        runtimeLocation: "local",
+        provider: { providerKey: "ollama", baseUrl: "http://localhost:11434", modelIds: ["llama3"] },
+      } as never);
+    }, handlers.localOrg],
+  ])("%s posts a stopped turn's trace alone, under the chat", async (_label, edit, handler) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ ok: true, saved: true })));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await streamWebChatTurn(turn({}, edit) as never);
+      const { onPartialTurn } = handler.mock.lastCall![0] as {
+        onPartialTurn: (trace: unknown) => Promise<void>;
+      };
+      await onPartialTurn({ turnId: "t1", promptIndex: 1, startedAt: 1, endedAt: 2,
+        outcome: "stopped", modelId: "m", spans: [{ id: "s" }] });
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe("https://convex.example.com/ingest-partial-turn");
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        chatSessionId: "cs_1", sourceType: "direct", projectId: "p1",
+        turnTrace: { turnId: "t1", outcome: "stopped" },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("gives a chat with nothing saved no partial-turn hook", async () => {
+    await streamWebChatTurn(turn({}, (t) => {
+      t.persist.chatSessionId = undefined as never;
+    }) as never);
+    const options = handlers.mcpjamFree.mock.calls[0]![0] as { onPartialTurn?: unknown };
+    expect(options.onPartialTurn).toBeUndefined();
+  });
+
+  it("plans the turn scheme under the chat session when the switch, client and save allow", async () => {
+    expect(await planSent(turn({ traceContextHostSends: true }))).toEqual({
+      chatSessionId: "cs_1",
+      scheme: "turn",
+    });
+  });
+
+  // Why `turn` holds for every saved chat: a scenario session saves through
+  // the same writer as a new chat. The run's turn goes to `/ingest-chat` with
+  // the run's own `turnId`, the backend keys the row by it, and a row that
+  // writer inserts is marked `turn` (chatSessionWriteCore). Every run mints a
+  // fresh `turnId`, so even a session with older position-keyed rows gets a
+  // new marked row for this run.
+  it.each(["direct", "scenario"] as const)(
+    "a %s session plans the turn scheme and saves the run's turn to the chat writer",
+    async (sourceType) => {
+      const fetchMock = vi.fn(
+        async (_url: string, _init?: RequestInit) =>
+          new Response(JSON.stringify({ ok: true, version: 1 }), { status: 200 }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        await streamWebChatTurn(
+          turn({ traceContextHostSends: true }, (t) => {
+            t.persist.sourceType = sourceType as never;
+            if (sourceType === "scenario") {
+              (t.persist as { scenarioId?: string }).scenarioId = "sc_1";
+            }
+          }) as never,
+        );
+        const options = handlers.mcpjamFree.mock.calls[0]![0] as {
+          toolTraceContext?: unknown;
+          onConversationComplete: (
+            history: unknown[],
+            turnTrace: unknown,
+          ) => Promise<unknown>;
+        };
+        expect(options.toolTraceContext).toEqual({
+          chatSessionId: "cs_1",
+          scheme: "turn",
+        });
+        await options.onConversationComplete(
+          [{ role: "user", content: "hi" }],
+          {
+            turnId: "trace_turn_run_2",
+            promptIndex: 1,
+            startedAt: 1,
+            endedAt: 2,
+            spans: [],
+          },
+        );
+        const [url, init] = fetchMock.mock.calls[0]!;
+        expect(url).toBe("https://convex.example.com/ingest-chat");
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          chatSessionId: "cs_1",
+          sourceType,
+          turnId: "trace_turn_run_2",
+          turnTrace: { turnId: "trace_turn_run_2" },
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([
+    ["the client does not send", { traceContextHostSends: false }, () => {}],
+    // The MCPJam agent route resolves no client setting and passes none.
+    ["no client setting reached the turn", {}, () => {}],
+    [
+      "the switch is off",
+      { traceContextHostSends: true },
+      () => vi.stubEnv("MCPJAM_TRACE_CONTEXT_ENABLED", "0"),
+    ],
+    [
+      "the turn has no session to save to",
+      { traceContextHostSends: true },
+      (t: ReturnType<typeof args>) => {
+        t.persist.chatSessionId = undefined as never;
+      },
+    ],
+    [
+      "the turn has no authorization to save with",
+      { traceContextHostSends: true },
+      (t: ReturnType<typeof args>) => {
+        t.runtime.authHeader = undefined as never;
+      },
+    ],
+  ])("plans nothing when %s", async (_label, prepareExtra, edit) => {
+    expect(
+      await planSent(turn(prepareExtra, edit as (t: ReturnType<typeof args>) => void)),
+    ).toBeUndefined();
   });
 });

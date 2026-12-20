@@ -12,6 +12,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@mcpjam/design-system/collapsible";
+import { Info } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@mcpjam/design-system/tooltip";
 import { cn } from "@/lib/utils";
 import {
   EVAL_SUITE_SETTINGS_MANIFEST,
@@ -21,6 +27,9 @@ import {
   suiteSettingsChainSectionClass,
   SuiteSettingsChainNode,
 } from "./suite-settings-section-chain";
+
+const INLINE_SECTION =
+  "grid gap-x-8 gap-y-3 py-5 md:grid-cols-[200px_minmax(0,1fr)]";
 
 export type SuiteSettingsRowError = {
   message: string;
@@ -36,6 +45,7 @@ export type SuiteSettingsRowProps = {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   actionLabel?: { open: string; closed: string };
+  description?: string;
   hint?: ReactNode;
   disabledReason?: string;
   accessory?: ReactNode;
@@ -49,6 +59,17 @@ export type SuiteSettingsRowProps = {
 } & Omit<HTMLAttributes<HTMLDivElement>, "children">;
 
 const DEFAULT_ACTION = { open: "Close", closed: "Edit" } as const;
+
+export function SuiteSettingsUnsavedBadge({ id }: { id?: string }) {
+  return (
+    <span
+      id={id}
+      className="rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground"
+    >
+      Unsaved
+    </span>
+  );
+}
 
 const MANIFEST_LABEL: Record<EvalSuiteSettingKey, string> = Object.fromEntries(
   EVAL_SUITE_SETTINGS_MANIFEST.map((row) => [row.key, row.label]),
@@ -71,6 +92,7 @@ function firstFocusable(
 
 function SectionHeader({
   title,
+  description,
   hint,
   accessory,
   summary,
@@ -82,6 +104,7 @@ function SectionHeader({
   onFixError,
 }: {
   title: string;
+  description?: string;
   hint?: ReactNode;
   accessory?: ReactNode;
   summary?: ReactNode;
@@ -93,23 +116,37 @@ function SectionHeader({
   onFixError: () => void;
 }) {
   return (
-    <div className="mb-5 space-y-2">
+    <div className="mb-0 space-y-2">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3
               className={cn(
-                "text-lg font-semibold tracking-tight text-foreground",
+                "text-sm font-medium tracking-tight text-foreground",
                 labelClassName,
               )}
             >
               {title}
             </h3>
+            {hint ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`About ${title}`}
+                    className="inline-flex text-muted-foreground hover:text-foreground"
+                  >
+                    <Info className="size-3.5" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs">{hint}</TooltipContent>
+              </Tooltip>
+            ) : null}
             {accessory}
           </div>
-          {hint ? (
+          {description ? (
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              {hint}
+              {description}
             </p>
           ) : null}
           {collapsible && !isOpen && summary ? (
@@ -166,6 +203,7 @@ export function SuiteSettingsRow({
   defaultOpen = false,
   onOpenChange,
   actionLabel = DEFAULT_ACTION,
+  description,
   hint,
   disabledReason,
   accessory,
@@ -232,6 +270,7 @@ export function SuiteSettingsRow({
   const header = (
     <SectionHeader
       title={resolvedLabel}
+      description={description}
       hint={hint}
       accessory={accessory}
       summary={summary}
@@ -255,7 +294,11 @@ export function SuiteSettingsRow({
 
   const sectionShell = chained
     ? suiteSettingsChainSectionClass(className)
-    : cn("scroll-mt-6 border-t border-border/50 py-8 first:border-t-0 first:pt-2", className);
+    : cn(
+        "scroll-mt-6 border-t border-border/50 first:border-t-0 first:pt-2",
+        INLINE_SECTION,
+        className,
+      );
 
   const sectionChrome = chained ? (
     <SuiteSettingsChainNode />

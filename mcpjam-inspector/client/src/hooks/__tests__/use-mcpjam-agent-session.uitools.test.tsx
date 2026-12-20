@@ -190,7 +190,7 @@ describe("useMcpjamAgentSession — WebMCP UI tools", () => {
     );
   });
 
-  it("preserves executed tools when a later step hits the size limit", async () => {
+  it("keeps executed tools and sends nothing after a later step hits the size limit", async () => {
     const { result } = render();
     const messages: UIMessage[] = [
       {
@@ -223,7 +223,7 @@ describe("useMcpjamAgentSession — WebMCP UI tools", () => {
     expect(mockState.lastChatInstance.messages).toBe(messages);
     expect(mockState.setMessages).not.toHaveBeenCalled();
     expect(mockState.clearError).not.toHaveBeenCalled();
-    expect(mockState.sendMessage).toHaveBeenCalledOnce();
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
   });
 
   it("returns a rejected message for editing without sending it", async () => {
@@ -389,6 +389,32 @@ describe("useMcpjamAgentSession — WebMCP UI tools", () => {
       await waitFor(() =>
         expect(mockState.setMessages).toHaveBeenCalledWith(hydrated),
       );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("loads a chat another tab started once its transcript is saved and this tab comes back", async () => {
+    render();
+    await waitFor(() => expect(getChatHistoryDetail).toHaveBeenCalledTimes(1));
+    expect(mockState.setMessages).not.toHaveBeenCalled();
+
+    vi.mocked(getChatHistoryDetail).mockResolvedValue({
+      session: { messagesBlobUrl: "https://blob.example/transcript" },
+    } as any);
+    const hydrated = [{ id: "m1", role: "user", parts: [] }];
+    vi.mocked(transcriptToUIMessages).mockReturnValue(hydrated as any);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue({ ok: true, json: async () => [{}] } as any);
+    try {
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() =>
+        expect(mockState.setMessages).toHaveBeenCalledWith(hydrated),
+      );
+      expect(getChatHistoryDetail).toHaveBeenCalledTimes(2);
     } finally {
       fetchSpy.mockRestore();
     }

@@ -3,6 +3,7 @@ import {
   buildEvalsRunsPath,
   buildEvalsPath,
   buildEvaluatePath,
+  legacyEvalCasePathToEvaluatePath,
 } from "../app-navigation";
 import { parseEvalRouteFromUrl } from "../eval-route-url";
 
@@ -390,6 +391,29 @@ describe("eval-route-url", () => {
     ).toBe("/evaluate");
   });
 
+  it.each(["/evaluate", "/evals", "/evals/runs"])(
+    "preserves prepared case context from a saved %s editor URL",
+    (prefix) => {
+      const path = legacyEvalCasePathToEvaluatePath(
+        `${prefix}/suite/preview%20suite/test/preview%20case/edit`,
+        "?fromEvalServer=server%2B1",
+      );
+      const [pathname, search] = path.split("?");
+      expect(
+        parseEvalRouteFromUrl(
+          "/evaluate",
+          `/p/j5766hzmwwsapwvkr94c1zegkh7q5kee${pathname}`,
+          search,
+        ),
+      ).toEqual({
+        type: "test-edit",
+        suiteId: "preview suite",
+        testId: "preview case",
+        fromEvalServer: "server+1",
+      });
+    },
+  );
+
   it("roundtrips the dedicated run comparison page", () => {
     // The route this asserts is the one EBB-14 was: both halves of the
     // round-trip have always worked, and the URL still 404'd because the
@@ -422,6 +446,64 @@ describe("eval-route-url", () => {
       suiteId: "suite one",
       testId: "case 2",
       iteration: undefined,
+    });
+  });
+
+  describe("run result pages", () => {
+    const roundTrip = (route: Parameters<typeof buildEvaluatePath>[0]) => {
+      const url = buildEvaluatePath(route);
+      const [path, search = ""] = url.split("?");
+      return { url, parsed: parseEvalRouteFromUrl("/evaluate", path, search) };
+    };
+
+    it("round-trips a test case page with its column", () => {
+      const route = {
+        type: "run-detail" as const,
+        suiteId: "s1",
+        runId: "r1",
+        resultPage: { caseKey: "c1", target: "r2~claude-sonnet:high/x" },
+      };
+      const { url, parsed } = roundTrip(route);
+      expect(url).toBe(
+        "/evaluate/suite/s1/runs/r1/cases/c1?target=r2%7Eclaude-sonnet%3Ahigh%2Fx",
+      );
+      expect(parsed).toEqual(route);
+    });
+
+    it("round-trips an iteration page with its tab and a title case key", () => {
+      const route = {
+        type: "run-detail" as const,
+        suiteId: "s1",
+        runId: "r1",
+        resultPage: {
+          caseKey: "title:Refund / partial?",
+          iterationId: "i1",
+          tab: "trace" as const,
+        },
+      };
+      const { url, parsed } = roundTrip(route);
+      expect(url).toBe(
+        "/evaluate/suite/s1/runs/r1/cases/title%3ARefund%20%2F%20partial%3F/iterations/i1?tab=trace",
+      );
+      expect(parsed).toEqual(route);
+    });
+
+    it("drops an unknown tab and keeps the pages off other prefixes", () => {
+      expect(
+        parseEvalRouteFromUrl(
+          "/evaluate",
+          "/evaluate/suite/s1/runs/r1/cases/c1/iterations/i1",
+          "?tab=bogus",
+        ),
+      ).toEqual({
+        type: "run-detail",
+        suiteId: "s1",
+        runId: "r1",
+        resultPage: { caseKey: "c1", iterationId: "i1" },
+      });
+      expect(
+        parseEvalRouteFromUrl("/evals", "/evals/suite/s1/runs/r1/cases/c1"),
+      ).toEqual({ type: "list" });
     });
   });
 });

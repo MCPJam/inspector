@@ -32,7 +32,13 @@ vi.mock("../../../utils/checked-address-fetch.js", async (importActual) => ({
   createCheckedAddressFetch: () => gatewayFetch,
 }));
 
-function postTest(body: Record<string, unknown>) {
+const { reportMock } = vi.hoisted(() => ({ reportMock: vi.fn() }));
+
+vi.mock("../../../utils/route-error-report.js", () => ({
+  reportRouteFailure: reportMock,
+}));
+
+function postTest(body: Record<string, unknown>, signal?: AbortSignal) {
   const app = new Hono();
   app.use("/api/*", requestLogContextMiddleware);
   app.route("/api/web/org-gateway-test", orgGatewayTest);
@@ -43,11 +49,15 @@ function postTest(body: Record<string, unknown>) {
       Authorization: "Bearer caller-token",
     },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
 }
 
+/** A Convex document-id-shaped organization id. */
+const ORG_ID = "js7abc0def1ghj2klm3nop4qrs5tuv6w";
+
 const REQUEST = {
-  organizationId: "org_1",
+  organizationId: ORG_ID,
   baseUrl: "https://litellm.acme.example",
   secret: "sk-test",
   apis: ["chatCompletions"],
@@ -80,7 +90,7 @@ describe("POST /api/web/org-gateway-test", () => {
     expect(getFunctionName(ref)).toBe(
       "organizationModelProviderTest:canTestProviderConnection",
     );
-    expect(args).toEqual({ organizationId: "org_1" });
+    expect(args).toEqual({ organizationId: ORG_ID });
     expect(gatewayFetch).toHaveBeenCalledWith(
       "https://litellm.acme.example/v1/models",
       expect.anything(),
@@ -96,7 +106,7 @@ describe("POST /api/web/org-gateway-test", () => {
     await expect(res.json()).resolves.toMatchObject({
       code: "FORBIDDEN",
       message:
-        "Only organization admins and owners can test a gateway. Ask an admin to add it.",
+        "Only organization admins and owners can test a custom provider. Ask an admin to add it.",
     });
     expect(gatewayFetch).not.toHaveBeenCalled();
   });
@@ -111,5 +121,53 @@ describe("POST /api/web/org-gateway-test", () => {
       message: "Couldn't check your role in this organization. Try again.",
     });
     expect(gatewayFetch).not.toHaveBeenCalled();
+    expect(reportMock).toHaveBeenCalledOnce();
+  });
+
+  it("answers a redacted backend failure with 502 and a report", async () => {
+    // What production Convex sends for any non-ConvexError, including an
+    // argument it rejected: no way to tell it from an outage.
+    queryMock.mockRejectedValue(
+      new Error(
+        "[CONVEX Q(organizationModelProviderTest:canTestProviderConnection)] [Request ID: 7d1b] Server Error",
+      ),
+    );
+
+    const res = await postTest(REQUEST);
+
+    expect(res.status).toBe(502);
+    expect(gatewayFetch).not.toHaveBeenCalled();
+    expect(reportMock).toHaveBeenCalledOnce();
+  });
+
+  it("hands the request's signal to the report when the caller leaves", async () => {
+    // @hono/node-server aborts with this string, and fetch rejects with it.
+    const closed = "Client connection prematurely closed.";
+    const caller = new AbortController();
+    queryMock.mockImplementation(async () => {
+      caller.abort(closed);
+      throw closed;
+    });
+
+    await postTest(REQUEST, caller.signal);
+
+    expect(reportMock).toHaveBeenCalledOnce();
+    const [, error, options] = reportMock.mock.calls[0]!;
+    expect(error).toBe(closed);
+    expect(options.requestSignal.reason).toBe(closed);
+  });
+
+  it("refuses a malformed organization id with 403 before asking the backend", async () => {
+    const res = await postTest({ ...REQUEST, organizationId: "not-an-org" });
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "FORBIDDEN",
+      message:
+        "Only organization admins and owners can test a custom provider. Ask an admin to add it.",
+    });
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(gatewayFetch).not.toHaveBeenCalled();
+    expect(reportMock).not.toHaveBeenCalled();
   });
 });

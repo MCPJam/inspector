@@ -23,12 +23,28 @@ const {
   fetchHostRuntimeConfigMock,
   runUnifiedAssistantTurnMock,
   finalizeUsageMock,
+  captureServerEventMock,
+  acquireBoxMock,
+  prepareChatV2Mock,
 } = vi.hoisted(() => ({
+  prepareChatV2Mock: vi.fn(async (_options: Record<string, unknown>) => ({
+    allTools: {},
+    enhancedSystemPrompt: "system",
+    serverInstructions: "## docs\nSearch first.",
+  })),
   queryMock: vi.fn(),
   mutationMock: vi.fn(),
   fetchHostRuntimeConfigMock: vi.fn(),
   runUnifiedAssistantTurnMock: vi.fn(),
   finalizeUsageMock: vi.fn(),
+  captureServerEventMock: vi.fn(),
+  acquireBoxMock: vi.fn(async () => ({
+    ok: true,
+    box: {
+      binding: { sandboxRowId: "row_v1", sandboxId: "sbx_v1" },
+      release: async () => {},
+    },
+  })),
 }));
 
 vi.mock("convex/browser", () => ({
@@ -61,7 +77,7 @@ vi.mock("../../../utils/org-model-config.js", () => ({
   }),
 }));
 vi.mock("../../../utils/chat-v2-orchestration.js", () => ({
-  prepareChatV2: async () => ({ allTools: {}, enhancedSystemPrompt: "system" }),
+  prepareChatV2: (options: Record<string, unknown>) => prepareChatV2Mock(options),
 }));
 vi.mock("../../../utils/resolve-turn-runtime.js", () => ({
   resolveTurnRuntime: async () => ({
@@ -79,19 +95,13 @@ vi.mock("../../../utils/harness/playground-box.js", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../../utils/harness/playground-box.js")
   >()),
-  acquirePlaygroundHarnessBox: async () => ({
-    ok: true,
-    box: {
-      binding: { sandboxRowId: "row_v1", sandboxId: "sbx_v1" },
-      release: async () => {},
-    },
-  }),
+  acquirePlaygroundHarnessBox: () => acquireBoxMock(),
 }));
 vi.mock("../../../services/environments/plugin-attribution.js", () => ({
   fetchPluginRuntimeAttribution: async () => null,
 }));
 vi.mock("../../../utils/analytics.js", () => ({
-  captureServerEvent: () => {},
+  captureServerEvent: captureServerEventMock,
 }));
 
 import chatSessions from "../chat-sessions.js";
@@ -101,6 +111,8 @@ import {
   __resetHostedModelCatalogForTests,
   __setHostedCatalogForTests,
 } from "../../../services/hosted-model-catalog.js";
+import { HarnessTurnRecord } from "../../../utils/harness/harness-turn-event.js";
+import type { TurnTiming } from "../../../utils/turn-timing.js";
 
 const PROJECT = "proj_a";
 const MODEL = "anthropic/claude-sonnet-5";
@@ -114,6 +126,7 @@ let leaseCount = 0;
 let ingest: () => Response;
 const ingestBodies: Array<Record<string, unknown>> = [];
 const releaseBodies: Array<Record<string, unknown>> = [];
+const unknownBodies: Array<Record<string, unknown>> = [];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -124,11 +137,19 @@ async function fakeConvex(input: RequestInfo | URL, init?: RequestInit) {
   if (url === `${CONVEX}/ingest-chat`) {
     ingestBodies.push(body);
     const response = ingest();
+    const receipt = response.ok
+      ? (await response.clone().json()) as { skipped?: boolean }
+      : undefined;
     // The commit rides the transcript's mutation: it lands only if the write
     // does, and only against the lease it names.
     const commit = body.harnessSessionCommit as
       { leaseId?: string } | undefined;
-    if (response.ok && commit?.leaseId && commit.leaseId === lane.lease) {
+    if (
+      response.ok &&
+      !receipt?.skipped &&
+      commit?.leaseId &&
+      commit.leaseId === lane.lease
+    ) {
       lane = { stateVersion: lane.stateVersion + 1 };
     }
     return response;
@@ -136,6 +157,10 @@ async function fakeConvex(input: RequestInfo | URL, init?: RequestInit) {
   if (url === `${CONVEX}/web/harness/session-state/release`) {
     releaseBodies.push(body);
     if (body.leaseId === lane.lease) lane = { stateVersion: lane.stateVersion };
+    return json({ ok: true });
+  }
+  if (url === `${CONVEX}/web/harness/session-state/unknown-result`) {
+    unknownBodies.push(body);
     return json({ ok: true });
   }
   if (url === "https://blob.test/messages") return json([]);
@@ -164,6 +189,7 @@ async function harnessTurn() {
     turnTrace: { turnId: "turn_1", spans: [] },
     usage: { inputTokens: 1, outputTokens: 2 },
     finishReason: "stop",
+    harnessRequestId: "request_1",
     harnessSessionCommit: {
       ownerType: "direct-chat",
       chatSessionId: "runtime-uuid",
@@ -213,6 +239,7 @@ beforeEach(() => {
   leaseCount = 0;
   ingestBodies.length = 0;
   releaseBodies.length = 0;
+  unknownBodies.length = 0;
   ingest = () => json({ version: 1, sessionId: "cs_1" });
   process.env.CONVEX_URL = CONVEX;
   process.env.CONVEX_HTTP_URL = CONVEX;
@@ -290,11 +317,45 @@ describe("a saved turn settles the harness lane", () => {
     });
     expect(lane).toEqual({ stateVersion: 1 });
     expect(releaseBodies).toEqual([]);
+    expect(unknownBodies).toEqual([]);
     await expectNextTurnRuns();
+  });
+
+  it("marks a duplicate transcript receipt unknown instead of committing the sidecar", async () => {
+    ingest = () =>
+      json({
+        version: 2,
+        skipped: true,
+        duplicateTurn: true,
+        sessionId: "cs_1",
+      });
+
+    const response = await send(firstTurn());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.persisted.outcome).toBe("duplicate");
+    expect(ingestBodies[0]?.harnessSessionCommit).toMatchObject({
+      leaseId: "lease_1",
+      expectedStateVersion: 0,
+    });
+    expect(lane).toEqual({ lease: "lease_1", stateVersion: 0 });
+    expect(releaseBodies).toEqual([]);
+    expect(unknownBodies).toEqual([
+      expect.objectContaining({
+        leaseId: "lease_1",
+        requestId: "request_1",
+        ownerType: "direct-chat",
+        chatSessionId: "runtime-uuid",
+        harnessId: "claude-code",
+        projectId: PROJECT,
+      }),
+    ]);
+    expect(unknownBodies[0]).not.toHaveProperty("turnId");
   });
 });
 
-describe("an unsaved turn releases the lane without committing", () => {
+describe("an unsaved turn keeps the lane fenced without committing", () => {
   it.each([
     ["a rejected write (4xx)", () => json({ error: "bad" }, 400)],
     [
@@ -315,17 +376,19 @@ describe("an unsaved turn releases the lane without committing", () => {
       // than that it failed; a retry with the same key must not run again.
       expect(response.status).toBe(200);
       expect(body.persisted.outcome).toBe("failed");
-      expect(releaseBodies).toEqual([
+      expect(releaseBodies).toEqual([]);
+      expect(unknownBodies).toEqual([
         expect.objectContaining({
           leaseId: "lease_1",
+          requestId: "request_1",
           ownerType: "direct-chat",
           chatSessionId: "runtime-uuid",
           harnessId: "claude-code",
           projectId: PROJECT,
         }),
       ]);
-      expect(lane).toEqual({ stateVersion: 0 });
-      await expectNextTurnRuns();
+      expect(unknownBodies[0]).not.toHaveProperty("turnId");
+      expect(lane).toEqual({ lease: "lease_1", stateVersion: 0 });
     },
     10_000,
   );
@@ -337,8 +400,110 @@ describe("an unsaved turn releases the lane without committing", () => {
 
     expect(response.status).toBe(500);
     expect(ingestBodies).toEqual([]);
-    expect(releaseBodies).toHaveLength(1);
-    expect(lane).toEqual({ stateVersion: 0 });
-    await expectNextTurnRuns();
+    expect(releaseBodies).toHaveLength(0);
+    expect(unknownBodies).toHaveLength(1);
+    expect(lane).toEqual({ lease: "lease_1", stateVersion: 0 });
+  });
+
+});
+
+describe("the harness turn's closing event", () => {
+  it("is recorded from the start of the request and reported as an API turn, first text included", async () => {
+    runUnifiedAssistantTurnMock.mockImplementationOnce(
+      async (opts: { turnTiming: TurnTiming }) => {
+        // What `runHarnessTurn` does with the route's recorder.
+        opts.turnTiming.markFirstText();
+        new HarnessTurnRecord(opts.turnTiming, "claude-code", false).close({
+          aborted: false,
+          completed: true,
+          bootstrap: "baked",
+        });
+        return harnessTurn();
+      },
+    );
+
+    const response = await send(firstTurn());
+
+    expect(response.status).toBe(200);
+    const sent = captureServerEventMock.mock.calls.filter(
+      ([, name]) => name === "harness_turn_completed",
+    );
+    expect(sent).toEqual([
+      [
+        expect.anything(),
+        "harness_turn_completed",
+        {
+          surface: "api",
+          harness_id: "claude-code",
+          outcome: "completed",
+          bootstrap: "baked",
+          first_text_ms: expect.any(Number),
+          box_wake_ms: expect.any(Number),
+        },
+      ],
+    ]);
+  });
+
+  it("counts creating or waking the conversation's box toward its box wake", async () => {
+    let acquiredIn = 0;
+    acquireBoxMock.mockImplementationOnce(async () => {
+      const startedAt = performance.now();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      acquiredIn = performance.now() - startedAt;
+      return {
+        ok: true,
+        box: {
+          binding: { sandboxRowId: "row_v1", sandboxId: "sbx_v1" },
+          release: async () => {},
+        },
+      };
+    });
+    runUnifiedAssistantTurnMock.mockImplementationOnce(
+      async (opts: { turnTiming: TurnTiming }) => {
+        new HarnessTurnRecord(opts.turnTiming, "claude-code", false).close({
+          aborted: false,
+          completed: true,
+          bootstrap: "baked",
+        });
+        return harnessTurn();
+      },
+    );
+
+    expect((await send(firstTurn())).status).toBe(200);
+    const [event] = captureServerEventMock.mock.calls
+      .filter(([, name]) => name === "harness_turn_completed")
+      .map(([, , properties]) => properties);
+    expect(acquiredIn).toBeGreaterThanOrEqual(25);
+    expect(event.box_wake_ms).toBeGreaterThanOrEqual(Math.floor(acquiredIn));
+  });
+});
+
+describe("the servers' instructions on a harness turn", () => {
+  it("are prepared for the harness and handed to its turn", async () => {
+    const response = await send(firstTurn());
+    expect(response.status).toBe(200);
+    expect(prepareChatV2Mock.mock.calls.at(-1)?.[0]).toMatchObject({
+      harness: "claude-code",
+    });
+    expect(runUnifiedAssistantTurnMock.mock.calls.at(-1)?.[0]).toMatchObject({
+      serverInstructions: "## docs\nSearch first.",
+    });
+  });
+
+  it("refuse a turn whose tool names the harness would merge, as web chat does", async () => {
+    const { HarnessToolNameCollisionError } = await import(
+      "../../../utils/harness/harness-tool-names.js"
+    );
+    prepareChatV2Mock.mockRejectedValueOnce(
+      new HarnessToolNameCollisionError([
+        { serverId: "srv", toolNames: ["a.b", "a_b"] },
+      ]),
+    );
+    const response = await send(firstTurn());
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.code).toBe("VALIDATION_ERROR");
+    expect(body.message).toContain("gives them the same name");
+    expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
   });
 });

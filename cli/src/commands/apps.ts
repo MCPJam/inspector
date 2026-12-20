@@ -9,7 +9,7 @@ import {
   reportReadiness,
   reportScore,
 } from "../lib/conformance-exit-code.js";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import {
   MCPAppsConformanceSuite,
   MCPAppsConformanceTest,
@@ -194,6 +194,17 @@ export function registerAppsCommands(program: Command): void {
         "--protocol-version <version>",
         "Pin the MCP protocol version for the conformance connection (e.g. 2026-07-28). HTTP targets only.",
       )
+      .addOption(
+        new Option(
+          "--fixture-tool <name>",
+          "Name of a UI tool that is safe to call with no arguments. Repeat for multiple. For tools that need arguments, use `apps conformance-suite`.",
+        )
+          .argParser((value: string, previous: string[] = []) => [
+            ...previous,
+            value,
+          ])
+          .default([]),
+      )
       .option("--upload", "Upload this suite's result into MCPJam run history")
       .option(
         "--require-upload",
@@ -218,7 +229,7 @@ export function registerAppsCommands(program: Command): void {
       ...config,
       __suppressTelemetry: true,
     });
-    captureConformanceRunEvent();
+    captureConformanceRunEvent("apps", "single");
     const result = await test.run();
 
     const outputResult = reporter
@@ -685,7 +696,7 @@ export function registerAppsCommands(program: Command): void {
         // The CLI counts the run itself, under its own opt-outs.
         __suppressTelemetry: true,
       });
-      captureConformanceRunEvent();
+      captureConformanceRunEvent("apps", "suite");
       const result = await suite.run();
 
       const outputResult = reporter

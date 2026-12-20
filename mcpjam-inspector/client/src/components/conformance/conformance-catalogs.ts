@@ -4,6 +4,7 @@
 import {
   APPS_CHECK_CATALOG,
   CHECK_ERAS,
+  checkRunsOnVersion,
   CONFORMANCE_CHECK_METADATA,
   MCP_APPS_CHECK_IDS,
   MCP_CHECK_IDS,
@@ -20,7 +21,7 @@ import {
   TASKS_READINESS_CATALOG,
   type OAuthConformanceCheckId,
 } from "@mcpjam/sdk/browser";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { TASK_ANSWERS_CHECK } from "@/shared/conformance-settings";
 import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { CatalogEntry } from "./ConformanceCheckRows";
@@ -33,10 +34,9 @@ import type { CatalogEntry } from "./ConformanceCheckRows";
  */
 export function protocolCatalog(pin: ProtocolVersionPin): CatalogEntry[] {
   const pinnedEra = pin === "auto" ? undefined : PROTOCOL_VERSION_ERAS[pin];
-  return MCP_CHECK_IDS.filter((id) => {
-    const eras = CHECK_ERAS[id] as readonly string[];
-    return pinnedEra === undefined || eras.includes(pinnedEra);
-  }).map((id) => {
+  return MCP_CHECK_IDS.filter(
+    (id) => pin === "auto" || checkRunsOnVersion(id, pin),
+  ).map((id) => {
     const eras = CHECK_ERAS[id] as readonly string[];
     return {
       id,
@@ -76,15 +76,23 @@ export const OAUTH_ADVICE_CATALOG: CatalogEntry[] = MCP_OAUTH_READINESS_IDS.map(
   (id) => ({ id, ...OAUTH_READINESS_CATALOG[id] }),
 );
 
-export const APPS_CATALOG: CatalogEntry[] = MCP_APPS_CHECK_IDS.map((id) => ({
-  id,
-  ...APPS_CHECK_CATALOG[id],
-}));
+// Catalog rows carry no spec link: `CatalogRow` builds it from the id and the
+// revision of the list it sits in (`ConformanceSourceVersion`), so a saved
+// run's rows and a pinned pre-run list link the pages they are graded against.
+export function appsCatalog(): CatalogEntry[] {
+  return MCP_APPS_CHECK_IDS.map((id) => ({
+    id,
+    ...APPS_CHECK_CATALOG[id],
+  }));
+}
 
-export const TASKS_CATALOG: CatalogEntry[] = MCP_TASKS_CHECK_IDS.map((id) => ({
-  id,
-  ...TASKS_CHECK_CATALOG[id],
-}));
+/** Every Tasks check, the update check included. */
+export function tasksCatalog(): CatalogEntry[] {
+  return MCP_TASKS_CHECK_IDS.map((id) => ({
+    id,
+    ...TASKS_CHECK_CATALOG[id],
+  }));
+}
 
 /**
  * The update acknowledgement check stays behind
@@ -97,21 +105,24 @@ export const useTasksUpdateCheckEnabled = () =>
 
 /** The Tasks checks a user can see and pick. */
 export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
+  const catalog = tasksCatalog();
   return updateCheck
-    ? TASKS_CATALOG
-    : TASKS_CATALOG.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
+    ? catalog
+    : catalog.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
 }
 
-// Only the post-flow checks have static identities. The authorization flow
+// Only the conformance checks have static identities. The authorization flow
 // steps themselves depend on the server's registration strategy and protocol
 // version, so they are discovered during the run rather than listed here.
-export const OAUTH_CATALOG: CatalogEntry[] = (
-  Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
-).map((id) => ({
-  id,
-  title: CONFORMANCE_CHECK_METADATA[id].title,
-  description: CONFORMANCE_CHECK_METADATA[id].summary,
-}));
+export function oauthCatalog() {
+  return (
+    Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
+  ).map((id) => ({
+    id,
+    title: CONFORMANCE_CHECK_METADATA[id].title,
+    description: CONFORMANCE_CHECK_METADATA[id].summary,
+  }));
+}
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */
 export function suiteCatalog(suiteKind: string): CatalogEntry[] {
@@ -119,11 +130,11 @@ export function suiteCatalog(suiteKind: string): CatalogEntry[] {
     case "protocol":
       return protocolCatalog("auto");
     case "apps":
-      return APPS_CATALOG;
+      return appsCatalog();
     case "tasks":
-      return TASKS_CATALOG;
+      return tasksCatalog();
     case "oauth":
-      return OAUTH_CATALOG;
+      return oauthCatalog();
     default:
       return [];
   }

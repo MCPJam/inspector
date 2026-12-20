@@ -30,7 +30,9 @@ import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { FinishReason, UIMessageChunk } from "ai";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { PersistedTurnTrace } from "./chat-ingestion.js";
+import { compactInventory, type ClaudeInventory } from "@/shared/claude-inventory";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import {
   getPromptMessageStartIndex,
   writeTraceEvent,
@@ -81,6 +83,8 @@ export interface StreamTurnDriverOptions {
   onStepFinish?: (event: StreamTurnStepFinish) => void;
   /** Harness turns only: the MCP route the turn ran on. */
   harnessMcpAtTurn?: HarnessMcpAtTurn;
+  /** The MCP event that started this turn, echoed on `turn_start`. */
+  event?: EventAtTurn;
 }
 
 /**
@@ -98,6 +102,7 @@ export class StreamTurnDriver {
   readonly traceBaseMs: number;
   readonly spans: EvalTraceSpan[];
   readonly harnessMcpAtTurn?: HarnessMcpAtTurn;
+  readonly event?: EventAtTurn;
 
   /** Cumulative per-turn usage (NOT per-step delta); set by the engine as the
    *  stream's `finish`/step usage settles. */
@@ -122,6 +127,7 @@ export class StreamTurnDriver {
     this.spans = opts.spans;
     this.onStepFinishCb = opts.onStepFinish;
     this.harnessMcpAtTurn = opts.harnessMcpAtTurn;
+    this.event = opts.event;
   }
 
   get traceStarted(): boolean {
@@ -142,6 +148,7 @@ export class StreamTurnDriver {
       startedAtMs: this.traceBaseMs,
       ...(this.engine ? { engine: this.engine } : {}),
       ...(this.harness ? { harness: this.harness } : {}),
+      ...(this.event ? { event: this.event } : {}),
     });
     this.started = true;
   }
@@ -226,13 +233,30 @@ export class StreamTurnDriver {
     });
   }
 
+  private claudeInventory?: ClaudeInventory;
+
+  publishClaudeInventory(writer: ChunkWriter, inventory: ClaudeInventory): void {
+    if (JSON.stringify(inventory) === JSON.stringify(this.claudeInventory)) return;
+    this.claudeInventory = inventory;
+    try {
+      writer.write({
+        type: "data-claudeInventory",
+        transient: true,
+        data: { turnId: this.turnId, claudeInventory: compactInventory(inventory) },
+      });
+    } catch {
+      logger.warn("[stream-turn-driver] inventory stream unavailable");
+    }
+  }
+
   /** Assemble the `PersistedTurnTrace` from the accumulated spans + usage. */
-  buildPersistedTrace(): PersistedTurnTrace {
+  buildPersistedTrace(endedAt?: number): PersistedTurnTrace {
     return {
+      ...(this.claudeInventory?.source === "local" ? { claudeInventory: this.claudeInventory } : {}),
       turnId: this.turnId,
       startedAt: this.traceBaseMs,
       promptIndex: this.promptIndex,
-      endedAt: Date.now(),
+      endedAt: endedAt ?? Date.now(),
       spans: [...this.spans],
       ...(this.usage ? { usage: this.usage } : {}),
       finishReason: this.finishReason,

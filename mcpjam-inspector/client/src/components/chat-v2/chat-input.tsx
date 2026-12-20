@@ -4,6 +4,7 @@ import {
   useComposerForms,
 } from "@/components/elicitation/composer-form-store";
 import { ComposerFormStatus } from "./chat-input/form-status";
+import { CancelSendingIcon } from "./cancel-sending-icon";
 import { pluginMentionToken } from "@/shared/plugin-mentions";
 import {
   scopedMentionToken,
@@ -24,18 +25,18 @@ import {
   useMemo,
   useEffect,
 } from "react";
-import { useSkillsEnabled } from "@/hooks/useSkillsEnabled";
 import type { SkillsSource } from "@/lib/apis/mcp-skills-api";
 import type {
   ChangeEvent,
   ClipboardEvent,
+  Dispatch,
   DragEvent,
   FormEvent,
   KeyboardEvent,
   ReactNode,
+  SetStateAction,
 } from "react";
 import { cn } from "@/lib/chat-utils";
-import { track } from "@/lib/analytics";
 import { Button } from "@mcpjam/design-system/button";
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { PromptsPopover } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
@@ -68,22 +69,18 @@ import {
 import {
   ModelSelector,
   type ModelSelectorEffortProps,
+  type ModelSelectorHarnessScope,
 } from "@/components/chat-v2/chat-input/model-selector";
 import { EffortControl } from "@/components/effort/effort-control";
 import { reasoningEffortDefaultForRow } from "@/lib/reasoning-effort-options";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
-import {
-  ClientSelector,
-  type ClientSelectorData,
-} from "@/components/chat-v2/chat-input/client-selector";
+import type { ClientSelectorData } from "@/components/chat-v2/chat-input/client-selector";
 import {
   ExecutionTargetChip,
   type ExecutionTargetChipData,
 } from "@/components/chat-v2/chat-input/execution-target-chip";
 import { ModelDefinition, ServerFormData } from "@/shared/types";
-import { AddServerModal } from "@/components/connection/AddServerModal";
 import type { ServerWithName } from "@/hooks/use-app-state";
-import { SystemPromptSelector } from "@/components/chat-v2/chat-input/system-prompt-selector";
 import { DEFAULT_SYSTEM_PROMPT } from "@/components/chat-v2/shared/chat-helpers";
 import { useTextareaCaretPosition } from "@/hooks/use-textarea-caret-position";
 import {
@@ -92,17 +89,6 @@ import {
   navigateInputHistory,
   type InputHistoryNavigation,
 } from "@/components/chat-v2/chat-input/input-history";
-import {
-  Context,
-  ContextTrigger,
-  ContextContent,
-  ContextContentHeader,
-  ContextContentBody,
-  ContextInputUsage,
-  ContextOutputUsage,
-  ContextMCPServerUsage,
-  ContextSystemPromptUsage,
-} from "@/components/chat-v2/chat-input/context";
 import {
   type MCPPromptResult,
   isMCPPromptsRequested,
@@ -120,13 +106,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@mcpjam/design-system/popover";
-import { ClientStylePillSelector } from "@/components/shared/ClientStylePillSelector";
 import {
   getScenarioHostFamily,
   type ScenarioHostStyle,
 } from "@/lib/scenario-client-style";
-import { useCreditBalance } from "@/hooks/useCreditBalance";
-import { authFetch } from "@/lib/session-token";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 
 const VOICE_TRANSCRIPTION_MODEL = "openai/whisper-1";
 // Sit just above the proxy/backend 55s ceiling so the client never gives up on
@@ -320,11 +305,17 @@ interface ChatInputProps {
   /** Why Send is off, shown in its tooltip (an out-of-credits model). */
   submitDisabledReason?: string;
   isLoading?: boolean;
+  /** A send is being prepared: Enter is refused and Send shows a spinner. */
+  isSubmitting?: boolean;
+  /** Cancels the send being prepared; without it the spinner is disabled. */
+  onCancelSubmit?: () => void;
   canStop?: boolean;
   placeholder?: string;
   className?: string;
   currentModel: ModelDefinition;
   availableModels: ModelDefinition[];
+  /** The client(s) the model runs on; see `ModelSelectorHarnessScope`. */
+  harnessScope: ModelSelectorHarnessScope;
   onModelChange: (
     model: ModelDefinition,
     options?: { userInitiated?: boolean },
@@ -382,9 +373,9 @@ interface ChatInputProps {
   systemPromptTokenCount?: number | null;
   systemPromptTokenCountLoading?: boolean;
   mcpPromptResults: MCPPromptResult[];
-  onChangeMcpPromptResults: (mcpPromptResults: MCPPromptResult[]) => void;
+  onChangeMcpPromptResults: Dispatch<SetStateAction<MCPPromptResult[]>>;
   skillResults: SkillResult[];
-  onChangeSkillResults: (skillResults: SkillResult[]) => void;
+  onChangeSkillResults: Dispatch<SetStateAction<SkillResult[]>>;
   /** File attachments for the message */
   fileAttachments?: FileAttachment[];
   /** Callback when file attachments change */
@@ -503,11 +494,14 @@ export function ChatInput({
   submitDisabled = false,
   submitDisabledReason,
   isLoading = false,
+  isSubmitting = false,
+  onCancelSubmit,
   canStop = false,
   placeholder = "Type your message...",
   className,
   currentModel,
   availableModels,
+  harnessScope,
   onModelChange,
   onModelSelectorOpenChange,
   multiModelEnabled = false,
@@ -585,7 +579,20 @@ export function ChatInput({
   //
   // Still gated behind the `skills-enabled` flag until QA completes. Memoized
   // so the popover's fetch effects don't re-run every render.
-  const skillsEnabled = useSkillsEnabled();
+  const {
+    authFetch,
+    telemetry: { track },
+    useCreditBalance,
+    useFeatureFlag,
+  } = useClientPageServices();
+  const skillsEnabled = useFeatureFlag("skills-enabled");
+  // Playground tools come only from the surface's devtools handle.
+  const devtools = useClientPageDevtools();
+  const ClientChip = devtools?.view("client-chip");
+  const ClientStylePills = devtools?.view("client-style-selector");
+  const SystemPrompt = devtools?.view("system-prompt");
+  const AddServer = devtools?.view("add-server");
+  const TokenPopover = devtools?.view("token-popover");
   // Skills over MCP (SEP-2640): the selected servers ARE the candidate
   // providers. `connected: true` because a server only reaches
   // `selectedServers` once it is attached to this turn; the API still answers
@@ -651,6 +658,18 @@ export function ChatInput({
   const transcriptionAbortRef = useRef<TranscriptionAbortState | null>(null);
   const mountedRef = useRef(true);
   const valueRef = useRef(value);
+  // The user's writes to the draft; a send's own trim is not one. A pick
+  // compares the count from its render with the latest.
+  const [writes, setWrites] = useState(0);
+  const writesRef = useRef(0);
+  const change = useCallback(
+    (next: string) => {
+      writesRef.current += 1;
+      setWrites(writesRef.current);
+      onChange(next);
+    },
+    [onChange],
+  );
   const [caretIndex, setCaretIndex] = useState(0);
   // Extension forms for this chat take the composer's place. The draft and
   // every composer control stay mounted (hidden) underneath and come back
@@ -712,7 +731,7 @@ export function ChatInput({
   const pickMentionPlugin = (plugin: MentionPlugin, token: MentionToken) => {
     if (!mentions) return;
     // The typed "@query" collapses to the plugin's "@" anchor.
-    onChange(value.slice(0, token.start) + "@" + value.slice(token.end));
+    change(value.slice(0, token.start) + "@" + value.slice(token.end));
     const caret = token.start + 1;
     setCaretIndex(caret);
     setMentionScope({ plugin, anchor: token.start, composer: mentions.scope });
@@ -729,10 +748,8 @@ export function ChatInput({
   const [voiceInputState, setVoiceInputState] =
     useState<VoiceInputState>("idle");
   const [voiceInputError, setVoiceInputError] = useState<string | null>(null);
-  const { balance: creditBalance } = useCreditBalance({ includeGuests: true });
-  const voiceSecondsRemaining = creditBalance
-    ? creditBalance.voiceSecondsRemaining
-    : null;
+  const creditBalance = useCreditBalance();
+  const voiceSecondsRemaining = creditBalance?.voiceSecondsRemaining;
   const voiceRecordingCapSeconds =
     voiceSecondsRemaining == null
       ? VOICE_GLOBAL_MAX_SECONDS
@@ -785,7 +802,11 @@ export function ChatInput({
     (environmentServers.length > 0 || environmentServersOverridden);
   const hasServerOptions = isEnvironmentServerMode
     ? environmentSectionVisible
-    : Boolean(onAddServer || hasServerRows || pluginServerRows.length > 0);
+    : Boolean(
+        (onAddServer && AddServer) ||
+          hasServerRows ||
+          pluginServerRows.length > 0,
+      );
   const showHostStyleSelectorControl =
     showHostStyleSelector &&
     Boolean(selectorHostStyle) &&
@@ -858,19 +879,25 @@ export function ChatInput({
     setCaretIndex(end);
   }, [moveCaretToEndTrigger]);
 
+  // Remove the "/" that opened the picker. A pick lands after its fetch: a
+  // send may have cleared the text before it, so the box ends with the
+  // click's text. A user edit or any other change leaves the box as it is.
+  const removeSlashTrigger = useCallback(() => {
+    const current = valueRef.current;
+    const trigger = value.slice(0, caretIndex).match(/\/\s*$/);
+    const end = current.length - (value.length - caretIndex);
+    const start = end - (trigger?.[0].length ?? 0);
+    const edited = writesRef.current !== writes;
+    if (!trigger || edited || !value.endsWith(current) || start < 0) return;
+    onChange(current.slice(0, start) + current.slice(end));
+  }, [value, caretIndex, writes, onChange]);
+
   const onMCPPromptSelected = useCallback(
     (mcpPromptResult: MCPPromptResult) => {
-      // Add the prompt result to the mcpPromptResults state
-      onChangeMcpPromptResults([...mcpPromptResults, mcpPromptResult]);
-
-      // Remove the "/" that triggered the popover
-      const textBeforeCaret = value.slice(0, caretIndex);
-      const textAfterCaret = value.slice(caretIndex);
-      const cleanedBefore = textBeforeCaret.replace(/\/\s*$/, "");
-      const newValue = cleanedBefore + textAfterCaret;
-      onChange(newValue);
+      onChangeMcpPromptResults((current) => [...current, mcpPromptResult]);
+      removeSlashTrigger();
     },
-    [value, caretIndex, onChange, mcpPromptResults, onChangeMcpPromptResults],
+    [onChangeMcpPromptResults, removeSlashTrigger],
   );
 
   const removeMCPPromptResult = (index: number) => {
@@ -1030,7 +1057,7 @@ export function ChatInput({
       const nextValue = mergeTranscriptIntoDraft(valueRef.current, transcript);
       if (nextValue === valueRef.current) return;
 
-      onChange(nextValue);
+      change(nextValue);
       valueRef.current = nextValue;
 
       requestAnimationFrame(() => {
@@ -1042,7 +1069,7 @@ export function ChatInput({
         setCaretIndex(end);
       });
     },
-    [onChange],
+    [change],
   );
 
   const transcribeAudio = useCallback(
@@ -1152,6 +1179,7 @@ export function ChatInput({
       }
     },
     [
+      authFetch,
       voiceInputAuthHeaders,
       voiceInputContext?.accessVersion,
       voiceInputContext?.scenarioId,
@@ -1330,6 +1358,7 @@ export function ChatInput({
     clearStopFallbackTimer,
     finalizeRecordedAudio,
     stopAudioStream,
+    track,
     voiceBudgetExhausted,
     voiceRecordingCapSeconds,
   ]);
@@ -1369,6 +1398,7 @@ export function ChatInput({
     clearStopFallbackTimer,
     finalizeRecordedAudio,
     stopAudioStream,
+    track,
   ]);
 
   const cancelVoiceInput = useCallback(() => {
@@ -1395,7 +1425,7 @@ export function ChatInput({
     setVoiceInputError(null);
     setVoiceInputState("idle");
     track("chat_voice_input_recording_canceled", { location: "chat_input" });
-  }, [clearRecordingCapTimer, clearStopFallbackTimer, stopAudioStream]);
+  }, [clearRecordingCapTimer, clearStopFallbackTimer, stopAudioStream, track]);
 
   useEffect(() => {
     if (voiceInputState !== "transcribing") return;
@@ -1428,17 +1458,10 @@ export function ChatInput({
 
   const onSkillSelected = useCallback(
     (skillResult: SkillResult) => {
-      // Add the skill result to the skillResults state
-      onChangeSkillResults([...skillResults, skillResult]);
-
-      // Remove the "/" that triggered the popover
-      const textBeforeCaret = value.slice(0, caretIndex);
-      const textAfterCaret = value.slice(caretIndex);
-      const cleanedBefore = textBeforeCaret.replace(/\/\s*$/, "");
-      const newValue = cleanedBefore + textAfterCaret;
-      onChange(newValue);
+      onChangeSkillResults((current) => [...current, skillResult]);
+      removeSlashTrigger();
     },
-    [value, caretIndex, onChange, skillResults, onChangeSkillResults],
+    [onChangeSkillResults, removeSlashTrigger],
   );
 
   const removeSkillResult = (index: number) => {
@@ -1510,7 +1533,7 @@ export function ChatInput({
           event.preventDefault();
           historyNavigationRef.current = next.navigation;
           if (next.value !== value) {
-            onChange(next.value);
+            change(next.value);
             // Land the caret at the end of the recalled text, where a terminal
             // leaves it — the next thing anyone does is keep typing. After the
             // controlled re-render, hence the frame.
@@ -1542,6 +1565,7 @@ export function ChatInput({
         disabled ||
         submitDisabled ||
         isLoading ||
+        isSubmitting ||
         canStop ||
         // While recording/transcribing the textarea shows a placeholder but
         // `value` still holds the draft — don't let Enter submit it behind the
@@ -1598,11 +1622,13 @@ export function ChatInput({
               skillResult={skillResult}
               skillsSource={skillsSource}
               onRemove={() => removeSkillResult(index)}
-              onUpdate={(updatedSkill) => {
-                const newSkillResults = [...skillResults];
-                newSkillResults[index] = updatedSkill;
-                onChangeSkillResults(newSkillResults);
-              }}
+              onUpdate={(updatedSkill) =>
+                onChangeSkillResults((current) =>
+                  current.map((skill) =>
+                    skill === skillResult ? updatedSkill : skill,
+                  ),
+                )
+              }
             />
           ))}
         </div>
@@ -1737,7 +1763,7 @@ export function ChatInput({
                       select: (selection, range) => {
                         mentions.select(selection, range);
                         setMentionScope(null);
-                        onChange(
+                        change(
                           value.slice(0, range.start) + value.slice(range.end),
                         );
                         setCaretIndex(range.start);
@@ -1874,7 +1900,7 @@ export function ChatInput({
             value={textareaDisplayValue}
             onChange={(e) => {
               if (voiceInputState !== "idle") return;
-              onChange(e.target.value);
+              change(e.target.value);
               setCaretIndex(e.target.selectionStart);
             }}
             onPaste={handlePaste}
@@ -2137,7 +2163,7 @@ export function ChatInput({
                               ))}
                             </div>
                           )}
-                        {!isEnvironmentServerMode && onAddServer && (
+                        {!isEnvironmentServerMode && onAddServer && AddServer && (
                           <button
                             type="button"
                             className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
@@ -2181,7 +2207,7 @@ export function ChatInput({
                         </button>
                       )}
 
-                      {!hideExecutionControls && <button
+                      {!hideExecutionControls && SystemPrompt && <button
                         type="button"
                         className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/60 cursor-pointer"
                         onClick={() => {
@@ -2193,7 +2219,9 @@ export function ChatInput({
                         System Prompt & Temperature
                       </button>}
 
-                      {!hideExecutionControls && onRequireToolApprovalChange && (
+                      {!hideExecutionControls &&
+                        onRequireToolApprovalChange &&
+                        devtools?.has("tool-approval-switch") && (
                         <div className="rounded-md px-2 py-2 hover:bg-muted/60">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 text-sm">
@@ -2210,13 +2238,15 @@ export function ChatInput({
                         </div>
                       )}
 
-                      {showHostStyleSelectorControl && selectorHostStyle && (
+                      {showHostStyleSelectorControl &&
+                        selectorHostStyle &&
+                        ClientStylePills && (
                         <div className="mt-1 border-t border-border/70 px-2 py-[5px]">
                           <div className="flex items-center justify-between gap-2">
                             <p className="shrink-0 text-[9px] font-medium text-muted-foreground uppercase tracking-[0.18em]">
                               Client Style
                             </p>
-                            <ClientStylePillSelector
+                            <ClientStylePills
                               className="w-[164px] shrink-0"
                               value={selectorHostStyle}
                               onValueChange={(nextStyle) =>
@@ -2230,11 +2260,14 @@ export function ChatInput({
                   </PopoverContent>
                 </Popover>
               )}
-              {!minimalMode && clientSelector ? (
-                <ClientSelector
+              {!minimalMode && clientSelector && ClientChip ? (
+                // No `onModelSelectorOpenChange`: that freezes the single vs
+                // Compare layout while open, so the first ticked client
+                // showed no panes until the popover closed. The selector
+                // stays open across the remount itself.
+                <ClientChip
                   {...clientSelector}
                   isLoading={isLoading}
-                  onOpenChange={onModelSelectorOpenChange}
                   themeMode={resolvedThemeMode}
                   modalThemeMode={globalThemeMode}
                 />
@@ -2259,6 +2292,7 @@ export function ChatInput({
                   respondToProviderTabIntent
                   onManageOrgProviders={onManageOrgProviders}
                   onAddProvider={null}
+                  harnessScope={harnessScope}
                   requireOrgKeys={requireOrgKeys}
                   {...modelEfforts}
                   // Servers attached means the turn can call tools.
@@ -2339,27 +2373,10 @@ export function ChatInput({
               )}
               {voiceInputState === "idle" &&
                 contextPopoverVisible &&
-                !hideContextPopover && (
-                  <Context
-                    usedTokens={tokenUsage?.totalTokens ?? 0}
-                    usage={
-                      tokenUsage && tokenUsage.totalTokens > 0
-                        ? {
-                            inputTokens: tokenUsage.inputTokens,
-                            outputTokens: tokenUsage.outputTokens,
-                            totalTokens: tokenUsage.totalTokens,
-                            inputTokenDetails: {
-                              noCacheTokens: undefined,
-                              cacheReadTokens: undefined,
-                              cacheWriteTokens: undefined,
-                            },
-                            outputTokenDetails: {
-                              textTokens: undefined,
-                              reasoningTokens: undefined,
-                            },
-                          }
-                        : undefined
-                    }
+                !hideContextPopover &&
+                TokenPopover && (
+                  <TokenPopover
+                    tokenUsage={tokenUsage}
                     modelId={`${currentModel.id}`}
                     selectedServers={selectedServers}
                     mcpToolsTokenCount={mcpToolsTokenCount}
@@ -2373,40 +2390,7 @@ export function ChatInput({
                       systemPromptTokenCountLoading
                     }
                     hasMessages={hasMessages}
-                  >
-                    <ContextTrigger />
-                    {/* Only render popover content when there's something to show */}
-                    {(hasMessages &&
-                      tokenUsage &&
-                      tokenUsage.totalTokens > 0) ||
-                    (systemPromptTokenCount && systemPromptTokenCount > 0) ||
-                    systemPromptTokenCountLoading ||
-                    (mcpToolsTokenCount &&
-                      Object.keys(mcpToolsTokenCount).length > 0) ||
-                    (mcpToolsTokenCountErrors &&
-                      Object.keys(mcpToolsTokenCountErrors).length > 0) ||
-                    mcpToolsTokenCountLoading ? (
-                      <ContextContent>
-                        {hasMessages &&
-                          tokenUsage &&
-                          tokenUsage.totalTokens > 0 && (
-                            <ContextContentHeader />
-                          )}
-                        <ContextContentBody>
-                          {hasMessages &&
-                            tokenUsage &&
-                            tokenUsage.totalTokens > 0 && (
-                              <>
-                                <ContextInputUsage />
-                                <ContextOutputUsage />
-                              </>
-                            )}
-                          <ContextSystemPromptUsage />
-                          <ContextMCPServerUsage />
-                        </ContextContentBody>
-                      </ContextContent>
-                    ) : null}
-                  </Context>
+                  />
                 )}
               {voiceInputState === "transcribing" ? (
                 <Tooltip>
@@ -2444,6 +2428,28 @@ export function ChatInput({
                     </TooltipTrigger>
                     <TooltipContent>Stop generating</TooltipContent>
                   </Tooltip>
+                ) : isSubmitting ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        size="icon"
+                        className={cn(
+                          "size-[34px] rounded-full transition-colors shadow-none",
+                          activeSubmitButtonClasses,
+                        )}
+                        aria-label="Cancel sending"
+                        disabled={!onCancelSubmit}
+                        onClick={() => {
+                          onCancelSubmit?.();
+                          textareaRef.current?.focus();
+                        }}
+                      >
+                        <CancelSendingIcon />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Cancel sending</TooltipContent>
+                  </Tooltip>
                 ) : (
                   <DisabledReasonTooltip
                     reason={submitDisabledReason}
@@ -2478,8 +2484,8 @@ export function ChatInput({
         </div>
       </form>
 
-      {onAddServer && (
-        <AddServerModal
+      {onAddServer && AddServer && (
+        <AddServer
           isOpen={addServerModalOpen}
           onClose={() => setAddServerModalOpen(false)}
           onSubmit={(formData) => {
@@ -2489,8 +2495,8 @@ export function ChatInput({
         />
       )}
 
-      {!minimalMode && !hideExecutionControls && (
-        <SystemPromptSelector
+      {!minimalMode && !hideExecutionControls && SystemPrompt && (
+        <SystemPrompt
           systemPrompt={systemPrompt || DEFAULT_SYSTEM_PROMPT}
           onSystemPromptChange={onSystemPromptChange}
           temperature={temperature}

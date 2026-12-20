@@ -5,10 +5,15 @@ import {
   TableHeader,
   TableRow,
 } from "@mcpjam/design-system/table";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { Trash2 } from "lucide-react";
+import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import { runClientIdentity } from "../evals/helpers";
+import { InfoHint } from "../evals/global-gates-info";
 import {
   resolveRunOrigin,
   resolveRunOriginDetail,
@@ -22,7 +27,10 @@ import {
   type RunGitMetadataValue,
 } from "../evals/run-git-metadata";
 import { projectRunRollup } from "../evals/project-run-suite-groups";
-import { runEffectiveOutcome } from "../evals/project-runs-table";
+import {
+  runEffectiveOutcome,
+  type RunOutcomeFields,
+} from "../evals/project-runs-table";
 import type { ProjectRunRow } from "../evals/project-runs-table";
 import type { ProjectRunHistoryDetail } from "../evals/use-project-run-history";
 import {
@@ -31,16 +39,23 @@ import {
 } from "./suite-detail-model";
 import { RunAccountCells } from "./run-account-facts";
 
+type HintedColumn = "Latency" | "Tokens" | "Calls";
+const isHintedColumn = (label: string): label is HintedColumn =>
+  label === "Latency" || label === "Tokens" || label === "Calls";
+
 export function EvaluateHistoryHeader({
   showSuite = false,
   showActions = false,
   showAccounts = false,
+  hints,
 }: {
   showSuite?: boolean;
   /** Adds the untitled last column that holds each row's delete button. */
   showActions?: boolean;
-  /** Adds "Ran as" and "Accounts", for runs that recorded their accounts. */
+  /** Adds "Account", for runs that recorded their accounts. */
   showAccounts?: boolean;
+  /** Text behind an ⓘ beside these column headers; absent renders none. */
+  hints?: Partial<Record<HintedColumn, string>>;
 }) {
   return (
     <TableHeader>
@@ -53,7 +68,7 @@ export function EvaluateHistoryHeader({
           "Result",
           "Rate",
           "Platform",
-          ...(showAccounts ? ["Ran as", "Accounts"] : []),
+          ...(showAccounts ? ["Account"] : []),
           "Commit",
           "Date",
           "Latency",
@@ -61,7 +76,19 @@ export function EvaluateHistoryHeader({
           "Calls",
         ].map((label) => (
           <TableHead key={label} className="whitespace-nowrap">
-            {label}
+            {isHintedColumn(label) && hints?.[label] ? (
+              <span className="inline-flex items-center gap-1">
+                {label}
+                <InfoHint
+                  label={`About ${label}`}
+                  className="border border-border bg-muted/50"
+                >
+                  {hints[label]}
+                </InfoHint>
+              </span>
+            ) : (
+              label
+            )}
           </TableHead>
         ))}
         {showActions && (
@@ -81,7 +108,7 @@ export function EvaluateHistoryHeader({
  * so a run that recorded `cancelled`, `timed_out` or `inconclusive` in its
  * `result` is reported as decided rather than as having no result at all.
  */
-export function historyResult(rows: readonly ProjectRunRow[]): string {
+export function historyResult(rows: readonly RunOutcomeFields[]): string {
   if (rows.length === 0) return "No result";
   const outcomes = rows.map(runEffectiveOutcome);
   if (outcomes.some((it) => it === "running" || it === "pending"))
@@ -159,6 +186,7 @@ export function EvaluateHistoryRowSkeleton({
 /** One row per launch, preserving fan-out client/model pairs and loaded-data gaps. */
 export function EvaluateHistoryRow({
   rows,
+  projectId,
   details,
   historyRows,
   hostNamesById,
@@ -171,6 +199,7 @@ export function EvaluateHistoryRow({
   highlighted = false,
 }: {
   rows: ProjectRunRow[];
+  projectId?: string | null;
   details: Map<string, ProjectRunHistoryDetail<EvalSuiteRunListItem>>;
   historyRows: Map<string, SuiteRunHistoryRow>;
   /** Current names for named hosts, so a renamed host is not shown stale. */
@@ -193,6 +222,7 @@ export function EvaluateHistoryRow({
   if (!representative) return null;
   const rollup = projectRunRollup(rows, details);
   const result = historyResult(rows);
+  const resultTone = result === "Passed" ? "passed" : result === "Failed" ? "failed" : "neutral";
   // Parsed once per row and carried: the dedup key and the chips below read
   // the same value rather than re-parsing the CI metadata.
   const commits: { row: ProjectRunRow; git: RunGitMetadataValue | null }[] = [
@@ -271,18 +301,7 @@ export function EvaluateHistoryRow({
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "whitespace-nowrap rounded px-1.5 py-1 text-[10px] font-semibold uppercase",
-              result === "Passed"
-                ? "bg-success/15 text-foreground"
-                : result === "Failed"
-                  ? "bg-destructive/10 text-destructive"
-                  : "bg-muted text-muted-foreground",
-            )}
-          >
-            {result}
-          </span>
+          <ResultBadge tone={resultTone}>{result}</ResultBadge>
         </div>
       </TableCell>
       <TableCell
@@ -363,21 +382,32 @@ export function EvaluateHistoryRow({
       </TableCell>
       {showActions && (
         <TableCell className="w-px pr-3">
-          {onDelete ? (
-            <button
-              type="button"
-              // The row itself opens the run; the button must not.
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete();
-              }}
-              title="Delete run"
-              aria-label={`Delete run #${representative.runNumber}`}
-              className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive"
-            >
-              <Trash2 className="size-3.5" />
-            </button>
-          ) : null}
+          <ProjectLinkRowActions
+            target={{
+              projectId: onOpen
+                ? (representative.runSummary?.projectId ?? projectId)
+                : null,
+              resourceType: "eval run",
+              resourceName: [
+                representative.suiteName,
+                `Run #${representative.runNumber}`,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              path: buildEvaluatePath({
+                type: "run-detail",
+                suiteId: representative.suiteId,
+                runId: representative._id,
+              }),
+            }}
+          >
+            {onDelete && (
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 aria-hidden />
+                Delete run
+              </DropdownMenuItem>
+            )}
+          </ProjectLinkRowActions>
         </TableCell>
       )}
     </TableRow>

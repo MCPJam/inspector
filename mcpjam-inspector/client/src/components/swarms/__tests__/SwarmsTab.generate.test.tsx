@@ -3,12 +3,15 @@
  * ordinary mutations, partial-journey-failure copy, and inline quota (429)
  * rendering.
  */
+import { ConvexError } from "convex/values";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -204,17 +207,17 @@ beforeEach(() => {
   ]);
 });
 
-function openGeneratePersona() {
+async function openGeneratePersona() {
   render(<SwarmsTab projectId="proj-1" isAuthenticated />);
   openPersonasTab();
-  fireEvent.click(
-    screen.getByRole("button", { name: /generate persona with ai/i }),
-  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Persona actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Generate persona" }));
 }
 
 describe("SwarmsTab — generate persona", () => {
   it("opens ready to submit", async () => {
-    openGeneratePersona();
+    await openGeneratePersona();
 
     await waitFor(() => {
       expect(
@@ -229,7 +232,7 @@ describe("SwarmsTab — generate persona", () => {
       journeys: [{ name: "J1", goal: "goal one" }, { goal: "goal two" }],
     });
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -272,12 +275,10 @@ describe("SwarmsTab — generate persona", () => {
     expect(secondCall.name).toBeUndefined();
     expect(secondCall.goal).toBe("goal two");
 
-    // The generated persona must also be SELECTED — the detail header renders
-    // the selected persona's name, so a regression dropping onPersonaCreated
-    // would leave "Persona One" selected and fail here.
-    await waitFor(() => {
-      expect(screen.getAllByText("Curious Newcomer").length).toBeGreaterThan(1);
-    });
+    // Creating from the generator must also select the generated persona.
+    expect(
+      await screen.findByRole("button", { name: "Switch persona: Curious Newcomer" }),
+    ).toBeVisible();
 
     // Forwards the dialog's grounding + count to the backend.
     expect(generatePersonaMock).toHaveBeenCalledWith(
@@ -298,7 +299,7 @@ describe("SwarmsTab — generate persona", () => {
       .mockResolvedValueOnce({ _id: "journey-1" })
       .mockRejectedValueOnce(new Error("nope"));
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -315,7 +316,7 @@ describe("SwarmsTab — generate persona", () => {
     });
     createJourneyMutation.mockRejectedValue(new Error("Environment not found"));
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     // No "0 of 2" success toast — the dialog stays open and says why.
@@ -348,7 +349,7 @@ describe("SwarmsTab — generate persona", () => {
       journeys: [],
     });
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     const alert = await screen.findByRole("alert");
@@ -358,12 +359,12 @@ describe("SwarmsTab — generate persona", () => {
     expect(toastMock.success).not.toHaveBeenCalled();
   });
 
-  it("names the servers field, and says what the pick is for", () => {
+  it("names the servers field, and says what the pick is for", async () => {
     // Without the association a screen reader announces the trigger's VALUE
     // with no field name, while the caption sits right above it. And the line
     // under the field is the only place left that says why the pick matters —
     // it came off the old picker's tooltip, which went with the picker.
-    openGeneratePersona();
+    await openGeneratePersona();
 
     expect(screen.getByLabelText("Servers")).toBe(
       screen.getByTestId("generate-server-picker"),
@@ -385,7 +386,7 @@ describe("SwarmsTab — generate persona", () => {
         }),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
     await waitFor(() => {
       expect(generatePersonaMock).toHaveBeenCalledTimes(1);
@@ -419,7 +420,7 @@ describe("SwarmsTab — generate persona", () => {
       () => new Promise((resolve) => (release = resolve)),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
 
     const submit = screen.getByRole("button", { name: /generate persona/i });
     // Two clicks with no render in between: `pending` has not committed yet,
@@ -442,7 +443,7 @@ describe("SwarmsTab — generate persona", () => {
       new SwarmGenerateError(429, "You've hit your usage limit for today."),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     const alert = await screen.findByRole("alert");
@@ -468,7 +469,7 @@ describe("SwarmsTab — generate persona", () => {
       ),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => expect(generatePersonaMock).toHaveBeenCalledTimes(1));
@@ -479,6 +480,43 @@ describe("SwarmsTab — generate persona", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(createPersonaMutation).not.toHaveBeenCalled();
+  });
+
+  it("shows readable inline copy for ConvexError and plain server errors after generating", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "Generated", role: "Analyst" },
+      journeys: [{ goal: "Check invoices" }],
+    });
+    createPersonaMutation.mockRejectedValueOnce(
+      new ConvexError("This project has reached its persona limit"),
+    );
+
+    await openGeneratePersona();
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    const convexAlert = await screen.findByRole("alert");
+    expect(convexAlert).toHaveTextContent(
+      "This project has reached its persona limit",
+    );
+    expect(convexAlert.textContent).not.toContain("[CONVEX");
+    expect(convexAlert.textContent).not.toContain("Called by client");
+
+    createPersonaMutation.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:createPersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).not.toHaveTextContent(
+        "This project has reached its persona limit",
+      );
+    });
+    const serverAlert = screen.getByRole("alert");
+    expect(serverAlert.textContent).not.toContain("[CONVEX");
+    expect(serverAlert.textContent).not.toContain("Called by client");
+    expect(serverAlert.textContent).not.toMatch(/\b[45]\d{2}\b/);
   });
 });
 
@@ -592,5 +630,51 @@ describe("GenerateSwarmDialog — latch release on early rejection", () => {
     await waitFor(() => {
       expect(generatePersonaMock).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("punctuates ConvexError and plain server reasons when generated goals fail to save", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "P", role: "R" },
+      journeys: [{ goal: "goal one" }],
+    });
+
+    const convexReject = vi
+      .fn()
+      .mockRejectedValue(new ConvexError('Environment "Staging" is archived'));
+    const { unmount } = render(
+      <GenerateSwarmDialog
+        {...baseProps}
+        personaCount={1}
+        onCreateJourney={convexReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+    const convexAlert = await screen.findByRole("alert");
+    expect(convexAlert).toHaveTextContent(
+      'Created the persona, but no goals could be saved. Environment "Staging" is archived. Close this dialog and use Generate goals on the new persona to retry.',
+    );
+    unmount();
+
+    const serverReject = vi
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          "[CONVEX M(journeys:createJourney)] [Request ID: da0bbc6cf9261481] Server Error\nCalled by client",
+        ),
+      );
+    render(
+      <GenerateSwarmDialog
+        {...baseProps}
+        personaCount={1}
+        onCreateJourney={serverReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+    const serverAlert = await screen.findByRole("alert");
+    expect(serverAlert).toHaveTextContent(
+      "Created the persona, but no goals could be saved. Something went wrong (ref da0bbc6cf9261481). Close this dialog and use Generate goals on the new persona to retry.",
+    );
+    expect(serverAlert.textContent).not.toContain("[CONVEX");
+    expect(serverAlert.textContent).not.toContain("Called by client");
   });
 });

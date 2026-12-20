@@ -2,16 +2,21 @@ import type { HarnessV1 } from "@ai-sdk/harness";
 import { createRetainedBridgeHarness } from "../codex-appserver/codex-appserver-harness.js";
 import type { HarnessMcpJson } from "../mcp-config.js";
 import { bootstrapFiles } from "./generated/bootstrap.js";
+import { COPILOT_BOOTSTRAP_COMMANDS, COPILOT_BOOTSTRAP_DIR } from "./bootstrap-recipe.js";
+import { patchCopilotRelayResume } from "./relay-resume.js";
 
 const harnessId = "copilot-cli";
-const bootstrapDir = ".harness-bootstrap/copilot-cli";
+const bootstrapDir = COPILOT_BOOTSTRAP_DIR;
 
 export function createCopilotCli(settings: {
   model: string;
   startupTimeoutMs?: number;
   auth: Readonly<Record<string, string>>;
-  /** Forwarded servers the CLI's own MCP client dials. */
+  /** MCPJam proxy or forwarder endpoints the CLI's own MCP client dials. */
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
+  /** Proxy receipts or forwarded results need the runtime's tool call id. */
+  correlateNativeMcp?: boolean;
+  caseApprovalTools?: Record<string, readonly string[]>;
 }) {
   return createRetainedBridgeHarness(settings, {
     id: harnessId,
@@ -23,17 +28,9 @@ export function createCopilotCli(settings: {
       bootstrapDir,
       files: Object.entries(bootstrapFiles).map(([name, content]) => ({
         path: `${bootstrapDir}/${name}`,
-        content,
+        content: name === "bridge.mjs" ? patchCopilotRelayResume(content) : content,
       })),
-      commands: [
-        {
-          command:
-            "pnpm install --frozen-lockfile --ignore-scripts --store-dir .pnpm-store",
-        },
-        {
-          command: "node node_modules/@github/copilot/npm-loader.js --version",
-        },
-      ],
+      commands: COPILOT_BOOTSTRAP_COMMANDS.map((command) => ({ command })),
     }),
   });
 }
@@ -41,8 +38,10 @@ export function createCopilotCli(settings: {
 /**
  * A live Copilot session keeps the MCP headers it started with (measured on
  * 1.0.92: restarting a server with a new config reuses the old headers), so a
- * paused forwarded turn cannot take the grant its continuation mints. New
- * turns resume the session with fresh headers and are unaffected.
+ * paused turn cannot take credentials its continuation mints: a forwarded
+ * turn's grant, or a proxy token bound to the paused turn's lease. A chat
+ * lane's session envelopes stay valid and relay-backed proxies rotate behind
+ * a stable loopback URL. Other paused turns cannot safely be continued.
  */
 export function refuseForwardedContinuation<T extends HarnessV1>(
   runtime: T,

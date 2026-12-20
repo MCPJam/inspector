@@ -1,8 +1,19 @@
+import { swarmApprovalEvidence, type SwarmApprovalEvidence } from "./swarm-approval-evidence";
 import type { PluginWorkspaceRecording } from "./plugin-workspace-recording";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 import type { PromptTurnToolCall } from "./steps";
 import type { PredicateResult } from "@mcpjam/sdk/predicates";
+import {
+  parseModelCallCostEvidence,
+  type McpCallSpanFields,
+  type ModelCallCostEvidence,
+} from "@mcpjam/sdk/browser";
+import { parseSpanCallId } from "./span-call-id";
+import type { ToolSkillSpanField } from "./tool-skill";
+import { harnessFirstRequestZ, type HarnessModelRequestReceipt } from "./harness-model-request";
+
+export { createOffsetInterval, msOffsetFromRunStart, normalizeSpanInterval } from "./eval-trace-timing";
 
 /** Persisted eval trace span categories (Convex: use the same literals in traceSpanValidator). */
 export type EvalTraceSpanCategory =
@@ -29,8 +40,17 @@ export type EvalTraceSpan = {
   connectionId?: string;
   modelId?: string;
   inputTokens?: number;
+  harnessFirstRequest?: HarnessModelRequestReceipt | null;
   outputTokens?: number;
   totalTokens?: number;
+  /**
+   * What this provider call cost, priced once at capture and never re-priced
+   * on read. Set on `llm` spans only: the step span repeats the call's tokens,
+   * and a cost on both would count the call twice in every rollup.
+   */
+  cost?: ModelCallCostEvidence;
+  /** The local org usage writeback's `requestId` for this llm call: see `span-call-id.ts`. */
+  callId?: string;
   /** Inclusive index of the first related trace message in the stored blob. */
   messageStartIndex?: number;
   /** Inclusive index of the last related trace message in the stored blob. */
@@ -51,15 +71,18 @@ export type EvalTraceSpan = {
   responseTimestamp?: string;
   /** Time to first streamed chunk, ms. OTel `gen_ai.response.time_to_first_chunk` (seconds — export as ttfcMs/1000). Undefined on non-streaming paths; advisory only. */
   ttfcMs?: number;
+  /** Compatibility renames for the tools offered on this model call. */
+  toolRenames?: Array<{
+    originalName: string;
+    modelName: string;
+    registeredName?: string;
+    reasons?: string[];
+  }>;
   // ── MCP error metadata (tool spans) ──
   /**
-   * MCP-layer error code from a failed `tools/call` (negative integer). Covers
-   * both server JSON-RPC error responses (e.g. -32602 invalid params) and
-   * SDK-local lifecycle failures (-32001 request timeout, -32000 connection
-   * closed) — we can't distinguish source by code, so the UI labels it
-   * neutrally as an "MCP error" rather than claiming the server returned it.
-   * Absent for `isError: true` domain errors (no code per spec). See
-   * `mcpErrorCodeLabel`.
+   * The JSON-RPC code a failed `tools/call` raised (negative integer), the
+   * server's or MCPJam's client's own; `errorSource` says which. Absent for an
+   * `isError` result, a timeout and a closed connection. See `mcpErrorCodeLabel`.
    */
   mcpErrorCode?: number;
   // ── Harness evidence provenance (tool spans on harness runs) ──
@@ -96,19 +119,17 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
-};
+  /** MCPJam refused the call because no one could approve it: not the server's answer. */
+  clientDenial?: "refused";
+  /** Inspector recorded a client refusal at the approval gate. */
+  clientRefused?: true;
+} & SwarmApprovalEvidence & McpCallSpanFields &
+  ToolSkillSpanField;
 
 /**
- * Error-code names. Source of truth = the MCP SDK `ErrorCode` enum
- * (@modelcontextprotocol/sdk types.ts). Of these:
- *   - -32700/-32600/-32601/-32602/-32603 are JSON-RPC 2.0 spec standard errors
- *     (MCP is built on JSON-RPC 2.0, so it inherits them);
- *   - -32000 (connection closed), -32001 (request timeout), -32042 (url
- *     elicitation required) are MCP-SDK additions, NOT the JSON-RPC spec.
- *     -32000/-32001 are client-side transport/lifecycle conditions, not server
- *     faults.
- * Unmapped codes fall back to the raw number (see mcpErrorCodeLabel), so this
- * map drifting behind the SDK degrades to "show the code", never a wrong name.
+ * Error-code names, from the MCP SDK's `ErrorCode` enum: -32700 to -32603 are
+ * JSON-RPC 2.0's own, the rest MCP's. Unmapped codes fall back to the raw
+ * number (see mcpErrorCodeLabel), so drift degrades to "show the code".
  */
 const MCP_ERROR_CODE_NAMES: Record<number, string> = {
   [-32700]: "Parse error",
@@ -185,10 +206,7 @@ export const OTEL_ATTR = {
   modelId: "gen_ai.request.model",
   inputTokens: "gen_ai.usage.input_tokens",
   outputTokens: "gen_ai.usage.output_tokens",
-  // MCP tool-span fields. `rpc.response.status_code` (string at export) applies
-  // to genuine JSON-RPC *responses*; SDK-local codes (-32000/-32001) are
-  // transport/lifecycle errors and would map to span status / error.type
-  // instead. The exporter (deferred) must branch on that.
+  // The backend exports it only when the server sent the code.
   mcpErrorCode: "rpc.response.status_code",
 } as const;
 
@@ -302,12 +320,15 @@ export type EvalTraceBrowserAction =
   | "wait";
 
 export type EvalTraceBrowserStepNote =
-  "no_rendered_widget" | "step_budget_exceeded" | "screenshot_budget_exceeded";
+  "no_rendered_widget" | "step_budget_exceeded" | "screenshot_budget_exceeded" | "outside_app";
 
+// `outside_app` (the run page refused a model action outside its App) is accepted by
+// the backend from HARN-266's backend PR, MCPJam/mcpjam-backend#3762, which ships first.
 const EVAL_TRACE_BROWSER_STEP_NOTES: ReadonlySet<string> = new Set([
   "no_rendered_widget",
   "step_budget_exceeded",
   "screenshot_budget_exceeded",
+  "outside_app",
 ]);
 
 /**
@@ -326,14 +347,16 @@ export function isEvalTraceBrowserStepNote(
 export type EvalTraceWidgetToolCall = {
   name: string;
   args: unknown; // sanitized at the boundary; sanitizer handles `$`-keys
+  /** False when the call threw (`error`) or its result has `isError: true`. */
   ok: boolean;
   error?: string;
   elapsedMs: number;
   /**
-   * Raw MCP `CallToolResult` the server returned (success path only), so the
-   * Chat tab can render the widget call's output as an app-attributed card.
-   * Sanitized at the trace boundary like `args` (`$`-key escaping). Absent on
-   * the error path and on legacy runs recorded before this field existed.
+   * Raw MCP `CallToolResult` the server returned, one with `isError: true`
+   * included, so the Chat tab can render the widget call's output as an
+   * app-attributed card. Sanitized at the trace boundary like `args` (`$`-key
+   * escaping). Absent when the call threw and on legacy runs recorded before
+   * this field existed.
    */
   result?: unknown;
   /**
@@ -382,6 +405,8 @@ export type EvalTraceScriptedAssertion = {
 };
 
 export type RunnerBrowserInteractionStep = {
+  actor?: "model" | "persona" | "scripted";
+  target?: { role: string; name: string; scope?: "host" };
   pluginWorkspace?: PluginWorkspaceRecording;
   toolCallId: string;
   stepIndex: number; // monotonic per (toolCallId), stamped by the runner
@@ -539,10 +564,11 @@ export type EvalTraceBrowserInteractionStepView = {
  * `source` says which recorder made it, because the two differ in ways a
  * reader can see: the widget harness records the local Chromium context to a
  * `.webm`, the hosted daemon grabs the whole X display to an MP4 at a fixed
- * rate.
+ * rate, and a web client eval records the vendor's own window (Claude web,
+ * ChatGPT web) from a CDP screencast to a variable-rate MP4.
  */
 export type EvalTraceVideoMeta = {
-  source: "hosted" | "widget";
+  source: "hosted" | "widget" | "vendor";
   /** Frames per second the recorder was asked for (not the written rate). */
   fps?: number;
   durationMs?: number;
@@ -589,8 +615,14 @@ export const evalTraceSpanZ = z.object({
   connectionId: z.string().optional(),
   modelId: z.string().optional(),
   inputTokens: z.number().optional(),
+  harnessFirstRequest: harnessFirstRequestZ,
   outputTokens: z.number().optional(),
   totalTokens: z.number().optional(),
+  // A malformed cost is dropped and the span kept: hydration drops spans that
+  // fail, and a bad price record must not hide the call it describes.
+  cost: z.unknown().transform(parseModelCallCostEvidence).optional(),
+  // Same rule: an invalid call id is dropped and the span kept.
+  callId: z.unknown().transform(parseSpanCallId).optional(),
   messageStartIndex: z.number().optional(),
   messageEndIndex: z.number().optional(),
   // GenAI harness metadata — see EvalTraceSpan + OTEL_ATTR.
@@ -599,8 +631,28 @@ export const evalTraceSpanZ = z.object({
   responseId: z.string().optional(),
   responseTimestamp: z.string().optional(),
   ttfcMs: z.number().optional(),
+  toolRenames: z.array(z.object({
+    originalName: z.string(),
+    modelName: z.string(),
+    registeredName: z.string().optional(),
+    reasons: z.array(z.string()).optional(),
+  })).optional(),
   // MCP server-contract metadata (tool spans).
   mcpErrorCode: z.number().optional(),
+  // Kept so the timeline can leave out a resumed call's row; a malformed one
+  // is dropped and the span kept.
+  pause: z
+    .object({
+      reason: z.enum(["approval", "question", "sign_in", "scope_step_up"]),
+      paused: z.literal(true).optional(),
+      resumed: z.literal(true).optional(),
+      waitMs: z.number().optional(),
+    })
+    .optional()
+    .catch(undefined),
+  clientDenial: z.literal("refused").optional().catch(undefined),
+  ...swarmApprovalEvidence.shape,
+  clientRefused: z.literal(true).optional().catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z
     .union([
@@ -685,7 +737,7 @@ const evalTraceWidgetSnapshotZ = z.object({
 });
 
 export const evalTraceVideoMetaZ = z.object({
-  source: z.enum(["hosted", "widget"]),
+  source: z.enum(["hosted", "widget", "vendor"]),
   fps: z.number().optional(),
   durationMs: z.number().optional(),
   distinctFrames: z.number().optional(),
@@ -701,32 +753,6 @@ export const evalTraceBlobV1Z = z.object({
   videoBlobId: z.string().optional(),
   videoMeta: evalTraceVideoMetaZ.optional(),
 });
-
-export function msOffsetFromRunStart(
-  runStartedAt: number,
-  absoluteMs: number,
-): number {
-  return absoluteMs - runStartedAt;
-}
-
-export function normalizeSpanInterval(
-  startMs: number,
-  endMs: number,
-): { startMs: number; endMs: number } {
-  if (endMs <= startMs) return { startMs, endMs: startMs + 1 };
-  return { startMs, endMs };
-}
-
-export function createOffsetInterval(
-  runStartedAt: number,
-  startAbs: number,
-  endAbs: number,
-): { startMs: number; endMs: number } {
-  return normalizeSpanInterval(
-    msOffsetFromRunStart(runStartedAt, startAbs),
-    msOffsetFromRunStart(runStartedAt, endAbs),
-  );
-}
 
 function messageDedupeKey(message: ModelMessage): string {
   const id = (message as { id?: string }).id;

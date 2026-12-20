@@ -17,6 +17,15 @@ import {
 } from "./composer-form-store";
 import { ComposerFormCard, type ComposerFormAction } from "./ComposerFormCard";
 import {
+  formChoice,
+  observeExtensionOperation,
+  type ExtensionOperationProfile,
+} from "@/lib/extension-operation-health";
+import {
+  useClientPageServices,
+  type TelemetrySink,
+} from "@/components/client-workspace/client-page-services";
+import {
   compileComposerForm,
   logComposerFormDiagnostics,
 } from "./form-diagnostics";
@@ -131,8 +140,16 @@ function asSchemaObject(value: unknown): Record<string, unknown> | undefined {
  * cancel are RESPONSES (an `ElicitResult`), not withdrawals: they are collected
  * like any other answer and sent back so the server can drive the next leg.
  */
-export function HostedMrtrHost() {
+export function HostedMrtrHost({
+  hostProfile,
+}: {
+  /** The client profile for a round enqueued without one. Chat, App and
+   * Settings rounds stamp their own, so a compare lane's round keeps its
+   * lane's profile. */
+  hostProfile?: ExtensionOperationProfile;
+} = {}) {
   const isPrimary = useIsPrimaryHostedMrtrHost();
+  const { telemetry } = useClientPageServices();
   const rounds = useHostedMrtrStore((s) => s.rounds);
   const responding = useHostedMrtrStore((s) => s.responding);
   const collection = useHostedMrtrStore((s) => s.collection);
@@ -173,7 +190,11 @@ export function HostedMrtrHost() {
 
   if (!isPrimary) return null;
   const cards = composerRounds.map((round) => (
-    <ComposerMrtrRound key={round.key} round={round} />
+    <ComposerMrtrRound
+      key={round.key}
+      round={round}
+      hostProfile={hostProfile}
+    />
   ));
   if (!activeRound || !current) return cards.length ? <>{cards}</> : null;
 
@@ -195,7 +216,9 @@ export function HostedMrtrHost() {
     // KEEPS the round mounted so the user can retry. Owned plugin editors handle
     // rejection themselves; ordinary dialogs keep their existing error path.
     try {
-      await submit(activeRound.key, next);
+      await (activeRound.pluginFormProfile
+        ? answerPluginRound(activeRound, next, answer.action, hostProfile, telemetry)
+        : submit(activeRound.key, next));
     } catch (err) {
       if (activeRound.pluginFormProfile) throw err;
       console.error(
@@ -338,6 +361,29 @@ export function HostedMrtrHost() {
   );
 }
 
+/**
+ * Sends a plugin form round's answers. The person waits only for the send;
+ * its outcome is recorded once the server applied the answer.
+ */
+function answerPluginRound(
+  round: HostedMrtrRound,
+  responses: Record<string, MrtrElicitationResponse>,
+  action: "accept" | "decline" | "cancel",
+  hostProfile: ExtensionOperationProfile | undefined,
+  telemetry: TelemetrySink,
+) {
+  return observeExtensionOperation(
+    {
+      operation: "form_response",
+      profile: round.hostProfile ?? hostProfile,
+      choice: formChoice(action),
+      applied: (sent) => sent?.applied,
+      telemetry,
+    },
+    () => useHostedMrtrStore.getState().submit(round.key, responses),
+  );
+}
+
 /** Owned plugin rounds the composer can present: forms with a chat scope. */
 function isComposerPluginRound(round: HostedMrtrRound) {
   return (
@@ -353,9 +399,16 @@ function isComposerPluginRound(round: HostedMrtrRound) {
  * collected one card at a time and submitted together; × answers `cancel` for
  * the rest of the round.
  */
-function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
+function ComposerMrtrRound({
+  round,
+  hostProfile,
+}: {
+  round: HostedMrtrRound;
+  hostProfile?: ExtensionOperationProfile;
+}) {
   const scope = round.pluginFormServiceScope!;
   const serverName = round.serverName?.trim() || round.serverId;
+  const { telemetry } = useClientPageServices();
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<
     Record<string, MrtrElicitationResponse>
@@ -399,7 +452,7 @@ function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
       }
     }
     // A rejected submit keeps the round (and the card) for a retry.
-    await useHostedMrtrStore.getState().submit(round.key, next);
+    await answerPluginRound(round, next, action, hostProfile, telemetry);
   };
   const profile: PluginFormProfile = {
     ...round.pluginFormProfile!,

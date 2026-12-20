@@ -466,6 +466,22 @@ describe("classifyEvalInfraError — harness producers", () => {
         httpStatus: 429,
       }),
     ).toMatchObject({ class: "account_limit", layer: "platform" });
+    // The Free native harness trial, refused at the lease or before the
+    // computer boots: an account limit no retry lifts.
+    expect(
+      classifyEvalInfraError({
+        source: "platform_setup",
+        code: "native_harness_trial_exhausted",
+        httpStatus: 403,
+      }),
+    ).toMatchObject({ class: "account_limit", layer: "platform", retryable: false });
+    expect(
+      classifyEvalInfraError({
+        source: "sandbox_setup",
+        code: "native_harness_trial_exhausted",
+        httpStatus: 409,
+      }),
+    ).toMatchObject({ class: "account_limit", retryable: false });
     // A box that is gone is the sandbox layer whoever reported it.
     expect(
       classifyEvalInfraError({
@@ -773,5 +789,100 @@ describe("resolveIterationInfraError", () => {
         "platform",
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("classifyEvalInfraError — a provider that will not take payment (402)", () => {
+  // OpenRouter answers 402 when the account paying for the call is short,
+  // including "This request would exceed your available credits given your
+  // current in-flight requests". The server under test never sees the call.
+  it("is our provider account on our platform endpoint: provider_unavailable, retried", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "backend_model",
+        endpoint: "platform",
+        code: "provider_error",
+        httpStatus: 402,
+      }),
+    ).toEqual({
+      class: "provider_unavailable",
+      layer: "model",
+      retryable: true,
+      code: "provider_error",
+      httpStatus: 402,
+    });
+  });
+
+  it("is the customer's own provider account on their key: account_limit, not retried", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "backend_model",
+        endpoint: "byok_hosted",
+        code: "provider_error",
+        httpStatus: 402,
+      }),
+    ).toMatchObject({ class: "account_limit", layer: "model", retryable: false });
+    expect(
+      classifyEvalInfraError({
+        source: "provider_call",
+        endpoint: "byok_hosted",
+        httpStatus: 402,
+      }),
+    ).toMatchObject({ class: "account_limit", layer: "model", retryable: false });
+  });
+
+  it("reaches the run as the hosted turn records it, with the endpoint the runner stamps", () => {
+    // What the stream handler attached on Jamroom: no endpoint of its own.
+    expect(
+      resolveIterationInfraError(
+        {
+          iterationError: "This request would exceed your available credits",
+          errorInfra: {
+            source: "backend_model",
+            code: "provider_error",
+            httpStatus: 402,
+          },
+        },
+        "platform",
+      ),
+    ).toMatchObject({ class: "provider_unavailable", httpStatus: 402 });
+  });
+
+  it("stays unclassified on a customer-controlled endpoint", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "provider_call",
+        endpoint: "customer_hosted",
+        httpStatus: 402,
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("classifyEvalInfraError — a web client turn that stopped on the vendor's page", () => {
+  it.each([
+    ["needs_sign_in", "auth", "platform", false],
+    ["plan_limit", "account_limit", "platform", false],
+    ["turn_running", "capacity", "platform", true],
+    ["grant_refused", "capacity", "platform", true],
+    ["page_changed", "provider_unavailable", "platform", false],
+    ["send_ambiguous", "provider_unavailable", "platform", false],
+    ["driver", "sandbox", "sandbox", true],
+    ["connector_not_found", "configuration", "platform", false],
+  ] as const)("is the run's failure when the page stopped with %s", (code, cls, layer, retryable) => {
+    expect(classifyEvalInfraError({ source: "web_client", code })).toEqual({
+      class: cls,
+      layer,
+      retryable,
+      code,
+    });
+  });
+
+  it("keeps counting a stop the server under test can cause", () => {
+    // The vendor's app couldn't reach the connector (a server that is down),
+    // or the reply never finished (a tool call that hangs).
+    for (const code of ["connector_failed", "reply_timeout", "anything_else", undefined]) {
+      expect(classifyEvalInfraError({ source: "web_client", ...(code ? { code } : {}) }), String(code)).toBeUndefined();
+    }
   });
 });

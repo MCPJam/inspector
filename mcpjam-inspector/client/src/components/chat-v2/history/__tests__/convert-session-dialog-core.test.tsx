@@ -28,6 +28,11 @@ const mocks = vi.hoisted(() => ({
   useQuery: vi.fn((_ref: unknown, args: unknown) =>
     args === "skip" ? undefined : ([] as unknown[]),
   ),
+  sessionDraft: { enabled: false, opening: false, open: vi.fn() },
+}));
+
+vi.mock("@/components/chat-v2/shared/use-open-session-draft", () => ({
+  useOpenSessionDraft: () => mocks.sessionDraft,
 }));
 
 vi.mock("convex/react", () => ({
@@ -108,20 +113,25 @@ vi.mock("@/components/hosts/CreateHostDialog", () => ({
     ) : null,
 }));
 
-vi.mock("@/components/hosts/HostPicker", () => ({
-  HostPicker: ({
+vi.mock("@/components/hosts/client-multi-select", () => ({
+  ClientMultiSelect: ({
     value,
+    onChange,
     triggerId,
   }: {
-    value: string | null;
+    value: string[];
+    onChange: (next: string[]) => void;
     triggerId?: string;
   }) => (
     <button
       type="button"
       id={triggerId}
       data-testid="client-picker"
-      data-host={value ?? ""}
-    />
+      data-host={value.join(",")}
+      onClick={() => onChange([])}
+    >
+      Clear clients
+    </button>
   ),
 }));
 
@@ -186,6 +196,7 @@ beforeEach(() => {
   mocks.servers = [{ name: "Excalidraw" }];
   mocks.serverAttachments = [{ _id: "attachment-1" }];
   mocks.serverAttachmentsLoading = false;
+  mocks.sessionDraft.enabled = false;
   mocks.useQuery.mockImplementation((_ref: unknown, args: unknown) =>
     args === "skip" ? undefined : [],
   );
@@ -266,7 +277,7 @@ describe("ConvertSessionDialogCore", () => {
       },
     });
     expect(screen.getByText(/has not completed/)).toBeTruthy();
-    const submit = screen.getByRole("button", { name: "Promote to test case" });
+    const submit = screen.getByRole("button", { name: "Save as test case" });
     expect(submit.hasAttribute("disabled")).toBe(true);
   });
 
@@ -291,7 +302,7 @@ describe("ConvertSessionDialogCore", () => {
     });
     renderCore();
 
-    const submit = screen.getByRole("button", { name: "Promote to test case" });
+    const submit = screen.getByRole("button", { name: "Save as test case" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
     fireEvent.click(submit);
 
@@ -328,7 +339,7 @@ describe("ConvertSessionDialogCore", () => {
     );
     renderCore();
 
-    const submit = screen.getByRole("button", { name: "Promote to test case" });
+    const submit = screen.getByRole("button", { name: "Save as test case" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
     fireEvent.click(submit);
 
@@ -444,7 +455,7 @@ describe("ConvertSessionDialogCore", () => {
     // assertion in this file green.
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(true);
     fireEvent.click(screen.getByTestId("promote-create-client"));
@@ -456,6 +467,31 @@ describe("ConvertSessionDialogCore", () => {
       expect(
         screen.getByTestId("client-picker").getAttribute("data-host"),
       ).toBe("host-created"),
+    );
+  });
+
+  it("keeps the list empty when a client created inline is then cleared", async () => {
+    mocks.hosts = [];
+    const { rerender } = renderCore();
+    fireEvent.click(screen.getByTestId("promote-create-client"));
+    fireEvent.click(screen.getByTestId("create-host-dialog"));
+    mocks.hosts = [{ hostId: "host-created" }];
+    rerender(
+      <ConvertSessionDialogCore
+        open
+        summary={SUMMARY}
+        detail={READY_DETAIL}
+        isAuthenticated
+        onOpenChange={vi.fn()}
+        onImported={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("client-picker"));
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("client-picker").getAttribute("data-host"),
+      ).toBe(""),
     );
   });
 
@@ -488,7 +524,7 @@ describe("ConvertSessionDialogCore", () => {
     // pickers were added to prevent.
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(true);
   });
@@ -522,7 +558,7 @@ describe("ConvertSessionDialogCore", () => {
     expect(screen.queryByTestId("promote-server-check-pending")).toBeNull();
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(false);
   });
@@ -574,7 +610,7 @@ describe("ConvertSessionDialogCore", () => {
     await waitFor(() => expect(screen.getByText("Billing evals")).toBeTruthy());
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(true);
     // ...and it does not accuse the suite in the meantime.
@@ -717,7 +753,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
 
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(true);
 
@@ -738,10 +774,113 @@ describe("ConvertSessionDialogCore — Add to", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("button", { name: "Promote to test case" })
+          .getByRole("button", { name: "Save as test case" })
           .hasAttribute("disabled"),
       ).toBe(false),
     );
+  });
+
+  it("opens the proposed case as a draft in the chosen suite with recorded cases on", async () => {
+    mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("opened");
+    renderWithSuites();
+    fireEvent.click(screen.getByRole("button", { name: "Review and save" }));
+    await waitFor(() =>
+      expect(mocks.sessionDraft.open).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: "proj-1",
+          session: { sessionId: "chat-session-id-1" },
+          suiteId: "suite-billing",
+        }),
+      ),
+    );
+    expect(importAction).not.toHaveBeenCalled();
+  });
+
+  // The backend import keeps only the prompt and checks, so a new suite is
+  // created first and the recorded case opens there as a draft.
+  it("creates the new suite and opens the draft in it with recorded cases on", async () => {
+    mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("opened");
+    renderWithSuites();
+    fireEvent.click(screen.getByRole("radio", { name: "New suite" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review and save" }));
+
+    await waitFor(() =>
+      expect(mocks.sessionDraft.open).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        session: { sessionId: "chat-session-id-1" },
+        title: "draw a dog",
+        newSuite: {
+          name: expect.stringContaining("Excalidraw"),
+          serverAttachmentId: "attachment-1",
+          hostAttachments: [
+            { namedHostId: "host-first", enabledOptionalServerIds: [] },
+          ],
+        },
+        serverNames: ["Excalidraw"],
+      }),
+    );
+    expect(importAction).not.toHaveBeenCalled();
+  });
+
+  it("opens the draft in a suite without the session's server and says what to do", async () => {
+    mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("opened");
+    mocks.useQuery.mockReturnValue([
+      suiteEntry({ _id: "suite-bare", name: "Bare evals" }),
+    ]);
+    renderCore();
+
+    expect(
+      screen.getByTestId("promote-draft-missing-servers").textContent,
+    ).toContain("This suite doesn't include Excalidraw");
+    // Nothing to opt into: the draft cannot add the server.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review and save" }));
+
+    await waitFor(() =>
+      expect(mocks.sessionDraft.open).toHaveBeenCalledWith(
+        expect.objectContaining({ suiteId: "suite-bare" }),
+      ),
+    );
+    expect(importAction).not.toHaveBeenCalled();
+  });
+
+  // The name field holds the session's own title or the first prompt cut as
+  // the proposal cuts it, so the draft keeps what the dialog showed, and a
+  // renamed session keeps its name.
+  it("names the draft with the name the dialog showed", async () => {
+    mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("failed");
+    mocks.useQuery.mockReturnValue(SUITE_ENTRIES);
+    render(
+      <ConvertSessionDialogCore
+        open
+        summary={{ ...SUMMARY, title: "Echo flow" }}
+        detail={READY_DETAIL}
+        isAuthenticated
+        onOpenChange={vi.fn()}
+        onImported={vi.fn()}
+      />,
+    );
+    const submit = screen.getByRole("button", { name: "Review and save" });
+
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.sessionDraft.open).toHaveBeenCalledTimes(1));
+    expect(mocks.sessionDraft.open.mock.calls[0][0]).toMatchObject({
+      title: "Echo flow",
+    });
+
+    fireEvent.change(screen.getByLabelText("Test case name"), {
+      target: { value: "Dog drawing" },
+    });
+    await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.sessionDraft.open).toHaveBeenCalledTimes(2));
+    expect(mocks.sessionDraft.open.mock.calls[1][0]).toMatchObject({
+      title: "Dog drawing",
+    });
   });
 
   it("reports the selected suite's client and server read-only", () => {
@@ -769,7 +908,23 @@ describe("ConvertSessionDialogCore — Add to", () => {
     expect(screen.queryByTestId("promote-existing-suite-summary")).toBeNull();
   });
 
-  it("names Client and Server through their labels, not just their values", () => {
+  it("keeps the client list empty after the user clears it", async () => {
+    renderWithSuites();
+    fireEvent.click(screen.getByRole("radio", { name: "New suite" }));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("client-picker").getAttribute("data-host"),
+      ).not.toBe(""),
+    );
+    fireEvent.click(screen.getByTestId("client-picker"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("client-picker").getAttribute("data-host"),
+      ).toBe(""),
+    );
+  });
+
+  it("names Clients and Server through their labels, not just their values", () => {
     // Without a trigger id the accessible name is only the selected value —
     // "Claude", never "Client". `getByLabelText` fails unless the label is
     // really bound to the control.
@@ -923,7 +1078,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     const optIn = screen.getByRole("checkbox");
     fireEvent.click(optIn);
     expect(optIn.getAttribute("data-state")).toBe("checked");
-    const submit = screen.getByRole("button", { name: "Promote to test case" });
+    const submit = screen.getByRole("button", { name: "Save as test case" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
 
     fireEvent.click(screen.getByRole("combobox"));
@@ -934,7 +1089,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     );
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(true);
   });
@@ -1026,7 +1181,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     expect(screen.getByText("Checkout evals")).toBeTruthy();
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(false);
   });
@@ -1117,7 +1272,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     expect(screen.getByLabelText("Suite name")).toBeTruthy();
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(false);
   });
@@ -1139,7 +1294,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     };
     const { rerender } = render(<ConvertSessionDialogCore {...props} />);
 
-    const submit = screen.getByRole("button", { name: "Promote to test case" });
+    const submit = screen.getByRole("button", { name: "Save as test case" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
 
     mocks.useQuery.mockImplementation((_ref: unknown, args: unknown) =>
@@ -1153,7 +1308,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     expect(screen.queryByTestId("promote-existing-suite-summary")).toBeNull();
     expect(
       screen
-        .getByRole("button", { name: "Promote to test case" })
+        .getByRole("button", { name: "Save as test case" })
         .hasAttribute("disabled"),
     ).toBe(true);
   });
@@ -1174,7 +1329,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     renderCore();
 
     fireEvent.click(screen.getByRole("checkbox"));
-    const submit = screen.getByRole("button", { name: "Promote to test case" });
+    const submit = screen.getByRole("button", { name: "Save as test case" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
     fireEvent.click(submit);
 
@@ -1195,7 +1350,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
     });
     renderWithSuites();
 
-    const submit = screen.getByRole("button", { name: "Promote to test case" });
+    const submit = screen.getByRole("button", { name: "Save as test case" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
     fireEvent.click(submit);
 
@@ -1336,7 +1491,7 @@ describe("ConvertSessionDialogCore — content-transfer acknowledgement", () => 
   it("BLOCKS submit until it is ticked, rather than warning", () => {
     renderCore({ detail: ACK_DETAIL });
     const submit = screen.getByRole("button", {
-      name: "Promote to test case",
+      name: "Save as test case",
     });
     expect(submit.hasAttribute("disabled")).toBe(true);
 
@@ -1367,7 +1522,7 @@ describe("ConvertSessionDialogCore — content-transfer acknowledgement", () => 
     renderCore({ detail: ACK_DETAIL });
     const checkbox = ackCheckbox();
     const submit = screen.getByRole("button", {
-      name: "Promote to test case",
+      name: "Save as test case",
     });
     expect(submit.hasAttribute("disabled")).toBe(true);
 
@@ -1402,7 +1557,7 @@ describe("ConvertSessionDialogCore — content-transfer acknowledgement", () => 
     renderCore({ detail: ACK_DETAIL });
     fireEvent.click(ackCheckbox());
     fireEvent.click(
-      screen.getByRole("button", { name: "Promote to test case" }),
+      screen.getByRole("button", { name: "Save as test case" }),
     );
     await waitFor(() => expect(importAction).toHaveBeenCalled());
     expect(importAction.mock.calls[0][0]).toMatchObject({
@@ -1414,7 +1569,7 @@ describe("ConvertSessionDialogCore — content-transfer acknowledgement", () => 
     importAction.mockResolvedValue({ suiteId: "s", testCaseId: "c" });
     renderCore();
     fireEvent.click(
-      screen.getByRole("button", { name: "Promote to test case" }),
+      screen.getByRole("button", { name: "Save as test case" }),
     );
     await waitFor(() => expect(importAction).toHaveBeenCalled());
     expect(importAction.mock.calls[0][0]).not.toHaveProperty(
@@ -1589,7 +1744,7 @@ describe("ConvertSessionDialogCore — a suite CI owns", () => {
   });
 
   function submitButton() {
-    return screen.getByRole("button", { name: "Promote to test case" });
+    return screen.getByRole("button", { name: "Save as test case" });
   }
 
   it("keeps it out of the destination picker", () => {

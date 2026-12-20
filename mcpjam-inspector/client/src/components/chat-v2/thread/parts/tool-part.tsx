@@ -1,4 +1,5 @@
 import { ToolResourceAttachments } from "@/components/host-workspace/file-actions";
+import { approvalNotes } from "@/components/evals/swarm-approval-notes";
 import {
   chatAuthRecoveryFailureMessage,
   useChatAuthRecoveryFailures,
@@ -24,14 +25,11 @@ import {
   Play,
   RotateCcw,
   Shield,
-  ShieldCheck,
-  ShieldX,
-  Terminal,
 } from "lucide-react";
 import { UITools, ToolUIPart, DynamicToolUIPart } from "ai";
 
-import { track } from "@/lib/analytics";
-import { useLocalComputerEnabled } from "@/hooks/useComputersEnabled";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
@@ -56,7 +54,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@mcpjam/design-system/toggle-group";
-import { CspWorkbench, type RecordedWidgetPolicy } from "../csp-workbench";
+import type { RecordedWidgetPolicy } from "../csp-workbench";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { cn } from "@/lib/chat-utils";
 import {
@@ -67,6 +65,7 @@ import { filterSafeExternalLinkUrls } from "@/lib/safe-external-url";
 import { TextPart } from "./text-part";
 import { HarnessAgentActivity } from "../harness-agent-activity";
 import { HarnessLiveOutput } from "../harness-live-output";
+import { ToolRunNotes } from "../tool-run-notes";
 import {
   describeHarnessToolStep,
   harnessToolTarget,
@@ -78,10 +77,13 @@ import { extractHostDisplayModes } from "@/lib/client-config";
 import { useScenarioHostTheme } from "@/contexts/scenario-client-style-context";
 import { useMcpToolResultImagePreviews } from "@/components/chat-v2/shared/mcp-tool-result-image-preview";
 import { McpToolResultImagePreviewGrid } from "@/components/chat-v2/shared/mcp-tool-result-image-preview-grid";
+import { ServerIcon } from "@/components/chat-v2/chat-input/plugin-server-icon";
 import { webSearchRefusalCodeOf } from "@/lib/web-search-refusal";
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
+import { CLIENT_REFUSAL_LABEL, ClientRefusalLabel } from "@/components/shared/client-refusal-label";
 
-type ApprovalVisualState = "pending" | "approved" | "denied";
+import { ToolApprovalCard, type ApprovalVisualState } from "./tool-approval-card";
+import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON, STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 
 export function ToolPart({
   part,
@@ -120,6 +122,7 @@ export function ToolPart({
   mcpToolResultImageRendering,
   rawOutput,
   recordedWidgetDiagnostics,
+  keepLiveWidgetDiagnostics = false,
 }: {
   part: ToolUIPart<UITools> | DynamicToolUIPart;
   chatSessionId?: string;
@@ -135,8 +138,9 @@ export function ToolPart({
   /** Negotiated App display modes. If undefined, only the host restricts modes. */
   appSupportedDisplayModes?: DisplayMode[];
   approvalId?: string;
-  onApprove?: (id: string) => void;
-  onDeny?: (id: string) => void;
+  /** Resolving `false` means the answer wasn't given, so the card asks again. */
+  onApprove?: (id: string) => void | Promise<boolean>;
+  onDeny?: (id: string) => void | Promise<boolean>;
   /** Whether the inline Edit affordance is available for this card. */
   allowInlineEdit?: boolean;
   /** Whether the input/output editors are currently editable. */
@@ -174,8 +178,12 @@ export function ToolPart({
   mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
   rawOutput?: unknown;
   recordedWidgetDiagnostics?: RecordedWidgetPolicy;
+  /** A live App (not a picture): its own diagnostics win, and the recorded
+   *  errors are shown next to them. */
+  keepLiveWidgetDiagnostics?: boolean;
 }) {
   const hasTrackedSkillLoad = useRef(false);
+  const { telemetry, useFeatureFlag } = useClientPageServices();
 
   const label = isDynamicTool(part)
     ? part.toolName
@@ -234,14 +242,19 @@ export function ToolPart({
       state === "output-available"
     ) {
       hasTrackedSkillLoad.current = true;
-      track("skill_loaded", {
+      telemetry.track("skill_loaded", {
         location: "chat_tool_part",
         skill_name: (part as any).input?.name ?? "unknown",
       });
     }
-  }, [state, label, toolCallId, part]);
+  }, [state, label, toolCallId, part, telemetry]);
   const toolState = getToolStateMeta(state);
+  const clientRefused = state === "output-error" &&
+    "clientRefused" in part && part.clientRefused === true;
   const StatusIcon = toolState?.Icon;
+  const approvalStopped = part.state === "output-denied" &&
+    (part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON ||
+      part.approval?.reason === REVOKED_LOCAL_FOLDER_APPROVAL_REASON);
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const scenarioHostTheme = useScenarioHostTheme();
   const resolvedThemeMode = scenarioHostTheme ?? themeMode;
@@ -250,12 +263,20 @@ export function ToolPart({
   const needsApproval = state === "approval-requested" && !!approvalId;
   const [approvalVisualState, setApprovalVisualState] =
     useState<ApprovalVisualState>("pending");
+  // A person's Deny can settle as `approval-responded`: the denial result
+  // arrives on the next response, not on this part.
+  const respondedDenied =
+    part.state === "approval-responded" && part.approval?.approved === false;
   const isDenied =
-    approvalVisualState === "denied" || state === "output-denied";
-  const hideDiagnosticsUI = minimalMode;
+    approvalVisualState === "denied" ||
+    state === "output-denied" ||
+    respondedDenied;
+  // The debug tabs, Sandbox included, come only with the devtools handle.
+  const devtools = useClientPageDevtools();
+  const CspWorkbench = devtools?.view("tool-debug-tabs");
+  const hideDiagnosticsUI = minimalMode || !CspWorkbench;
   const hideAppControls = isDenied;
   const [userExpanded, setUserExpanded] = useState(false);
-  const [paramsExpanded, setParamsExpanded] = useState(false);
   const isExpanded = !hideDiagnosticsUI && userExpanded;
   const [activeDebugTab, setActiveDebugTab] = useState<
     "data" | "state" | "sandbox" | "context" | null
@@ -297,7 +318,7 @@ export function ToolPart({
   // sandbox-bash tool, which is why nothing renders in that case. The pill is
   // part of the local-engine dark launch: users outside the
   // `local-computer-enabled` rollout see no run-location UI at all.
-  const localComputerEnabled = useLocalComputerEnabled();
+  const localComputerEnabled = useFeatureFlag("local-computer-enabled");
   const runLocation = localComputerEnabled
     ? readToolRunLocation(label, rawResultData)
     : null;
@@ -338,14 +359,6 @@ export function ToolPart({
   const traceDisplayText = readTraceDisplayText(part);
   const hasAttachedTraceDisplay = traceDisplayText !== undefined;
   const hasInput = inputData !== undefined && inputData !== null;
-  const paramCount = useMemo(() => {
-    if (!hasInput) return 0;
-    if (Array.isArray(inputData)) return inputData.length;
-    if (typeof inputData === "object") {
-      return Object.keys(inputData as Record<string, unknown>).length;
-    }
-    return 1;
-  }, [hasInput, inputData]);
   const hasOutput =
     resultDisplayData !== undefined && resultDisplayData !== null;
   const hasError = state === "output-error" && !!errorText;
@@ -357,16 +370,18 @@ export function ToolPart({
   // A completed eval can retain live store data from the streaming phase.
   // Once its widget becomes a frozen screenshot, the recorded snapshot is the
   // source of truth and stale live diagnostics must not leak into the card.
-  const widgetDebugInfo = recordedWidgetDiagnostics
-    ? undefined
-    : storedWidgetDebugInfo;
+  const widgetDebugInfo =
+    recordedWidgetDiagnostics && !keepLiveWidgetDiagnostics
+      ? undefined
+      : storedWidgetDebugInfo;
   const hostContext = useEffectiveHostContext();
   const hostAvailableDisplayModes = useMemo(
     () => extractHostDisplayModes(hostContext),
     [hostContext],
   );
   const hasWidgetDebug = !!widgetDebugInfo;
-  const hasRecordedWidgetDebug = !!recordedWidgetDiagnostics;
+  const hasRecordedWidgetDebug =
+    !!recordedWidgetDiagnostics && !widgetDebugInfo;
   const hasWidgetDebugData = hasWidgetDebug || hasRecordedWidgetDebug;
   const hasWidgetDebugUI = !hideDiagnosticsUI && hasWidgetDebugData;
 
@@ -892,10 +907,22 @@ export function ToolPart({
   const renderToolError = () =>
     hasError ? (
       <div className="space-y-1">
-        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-          Error
-        </div>
-        <div className="rounded border border-destructive/40 bg-destructive/10 p-2 text-destructive">
+        {clientRefused ? (
+          <ClientRefusalLabel />
+        ) : (
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+            Error
+          </div>
+        )}
+        <div
+          data-ph-no-capture
+          className={cn(
+            "ph-no-capture rounded border p-2",
+            clientRefused
+              ? "border-warning/40 bg-warning/10 text-warning-foreground"
+              : "border-destructive/40 bg-destructive/10 text-destructive",
+          )}
+        >
           {errorText}
         </div>
       </div>
@@ -921,128 +948,28 @@ export function ToolPart({
     );
   };
 
-  if (needsApproval) {
-    return (
-      <div className="text-xs">
-        <div className="flex flex-col gap-2 w-full">
-          <div
-            className={cn(
-              "flex w-full items-center gap-3 pl-3.5 pr-1.5 py-1.5 rounded-full border",
-              approvalVisualState === "approved"
-                ? "border-success/40 bg-success/10"
-                : approvalVisualState === "denied"
-                ? "border-destructive/40 bg-destructive/10"
-                : "border-border/60 bg-muted/30",
-            )}
-          >
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground text-[12px] shrink-0">
-              <Terminal className="h-3 w-3" />
-              <span>Run</span>
-            </span>
-            <span className="font-mono text-[13px] text-foreground truncate min-w-0 shrink-0 max-w-[40%]">
-              {displayLabel}
-            </span>
-            {harnessTarget && (
-              <span
-                data-testid="tool-approval-target"
-                className="min-w-0 truncate font-mono text-[12px] text-muted-foreground"
-                title={harnessTarget}
-              >
-                {harnessTarget}
-              </span>
-            )}
-            {appToolAttribution && (
-              <span className="inline-flex items-center rounded-full bg-foreground/5 px-1.5 py-0.5 text-[10.5px] text-muted-foreground shrink-0">
-                from {appToolAttribution.appName}
-              </span>
-            )}
-            {pageToolAttribution?.origin && (
-              <span className="inline-flex items-center rounded-full bg-foreground/5 px-1.5 py-0.5 text-[10.5px] text-muted-foreground shrink-0">
-                from {pageToolAttribution.origin.replace(/^https?:\/\//, "")}
-              </span>
-            )}
+  const personDenied =
+    (state === "output-denied" && !approvalStopped) || respondedDenied;
+  const approvalCard = needsApproval || personDenied ? (
+    <ToolApprovalCard
+      displayLabel={displayLabel}
+      harnessTarget={harnessTarget}
+      appToolAttribution={appToolAttribution}
+      pageToolAttribution={pageToolAttribution}
+      hasInput={hasInput}
+      inputData={inputData}
+      visualState={personDenied ? "denied" : approvalVisualState}
+      onDecision={(approved) => {
+        if (!approvalId) return;
+        setApprovalVisualState(approved ? "approved" : "denied");
+        void Promise.resolve((approved ? onApprove : onDeny)?.(approvalId)).then(
+          (given) => given === false && setApprovalVisualState("pending"),
+        );
+      }}
+    />
+  ) : null;
 
-            {approvalVisualState === "pending" && (
-              <>
-                {paramCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setParamsExpanded((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-foreground/5 hover:text-foreground transition-colors cursor-pointer shrink-0"
-                    aria-expanded={paramsExpanded}
-                  >
-                    {paramCount} parameter{paramCount === 1 ? "" : "s"}
-                    <ChevronDown
-                      className={cn(
-                        "h-3 w-3 transition-transform",
-                        paramsExpanded && "rotate-180",
-                      )}
-                    />
-                  </button>
-                ) : (
-                  <span className="px-2 text-[12px] text-muted-foreground/60 shrink-0">
-                    no parameters
-                  </span>
-                )}
-                <span className="ml-auto h-4 w-px bg-border/60 shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!approvalId) return;
-                    setApprovalVisualState("approved");
-                    onApprove?.(approvalId);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[12px] font-semibold text-primary-foreground hover:brightness-110 transition cursor-pointer"
-                >
-                  <Check className="h-3 w-3" />
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!approvalId) return;
-                    setApprovalVisualState("denied");
-                    onDeny?.(approvalId);
-                  }}
-                  className="inline-flex items-center rounded-full px-3 py-1 text-[12px] font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition cursor-pointer"
-                >
-                  Deny
-                </button>
-              </>
-            )}
-
-            {approvalVisualState === "approved" && (
-              <span className="inline-flex items-center gap-1 px-2 text-[12px] font-medium text-success">
-                <ShieldCheck className="h-3 w-3" />
-                Approved
-              </span>
-            )}
-            {approvalVisualState === "denied" && (
-              <span className="inline-flex items-center gap-1 px-2 text-[12px] font-medium text-destructive">
-                <ShieldX className="h-3 w-3" />
-                Denied
-              </span>
-            )}
-          </div>
-
-          {paramsExpanded && hasInput && approvalVisualState === "pending" && (
-            <div className="w-full rounded-lg border border-border/40 bg-muted/20 max-h-[300px] overflow-auto">
-              <JsonEditor
-                height="100%"
-                viewOnly
-                value={inputData}
-                className="p-2 text-[11px]"
-                collapsible
-                defaultExpandDepth={2}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
+  const toolCard = approvalCard ? null : (
     <div className="@container rounded-lg border text-xs border-border/50 bg-background/70">
       <div
         role="button"
@@ -1054,12 +981,19 @@ export function ToolPart({
       >
         <span className="inline-flex items-center gap-2 font-medium normal-case text-foreground min-w-0">
           <span className="inline-flex items-center gap-2 min-w-0">
-            <img
-              src="/mcp.svg"
-              alt=""
-              role="presentation"
-              aria-hidden="true"
-              className={`${mcpIconClassName} shrink-0`}
+            <ServerIcon
+              serverName={serverId}
+              theme={resolvedThemeMode}
+              className="size-3"
+              fallback={
+                <img
+                  src="/mcp.svg"
+                  alt=""
+                  role="presentation"
+                  aria-hidden="true"
+                  className={`${mcpIconClassName} shrink-0`}
+                />
+              }
             />
             <span className="font-mono text-xs tracking-tight text-muted-foreground/80 truncate">
               {displayLabel}
@@ -1126,22 +1060,27 @@ export function ToolPart({
               </span>
             </>
           )}
-          {!hideDiagnosticsUI && allowInlineEdit && (
+          {!hideDiagnosticsUI && allowInlineEdit && devtools?.has("inline-edit") && (
             <>
               {hasWidgetDebugUI && <div className="h-4 w-px bg-border/40" />}
               {renderEditControls()}
             </>
           )}
-          {toolState &&
+          {approvalStopped && (
+            <span className="text-xs font-medium normal-case">Stopped</span>
+          )}
+          {!approvalStopped && toolState &&
             StatusIcon &&
             state !== "output-available" &&
             state !== "input-available" && (
               <span
                 className="inline-flex h-5 w-5 items-center justify-center"
-                title={toolState.label}
+                title={clientRefused ? CLIENT_REFUSAL_LABEL : toolState.label}
               >
-                <StatusIcon className={toolState.className} />
-                <span className="sr-only">{toolState.label}</span>
+                <StatusIcon className={clientRefused ? "h-4 w-4 text-warning" : toolState.className} />
+                <span className="sr-only">
+                  {clientRefused ? CLIENT_REFUSAL_LABEL : toolState.label}
+                </span>
               </span>
             )}
           {!needsApproval && !hideDiagnosticsUI && (
@@ -1162,6 +1101,9 @@ export function ToolPart({
         (state === "input-streaming" || state === "input-available") && (
           <HarnessLiveOutput toolCallId={toolCallId} />
         )}
+      {(state === "input-streaming" || state === "input-available") && (
+        <ToolRunNotes toolCallId={toolCallId} />
+      )}
       <HarnessAgentActivity
         toolCallId={toolCallId}
         toolState={state}
@@ -1220,7 +1162,7 @@ export function ToolPart({
                   </div>
                 </div>
               )}
-              {hasWidgetDebug && activeDebugTab === "sandbox" && (
+              {hasWidgetDebug && activeDebugTab === "sandbox" && CspWorkbench && (
                 <CspWorkbench
                   sandboxInfo={
                     widgetDebugInfo.csp
@@ -1234,11 +1176,12 @@ export function ToolPart({
                       : undefined
                   }
                   protocol={widgetDebugInfo.protocol}
+                  recordedErrors={recordedWidgetDiagnostics}
                 />
               )}
               {!hasWidgetDebug &&
                 hasRecordedWidgetDebug &&
-                activeDebugTab === "sandbox" && (
+                activeDebugTab === "sandbox" && CspWorkbench && (
                   <CspWorkbench
                     protocol="mcp-apps"
                     recordedPolicy={recordedWidgetDiagnostics}
@@ -1319,6 +1262,18 @@ export function ToolPart({
         </div>
       )}
     </div>
+  );
+  return (
+    <>
+      <span role="status" className="sr-only">
+        {approvalStopped ? "Tool approval stopped" : null}
+      </span>
+      {approvalCard ?? toolCard}
+      {approvalNotes in part && Array.isArray(part[approvalNotes]) &&
+        part[approvalNotes].map((line, index) => (
+          <p key={index} className="text-xs text-muted-foreground">{line}</p>
+        ))}
+    </>
   );
 }
 

@@ -15,7 +15,7 @@ import {
   decideToolPolicyFromSnapshot,
   type ToolPolicySnapshot,
 } from "@mcpjam/sdk/contract";
-import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
+import { getToolVisibility, isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { stripPluginResourcePath } from "./resource-metadata.js";
 import { isPluginMentionSearchTool } from "../../../shared/plugin-mentions.js";
 import {
@@ -66,6 +66,7 @@ export interface AuthorizedInvocation {
   serverCapabilities?: unknown;
   transport?: "legacy" | "mrtr";
   allowedOrigins: readonly PluginInvocationOrigin[];
+  blockModelOnlyCalls?: boolean;
   toolPolicy?: ToolPolicySnapshot;
   requiresApproval: boolean;
 }
@@ -80,10 +81,12 @@ export interface PluginInvocationPorts {
   /** Fresh request ports for one owned continuation leg; never retained by a receipt. */
   continuation?: {
     submission: PluginContinuationSubmission;
+    /** `pending` is the round this leg answers, as the receipt recorded it. */
     resume: (
       authorization: ResolvedInvocationContext,
       params: PluginToolCallParams,
       signal: AbortSignal,
+      pending: PluginInvocationSuspension,
     ) => Promise<unknown>;
   };
   /** Reuses existing actor/project/target authorization and feature-gate resolution. */
@@ -830,6 +833,7 @@ export class AuthorizedToolInvoker {
               authorization,
               sanitizePluginToolParams(params),
               controller.signal,
+              pending,
             );
           });
           const delivery = await this.resolve(
@@ -1233,15 +1237,14 @@ export class AuthorizedToolInvoker {
       }).allowed
     )
       fail("TOOL_POLICY_DENIED");
-    const visibility = getToolVisibility(authorization.tool._meta);
     if (
       origin === "mention" &&
       !isPluginMentionSearchTool(authorization.tool, authorization)
     )
       fail("TOOL_MENTION_DECLARATION_DENIED");
     if (
-      (origin === "model" && !visibility.includes("model")) ||
-      (origin === "app" && !visibility.includes("app"))
+      (origin === "model" && !getToolVisibility(authorization.tool._meta).includes("model")) ||
+      (origin === "app" && isWidgetToolBlocked(authorization.tool._meta, authorization.blockModelOnlyCalls))
     )
       fail("TOOL_VISIBILITY_DENIED");
     return { ...authorization, origin };

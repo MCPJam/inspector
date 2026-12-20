@@ -146,6 +146,8 @@ export interface OAuthCommandOptions {
   header?: string[];
   verifyTools?: boolean;
   verifyCallTool?: string;
+  insufficientScopeTool?: string;
+  insufficientScopeDrop?: string;
   conformanceChecks?: boolean;
   adviceId?: string[];
   printUrl?: boolean;
@@ -390,6 +392,14 @@ export function registerOAuthCommands(program: Command): void {
       "After listing tools, also call the named tool",
     )
     .option(
+      "--insufficient-scope-tool <name>",
+      "Tool that needs the scope in --insufficient-scope-drop. With both set, oauth_insufficient_scope_403 checks the server answers 403 to a token without that scope.",
+    )
+    .option(
+      "--insufficient-scope-drop <scope>",
+      "Scope to leave out of the token for oauth_insufficient_scope_403",
+    )
+    .option(
       "--conformance-checks",
       "Deprecated: the OAuth negative checks now always run. Accepted and ignored.",
     )
@@ -421,7 +431,7 @@ export function registerOAuthCommands(program: Command): void {
         ...config,
         __suppressTelemetry: true,
       });
-      captureConformanceRunEvent();
+      captureConformanceRunEvent("oauth", "single");
       const result = await test.run();
       let credentialsFilePath: string | undefined;
       let credentialsFileError: unknown;
@@ -525,7 +535,7 @@ export function registerOAuthCommands(program: Command): void {
         ...config,
         __suppressTelemetry: true,
       });
-      captureConformanceRunEvent();
+      captureConformanceRunEvent("oauth", "suite");
       const result = await suite.run();
       const credentialsResultIndex = findCredentialsResultIndex(result);
       let credentialsFilePath: string | undefined;
@@ -810,6 +820,14 @@ export function buildOAuthFlowConfig<
     // bad input is half of OAuth conformance. `--conformance-checks` is kept
     // only so existing scripts still parse.
     oauthConformanceChecks: true,
+    ...(options.insufficientScopeTool || options.insufficientScopeDrop
+      ? {
+          insufficientScopeProbe: {
+            toolName: options.insufficientScopeTool,
+            scope: options.insufficientScopeDrop,
+          },
+        }
+      : {}),
     ...(readinessIds && readinessIds.length > 0
       ? {
           readinessIds:

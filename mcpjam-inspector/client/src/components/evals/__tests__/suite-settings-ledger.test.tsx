@@ -231,7 +231,10 @@ describe("suite settings ledger", () => {
     // grouped by the same six stages — but each group now lists the graders
     // that actually run, and the judge, rubric and matcher editors are on the
     // page again rather than asserted absent.
-    const { container } = renderSettingsSheet({ suite: v2Suite });
+    const { container } = renderSettingsSheet({
+      suite: v2Suite,
+      route: { type: "suite-edit", suiteId: "suite-1", tab: "evaluators" },
+    });
     expect(screen.getByRole("heading", { name: "Evaluators" })).toBeTruthy();
     expect(container.querySelectorAll("[data-stage-group]")).toHaveLength(6);
     expect(
@@ -253,7 +256,7 @@ describe("suite settings ledger", () => {
     expect(
       capable.container.querySelector('[data-setting-key="environments"]')
         ?.textContent,
-    ).toContain("Where it runs");
+    ).toContain("Clients and models");
     capable.unmount();
 
     composeCapability.value = false;

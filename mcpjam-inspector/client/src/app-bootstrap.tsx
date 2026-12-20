@@ -21,6 +21,7 @@ import { loadBootstrapFeatureFlags } from "./lib/server-feature-flags";
 import { PostHogProvider } from "posthog-js/react";
 import { AuthKitProvider } from "@workos-inc/authkit-react";
 import { WorkosAuthUnavailableDialog } from "./components/auth/WorkosAuthUnavailableDialog";
+import { InAppBrowserSignInDialog } from "./components/auth/InAppBrowserSignInDialog";
 import { ConvexReactClient, ConvexProviderWithAuth } from "convex/react";
 import { installConvexAuthRecovery } from "./lib/convex-auth-recovery";
 import { AuthRecoveryBoundary } from "./components/AuthRecoveryBoundary";
@@ -34,6 +35,8 @@ import {
   markWorkosSessionSeen,
 } from "./lib/auth/workos-refresh-failure";
 import { ErrorBoundary } from "./components/ui/error-boundary";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import { IframeRouterError } from "./components/IframeRouterError.jsx";
 import { initializeSessionToken } from "./lib/session-token.js";
 import { resolveBootstrapErrorScreen } from "./components/SessionBootstrapError";
@@ -47,7 +50,6 @@ import {
 import { useUnifiedConvexAuth } from "./lib/unified-convex-auth";
 import {
   getRuntimeConvexUrl,
-  getRuntimeWorkosApiHostname,
   getRuntimeWorkosClientId,
 } from "./lib/runtime-config";
 import {
@@ -62,6 +64,8 @@ import {
 import { TESTER_LINK_RUNTIME_PATH_PATTERN } from "./lib/tester-link-path";
 import OAuthDebugCallback from "./components/oauth/OAuthDebugCallback";
 import { ServerConnectionHandoff } from "./components/server-connections/ServerConnectionHandoff";
+import { MOCK_CONSENT_PATH } from "./components/mock-consent/consent-api";
+import { MockConsentPage } from "./components/mock-consent/MockConsentPage";
 import {
   PERMALINK_SIGN_IN_STATE_KEY,
   takePermalinkSignInReturn,
@@ -82,12 +86,15 @@ import {
   updateThemePreset,
 } from "./lib/theme-utils";
 import { useEnsureDbUser } from "./hooks/useEnsureDbUser";
-import { useAppLoadStallReport } from "./lib/app-load-stall";
+import {
+  reportUserReadiness,
+  StartupStatusTracker,
+} from "./lib/startup-status";
 import { DbUserReadyProvider } from "./contexts/db-user-ready-context";
 import { LegalAcceptanceGate } from "./components/legal/LegalAcceptanceGate";
 import {
   clearLegacyWorkosRefreshTokenStorage,
-  resolveWorkosClientOptions,
+  resolveAppWorkosClientOptions,
   WORKOS_DEV_MODE,
 } from "./lib/workos-authkit-config";
 
@@ -120,8 +127,11 @@ if (sandboxOriginFault) {
 }
 
 function AuthBootstrap({ children }: { children: ReactNode }) {
-  const { isEnsuringUser, isUserReady } = useEnsureDbUser();
-  useAppLoadStallReport(isUserReady);
+  const { isEnsuringUser, isUserReady, hasIdentity } = useEnsureDbUser();
+  useEffect(() => {
+    reportUserReadiness(isUserReady, hasIdentity);
+    return () => reportUserReadiness(false, false);
+  }, [isUserReady, hasIdentity]);
   useEffect(() => {
     authRefusalDiagnostics.update({ ready: isUserReady });
     return () => authRefusalDiagnostics.update({ ready: false });
@@ -206,7 +216,10 @@ if (isInIframe) {
       <IframeRouterError />
     </StrictMode>,
   );
-} else if (isServerConnectionHandoff()) {
+} else if (
+  isServerConnectionHandoff() ||
+  window.location.pathname === MOCK_CONSENT_PATH
+) {
   // <AuthKitProvider> BUT NO CONVEX. The page still holds no credential of its
   // own — every connection call authenticates with an HttpOnly cookie it
   // cannot read — but the CLAIM has to say who the visitor is: the backend
@@ -229,10 +242,7 @@ if (isInIframe) {
     getRuntimeWorkosClientId() ??
     (import.meta.env.VITE_WORKOS_CLIENT_ID as string | undefined) ??
     "";
-  const handoffRuntimeApiHostname = getRuntimeWorkosApiHostname();
-  const handoffWorkosOptions = handoffRuntimeApiHostname
-    ? { apiHostname: handoffRuntimeApiHostname }
-    : resolveWorkosClientOptions(import.meta.env, window.location, HOSTED_MODE);
+  const handoffWorkosOptions = resolveAppWorkosClientOptions();
   root.render(
     <StrictMode>
       <AuthKitProvider
@@ -246,8 +256,14 @@ if (isInIframe) {
         devMode={WORKOS_DEV_MODE}
         {...handoffWorkosOptions}
       >
-        <ServerConnectionHandoff />
+        {/* The consent page for mock sign-in needs the same: AuthKit only. */}
+        {window.location.pathname === MOCK_CONSENT_PATH ? (
+          <MockConsentPage />
+        ) : (
+          <ServerConnectionHandoff />
+        )}
         <WorkosAuthUnavailableDialog />
+        <InAppBrowserSignInDialog />
       </AuthKitProvider>
     </StrictMode>,
   );
@@ -369,17 +385,7 @@ if (isInIframe) {
     );
   }
 
-  // A runtime hostname takes the same precedence an explicit
-  // `VITE_WORKOS_API_HOSTNAME` has inside `resolveWorkosClientOptions`: it
-  // overrides the local-proxy derivation rather than merging with it.
-  const runtimeWorkosApiHostname = getRuntimeWorkosApiHostname();
-  const workosClientOptions = runtimeWorkosApiHostname
-    ? { apiHostname: runtimeWorkosApiHostname }
-    : resolveWorkosClientOptions(
-        import.meta.env,
-        typeof window === "undefined" ? undefined : window.location,
-        HOSTED_MODE,
-      );
+  const workosClientOptions = resolveAppWorkosClientOptions();
   clearLegacyWorkosRefreshTokenStorage();
 
   // INVARIANT: this MUST stay below the `refreshBufferInterval` passed to
@@ -473,6 +479,8 @@ if (isInIframe) {
       <HostedAuthEntry>
         <ConvexProviderWithAuth client={convex} useAuth={useUnifiedConvexAuth}>
           <GuestTabTransitionListener />
+          {/* Above both startup gates: the outer one blocks first. */}
+          <StartupStatusTracker />
           <SignOutBoundary>
             <AuthRecoveryBoundary>
               <AuthBootstrap>
@@ -483,6 +491,7 @@ if (isInIframe) {
         </ConvexProviderWithAuth>
       </HostedAuthEntry>
       <WorkosAuthUnavailableDialog />
+      <InAppBrowserSignInDialog />
     </AuthKitProvider>
   );
 
@@ -520,9 +529,9 @@ if (isInIframe) {
       // can't be imported in a test. Expected host-denial 403s render guidance
       // and are NOT reported (the Sentry noise this feature removed); genuine
       // failures render the generic screen AND report.
-      const { report, element } = resolveBootstrapErrorScreen(error);
+      const { report, element, extra } = resolveBootstrapErrorScreen(error);
       if (report) {
-        reportCaught(error, { source: "session_token_bootstrap" });
+        reportCaught(error, { source: "session_token_bootstrap", extra });
       }
       root.render(<StrictMode>{element}</StrictMode>);
       return;
@@ -542,16 +551,18 @@ if (isInIframe) {
     root.render(
       <StrictMode>
         {/* OUTSIDE PostHogProvider on purpose: a crash while the provider
-            initializes must still be caught and reported, and Sentry capture
-            needs no React context. */}
-        <ErrorBoundary name="root">
-          <PostHogProvider
-            apiKey={getPostHogKey()}
-            options={getPostHogOptions(serverFeatureFlags)}
-          >
-            {Providers}
-          </PostHogProvider>
-        </ErrorBoundary>
+            initializes must still be caught and reported. The boundary
+            reports through the services above it, a constant value. */}
+        <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+          <ErrorBoundary name="root">
+            <PostHogProvider
+              apiKey={getPostHogKey()}
+              options={getPostHogOptions(serverFeatureFlags)}
+            >
+              {Providers}
+            </PostHogProvider>
+          </ErrorBoundary>
+        </ClientPageServicesProvider>
       </StrictMode>,
     );
   }

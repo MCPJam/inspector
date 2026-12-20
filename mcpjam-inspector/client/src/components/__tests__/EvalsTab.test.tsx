@@ -22,8 +22,10 @@ const mocks = vi.hoisted(() => ({
   handleDuplicateSuite: vi.fn(),
   handleRerun: vi.fn(),
   handleCancelRun: vi.fn(),
+  handleRunTestCase: vi.fn(),
   confirmDelete: vi.fn(async () => true),
   setSuiteToDelete: vi.fn(),
+  toTestEdit: vi.fn(),
   getEffectiveSuiteServers: vi.fn((..._args: unknown[]): string[] => []),
   isDirectGuest: false,
   isAuthenticated: true,
@@ -132,7 +134,7 @@ vi.mock("../evals/create-suite-navigation", () => ({
     toSuiteOverview: vi.fn(),
     toRunDetail: vi.fn(),
     toTestDetail: vi.fn(),
-    toTestEdit: vi.fn(),
+    toTestEdit: (...args: unknown[]) => mocks.toTestEdit(...args),
     toSuiteEdit: vi.fn(),
   }),
 }));
@@ -214,7 +216,7 @@ vi.mock("../evals/use-eval-handlers", () => ({
     handleDeleteRun: vi.fn(),
     directDeleteRun: vi.fn().mockResolvedValue(undefined),
     directDeleteTestCase: vi.fn().mockResolvedValue(undefined),
-    handleRunTestCase: vi.fn().mockResolvedValue(undefined),
+    handleRunTestCase: mocks.handleRunTestCase,
     confirmDelete: mocks.confirmDelete,
     confirmDeleteRun: vi.fn(),
     confirmDeleteTestCase: vi.fn(),
@@ -226,6 +228,11 @@ vi.mock("../evals/use-eval-queries", () => ({
 }));
 
 import { EvalsTab } from "../EvalsTab";
+import {
+  invokeQuickRun,
+  makeQuickRunNavigationFixture,
+  type OnRunQuickCase,
+} from "../evals/__tests__/quick-run-navigation-test-helper";
 
 function makeSuiteEntry(
   serverNames: string[],
@@ -292,6 +299,7 @@ function makeQueryState(selectedSuiteId: string | null) {
 describe("EvalsTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.handleRunTestCase.mockReset().mockResolvedValue(undefined);
     mocks.isDirectGuest = false;
     mocks.isAuthenticated = true;
     mocks.evalIterationQuota = undefined;
@@ -327,6 +335,25 @@ describe("EvalsTab", () => {
       ]),
     });
   });
+
+  it.each(["root-summary-id", "run-summary-id", "later-model", "multi-model-saved-siblings", "environment-key"] as const)(
+    "opens Quick Compare from a %s saved row",
+    async (scenario) => {
+      const fixture = makeQuickRunNavigationFixture(scenario);
+      mocks.handleRunTestCase.mockResolvedValue(fixture.data);
+      render(<EvalsTab projectId="ws-1" />);
+      const props = mocks.suiteIterationsView.mock.calls.at(-1)?.[0] as {
+        onRunTestCase: OnRunQuickCase;
+      };
+      await invokeQuickRun(props.onRunTestCase, () => mocks.toTestEdit.mock.calls.length === 1);
+      expect(fixture.data.iteration).toBeNull();
+      expect(mocks.toTestEdit).toHaveBeenCalledWith(
+        "suite-a",
+        "case-1",
+        expect.objectContaining(fixture.expected),
+      );
+    },
+  );
 
   it("redirects the bare eval list route into the most recent suite", async () => {
     mocks.route.current = { type: "list" };
@@ -534,7 +561,7 @@ describe("EvalsTab", () => {
       );
     });
 
-    it("runEvalSuite launches the count Setup Run would start at, not each case's saved runs", async () => {
+    it("runEvalSuite launches the count the Set up run sheet would start at, not each case's saved runs", async () => {
       localStorage.setItem("mcpjam:suite-run-iterations:suite-b", "1");
       try {
         render(<EvalsTab projectId="ws-1" />);

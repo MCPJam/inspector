@@ -2,12 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MCP_UI_EXTENSION_ID } from "@mcpjam/sdk/browser";
 import { PartSwitch } from "../thread/part-switch";
-import { callTool, executeToolApi } from "@/lib/apis/mcp-tools-api";
+import { withPageServices } from "@/test/page-services";
 import { ActiveHostCapsResolverProvider } from "@/contexts/active-host-client-capabilities-context";
-import {
-  injectHostedServerMapping,
-  setApiContext,
-} from "@/lib/apis/web/context";
+import { setApiContext } from "@/lib/apis/web/context";
 import type { UIMessage } from "@ai-sdk/react";
 
 const {
@@ -203,6 +200,39 @@ describe("PartSwitch", () => {
     onExitFullscreen: vi.fn(),
   };
 
+  it("tags a recorded click with its turn and the clicked element's text", () => {
+    mockDetectUIType.mockReturnValue("mcp-apps");
+    const onRecorderStep = vi.fn();
+    render(
+      <PartSwitch
+        {...defaultProps}
+        part={{
+          type: "dynamic-tool",
+          toolName: "search_flights",
+          toolCallId: "call-7",
+          state: "output-available",
+          input: {},
+          output: { content: [] },
+        } as any}
+        toolsMetadata={{
+          search_flights: { ui: { resourceUri: "ui://widget/flights.html" } },
+        }}
+        recordCapable
+        resolvePromptIndex={() => 2}
+        onRecorderStep={onRecorderStep}
+      />,
+    );
+    const step = { kind: "click", target: { testId: "fare-row" } };
+    mockWidgetReplay.mock.calls.at(-1)?.[0].onRecorderStep(step, "LA2045 · $412");
+    expect(onRecorderStep).toHaveBeenCalledWith({
+      promptIndex: 2,
+      toolName: "search_flights",
+      toolCallId: "call-7",
+      step,
+      elementText: "LA2045 · $412",
+    });
+  });
+
   it("uses the gated widget route for context delivered in AI SDK result metadata", async () => {
     mockDetectUIType.mockReturnValue("mcp-apps");
     const originalResult = { content: [], structuredContent: { count: 7 }, _meta: { private: "widget-only" } };
@@ -215,6 +245,8 @@ describe("PartSwitch", () => {
       },
       parentExecutionId: "parent",
     };
+    // The part reaches servers only through the page's services.
+    const servers = { callTool: vi.fn(), executeToolApi: vi.fn() };
     render(
       <PartSwitch
         {...defaultProps}
@@ -228,6 +260,7 @@ describe("PartSwitch", () => {
           resultProviderMetadata: { mcpjam: { widgetContext: context, originalResult } },
         }}
       />,
+      { wrapper: withPageServices({ servers }) },
     );
     const rendered = mockWidgetReplay.mock.calls.at(-1)?.[0];
     expect(rendered).toBeDefined();
@@ -239,7 +272,33 @@ describe("PartSwitch", () => {
       "qa_write",
       {},
     );
-    expect(callTool).not.toHaveBeenCalled();
+    expect(servers.callTool).not.toHaveBeenCalled();
+  });
+
+  it("names the App when its ui/message sends a follow-up", () => {
+    mockDetectUIType.mockReturnValue("mcp-apps");
+    const onSendFollowUp = vi.fn();
+    render(
+      <PartSwitch
+        {...defaultProps}
+        onSendFollowUp={onSendFollowUp}
+        part={{
+          type: "dynamic-tool",
+          toolName: "create_view",
+          toolCallId: "toolu_open",
+          state: "output-available",
+          input: {},
+          output: { content: [] },
+          callProviderMetadata: { mcpjam: { serverId: "srv_1" } },
+        }}
+      />,
+    );
+    mockWidgetReplay.mock.calls.at(-1)?.[0].onSendFollowUp("Explain this");
+    expect(onSendFollowUp).toHaveBeenCalledWith("Explain this", {
+      toolCallId: "toolu_open",
+      toolName: "create_view",
+      serverId: "srv_1",
+    });
   });
 
   it("opens an attributed App result without a current catalog entry", () => {
@@ -321,6 +380,7 @@ describe("PartSwitch", () => {
       const fetch = vi.spyOn(globalThis, "fetch");
       const sendFollowUp = vi.fn();
       const modelContextUpdate = vi.fn();
+      const servers = { callTool: vi.fn(), executeToolApi: vi.fn() };
       const { container } = render(
         <PartSwitch
           {...defaultProps}
@@ -349,6 +409,7 @@ describe("PartSwitch", () => {
             } as any
           }
         />,
+        { wrapper: withPageServices({ servers }) },
       );
       expect(
         container.querySelector('[data-widget-placeholder="true"]'),
@@ -358,8 +419,8 @@ describe("PartSwitch", () => {
       expect(mockWidgetReplay).not.toHaveBeenCalled();
       expect(container.querySelector("iframe, img")).toBeNull();
       expect(fetch).not.toHaveBeenCalled();
-      expect(callTool).not.toHaveBeenCalled();
-      expect(executeToolApi).not.toHaveBeenCalled();
+      expect(servers.callTool).not.toHaveBeenCalled();
+      expect(servers.executeToolApi).not.toHaveBeenCalled();
       expect(sendFollowUp).not.toHaveBeenCalled();
       expect(modelContextUpdate).not.toHaveBeenCalled();
       fetch.mockRestore();
@@ -605,7 +666,10 @@ describe("PartSwitch", () => {
     it("addresses a managed turn's server by its local name", () => {
       // A local managed turn tags the call with the Convex id; this app's
       // own connections are keyed by name.
-      injectHostedServerMapping("qa-server", "convex-server-1");
+      setApiContext({
+        projectId: "project-1",
+        serverIdsByName: { "qa-server": "convex-server-1" },
+      });
       try {
         const part = {
           type: "dynamic-tool",
@@ -1043,6 +1107,116 @@ describe("PartSwitch", () => {
       );
     });
 
+    it("shows an eval run's recorded errors next to the live App", () => {
+      mockDetectUIType.mockReturnValue("mcp-apps");
+      const part = {
+        type: "tool-invocation",
+        toolName: "create_view",
+        toolCallId: "call-saved",
+        state: "output-available",
+        input: { title: "Flow" },
+        output: { content: "saved" },
+      };
+
+      render(
+        <PartSwitch
+          {...defaultProps}
+          part={part as any}
+          toolsMetadata={{
+            create_view: {
+              ui: { resourceUri: "ui://widget/create-view.html" },
+            },
+          }}
+          toolRenderOverrides={{
+            "call-saved": {
+              cachedWidgetHtmlUrl: "https://storage.example.com/widget.html",
+              recordedWidgetErrors: {
+                consoleErrors: ["TypeError: broken"],
+                blockedRequests: [],
+              },
+            },
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId("widget-replay")).toBeInTheDocument();
+      expect(mockToolPart).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recordedWidgetDiagnostics: expect.objectContaining({
+            consoleErrors: ["TypeError: broken"],
+          }),
+        }),
+      );
+    });
+
+    it.each([
+      ["the live App can render", "mcp-apps", "widget-replay"],
+      ["the live App can't render here", null, "frozen-widget-replay"],
+    ])(
+      "uses an eval run's backup picture only when needed: %s",
+      (_label, uiType, shownTestId) => {
+        mockDetectUIType.mockReturnValue(uiType);
+        render(
+          <PartSwitch
+            {...defaultProps}
+            part={
+              {
+                type: "tool-invocation",
+                toolName: "create_view",
+                toolCallId: "call-backup",
+                state: "output-available",
+                input: {},
+                output: { content: "saved" },
+              } as any
+            }
+            toolRenderOverrides={{
+              "call-backup": {
+                cachedWidgetHtmlUrl: "https://storage.example.com/widget.html",
+                fallbackScreenshotUrl: "https://storage.example.com/widget.png",
+              },
+            }}
+          />,
+        );
+        expect(screen.getByTestId(shownTestId)).toBeInTheDocument();
+        const hiddenTestId =
+          shownTestId === "widget-replay" ? "frozen-widget-replay" : "widget-replay";
+        expect(screen.queryByTestId(hiddenTestId)).not.toBeInTheDocument();
+      },
+    );
+
+    it("gives a read-only eval replay no tool or message handlers", () => {
+      mockDetectUIType.mockReturnValue("mcp-apps");
+      render(
+        <PartSwitch
+          {...defaultProps}
+          part={
+            {
+              type: "tool-invocation",
+              toolName: "create_view",
+              toolCallId: "call-replay",
+              state: "output-available",
+              input: {},
+              output: { content: "saved" },
+            } as any
+          }
+          toolRenderOverrides={{
+            "call-replay": {
+              cachedWidgetHtmlUrl: "https://storage.example.com/widget.html",
+              fallbackScreenshotUrl: "https://storage.example.com/widget.png",
+              readOnly: true,
+            },
+          }}
+        />,
+      );
+      const rendered = mockWidgetReplay.mock.calls.at(-1)?.[0];
+      expect(rendered).toBeDefined();
+      expect(rendered.onCallTool).toBeUndefined();
+      expect(rendered.onSendFollowUp).toBeUndefined();
+      expect(mockToolPart).toHaveBeenCalledWith(
+        expect.objectContaining({ keepLiveWidgetDiagnostics: true }),
+      );
+    });
+
     // SEP-1865 `ui/notifications/request-teardown`: once the host has
     // honored the widget's teardown request, its toolCallId lands in
     // `tornDownWidgetIds` on the Thread. PartSwitch must
@@ -1075,6 +1249,26 @@ describe("PartSwitch", () => {
           />,
         );
         expect(screen.queryByTestId("widget-replay")).not.toBeInTheDocument();
+        expect(screen.getByTestId("tool-part")).toBeInTheDocument();
+      });
+
+      it("shows no backup picture for a dismissed eval App", () => {
+        mockDetectUIType.mockReturnValue("mcp-apps");
+        render(
+          <PartSwitch
+            {...defaultProps}
+            part={dismissedPart as any}
+            toolsMetadata={widgetMetadata}
+            tornDownWidgetIds={new Set(["call-1"])}
+            toolRenderOverrides={{
+              "call-1": {
+                cachedWidgetHtmlUrl: "https://storage.example.com/widget.html",
+                fallbackScreenshotUrl: "https://storage.example.com/widget.png",
+              },
+            }}
+          />,
+        );
+        expect(screen.queryByTestId("frozen-widget-replay")).not.toBeInTheDocument();
         expect(screen.getByTestId("tool-part")).toBeInTheDocument();
       });
 

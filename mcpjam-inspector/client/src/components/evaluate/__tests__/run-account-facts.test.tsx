@@ -1,3 +1,5 @@
+import userEvent from "@testing-library/user-event";
+import { CaseAccounts } from "../run-account-facts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { EvaluateRunPage } from "../evaluate-run-page";
@@ -18,7 +20,13 @@ vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
 }));
 // The header's server groups beside the accounts read Convex themselves.
-vi.mock("../run-server-groups", () => ({ RunServerGroups: () => null }));
+vi.mock("../run-server-groups", () => ({
+  RunServerGroups: ({ accounts }: { accounts?: EvalRunAccount[] }) => (
+    <div data-testid="run-server-groups">
+      {accounts?.map((account) => account.serverId).join(", ")}
+    </div>
+  ),
+}));
 vi.mock("@/hooks/useProjects", () => ({
   shouldQueryProjectId: () => true,
   useProjectServers: () => ({
@@ -49,6 +57,18 @@ const dummy: EvalRunAccount = {
   kind: "account",
   connectionId: "conn-dummy",
   name: "Dummy",
+};
+
+const uploaded: EvalRunAccount = {
+  serverId: "srv-asana",
+  kind: "shared",
+  connectionId: "conn-uploaded",
+  name: "test-automation-1",
+  tokenStoredBy: "Ana Ruiz",
+  tokenStoredAt: 1_700_000_000_000,
+  tokenUploaded: true,
+  tokenExpiresAt: 1_700_003_600_000,
+  identity: { source: "token", subject: "svc-automation" },
 };
 
 function makeRun(overrides: Partial<EvalSuiteRun> = {}): EvalSuiteRun {
@@ -90,24 +110,47 @@ beforeEach(() => {
 });
 
 describe("the run header's account facts", () => {
-  it("says a scheduled run ran as the schedule's owner, with its accounts", () => {
+  it("keeps the server line beside the accounts, told which accounts they are", () => {
+    renderPage(makeRun());
+    expect(screen.getByTestId("evaluate-run-header")).toContainElement(
+      screen.getByTestId("run-server-groups"),
+    );
+    expect(screen.getByTestId("run-server-groups")).toHaveTextContent(
+      "srv-asana",
+    );
+  });
+
+  it("keeps Run details to the concurrency limit, and leaves it out without one", async () => {
+    const { unmount } = renderPage(makeRun());
+    expect(screen.queryByRole("button", { name: "Run details" })).toBeNull();
+    unmount();
+
+    renderPage(
+      makeRun({
+        configSnapshot: {
+          tests: [],
+          environment: { servers: [] },
+          executionBudgets: { maxConcurrentCases: 1 },
+        } as EvalSuiteRun["configSnapshot"],
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run details" }));
+    expect(screen.getByTestId("evaluate-run-concurrency")).toHaveTextContent(
+      /^Max concurrent cases is 1 for this Run all\.$/,
+    );
+  });
+
+  it("names the accounts the run used, with their server", () => {
     renderPage(makeRun());
     const facts = screen.getByTestId("evaluate-run-account-facts");
     expect(within(facts).getByText("Ran as")).toBeInTheDocument();
-    expect(facts).toHaveTextContent("Ran asSophie Lin Schedule owner");
-    expect(facts).toHaveTextContent("AccountsAsana Dummy");
-  });
-
-  it("tags an API or CLI run with the key's owner, and a run from the app with nothing", () => {
-    const { unmount } = renderPage(makeRun({ source: "api" }));
-    expect(screen.getByTestId("evaluate-run-account-facts")).toHaveTextContent(
-      "Key owner",
+    expect(within(facts).getByTestId("run-account-name")).toHaveTextContent(
+      "Dummy",
     );
-    unmount();
-    renderPage(makeRun({ source: "ui" }));
-    const facts = screen.getByTestId("evaluate-run-account-facts");
-    expect(facts).not.toHaveTextContent("Key owner");
-    expect(facts).not.toHaveTextContent("Schedule owner");
+    expect(facts).toHaveTextContent(/Ran as.*Dummy.*on.*Asana/);
+    expect(screen.queryByText(/Sophie Lin/)).toBeNull();
+    expect(screen.queryByText("Schedule owner")).toBeNull();
+    expect(facts).not.toHaveTextContent("Started by");
   });
 
   it("lists every server's accounts", () => {
@@ -120,14 +163,51 @@ describe("the run header's account facts", () => {
         ],
       }),
     );
-    expect(screen.getByTestId("evaluate-run-account-facts")).toHaveTextContent(
-      "AccountsAsana Dummy, Live · Linear Shared",
-    );
+    const facts = screen.getByTestId("evaluate-run-account-facts");
+    expect(
+      within(facts)
+        .getAllByTestId("run-account-name")
+        .map((name) => name.textContent),
+    ).toEqual(["DDummy", "LLive", "SShared"]);
+    // Several servers: each account's server shows on hover.
+    const [first, , third] = within(facts).getAllByTestId("run-account-name");
+    expect(first.getAttribute("title")).toBe("Asana");
+    expect(third.getAttribute("title")).toBe("Linear");
+  });
+
+  it("shows two account names and opens the complete server list", async () => {
+    renderPage(makeRun({accountsAtRun: ["A","B","C","D"].map(name => ({...dummy, name}))}));
+    expect(screen.getAllByTestId("run-account-name")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "+2 more" }));
+    expect(within(screen.getByRole("dialog")).getAllByTestId("run-account-name")).toHaveLength(4);
+  });
+
+  it("only names accounts explicitly mapped to a case", () => {
+    const run = makeRun({accountsAtRun: [dummy, {...dummy, name: "Live", cases: [{testCaseId:"refund", source:"case"}]}]});
+    render(<CaseAccounts run={run} testCaseId="refund" />);
+    expect(screen.getByTestId("run-account-name")).toHaveTextContent("Live");
   });
 
   it("keeps an older run's header as it was", () => {
     renderPage(makeRun({ accountsAtRun: undefined, ranAsName: undefined }));
     expect(screen.queryByTestId("evaluate-run-account-facts")).toBeNull();
+  });
+
+  it("puts who uploaded each account's token, its expiry and identity on hover", () => {
+    renderPage(makeRun({ accountsAtRun: [uploaded, dummy] }));
+    const [first, second] = screen.getAllByTestId("run-account-name");
+    const title = first.getAttribute("title") ?? "";
+    expect(title).toMatch(
+      /^Uploaded .+ by Ana Ruiz · Expires .+ · Identity: svc-automation, from the token$/,
+    );
+    expect(title).not.toContain("@");
+    expect(second.getAttribute("title")).toBeNull();
+  });
+
+  it("leaves out Credentials for a run that recorded no token facts", () => {
+    renderPage(makeRun());
+    expect(screen.queryByText("Credentials")).toBeNull();
+    expect(screen.queryByTestId("evaluate-run-account-credentials")).toBeNull();
   });
 
   it("shows nothing while the rollout flag is off", () => {
@@ -174,33 +254,41 @@ describe("the Recent runs account columns", () => {
     );
   }
 
-  it("adds Ran as and Accounts when the suite's runs recorded them", () => {
+  it("adds Account when the suite's runs recorded them", () => {
     renderTable(makeRun(), true);
     const headers = screen
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent);
     expect(headers).toEqual(
-      expect.arrayContaining(["Platform", "Ran as", "Accounts", "Commit"]),
+      expect.arrayContaining(["Platform", "Account", "Commit"]),
     );
-    expect(headers.indexOf("Ran as")).toBe(headers.indexOf("Platform") + 1);
-    expect(screen.getByTestId("run-history-ran-as")).toHaveTextContent(
-      "Sophie Lin Schedule owner",
+    expect(headers.indexOf("Account")).toBe(headers.indexOf("Platform") + 1);
+    expect(headers).not.toContain("By");
+    const account = screen.getByTestId("run-history-account");
+    expect(account).toHaveTextContent("Dummy");
+    expect(account).not.toHaveTextContent("Asana");
+    expect(account).not.toHaveTextContent("Sophie Lin");
+  });
+
+  it("puts each account's token facts in its tooltip", () => {
+    renderTable(makeRun({ accountsAtRun: [uploaded] }), true);
+    const name = within(screen.getByTestId("run-history-account")).getByTestId(
+      "run-account-name",
     );
-    expect(screen.getByTestId("run-history-accounts")).toHaveTextContent(
-      "Asana Dummy",
-    );
+    expect(name).toHaveTextContent("test-automation-1");
+    expect(name.getAttribute("title")).toMatch(/^Uploaded .+ by Ana Ruiz/);
   });
 
   it("fills an older run's cells with a dash", () => {
     renderTable(makeRun({ accountsAtRun: undefined, ranAsName: undefined }), true);
     const cells = screen.getAllByRole("cell").map((cell) => cell.textContent);
-    expect(cells.filter((text) => text === "—").length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByTestId("run-history-accounts")).toBeNull();
+    expect(cells).toContain("—");
+    expect(screen.queryByTestId("run-history-account")).toBeNull();
   });
 
   it("leaves the columns out otherwise", () => {
     renderTable(makeRun(), false);
-    expect(screen.queryByRole("columnheader", { name: "Ran as" })).toBeNull();
-    expect(screen.queryByTestId("run-history-ran-as")).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Account" })).toBeNull();
+    expect(screen.queryByTestId("run-history-account")).toBeNull();
   });
 });

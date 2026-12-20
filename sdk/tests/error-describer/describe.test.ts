@@ -17,7 +17,10 @@ import {
 } from "../../src/error-describer/index.js";
 import { MCPAuthError, MCPError } from "../../src/mcp-client-manager/errors.js";
 import { PlatformApiError } from "../../src/platform/errors.js";
-import { ProtocolVersionPinUnsupported } from "../../src/mcp-client-manager/managed-mcp-client.js";
+import {
+  ModernProtocolVersionRefused,
+  ProtocolVersionPinUnsupported,
+} from "../../src/mcp-client-manager/managed-mcp-client.js";
 
 function makeError(message: string, extras: Record<string, unknown> = {}) {
   const err = new Error(message) as Error & Record<string, unknown>;
@@ -412,6 +415,17 @@ const CASES: Case[] = [
     name: "ProtocolVersionPinUnsupported sentinel",
     build: () => new ProtocolVersionPinUnsupported("srv-1", "2026-07-28"),
     expectSlug: "sdk/protocol_version_pin_unsupported",
+  },
+  {
+    // The real error again, for the same reason. The -32022 it wraps sits on
+    // `cause`, which the numeric rule never reads: without its own rule the
+    // server's refusal is filed as `internal/unknown`.
+    name: "ModernProtocolVersionRefused sentinel",
+    build: () =>
+      new ModernProtocolVersionRefused("srv-1", {
+        supportedVersions: ["2099-01-01"],
+      }),
+    expectSlug: "jsonrpc/unsupported_protocol_version",
   },
   // Provider
   {
@@ -926,10 +940,25 @@ describe("MCPJam containment refusals", () => {
   it.each([
     ["platform_free_budget_exhausted", "provider/mcpjam_platform_budget"],
     ["account_suspended", "account/suspended"],
+    ["request_body_too_large", "chat/request_too_large"],
   ])("preserves %s without reporting provider authentication failure", (code, slug) => {
     expect(describeError({ code, message: "Forbidden" }).slug).toBe(slug);
     expect(describeError({ data: { code }, message: "Forbidden" }).slug).toBe(slug);
   });
+});
+
+it("reads a policy_no_zdr_endpoint code as the model choice, not an unknown error", () => {
+  const message =
+    "openai/gpt-5 has no endpoint that satisfies the required zero-retention / no-training policy.";
+  for (const error of [
+    { code: "policy_no_zdr_endpoint", message },
+    { data: { code: "policy_no_zdr_endpoint" }, message },
+  ]) {
+    expect(describeError(error)).toMatchObject({
+      slug: "provider/no_zdr_endpoint",
+      origin: "user_config",
+    });
+  }
 });
 
 it.each([
@@ -1218,4 +1247,89 @@ it("classifies failed generation without blaming the user MCP server", () => {
   expect(normalized.slug).toBe("generation/invalid_output");
   expect(normalized.title).toBe("Generation failed");
   expect(normalized.origin).toBe("ambiguous");
+});
+
+it("classifies hosted egress unresolvable hostname failures as transport/enotfound", () => {
+  const dnsFailure = describeError(
+    new Error(
+      'Server URL hostname "nonexistent.invalid" could not be resolved, so it cannot be checked for a safe address.',
+    ),
+  );
+  expect(dnsFailure.slug).toBe("transport/enotfound");
+  expect(dnsFailure.title).toBe("Host not found");
+  expect(dnsFailure.likelyCauses.length).toBeGreaterThan(0);
+  expect(dnsFailure.nextSteps.length).toBeGreaterThan(0);
+
+  const numericHostDnsFailure = describeError(
+    new Error(
+      'Server URL hostname "api-401.invalid" could not be resolved, so it cannot be checked for a safe address.',
+    ),
+  );
+  expect(numericHostDnsFailure.slug).toBe("transport/enotfound");
+  expect(numericHostDnsFailure.rawCode).toBeUndefined();
+
+  const privateIpRefusal = describeError(
+    new Error(
+      'Server URL hostname "internal.corp" resolves to a private or internal address that the hosted inspector will not dial.',
+    ),
+  );
+  expect(privateIpRefusal.slug).not.toBe("transport/enotfound");
+});
+
+it("preserves numeric rawCode 401 on auth class errors and 401 prose messages", () => {
+  const unauthorized = new Error("Unauthorized");
+  unauthorized.name = "UnauthorizedError";
+  expect(describeError(unauthorized)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  const mcpAuth = makeError("Auth failed", { statusCode: 401 });
+  mcpAuth.name = "MCPAuthError";
+  expect(describeError(mcpAuth)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  const mcpAuth403 = makeError("Forbidden", { statusCode: 403 });
+  mcpAuth403.name = "MCPAuthError";
+  expect(describeError(mcpAuth403)).toMatchObject({
+    slug: "auth/http_403",
+    rawCode: 403,
+  });
+
+  const combined401Then403 = Object.assign(
+    makeError("Authentication failed", {
+      statusCode: 403,
+      cause: makeError("Forbidden", { code: 403 }),
+    }),
+    {
+      name: "MCPAuthError",
+      streamableCause: makeError("Unauthorized", { code: 401 }),
+    },
+  );
+  expect(describeError(combined401Then403)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  const combined429Then403 = Object.assign(
+    makeError("Authentication failed", {
+      statusCode: 403,
+      cause: makeError("Forbidden", { code: 403 }),
+    }),
+    {
+      name: "MCPAuthError",
+      streamableCause: makeError("Too Many Requests", { code: 429 }),
+    },
+  );
+  expect(describeError(combined429Then403)).toMatchObject({
+    slug: "auth/http_403",
+    rawCode: 403,
+  });
+
+  expect(describeError(new Error("HTTP 401 Unauthorized"))).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
 });

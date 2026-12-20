@@ -1,17 +1,21 @@
+import { withoutStructuredContentRule } from "@mcpjam/sdk";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch";
 import { authorizeManagedProject } from "./turn-authorization.js";
 import { resolveHostedChatSetup } from "./resolve-hosted-chat-setup.js";
 import { buildHostConnectionPins } from "../host-connection-pins.js";
 import { WEB_STREAM_TIMEOUT_MS } from "../../config.js";
 import {
+  isLocalHarnessVenue,
   localHarnessIdOf,
   shouldUseLocalHarness,
 } from "../../utils/harness/local/run-resources.js";
 import {
   ensureLocalHarnessTarget,
-  LOCAL_HARNESS_DISPLAY_NAMES,
   LocalAutoApproveConsentRequiredError,
+  LocalFolderConsentRevokedError,
+  localFolderConsentWasRevoked,
 } from "../../utils/harness/local/readiness.js";
+import { harnessDisplayName } from "@/shared/harness-model-support";
 import type { LocalHarnessExecutionTarget } from "../../utils/harness/local/local-turn.js";
 import { readWebConversationState } from "../../routes/web/web-conversation-state.js";
 import { enforceNativeDiscoverySessionPin } from "../../utils/harness/native-discovery.js";
@@ -32,6 +36,7 @@ import {
 } from "../../utils/chat-reasoning-effort.js";
 import { checkAgentLoopGuard, refuseAgentLoop } from "../../utils/agent-loop-guard.js";
 import { DEFAULT_TURN_MAX_STEPS } from "@/shared/turn-step-budget";
+import { appliedToolApproval } from "@/shared/tool-approval";
 import {
   hostedChatSchema,
   parseWithSchema,
@@ -78,6 +83,7 @@ import { resolveTurnSkills, turnRuntime } from "../environments/turn-skills.js";
 import { resolveExecutionContext } from "../../utils/host-execution-context.js";
 import { HOSTED_APP_HANDLERS, qualifyHarnessHostCapabilities } from "../../../shared/harness-host-capabilities.js";
 import { resolveTurnBuiltInToolIds } from "../../utils/built-in-tools/built-in-tool-policy.js";
+import { organizationFeatureAvailability } from "../../utils/feature-report.js";
 import { logger } from "../../utils/logger.js";
 import { listLocalRuntimeSkills } from "../../utils/skill-tools.js";
 import { readLocalBrowserSetting } from "../../utils/computers/local-browser-settings.js";
@@ -90,6 +96,8 @@ export async function resolveManagedTurnSetup(args: {
   bearerToken: string;
   localIngress: boolean;
   rpcCollector: ReturnType<typeof createHostedRpcLogCollector>;
+  /** A box preparation (`/web/chat/prepare`): the first message is not sent yet. */
+  preparation?: boolean;
 }) {
   const { c, rawBody, bearerToken, localIngress, rpcCollector } = args;
   const hostedBody = parseWithSchema(hostedChatSchema, rawBody);
@@ -140,7 +148,10 @@ export async function resolveManagedTurnSetup(args: {
   }
   const executionTarget = normalizedTarget.target;
   const isScenarioRequest = executionTarget.kind === "scenario";
-  if (!Array.isArray(messages) || messages.length === 0) {
+  if (
+    !args.preparation &&
+    (!Array.isArray(messages) || messages.length === 0)
+  ) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -282,6 +293,7 @@ export async function resolveManagedTurnSetup(args: {
       temperature: bodyTemperature,
       requireToolApproval: bodyRequireToolApproval,
       respectToolVisibility: bodyRespectToolVisibility,
+      runUnloadedToolCalls: body.runUnloadedToolCalls,
       progressiveToolDiscovery: body.progressiveToolDiscovery,
       modelVisibleMcpToolResults: body.modelVisibleMcpToolResults,
       mcpToolResultImageRendering: body.mcpToolResultImageRendering,
@@ -291,6 +303,10 @@ export async function resolveManagedTurnSetup(args: {
     },
     precedence: turnMode === "recorded" ? "host-wins" : "override-wins",
   });
+  const requireToolApproval = appliedToolApproval(
+    "chat",
+    resolvedExecution.requireToolApproval,
+  );
   const explicitContinuation =
     rawBody.mrtrResume !== undefined ||
     rawBody.scopeStepUpResume !== undefined ||
@@ -350,15 +366,25 @@ export async function resolveManagedTurnSetup(args: {
     configuration: toolConfiguration,
     configurationUnavailable: toolConfigurationUnavailable,
     workspaceToolsBarred,
-    requestedToolApproval: resolvedExecution.requireToolApproval,
+    requestedToolApproval: requireToolApproval,
     loadProjectAccess: async () =>
-      authorized?.projectAccess ??
-      ((await createConvexClient(await getConvexBearerForRequest(c)).query(
-        "projects:getProjectCapabilities" as never,
-        { projectId: hostedBody.projectId } as never,
-      )) as {
-        projectRole?: string | null;
-      } | null),
+      authorized?.projectAccess
+        ? {
+            ...authorized.projectAccess,
+            organizationId: authorized.organizationId ?? null,
+          }
+        : ((await createConvexClient(await getConvexBearerForRequest(c)).query(
+            "projects:getProjectCapabilities" as never,
+            { projectId: hostedBody.projectId } as never,
+          )) as {
+            projectRole?: string | null;
+            organizationId?: string | null;
+          } | null),
+    loadOrganizationFeatures: async (organizationId) =>
+      organizationFeatureAvailability(
+        createConvexClient(await getConvexBearerForRequest(c)),
+        organizationId,
+      ),
   });
   if (builtInToolPolicy.dropped.length > 0) {
     getRequestLogger(c, "routes.web.chat-v2").event(
@@ -414,7 +440,7 @@ export async function resolveManagedTurnSetup(args: {
   if (resolvedExecution.harness) {
     // User Testing boxes never receive the org's vendor key: refused first.
     if (externalAccountHarnessTurn && turnMode === "recorded") {
-      throw orgKeyHarnessSurfaceError(resolvedExecution.harness, "study");
+      throw orgKeyHarnessSurfaceError(resolvedExecution.harness);
     }
     const hostModelRefusal = externalAccountHostModelRefusalReason({
       harnessId: resolvedExecution.harness,
@@ -501,25 +527,27 @@ export async function resolveManagedTurnSetup(args: {
       ...(reasoningEffort === undefined ? { temperature } : {}),
     });
   }
-  const requireToolApproval = resolvedExecution.requireToolApproval;
   const respectToolVisibility = resolvedExecution.respectToolVisibility;
   const resolvedProgressiveToolDiscovery =
     resolvedExecution.progressiveToolDiscovery;
-  const { modelVisibleMcpToolResults, mcpToolResultImageRendering } =
-    resolvedExecution.hostPolicy;
+  const { mcpToolResultImageRendering } = resolvedExecution.hostPolicy;
+  // A harness host keeps today's projection, including on a step-up resume
+  // that runs MCPJam's own engine (KES-1007).
+  const modelVisibleMcpToolResults = resolvedExecution.harness
+    ? withoutStructuredContentRule(resolvedExecution.hostPolicy.modelVisibleMcpToolResults)
+    : resolvedExecution.hostPolicy.modelVisibleMcpToolResults;
   let harnessExecutionTarget: LocalHarnessExecutionTarget | undefined;
+  const localHarnessId = localHarnessIdOf(resolvedExecution.harness);
+  const attendedLocalHarness = localHarnessId && !c.get("guestId") && turnMode === "interactive" ? localHarnessId : null;
   if (
+    attendedLocalHarness &&
     (await shouldUseLocalHarness(
       resolvedExecution.harness,
       bearerToken,
       hostedBody.projectId,
-    )) &&
-    !c.get("guestId") &&
-    turnMode === "interactive"
+    ))
   ) {
-    const localHarnessId =
-      localHarnessIdOf(resolvedExecution.harness) ?? "claude-code";
-    const localHarnessName = LOCAL_HARNESS_DISPLAY_NAMES[localHarnessId];
+    const localHarnessName = harnessDisplayName(attendedLocalHarness);
     if (!hostedBody.projectId)
       return {
         response: c.json(
@@ -533,8 +561,9 @@ export async function resolveManagedTurnSetup(args: {
           bearer: bearerToken,
           projectId: hostedBody.projectId,
           scope: "attended",
-          harnessId: localHarnessId,
+          harnessId: attendedLocalHarness,
           requireToolApproval,
+          reuseCredentials: true,
         })
       ).target;
     } catch (error) {
@@ -549,12 +578,18 @@ export async function resolveManagedTurnSetup(args: {
             ...(error instanceof LocalAutoApproveConsentRequiredError
               ? { status: error.status }
               : {}),
+            ...(error instanceof LocalFolderConsentRevokedError ? { code: error.code } : {}),
           },
           409,
         ),
       };
     }
   } else {
+    if (attendedLocalHarness && hostedBody.projectId && bearerToken && isLocalHarnessVenue(attendedLocalHarness) &&
+        await localFolderConsentWasRevoked(bearerToken, hostedBody.projectId, attendedLocalHarness)) {
+      const error = new LocalFolderConsentRevokedError();
+      return { response: c.json({ error: error.message, code: error.code }, 409) };
+    }
     const parsed = parseHarnessExecutionTarget({
       body: body as {
         harnessTarget?: RawHarnessTargetInput;
@@ -571,6 +606,7 @@ export async function resolveManagedTurnSetup(args: {
     const availability = checkHarnessRuntimeAvailable({
       mcpClient: resolveAgentLoop(hostRuntimeConfig ?? { harness: resolvedExecution.harness }).mcpClient,
       harnessId: resolvedExecution.harness,
+      surface: turnMode === "recorded" ? "user-testing" : "playground",
       localExecution: Boolean(harnessExecutionTarget),
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
       requireToolApproval,
@@ -683,7 +719,7 @@ export async function resolveManagedTurnSetup(args: {
             runtime,
             modelContextTokens: modelDefinition.contextLength,
           }),
-          live: true,
+          environmentSkillCount: 0,
         };
   return {
     value: {

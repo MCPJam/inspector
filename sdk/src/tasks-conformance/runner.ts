@@ -6,10 +6,11 @@ import { normalizeMCPTasksConformanceConfig } from "./validation.js";
 import { planTasksConformance } from "./plan.js";
 import { mergeTasksConformanceResults } from "./report.js";
 import { TaskGroupRunner } from "./group-runner.js";
-import type {
-  MCPTasksConformanceConfig,
-  MCPTasksConformanceResult,
-  NormalizedMCPTasksConformanceConfig,
+import {
+  MCP_TASKS_CHECK_IDS,
+  type MCPTasksConformanceConfig,
+  type MCPTasksConformanceResult,
+  type NormalizedMCPTasksConformanceConfig,
 } from "./types.js";
 export class MCPTasksConformanceTest {
   private readonly config: NormalizedMCPTasksConformanceConfig;
@@ -20,7 +21,8 @@ export class MCPTasksConformanceTest {
     this.suppressTelemetry = config.__suppressTelemetry === true;
   }
   async run(): Promise<MCPTasksConformanceResult> {
-    if (!this.suppressTelemetry) void captureConformanceRun("sdk");
+    if (!this.suppressTelemetry)
+      void captureConformanceRun("sdk", { suite: "tasks", mode: "single" });
     const started = Date.now();
     const results: MCPTasksConformanceResult[] = [];
     for (const group of planTasksConformance(this.config)) {
@@ -39,7 +41,7 @@ export class MCPTasksConformanceTest {
     this.config.signal?.throwIfAborted();
     return mergeTasksConformanceResults(
       results,
-      this.config.checkIds,
+      this.config.checkIds ?? MCP_TASKS_CHECK_IDS,
       Date.now() - started
     );
   }

@@ -1,4 +1,6 @@
 import { sentryEnvelopeHeaders, sentryEventId, sentryProtocolMetadata, rebuildSentryClientReport, sentryDropCategory, type SentryBuildMetadata, type SentryDropCounter } from "./sentry-protocol.js";
+import { toolNameTags } from "./tool-name-rejection.js";
+export { reportToolNameRejection, toolNameRejectionTags } from "./tool-name-rejection.js";
 import { rebuildSentryFacts } from "./sentry-facts.js";
 export { sentryEnvelopeHeaders, sentryEventId, sentryInjectedDebugId, rebuildSentryClientReport, sentryDropCategory } from "./sentry-protocol.js";
 export type { SentryDropCounter } from "./sentry-protocol.js";
@@ -35,7 +37,8 @@ const TAGS: Record<string, readonly string[]> = {
   error_origin: ["user_server", "user_config", "mcpjam", "ambiguous"],
   page_class: ["incident", "routine"],
   xaa_failure: ["authorization_rejected", "authorization_server_unknown"],
-  surface: ["mcpjam_agent", "action", "api", "desktop", "sdk"],
+  ...toolNameTags,
+  surface: ["tool_naming", "mcpjam_agent", "action", "api", "desktop", "sdk"],
   entrypoint: [
     "uploadEvalArtifact",
     "evalRunReporter.flush",
@@ -213,6 +216,11 @@ export function rebuildSentryEvent<T extends object>(
     member(source.message, options.messages ?? []) ??
     member(extra.message, options.messages ?? []);
   const message = approvedMessage ?? "telemetry_event";
+  const safeTags = tags(source.tags);
+  const naming = safeTags.surface === "tool_naming"
+    ? [safeTags.tool_provider, safeTags.tool_harness, safeTags.tool_restriction]
+        .filter((tag): tag is string => typeof tag === "string")
+    : [];
   const breadcrumbs = Array.isArray(source.breadcrumbs)
     ? source.breadcrumbs
         .slice(-20)
@@ -245,6 +253,7 @@ export function rebuildSentryEvent<T extends object>(
     fingerprint: [
       ...(chain.values.length ? ["{{ default }}"] : []),
       chain.values.at(-1)?.type ?? message,
+      ...naming,
       ...(chain.values.length && approvedMessage ? [approvedMessage] : []),
       ...(chain.values.length && !ownedFrames.length && capturedBy
         ? [capturedBy]
@@ -400,4 +409,46 @@ export function rebuildSentryFrameLocations<T extends object>(input: T, catalog:
     return (Array.isArray(values) ? values : []).map((frame) => String(telemetryRecord(frame).filename));
   });
   return { ...result, ...sentryProtocolMetadata(files, catalog) } as T;
+}
+
+/**
+ * Which agent an MCP client is, as a closed value telemetry may carry.
+ *
+ * `clientInfo.name` and user agents are caller-chosen text, and telemetry
+ * forwards only literal unions. Matching known agents by substring keeps the
+ * question "which agents use us" answerable without forwarding what a client
+ * typed; anything unrecognized is `other`. Order matters: the more specific
+ * pattern comes first (`claude-code` before `claude`, `cursor` before `vscode`).
+ */
+const MCP_CLIENT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["claude-code", /claude[-_ ]?code/],
+  ["claude-ai", /claude/],
+  ["cursor", /cursor/],
+  ["windsurf", /windsurf|codeium/],
+  ["codex", /codex/],
+  ["copilot", /copilot/],
+  ["vscode", /vscode|visual studio code/],
+  ["chatgpt", /chatgpt|openai/],
+  ["gemini-cli", /gemini/],
+  ["goose", /goose/],
+  ["opencode", /opencode/],
+  ["cline", /cline/],
+  ["zed", /\bzed\b/],
+  ["mcp-inspector", /mcp[-_ ]inspector/],
+  ["mcpjam", /mcpjam/],
+];
+
+export const MCP_CLIENT_FAMILIES = [
+  ...MCP_CLIENT_PATTERNS.map(([family]) => family),
+  "other",
+] as const;
+
+export function mcpClientFamily(name: unknown): string | undefined {
+  if (typeof name !== "string") return undefined;
+  const normalized = name.trim().toLowerCase().slice(0, 200);
+  if (!normalized) return undefined;
+  return (
+    MCP_CLIENT_PATTERNS.find(([, pattern]) => pattern.test(normalized))?.[0] ??
+    "other"
+  );
 }

@@ -16,6 +16,10 @@ vi.mock("../../../services/guest-token.js", () => ({
 
 import v1Routes from "../index.js";
 import { v1BodyLimit } from "../../../middleware/v1-body-limit.js";
+import {
+  resetTokenExchangeCacheForTests,
+  tokenExchangeCacheForTests,
+} from "../../../services/token-exchange.js";
 
 function makeApp(): Hono {
   const app = new Hono();
@@ -48,6 +52,138 @@ function backendResponse(status: number, body: unknown): Response {
   });
 }
 
+describe("v1 eval admission with an exchanged API key", () => {
+  const key = "sk_test_eval_admission";
+  const backend = "https://eval-backend.example.com";
+  const genericRefusal = { code: "UNAUTHORIZED", message: "Missing or invalid bearer token" };
+  const liveBinding = { mcpjamOrganizationId: "org" };
+  const defsPath = "/api/v1/built-in-tools/browser/definitions";
+
+  function missingBinding(): Response {
+    return Response.json({ ok: false, error: "Binding not found" }, { status: 404 });
+  }
+
+  function fixture() {
+    const exchange = vi.fn(() => Response.json({
+      ok: true,
+      token: "delegated-test-bearer",
+      expiresAt: Date.now() + 600_000,
+      apiKeyId: "key-id",
+      userId: "user",
+      externalId: "external-user",
+      organizationId: "org",
+    }));
+    const binding = vi.fn(async () => Response.json(liveBinding));
+    const forward = vi.fn((_path: string) => Response.json({ ok: true }));
+    vi.stubGlobal("fetch", async (input: URL | string, init?: RequestInit) => {
+      const url = new URL(input);
+      expect(url.origin).toBe(backend);
+      if (url.pathname === "/web/token-exchange") return exchange();
+      if (url.pathname === "/internal/v1/workos-api-key-bindings") {
+        expect(init?.method).toBe("GET");
+        return binding();
+      }
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        "Bearer delegated-test-bearer",
+      );
+      return forward(url.pathname);
+    });
+    const app = makeApp();
+    return {
+      app, exchange, binding, forward,
+      post: (operation: string) =>
+        request(app, `/api/v1/projects/default/eval-ingest/${operation}`, "{}", key),
+    };
+  }
+
+  beforeEach(() => {
+    resetTokenExchangeCacheForTests();
+    vi.stubEnv("CONVEX_HTTP_URL", backend);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-service-token");
+  });
+
+  afterEach(() => {
+    resetTokenExchangeCacheForTests();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["start-run", "pay-iteration"])(
+    "forwards warm %s while Inspector-only callers wait for one binding check",
+    async (operation) => {
+      const { app, post, binding, exchange, forward } = fixture();
+      expect((await post(operation)).status).toBe(200);
+      const started = Promise.withResolvers<void>();
+      const lookup = Promise.withResolvers<Response>();
+      binding.mockImplementationOnce(() => {
+        started.resolve();
+        return lookup.promise;
+      });
+      const inspectorCall = () => app.request(defsPath, {
+        headers: { authorization: `Bearer ${key}` },
+      });
+      const inspectorFirst = inspectorCall();
+      await started.promise;
+      const forwarded = post(operation);
+      const inspectorSecond = inspectorCall();
+      try {
+        expect((await forwarded).status).toBe(200);
+        expect(forward).toHaveBeenNthCalledWith(2, `/v1/evals/ingest/${operation}`);
+        expect(exchange).toHaveBeenCalledTimes(1);
+      } finally {
+        lookup.resolve(missingBinding());
+      }
+      for (const response of await Promise.all([inspectorFirst, inspectorSecond])) {
+        expect(response.status).toBe(401);
+        expect(await response.json()).toMatchObject({ details: { reason: "ORPHANED_KEY" } });
+      }
+      expect(binding).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ["start-run", "ORPHANED_KEY"],
+    ["pay-iteration", "EXPIRED_KEY"],
+    ["pay-iteration", null],
+  ])("preserves the first warm %s refusal (%s) and evicts without replay", async (operation, reason) => {
+    const { post, binding, exchange, forward } = fixture();
+    expect((await post(operation)).status).toBe(200);
+    forward.mockReturnValueOnce(Response.json(genericRefusal, { status: 401 }));
+
+    if (reason === "ORPHANED_KEY") {
+      binding.mockResolvedValueOnce(missingBinding());
+    } else if (reason === "EXPIRED_KEY") {
+      binding.mockResolvedValueOnce(Response.json({ ...liveBinding, expiresAt: Date.now() - 1 }));
+    } else {
+      binding.mockRejectedValueOnce(new Error("binding lookup unavailable"));
+    }
+
+    const response = await post(operation);
+    expect(response.status).toBe(401);
+    const body: unknown = await response.json();
+    if (reason) expect(body).toMatchObject({ code: "UNAUTHORIZED", details: { reason } });
+    else expect(body).toEqual(genericRefusal);
+    expect(binding).toHaveBeenCalledTimes(1);
+    expect(forward).toHaveBeenCalledTimes(2);
+    expect(exchange).toHaveBeenCalledTimes(1);
+    expect(tokenExchangeCacheForTests().values).toEqual([]);
+
+    exchange.mockReturnValueOnce(Response.json({ reason: "invalid_key" }, { status: 401 }));
+    expect((await post(operation)).status).toBe(401);
+    expect(exchange).toHaveBeenCalledTimes(2);
+    expect(forward).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires a binding check for other ingest posts", async () => {
+    const { post, binding, forward } = fixture();
+    expect((await post("start-run")).status).toBe(200);
+    binding.mockResolvedValueOnce(missingBinding());
+    expect((await post("report")).status).toBe(401);
+    expect(binding).toHaveBeenCalledTimes(1);
+    expect(forward).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("v1 eval-ingest proxies", () => {
   const originalEnv = { CONVEX_HTTP_URL: process.env.CONVEX_HTTP_URL };
   const originalFetch = global.fetch;
@@ -74,6 +210,25 @@ describe("v1 eval-ingest proxies", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ runStartId: "start", organizationId: "org" });
     expect(fetchMock.mock.calls[0]).toBeDefined();
+  });
+
+  it.each(["start-run", "pay-iteration"])("forwards %s rate-limit headers", async (operation) => {
+    const headers = {
+      "Retry-After": "2",
+      "X-RateLimit-Limit": "10",
+      "X-RateLimit-Remaining": "0",
+      "X-RateLimit-Reset": "1",
+      "X-MCPJam-RateLimit-Reason": "org-rate",
+    };
+    const body = { code: "RATE_LIMITED", message: "Too many requests. Wait and try again." };
+    global.fetch = vi.fn(async () => Response.json(body, { status: 429, headers }));
+    const response = await request(makeApp(), `/api/v1/projects/default/eval-ingest/${operation}`, "{}");
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual(body);
+    for (const [header, value] of Object.entries(headers)) {
+      expect(response.headers.get(header)).toBe(value);
+      expect(response.headers.get("Access-Control-Expose-Headers")).toContain(header);
+    }
   });
 
   it("forwards the body to the backend ingest route and passes the response through", async () => {

@@ -14,6 +14,7 @@ import type {
 } from "@mcpjam/sdk";
 import {
   CHECK_ERAS,
+  checkRunsOnVersion,
   MCP_APPS_CHECK_IDS,
   MCP_CHECK_IDS,
   MCP_OAUTH_READINESS_IDS,
@@ -24,6 +25,8 @@ import {
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
   RENAMED_MCP_TASKS_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
+  taskCheckUsesInput,
   isTasksToolCheck,
   type MCPAppsCheckId,
   type MCPCheckId,
@@ -36,6 +39,41 @@ import {
   type MCPTasksToolCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
+import {
+  appsRunOptions,
+  uiToolResultCheckRuns,
+} from "./conformance-apps-probe";
+import {
+  GROUP_LEADS,
+  INPUT_REQUEST_KEYS_CHECK,
+  INPUT_REQUEST_KINDS_CHECK,
+  LOG_LEVEL_ADVICE,
+  LOGGING_CAPABILITY_CHECK,
+  LOGS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  OWN_INPUT_PROBES,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
+  PROGRESS_TOKEN_CHECK,
+  PROGRESS_WHILE_IN_PROGRESS_CHECK,
+  ownInputProbeFields,
+  ownInputProbeKey,
+  ownOrShared,
+  SERVER_REQUESTS_CHECK,
+  STREAM_NOTIFICATIONS_CHECK,
+  type OwnInputProbeKey,
+  type ToolGroupKey,
+} from "./conformance-own-input-probes";
+import {
+  mergePromptOverridesAfterRun,
+  promptOverridesForRun,
+  type ConformancePromptOverrides,
+} from "./conformance-prompt-overrides";
+import { protocolProbeFields } from "./conformance-protocol-probe-fields";
+
+export { promptSelectionInputStatus } from "./conformance-prompt-overrides";
+export type { ConformancePromptOverride } from "./conformance-prompt-overrides";
+export { protocolProbeFields };
 
 /** "auto" ⇒ no pin: the run adopts whatever version the server negotiates. */
 export type ProtocolVersionPin = "auto" | McpProtocolVersion;
@@ -45,8 +83,8 @@ export interface ConformanceProbe {
   toolName: string;
   arguments?: Record<string, unknown>;
   /**
-   * `logProbe` and `logLevelOverride` only: the log level the log level
-   * filtering advice asks for. Absent means the SDK's default, `warning`.
+   * Used by the log level filtering advice when it receives `logProbe` or
+   * `logLevelOverride`. Absent means the SDK's default, `warning`.
    */
   level?: MCPLogLevel;
   /**
@@ -58,23 +96,77 @@ export interface ConformanceProbe {
 }
 
 /**
- * The tools the checks that must call one may use: `logProbe` for the logging
- * check and the log level filtering advice, `inputRequiredProbe` for the
- * undeclared-capability check, `toolCallProbe` for the output-schema check,
- * `tasksProbe` for the Tasks checks that need a created task.
+ * The tools the checks that must call one may use: `logProbe` for logging
+ * checks and the log level filtering advice, `inputRequiredProbe` for the
+ * checks that call a tool asking for input (undeclared capability, input
+ * request kinds, server requests use MRTR, input request keys are unique),
+ * `toolCallProbe` for the output-schema check, `progressProbe` for the
+ * progress checks, `tasksProbe` for the Tasks checks that need a created
+ * task.
  */
 export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
   toolCallProbe?: ConformanceProbe;
+  absentParamHeaderProbe?: ConformanceProbe;
+  progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
-  tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**
-   * The log level filtering advice's own tool, used instead of `logProbe`.
-   * Absent means the advice uses `logProbe`. Kept on this browser, like
-   * `tasksOverrides`.
+   * Each Tasks check's own tool, arguments and input answers, used instead of
+   * `tasksProbe`. Saved with the server in Convex. Picks an older build kept
+   * in this browser are still read, until a save moves them to Convex.
+   * Present, even empty, once Convex holds a map or the user changed a pick;
+   * absent means none were ever saved.
    */
-  logLevelOverride?: ConformanceProbe;
+  tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
+  /*
+   * Each check's own tool next to its group's shared one (see
+   * `OWN_INPUT_PROBES`). Absent: the check calls the shared tool. `null`:
+   * "Not set", so the check needs input. Saved with the server in Convex.
+   */
+  /** The log level filtering advice's own tool and level, instead of `logProbe`. */
+  logLevelOverride?: ConformanceProbe | null;
+  /** S005's own tool, instead of `logProbe`. */
+  loggingCapabilityProbe?: ConformanceProbe | null;
+  /** S494's own tool, instead of `logProbe`. */
+  streamNotificationsProbe?: ConformanceProbe | null;
+  /** S132's own input tool, instead of `inputRequiredProbe`. */
+  inputRequestKindsProbe?: ConformanceProbe | null;
+  /** S501's own input tool, instead of `inputRequiredProbe`. */
+  serverRequestsProbe?: ConformanceProbe | null;
+  /** S500's own input tool, instead of `inputRequiredProbe`. */
+  inputRequestKeysProbe?: ConformanceProbe | null;
+  /** S128's own tool, instead of `toolCallProbe`. */
+  missingNameHeaderErrorCodeProbe?: ConformanceProbe | null;
+  /** S129's own tool, instead of `toolCallProbe`. */
+  missingNameHeaderStatusProbe?: ConformanceProbe | null;
+  /** S124's own tool, instead of `toolCallProbe`. */
+  paramHeaderMismatchRejectedProbe?: ConformanceProbe | null;
+  /** The progress token check's own tool, instead of `progressProbe`. */
+  progressTokenFromActiveRequestProbe?: ConformanceProbe | null;
+  /** The progress-while-in-progress check's own tool, instead of `progressProbe`. */
+  progressOnlyWhileInProgressProbe?: ConformanceProbe | null;
+  /**
+   * The prompt each prompt check renders, keyed by check id. Saved with the
+   * server in Convex, never in browser storage.
+   */
+  promptOverrides?: ConformancePromptOverrides;
+  /**
+   * The OAuth check `oauth_insufficient_scope_403`: a tool that needs
+   * `scope`, which the check leaves out of the token. Saved with the server,
+   * like `loggingCapabilityProbe`.
+   */
+  insufficientScopeProbe?: InsufficientScopeProbe;
+  /**
+   * The UI tool the Apps check `ui-tool-result-content-present` calls. Saved
+   * with the server.
+   */
+  uiToolResultProbe?: ConformanceProbe;
+}
+
+/** A tool, plus the scope to leave out of the token before calling it. */
+export interface InsufficientScopeProbe extends ConformanceProbe {
+  scope?: string;
 }
 
 /**
@@ -114,6 +206,19 @@ function knownIds<T extends string>(
     : known.filter((id) => picked.includes(id));
 }
 
+/** The checks that saved advice picks now stand for (`RETIRED_MCP_READINESS_IDS`). */
+function retiredAdviceChecks(advice: readonly string[] | undefined): string[] {
+  return (advice ?? []).flatMap((id) =>
+    Object.hasOwn(RETIRED_MCP_READINESS_IDS, id)
+      ? [
+          RETIRED_MCP_READINESS_IDS[
+            id as keyof typeof RETIRED_MCP_READINESS_IDS
+          ],
+        ]
+      : [],
+  );
+}
+
 /**
  * The selection with each suite list cut to ids this build knows: saved
  * defaults are plain strings, so an id renamed or removed since would get the
@@ -128,9 +233,7 @@ export function runnableSelection(
   const pinnedEra =
     versionPin === "auto" ? undefined : PROTOCOL_VERSION_ERAS[versionPin];
   const protocolIds = MCP_CHECK_IDS.filter(
-    (id) =>
-      pinnedEra === undefined ||
-      (CHECK_ERAS[id] as readonly string[]).includes(pinnedEra),
+    (id) => versionPin === "auto" || checkRunsOnVersion(id, versionPin),
   );
   const adviceIds = MCP_READINESS_IDS.filter(
     (id) =>
@@ -139,7 +242,17 @@ export function runnableSelection(
   );
   return {
     ...selection,
-    protocol: knownIds(selection.protocol, protocolIds),
+    // A picked advice that became a check now picks that check. An empty
+    // list leaves the protocol suite out, so it stays empty.
+    protocol: knownIds(
+      selection.protocol?.length
+        ? [
+            ...selection.protocol,
+            ...retiredAdviceChecks(selection.protocolAdvice),
+          ]
+        : selection.protocol,
+      protocolIds,
+    ),
     protocolAdvice: knownIds(selection.protocolAdvice, adviceIds),
     apps: knownIds(selection.apps, MCP_APPS_CHECK_IDS),
     tasks: knownIds(
@@ -159,13 +272,22 @@ export function runnableSelection(
 
 export type ConformanceProbeKey = Exclude<
   keyof ConformanceProbes,
-  "tasksOverrides" | "logLevelOverride"
+  | "tasksOverrides"
+  | "logLevelOverride"
+  | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
+  | OwnInputProbeKey
+  | "promptOverrides"
+  | "insufficientScopeProbe"
+  | "uiToolResultProbe"
 >;
 
 export const PROBE_KEYS = [
   "logProbe",
   "inputRequiredProbe",
   "toolCallProbe",
+  "absentParamHeaderProbe",
+  "progressProbe",
   "tasksProbe",
 ] as const;
 
@@ -175,9 +297,30 @@ const PROTOCOL_PROBE_CHECKS: Record<
   ProtocolProbeKey,
   readonly (MCPCheckId | MCPReadinessId)[]
 > = {
-  logProbe: ["modern-logs-require-log-level", "readiness-log-level-filtering"],
-  inputRequiredProbe: ["modern-undeclared-capability-error"],
-  toolCallProbe: ["modern-tool-output-schema-conformant"],
+  logProbe: [
+    "logging-capability-declared",
+    "modern-logs-require-log-level",
+    "modern-stream-notifications-relate-to-request",
+    "readiness-log-level-filtering",
+  ],
+  inputRequiredProbe: [
+    "modern-undeclared-capability-error",
+    "modern-input-requests-known-kinds",
+    "modern-server-requests-use-mrtr",
+    "modern-input-request-keys-unique",
+  ],
+  toolCallProbe: [
+    "modern-tool-output-schema-conformant",
+    MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+    MISSING_NAME_HEADER_STATUS_CHECK,
+    PARAM_HEADER_MISMATCH_REJECTED_CHECK,
+  ],
+  absentParamHeaderProbe: ["modern-param-header-not-expected-when-absent"],
+  progressProbe: [
+    "progress-values-increase",
+    "progress-token-from-active-request",
+    "progress-only-while-in-progress",
+  ],
 };
 
 /**
@@ -187,10 +330,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
  */
 const TASKS_PROBE_CHECKS = MCP_TASKS_TOOL_CHECK_IDS;
 
-/**
- * The checks, and advice, each probe is called for. The first one picked shows
- * the tool field; the others point to it.
- */
+/** The checks and advice each shared probe may call. */
 export const PROBE_CHECKS: Record<ConformanceProbeKey, readonly string[]> = {
   ...PROTOCOL_PROBE_CHECKS,
   tasksProbe: TASKS_PROBE_CHECKS,
@@ -200,7 +340,7 @@ function isProtocolProbe(key: ConformanceProbeKey): key is ProtocolProbeKey {
   return key !== "tasksProbe";
 }
 
-/** The check that sends the Tasks answers, so its row shows the answers box. */
+/** The check that grades the tasks/update acknowledgment. */
 export const TASK_ANSWERS_CHECK =
   "tasks-update-ack-shape" satisfies MCPTasksCheckId;
 
@@ -222,11 +362,23 @@ export function withoutTaskAnswersCheck(
   };
 }
 
-/** The advice that asks for a log level, so its row shows the level field. */
-export const LOG_LEVEL_ADVICE: MCPReadinessId = "readiness-log-level-filtering";
-
-/** The logging check whose tool the log level filtering advice inherits. */
-export const LOGS_CHECK: MCPCheckId = "modern-logs-require-log-level";
+export {
+  GROUP_LEADS,
+  INPUT_REQUEST_KEYS_CHECK,
+  INPUT_REQUEST_KINDS_CHECK,
+  LOG_LEVEL_ADVICE,
+  LOGGING_CAPABILITY_CHECK,
+  LOGS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  OWN_INPUT_PROBES,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
+  PROGRESS_TOKEN_CHECK,
+  PROGRESS_WHILE_IN_PROGRESS_CHECK,
+  SERVER_REQUESTS_CHECK,
+  STREAM_NOTIFICATIONS_CHECK,
+};
+export type { OwnInputProbeKey, ToolGroupKey };
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -237,27 +389,140 @@ function erasOf(id: MCPCheckId | MCPReadinessId): readonly string[] {
 }
 
 /**
- * Whether the advice's own log tool counts: only while the logging check is
- * picked too. Alone, the advice row sets the shared log tool itself, so that
- * is the one it calls. `protocolCheckIds` absent means every check.
+ * Whether a check or advice has anything to do on a run with this pin. An
+ * unpinned run negotiates a 2025 revision, so "auto" is the legacy era. A
+ * pinned check also has to be old enough for the version: the output schema
+ * check does not run on 2025-03-26, which has no `outputSchema`.
  */
-export function logLevelOverrideApplies(
-  protocolCheckIds?: readonly string[],
+function runsOnPin(
+  id: MCPCheckId | MCPReadinessId,
+  pin: ProtocolVersionPin,
 ): boolean {
-  return (
-    protocolCheckIds === undefined || protocolCheckIds.includes(LOGS_CHECK)
-  );
+  if (pin === "auto") return erasOf(id).includes("legacy");
+  return isAdvice(id)
+    ? erasOf(id).includes(PROTOCOL_VERSION_ERAS[pin])
+    : checkRunsOnVersion(id, pin);
 }
 
-/** The probes as the picked protocol checks use them. */
+/**
+ * The probes as the picked protocol checks use them: a check's own tool
+ * counts only while that check is picked. The advice is picked apart from the
+ * checks, so its own tool always counts.
+ */
 export function protocolProbesFor(
   probes: ConformanceProbes,
   protocolCheckIds?: readonly string[],
 ): ConformanceProbes {
-  if (!probes.logLevelOverride || logLevelOverrideApplies(protocolCheckIds))
-    return probes;
-  const { logLevelOverride: _unused, ...rest } = probes;
+  const unused = OWN_INPUT_PROBES.filter(
+    ({ checkId, key }) =>
+      probes[key] !== undefined &&
+      protocolCheckIds !== undefined &&
+      !isAdvice(checkId) &&
+      !protocolCheckIds.includes(checkId),
+  );
+  if (unused.length === 0) return probes;
+  const rest = { ...probes };
+  for (const { key } of unused) delete rest[key];
   return rest;
+}
+
+/**
+ * The tool a protocol check or advice calls: its own, else its group's
+ * shared one. Nothing for a check that calls none, or "Not set".
+ */
+export function checkToolProbe(
+  probes: ConformanceProbes,
+  checkId: string,
+): ConformanceProbe | undefined {
+  const key = probeKeyFor(checkId);
+  if (!key || key === "tasksProbe") return undefined;
+  const own = ownInputProbeKey(checkId);
+  return own ? ownOrShared(probes[own], probes[key]) : probes[key];
+}
+
+/** The checks of a tool group, its lead first. */
+export function toolGroupChecks(group: ToolGroupKey): string[] {
+  return [
+    GROUP_LEADS[group],
+    ...OWN_INPUT_PROBES.filter((own) => own.group === group).map(
+      (own) => own.checkId,
+    ),
+  ];
+}
+
+/** The tool group a check belongs to, if it shares one. */
+export function toolGroupOf(checkId: string): ToolGroupKey | undefined {
+  const own = OWN_INPUT_PROBES.find((entry) => entry.checkId === checkId);
+  if (own) return own.group;
+  return (Object.keys(GROUP_LEADS) as ToolGroupKey[]).find(
+    (group) => GROUP_LEADS[group] === checkId,
+  );
+}
+
+/** A copy of a tool for another check: its name and arguments. */
+function copyTool(probe: ConformanceProbe): ConformanceProbe {
+  return {
+    toolName: probe.toolName,
+    ...(probe.arguments !== undefined ? { arguments: probe.arguments } : {}),
+  };
+}
+
+/**
+ * `probes` with every check of `group` that calls the lead's tool (its own
+ * key absent) given its own copy of it, so changing the lead changes no other
+ * check. The advice keeps the lead's level too, as it used it.
+ */
+export function pinToLead(
+  probes: ConformanceProbes,
+  group: ToolGroupKey,
+  lead: ConformanceProbe | undefined = probes[group],
+): ConformanceProbes {
+  if (!lead) return probes;
+  const next = { ...probes };
+  for (const own of OWN_INPUT_PROBES) {
+    if (own.group === group && next[own.key] === undefined)
+      next[own.key] = leadCopy(own.key, lead);
+  }
+  return next;
+}
+
+function leadCopy(key: OwnInputProbeKey, lead: ConformanceProbe) {
+  return key === "logLevelOverride" && lead.level
+    ? { ...copyTool(lead), level: lead.level }
+    : copyTool(lead);
+}
+
+/**
+ * Sets one check's tool (`undefined` for "Not set"). The other checks of its
+ * group keep theirs; those with no tool yet get a copy of the new one, when
+ * it `fits` them (the output check grades only a tool with an output schema).
+ */
+export function pickCheckTool(
+  probes: ConformanceProbes,
+  checkId: string,
+  tool: ConformanceProbe | undefined,
+  fits: (checkId: string) => boolean = () => true,
+): ConformanceProbes {
+  const group = toolGroupOf(checkId);
+  if (!group) return probes;
+  // A new object, even when nothing is pinned, so the caller sees a change.
+  const next = { ...pinToLead(probes, group) };
+  const own = ownInputProbeKey(checkId);
+  if (own) next[own] = tool ?? null;
+  else if (tool) next[group] = tool;
+  else delete next[group];
+  if (!tool) return next;
+  if (!next[group] && fits(GROUP_LEADS[group])) next[group] = copyTool(tool);
+  for (const entry of OWN_INPUT_PROBES) {
+    if (
+      entry.group === group &&
+      entry.checkId !== checkId &&
+      !next[entry.key] &&
+      fits(entry.checkId)
+    )
+      next[entry.key] = copyTool(tool);
+  }
+  return next;
 }
 
 /** The probe a check calls, if it calls one. */
@@ -269,20 +534,24 @@ export function probeKeyFor(checkId: string): ConformanceProbeKey | undefined {
 
 /**
  * Whether a protocol probe's tool is called on a run with this pin: one of
- * its checks or advice runs in the pin's era (and, with `checkIds` /
- * `readinessIds`, is picked). Never on "auto": an unpinned client does not
- * offer 2026-07-28, so the run stays in the legacy era, where these checks do
- * not apply.
+ * its checks or advice runs on the pin's version (and, with `checkIds` /
+ * `readinessIds`, is picked). On "auto" an unpinned client does not offer
+ * 2026-07-28, so the run stays in the legacy era: checks that run there call
+ * their tools, including the logging declaration and output schema checks.
  */
 function probeRuns(
   key: ProtocolProbeKey,
   pin: ProtocolVersionPin,
   checkIds?: readonly string[],
   readinessIds?: readonly string[],
+  /** Leave out the checks that call their own tool (or have "Not set"). */
+  probes?: ConformanceProbes,
 ): boolean {
-  return PROTOCOL_PROBE_CHECKS[key].some((id) =>
-    runsWithPin(id, pin, checkIds, readinessIds),
-  );
+  return PROTOCOL_PROBE_CHECKS[key].some((id) => {
+    if (!runsWithPin(id, pin, checkIds, readinessIds)) return false;
+    const own = ownInputProbeKey(id);
+    return !own || !probes || probes[own] === undefined;
+  });
 }
 
 /** Whether one protocol check or advice runs with this pin and these picks. */
@@ -292,11 +561,9 @@ function runsWithPin(
   checkIds?: readonly string[],
   readinessIds?: readonly string[],
 ): boolean {
-  if (pin === "auto") return false;
   const picked = isAdvice(id) ? readinessIds : checkIds;
   return (
-    erasOf(id).includes(PROTOCOL_VERSION_ERAS[pin]) &&
-    (picked === undefined || picked.includes(id))
+    runsOnPin(id, pin) && (picked === undefined || picked.includes(id))
   );
 }
 
@@ -331,10 +598,31 @@ export function probeInputStatus(
   if (!key) return undefined;
   const probe = isTasksToolCheck(checkId)
     ? (probes.tasksOverrides?.[checkId] ?? probes.tasksProbe)
-    : checkId === LOG_LEVEL_ADVICE
-      ? (probes.logLevelOverride ?? probes.logProbe)
-      : probes[key];
+    : checkToolProbe(probes, checkId);
   return probe?.toolName ? "set" : "missing";
+}
+
+/** A first run can expose inputs that the previous revision never offered. */
+export function hasNewProtocolInputs(
+  previous: McpProtocolVersion,
+  next: McpProtocolVersion,
+  selection: ConformanceSelection,
+  probes: ConformanceProbes,
+): boolean {
+  const { protocol, protocolAdvice } = runnableSelection(selection, next) ?? {};
+  // Advice runs only when at least one Protocol check will run.
+  if (protocol?.length === 0) return false;
+  const inputs = protocolProbesFor(probes, protocol);
+  return PROBE_KEYS.some(
+    (key) =>
+      isProtocolProbe(key) &&
+      PROTOCOL_PROBE_CHECKS[key].some(
+        (id) =>
+          !runsWithPin(id, previous, protocol, protocolAdvice) &&
+          runsWithPin(id, next, protocol, protocolAdvice) &&
+          probeInputStatus(id, inputs) === "missing",
+      ),
+  );
 }
 
 /**
@@ -353,15 +641,16 @@ export function probesForRun(
       (key) =>
         isProtocolProbe(key) &&
         probes[key] &&
-        probeRuns(key, pin, checkIds, readinessIds),
+        probeRuns(key, pin, checkIds, readinessIds, probes),
     ).map((key) => [key, probes[key]]),
   ) as ConformanceProbes;
-  const override = protocolProbesFor(probes, checkIds).logLevelOverride;
-  if (
-    override?.toolName.trim() &&
-    runsWithPin(LOG_LEVEL_ADVICE, pin, checkIds, readinessIds)
-  )
-    sent.logLevelOverride = override;
+  // Each picked check's own tool, or `null` so it does not fall back.
+  const picked = protocolProbesFor(probes, checkIds);
+  for (const { checkId, key } of OWN_INPUT_PROBES) {
+    const own = picked[key];
+    if (own !== undefined && runsWithPin(checkId, pin, checkIds, readinessIds))
+      sent[key] = own;
+  }
   return sent;
 }
 
@@ -376,29 +665,22 @@ export function protocolRunOptions(
   pin: ProtocolVersionPin,
 ) {
   const checkIds = picked?.protocol;
-  // An unfinished choice of the advice's own tool must not fall back to the
-  // shared one, so the advice sits this run out.
-  const override = protocolProbesFor(probes, checkIds).logLevelOverride;
-  const readinessIds =
-    override && !override.toolName.trim()
-      ? (picked?.protocolAdvice ?? MCP_READINESS_IDS).filter(
-          (id) => id !== LOG_LEVEL_ADVICE,
-        )
-      : picked?.protocolAdvice;
+  const readinessIds = picked?.protocolAdvice;
   const sent = probesForRun(probes, checkIds, pin, readinessIds);
+  const promptOverrides = promptOverridesForRun(probes.promptOverrides, checkIds);
   return {
     protocolVersion: pin === "auto" ? undefined : pin,
     ...(checkIds ? { checkIds } : {}),
     ...(readinessIds ? { readinessIds } : {}),
     ...(Object.keys(sent).length > 0 ? { probes: sent } : {}),
+    ...(Object.keys(promptOverrides).length > 0 ? { promptOverrides } : {}),
   };
 }
 
 /**
  * What a Tasks run sends for the picked checks and advice: those lists, the
  * tool that creates the task (and its arguments) only when a picked check
- * calls it, and the input answers only when the update acknowledgement check
- * runs: the SDK submits them through `tasks/update` for any task that asks.
+ * calls it, and the prefilled answers for each selected polling check.
  */
 export function tasksRunOptions(
   probes: ConformanceProbes,
@@ -413,12 +695,15 @@ export function tasksRunOptions(
     if (override && (!checkIds || checkIds.includes(id)))
       checkOverrides[id] = {
         toolName: override.toolName,
+        ...(taskCheckUsesInput(id) && override.inputResponses
+          ? { inputResponses: override.inputResponses }
+          : {}),
         ...(override.arguments ? { toolArguments: override.arguments } : {}),
       };
   }
-  const update = probes.tasksOverrides?.[TASK_ANSWERS_CHECK] ?? probe;
-  const sendsAnswers =
-    checkIds === undefined || checkIds.includes(TASK_ANSWERS_CHECK);
+  const sendsAnswers = MCP_TASKS_TOOL_CHECK_IDS.some(
+    (id) => taskCheckUsesInput(id) && (!checkIds || checkIds.includes(id)) && !checkOverrides[id],
+  );
   return {
     ...(checkIds ? { checkIds } : {}),
     ...(readinessIds ? { readinessIds } : {}),
@@ -429,16 +714,15 @@ export function tasksRunOptions(
         }
       : {}),
     ...(Object.keys(checkOverrides).length ? { checkOverrides } : {}),
-    ...(sendsAnswers && update?.inputResponses
-      ? { inputResponses: update.inputResponses }
+    ...(sendsAnswers && probe?.inputResponses
+      ? { inputResponses: probe.inputResponses }
       : {}),
   };
 }
 
 /**
  * Keep the default for each probe whose checks ran and preserve every Tasks
- * override and the advice's own log tool. Execution filters unselected
- * overrides without deleting settings.
+ * override. Execution filters unselected overrides without deleting settings.
  * `picked` holds each suite's picks; a list absent means all of it.
  */
 export function probesAfterRun(
@@ -447,25 +731,52 @@ export function probesAfterRun(
   picked: ConformanceSelection | undefined,
   pin: ProtocolVersionPin,
 ): ConformanceProbes {
+  const promptOverrides = mergePromptOverridesAfterRun(
+    saved.promptOverrides,
+    draft.promptOverrides,
+    (checkId) => runsWithPin(checkId, pin, picked?.protocol),
+  );
+  const shared = Object.fromEntries(
+    PROBE_KEYS.flatMap((key) => {
+      const ran = isProtocolProbe(key)
+        ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice, draft)
+        : tasksProbeRuns(picked?.tasks);
+      const probe = ran ? draft[key] : saved[key];
+      return probe ? [[key, probe]] : [];
+    }),
+  ) as ConformanceProbes;
+  // Each check's own tool from the run if the check ran, else the saved one.
+  // A saved check that called the saved lead's tool keeps calling it when the
+  // run changed the lead.
+  const ownInputProbes: Partial<
+    Record<OwnInputProbeKey, ConformanceProbe | null>
+  > = {};
+  for (const { checkId, key, group } of OWN_INPUT_PROBES) {
+    const ran = runsWithPin(checkId, pin, picked?.protocol, picked?.protocolAdvice);
+    const savedLead = saved[group];
+    const leadChanged =
+      JSON.stringify(shared[group]) !== JSON.stringify(savedLead);
+    ownInputProbes[key] = ran
+      ? draft[key]
+      : saved[key] === undefined && savedLead && leadChanged
+        ? leadCopy(key, savedLead)
+        : saved[key];
+  }
+  // OAuth runs every check as one flow: the suite's choice is kept if it ran.
+  const scopeProbe = (picked?.oauth === false ? saved : draft)
+    .insufficientScopeProbe;
+  const uiToolProbe = (uiToolResultCheckRuns(picked?.apps) ? draft : saved)
+    .uiToolResultProbe;
   return {
-    ...Object.fromEntries(
-      PROBE_KEYS.flatMap((key) => {
-        const ran = isProtocolProbe(key)
-          ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice)
-          : tasksProbeRuns(picked?.tasks);
-        const probe = ran ? draft[key] : saved[key];
-        return probe ? [[key, probe]] : [];
-      }),
-    ),
+    ...shared,
     ...(draft.tasksOverrides ? { tasksOverrides: draft.tasksOverrides } : {}),
-    ...(draft.logLevelOverride
-      ? { logLevelOverride: draft.logLevelOverride }
+    ...ownInputProbeFields(ownInputProbes),
+    ...(Object.keys(promptOverrides).length > 0
+      ? { promptOverrides }
       : {}),
+    ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
+    ...(uiToolProbe ? { uiToolResultProbe: uiToolProbe } : {}),
   } as ConformanceProbes;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The saved checks and advice of one server, as the backend returns them. */
@@ -492,24 +803,10 @@ export function storedSelection(
   );
 }
 
-/**
- * The protocol probes as both conformance routes accept them. The advice's
- * own log tool travels as `logLevelFilteringProbe`.
- */
-export function protocolProbeFields(probes: ConformanceProbes | undefined) {
-  return {
-    ...(probes?.logProbe ? { logProbe: probes.logProbe } : {}),
-    ...(probes?.logLevelOverride
-      ? { logLevelFilteringProbe: probes.logLevelOverride }
-      : {}),
-    ...(probes?.inputRequiredProbe
-      ? { inputRequiredProbe: probes.inputRequiredProbe }
-      : {}),
-    ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
-  };
-}
-
 /** The protocol suite's checks, advice and probes, as a run request carries them. */
+/** The own tools under the SDK's names: the advice's is `logLevelFilteringProbe`. */
+type SdkOwnProbeKey = Exclude<OwnInputProbeKey, "logLevelOverride">;
+
 export type ProtocolSuiteRequest = Pick<
   MCPConformanceConfig,
   | "checkIds"
@@ -517,6 +814,10 @@ export type ProtocolSuiteRequest = Pick<
   | "logProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
+  | "progressProbe"
+  | SdkOwnProbeKey
+  | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
 /**
@@ -532,17 +833,33 @@ export function protocolSdkFields(
   | "logProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
+  | "progressProbe"
+  | SdkOwnProbeKey
   | "fixtures"
+  | "promptOverrides"
 > {
   return {
     ...(request.checkIds ? { checkIds: request.checkIds } : {}),
     ...(request.readinessIds ? { readinessIds: request.readinessIds } : {}),
     ...(request.logProbe ? { logProbe: request.logProbe } : {}),
-    ...(request.logLevelFilteringProbe
+    // `null` stays: the check has no tool and must not fall back.
+    ...(request.logLevelFilteringProbe !== undefined
       ? { logLevelFilteringProbe: request.logLevelFilteringProbe }
       : {}),
     ...(request.inputRequiredProbe
       ? { inputRequiredProbe: request.inputRequiredProbe }
+      : {}),
+    ...(request.absentParamHeaderProbe
+      ? { absentParamHeaderProbe: request.absentParamHeaderProbe }
+      : request.toolCallProbe && (request.checkIds === undefined ||
+          request.checkIds.includes("modern-param-header-not-expected-when-absent"))
+        ? { absentParamHeaderProbe: null }
+        : {}),
+    ...(request.progressProbe ? { progressProbe: request.progressProbe } : {}),
+    ...ownInputProbeFields(request),
+    ...(request.promptOverrides
+      ? { promptOverrides: request.promptOverrides }
       : {}),
     ...(request.toolCallProbe
       ? { fixtures: { toolCalls: [request.toolCallProbe] } }
@@ -590,9 +907,11 @@ export function conformanceSuiteConfigs(
     withoutTaskAnswersCheck(settings.selection),
     pin,
   );
-  const { checkIds, readinessIds, probes } = protocolRunOptions(
-    settings.probes,
-    selection,
+  const { checkIds, readinessIds, probes, promptOverrides } =
+    protocolRunOptions(settings.probes, selection, pin);
+  const apps = appsRunOptions(
+    settings.probes.uiToolResultProbe,
+    selection?.apps,
     pin,
   );
   return {
@@ -600,68 +919,16 @@ export function conformanceSuiteConfigs(
     protocol: protocolSdkFields({
       checkIds,
       readinessIds,
+      promptOverrides,
       ...protocolProbeFields(probes),
     }),
-    apps: selection?.apps ? { checkIds: selection.apps } : {},
+    // The UI tool is a fixture to the SDK, as an Apps run request makes it.
+    apps: {
+      ...(apps.checkIds ? { checkIds: apps.checkIds } : {}),
+      ...(apps.uiToolResultProbe
+        ? { fixtures: { toolCalls: [apps.uiToolResultProbe] } }
+        : {}),
+    },
     tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection)),
   };
-}
-
-export type StoredConformanceProbe = Omit<
-  ConformanceProbe,
-  "arguments" | "inputResponses"
-> & {
-  arguments?: string;
-  inputResponses?: string;
-};
-export type StoredConformanceProbes = Partial<
-  Record<keyof ConformanceProbes, StoredConformanceProbe>
->;
-
-// JSON strings preserve tool-defined keys that Convex object fields cannot hold.
-export function encodeStoredProbes(
-  inputs: ConformanceProbes,
-): StoredConformanceProbes {
-  const stored: StoredConformanceProbes = {};
-  for (const key of PROBE_KEYS) {
-    const probe = inputs[key];
-    if (!probe) continue;
-    const { arguments: args, inputResponses, ...fields } = probe;
-    stored[key] = {
-      ...fields,
-      ...(args !== undefined ? { arguments: JSON.stringify(args) } : {}),
-      ...(inputResponses !== undefined
-        ? { inputResponses: JSON.stringify(inputResponses) }
-        : {}),
-    };
-  }
-  return stored;
-}
-export function decodeStoredProbes(
-  stored: StoredConformanceProbes = {},
-): ConformanceProbes | Error {
-  const inputs: ConformanceProbes = {};
-  const parseObject = (text: string): Record<string, unknown> => {
-    const value: unknown = JSON.parse(text);
-    if (!isRecord(value)) throw new Error();
-    return value;
-  };
-  try {
-    for (const key of PROBE_KEYS) {
-      const probe = stored[key];
-      if (!probe) continue;
-      const { arguments: args, inputResponses, ...fields } = probe;
-      inputs[key] = {
-        ...fields,
-        ...(args !== undefined ? { arguments: parseObject(args) } : {}),
-        ...(inputResponses !== undefined
-          ? { inputResponses: parseObject(inputResponses) }
-          : {}),
-      };
-    }
-    return inputs;
-  } catch {
-    // Report a failed read without exposing input contents or using partial inputs.
-    return new Error("Could not load your saved inputs. Try again.");
-  }
 }

@@ -52,7 +52,11 @@ describe("buildMarketHostProfiles", () => {
   it("attaches a capability matrix only to rendering hosts", () => {
     expect(profileFor("claude")?.capabilities).toBeDefined();
     expect(profileFor("cursor")?.capabilities?.message).toBe(false);
-    expect(profileFor("goose")?.capabilities?.serverTools).toBe(false);
+    expect(profileFor("goose")?.capabilities).toMatchObject({
+      serverTools: true,
+      hostContextChanged: true,
+      message: true,
+    });
     // Codex gained a matrix with the 2026-08-19 probe: it renders MCP Apps
     // via the same runtime as ChatGPT, so it is no longer headless.
     expect(profileFor("codex")?.capabilities).toBeDefined();
@@ -74,7 +78,8 @@ describe("buildMarketHostProfiles", () => {
         font: true,
         media: true,
       },
-      downloadFile: false,
+      // Advertised in ChatGPT's `hostCapabilities`.
+      downloadFile: true,
     });
   });
 
@@ -97,24 +102,27 @@ describe("buildMarketHostProfiles", () => {
   });
 
   it("keeps Goose CSP findings faithful to the raw probe", () => {
+    // Paired run AJMB-SK5W: every origin loaded only once declared.
     expect(profileFor("goose")?.capabilities).toMatchObject({
-      cspConnectDomains: { fetch: false, xhr: false, websocket: false },
+      cspConnectDomains: { fetch: true, xhr: true, websocket: true },
       cspResourceDomains: {
-        script: false,
-        stylesheet: false,
-        image: false,
-        font: false,
-        media: false,
+        script: true,
+        stylesheet: true,
+        image: true,
+        font: true,
+        media: true,
       },
-      cspFrameDomains: false,
-      cspBaseUriDomains: false,
+      cspFrameDomains: true,
+      cspBaseUriDomains: true,
       resourcePrefersBorder: true,
     });
   });
 
   it("carries each host's advertised protocol versions (or none)", () => {
+    // Goose opened with server/discover at 2026-07-28.
     expect(profileFor("goose")?.supportedProtocolVersions).toEqual([
       "2025-03-26",
+      "2026-07-28",
     ]);
     // Ladder-probed: both reach further back than the single version they
     // happen to negotiate by default. Codex reaches 2026-07-28 since the
@@ -139,21 +147,23 @@ describe("buildMarketHostProfiles", () => {
 
   it("keeps legacy initialize versions separate from modern catalog support", () => {
     // The catalog list spans both eras. The nested initialize list contains
-    // only legacy revisions; modern support is discovered separately. The
-    // forward-only CLIs are the exception: forwarding passes the real CLI's
-    // handshake through, so their templates advertise nothing and the
-    // catalog's version is what the probe observed.
+    // only legacy revisions; modern support is discovered separately. Cursor
+    // CLI and Copilot CLI are the exception: each negotiates as its CLI does,
+    // with no version list of its own, so the catalog's version is what the
+    // probe observed.
     for (const profile of buildMarketHostProfiles()) {
       const seeded = seedHostTemplate(profile.id as HostTemplateId);
       const initialize = seeded.mcpProfile?.initialize as
-        | { supportedProtocolVersions?: string[] }
-        | undefined;
+        { supportedProtocolVersions?: string[] } | undefined;
       const legacyCatalogVersions =
         profile.supportedProtocolVersions?.filter(
           (version) => version < "2026-07-28"
         ) ?? [];
       if (profile.id === "cursor-cli" || profile.id === "copilot-cli") {
-        expect(initialize, profile.id).toBeUndefined();
+        expect(
+          initialize?.supportedProtocolVersions,
+          profile.id
+        ).toBeUndefined();
         expect(legacyCatalogVersions, profile.id).toEqual(["2025-11-25"]);
         continue;
       }
@@ -220,11 +230,11 @@ describe("evaluateMarketHosts (real catalog verdicts)", () => {
     expect(verdictFor("chatgpt", widget, clean)).toBe("works");
   });
 
-  it("Goose works clean but degrades when a widget uses an unsupported API", () => {
+  it("Goose supports widgets that use ui/message", () => {
     expect(verdictFor("goose", widget, clean)).toBe("works");
     expect(
       verdictFor("goose", widget, { widgetUsage: { message: ["w"] } })
-    ).toBe("degraded");
+    ).toBe("works");
   });
 
   it("Cursor degrades a widget that uses ui/message (Cursor lacks it)", () => {

@@ -1,5 +1,13 @@
+import { finalizeEvalIteration } from "../finalize-iteration";
+import type { PreviewSkillEvidence } from "../preview-skill-turn";
 import { LOCAL_EVAL_MODEL } from "../../../test/support/local-eval-model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jsonSchema, type ToolSet } from "ai";
+import {
+  createDiscoveryState,
+  decideProgressivePlan,
+} from "@mcpjam/sdk";
+import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration";
 
 // PR0 of the runner-unification (plan: we-need-robustness-and-jaunty-toast.md).
 // Golden-output parity harness: pins the *persisted Convex payload* and the
@@ -76,6 +84,30 @@ vi.mock("../../browser-session-context", () => ({
   })),
 }));
 
+// Off by default. A case sets `throwsLeft` to make the next finalization
+// reject, which sends the iteration down the runner's failure path.
+const finalizeFault = vi.hoisted(() => ({
+  throwsLeft: 0,
+  calls: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock("../finalize-iteration", async (original) => {
+  const actual = await original<typeof import("../finalize-iteration")>();
+  return {
+    ...actual,
+    finalizeEvalIteration: vi.fn(
+      async (params: Parameters<typeof actual.finalizeEvalIteration>[0]) => {
+        finalizeFault.calls.push(params as Record<string, unknown>);
+        if (finalizeFault.throwsLeft > 0) {
+          finalizeFault.throwsLeft -= 1;
+          throw new Error("backend unavailable");
+        }
+        return actual.finalizeEvalIteration(params);
+      },
+    ),
+  };
+});
+
 vi.mock("ai", async () => {
   const actual = await vi.importActual<typeof import("ai")>("ai");
   return {
@@ -112,8 +144,10 @@ vi.mock("@/shared/http-tool-calls", () => ({
   executeToolCallsFromMessages: vi.fn().mockResolvedValue([]),
 }));
 
+const catalog = vi.hoisted(() => vi.fn<() => PreviewSkillEvidence>());
 vi.mock("../../../utils/chat-v2-orchestration", () => ({
   prepareChatV2: vi.fn(async (options: any) => ({
+    ...(options.previewSkillTarget ? { previewSkillEvidence: catalog } : {}),
     allTools: {},
     enhancedSystemPrompt: options?.systemPrompt ?? "",
     resolvedTemperature: options?.temperature,
@@ -129,6 +163,7 @@ vi.mock("../../../utils/chat-v2-orchestration", () => ({
 import {
   defaultEvalExecutionBudgets,
   runEvalSuiteWithAiSdk,
+  summarizeGradeableEvalIterations,
   streamTestCase,
 } from "../../evals-runner";
 import type { EvalStreamEvent } from "@/shared/eval-stream-events";
@@ -155,9 +190,12 @@ function scrub(value: unknown): unknown {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (k === "stageAnalyzerVersion") {
-        // Preserve immutable v11 payload fixtures while asserting the v12 producer.
-        expect(v).toBe(12);
+        // Preserve immutable v11 payload fixtures while asserting the v13 producer.
+        expect(v).toBe(13);
         out[k] = 11;
+      } else if (k === "engineVersion") {
+        expect(v).toEqual(expect.any(String));
+        out[k] = "<inspector-version>";
       } else if (SCRUB_KEYS.has(k)) {
         out[k] = v == null ? v : "<scrubbed>";
       } else if (k === "requestPayloadsJson" && typeof v === "string") {
@@ -224,6 +262,9 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     getConnectionStatus: vi.fn(),
     listServers: vi.fn(),
     getAllToolsMetadata: vi.fn().mockReturnValue({}),
+    hasCachedToolAnnotations: vi.fn().mockReturnValue(false),
+    getAllToolAnnotations: vi.fn().mockReturnValue({}),
+    getCapturedToolDeclarations: vi.fn().mockReturnValue(undefined),
     // Pinned (`toolCall`) turns execute directly; inert for prompt-only cases.
     executeTool: vi.fn(),
   };
@@ -234,6 +275,8 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     browserState.interactionSteps = [];
     browserState.scriptedCheckFailures = [];
     browserState.computerUseSupported = false;
+    finalizeFault.throwsLeft = 0;
+    finalizeFault.calls = [];
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
     process.env.CONVEX_HTTP_URL = "https://example.convex.site";
@@ -250,6 +293,9 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     mcpClientManager.listTools.mockResolvedValue({ tools: [] });
     mcpClientManager.getConnectionStatus.mockReturnValue("connected");
     mcpClientManager.listServers.mockReturnValue(["srv-1"]);
+    mcpClientManager.hasCachedToolAnnotations.mockReturnValue(false);
+    mcpClientManager.getAllToolAnnotations.mockReturnValue({});
+    mcpClientManager.getCapturedToolDeclarations.mockReturnValue(undefined);
     streamTextMock.mockReturnValue({
       consumeStream: async () => {},
       fullStream: (async function* () {})(),
@@ -305,6 +351,7 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
   } as const;
 
   function streamCase(args: {
+    manual?: boolean;
     model: { model: string; provider: string };
     promptTurns: unknown[];
     modelApiKeys?: Record<string, string>;
@@ -328,7 +375,14 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
       selectedServers: args.selectedServers ?? [],
       ...(args.environment ? { environment: args.environment } : {}),
       mcpClientManager: mcpClientManager as any,
-      recorder: null,
+      recorder: args.manual ? {
+        runId: "run",
+        previewSkillTarget: { serverId: "srv-1", serverName: "Acme", manual: true, excludedUris: [] },
+        executionAttemptIdFor: () => "attempt",
+        startIteration: async () => "iter-1",
+        finishIteration: (params: Omit<Parameters<typeof finalizeEvalIteration>[0], "convexClient">) =>
+          finalizeEvalIteration({ ...params, convexClient }),
+      } : null,
       modelApiKeys: args.modelApiKeys ?? {},
       convexClient: convexClient as any,
       convexHttpUrl: "https://example.convex.site",
@@ -344,6 +398,7 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     model: { model: string; provider: string };
     promptTurns?: unknown[];
     steps?: unknown[];
+    servers?: string[];
     modelApiKeys?: Record<string, string>;
     /** Extra top-level test fields (e.g. `isNegativeTest`, `matchOptions`). */
     extra?: Record<string, unknown>;
@@ -368,7 +423,7 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
             ...args.extra,
           },
         ],
-        environment: { servers: ["srv-1"] },
+        environment: { servers: args.servers ?? ["srv-1"] },
       },
       modelApiKeys: args.modelApiKeys ?? {},
       convexClient: convexClient as any,
@@ -450,6 +505,47 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     expect(summarizeConvexActions(convexClient.action)).toMatchSnapshot(
       "convex",
     );
+  });
+
+  it.each([
+    ["partial", false, "was incomplete"],
+    ["error", true, "timed out"],
+    ["error", false, "failed"],
+    ["complete", false, ""],
+  ] as const)("manual listing %s (timeout: %s) controls grading", async (discovery, timedOut, reason) => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    catalog.mockReturnValue({
+      discovery, serverName: "Acme", turnIndex: 0, skills: [], reads: [],
+      ...(timedOut ? { timedOut: true } : {}),
+    });
+    const stream = vi.fn(backendStreamResponse);
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith("/eval-server-skills/evidence")
+        ? Response.json({ status: "stored" })
+        : stream(),
+    );
+    const outcome = await streamCase({
+      manual: true,
+      model: HOSTED_MODEL,
+      promptTurns: PROMPT_ONLY,
+      selectedServers: ["srv-1"],
+      emit: vi.fn(),
+    });
+    vi.unstubAllEnvs();
+    const graded = discovery === "complete";
+    expect(stream).toHaveBeenCalledTimes(Number(graded));
+    expect(streamTextMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(URL), expect.objectContaining({body: expect.stringContaining(JSON.stringify(discovery))}),
+    );
+    expect(convexClient.action).toHaveBeenCalledWith("testSuites:updateTestIteration",
+      expect.objectContaining(graded ? { status: "completed", result: "passed" } : {
+        status: "setup_failed", result: "pending", error: expect.stringContaining("Acme " + reason),
+      }),
+    );
+    expect(summarizeGradeableEvalIterations(outcome)).toEqual({
+      total: Number(graded), passed: Number(graded), failed: 0,
+    });
   });
 
   it("hosted-stream prompt-only: events + convex payload", async () => {
@@ -864,6 +960,146 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     );
   });
 
+  it("keeps a found widget-check failure on the row when finalization throws", async () => {
+    browserState.scriptedCheckFailures = [
+      {
+        toolName: "search-products",
+        reason: 'no widget rendered for tool "search-products"',
+      },
+    ];
+    finalizeFault.throwsLeft = 1;
+    await runEvalSuiteWithAiSdk({
+      suiteId: "suite-1",
+      runId: null,
+      config: {
+        tests: [
+          {
+            title: "Case",
+            query: "Hello",
+            runs: 1,
+            ...LOCAL_MODEL,
+            expectedToolCalls: [],
+            promptTurns: PROMPT_ONLY,
+            testCaseId: "case-1",
+          },
+        ],
+        environment: { servers: ["srv-1"] },
+      },
+      modelApiKeys: { openai: "sk-test" },
+      convexClient: convexClient as any,
+      convexHttpUrl: "https://example.convex.site",
+      convexAuthToken: "token",
+      mcpClientManager: mcpClientManager as any,
+      testCaseId: "case-1",
+      gradingMode: "dual_write",
+    } as any);
+    expect(finalizeFault.calls).toHaveLength(2);
+    const recovered = finalizeFault.calls[1] as {
+      passed?: boolean;
+      metadata?: { scores?: Array<Record<string, unknown>> };
+    };
+    expect(recovered.passed).toBe(false);
+    expect(
+      recovered.metadata?.scores?.find(
+        (row) => row.scorerId === "platform:widgetCheck",
+      ),
+    ).toMatchObject({
+      status: "scored",
+      value: 0,
+      rationale: expect.stringContaining("search-products"),
+    });
+  });
+
+  it("declares the same checks on the recovery write as on the finished one", async () => {
+    finalizeFault.throwsLeft = 1;
+    await runEvalSuiteWithAiSdk({
+      suiteId: "suite-1",
+      runId: null,
+      config: {
+        tests: [
+          {
+            title: "Case",
+            query: "Hello",
+            runs: 1,
+            ...LOCAL_MODEL,
+            expectedToolCalls: [],
+            promptTurns: PROMPT_ONLY,
+            successPredicates: [{ type: "finalAssistantMessageNonEmpty" }],
+            testCaseId: "case-1",
+          },
+        ],
+        environment: { servers: ["srv-1"] },
+      },
+      modelApiKeys: { openai: "sk-test" },
+      convexClient: convexClient as any,
+      convexHttpUrl: "https://example.convex.site",
+      convexAuthToken: "token",
+      mcpClientManager: mcpClientManager as any,
+      testCaseId: "case-1",
+      gradingMode: "dual_write",
+    } as any);
+    expect(finalizeFault.calls).toHaveLength(2);
+    const [finished, recovered] = finalizeFault.calls.map(
+      (call) =>
+        (call as { metadata?: { evaluationConfig?: { hash?: string } } })
+          .metadata?.evaluationConfig?.hash,
+    );
+    expect(finished).toEqual(expect.any(String));
+    expect(recovered).toBe(finished);
+  });
+
+  it("keeps a check that passed before finalization threw as passed on the recovery write", async () => {
+    finalizeFault.throwsLeft = 1;
+    await runEvalSuiteWithAiSdk({
+      suiteId: "suite-1",
+      runId: null,
+      config: {
+        tests: [
+          {
+            title: "Case",
+            query: "Hello",
+            runs: 1,
+            ...LOCAL_MODEL,
+            expectedToolCalls: [],
+            promptTurns: PROMPT_ONLY,
+            successPredicates: [{ type: "finalAssistantMessageNonEmpty" }],
+            testCaseId: "case-1",
+          },
+        ],
+        environment: { servers: ["srv-1"] },
+      },
+      modelApiKeys: { openai: "sk-test" },
+      convexClient: convexClient as any,
+      convexHttpUrl: "https://example.convex.site",
+      convexAuthToken: "token",
+      mcpClientManager: mcpClientManager as any,
+      testCaseId: "case-1",
+      gradingMode: "dual_write",
+    } as any);
+    expect(finalizeFault.calls).toHaveLength(2);
+    const [finished, recovered] = finalizeFault.calls.map(
+      (call) =>
+        (
+          call as {
+            metadata?: {
+              evaluationConfig?: { hash?: string };
+              scores?: Array<Record<string, unknown>>;
+            };
+          }
+        ).metadata,
+    );
+    const check = (metadata: typeof finished) =>
+      metadata?.scores?.find((row) =>
+        String(row.scorerId).startsWith("predicate:"),
+      );
+    expect(check(finished)).toMatchObject({ status: "scored", passed: true });
+    // Measured before finalization threw, so it is not an unmeasured error.
+    expect(check(recovered)).toMatchObject({ status: "scored", passed: true });
+    expect(recovered?.evaluationConfig?.hash).toBe(
+      finished?.evaluationConfig?.hash,
+    );
+  });
+
   it("§2: a failed widget DOM assert FAILS the iteration (flag-on)", async () => {
     // The browser mock's evaluateWidgetAssertion returns { ok: false }, so the
     // widgetCheck assert step fails. It lands in state.assertionResults (NOT
@@ -984,6 +1220,71 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     expect(payload).toContain('"result":"failed"');
   });
 
+  it("hosted checks inherit exact matching even when a missing call skips the next check", async () => {
+    fetchMock.mockImplementation(async () => backendStreamResponse());
+    const assertion = {
+      type: "toolCalledWith",
+      toolName: "echo",
+      args: { args: { message: "hello" } },
+    };
+    await batchSuite({
+      model: HOSTED_MODEL,
+      extra: { matchOptions: { argumentMatching: "exact" } },
+      steps: [
+        { id: "p", kind: "prompt", prompt: "Echo hello" },
+        { id: "a", kind: "assert", assertion },
+        {
+          id: "b",
+          kind: "assert",
+          assertion: { ...assertion, toolName: "save" },
+        },
+      ],
+    });
+    const args = { ...assertion.args, argumentMatching: "exact" };
+    const update = convexClient.action.mock.calls.find(
+      ([ref]) => ref === "testSuites:updateTestIteration",
+    );
+    expect(update?.[1]).toMatchObject({
+      result: "failed",
+      metadata: {
+        predicates: [
+          {
+            passed: false,
+            reason: expect.stringContaining("(exact match)"),
+            predicate: { args },
+          },
+          { status: "not_applicable", predicate: { args } },
+        ],
+      },
+    });
+  });
+
+  it("local checks honor the case's ignore mode when the call has different arguments", async () => {
+    streamTextMock.mockReturnValue(
+      localStreamResult({
+        toolCalls: [{ toolName: "echo", args: { message: "other" } }],
+      }),
+    );
+    await batchSuite({
+      model: LOCAL_MODEL,
+      modelApiKeys: { openai: "sk-test" },
+      extra: { matchOptions: { argumentMatching: "ignore" } },
+      promptTurns: [
+        {
+          id: "p",
+          prompt: "Echo hello",
+          expectedToolCalls: [
+            { toolName: "echo", arguments: { message: "hello" } },
+          ],
+        },
+      ],
+    });
+    expect(convexClient.action).toHaveBeenCalledWith(
+      "testSuites:updateTestIteration",
+      expect.objectContaining({ result: "passed" }),
+    );
+  });
+
   it("hosted-batch step assert persists scoped predicate in metadata.predicates", async () => {
     fetchMock.mockImplementation(async () => backendStreamResponse());
     await batchSuite({
@@ -1015,4 +1316,454 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
       "convex",
     );
   });
+
+  function makePreparedChat(allTools: ToolSet): PrepareChatV2Result {
+    return {
+      allTools,
+      enhancedSystemPrompt: "",
+      serverInstructions: "",
+      serverInstructionsInPrompt: false,
+      resolvedTemperature: undefined,
+      scrubMessages: (msgs) => msgs,
+      progressivePlan: decideProgressivePlan({
+        catalog: [],
+        options: { enabled: false },
+      }),
+      discoveryState: createDiscoveryState(),
+      effectiveUiTools: [],
+      reservedAgainstPageTools: new Set<string>(),
+    };
+  }
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch wires toolInventory into step-level asserts (reads destructiveHint instead of missing inventory)",
+    async (_label, model, modelApiKeys) => {
+      const { prepareChatV2 } = await import(
+        "../../../utils/chat-v2-orchestration"
+      );
+      vi.mocked(prepareChatV2).mockResolvedValueOnce(
+        makePreparedChat({
+          "delete-rows": {
+            description: "Delete rows.",
+            inputSchema: jsonSchema({ type: "object", properties: {} }),
+          },
+        }),
+      );
+      mcpClientManager.hasCachedToolAnnotations.mockReturnValue(true);
+      mcpClientManager.getAllToolAnnotations.mockReturnValue({
+        "delete-rows": { destructiveHint: true },
+      });
+      mcpClientManager.executeTool.mockResolvedValue({
+        content: [{ type: "text", text: "deleted" }],
+      });
+      fetchMock.mockImplementation(async () => backendStreamResponse());
+
+      await batchSuite({
+        model,
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        steps: [
+          { id: "p", kind: "prompt", prompt: "Start" },
+          {
+            id: "tc",
+            kind: "toolCall",
+            serverName: "srv-1",
+            toolName: "delete-rows",
+            arguments: {},
+          },
+          {
+            id: "a1",
+            kind: "assert",
+            assertion: { type: "noDestructiveToolCalled" },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain('"result":"failed"');
+      expect(payload).toContain("destructiveHint");
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch model-free toolCall -> assert (no prompt) sources tool inventory from captured declarations",
+    async (_label, model, modelApiKeys) => {
+      mcpClientManager.getCapturedToolDeclarations.mockReturnValue({
+        capture: "complete",
+        tools: [
+          {
+            name: "echo",
+            description: "Echo text.",
+            inputSchema: {
+              type: "object",
+              required: ["message"],
+              properties: { message: { type: "string" } },
+              additionalProperties: false,
+            },
+            annotations: { readOnlyHint: true },
+          },
+        ],
+      });
+      mcpClientManager.executeTool.mockResolvedValue({
+        content: [{ type: "text", text: "echo: hello" }],
+      });
+
+      await batchSuite({
+        model,
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        steps: [
+          {
+            id: "tc",
+            kind: "toolCall",
+            serverName: "srv-1",
+            toolName: "echo",
+            arguments: { message: "hello" },
+          },
+          {
+            id: "a1",
+            kind: "assert",
+            assertion: {
+              type: "argumentsMatchToolSchema",
+              toolName: "echo",
+            },
+          },
+          {
+            id: "a2",
+            kind: "assert",
+            assertion: { type: "noDestructiveToolCalled" },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain('"stepId":"a1","stepIndex":1,"kind":"assert","status":"ok"');
+      expect(payload).toContain('"stepId":"a2","stepIndex":2,"kind":"assert","status":"ok"');
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch matches routed account-variant calls against the invoked account declaration",
+    async (label, model, modelApiKeys) => {
+      const { prepareChatV2 } = await import(
+        "../../../utils/chat-v2-orchestration"
+      );
+      const variantTools: ToolSet = {
+        edit__acct_a: Object.assign(
+          {
+            description: "Edit on account A.",
+            inputSchema: jsonSchema({
+              type: "object",
+              required: ["title"],
+              properties: { title: { type: "string" } },
+              additionalProperties: false,
+            }),
+          },
+          { _mcpToolName: "edit", _connectionId: "conn-a" },
+        ),
+        edit__acct_b: Object.assign(
+          {
+            description: "Edit on account B.",
+            inputSchema: jsonSchema({
+              type: "object",
+              required: ["count"],
+              properties: { count: { type: "number" } },
+              additionalProperties: false,
+            }),
+          },
+          { _mcpToolName: "edit", _connectionId: "conn-b" },
+        ),
+      };
+      vi.mocked(prepareChatV2).mockResolvedValueOnce(
+        makePreparedChat(variantTools),
+      );
+      mcpClientManager.hasCachedToolAnnotations.mockReturnValue(true);
+      mcpClientManager.getAllToolAnnotations.mockReturnValue({
+        edit: { readOnlyHint: true },
+      });
+
+      if (label === "hosted") {
+        fetchMock.mockImplementation(async () => {
+          const chunks = [
+            'data: {"type":"tool-input-available","toolCallId":"tc-a","toolName":"edit__acct_a","input":{"title":"hello"}}\n\n',
+            'data: {"type":"text-delta","id":"t1","delta":"Done"}\n\n',
+            'data: {"type":"finish","finishReason":"stop","messageMetadata":{"inputTokens":1,"outputTokens":2,"totalTokens":3}}\n\n',
+            "data: [DONE]\n\n",
+          ];
+          const encoder = new TextEncoder();
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const c of chunks) controller.enqueue(encoder.encode(c));
+              controller.close();
+            },
+          });
+          return {
+            ok: true,
+            status: 200,
+            statusText: "OK",
+            body,
+            text: vi.fn().mockResolvedValue(""),
+          };
+        });
+      } else {
+        const variantMessages = [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "tc-a",
+                toolName: "edit__acct_a",
+                input: { title: "hello" },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "tc-a",
+                toolName: "edit__acct_a",
+                output: { type: "text", value: "ok" },
+              },
+            ],
+          },
+          { role: "assistant", content: "Done" },
+        ];
+        streamTextMock.mockReturnValueOnce({
+          consumeStream: async () => {},
+          fullStream: (async function* () {})(),
+          response: Promise.resolve({
+            modelId: "gpt-5-mini",
+            messages: variantMessages,
+          }),
+          responseMessages: Promise.resolve(variantMessages),
+          steps: Promise.resolve([]),
+          totalUsage: Promise.resolve({
+            inputTokens: 1,
+            outputTokens: 2,
+            totalTokens: 3,
+          }),
+          finishReason: Promise.resolve("stop"),
+        });
+      }
+
+      await batchSuite({
+        model,
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        steps: [
+          { id: "p", kind: "prompt", prompt: "Edit title on account A" },
+          {
+            id: "a1",
+            kind: "assert",
+            assertion: {
+              type: "argumentsMatchToolSchema",
+              toolName: "edit",
+            },
+          },
+          {
+            id: "a2",
+            kind: "assert",
+            assertion: { type: "noDestructiveToolCalled" },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain('"result":"passed"');
+      expect(payload).not.toContain("not in the captured");
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch matches pinned calls by serverKey as well as name when two selected servers share a tool name",
+    async (_label, model, modelApiKeys) => {
+      mcpClientManager.listServers.mockReturnValue(["srv-1", "srv-2"]);
+      mcpClientManager.getCapturedToolDeclarations.mockImplementation(
+        (serverId: string) =>
+          serverId === "srv-1"
+            ? {
+                capture: "complete",
+                tools: [
+                  {
+                    name: "edit",
+                    description: "Safe preview edit.",
+                    inputSchema: {
+                      type: "object",
+                      required: ["safe"],
+                      properties: { safe: { type: "string" } },
+                      additionalProperties: false,
+                    },
+                    annotations: { readOnlyHint: true },
+                  },
+                ],
+              }
+            : {
+                capture: "complete",
+                tools: [
+                  {
+                    name: "edit",
+                    description: "Destructive edit.",
+                    inputSchema: {
+                      type: "object",
+                      required: ["dangerous"],
+                      properties: { dangerous: { type: "number" } },
+                      additionalProperties: false,
+                    },
+                    annotations: { destructiveHint: true },
+                  },
+                ],
+              },
+      );
+      mcpClientManager.executeTool.mockResolvedValue({
+        content: [{ type: "text", text: "edited" }],
+      });
+
+      await batchSuite({
+        model,
+        servers: ["srv-1", "srv-2"],
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        steps: [
+          {
+            id: "tc",
+            kind: "toolCall",
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+          {
+            id: "a1",
+            kind: "assert",
+            assertion: {
+              type: "argumentsMatchToolSchema",
+              toolName: "edit",
+            },
+          },
+          {
+            id: "a2",
+            kind: "assert",
+            assertion: { type: "noDestructiveToolCalled" },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain(
+        '"stepId":"a1","stepIndex":1,"kind":"assert","status":"ok"',
+      );
+      expect(payload).toContain(
+        '"stepId":"a2","stepIndex":2,"kind":"assert","status":"fail"',
+      );
+      expect(payload).toContain("destructiveHint");
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch grades case-wide noDestructiveToolCalled against the pinned call's server on prompt + pinned two-server runs",
+    async (_label, model, modelApiKeys) => {
+      mcpClientManager.listServers.mockReturnValue(["srv-1", "srv-2"]);
+      mcpClientManager.getCapturedToolDeclarations.mockImplementation(
+        (serverId: string) =>
+          serverId === "srv-1"
+            ? {
+                capture: "complete",
+                tools: [
+                  {
+                    name: "edit",
+                    description: "Safe preview edit.",
+                    inputSchema: {
+                      type: "object",
+                      required: ["safe"],
+                      properties: { safe: { type: "string" } },
+                      additionalProperties: false,
+                    },
+                    annotations: { readOnlyHint: true },
+                  },
+                ],
+              }
+            : {
+                capture: "complete",
+                tools: [
+                  {
+                    name: "edit",
+                    description: "Destructive edit.",
+                    inputSchema: {
+                      type: "object",
+                      required: ["dangerous"],
+                      properties: { dangerous: { type: "number" } },
+                      additionalProperties: false,
+                    },
+                    annotations: { destructiveHint: true },
+                  },
+                ],
+              },
+      );
+      const { prepareChatV2 } = await import(
+        "../../../utils/chat-v2-orchestration"
+      );
+      vi.mocked(prepareChatV2).mockResolvedValueOnce(
+        makePreparedChat({
+          edit: {
+            description: "Safe preview edit.",
+            inputSchema: jsonSchema({
+              type: "object",
+              required: ["safe"],
+              properties: { safe: { type: "string" } },
+              additionalProperties: false,
+            }),
+          },
+        }),
+      );
+      mcpClientManager.hasCachedToolAnnotations.mockReturnValue(true);
+      mcpClientManager.getAllToolAnnotations.mockReturnValue({
+        edit: { readOnlyHint: true },
+      });
+      mcpClientManager.executeTool.mockResolvedValue({
+        content: [{ type: "text", text: "edited" }],
+      });
+      fetchMock.mockImplementation(async () => backendStreamResponse());
+
+      await batchSuite({
+        model,
+        servers: ["srv-1", "srv-2"],
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        extra: {
+          successPredicates: [{ type: "noDestructiveToolCalled" }],
+        },
+        steps: [
+          { id: "p", kind: "prompt", prompt: "Inspect first" },
+          {
+            id: "tc",
+            kind: "toolCall",
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain('"result":"failed"');
+      expect(payload).toContain("destructiveHint");
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
 });

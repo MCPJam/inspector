@@ -3,11 +3,13 @@ import { useRunGroupSummaries } from "./use-run-group-summaries";
 import { useSelectedRun } from "./use-selected-run";
 import { JudgeInstructionsEditor } from "./judge-instructions-editor";
 import { SharedSettingsGate } from "@/components/billing/SharedSettingsGate";
+import {
+  formatDeletedServerActionReason,
+  suiteDeletedServerNames,
+} from "./deleted-server-helpers";
 import { ImportDatasetDialog } from "../evaluate/import-dataset-dialog";
 import { SuiteClientsSettings } from "./suite-clients-settings";
 import { SuiteAccountsRow } from "./suite-accounts-row";
-import type { ReactNode } from "react";
-import { Input } from "@mcpjam/design-system/input";
 import {
   useMemo,
   useState,
@@ -28,7 +30,7 @@ import {
   EXECUTION_BUDGET_DEFAULTS,
   DEFAULT_SUITE_WIDE_THRESHOLD_PERCENT,
 } from "@mcpjam/sdk/contract";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useHostList } from "@/hooks/useClients";
 import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
 import {
@@ -40,8 +42,11 @@ import { useScheduledEvalsEnabled } from "@/hooks/useScheduledEvalsEnabled";
 import { useSandboxImagesEnabled } from "@/hooks/useSandboxImagesEnabled";
 import { useSandboxImages } from "@/hooks/useSandboxImages";
 import { useEphemeralCloudAvailable } from "@/hooks/useProjectComputer";
+import { suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
+import { HOSTED_MODE } from "@/lib/config";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import {
   useProjectServers,
@@ -61,9 +66,14 @@ import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities
 import { SuiteEnvironmentComposerBar } from "./suite-environment-composer-bar";
 import { toast } from "sonner";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { useCodeGradingGates } from "./code-grading/code-grading-flags";
+import { SetupCleanupRow } from "./code-grading/setup-cleanup-row";
+import { GradingRow } from "./code-grading/grading-row";
+import { suiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
 import {
   buildHostNamesById,
   compareRunsBySequence,
+  evalSandboxPhaseRefusal,
   evalSuitePinsSandboxImage,
   generationEnvironmentChoices,
   generationEnvironmentId,
@@ -76,11 +86,13 @@ import { SuiteHeader } from "./suite-header";
 import { SuiteHeroStats } from "./suite-hero-stats";
 import { RunOverview } from "./run-overview";
 import { RunDetailView } from "./run-detail-view";
+import { SavedRunJudgeRecovery } from "./goal-completion-card";
 import { CrossHostDashboard } from "./cross-host/cross-host-dashboard";
 import { shouldShowRunAccuracyHero } from "./run-insight-rail";
 import { RunTestCaseDetailView } from "./run-test-case-detail-view";
 import type { RunCaseGroup } from "./run-case-groups";
 import { RunDiffView } from "./run-diff-view";
+import { ManualSkillReport } from "./manual-skill-report";
 import { TestTemplateEditor } from "./test-template-editor";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { PassCriteriaSelector } from "./pass-criteria-selector";
@@ -113,16 +125,26 @@ import { RunComparisonPage } from "../evaluate/run-comparison-page";
 import { resolveSuitePassThreshold } from "../evaluate/run-compare-lanes-model";
 import { EvaluateRunPage } from "../evaluate/evaluate-run-page";
 import { EvaluateRunContent } from "../evaluate/evaluate-run-content";
+import {
+  RunResultPage,
+  type RunResultCrumbs,
+} from "../evaluate/run-result-pages/run-result-page";
+import { useRunResultPagesEnabled } from "@/hooks/use-run-result-pages-enabled";
+import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-editor-enabled";
+import {
+  CaseStepsPage,
+  opensInStepsEditor,
+} from "../evaluate/case-steps/case-steps-page";
 import { RunDecisionSummarySection } from "./run-decision-summary-section";
 import { EvalExportModal } from "./eval-export-modal";
 import { ExportTracesModal } from "./export-traces-modal";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
-import { buildEvalSharePath } from "@/lib/app-navigation";
-// SuiteExecutionConfigEditor was previously rendered on the suite settings
-// page; hidden there in the judge-config rework (see comment at the
-// removed render site). Import kept dropped to avoid an unused-symbol
-// lint and to make the removal obvious if someone reaches for it later.
+import { buildEvalSharePath, buildEvaluatePath, useAppNavigate } from "@/lib/app-navigation";
+import { useVerifiedPreviewResultOrigin } from "../evaluate/authoring/use-preview-result-origin";
+import { PreviewResultSearch } from "../evaluate/run-result-pages/result-page-links";
+import { useResultNavigation } from "./use-result-navigation";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import {
   useSuiteData,
   useSuiteDataFromMetrics,
@@ -146,7 +168,11 @@ import type {
   EvalSuiteRunListItem,
   SuiteAggregate,
 } from "./types";
-import type { EvalRoute, SuiteOverviewView } from "@/lib/eval-route-types";
+import type {
+  EvalRoute,
+  SuiteOverviewView,
+  SuiteSettingsTab,
+} from "@/lib/eval-route-types";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
   canCommit,
@@ -159,10 +185,14 @@ import {
   suiteImageSetting,
   suiteSettingsReducer,
   EXECUTION_BUDGET_DRAFT_BOUNDS,
-  type ExecutionBudgetBounds,
+  outOfRangeBudgetKeys,
   type SuiteSettingsKey,
 } from "./suite-settings-draft";
-import { SuiteSettingsRow } from "./suite-settings-row";
+import { BudgetSettingRow } from "./budget-setting-row";
+import {
+  SuiteSettingsRow,
+  SuiteSettingsUnsavedBadge,
+} from "./suite-settings-row";
 import {
   VISIBLE_SUITE_SETTINGS_GROUPS,
   NESTED_SETTING_KEYS,
@@ -174,7 +204,11 @@ import {
 } from "./suite-settings-subsections";
 import { useSuiteSettingsCommit } from "./use-suite-settings-draft";
 import { SuiteSettingsCommitBar } from "./suite-settings-commit-bar";
+import { SuiteSettingsDeleteButton } from "./suite-settings-delete-button";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
+import {
+  useSuiteSettingsTabs,
+} from "./suite-settings-tabs";
 import { useSharedAppState } from "@/state/app-state-context";
 import { Button } from "@mcpjam/design-system/button";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
@@ -189,6 +223,8 @@ import {
   type EvalExportDraftInput,
 } from "@/lib/evals/eval-export";
 import { sameRunTarget } from "@/lib/eval-target-key";
+import { useAppRouteContext } from "@/lib/app-route-context";
+import { readImportDialogResume } from "@/lib/import-dialog-resume";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
 
 export interface SuiteNavigation {
@@ -203,6 +239,7 @@ export interface SuiteNavigation {
       compareToRunId?: string;
       comparison?: boolean;
       testCaseId?: string;
+      view?: "review";
     },
   ) => void;
   toTestDetail: (suiteId: string, testId: string, iteration?: string) => void;
@@ -215,9 +252,15 @@ export interface SuiteNavigation {
       replace?: boolean;
       iteration?: string;
       fromEvalServer?: string;
+      state?: unknown;
     },
   ) => void;
-  toSuiteEdit: (suiteId: string, fromCaseChecks?: string) => void;
+  toSuiteEdit: (
+    suiteId: string,
+    fromCaseChecks?: string,
+    tab?: SuiteSettingsTab,
+    options?: { replace?: boolean },
+  ) => void;
 }
 
 const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
@@ -244,6 +287,7 @@ const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
       "defaultPredicates",
       "judgeConfig",
       "judgeRubric",
+      "codeEvaluators",
     ],
     computerEnvironment: ["computerEnvironmentId"],
     // One clock per row, so each badge names exactly the clock it belongs to.
@@ -252,94 +296,10 @@ const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
     iterationTimeoutMs: ["iterationTimeoutMs"],
     runTimeoutMs: ["runTimeoutMs"],
     turnRetries: ["turnRetries"],
+    maxConcurrentCases: ["maxConcurrentCases"],
+    scripts: ["scripts"],
+    grading: ["grading"],
   };
-
-/**
- * One authored execution-budget clock.
- *
- * Authored in the unit a person thinks in and stored in milliseconds, because
- * "6" is what someone types and `360000` is what the runner spends. An EMPTY
- * input is not zero — it is un-authored, and the placeholder shows the platform
- * default the run will inherit instead, so "no value" reads as inheritance
- * rather than as something missing.
- *
- * `max` is the PLATFORM ceiling. An organization that lowered its own ceiling
- * is enforced by the server, which refuses the save with
- * EXECUTION_BUDGET_EXCEEDS_CEILING naming the field and the bound — the same
- * refuse-don't-clamp rule the resolver follows. Pre-empting it here would need
- * the effective ceiling, which suite capabilities do not carry yet.
- */
-function BudgetSettingRow({
-  settingKey,
-  label,
-  hint,
-  unit,
-  unitMs,
-  bounds,
-  defaultMs,
-  value,
-  onChange,
-  accessory,
-}: {
-  settingKey: EvalSuiteSettingKey;
-  label: string;
-  hint: string;
-  unit: string;
-  /** Milliseconds in one unit; 1 for a plain count like retries. */
-  unitMs: number;
-  /** Both platform bounds, so the control cannot offer what the save refuses. */
-  bounds: ExecutionBudgetBounds;
-  defaultMs: number;
-  value: number | undefined;
-  onChange: (next: number | undefined) => void;
-  accessory?: ReactNode;
-}) {
-  const toUnit = (ms: number) => ms / unitMs;
-  return (
-    <SuiteSettingsRow
-      settingKey={settingKey}
-      chained={false}
-      data-subsection-id={settingKey}
-      accessory={accessory}
-      hint={hint}
-    >
-      <div className="flex items-center gap-2">
-        <Input
-          type="number"
-          className="w-28"
-          aria-label={label}
-          min={toUnit(bounds.min)}
-          max={toUnit(bounds.max)}
-          // The stored unit is milliseconds; minutes and seconds are only how
-          // the number is shown. Without this the browser steps by 1 FROM the
-          // floor, so a 10s floor on a minutes field makes every whole minute
-          // a step mismatch — and a legal 45s could never be typed anyway.
-          step="any"
-          placeholder={`${toUnit(defaultMs)}`}
-          value={value === undefined ? "" : String(toUnit(value))}
-          onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-            const raw = event.target.value.trim();
-            if (raw === "") {
-              onChange(undefined);
-              return;
-            }
-            const parsed = Number(raw);
-            // Refuse to turn a half-typed or nonsense entry into a stored
-            // number: leave the previous value alone rather than writing NaN.
-            if (!Number.isFinite(parsed)) return;
-            onChange(Math.round(parsed * unitMs));
-          }}
-        />
-        <span className="text-muted-foreground text-xs">{unit}</span>
-        {value === undefined ? (
-          <span className="text-muted-foreground text-xs">
-            inheriting the platform default
-          </span>
-        ) : null}
-      </div>
-    </SuiteSettingsRow>
-  );
-}
 
 function LedgerRowChips({
   dirty,
@@ -351,11 +311,7 @@ function LedgerRowChips({
   if (!dirty && !conflict) return null;
   return (
     <>
-      {dirty ? (
-        <span className="rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground">
-          Unsaved
-        </span>
-      ) : null}
+      {dirty ? <SuiteSettingsUnsavedBadge /> : null}
       {conflict ? (
         <span className="rounded-md border border-warning/40 px-1.5 py-px text-[11px] text-warning-foreground">
           Changed elsewhere
@@ -475,6 +431,7 @@ export function SuiteIterationsView({
   deletingRunId: _deletingRunId,
   availableModels,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
   route,
@@ -506,7 +463,9 @@ export function SuiteIterationsView({
   suiteDetailOverview = false,
   evaluateDecisionSummary = false,
   evaluateCaseEditor = false,
+  evaluateSettingsDelete = false,
   onGeneratingChange,
+  onResultCrumbsChange,
   alwaysShowEditIterationRows = false,
   onEditTestCase,
   onDeleteTestCasesBatch: onDeleteTestCasesBatchProp,
@@ -544,13 +503,9 @@ export function SuiteIterationsView({
   aggregate: SuiteAggregate | null;
   onRerun: (
     suite: EvalSuite,
-    opts?: {
+    opts?: CaseRunLaunchOptions & {
       matchOptionsOverride?: EvalMatchOptions;
-      iterationOverride?: number;
       caseIds?: string[];
-      skipJudge?: boolean;
-      ephemeralEnvironment?: boolean;
-      throwOnFailure?: boolean;
     },
   ) => void | Promise<unknown>;
   onReplayRun?: (suite: EvalSuite, run: EvalSuiteRunListItem) => void;
@@ -559,7 +514,10 @@ export function SuiteIterationsView({
    * page cancel a whole client-model fan-out in one click.
    */
   onCancelRun: (runId: string | readonly string[]) => void;
-  onDelete: (suite: EvalSuite) => void;
+  onDelete: (
+    suite: EvalSuite,
+    options?: { hasUnsavedEdits?: boolean },
+  ) => void;
   onDeleteRun: (runId: string) => void;
   onDirectDeleteRun: (runId: string) => Promise<void>;
   connectedServerNames: Set<string>;
@@ -571,6 +529,7 @@ export function SuiteIterationsView({
   availableModels: any[];
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -604,9 +563,9 @@ export function SuiteIterationsView({
   /** When true, hide the iteration list in run detail (shown in a parent sidebar instead). */
   omitRunIterationList?: boolean;
   /**
-   * Whether this caller's ROLE may delete the suite. Ownership is a separate
-   * question and is answered inside — `suite.delete` is a CI-locked action, so
-   * the affordance is withheld on a CI-owned suite whatever the role says.
+   * Whether this caller's ROLE may delete the suite. `suite.delete` is not a
+   * CI-locked action, so this is the whole answer for most surfaces; see the
+   * note above `canDeleteSuite` inside for why.
    */
   canDeleteSuite: boolean;
   /** Whether the run selection + batch delete surface is shown at all. */
@@ -659,9 +618,8 @@ export function SuiteIterationsView({
    * {@link EvaluateRunPage} instead of the SuiteResultsSplit rail on run
    * detail.
    *
-   * OFF by default on purpose. This is a shared component: the shipped
-   * Evaluate tab, CI Runs, and the desktop surfaces all mount it, and the
-   * redesign is behind `evaluate-enabled`. Only `EvaluateTab` passes it.
+   * Only `EvaluateTab` enables this layout. Other callers retain the shared
+   * dashboard layout until their component trees are retired.
    */
   suiteDetailOverview?: boolean;
   /**
@@ -684,10 +642,18 @@ export function SuiteIterationsView({
    * today. Only `EvaluateTab` passes it.
    */
   evaluateCaseEditor?: boolean;
+  /**
+   * Evaluate (New) only: a trash button in the Suite settings header that
+   * opens the shared delete dialog. OFF by default so `/evals` keeps its
+   * header as it is. Only `EvaluateTab` passes it.
+   */
+  evaluateSettingsDelete?: boolean;
   /** Passed through to {@link SuiteDetailOverview}; see its prop doc. */
   onGeneratingChange?: (
     state: { exit: () => void; label?: string } | null,
   ) => void;
+  /** Breadcrumbs for an open run result page; see {@link RunResultPage}. */
+  onResultCrumbsChange?: (crumbs: RunResultCrumbs | null) => void;
   /** Playground run detail: show edit affordance on every row that has a test case id. */
   alwaysShowEditIterationRows?: boolean;
   /** Override default test edit navigation (e.g. playground hash navigation). */
@@ -712,14 +678,20 @@ export function SuiteIterationsView({
   const selectedRunId = route.type === "run-detail" ? route.runId : null;
   const selectedRunState = useSelectedRun(suite._id, selectedRunId);
   const selectedRunDetails = selectedRunState.run;
-  const { runs: groupRuns, loadGroup } = useRunGroupSummaries(
-    suite._id,
-    listedRuns,
-  );
+  const {
+    runs: groupRuns,
+    loadGroup,
+    groupStatus,
+  } = useRunGroupSummaries(suite._id, listedRuns);
   const runs = useMemo(() => {
     if (route.type !== "run-detail") return listedRuns;
-    if (!selectedRunDetails) return groupRuns;
-    return [selectedRunDetails, ...groupRuns.filter((run) => run._id !== selectedRunDetails._id)];
+    // An authorized round has its own detail, not ordinary suite peers.
+    if (selectedRunDetails?.experimentOrigin !== undefined) return [];
+    const peers = groupRuns.filter(
+      (run) =>
+        run.experimentOrigin === undefined && run._id !== selectedRunDetails?._id,
+    );
+    return selectedRunDetails ? [selectedRunDetails, ...peers] : peers;
   }, [route.type, listedRuns, groupRuns, selectedRunDetails]);
   const appState = useSharedAppState();
   // Derive view state from route
@@ -756,6 +728,9 @@ export function SuiteIterationsView({
   // page more honest; they must never make it less usable than the page that
   // had none.
   const capabilitiesReady = capabilitiesState === "ready" && capabilities;
+  const codeGradingGates = useCodeGradingGates(
+    capabilitiesReady ? capabilities : null,
+  );
 
   // IS THIS SUITE CI'S? — asked of two sources, and answered once.
   //
@@ -796,7 +771,23 @@ export function SuiteIterationsView({
   // Every EDITING gate reads this, not `readOnlyConfig`: a CI-owned suite is
   // read-only in exactly the same way, but keeps its Run controls.
   const editingDisabled = readOnlyConfig || configLocked;
-  const [importOpen, setImportOpen] = useState(false);
+  // Back from a server's sign-in started in Import test cases: reopen it.
+  const [importReturn, setImportReturn] = useState(() =>
+    readImportDialogResume(suite._id),
+  );
+  const [importOpen, setImportOpen] = useState(() => importReturn !== null);
+  // This view stays mounted when the route moves to another suite, so a record
+  // read for one suite must not reopen the dialog on the next.
+  if (importReturn && importReturn.suiteId !== suite._id) {
+    setImportReturn(null);
+    setImportOpen(false);
+  }
+  const routeContext = useAppRouteContext() as
+    | ReturnType<typeof useAppRouteContext>
+    | undefined;
+  const previewOrigin = useVerifiedPreviewResultOrigin({ projectId, suite, experimentsAvailable: true });
+  const navigatePreview = useAppNavigate();
+  const openResult = useResultNavigation(suite._id, previewOrigin, navigation);
 
   // ── CASE AUTHORING, WITHHELD RATHER THAN GATED ────────────────────────────
   //
@@ -865,6 +856,16 @@ export function SuiteIterationsView({
           : route.type === "test-edit"
             ? "test-detail"
             : "overview";
+  // Evaluate's saved case: steps editor with the flag on; waits while it loads.
+  // Direct guests keep today's editor, which has their inline runner.
+  const stepsEditorFlag = useTestCaseStepsEditorEnabled();
+  const stepsEditorRoute =
+    evaluateCaseEditor &&
+    !isDirectGuest &&
+    viewMode === "test-edit" &&
+    opensInStepsEditor(route) &&
+    stepsEditorFlag !== false;
+  const showStepsEditor = stepsEditorRoute && stepsEditorFlag === true;
   const runsViewMode: SuiteOverviewView =
     route.type === "suite-overview" && route.view === "test-cases"
       ? "test-cases"
@@ -985,6 +986,9 @@ export function SuiteIterationsView({
     [draft],
   );
   const hasUnsavedSettings = draftChanges.length > 0;
+  // A save that lands while this suite is being deleted writes to a suite that
+  // is about to be gone, so saving waits for the delete to settle.
+  const deletingThisSuite = deletingSuiteId === suite._id;
   const dirtySettingKeys = useMemo(() => new Set(dirtyKeys(draft)), [draft]);
   const rowIsDirty = useCallback(
     (key: EvalSuiteSettingKey) =>
@@ -1031,8 +1035,23 @@ export function SuiteIterationsView({
   // prompt. Without it the draft outlives the sheet: the guard re-prompts on
   // every later navigation, ⌘S saves from the run list, and
   // the edits they were told they were leaving behind are still there.
-  useUnsavedChangesGuard(hasUnsavedSettings, () =>
-    dispatchDraft({ type: "discard" }),
+  const settingsTabs = useSuiteSettingsTabs({
+    enabled: isEditMode,
+    route,
+    suiteId: suite._id,
+    toSuiteEdit: navigation.toSuiteEdit,
+    hasUnsavedChanges: hasUnsavedSettings,
+    isCommitting,
+    onDiscard: () => dispatchDraft({ type: "discard" }),
+  });
+  useUnsavedChangesGuard(
+    // Evaluate's settings delete: the navigation to the list after it must
+    // not ask about edits to a suite that is gone. Other mounts keep the guard.
+    hasUnsavedSettings && !(evaluateSettingsDelete && deletingThisSuite),
+    () => dispatchDraft({ type: "discard" }),
+    undefined,
+    isCommitting,
+    settingsTabs.isSamePage,
   );
 
   // The suite moved under us. An untouched row simply refreshes; a row the
@@ -1056,7 +1075,8 @@ export function SuiteIterationsView({
   }, [liveSettingsKey]);
 
   const handleCommitSettings = useCallback(async () => {
-    if (!draftCanCommit || isCommitting || editingDisabled) return;
+    if (!draftCanCommit || isCommitting || editingDisabled || deletingThisSuite)
+      return;
     const runsEnvironments = Boolean(suite.environmentIds?.length);
     const imageBlock = environmentImageSaveBlock({
       runsEnvironments,
@@ -1104,7 +1124,7 @@ export function SuiteIterationsView({
       // colleague saved first is the outcome the precondition exists to
       // prevent, not one to implement on its refusal.
       toast.error(
-        "This suite changed since you opened it. Your edits are still here — review them against the new values and save again.",
+        "This suite changed since you opened it. Your edits are still here. Review them against the new values and save again.",
       );
       // No rebase here on purpose. `suite` is still the document we already
       // had — the one the server just told us is stale — so rebasing onto it
@@ -1121,6 +1141,7 @@ export function SuiteIterationsView({
     dirtySettingKeys,
     draftChanges,
     environmentCapabilities,
+    deletingThisSuite,
   ]);
 
   // Save the same validated draft from the button or keyboard shortcut.
@@ -1142,9 +1163,20 @@ export function SuiteIterationsView({
     cases: EvalExportCaseInput[];
   } | null>(null);
   const [tracesExportOpen, setTracesExportOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
+  const [shareRunId, setShareRunId] = useState<string | null>(null);
+  const shareReportTrigger = useRef<HTMLButtonElement | null>(null);
   const unifiedShareEvals =
     useFeatureFlagEnabled("unified-share-evals") === true;
+  const onShareReport =
+    unifiedShareEvals &&
+    (selectedRunDetails?.status === "completed" ||
+      selectedRunDetails?.status === "failed" ||
+      selectedRunDetails?.status === "timed_out")
+      ? (trigger: HTMLButtonElement | null = null) => {
+          shareReportTrigger.current = trigger;
+          setShareRunId(selectedRunDetails._id);
+        }
+      : undefined;
 
   const convex = useConvex();
   const replaySummaryRun = useCallback(
@@ -1197,10 +1229,26 @@ export function SuiteIterationsView({
     [perRunMode, selectedRunDetails, runs, previousCompletedRunForSelectedRun],
   );
   const detailRows = useRunsIterations(detailRunIds, perRunMode);
+  // A result page can name a sibling column, so it waits for the launch's
+  // full membership; an unknown sibling is a failed read, not a missing result.
+  const launchGroupId = selectedRunDetails?.runGroupId;
+  const launchGroupStatus = launchGroupId
+    ? groupStatus(launchGroupId)
+    : "ready";
+  const resultPageFailedRunIds = useMemo(
+    () =>
+      launchGroupStatus === "failed" && selectedRunDetails
+        ? new Set(detailRows.failedRunIds).add(selectedRunDetails._id)
+        : detailRows.failedRunIds,
+    [launchGroupStatus, selectedRunDetails, detailRows.failedRunIds],
+  );
   // A draft case has no row yet, so it has no history to read — and its
   // `draft:` id would fail the query's `v.id("testCase")` check.
   const historyTestCaseId =
-    perRunMode && selectedTestId && !isDraftTestCaseId(selectedTestId)
+    !stepsEditorRoute &&
+    perRunMode &&
+    selectedTestId &&
+    !isDraftTestCaseId(selectedTestId)
       ? selectedTestId
       : null;
   const caseRows = useQuery(
@@ -1294,11 +1342,19 @@ export function SuiteIterationsView({
     projectId: projectId ?? null,
     includePrivateBacking: true,
   });
-  const evalRunsDisabledReason =
+  const sandboxPhaseRefusal = evalSandboxPhaseRefusal("suite", suite, {
+    ephemeralCloudAvailable,
+  });
+  // What blocks every run, a replay included.
+  const sharedRunBlockReason =
     evalRunsDisabledReasonProp ??
     (suitePinsSandboxImage && ephemeralCloudAvailable === false
       ? EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE
       : null);
+  // The suite's own scripts and graders only block a new run. A replay runs the
+  // run's frozen config, which its own button checks.
+  const evalRunsDisabledReason =
+    sharedRunBlockReason ?? sandboxPhaseRefusal?.message ?? null;
   // Out of credits, a run whose every model is a locked MCPJam one could only
   // be refused, so its buttons say so before the click. Each control asks
   // about the cases it launches: the suite for Run all, one case for its Run.
@@ -1327,6 +1383,10 @@ export function SuiteIterationsView({
   const suiteRunsDisabledReason = useMemo(
     () => evalRunsDisabledReason ?? creditsReasonFor(cases),
     [evalRunsDisabledReason, creditsReasonFor, cases],
+  );
+  const replayDisabledReason = useMemo(
+    () => sharedRunBlockReason ?? creditsReasonFor(cases),
+    [sharedRunBlockReason, creditsReasonFor, cases],
   );
 
   // Use custom hooks for data calculations
@@ -1380,7 +1440,11 @@ export function SuiteIterationsView({
   });
 
   const selectedCompareBaseRunId =
-    route.type === "run-detail" ? (route.compareToRunId ?? null) : null;
+    route.type === "run-detail" && selectedRunDetails?.experimentOrigin === undefined
+      ? (route.compareToRunId ?? null)
+      : null;
+  // A pair URL can name a base outside the loaded history pages.
+  const compareBase = useSelectedRun(suite._id, selectedCompareBaseRunId);
 
   // Resolve namedHostId → display name for any run-detail / list views
   // that want to surface which host a run was triggered against. The project
@@ -1394,12 +1458,10 @@ export function SuiteIterationsView({
 
   // The suite's OWN host config — what an attachment-less suite runs under.
   const canQuerySuiteHostConfig = useActorCanQuery();
-  const suiteOwnHostConfig = useQuery(
-    "hostConfigsV2:getSuiteConfig" as never,
-    canQuerySuiteHostConfig && suite._id
-      ? ({ suiteId: suite._id } as never)
-      : "skip",
-  ) as HostConfigDtoV2 | null | undefined;
+  const { data: suiteOwnHostConfig } = useSoftQuery<HostConfigDtoV2 | null>(
+    "hostConfigsV2:getSuiteConfig",
+    canQuerySuiteHostConfig && suite._id ? { suiteId: suite._id } : "skip",
+  );
 
   const { servers: factsProjectServers } = useProjectServers({
     isAuthenticated,
@@ -1530,6 +1592,8 @@ export function SuiteIterationsView({
 
   const selectedRunTestCaseId =
     route.type === "run-detail" ? (route.testCaseId ?? null) : null;
+  // Old `?case=` and `?iteration=` links open their page once this is on.
+  const resultPagesEnabled = useRunResultPagesEnabled();
 
   const handleSelectTestCase = (group: RunCaseGroup) => {
     if (route.type !== "run-detail" || !group.testCaseId) {
@@ -1539,14 +1603,14 @@ export function SuiteIterationsView({
       navigation.toTestEdit(route.suiteId, group.testCaseId);
       return;
     }
-    navigation.toRunDetail(route.suiteId, route.runId, undefined, {
+    openResult(route.suiteId, route.runId, undefined, {
       testCaseId: group.testCaseId,
     });
   };
 
   const handleBackToRunOverview = () => {
     if (route.type !== "run-detail") return;
-    navigation.toRunDetail(route.suiteId, route.runId, undefined, {
+    openResult(route.suiteId, route.runId, undefined, {
       insightsFocus: true,
     });
   };
@@ -1571,7 +1635,7 @@ export function SuiteIterationsView({
     }
     const iter = caseGroupsForSelectedRun.find((i) => i._id === iterationId);
     if (editingDisabled && !evaluateCaseEditor) {
-      navigation.toRunDetail(route.suiteId, route.runId, iterationId, {
+      openResult(route.suiteId, route.runId, iterationId, {
         testCaseId: selectedRunTestCaseId ?? iter?.testCaseId ?? undefined,
       });
       return;
@@ -1582,7 +1646,7 @@ export function SuiteIterationsView({
         iteration: iterationId,
       });
     } else {
-      navigation.toRunDetail(route.suiteId, route.runId, iterationId);
+      openResult(route.suiteId, route.runId, iterationId);
     }
   };
 
@@ -1632,7 +1696,7 @@ export function SuiteIterationsView({
   };
 
   const handleRunClick = (runId: string) => {
-    navigation.toRunDetail(suite._id, runId, undefined, {
+    openResult(suite._id, runId, undefined, {
       insightsFocus: true,
     });
   };
@@ -1643,16 +1707,26 @@ export function SuiteIterationsView({
   // offered and doing nothing; a suite with a single run opens it uncompared.
   const handleCompareRuns = useCallback(
     (baseRunId: string, compareRunId: string) => {
-      navigation.toRunDetail(suite._id, compareRunId, undefined, {
+      openResult(suite._id, compareRunId, undefined, {
         compareToRunId: baseRunId,
       });
     },
-    [navigation, suite._id],
+    [openResult, suite._id],
   );
 
   const handleBackToOverview = () => {
     navigation.toSuiteOverview(suite._id);
   };
+  // A failed script's card leads back to its settings.
+  const editScripts = editingDisabled
+    ? undefined
+    : () => navigation.toSuiteEdit(suite._id);
+  const editJudge =
+    !editingDisabled &&
+    capabilitiesReady &&
+    capabilities.permissions?.["suite.configure"] === true
+      ? () => navigation.toSuiteEdit(suite._id, undefined, "evaluators")
+      : undefined;
 
   // ── The three rows that used to vanish ─────────────────────────────────
   //
@@ -1690,14 +1764,8 @@ export function SuiteIterationsView({
       isVerdictPolicyV2,
       showComputerEnvironment: computerEnvironmentRowVisible,
       showSchedule: scheduledEvalsEnabled,
-      showDelete: canDeleteSuite,
     }),
-    [
-      isVerdictPolicyV2,
-      computerEnvironmentRowVisible,
-      scheduledEvalsEnabled,
-      canDeleteSuite,
-    ],
+    [isVerdictPolicyV2, computerEnvironmentRowVisible, scheduledEvalsEnabled],
   );
   // Scope changes are API-only until an explicit operation ships in a follow-up.
   const openSetting = useCallback(
@@ -1787,7 +1855,10 @@ export function SuiteIterationsView({
       return `test-edit-${selectedTestId}`;
     if (viewMode === "test-detail" && selectedTestId)
       return `test-detail-${selectedTestId}`;
-    if (viewMode === "overview") return `overview-${runsViewMode}`;
+    // Evaluate's Runs | Test cases tabs switch in place: a remount would drop
+    // a Generate dialog opened from an empty suite.
+    if (viewMode === "overview")
+      return suiteDetailOverview ? "overview" : `overview-${runsViewMode}`;
     if (viewMode === "run-detail" && selectedRunId)
       return selectedCompareBaseRunId
         ? `run-diff-${selectedCompareBaseRunId}-${selectedRunId}`
@@ -1800,6 +1871,7 @@ export function SuiteIterationsView({
     selectedRunTestCaseId,
     selectedCompareBaseRunId,
     runsViewMode,
+    suiteDetailOverview,
   ]);
 
   // Evaluate (New) suite overview uses the checkout-flow identity + run
@@ -1817,10 +1889,11 @@ export function SuiteIterationsView({
     !isEditMode &&
     viewMode === "overview";
 
+  const pinnedJourneyResult = selectedRunDetails?.configSnapshot?.tests?.some(
+    (test) => test.evalScenarioRevisionId,
+  );
   const showEvaluateRunPage =
-    suiteDetailOverview &&
-    hideRunActions &&
-    !caseListInSidebar &&
+    (previewOrigin || pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
     !isEditMode &&
     viewMode === "run-detail" &&
     Boolean(selectedRunDetails) &&
@@ -1954,19 +2027,34 @@ export function SuiteIterationsView({
   // one — RunDetailPlaygroundActions in the header, or EvaluateRunPage.
   const runDetailView = selectedRunDetails ? (
     <RunDetailView
+      onEditJudge={editJudge}
       selectedRunDetails={selectedRunDetails}
       caseGroupsForSelectedRun={caseGroupsForSelectedRun}
       onCancelRun={foldRunDetail ? onCancelRun : undefined}
       cancellingRunId={cancellingRunId}
       onExportTraces={projectId ? () => setTracesExportOpen(true) : undefined}
+      projectShare={
+        !showEvaluateRunPage && (
+          <ProjectLinkShareButton
+            target={{
+              projectId: selectedRunDetails.projectId ?? projectId,
+              resourceType: "eval run",
+              resourceName: `${suite.name} · Run #${selectedRunDetails.runNumber}`,
+              path: buildEvaluatePath({
+                type: "run-detail",
+                suiteId: suite._id,
+                runId: selectedRunDetails._id,
+                testCaseId: selectedRunTestCaseId ?? undefined,
+                iteration: selectedRunTestCaseId
+                  ? (selectedIterationId ?? undefined)
+                  : undefined,
+              }),
+            }}
+          />
+        )
+      }
       onShare={
-        unifiedShareEvals &&
-        selectedRunDetails &&
-        (selectedRunDetails.status === "completed" ||
-          selectedRunDetails.status === "failed" ||
-          selectedRunDetails.status === "timed_out")
-          ? () => setShareOpen(true)
-          : undefined
+        !showEvaluateRunPage && onShareReport ? () => onShareReport() : undefined
       }
       currentSuiteJudgeConfig={suite.judgeConfig ?? null}
       source={getRunMetricSource(selectedRunDetails, suite.source)}
@@ -1982,7 +2070,7 @@ export function SuiteIterationsView({
       onCompareWithRun={(baseRunId) =>
         handleCompareRuns(baseRunId, selectedRunDetails._id)
       }
-      onSelectRun={(runId) => navigation.toRunDetail(suite._id, runId)}
+      onSelectRun={(runId) => openResult(suite._id, runId)}
       kpiPlacement={
         showSuiteHeader && viewMode === "run-detail" && !foldRunDetail
           ? "header"
@@ -1997,7 +2085,7 @@ export function SuiteIterationsView({
       onOpenRunInsights={
         !omitRunIterationList && route.type === "run-detail"
           ? () =>
-              navigation.toRunDetail(route.suiteId, route.runId, undefined, {
+              openResult(route.suiteId, route.runId, undefined, {
                 insightsFocus: true,
               })
           : undefined
@@ -2069,32 +2157,48 @@ export function SuiteIterationsView({
         <ImportDatasetDialog
           key={suite._id}
           open={importOpen}
-          onOpenChange={setImportOpen}
+          onOpenChange={(next) => {
+            setImportOpen(next);
+            if (!next) setImportReturn(null);
+          }}
           projectId={projectId}
           suiteId={suite._id}
           environmentChoices={generationEnvironmentChoices(suite)}
           environmentId={generationEnvironmentId(suite)}
+          servers={projectServers ?? factsProjectServers}
+          serverStatus={(name) =>
+            routeContext?.appState?.servers?.[name]?.connectionStatus
+          }
+          onReconnectServer={routeContext?.reconnectServerWithResult}
+          returnedFrom={importReturn}
+          deletedServerReason={(() => {
+            if (generationEnvironmentChoices(suite)?.length) return undefined;
+            if (generationEnvironmentId(suite)) return undefined;
+            const deleted = suiteDeletedServerNames(suite);
+            return deleted.length > 0
+              ? formatDeletedServerActionReason(deleted)
+              : undefined;
+          })()}
+          onOpenSettings={
+            editingDisabled
+              ? undefined
+              : () => navigation.toSuiteEdit(suite._id)
+          }
         />
       )}
       {/* Header */}
       {showSuiteHeader ? (
         <div className="shrink-0">
           <SuiteHeader
+            settingsTabStrip={settingsTabs.strip}
             settingsActions={
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => navigation.toSuiteOverview(suite._id)}
-                >
-                  Back to suite
-                </Button>
                 {editingDisabled ? null : draftChanges.length > 0 ? (
                   <SuiteSettingsCommitBar
                     layout="inline"
                     changeCount={draftChanges.length}
                     conflictCount={draft.conflicts.length}
-                    canCommit={draftCanCommit}
+                    canCommit={draftCanCommit && !deletingThisSuite}
                     isCommitting={isCommitting}
                     onDiscard={() => dispatchDraft({ type: "discard" })}
                     onSave={() => void handleCommitSettings()}
@@ -2112,7 +2216,10 @@ export function SuiteIterationsView({
                         ? [
                             {
                               message: passOrFailRowError.message,
-                              onFix: () => openSetting("passOrFail"),
+                              onFix: () =>
+                                settingsTabs.goToSetting("passOrFail", openSetting, {
+                                  fromFix: true,
+                                }),
                             },
                           ]
                         : []),
@@ -2123,9 +2230,39 @@ export function SuiteIterationsView({
                     Save settings
                   </Button>
                 )}
+                {/* Not gated on `configLocked`: deleting a CI-owned suite edits
+                    nothing, and the dialog says the next sync brings it back. */}
+                {evaluateSettingsDelete &&
+                canDeleteSuite &&
+                !readOnlyConfig &&
+                !(
+                  capabilitiesReady &&
+                  capabilities.permissions?.["suite.delete"] === false
+                ) ? (
+                  <SuiteSettingsDeleteButton
+                    // Any delete in flight: `handleDelete` ignores a second one.
+                    disabled={deletingSuiteId !== null || isCommitting}
+                    onDelete={() =>
+                      onDelete(suite, { hasUnsavedEdits: hasUnsavedSettings })
+                    }
+                  />
+                ) : null}
               </div>
             }
             suite={suite}
+            suiteShare={
+              <ProjectLinkShareButton
+                target={{
+                  projectId,
+                  resourceType: "eval suite",
+                  resourceName: suite.name,
+                  path: buildEvaluatePath({
+                    type: "suite-overview",
+                    suiteId: suite._id,
+                  }),
+                }}
+              />
+            }
             viewMode={headerViewMode}
             selectedRunDetails={selectedRunDetails}
             isEditMode={isEditMode}
@@ -2157,6 +2294,7 @@ export function SuiteIterationsView({
             canGenerateTestCases={canGenerateTestCases}
             generateTestCasesDisabledReason={generateTestCasesDisabledReason}
             evalRunsDisabledReason={suiteRunsDisabledReason}
+            evalReplayDisabledReason={replayDisabledReason}
             isGeneratingTestCases={isGeneratingTestCases}
             onRunTestCase={onRunTestCaseWithOverride}
             blockTestCaseRuns={Boolean(rerunningSuiteId || replayingRunId)}
@@ -2180,9 +2318,48 @@ export function SuiteIterationsView({
       {!isEditMode && (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <AnimatePresence mode="wait">
-            {(viewMode === "test-edit" || viewMode === "test-detail") &&
-            selectedTestId &&
-            caseRowsPending ? (
+            {stepsEditorRoute && !showStepsEditor ? (
+              <RowsLoading key={contentKey} label="Loading test case..." />
+            ) : showStepsEditor && selectedTestId ? (
+              <motion.div
+                key={contentKey}
+                initial={shouldReduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={shouldReduceMotion ? undefined : { opacity: 0 }}
+                transition={
+                  shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }
+                }
+                className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+              >
+                <CaseStepsPage
+                  suiteId={suite._id}
+                  testCaseId={selectedTestId}
+                  projectId={projectId}
+                  readOnly={editingDisabled}
+                  projectServers={projectServers}
+                  ensureServersReady={ensureServersReady}
+                  launchReview={{
+                    projectId,
+                    suite,
+                    environments: projectEnvironments ?? undefined,
+                    hostNamesById,
+                    configLocked,
+                    onEditSettings: editingDisabled
+                      ? undefined
+                      : () => navigation.toSuiteEdit(suite._id),
+                    disabledReason:
+                      evalRunsDisabledReason ??
+                      (rerunningSuiteId ? "A run is already starting." : null),
+                  }}
+                  onRunCase={onRunCase}
+                  runOutOfCreditsReason={caseRunOutOfCreditsReason}
+                  onDeleteTestCasesBatch={onDeleteTestCasesBatch}
+                  navigation={navigation}
+                />
+              </motion.div>
+            ) : (viewMode === "test-edit" || viewMode === "test-detail") &&
+              selectedTestId &&
+              caseRowsPending ? (
               <RowsLoading key={contentKey} label="Loading case history..." />
             ) : viewMode === "test-edit" && selectedTestId ? (
               <motion.div
@@ -2230,6 +2407,10 @@ export function SuiteIterationsView({
                     suite,
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
+                    configLocked,
+                    onEditSettings: editingDisabled
+                      ? undefined
+                      : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
                       evalRunsDisabledReason ??
                       (rerunningSuiteId ? "A run is already starting." : null),
@@ -2273,12 +2454,14 @@ export function SuiteIterationsView({
                   onCloseCaseChecks={() =>
                     navigation.toTestEdit(suite._id, selectedTestId)
                   }
+                  onEditJudge={editJudge}
                   onOpenSuiteSettings={() =>
                     navigation.toSuiteEdit(
                       suite._id,
                       route.type === "test-edit" && route.checks
                         ? selectedTestId
                         : undefined,
+                      "evaluators",
                     )
                   }
                 />
@@ -2321,7 +2504,7 @@ export function SuiteIterationsView({
                         navigation.toSuiteOverview(suite._id, "test-cases")
                       }
                       onViewRun={(runId) =>
-                        navigation.toRunDetail(suite._id, runId, undefined, {
+                        openResult(suite._id, runId, undefined, {
                           insightsFocus: true,
                         })
                       }
@@ -2329,6 +2512,54 @@ export function SuiteIterationsView({
                   </motion.div>
                 );
               })()
+            ) : route.type === "run-detail" &&
+              (route.resultPage ||
+                (resultPagesEnabled === true &&
+                  (route.testCaseId || route.iteration))) &&
+              (suiteDetailOverview || previewOrigin) &&
+              !selectedRunState.isUnavailable ? (
+              <RunResultPage
+                key={`${contentKey}-result`}
+                suiteId={suite._id}
+                runId={route.runId}
+                resultPage={
+                  route.resultPage ?? {
+                    caseKey: route.testCaseId ?? "",
+                    iterationId: route.iteration,
+                  }
+                }
+                fromOldLink={!route.resultPage}
+                run={selectedRunDetails ?? null}
+                runs={runs}
+                allIterations={allIterations}
+                hostNamesById={hostNamesById}
+                // This launch's rows only, so a sibling column resolves and
+                // a comparison run's read does not hold the page.
+                loading={
+                  !selectedRunDetails
+                    ? !selectedRunState.isUnavailable
+                    : launchGroupStatus === "loading" ||
+                      launchRuns(selectedRunDetails, runs).some(
+                        ({ _id: id }) =>
+                          !detailRows.byRun.has(id) &&
+                          !detailRows.failedRunIds.has(id),
+                      )
+                }
+                failedRunIds={resultPageFailedRunIds}
+                projectId={projectId}
+                decisionSummaryEnabled={Boolean(evaluateDecisionSummary)}
+                onEditCase={
+                  editingDisabled
+                    ? undefined
+                    : (testCaseId) =>
+                        onEditTestCase
+                          ? onEditTestCase(testCaseId)
+                          : navigation.toTestEdit(suite._id, testCaseId)
+                }
+                onEditScripts={editScripts}
+                onEditJudge={editJudge}
+                onCrumbsChange={onResultCrumbsChange}
+              />
             ) : selectedRunId && selectedRunState.isLoading ? (
               <RowsLoading key={contentKey} label="Loading run..." />
             ) : selectedRunId && selectedRunState.isUnavailable ? (
@@ -2337,6 +2568,7 @@ export function SuiteIterationsView({
               </div>
             ) : showEvaluateRunPage &&
               selectedRunDetails &&
+              selectedRunDetails.experimentOrigin === undefined &&
               route.type === "run-detail" &&
               route.comparison ? (
               <RunComparisonPage
@@ -2348,9 +2580,9 @@ export function SuiteIterationsView({
                 hostNamesById={hostNamesById}
                 passThreshold={resolveSuitePassThreshold(suite)}
                 onBack={() =>
-                  navigation.toRunDetail(suite._id, selectedRunDetails._id)
+                  openResult(suite._id, selectedRunDetails._id)
                 }
-                onOpenRun={(runId) => navigation.toRunDetail(suite._id, runId)}
+                onOpenRun={(runId) => openResult(suite._id, runId)}
               />
             ) : showEvaluateRunPage && selectedRunDetails && runRowsPending ? (
               <RowsLoading key={contentKey} label="Loading run..." />
@@ -2365,10 +2597,18 @@ export function SuiteIterationsView({
                 }
                 className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
               >
+                {previewOrigin && <Button className="self-start" size="sm" variant="ghost" onClick={() => navigatePreview(previewOrigin.path)}>{previewOrigin.label}</Button>}
                 <EvaluateRunPage
+                  preview={!!previewOrigin}
                   suiteName={suite.name}
+                  ciTarget={
+                    projectId
+                      ? { projectId, suiteId: suite._id }
+                      : undefined
+                  }
+                  onShareReport={onShareReport}
                   onOpenComparison={() =>
-                    navigation.toRunDetail(
+                    openResult(
                       suite._id,
                       selectedRunDetails._id,
                       undefined,
@@ -2383,7 +2623,8 @@ export function SuiteIterationsView({
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
                     onStart: onRerunWithOverride,
-                    onEditSettings: readOnlyConfig
+                    configLocked,
+                    onEditSettings: editingDisabled
                       ? undefined
                       : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
@@ -2391,6 +2632,10 @@ export function SuiteIterationsView({
                       (rerunningSuiteId ? "A run is already starting." : null),
                   }}
                   run={selectedRunDetails}
+                  view={route.type === "run-detail" ? route.view : undefined}
+                  onViewChange={(view) =>
+                    openResult(suite._id, selectedRunDetails._id, undefined, { view })
+                  }
                   onCancelRun={onCancelRun}
                   cancellingRunId={cancellingRunId}
                   hostNamesById={hostNamesById}
@@ -2450,6 +2695,23 @@ export function SuiteIterationsView({
                               }),
                           }
                         : {})}
+                      onEditScripts={editScripts}
+                      onEditJudge={editJudge}
+                      renderJudgeRecovery={(run, iterations, label) => (
+                        <SavedRunJudgeRecovery
+                          key={run._id}
+                          run={run}
+                          iterations={iterations}
+                          label={label}
+                          availableModels={availableModels}
+                          currentSuiteJudgeConfig={suite.judgeConfig}
+                          onEditJudge={editJudge}
+                          requireOrgKeys={requireOrgKeys}
+                          orgDefaultReady={orgDefaultReady}
+                          onManageOrgProviders={onManageOrgProviders}
+                          onAddProvider={onAddProvider}
+                        />
+                      )}
                       fallbackBody={runDetailView}
                     />
                   ) : (
@@ -2480,6 +2742,10 @@ export function SuiteIterationsView({
                   runHistoryStatus={runHistoryStatus}
                   onLoadMoreRuns={onLoadMoreRuns}
                   metricsByRun={metricsByRun ?? NO_METRICS}
+                  view={runsViewMode === "test-cases" ? "test-cases" : "runs"}
+                  onViewChange={(next) =>
+                    navigation.toSuiteOverview(suite._id, next)
+                  }
                   hostNamesById={hostNamesById}
                   onRerun={onRerunWithOverride}
                   importJobId={
@@ -2711,9 +2977,13 @@ export function SuiteIterationsView({
                   )}
                 </motion.div>
               )
-            ) : viewMode === "run-detail" && selectedRunState.isLoading ? (
+            ) : viewMode === "run-detail" &&
+              (selectedRunState.isLoading || compareBase.isLoading) ? (
               <RowsLoading key={contentKey} label="Loading run..." />
-            ) : viewMode === "run-detail" && selectedRunState.isUnavailable ? (
+            ) : viewMode === "run-detail" &&
+              (selectedRunState.isUnavailable ||
+                compareBase.isUnavailable ||
+                compareBase.run?.experimentOrigin !== undefined) ? (
               <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
                 Run unavailable.
               </div>
@@ -2733,12 +3003,15 @@ export function SuiteIterationsView({
                 }
                 className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
               >
+                {selectedCompareBaseRunId && selectedRunDetails.manualSkills && (
+                  <ManualSkillReport baseRunId={selectedCompareBaseRunId} runId={selectedRunDetails._id} />
+                )}
                 {selectedCompareBaseRunId ? (
                   <RunDiffView
                     baseRunId={selectedCompareBaseRunId}
                     compareRunId={selectedRunDetails._id}
                     onBackToRun={() =>
-                      navigation.toRunDetail(
+                      openResult(
                         suite._id,
                         selectedRunDetails._id,
                         undefined,
@@ -2746,7 +3019,7 @@ export function SuiteIterationsView({
                       )
                     }
                     onOpenIteration={(runId, iterationId) =>
-                      navigation.toRunDetail(suite._id, runId, iterationId)
+                      openResult(suite._id, runId, iterationId)
                     }
                   />
                 ) : selectedRunTestCaseId && selectedRunDetails ? (
@@ -2771,11 +3044,16 @@ export function SuiteIterationsView({
 
       {isEditMode && (
         <div ref={settingsScrollRef} className="flex-1 min-h-0 overflow-auto">
-          <div className="mx-auto w-full max-w-5xl space-y-8 px-6 py-8">
+          <div
+            className="group/settings mx-auto w-full max-w-5xl space-y-8 px-6 py-8"
+            data-settings-layout="inline"
+          >
+            {settingsTabs.dialog}
             {configLocked ? (
               <SuiteCiOwnedNotice onDuplicate={onDuplicateSuite} />
             ) : null}
             <fieldset
+              hidden={settingsTabs.hiddenUnless("settings")}
               disabled={editingDisabled}
               className="m-0 min-w-0 space-y-8 border-0 p-0"
               data-testid={
@@ -3064,21 +3342,48 @@ export function SuiteIterationsView({
                       <CloudUnreachableNotice
                         data-testid="suite-eval-cloud-unreachable"
                         message={EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE}
-                        detail="Runs started here would fail their computer setup — Run all is disabled until cloud sandboxes are reachable."
+                        detail={HOSTED_MODE
+                          ? "Run all stays off until cloud sandboxes are reachable."
+                          : "Open the suite on MCPJam to run it. Run all is off here because local runs would fail their setup."}
+                        {...(HOSTED_MODE ? {} : {
+                          action: { label: "Open on MCPJam", href: suiteOnMcpjamUrl(suite._id) },
+                        })}
                       />
                     </div>
                   ) : null}
                 </SuiteSettingsRow>
               ) : null}
             </fieldset>
-            {/* Each person's own choice, not suite configuration, so the CI
-                lock stops here: a CI-owned suite keeps its Run controls, and a
-                run started from it uses the starter's accounts. */}
-            <SuiteAccountsRow suite={suite} projectId={projectId} />
+            <div hidden={settingsTabs.hiddenUnless("settings")}>
+              <SuiteAccountsRow
+                suite={suite}
+                projectId={projectId}
+                sharedDefaults={{
+                  value: draft.current.accounts,
+                  onChange: (accounts) => dispatchDraft({ type: "edit", key: "accounts", value: accounts }),
+                  disabled: editingDisabled,
+                }}
+              />
+            </div>
             <fieldset
+              hidden={settingsTabs.hiddenUnless("settings")}
               disabled={editingDisabled}
               className="m-0 min-w-0 space-y-8 border-0 p-0"
             >
+              <SetupCleanupRow
+                key={suite._id}
+                suite={suite}
+                draft={draft}
+                dispatch={dispatchDraft}
+                gate={codeGradingGates.scripts}
+                runRefusal={sandboxPhaseRefusal?.message}
+                accessory={
+                  <LedgerRowChips
+                    dirty={false}
+                    conflict={rowIsConflict("scripts")}
+                  />
+                }
+              />
               <BudgetSettingRow
                 settingKey="turnTimeoutMs"
                 label="Per-turn timeout"
@@ -3105,7 +3410,7 @@ export function SuiteIterationsView({
               <BudgetSettingRow
                 settingKey="toolCallTimeoutMs"
                 label="Per-tool-call timeout"
-                hint="How long one MCP request may take. A host-pinned per-server override still wins over this."
+                hint="Applies to each tool call when set. A per-server client override takes priority, and the turn timeout can end the call sooner."
                 unit="seconds"
                 unitMs={1_000}
                 bounds={EXECUTION_BUDGET_DRAFT_BOUNDS.toolCallTimeoutMs}
@@ -3194,6 +3499,43 @@ export function SuiteIterationsView({
                   />
                 }
               />
+              <BudgetSettingRow
+                settingKey="maxConcurrentCases"
+                label="Max concurrent cases"
+                hint="How many cases run at once, shared by every client and model in one Run all. A suite that runs one case at a time may need a longer Whole-run timeout."
+                unitMs={1}
+                step="1"
+                bounds={EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases}
+                placeholder="No limit"
+                blankNote={null}
+                value={draft.current.maxConcurrentCases}
+                error={
+                  outOfRangeBudgetKeys(draft.current).includes(
+                    "maxConcurrentCases",
+                  )
+                    ? `Enter a whole number from ${EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases.min} to ${EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases.max}, or leave it blank for no limit.`
+                    : undefined
+                }
+                onChange={(next) =>
+                  dispatchDraft({
+                    type: "edit",
+                    key: "maxConcurrentCases",
+                    value: next,
+                  })
+                }
+                accessory={
+                  <LedgerRowChips
+                    dirty={rowIsDirty("maxConcurrentCases")}
+                    conflict={rowIsConflict("maxConcurrentCases")}
+                  />
+                }
+              />
+            </fieldset>
+            <fieldset
+              hidden={settingsTabs.hiddenUnless("evaluators")}
+              disabled={editingDisabled}
+              className="m-0 min-w-0 border-0 p-0"
+            >
               <div data-setting-key="passOrFail" className="space-y-4">
                 <SuitePassOrFailSection
                   capabilities={capabilitiesReady ? capabilities : null}
@@ -3205,7 +3547,9 @@ export function SuiteIterationsView({
                         projectServers={factsProjectServers}
                         isAuthenticated={isAuthenticated}
                         composeCapable={composeCapable}
-                        onGoToWhereItRuns={() => openSetting("environments")}
+                        onGoToWhereItRuns={() =>
+                          settingsTabs.goToSetting("environments", openSetting)
+                        }
                       />
                     ),
                     discovery: (
@@ -3215,7 +3559,9 @@ export function SuiteIterationsView({
                         projectServers={factsProjectServers}
                         isAuthenticated={isAuthenticated}
                         composeCapable={composeCapable}
-                        onGoToWhereItRuns={() => openSetting("environments")}
+                        onGoToWhereItRuns={() =>
+                          settingsTabs.goToSetting("environments", openSetting)
+                        }
                       />
                     ),
                   }}
@@ -3239,6 +3585,7 @@ export function SuiteIterationsView({
                   }
                   availableModels={availableModels}
                   requireOrgKeys={requireOrgKeys}
+                  orgDefaultReady={orgDefaultReady}
                   onManageOrgProviders={onManageOrgProviders}
                   onAddProvider={onAddProvider}
                   rubricEditor={
@@ -3259,6 +3606,12 @@ export function SuiteIterationsView({
                     />
                   }
                   judgeRubric={draft.current.judgeRubric}
+                  codeEvaluators={suiteCodeEvaluators({
+                    suite,
+                    draft,
+                    dispatch: dispatchDraft,
+                    gate: codeGradingGates.grading,
+                  })}
                   groundednessEvidence={{
                     result: groundedness.result ?? null,
                     pending: groundedness.pending,
@@ -3268,12 +3621,23 @@ export function SuiteIterationsView({
                       <p className="text-[11px] text-amber-700 dark:text-amber-400">
                         {suiteScenarioMigrationCount} scenario assertion
                         {suiteScenarioMigrationCount === 1 ? "" : "s"} in
-                        defaults — migrate per case in Steps.
+                        defaults. Migrate per case in Steps.
                       </p>
                     ) : null
                   }
                 />
               </div>
+              <GradingRow
+                draft={draft}
+                dispatch={dispatchDraft}
+                gate={codeGradingGates.grading}
+                accessory={
+                  <LedgerRowChips
+                    dirty={rowIsDirty("grading")}
+                    conflict={rowIsConflict("grading")}
+                  />
+                }
+              />
             </fieldset>
           </div>
         </div>
@@ -3299,10 +3663,19 @@ export function SuiteIterationsView({
           runChatSessionIds={runChatSessionIds}
         />
       ) : null}
-      {unifiedShareEvals && selectedRunDetails ? (
+      {onShareReport && selectedRunDetails ? (
         <ShareDialog
-          open={shareOpen}
-          onOpenChange={setShareOpen}
+          open={shareRunId === selectedRunDetails._id}
+          onOpenChange={(open) => {
+            if (!open) setShareRunId(null);
+          }}
+          onCloseAutoFocus={(event) => {
+            const trigger = shareReportTrigger.current;
+            shareReportTrigger.current = null;
+            if (!trigger?.isConnected) return;
+            event.preventDefault();
+            trigger.focus();
+          }}
           title="Share eval run"
           description="A frozen redacted snapshot. Guests who redeem the link are auditable browser sessions, not verified individuals."
         >
@@ -3334,6 +3707,8 @@ export function SuiteIterationsView({
       {content}
     </SharedSettingsGate>
   ) : (
-    content
+    <PreviewResultSearch.Provider value={previewOrigin?.search ?? ""}>
+      {content}
+    </PreviewResultSearch.Provider>
   );
 }

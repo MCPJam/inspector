@@ -37,12 +37,44 @@ function fieldById(id: string): HostConfigFieldDef {
 }
 
 describe("HOST_CONFIG_SECTIONS", () => {
-  it("mirrors the three focus-dialog tabs in order", () => {
+  it("leads with MCP Protocol, then Agent, then Apps", () => {
     expect(HOST_CONFIG_SECTIONS.map((s) => s.id)).toEqual([
-      "agent",
       "protocol",
+      "agent",
       "apps",
     ]);
+  });
+});
+
+describe("client version row", () => {
+  const field = hostConfigField("clientInfo.version");
+  const withClientInfo = (clientInfo: Record<string, unknown>) =>
+    makeConfig({
+      mcpProfile: { profileVersion: 1, initialize: { clientInfo } },
+    } as Partial<HostConfigDtoV2>);
+
+  it("shows the name the client sends with its version", () => {
+    expect(field.read(withClientInfo({ name: "Sydney", version: "1.0.0" }))).toBe(
+      "Sydney 1.0.0"
+    );
+  });
+
+  it("shows whichever half the client sends, and nothing when neither", () => {
+    expect(field.read(withClientInfo({ name: "github/cli", version: "" }))).toBe(
+      "github/cli"
+    );
+    expect(field.read(withClientInfo({ version: "2.1.312" }))).toBe("2.1.312");
+    expect(field.read(makeConfig())).toBeUndefined();
+  });
+});
+
+describe("MCP Apps UI extension row", () => {
+  it("leads the MCP Apps section under its extension key", () => {
+    const apps = groupHostConfigFields().find((g) => g.section.id === "apps")!;
+    const first = apps.subsections[0]!;
+    expect(first.label).toBe("MCP Apps capabilities");
+    expect(first.fields[0]!.id).toBe("capabilities.uiExtension");
+    expect(first.fields[0]!.label).toBe("io.modelcontextprotocol/ui");
   });
 });
 
@@ -99,7 +131,9 @@ describe("groupHostConfigFields", () => {
       "modelId",
       "temperature",
       "requireToolApproval",
+      "runUnloadedToolCalls",
       "respectToolVisibility",
+      "blockModelOnlyCalls",
       "modelVisibleMcpToolResults.directContent.image",
       "modelVisibleMcpToolResults.embeddedResources.blob.image",
       "modelVisibleMcpToolResults.linkedResources.blob.image",
@@ -388,6 +422,15 @@ describe("display-mode rows on a host that renders no MCP Apps", () => {
     const cfg = makeConfig({
       hostStyle: "claude",
       rendersMcpApps: true,
+      mcpProfile: {
+        profileVersion: 1,
+        apps: {
+          mcpAppsOverrides: {
+            availableDisplayModes: ["inline", "fullscreen"],
+            widgetDisplayModeRequests: "accept",
+          },
+        },
+      },
     } as Partial<HostConfigDtoV2>);
     for (const id of DISPLAY_MODE_FIELDS) {
       expect(fieldById(id).read(cfg)).not.toBe(NOT_SUPPORTED);
@@ -405,24 +448,108 @@ describe("display-mode rows on a host that renders no MCP Apps", () => {
   });
 });
 
+describe("values a catalog row left out", () => {
+  // A catalog row stores only what its probe measured. Filling a blank from
+  // the client style's default would publish a guess as a fact.
+  const catalogRow = (overrides: Record<string, unknown>) =>
+    makeConfig({
+      hostStyle: "chatgpt",
+      rendersMcpApps: true,
+      mcpProfile: {
+        profileVersion: 1,
+        apps: { mcpAppsOverrides: overrides },
+      },
+    } as Partial<HostConfigDtoV2>);
+
+  it("reads a measured app value and leaves a blank one undefined", () => {
+    const cfg = catalogRow({ toolInputPartial: true, downloadFile: false });
+    expect(fieldById("appsCap.toolInputPartial").read(cfg)).toBe(true);
+    expect(fieldById("appsCap.downloadFile").read(cfg)).toBe(false);
+    expect(fieldById("appsCap.toolCancelled").read(cfg)).toBeUndefined();
+    expect(fieldById("appsCap.availableDisplayModes").read(cfg)).toBeUndefined();
+    expect(
+      fieldById("appsCap.widgetDisplayModeRequests").read(cfg)
+    ).toBeUndefined();
+  });
+
+  it("leaves the image rows undefined when the catalog row stores none", () => {
+    const cfg = catalogRow({});
+    for (const id of [
+      "modelVisibleMcpToolResults.directContent.image",
+      "modelVisibleMcpToolResults.linkedResources.blob.image",
+      "mcpToolResultImageRendering",
+      "mcpToolResultImageRendering.directContent.image",
+    ]) {
+      expect(fieldById(id).read(cfg), id).toBeUndefined();
+    }
+    const measured = makeConfig({
+      rendersMcpApps: false,
+      modelVisibleMcpToolResults: { directContent: { image: false } },
+    } as Partial<HostConfigDtoV2>);
+    expect(
+      fieldById("modelVisibleMcpToolResults.directContent.image").read(measured)
+    ).toBe(false);
+  });
+
+  it("keeps the effective value on a host the user built", () => {
+    // No catalog facts: the resolver's answer is the host's real setting.
+    const cfg = makeConfig({ hostStyle: "chatgpt" });
+    expect(fieldById("appsCap.toolCancelled").read(cfg)).toBeTypeOf("boolean");
+    expect(
+      fieldById("modelVisibleMcpToolResults.directContent.image").read(cfg)
+    ).toBeTypeOf("boolean");
+  });
+});
+
+describe("sandbox permission rows", () => {
+  it("reads resource-declared mode as granting every permission", () => {
+    // Copilot Desktop grants whatever the widget declares, so it stores no
+    // allow list; that must not read as a refusal.
+    const declared = makeConfig({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: { sandbox: { permissions: { mode: "resource-declared" } } },
+      },
+    } as Partial<HostConfigDtoV2>);
+    expect(fieldById("sandboxPerm.microphone").read(declared)).toBe(true);
+    // The resolver applies the same default to a block with no `mode`.
+    const noMode = makeConfig({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: { sandbox: { permissions: { allow: { clipboardWrite: true } } } },
+      },
+    } as Partial<HostConfigDtoV2>);
+    expect(fieldById("sandboxPerm.microphone").read(noMode)).toBe(true);
+    // No block at all is an unprobed host, not a grant.
+    expect(fieldById("sandboxPerm.microphone").read(makeConfig())).toBe(false);
+    const custom = makeConfig({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: {
+          sandbox: {
+            permissions: { mode: "custom", allow: { clipboardWrite: true } },
+          },
+        },
+      },
+    } as Partial<HostConfigDtoV2>);
+    expect(fieldById("sandboxPerm.microphone").read(custom)).toBe(false);
+    expect(fieldById("sandboxPerm.clipboardWrite").read(custom)).toBe(true);
+  });
+});
+
 describe("CSP subtype rows", () => {
   it("reads the preset's answers when the row stores no override", () => {
     // The sandbox proxy enforces the RESOLVED matrix, so a Goose row with no
-    // stored override is still having every connect subtype blocked. Reading
-    // the raw `mcpAppsOverrides` here reported "unknown" for exactly the
-    // hosts this emulation targets.
+    // stored override still gets Goose's measured subtypes. Reading the raw
+    // `mcpAppsOverrides` here reported "unknown" for exactly the hosts this
+    // emulation targets.
     const cfg = makeConfig({ hostStyle: "goose" });
-    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(false);
-    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(false);
+    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(true);
+    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(true);
     expect(fieldById("appsCap.cspConnectDomains.websocket").read(cfg)).toBe(
-      false
+      true
     );
     expect(fieldById("appsCap.cspResourceDomains.script").read(cfg)).toBe(
-      false
-    );
-    // Counter-host: ChatGPT honors the whole connect directive.
-    const chatgpt = makeConfig({ hostStyle: "chatgpt" });
-    expect(fieldById("appsCap.cspConnectDomains.fetch").read(chatgpt)).toBe(
       true
     );
   });
@@ -432,12 +559,12 @@ describe("CSP subtype rows", () => {
       hostStyle: "goose",
       mcpProfile: {
         profileVersion: 1,
-        apps: { mcpAppsOverrides: { cspConnectDomains: { fetch: true } } },
+        apps: { mcpAppsOverrides: { cspConnectDomains: { fetch: false } } },
       },
     } as Partial<HostConfigDtoV2>);
-    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(true);
+    expect(fieldById("appsCap.cspConnectDomains.fetch").read(cfg)).toBe(false);
     // Untouched leaves keep the preset rather than collapsing to unknown.
-    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(false);
+    expect(fieldById("appsCap.cspConnectDomains.xhr").read(cfg)).toBe(true);
   });
 
   it("stays unknown on a preset with no subtype evidence", () => {

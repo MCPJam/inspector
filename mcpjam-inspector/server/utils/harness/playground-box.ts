@@ -20,11 +20,13 @@
  *     Codex turn). The conversation's box is its machine.
  *
  * A LOCAL harness (npx / Electron) runs on the member's own machine and is never
- * given a box; neither is a scenario session (its own box path) or a turn with
- * no harness. This module owns the decision and the acquisition; the chat
- * routes only ask it.
+ * given a box; neither is a scenario session (its own box path), a web client
+ * (it drives the vendor's website in a browser) or a turn with no harness.
+ * This module owns the decision and the acquisition; the chat routes only ask
+ * it.
  */
 import { logger } from "../logger.js";
+import { redactForLog } from "../../routes/v1/redact-log-message.js";
 import {
   provisionPlaygroundTerminalSandbox,
   type ControlPlaneResult,
@@ -33,7 +35,6 @@ import {
 import {
   acquireHarnessBox,
   canProvisionHarnessBoxes,
-  type AcquireHarnessBoxResult,
   type HarnessBox,
 } from "./harness-box.js";
 import {
@@ -41,6 +42,8 @@ import {
   resolveOrgKeyCredentialPlan,
 } from "./external-account-credentials.js";
 import { getHarnessAdapter, harnessUsesExternalAccount } from "./registry.js";
+import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
 
 export type PlaygroundBoxReason = "credential" | "compare" | "conversation";
 
@@ -57,6 +60,9 @@ export function playgroundHarnessBoxReason(args: {
   if (!args.harnessId || args.localExecution || args.isScenarioSession) {
     return null;
   }
+  // External-account like Cursor, but on a web account, not an org key: the
+  // vendor's own app runs the turn, so a box would sit idle.
+  if (isWebClientRuntimeId(args.harnessId)) return null;
   if (harnessUsesExternalAccount(args.harnessId)) return "credential";
   if (args.comparePane) return "compare";
   return "conversation";
@@ -80,6 +86,9 @@ export async function playgroundCredentialRefusal(args: {
   harnessId: string;
   bearer?: string;
   projectId?: string;
+  /** The model the turn will run, so one the account no longer offers is
+   *  refused here, before a box, not after it. */
+  modelId?: string;
   signal?: AbortSignal;
 }): Promise<string | null> {
   try {
@@ -87,6 +96,7 @@ export async function playgroundCredentialRefusal(args: {
       harness: getHarnessAdapter(args.harnessId),
       ...(args.bearer ? { bearer: args.bearer } : {}),
       ...(args.projectId ? { projectId: args.projectId } : {}),
+      ...(args.modelId ? { modelId: args.modelId } : {}),
       ...(args.signal ? { signal: args.signal } : {}),
     });
     return null;
@@ -95,6 +105,11 @@ export async function playgroundCredentialRefusal(args: {
     throw error;
   }
 }
+
+/** A held box, and `prepared` when this call took one prepared before Send. */
+export type AcquiredPlaygroundBox =
+  | { ok: true; box: HarnessBox; prepared?: true }
+  | { ok: false; refusal: PlaygroundBoxRefusal };
 
 /**
  * Hold this conversation's box for the turn. The heartbeat keeps its idle
@@ -111,8 +126,10 @@ export async function acquirePlaygroundHarnessBox(args: {
   /** The turn's harness id; the backend gates the box on its own flag. */
   harness?: string;
   signal?: AbortSignal;
-}): Promise<AcquireHarnessBoxResult<PlaygroundBoxRefusal>> {
-  return acquireHarnessBox<PlaygroundBoxRefusal>({
+}): Promise<AcquiredPlaygroundBox> {
+  // The backend says it once, on the call that takes a prepared box.
+  let prepared = false;
+  const acquired = await acquireHarnessBox<PlaygroundBoxRefusal>({
     surface: "playground",
     // The turn's signal: a stopped or abandoned turn stops beating, and the
     // box idles out on its own clock (it is never torn down by the turn).
@@ -155,6 +172,7 @@ export async function acquirePlaygroundHarnessBox(args: {
           },
         };
       }
+      prepared = result.value.prepared === true;
       return {
         ok: true as const,
         box: {
@@ -162,10 +180,15 @@ export async function acquirePlaygroundHarnessBox(args: {
           sandboxId: result.value.sandboxId,
           ...(result.value.workdir ? { workdir: result.value.workdir } : {}),
           ...(result.value.idleMs ? { idleMs: result.value.idleMs } : {}),
+          ...(result.value.retainUntil
+            ? { retainUntil: result.value.retainUntil }
+            : {}),
+          ...(prepared ? { unused: true as const } : {}),
         },
       };
     },
   });
+  return acquired.ok && prepared ? { ...acquired, prepared: true } : acquired;
 }
 
 /** Can this server hold the box at all? Null when it can. */
@@ -187,22 +210,15 @@ function subjectFor(harness: string, reason: PlaygroundBoxReason): string {
   return `The ${harness} harness runs on a disposable computer for this conversation`;
 }
 
-/**
- * A sentence for a refusal the control plane sent as a bare machine code (an
- * older control plane answered `{ error: "not_owner" }`). Anything else is
- * already written for a human and is kept as is.
- */
-const REFUSAL_CODE_SENTENCES: Record<string, string> = {
-  not_member: "you are not a member of this project.",
-  not_owner: "this conversation's computer belongs to someone else.",
-  environment_unavailable:
+const REFUSAL_CODE_SENTENCES = new Map([
+  ["not_member", "you are not a member of this project."],
+  ["not_owner", "this conversation's computer belongs to someone else."],
+  [
+    "environment_unavailable",
     "the environment this conversation runs in is unavailable.",
-  image_unavailable: "its computer image is unavailable.",
-};
-
-function refusalSentence(refusal: PlaygroundBoxRefusal): string {
-  return REFUSAL_CODE_SENTENCES[refusal.error.trim()] ?? refusal.error;
-}
+  ],
+  ["image_unavailable", "its computer image is unavailable."],
+]);
 
 /**
  * The status and sentence for a refused provision. Named per cause, because
@@ -214,32 +230,52 @@ export function describePlaygroundBoxRefusal(
   reason: PlaygroundBoxReason,
   refusal: PlaygroundBoxRefusal | undefined,
 ): { status: 403 | 409 | 429 | 502 | 503; message: string; code?: string } {
-  const subject = subjectFor(harness, reason);
-  const code = refusal?.code ? { code: refusal.code } : {};
-  if (refusal?.status === 429) {
+  if (refusal) {
+    logger.warn("[playground-box] provision refused", {
+      reason,
+      status: refusal.status,
+      code: refusal.code,
+      error: redactForLog(refusal.error),
+    });
+  }
+  const code = refusal?.code;
+  if (refusal?.status === 503 && code === "at_capacity") {
+    return {
+      status: 503,
+      message: "Sandboxes are busy right now. Please try again in a moment.",
+      code: "sandbox_at_capacity",
+    };
+  }
+  if (refusal?.status === 429 && code === "user_terminal_cap") {
     return {
       status: 429,
       message:
         refusal.error ||
         "You already have the maximum number of live Playground computers. Finish another conversation first.",
-      ...code,
+      code,
     };
   }
   if (refusal?.status === 403 || refusal?.status === 409) {
-    return {
-      status: refusal.status,
-      message: `${subject}, and one couldn't be started: ${refusalSentence(refusal)}`,
-      ...code,
-    };
+    const sentence = REFUSAL_CODE_SENTENCES.get(code ?? refusal.error.trim());
+    if (sentence) {
+      return {
+        status: refusal.status,
+        message: `${subjectFor(harness, reason)}, and one couldn't be started: ${sentence}`,
+        ...(code ? { code } : {}),
+      };
+    }
+    if (
+      code === "cursor_key_missing" ||
+      code === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE ||
+      code === "FEATURE_UNAVAILABLE" ||
+      code === "GUEST_NOT_ALLOWED"
+    ) {
+      return { status: refusal.status, message: refusal.error, code };
+    }
   }
-  const atCapacity = refusal?.status === 503;
   return {
-    status: atCapacity ? 503 : 502,
-    message:
-      `${subject}, and one couldn't be started` +
-      (refusal?.error ? `: ${refusal.error}` : ".") +
-      (atCapacity ? " Retry in a moment." : ""),
-    ...code,
+    status: 502,
+    message: "Couldn't start a sandbox. Please try again.",
   };
 }
 

@@ -11,7 +11,7 @@ import { serve, type ServerType } from "@hono/node-server";
 import { Hono } from "hono";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { buildWebhookHeaders } from "@mcpjam/sdk/events";
-import type { EventsStreamFrame } from "@/shared/events-api";
+import type { EventsFeedEntryView, EventsStreamFrame, EventsSubscriptionView } from "@/shared/events-api";
 import {
   startEventsFixture,
   type EventsFixtureHandle,
@@ -85,16 +85,54 @@ async function feed(): Promise<any[]> {
   return (await call("GET", "/feed?after=0&limit=1000")).body.entries;
 }
 
+/** Open `/stream?<query>` and collect its frames as they are read. */
+async function openStream(query: string) {
+  const controller = new AbortController();
+  const response = await fetch(
+    `${base}/api/mcp/events/stream?${query}&_token=${await sessionToken()}`,
+    { signal: controller.signal },
+  );
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  const frames: EventsStreamFrame[] = [];
+  let buffer = "";
+  const readUntil = async (predicate: () => boolean) => {
+    while (!predicate()) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let index: number;
+      while ((index = buffer.indexOf("\n\n")) >= 0) {
+        const chunk = buffer.slice(0, index);
+        buffer = buffer.slice(index + 2);
+        const data = chunk
+          .split("\n")
+          .filter((line) => line.startsWith("data: "))
+          .map((line) => line.slice(6))
+          .join("");
+        if (data) frames.push(JSON.parse(data));
+      }
+    }
+  };
+  return { response, frames, readUntil, close: () => controller.abort() };
+}
+
 describe("local events routes", () => {
   it("requires a session everywhere except the development receiver", async () => {
     const unauthenticated = await fetch(`${base}/api/mcp/events/feed`);
     expect(unauthenticated.status).toBe(401);
-    const hook = await fetch(`${base}/api/mcp/events/hooks/i/nope/s/nope`, {
+    const hook = await fetch(`${base}/api/mcp/events/hooks/events-fixture/i/nope/s/nope`, {
       method: "POST",
       body: "{}",
     });
     // Reached the route (no session needed) and was refused by the inbox.
-    expect(hook.status).toBe(410);
+    expect(hook.status).toBe(404);
+    expect(await hook.json()).toEqual({ error: "unknown_slot" });
+    const oldHook = await fetch(`${base}/api/mcp/events/hooks/i/nope/s/nope`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect(oldHook.status).toBe(404);
   });
 
   it("reports support and lists descriptors", async () => {
@@ -180,6 +218,18 @@ describe("local events routes", () => {
     const paused = await call("POST", `/subscriptions/${id}/state`, { desiredState: "paused" });
     expect(paused.body.subscription.desiredState).toBe("paused");
     expect(paused.body.subscription.generation).toBe(2);
+    await vi.waitFor(async () => {
+      const rows = (await call("GET", "/subscriptions")).body.subscriptions;
+      expect(rows.find((row: EventsSubscriptionView) => row.id === id).observedState).toBe("paused");
+    });
+    await fixture.emit("build.failed", { branch: "main", buildId: "first-resumed" });
+    const resumed = await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+    expect(resumed.body.subscription.observedState).toBe("pending");
+    await vi.waitFor(async () => {
+      expect((await feed()).filter((entry) =>
+        entry.logicalSubscriptionId === id && entry.data?.buildId === "first-resumed",
+      )).toHaveLength(1);
+    }, { timeout: 6000 });
   });
 
   it("accepts every registered profile id, the historical ChatGPT one included", async () => {
@@ -246,7 +296,7 @@ describe("local events routes", () => {
     expect(refused.body).toMatchObject({
       code: "EVENTS_MODE_UNSUPPORTED",
       message:
-        "ChatGPT doesn't receive events by poll. Turn it on in its Protocol settings, or pick another client.",
+        "ChatGPT doesn't receive events by poll. Turn it on in the client's Events tab, or pick another client.",
     });
     const none = await call("POST", "/subscriptions", {
       serverId: SERVER_ID,
@@ -257,11 +307,11 @@ describe("local events routes", () => {
     });
     expect(none.status).toBe(400);
     expect(none.body.message).toBe(
-      "Claude doesn't receive events. Turn on a delivery mode in its Protocol settings, or pick another client.",
+      "Claude doesn't receive events. Turn on a delivery mode in the client's Events tab, or pick another client.",
     );
   });
 
-  it("records the client, and refuses the same subscription under another one", async () => {
+  it("creates independent subscriptions for two clients and reuses a retry", async () => {
     const mcpjam = {
       id: "host_1",
       name: "Team MCPJam",
@@ -287,8 +337,23 @@ describe("local events routes", () => {
       mode: "poll",
       host: null,
     });
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe("EVENTS_CONFLICT");
+    expect(again.status).toBe(200);
+    expect(again.body.subscription.id).not.toBe(created.body.subscription.id);
+    const retry = await call("POST", "/subscriptions", {
+      serverId: SERVER_ID,
+      eventName: "build.failed",
+      arguments: { branch: "hosts" },
+      mode: "poll",
+      host: mcpjam,
+    });
+    expect(retry.body.subscription.id).toBe(created.body.subscription.id);
+    for (const subscription of [created.body.subscription, again.body.subscription]) {
+      const simulated = await call("POST", "/simulate", {
+        subscriptionId: subscription.id,
+        event: { data: { branch: "hosts" } },
+      });
+      expect(simulated.body.entry.logicalSubscriptionId).toBe(subscription.id);
+    }
   });
 
   it("simulates into the simulation namespace", async () => {
@@ -354,9 +419,22 @@ describe("local events routes", () => {
     );
     // Plain http on the inspector's own port, under the hooks route.
     expect(subscription.callbackUrl).toMatch(
-      new RegExp(`^${base}/api/mcp/events/hooks/i/[a-z2-7]+/s/[a-z2-7]+$`),
+      new RegExp(`^${base}/api/mcp/events/hooks/${SERVER_ID}/i/[a-z2-7]+/s/[a-z2-7]+$`),
     );
+    expect(subscription.callbackVerifiedAt).toEqual(expect.any(Number));
     expect(JSON.stringify(subscription)).not.toMatch(/whsec_/);
+    expect(fixture.received).toContainEqual(expect.objectContaining({
+      method: "events/subscribe",
+      params: expect.objectContaining({
+        delivery: expect.objectContaining({ url: subscription.callbackUrl }),
+        ttlMs: 600_000,
+      }),
+    }));
+
+    const wrongServer = subscription.callbackUrl.replace(`/hooks/${SERVER_ID}/`, "/hooks/other-server/");
+    const wrong = await fetch(wrongServer, { method: "POST", body: "{}" });
+    expect(wrong.status).toBe(404);
+    expect(await wrong.json()).toEqual({ error: "unknown_slot" });
     // The fixture verified the receiver through the challenge.
     expect(
       fixture.subscriptions().find((row) => row.url === subscription.callbackUrl),
@@ -399,7 +477,199 @@ describe("local events routes", () => {
     expect(rotated.status).toBe(200);
   });
 
-  it("delivers push events through events/stream", async () => {
+  it.each(["Subscribe", "Resume", "ResumeThenPause"])("%s replaces a terminated webhook in place", async (action) => {
+    const document_id = "restart_" + action;
+    const request = {
+      serverId: SERVER_ID,
+      eventName: "comment.created",
+      arguments: { document_id },
+      mode: "webhook",
+      host: null,
+      overrides: ["insecure-local-receiver"],
+    };
+    const { id } = (await call("POST", "/subscriptions", request)).body.subscription;
+    const current = async (): Promise<EventsSubscriptionView> =>
+      (await call("GET", "/subscriptions")).body.subscriptions.find(
+        (row: EventsSubscriptionView) => row.id === id,
+      );
+    await vi.waitFor(async () => expect((await current()).observedState).toBe("active"));
+    const before = await current();
+    const old = fixture.subscriptions().find((row) => row.url === before.callbackUrl)!;
+    await fixture.sendControl(old.id, {
+      type: "terminated",
+      error: { code: -32012, message: "Forbidden" },
+    });
+    expect((await current()).observedState).toBe("terminated");
+    if (action === "ResumeThenPause") {
+      const subscribe = manager.subscribeServerEvents.bind(manager);
+      let cursor: string | null | undefined;
+      const spy = vi.spyOn(manager, "subscribeServerEvents").mockImplementationOnce(async (...args) => {
+        const result = await subscribe(...args);
+        cursor = result.cursor;
+        await call("POST", `/subscriptions/${id}/state`, { desiredState: "paused" });
+        return result;
+      });
+      try {
+        await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+        await vi.waitFor(async () => expect((await current()).observedState).toBe("paused"));
+        expect(fixture.subscriptions().some((row) => row.arguments.document_id === document_id)).toBe(false);
+        await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+        await vi.waitFor(async () => expect((await current()).observedState).toBe("active"));
+        expect(spy.mock.calls[1][1].cursor).toEqual(expect.any(String));
+        expect(spy.mock.calls[1][1].cursor).toBe(cursor);
+      } finally {
+        spy.mockRestore();
+      }
+      return;
+    }
+    const restart = action === "Subscribe"
+      ? await call("POST", "/subscriptions", request)
+      : await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+    expect(restart.body.subscription).toMatchObject({ id, observedState: "pending" });
+    expect(restart.body.subscription).not.toHaveProperty("serverSubscriptionId");
+    expect(restart.body.subscription).not.toHaveProperty("callbackVerifiedAt");
+    await vi.waitFor(async () => expect((await current()).observedState).toBe("active"));
+    const after = await current();
+    expect(after.callbackUrl).not.toBe(old.url);
+    expect(after.serverSubscriptionId).not.toBe(old.id);
+    expect(after.callbackVerifiedAt).toEqual(expect.any(Number));
+    const body = JSON.stringify({
+      eventId: "late_" + action, name: request.eventName,
+      timestamp: new Date().toISOString(), data: { document_id },
+    });
+    const headers = await buildWebhookHeaders({
+      secrets: old.secrets, webhookId: "late_" + action, body,
+      subscriptionId: old.id, timestampSeconds: Math.floor(Date.now() / 1000),
+    });
+    expect((await fetch(old.url, { method: "POST", body, headers })).status).toBe(410);
+    await fixture.emit(request.eventName, { document_id, comment_id: "new", text: "ok" });
+    const entries = (await feed()).filter((entry) => entry.logicalSubscriptionId === id);
+    expect(entries.map((entry) => entry.kind)).toEqual(["terminated", "event"]);
+    expect(entries[1].serverSubscriptionId).toBe(after.serverSubscriptionId);
+  });
+
+  it("validates custom URLs and pins a live subscription to its receiver", async () => {
+    const request = {
+      serverId: SERVER_ID,
+      eventName: "comment.created",
+      arguments: { document_id: "doc_custom" },
+      mode: "webhook",
+      host: null,
+    };
+    const invalid = await call("POST", "/subscriptions", {
+      ...request,
+      receiver: { kind: "custom", baseUrl: "https://user:pass@example.com/hooks" },
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.message).toBe("Remove the credentials from the callback URL.");
+
+    const custom = {
+      kind: "custom",
+      baseUrl: `${base}/api/mcp/events/hooks/`,
+    };
+    const created = await call("POST", "/subscriptions", {
+      ...request,
+      receiver: custom,
+      overrides: ["insecure-local-receiver"],
+      ttlMs: null,
+    });
+    expect(created.status).toBe(200);
+    const id = created.body.subscription.id;
+    await vi.waitFor(async () => {
+      const list = await call("GET", "/subscriptions");
+      const subscription = list.body.subscriptions.find((row: { id: string }) => row.id === id);
+      expect(subscription).toMatchObject({
+        observedState: "active",
+        callbackVerifiedAt: expect.any(Number),
+      });
+    });
+    expect(fixture.received).toContainEqual(expect.objectContaining({
+      method: "events/subscribe",
+      params: expect.objectContaining({ ttlMs: null }),
+    }));
+
+    const conflict = await call("POST", "/subscriptions", { ...request, receiver: { kind: "local" } });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe("EVENTS_CONFLICT");
+    const replay = await call("POST", "/subscriptions", {
+      ...request,
+      receiver: { ...custom, baseUrl: custom.baseUrl.slice(0, -1) },
+      overrides: ["insecure-local-receiver"],
+    });
+    expect(replay.body.subscription.id).toBe(id);
+    await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
+  });
+
+  it("routes a server named like a URL dot segment without confusing similarly named servers", async () => {
+    const serverId = "..";
+    await manager.connectToServer(serverId, { url: fixture.url });
+    try {
+      const created = await call("POST", "/subscriptions", {
+        serverId,
+        eventName: "comment.created",
+        arguments: { document_id: "doc_dot" },
+        mode: "webhook",
+        host: null,
+        overrides: ["insecure-local-receiver"],
+      });
+      expect(created.status).toBe(200);
+      const id = created.body.subscription.id;
+      await vi.waitFor(async () => {
+        const list = await call("GET", "/subscriptions");
+        const subscription = list.body.subscriptions.find((row: { id: string }) => row.id === id);
+        expect(subscription).toMatchObject({
+          callbackUrl: expect.stringContaining("/hooks/~../i/"),
+          callbackVerifiedAt: expect.any(Number),
+        });
+      });
+      await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
+    } finally {
+      await manager.disconnectServer(serverId);
+    }
+  });
+
+  it.each([
+    {
+      serverId: "beta-auth",
+      options: { acceptedTokens: ["fixture-token"] },
+      error: { kind: "callback_auth_required", retryable: false },
+    },
+    {
+      serverId: "beta-tls",
+      options: {
+        deliveryFetch: async () => {
+          throw new TypeError("fetch failed", { cause: { code: "DEPTH_ZERO_SELF_SIGNED_CERT" } });
+        },
+      },
+      error: { kind: "callback_tls_error", retryable: true },
+    },
+  ])("preserves classified subscribe refusals from $serverId", async ({ serverId, options, error }) => {
+    const beta = await startEventsFixture({ beta: true, ...options });
+    try {
+      await manager.connectToServer(serverId, { url: beta.url });
+      const created = await call("POST", "/subscriptions", {
+        serverId,
+        eventName: "comment.created",
+        arguments: { document_id: serverId },
+        mode: "webhook",
+        host: null,
+        receiver: { kind: "custom", baseUrl: "https://localhost:9443/hooks" },
+      });
+      expect(created.status).toBe(200);
+      const id = created.body.subscription.id;
+      await vi.waitFor(async () => {
+        const list = await call("GET", "/subscriptions");
+        const subscription = list.body.subscriptions.find((row: { id: string }) => row.id === id);
+        expect(subscription?.lastError).toMatchObject(error);
+      });
+      await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
+    } finally {
+      await manager.disconnectServer(serverId);
+      await beta.close();
+    }
+  });
+
+  it("delivers push events and replays from the saved cursor after termination", async () => {
     const created = await call("POST", "/subscriptions", {
       serverId: SERVER_ID,
       eventName: "comment.created",
@@ -422,39 +692,21 @@ describe("local events routes", () => {
       },
       { timeout: 5_000 },
     );
+    await fixture.terminateStreams();
+    await vi.waitFor(() => expect(fixture.openStreams()).toBe(0));
+    await fixture.emit("comment.created", { document_id: "doc_p", comment_id: "p2", text: "missed" });
+    await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+    await vi.waitFor(async () => {
+      const events = (await feed()).filter((entry) => entry.logicalSubscriptionId === id && entry.kind === "event");
+      expect(events).toContainEqual(expect.objectContaining({ data: expect.objectContaining({ comment_id: "p2" }) }));
+    });
     await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
     await vi.waitFor(() => expect(fixture.openStreams()).toBe(0), { timeout: 5_000 });
   });
 
   it("streams a snapshot, the backlog, then live frames", async () => {
-    const controller = new AbortController();
-    const response = await fetch(
-      `${base}/api/mcp/events/stream?after=0&_token=${await sessionToken()}`,
-      { signal: controller.signal },
-    );
+    const { response, frames, readUntil, close } = await openStream("after=0");
     expect(response.headers.get("content-type")).toContain("text/event-stream");
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    const frames: EventsStreamFrame[] = [];
-    let buffer = "";
-    const readUntil = async (predicate: () => boolean) => {
-      while (!predicate()) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let index: number;
-        while ((index = buffer.indexOf("\n\n")) >= 0) {
-          const chunk = buffer.slice(0, index);
-          buffer = buffer.slice(index + 2);
-          const data = chunk
-            .split("\n")
-            .filter((line) => line.startsWith("data: "))
-            .map((line) => line.slice(6))
-            .join("");
-          if (data) frames.push(JSON.parse(data));
-        }
-      }
-    };
     await readUntil(() => frames.length >= 1);
     expect(frames[0]).toMatchObject({ type: "snapshot", subscriptions: expect.any(Array) });
     const snapshot = frames[0] as Extract<EventsStreamFrame, { type: "snapshot" }>;
@@ -469,7 +721,84 @@ describe("local events routes", () => {
     await readUntil(() =>
       frames.some((f) => f.type === "entry" && f.entry.eventId === "sim_live_1"),
     );
-    controller.abort();
+    close();
+  });
+
+  // After the unscoped stream test: that one expects every journal entry in
+  // the default project's backlog.
+  it("scopes subscriptions, the feed and the stream to the project", async () => {
+    const create = async (projectId: string) =>
+      (
+        await call("POST", "/subscriptions", {
+          projectId,
+          serverId: SERVER_ID,
+          eventName: "build.failed",
+          arguments: { branch: "scoped" },
+          mode: "poll",
+          host: null,
+        })
+      ).body.subscription;
+    const a = await create("proj_a");
+    const b = await create("proj_b");
+    // The same subscription in another project is another subscription.
+    expect(b.id).not.toBe(a.id);
+    const simulate = (subscriptionId: string, buildId: string) =>
+      call("POST", "/simulate", {
+        subscriptionId,
+        event: { data: { branch: "scoped", buildId } },
+      });
+    await simulate(a.id, "a1");
+    await simulate(b.id, "b1");
+    await simulate(a.id, "a2");
+    await simulate(b.id, "b2");
+    const buildIds = (entries: EventsFeedEntryView[]) =>
+      entries.filter((entry) => entry.kind === "event").map((entry) => entry.data?.buildId);
+
+    // The stream: project B's snapshot and backlog, then only its live frames.
+    const { frames, readUntil, close } = await openStream("after=0&projectId=proj_b");
+    const streamed = () =>
+      buildIds(frames.flatMap((frame) => (frame.type === "entry" ? [frame.entry] : [])));
+    await readUntil(() => streamed().includes("b2"));
+    const snapshot = frames[0] as Extract<EventsStreamFrame, { type: "snapshot" }>;
+    expect(snapshot.type).toBe("snapshot");
+    expect(snapshot.subscriptions.map((s) => s.id)).toEqual([b.id]);
+    await simulate(a.id, "a3");
+    // Removing A tells project A's listeners only.
+    await call("POST", `/subscriptions/${a.id}/state`, { desiredState: "removed" });
+    await simulate(b.id, "b3");
+    await readUntil(() => streamed().includes("b3"));
+    close();
+    expect(streamed()).toEqual(["b1", "b2", "b3"]);
+    expect(
+      frames.some((frame) => frame.type === "subscription" && frame.subscription.id === a.id),
+    ).toBe(false);
+
+    // The feed: A's occurrences stay in A after its removal, and nowhere else.
+    const feedOf = async (projectId: string, after = 0, limit = 1000) =>
+      (await call("GET", `/feed?after=${after}&limit=${limit}&projectId=${projectId}`)).body;
+    expect(buildIds((await feedOf("proj_a")).entries)).toEqual(["a1", "a2", "a3"]);
+    expect(buildIds((await feedOf("proj_b")).entries)).toEqual(["b1", "b2", "b3"]);
+    const unscoped = await feed();
+    expect(unscoped.some((entry) => [a.id, b.id].includes(entry.logicalSubscriptionId))).toBe(false);
+    // A full page resumes after its last entry; a short one reaches the head.
+    const first = await feedOf("proj_b", 0, 1);
+    expect(buildIds(first.entries)).toEqual(["b1"]);
+    expect(first.nextAfter).toBe(first.entries[0].seq);
+    const rest = await feedOf("proj_b", first.nextAfter, 2);
+    expect(buildIds(rest.entries)).toEqual(["b2", "b3"]);
+    expect((await feedOf("proj_b", rest.nextAfter)).entries).toEqual([]);
+
+    // The registry: each project lists its own, the removed one included.
+    const listed = async (query: string): Promise<string[]> =>
+      (await call("GET", `/subscriptions?serverId=${SERVER_ID}${query}`)).body.subscriptions.map(
+        (s: { id: string }) => s.id,
+      );
+    expect(await listed("&projectId=proj_a")).toEqual([a.id]);
+    expect(await listed("&projectId=proj_b")).toEqual([b.id]);
+    const defaults = await listed("");
+    expect(defaults).not.toContain(a.id);
+    expect(defaults).not.toContain(b.id);
+    await call("POST", `/subscriptions/${b.id}/state`, { desiredState: "removed" });
   });
 
   // LAST: it wipes the connection's capability capture.

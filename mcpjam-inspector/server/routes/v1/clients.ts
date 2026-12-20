@@ -40,6 +40,7 @@
  * compatibility catalog; the last two are the MCP-protocol client. None of them
  * are renamed here, and nothing inside the opaque config blob is touched.
  */
+import { hostConfigForCaller } from "./host-config-compat.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -51,6 +52,7 @@ import {
   getCatalogTemplate,
   type HostCompatCatalog,
 } from "@mcpjam/sdk/host-compat";
+import { retiredTemplateError } from "@mcpjam/sdk/host-config/templates";
 // DERIVED, not re-listed: the wire enum is the SDK's own harness list, so a
 // harness added to HARNESS_IDS is accepted here without a second hand-edit
 // nobody would think to make (this route accepts no unknown-harness value, so
@@ -162,7 +164,7 @@ function toLegacyHostDto(row: HostListRow) {
   };
 }
 
-function toClientDetailDto(detail: HostDetailRow) {
+function toClientDetailDto(c: Context, detail: HostDetailRow) {
   return {
     id: detail.hostId,
     name: detail.name,
@@ -172,7 +174,7 @@ function toClientDetailDto(detail: HostDetailRow) {
     ...(detail.hostConfigId === undefined
       ? {}
       : { configId: detail.hostConfigId }),
-    config: detail.config,
+    config: hostConfigForCaller(c, detail.config),
     ...(detail.versionId
       ? { versionId: detail.versionId, versionNumber: detail.versionNumber }
       : {}),
@@ -189,8 +191,12 @@ function toClientDetailDto(detail: HostDetailRow) {
 }
 
 /** The `/hosts` alias detail projection — id, name, config, and nothing else. */
-function toLegacyHostDetailDto(detail: HostDetailRow) {
-  return { id: detail.hostId, name: detail.name, config: detail.config };
+function toLegacyHostDetailDto(c: Context, detail: HostDetailRow) {
+  return {
+    id: detail.hostId,
+    name: detail.name,
+    config: hostConfigForCaller(c, detail.config),
+  };
 }
 
 /** The `/clients` successor every `/hosts` alias response points at. */
@@ -558,14 +564,15 @@ const createClientSchema = z
  * bare id and the selection to agree, and a caller who sent one has already
  * said which model they mean.
  */
-function setForWrite<T extends { modelId?: string; modelSelection?: unknown }>(
-  set: T,
-): T {
-  const selection = set.modelSelection as { modelId?: string } | null | undefined;
-  if (set.modelId === undefined && selection && selection.modelId) {
-    return { ...set, modelId: selection.modelId };
-  }
-  return set;
+function setForWrite(set: z.infer<typeof clientSetSchema>) {
+  return {
+    ...set,
+    // A saved client can use either key. Clear both before computer validation.
+    ...(set.harness === null ? { agentLoop: null } : {}),
+    ...(set.modelId === undefined && set.modelSelection?.modelId
+      ? { modelId: set.modelSelection.modelId }
+      : {}),
+  };
 }
 
 const impactSchema = z.strictObject({
@@ -613,6 +620,7 @@ const clientSetSchema = z
       .optional(),
     respectToolVisibility: z.boolean().nullable().optional(),
     progressiveToolDiscovery: z.boolean().nullable().optional(),
+    runUnloadedToolCalls: z.boolean().nullable().optional(),
     harness: z.enum(HARNESS_IDS).nullable().optional(),
     computer: z
       .strictObject({
@@ -815,9 +823,9 @@ async function resolveSelector(
 function detailResponse(c: Context, detail: HostDetailRow, legacy: boolean) {
   if (legacy) {
     markDeprecated(c);
-    return v1Resource(c, toLegacyHostDetailDto(detail));
+    return v1Resource(c, toLegacyHostDetailDto(c, detail));
   }
-  return v1Resource(c, toClientDetailDto(detail));
+  return v1Resource(c, toClientDetailDto(c, detail));
 }
 
 async function getHandler(c: Context, surface: Surface) {
@@ -838,11 +846,20 @@ async function getHandler(c: Context, surface: Surface) {
   return detailResponse(c, detail, surface.legacy);
 }
 
+function assertSelectableTemplate(id: unknown) {
+  const retired = retiredTemplateError(id);
+  if (retired) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, retired);
+  }
+}
+
 async function createHandler(c: Context, surface: Surface) {
   const projectId = pathParam(c, "projectId");
   const body = parseWithSchema(createClientSchema, await readJsonObjectBody(c));
   const token = await getConvexBearerForRequest(c);
   const convexClient = createConvexClient(token);
+
+  assertSelectableTemplate(body.template ?? body.config?.hostStyle);
 
   // Trim on BOTH branches: the normalization belongs to the write boundary, not
   // to one of the two ways of reaching it. A template is authored data too, and
@@ -876,24 +893,20 @@ async function createHandler(c: Context, surface: Surface) {
   );
   if (surface.legacy) {
     markDeprecated(c);
-    return v1Resource(c, toLegacyHostDetailDto(detail), 201);
+    return v1Resource(c, toLegacyHostDetailDto(c, detail), 201);
   }
-  return v1Resource(c, toClientDetailDto(detail), 201);
+  return v1Resource(c, toClientDetailDto(c, detail), 201);
 }
 
-/**
- * Refuse an edit that would strip the model off a client that pins one.
- *
- * Only reachable on the whole-config branch: a partial `set` has no way to
- * express an empty model (the backend rejects blank and has no null), so the
- * check belongs to the replacement path alone. Convex enforces the same rule
- * inside the mutation — this preflight exists to give the caller the specific
- * 400 rather than a generic write refusal, not to be the enforcement.
- */
-function assertConfigKeepsPinnedModel(
+// Preflight whole-config replacements so both API versions return a specific
+// 400. Convex enforces the same rules against the latest saved configuration.
+function assertConfigReplacementAllowed(
   current: HostDetailRow,
   nextConfig: Record<string, unknown>,
 ): void {
+  if (current.config.hostStyle !== nextConfig.hostStyle) {
+    assertSelectableTemplate(nextConfig.hostStyle);
+  }
   if (
     hostConfigPinsAModel(current.config) &&
     !hostConfigPinsAModel(nextConfig)
@@ -933,9 +946,7 @@ async function updateClientHandler(c: Context) {
 
   try {
     if (body.config !== undefined) {
-      // The whole-config branch keeps `updateHost`'s replacement semantics; the
-      // preflight read is only for the specific model-clearing 400.
-      assertConfigKeepsPinnedModel(
+      assertConfigReplacementAllowed(
         await readHostDetail(token, projectId, clientId, "scope"),
         body.config,
       );
@@ -970,6 +981,7 @@ async function updateClientHandler(c: Context) {
   return v1Resource(
     c,
     toClientDetailDto(
+      c,
       await readHostDetail(token, projectId, clientId, "readBack"),
     ),
   );
@@ -985,7 +997,7 @@ async function updateHostAliasHandler(c: Context) {
   const updateArgs: Record<string, unknown> = { hostId, projectId };
   if (body.name !== undefined) updateArgs.name = body.name;
   if (body.config !== undefined) {
-    assertConfigKeepsPinnedModel(
+    assertConfigReplacementAllowed(
       await readHostDetail(token, projectId, hostId, "scope"),
       body.config,
     );
@@ -1001,6 +1013,7 @@ async function updateHostAliasHandler(c: Context) {
   return v1Resource(
     c,
     toLegacyHostDetailDto(
+      c,
       await readHostDetail(token, projectId, hostId, "readBack"),
     ),
   );
@@ -1053,6 +1066,7 @@ async function duplicateHandler(c: Context, surface: Surface) {
   // edit to a legacy row, nothing is stranded by refusing: the source still
   // exists, and pinning its model makes the copy legal.
   const source = await readHostDetail(token, projectId, clientId, "scope");
+  assertSelectableTemplate(source.config.hostStyle);
   if (!hostConfigPinsAModel(source.config)) {
     throw new WebRouteError(
       400,
@@ -1079,9 +1093,9 @@ async function duplicateHandler(c: Context, surface: Surface) {
   );
   if (surface.legacy) {
     markDeprecated(c);
-    return v1Resource(c, toLegacyHostDetailDto(detail), 201);
+    return v1Resource(c, toLegacyHostDetailDto(c, detail), 201);
   }
-  return v1Resource(c, toClientDetailDto(detail), 201);
+  return v1Resource(c, toClientDetailDto(c, detail), 201);
 }
 
 async function deleteHandler(c: Context, surface: Surface) {

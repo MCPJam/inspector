@@ -9,6 +9,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import type { UIMessage } from "@ai-sdk/react";
 import { motion, useReducedMotion } from "framer-motion";
 import { MessageView } from "./message-view";
@@ -95,7 +96,7 @@ export function getMessageSenderUserId(message: UIMessage): string | undefined {
 export interface TranscriptThreadProps extends MessageViewPassthroughProps {
   messages: UIMessage[];
   model: ModelDefinition;
-  sendFollowUpMessage?: (text: string) => void;
+  sendFollowUpMessage?: (text: string, app?: AppMessageAtTurn) => void;
   toolsMetadata: Record<string, Record<string, any>>;
   toolServerMap: ToolServerMap;
   appToolInvocations?: AppToolInvocation[];
@@ -128,6 +129,11 @@ export interface TranscriptThreadProps extends MessageViewPassthroughProps {
    */
   showSenderAvatars?: boolean;
   resolveSenderAvatar?: (senderUserId?: string) => ProjectThreadOwnerAvatar;
+  /**
+   * Message ID whose inline edit action should be hidden (e.g. a rejected
+   * latest turn whose prior history already exceeds the chat size limit).
+   */
+  disabledEditMessageId?: string;
   /**
    * The message to show the "earlier replies aren't sent to the model"
    * notice above, once. Unset: no notice.
@@ -273,6 +279,7 @@ export function TranscriptThread({
   renderUserMessageActions,
   onEditUserMessage,
   editDisabled,
+  disabledEditMessageId,
   showSenderAvatars = false,
   resolveSenderAvatar,
   recorder,
@@ -492,12 +499,8 @@ export function TranscriptThread({
         const isLatestAssistantMessage =
           message.role === "assistant" &&
           message.id === lastRenderableMessageId;
-        const claudeFooterMode =
-          isClaudeFamily && isLatestAssistantMessage
-            ? isLoading
-              ? "animated"
-              : "static"
-            : "none";
+        const claudeFooterActive =
+          isClaudeFamily && isLatestAssistantMessage && isLoading;
         const mcpjamFooterActive =
           isMcpjamHost && isLatestAssistantMessage && isLoading;
         const messageToolCallIds = getMessageToolCallIds(message);
@@ -597,7 +600,7 @@ export function TranscriptThread({
               widgetPolicy={widgetPolicy}
               reasoningDisplayMode={reasoningDisplayMode}
               mcpToolResultImageRendering={mcpToolResultImageRendering}
-              claudeFooterMode={claudeFooterMode}
+              claudeFooterActive={claudeFooterActive}
               mcpjamFooterActive={mcpjamFooterActive}
               renderUserMessageActions={renderUserMessageActions}
               // Per-turn ratings (inherited from MessageView's props), minus
@@ -608,7 +611,11 @@ export function TranscriptThread({
                   ? undefined
                   : renderAssistantTurnFooter
               }
-              onEditUserMessage={onEditUserMessage}
+              onEditUserMessage={
+                disabledEditMessageId && message.id === disabledEditMessageId
+                  ? undefined
+                  : onEditUserMessage
+              }
               editDisabled={editDisabled}
               senderAvatar={senderAvatar}
               showSenderAvatar={showSenderAvatarForMessage}

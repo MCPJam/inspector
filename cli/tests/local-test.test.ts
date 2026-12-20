@@ -18,10 +18,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { MockLanguageModelV3 } from "ai/test";
+import {
+  scriptedLanguageModel,
+  type ScriptedGeneration,
+} from "./support/scripted-language-model.js";
 import { main } from "../src/index.js";
 import { sha256HexOfBuffer } from "../src/lib/eval-run-file.js";
 import { captureProcessOutput, telemetryDisabled } from "./support/cli-run.js";
+import type { TelemetryOptions } from "../src/lib/telemetry.js";
+import {
+  cleanTelemetryEnv,
+  createRecordingClient,
+  createStatePath,
+} from "./support/telemetry-harness.js";
 
 const FIXTURE = fileURLToPath(
   new URL("./fixtures/policy-target-server.mjs", import.meta.url)
@@ -39,55 +48,55 @@ type PromptMessage = {
 };
 
 let callCounter = 0;
+
 function scripted(script: (userText: string, afterTool: boolean) => Step) {
-  return new MockLanguageModelV3({
-    doGenerate: async (options) => {
-      const prompt = options.prompt as unknown as PromptMessage[];
-      let lastUser = -1;
-      prompt.forEach((message, index) => {
-        if (message.role === "user") lastUser = index;
-      });
-      const user = prompt[lastUser];
-      const userText = !user
-        ? ""
-        : typeof user.content === "string"
-        ? user.content
-        : user.content.map((part) => part.text ?? "").join("");
-      const afterTool = prompt
-        .slice(lastUser + 1)
-        .some((message) => message.role === "tool");
-      const step = script(userText, afterTool);
-      if ("error" in step) throw step.error;
-      const usage = {
-        inputTokens: {
-          total: 1,
-          noCache: 1,
-          cacheRead: undefined,
-          cacheWrite: undefined,
-        },
-        outputTokens: { total: 1, text: 1, reasoning: undefined },
-      };
-      if ("toolCalls" in step) {
-        return {
-          content: step.toolCalls.map((call) => ({
-            type: "tool-call" as const,
-            toolCallId: `call_${++callCounter}`,
-            toolName: call.toolName,
-            input: JSON.stringify(call.input ?? {}),
-          })),
-          finishReason: { unified: "tool-calls" as const, raw: undefined },
-          usage,
-          warnings: [],
-        };
-      }
+  const generate = (options: { prompt: unknown }): ScriptedGeneration => {
+    const prompt = options.prompt as unknown as PromptMessage[];
+    let lastUser = -1;
+    prompt.forEach((message, index) => {
+      if (message.role === "user") lastUser = index;
+    });
+    const user = prompt[lastUser];
+    const userText = !user
+      ? ""
+      : typeof user.content === "string"
+      ? user.content
+      : user.content.map((part) => part.text ?? "").join("");
+    const afterTool = prompt
+      .slice(lastUser + 1)
+      .some((message) => message.role === "tool");
+    const step = script(userText, afterTool);
+    if ("error" in step) throw step.error;
+    const usage = {
+      inputTokens: {
+        total: 1,
+        noCache: 1,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 1, text: 1, reasoning: undefined },
+    };
+    if ("toolCalls" in step) {
       return {
-        content: [{ type: "text" as const, text: step.text }],
-        finishReason: { unified: "stop" as const, raw: undefined },
+        content: step.toolCalls.map((call) => ({
+          type: "tool-call" as const,
+          toolCallId: `call_${++callCounter}`,
+          toolName: call.toolName,
+          input: JSON.stringify(call.input ?? {}),
+        })),
+        finishReason: { unified: "tool-calls" as const, raw: undefined },
         usage,
         warnings: [],
       };
-    },
-  });
+    }
+    return {
+      content: [{ type: "text" as const, text: step.text }],
+      finishReason: { unified: "stop" as const, raw: undefined },
+      usage,
+      warnings: [],
+    };
+  };
+  return scriptedLanguageModel(generate);
 }
 
 /** Call the tool the prompt's verb names, then answer. */
@@ -226,6 +235,7 @@ async function runTest(
   options: {
     script?: (userText: string, afterTool: boolean) => Step;
     env?: Record<string, string>;
+    telemetry?: TelemetryOptions;
   } = {}
 ) {
   const script = options.script ?? byVerb;
@@ -244,7 +254,7 @@ async function runTest(
         ...args,
       ],
       {
-        telemetry: telemetryDisabled,
+        telemetry: options.telemetry ?? telemetryDisabled,
         localTest: {
           cwd: ws.dir,
           env: {
@@ -284,6 +294,12 @@ test("passes a case over a real stdio server and prints one JSON report", async 
     { name: "notes", source: ".mcp.json", transport: "stdio" },
   ]);
   assert.equal(report.metadata.upload.requested, false);
+  // Graded by the app's eval engine, under the app's limits.
+  assert.equal(report.metadata.execution.runner, "mcpjam-app");
+  assert.equal(report.metadata.execution.settings.maxSteps, 20);
+  assert.equal(report.metadata.execution.settings.iterationTimeoutMs, 600_000);
+  // No host named: the app's default client, as a file suite runs there.
+  assert.equal(report.metadata.execution.settings.temperature, 0.7);
   assert.deepEqual(ws.calls(), ["read_note"]);
   // A stdio entry without cwd runs in the invocation directory.
   assert.equal(readFileSync(ws.cwdFile, "utf8"), ws.dir);
@@ -482,6 +498,47 @@ test("removes its signal handlers when the run ends", async () => {
   );
 });
 
+test("--host claude-code emulates the template on the app's engine, never the real client", async () => {
+  const ws = workspace(suite(CASES.read));
+  const run = await runTest(ws, ["--host", "claude-code"]);
+  assert.equal(run.result.exitCode, 0, run.stderr);
+  const report = JSON.parse(run.stdout) as {
+    verdict: string;
+    metadata: { execution: { engine: string; host: { templateId: string | null } } };
+  };
+  assert.equal(report.verdict, "passed");
+  assert.equal(report.metadata.execution.engine, "emulated");
+  assert.equal(report.metadata.execution.host.templateId, "claude-code");
+  assert.deepEqual(ws.calls(), ["read_note"]);
+});
+
+test("--iteration-timeout reaches the app's engine up to its limit; --max-steps is ignored with a warning", async () => {
+  const timed = await runTest(workspace(suite(CASES.read)), [
+    "--iteration-timeout",
+    "90000",
+  ]);
+  assert.equal(timed.result.exitCode, 0, timed.stderr);
+  const report = JSON.parse(timed.stdout) as {
+    metadata: { execution: { settings: { iterationTimeoutMs: number } } };
+  };
+  assert.equal(report.metadata.execution.settings.iterationTimeoutMs, 90_000);
+
+  const ws = workspace(suite(CASES.read));
+  const tooLong = await runTest(ws, ["--iteration-timeout", "7200001"]);
+  assert.equal(tooLong.result.exitCode, 2, tooLong.stderr);
+  assert.match(tooLong.stdout + tooLong.stderr, /--iteration-timeout can be at most 7200000 ms/);
+  assert.equal(tooLong.starts.length, 0);
+  assert.deepEqual(ws.calls(), []);
+
+  const ignored = await runTest(workspace(suite(CASES.read)), ["--max-steps", "5"]);
+  assert.equal(ignored.result.exitCode, 0, ignored.stderr);
+  const ignoredReport = JSON.parse(ignored.stdout) as {
+    metadata: { warnings: string[]; execution: { settings: { maxSteps: number } } };
+  };
+  assert.equal(ignoredReport.metadata.execution.settings.maxSteps, 20);
+  assert.match(ignoredReport.metadata.warnings.join(" "), /maxSteps was ignored/);
+});
+
 test("test --help documents the local contract", async () => {
   const run = await captureProcessOutput(() =>
     main(["node", "mcpjam", "test", "--help"], { telemetry: telemetryDisabled })
@@ -511,4 +568,24 @@ test("missing MCPJam identity stops a BYOK run before connecting or calling the 
   assert.equal(run.starts.length, 0);
   assert.equal(existsSync(ws.callsFile), false);
   assert.equal(existsSync(ws.cwdFile), false);
+});
+
+test("an untargeted --server is counted as a usage error, not an error", async () => {
+  const ws = workspace(suite(CASES.read));
+  const recorder = createRecordingClient();
+  const run = await runTest(ws, ["--server", "ghost=http://127.0.0.1:1/mcp"], {
+    telemetry: {
+      statePath: await createStatePath(),
+      env: cleanTelemetryEnv(),
+      createId: () => "11111111-1111-4111-8111-111111111111",
+      createClient: recorder.createClient,
+    },
+  });
+  assert.equal(run.result.exitCode, 2, run.stderr);
+  const events = recorder.events.filter((event) => event.event === "cli_command");
+  assert.equal(events.length, 1);
+  assert.equal(events[0].properties.command, "test");
+  assert.equal(events[0].properties.outcome, "usage_error");
+  assert.equal(events[0].properties.error_code, "USAGE_ERROR");
+  assert.doesNotMatch(JSON.stringify(events[0]), /ghost/);
 });

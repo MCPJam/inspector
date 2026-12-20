@@ -16,8 +16,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   findSoloGroup,
+  groupDeletedServerReason,
   isServerStandIn,
-  initialPickerTab,
   listGroupsForTab,
   resolvePickerSelection,
   resolveServerConnection,
@@ -327,13 +327,6 @@ describe("resolvePickerSelection", () => {
     });
   });
 
-  it("opens the Groups tab for a user-named one-server group", () => {
-    const named = group("g_a", "group A", ["srv_1"], ["alpha"]);
-    expect(initialPickerTab(resolvePickerSelection([named], "g_a"))).toBe(
-      "groups",
-    );
-  });
-
   it("reports a selection whose row is gone as dangling, not as absent", () => {
     // Today the trigger renders these identically to "nothing picked", so a
     // suite pointing at a deleted group reads as one that was never set up.
@@ -358,31 +351,6 @@ describe("resolvePickerSelection", () => {
       label: "orphan",
       serverCount: 1,
     });
-  });
-});
-
-describe("initialPickerTab", () => {
-  it("opens on Servers with nothing selected", () => {
-    expect(initialPickerTab(null)).toBe("servers");
-  });
-
-  it("opens on Servers when a bare server is selected", () => {
-    expect(
-      initialPickerTab(resolvePickerSelection([SOLO_ALPHA], "g_alpha")),
-    ).toBe("servers");
-  });
-
-  it("opens on Groups when a group is selected", () => {
-    // Matches the third artboard: a selected group shows the Groups tab.
-    expect(initialPickerTab(resolvePickerSelection([PAIR], "g_pair"))).toBe(
-      "groups",
-    );
-  });
-
-  it("opens on Servers for a dangling selection — the tab it can be fixed on", () => {
-    expect(initialPickerTab(resolvePickerSelection([], "g_gone"))).toBe(
-      "servers",
-    );
   });
 });
 
@@ -426,5 +394,47 @@ describe("resolveServerConnection", () => {
         canConnect: false,
       });
     }
+  });
+});
+
+describe("groupDeletedServerReason", () => {
+  it("returns undefined when all servers are live", () => {
+    expect(
+      groupDeletedServerReason(
+        group("g_live", "Live", ["srv_1", "srv_2"], ["alpha", "beta"]),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("names a single deleted server from deletedServerNames", () => {
+    expect(
+      groupDeletedServerReason({
+        ...group("g_partial", "Partial", ["srv_1", "srv_2"], [
+          "[deleted server]",
+          "beta",
+        ]),
+        deletedServerNames: ["alpha"],
+      }),
+    ).toBe('Server "alpha" was deleted.');
+  });
+
+  it("names multiple deleted servers", () => {
+    expect(
+      groupDeletedServerReason({
+        ...group("g_multi", "Multi", ["srv_1", "srv_2"], [
+          "[deleted server]",
+          "[deleted server]",
+        ]),
+        deletedServerNames: ["alpha", "beta"],
+      }),
+    ).toBe('Servers "alpha" and "beta" were deleted.');
+  });
+
+  it("falls back to [deleted server] placeholders when deletedServerNames is absent", () => {
+    expect(
+      groupDeletedServerReason(
+        group("g_old", "Old", ["srv_1", "srv_2"], ["[deleted server]", "beta"]),
+      ),
+    ).toBe("A server in this group was deleted.");
   });
 });

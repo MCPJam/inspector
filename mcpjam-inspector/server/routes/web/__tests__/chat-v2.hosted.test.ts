@@ -59,7 +59,7 @@ const {
       this.name = "UiToolValidationError";
     }
   },
-  validateWidgetModelContextEntriesMock: vi.fn(() => []),
+  validateWidgetModelContextEntriesMock: vi.fn((): unknown[] => []),
   buildWidgetModelContextSystemPromptMock: vi.fn(() => ""),
   WidgetModelContextValidationErrorMock: class WidgetModelContextValidationError extends Error {
     constructor(message: string) {
@@ -128,6 +128,7 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function (_servers, options) {
       emitConstructorRpcLogMock(options?.rpcLogger);
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         listTools: managerListToolsMock,
         readResource: managerReadResourceMock,
@@ -254,12 +255,15 @@ vi.mock("../../../utils/computers/cloud-skill-tools.js", async () => {
 
 import { convertToModelMessages } from "ai";
 import { createWebTestApp, postJson } from "./helpers/test-app.js";
+import { WebClientTurnRefusedError } from "../../../services/web-clients/web-client-harness-turn.js";
 import {
   acquirePlaygroundHarnessBox,
   playgroundCredentialRefusal,
   playgroundHarnessBoxUnavailableReason,
 } from "../../../utils/harness/playground-box.js";
 import { MCPClientManager } from "@mcpjam/sdk";
+import { TurnTiming } from "../../../utils/turn-timing.js";
+import { DEMOTED_SYSTEM_MESSAGE_LABEL } from "../../../utils/history-provenance.js";
 
 describe("web routes — chat-v2 hosted mode", () => {
   const originalFetch = global.fetch;
@@ -554,12 +558,16 @@ describe("web routes — chat-v2 hosted mode", () => {
         surface: "preview",
         modelId: "openai/gpt-5-mini",
         modelSource: "mcpjam",
-      })
+      }),
+      expect.anything(),
     );
     // Non-direct flows must NOT send hostConfig — backend skips with
     // missing_field, which is the desired behavior for scenario/serverShare.
     const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
     expect(persistArgs.hostConfig).toBeUndefined();
+    // The request context, so a failed save is logged as a typed event.
+    const persistContext = persistChatSessionToConvexMock.mock.calls[0][1];
+    expect(persistContext.req.raw).toBeInstanceOf(Request);
   });
 
   it("validates a pageTools snapshot and forwards it, so a hosted turn can offer a page's own tools", async () => {
@@ -668,6 +676,35 @@ describe("web routes — chat-v2 hosted mode", () => {
     expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([undefined, true, false])("uses saved context delivery %s for queued widget updates", async (contextDelivery) => {
+    const { app, token } = createWebTestApp();
+    const widgetModelContext = [{
+      toolCallId: "board",
+      context: { content: [{ type: "text", text: "board marker" }] },
+    }];
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: {
+        selectedServerIds: ["server-1"],
+        mcpProfile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery } },
+        },
+      },
+    });
+    validateWidgetModelContextEntriesMock.mockReturnValueOnce(widgetModelContext);
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", hostId: "host-1", chatSessionId: "host-context",
+      selectedServerIds: ["server-1"], widgetModelContext,
+      messages: [{ role: "user", parts: [{ type: "text", text: "continue" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(buildWidgetModelContextSystemPromptMock).toHaveBeenCalledWith(
+      contextDelivery === false ? [] : widgetModelContext,
+    );
+  });
+
   it("enforces a direct conversation's saved discovery requirement after a client edit", async () => {
     const { app, token } = createWebTestApp();
     const originalFetch = global.fetch;
@@ -717,6 +754,25 @@ describe("web routes — chat-v2 hosted mode", () => {
         gaps: ["host-capability:message.audio"],
       },
     }));
+  });
+
+  it("hands a harness turn the route's recorder, which reports its closing event as a web turn", async () => {
+    const { app, token } = createWebTestApp();
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: { harness: "claude-code", hostStyle: "claude", selectedServerIds: ["server-1"] },
+    });
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", hostId: "host-1", chatSessionId: "turn-event-chat",
+      selectedServerIds: ["server-1"],
+      messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledTimes(1);
+    const { turnTiming } = handleMCPJamFreeChatModelMock.mock.calls[0]![0];
+    expect(turnTiming).toBeInstanceOf(TurnTiming);
+    expect(turnTiming.harnessTurnEvent.surface).toBe("web");
   });
 
   it("FAILS CLOSED when the host runtime-config fetch fails — never runs the engine", async () => {
@@ -1000,6 +1056,41 @@ describe("web routes — chat-v2 hosted mode", () => {
     expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
   });
 
+  it("asks a signed-out visitor to sign in before a share link's harness turn", async () => {
+    const { app, token } = createWebTestApp();
+    // The backend's answer when the link's client runs a harness that a
+    // signed-in guest would get.
+    fetchScenarioRuntimeConfigMock.mockResolvedValue({
+      ok: false,
+      status: 401,
+      code: "SCENARIO_SIGN_IN_REQUIRED",
+      error: "Sign in to preview this scenario.",
+    });
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        scenarioId: "cbx_1",
+        accessVersion: 1,
+        chatSessionId: "chat-cb-sign-in",
+        messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }],
+        model: { id: "openai/gpt-5-mini", provider: "openai", name: "GPT-5 Mini" },
+      },
+      token
+    );
+
+    // `details.code` is what the share-link page reads to replace the chat
+    // with its sign-in prompt (`classifyScenarioAccessError`).
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      details: { code: "SCENARIO_SIGN_IN_REQUIRED" },
+    });
+    expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
+  });
+
   it("a scenario session ignores a stray hostId (scenario path wins)", async () => {
     const { app, token } = createWebTestApp();
 
@@ -1193,6 +1284,44 @@ describe("web routes — chat-v2 hosted mode", () => {
     );
   });
 
+  it("forwards a multi-model column for hosted direct chats", async () => {
+    const { app, token } = createWebTestApp();
+    const multiModel = {
+      groupId: "group-1",
+      position: 1,
+      columnKind: "model",
+      compareId: "openai/gpt-5-mini",
+    };
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        selectedServerNames: ["Asana"],
+        chatSessionId: "chat-session-column",
+        multiModel,
+        messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+        model: {
+          id: "openai/gpt-5-mini",
+          provider: "openai",
+          name: "GPT-5 Mini",
+        },
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatSessionId: "chat-session-column",
+        multiModel,
+      }),
+      expect.anything(),
+    );
+  });
+
   it("forwards directVisibility for hosted direct chats", async () => {
     const { app, token } = createWebTestApp();
 
@@ -1241,7 +1370,8 @@ describe("web routes — chat-v2 hosted mode", () => {
           // resolvedTemperature from prepareChatV2Mock default (0.7)
           temperature: 0.7,
         }),
-      })
+      }),
+      expect.anything(),
     );
     const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
     expect(
@@ -1287,7 +1417,8 @@ describe("web routes — chat-v2 hosted mode", () => {
         resumeConfig: expect.objectContaining({
           modelVisibleMcpToolResults: resolvedImagePolicyMatcher(false),
         }),
-      })
+      }),
+      expect.anything(),
     );
   });
 
@@ -1432,6 +1563,57 @@ describe("web routes — chat-v2 hosted mode", () => {
         chatSessionId: "chat-session-senders",
         directVisibility: "project",
         messages: [
+          {
+            role: "user",
+            parts: [{ type: "text", text: "hello from alice" }],
+            metadata: { senderUserId: "u-alice" },
+          },
+        ],
+        model: {
+          id: "openai/gpt-5-mini",
+          provider: "openai",
+          name: "GPT-5 Mini",
+        },
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
+    expect(persistArgs.sessionMessages).toEqual([
+      {
+        role: "user",
+        content: "preview request",
+        senderUserId: "u-alice",
+      },
+    ]);
+  });
+
+  it("keeps sender metadata on the right message when the history opens with an old instruction message", async () => {
+    const { app, token } = createWebTestApp();
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        chatSessionId: "chat-session-senders-legacy",
+        directVisibility: "project",
+        messages: [
+          // How a saved chat's `Server docs instructions:` system message
+          // reaches this route: a user message under the demotion label. The
+          // model never sees it, and neither may the sender pairing count it.
+          {
+            role: "user",
+            parts: [
+              { type: "text", text: DEMOTED_SYSTEM_MESSAGE_LABEL },
+              {
+                type: "text",
+                text: "Server docs instructions: Search first.",
+              },
+            ],
+          },
           {
             role: "user",
             parts: [{ type: "text", text: "hello from alice" }],
@@ -1986,6 +2168,68 @@ describe("web routes — chat-v2 hosted mode", () => {
     });
   });
 
+  describe("hosted ChatGPT web", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("returns local app guidance and preserves protocol logs when the runtime refuses the turn", async () => {
+      vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+      fetchHostRuntimeConfigMock.mockResolvedValue({
+        ok: true,
+        config: {
+          harness: "chatgpt-web",
+          modelId: "chatgpt-web/default",
+          selectedServerIds: ["server-1"],
+        },
+      });
+      emitConstructorRpcLogMock.mockImplementation((rpcLogger) => {
+        rpcLogger?.({
+          direction: "send",
+          serverId: "server-1",
+          message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        });
+      });
+      const message =
+        "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
+      handleMCPJamFreeChatModelMock.mockRejectedValueOnce(
+        new WebClientTurnRefusedError("surface-unsupported", message),
+      );
+      const { app, token } = createWebTestApp();
+
+      const response = await postJson(
+        app,
+        "/api/web/chat-v2",
+        {
+          projectId: "project-1",
+          selectedServerIds: ["server-1"],
+          hostId: "host-chatgpt",
+          chatSessionId: "chat-chatgpt-1",
+          messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+          model: { id: "chatgpt-web/default", provider: "chatgpt-web" },
+        },
+        token,
+      );
+
+      expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledWith(
+        expect.objectContaining({ harness: "chatgpt-web" }),
+      );
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        code: "FEATURE_NOT_SUPPORTED",
+        message,
+        details: { reason: "HARNESS_UNAVAILABLE", kind: "surface-unsupported" },
+        _rpcLogs: [
+          expect.objectContaining({
+            serverId: "server-1",
+            direction: "send",
+            message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          }),
+        ],
+      });
+    });
+  });
+
   /**
    * The Playground's disposable-computer fallback. A harness that signs in with
    * the member's own account (Cursor) and every compare column run on the
@@ -2106,6 +2350,40 @@ describe("web routes — chat-v2 hosted mode", () => {
       expect(acquirePlaygroundHarnessBox).not.toHaveBeenCalled();
       expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
     });
+
+    it.each([
+      [503, "at_capacity", 503],
+      [400, undefined, 502],
+      [503, undefined, 502],
+      [409, "provider_internal", 502],
+    ])(
+      "sanitizes a Playground sandbox refusal (%s, %s)",
+      async (status, code, expectedStatus) => {
+        vi.mocked(acquirePlaygroundHarnessBox).mockResolvedValueOnce({
+          ok: false,
+          refusal: {
+            status,
+            ...(code ? { code } : {}),
+            error: "Uncaught ProviderProvisionError: see https://e2b.dev/docs/billing at provision (../../convex/lib/computerProviders/e2b.ts:510:8)",
+          },
+        });
+        const response = await post({}, claudeCode);
+        const body = await response.json();
+        expect(JSON.stringify(body)).not.toMatch(
+          /ProviderProvisionError|e2b\.dev|convex\/lib|provider_internal|"at_capacity"/,
+        );
+        expect(response.status).toBe(expectedStatus);
+        expect(body.message).toBe(
+          expectedStatus === 503
+            ? "Sandboxes are busy right now. Please try again in a moment."
+            : "Couldn't start a sandbox. Please try again.",
+        );
+        expect(body.details.code).toBe(
+          expectedStatus === 503 ? "sandbox_at_capacity" : undefined,
+        );
+        expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
+      },
+    );
 
     it("an operator state (broker delivery off) stays 503; a turn setting is 422 FEATURE_NOT_SUPPORTED", async () => {
       checkHarnessRuntimeAvailableMock.mockReturnValueOnce({

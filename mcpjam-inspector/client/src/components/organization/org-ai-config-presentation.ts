@@ -15,6 +15,7 @@
  * - a feature waiting on the organization's default model says so, and the
  *   fix is choosing that model, not adding a provider.
  */
+import { hasReadyOrgDefault } from "@/components/chat-v2/shared/org-ai-policy";
 import {
   validateModelSelection,
   type ModelSelection,
@@ -124,7 +125,7 @@ export const NOT_SUPPORTED_YET_GUIDANCE =
  * that API, on the organization's key.
  */
 export const HARNESS_ORG_KEYS_GUIDANCE =
-  "Claude Code and OpenCode run on an Anthropic provider or a gateway that serves Anthropic Messages. Codex and Copilot CLI run on an OpenAI provider or a gateway that serves Responses.";
+  "Claude Code and OpenCode need an Anthropic provider or a custom provider that serves Anthropic Messages. Codex and Copilot CLI need an OpenAI provider or a custom provider that serves Responses.";
 
 /**
  * The harness row's guidance, or null to fall back to the general one. With
@@ -142,24 +143,19 @@ function harnessGuidance(
       return HARNESS_ORG_KEYS_GUIDANCE;
     case "unconfigured":
       return canManage
-        ? "Add an Anthropic or OpenAI provider, or a gateway that serves Anthropic Messages or Responses, in Providers."
-        : "Ask an organization admin to add an Anthropic or OpenAI provider, or a gateway that serves Anthropic Messages or Responses.";
+        ? "Add an Anthropic or OpenAI provider, or a custom provider that serves Anthropic Messages or Responses, in Providers."
+        : "Ask an organization admin to add an Anthropic or OpenAI provider, or a custom provider that serves Anthropic Messages or Responses.";
     case "unsupported":
       return canManage
-        ? "Turn on Anthropic Messages or Responses for your gateway in Providers, or add an Anthropic or OpenAI provider."
-        : "Ask an organization admin to turn on Anthropic Messages or Responses for your gateway, or to add an Anthropic or OpenAI provider.";
+        ? "Turn on Anthropic Messages or Responses for your custom provider in Providers, or add an Anthropic or OpenAI provider."
+        : "Ask an organization admin to turn on Anthropic Messages or Responses for your custom provider, or to add an Anthropic or OpenAI provider.";
     default:
       return null;
   }
 }
 
-/**
- * Under the policy a suite is graded only by a judge someone chose from an
- * organization provider; there is no default judge, so the evals row asks
- * for that choice even when everything else is ready.
- */
 export const EVALS_JUDGE_GUIDANCE =
-  "Choose a judge model from an organization provider for each suite. A suite without one can't run.";
+  "Choose a judge model from an organization provider when the default model is unavailable.";
 
 /**
  * The organization AI model an operation waits on, when choosing (or
@@ -236,7 +232,10 @@ export function featureGuidance(
   }
   switch (feature.status) {
     case "ready":
-      return feature.id === "evals" ? EVALS_JUDGE_GUIDANCE : null;
+      if (feature.id !== "evals") return null;
+      return hasReadyOrgDefault(context.operations)
+        ? "Suites use the organization's default model unless you choose another judge."
+        : EVALS_JUDGE_GUIDANCE;
     case "unsupported":
       return NOT_SUPPORTED_YET_GUIDANCE;
     case "unconfigured": {
@@ -261,7 +260,7 @@ export function featureGuidance(
         return `${fix} Then choose the organization's ${orgAiModelNoun(modelFix.kind)}.`;
       }
       return feature.id === "evals"
-        ? `${fix} Then choose a judge model from it for each suite.`
+        ? `${fix} Then choose a judge for the suite if no default model is available.`
         : fix;
     }
     case "invalid_credentials":

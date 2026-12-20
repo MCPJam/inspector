@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PlanLimitDialog } from "../PlanLimitDialog";
-import { stashUpgradeReturnToken } from "@/hooks/use-upgrade-checkout";
+import {
+  stashUpgradeReturnToken,
+  type UpgradeOrigin,
+} from "@/hooks/use-upgrade-checkout";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 
 // Hoisted so the vi.mock factories below (which vitest lifts to the top of the
@@ -52,6 +55,11 @@ vi.mock("@/lib/toast", () => ({
 }));
 
 vi.mock("@/lib/analytics", () => ({ track: trackMock }));
+const billingError = vi.hoisted(() => ({ shown: vi.fn(), action: vi.fn() }));
+vi.mock("@/lib/billing-error-telemetry", () => ({
+  trackBillingErrorShown: billingError.shown,
+  trackBillingErrorAction: billingError.action,
+}));
 
 vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
   const actual =
@@ -75,7 +83,6 @@ vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
       pricingVersion: upgradeState.pricingVersion,
       isLoadingBilling: upgradeState.isLoadingBilling,
       isLoadingPrices: upgradeState.isLoadingPrices,
-      isStarting: false,
       start: startMock,
     }),
   };
@@ -112,6 +119,7 @@ beforeEach(() => {
   toastSuccess.mockReset();
   trackMock.mockReset();
   startMock.mockReset();
+  startMock.mockResolvedValue({ redirected: true, shouldDismiss: false });
   upgradeState.pricingVersion = "v1";
   upgradeState.isLoadingBilling = false;
   upgradeState.currentPlan = "free";
@@ -133,6 +141,8 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/evals");
   window.sessionStorage.clear();
   usePlanLimitDialogStore.setState({ isOpen: false, limit: null });
+  billingError.shown.mockReset();
+  billingError.action.mockReset();
 });
 
 /**
@@ -142,12 +152,48 @@ beforeEach(() => {
 function arriveFromCheckout(
   url: string,
   organizationId = "org-1",
-  origin: "evals" | "credits" = "evals",
+  origin: UpgradeOrigin = "evals",
   userId = "user-1",
 ) {
-  stashUpgradeReturnToken(organizationId, origin, userId);
+  stashUpgradeReturnToken(organizationId, origin, userId, "free");
   window.history.replaceState(null, "", url);
 }
+
+describe("PlanLimitDialog billing_error events", () => {
+  const actions = () => billingError.action.mock.calls.map(([{ action }]) => action);
+
+  it("reports the refusal once, then upgrade and dismissal", async () => {
+    const user = userEvent.setup();
+    openEvalLimit();
+    render(<PlanLimitDialog />).rerender(<PlanLimitDialog />);
+    expect(billingError.shown).toHaveBeenCalledExactlyOnceWith({
+      errorCode: "billing_limit_reached",
+      limitKind: "eval_iterations",
+      display: "dialog",
+      activity: "eval_run",
+      organizationId: "org-1",
+      plan: "free",
+    });
+    await user.click(screen.getByTestId("upgrade-plan-cta"));
+    await user.click(screen.getByRole("button", { name: /close/i }));
+    expect(actions()).toEqual(["upgrade", "dismissed"]);
+  });
+
+  it("reports a request to the owner and an Enterprise inquiry", async () => {
+    const user = userEvent.setup();
+    upgradeState.canManageBilling = false;
+    recipientsState.current = { recipients: [{ email: "dana@acme.test" }], isLoading: false };
+    openEvalLimit();
+    const view = render(<PlanLimitDialog />);
+    await user.click(screen.getByTestId("request-upgrade-mail"));
+    view.unmount();
+    upgradeState.effectivePlan = "team";
+    openEvalLimit();
+    render(<PlanLimitDialog />);
+    await user.click(screen.getByTestId("plan-limit-enterprise-cta"));
+    expect(actions()).toEqual(["request_owner", "contact_sales"]);
+  });
+});
 
 describe("PlanLimitDialog", () => {
   it.each(["free", "pro", "team"])(
@@ -164,6 +210,7 @@ describe("PlanLimitDialog", () => {
         expect.anything(),
       );
       expect(startMock).not.toHaveBeenCalled();
+      expect(billingError.shown).not.toHaveBeenCalled();
     },
   );
   it("does not flash the legacy upsell while V2 billing resolves", () => {
@@ -304,15 +351,17 @@ describe("PlanLimitDialog", () => {
     expect(startMock).toHaveBeenCalledTimes(1);
   });
 
-  it("closes after an in-place plan change succeeds", async () => {
+
+  it("closes once the desktop app hands checkout to the browser", async () => {
     const user = userEvent.setup();
-    startMock.mockResolvedValue({ redirected: false, shouldDismiss: true });
+    startMock.mockResolvedValue({ redirected: true, shouldDismiss: true });
     openEvalLimit();
     render(<PlanLimitDialog />);
 
     await user.click(screen.getByTestId("upgrade-plan-cta"));
-
-    expect(usePlanLimitDialogStore.getState().isOpen).toBe(false);
+    await waitFor(() =>
+      expect(screen.queryByTestId("upgrade-plan-cta")).not.toBeInTheDocument(),
+    );
   });
 
   it("has no wait-for-reset button; the close control is the only dismissal", () => {
@@ -818,6 +867,26 @@ describe("PlanLimitDialog", () => {
           expect.stringMatching(/Your credits are available now/),
         );
       });
+    });
+
+    it("says the turn limit is gone when the user came from the native harness wall", async () => {
+      billingState.plan = "pro";
+      arriveFromCheckout(
+        "/playground?upgrade=return&upgrade_org=org-1&upgrade_from=native_harness",
+        "org-1",
+        "native_harness",
+      );
+      render(<PlanLimitDialog />);
+
+      await waitFor(() => {
+        expect(toastSuccess).toHaveBeenCalledWith(
+          expect.stringMatching(/Native harnesses now run without a turn limit\.$/),
+        );
+      });
+      expect(trackMock).toHaveBeenCalledWith(
+        "plan_limit_upgrade_returned",
+        expect.objectContaining({ origin: "native_harness", upgraded: true }),
+      );
     });
 
     it("waits for billing status before deciding", () => {

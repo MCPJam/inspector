@@ -21,10 +21,14 @@
  * slot in keep today's one-axis compose.
  */
 import type {
+  EvalServerSkillSelection,
   ProjectEnvironmentSecretSelection,
+  ProjectEnvironmentServerSkillSelection,
+  ProjectEnvironmentSkillScope,
   ProjectEnvironmentSkillSelection,
   ProjectEnvironmentView,
 } from "@/hooks/useProjectEnvironments";
+import { sameEvalServerSkillSelection, sameServerSkillSelection } from "@/components/environment-composer/server-skill-selection";
 import { isNamedEnvironment } from "@/lib/environment-label";
 import {
   harnessChoiceRefusalReason,
@@ -135,6 +139,14 @@ export type EnvironmentStack = {
   /** Optional; null/empty = each client's own server picks. */
   serverAttachmentId: string | null;
   skillSelection: ProjectEnvironmentSkillSelection | null;
+  /**
+   * Set by the create-suite page's Skills field, and seeded from a saved
+   * environment that holds them. The Skills pill shows them from there
+   * (`stack-skills.ts`).
+   */
+  serverSkillSelection?: ProjectEnvironmentServerSkillSelection | null;
+  evalServerSkillSelection?: EvalServerSkillSelection | null;
+  skillScope?: ProjectEnvironmentSkillScope | null;
   computerEnvironmentId: string | null;
   /**
    * Model-choice axis. Default is "one inherit cell per client" — exactly
@@ -382,6 +394,9 @@ export function stackFromEnvironment(
     hostIds: env.hostId ? [env.hostId] : [],
     serverAttachmentId: env.serverAttachmentId ?? null,
     skillSelection: env.skillSelection ?? null,
+    serverSkillSelection: env.serverSkillSelection ?? null,
+    evalServerSkillSelection: env.evalServerSkillSelection ?? null,
+    skillScope: env.skillScope ?? null,
     computerEnvironmentId: env.computerEnvironmentId ?? null,
     modelSelection: {
       includeClientDefaults: !env.modelId,
@@ -420,7 +435,13 @@ function enabledSlotsEqual(
       (a.computerEnvironmentId ?? null) ===
         (b.computerEnvironmentId ?? null)) &&
     (!enabled.skillsEnabled ||
-      sameSkillSelection(a.skillSelection, b.skillSelection))
+      (sameSkillSelection(a.skillSelection, b.skillSelection) &&
+        sameServerSkillSelection(
+          a.serverSkillSelection,
+          b.serverSkillSelection,
+        ) &&
+        sameEvalServerSkillSelection(a.evalServerSkillSelection, b.evalServerSkillSelection) &&
+        (a.skillScope ?? null) === (b.skillScope ?? null)))
   );
 }
 
@@ -611,6 +632,15 @@ export function composerStateFromEnvironments(
         (env) => env.skillSelection ?? null,
         sameSkillSelection,
       ),
+      serverSkillSelection: sharedSlot(
+        (env) => env.serverSkillSelection ?? null,
+        sameServerSkillSelection,
+      ),
+      evalServerSkillSelection: sharedSlot((env) => env.evalServerSkillSelection ?? null, sameEvalServerSkillSelection),
+      skillScope: sharedSlot(
+        (env) => env.skillScope ?? null,
+        (a, b) => a === b,
+      ),
       computerEnvironmentId: sharedSlot(
         (env) => env.computerEnvironmentId ?? null,
         (a, b) => a === b,
@@ -620,6 +650,7 @@ export function composerStateFromEnvironments(
     customized: !allNamed,
   };
 }
+
 
 /** Compose path: customized with clients, or clients-only with no selection. */
 export function isComposeMode(state: EnvironmentComposerState): boolean {

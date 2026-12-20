@@ -7,6 +7,11 @@ import { SchemaFormFieldControl } from "../schema-form/SchemaFormFieldControl";
 import { patternHint, type SchemaFormField } from "../schema-form/field";
 import type { PluginSettingsField } from "@/shared/plugin-settings";
 import type { NativeSettingsController } from "./native-settings-controller";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import {
+  observeExtensionOperation,
+  type ExtensionOperationProfile,
+} from "@/lib/extension-operation-health";
 type NativeSettingsAction = {
   name: string;
   title?: string;
@@ -31,6 +36,7 @@ export function NativeSettingsEditor({
   actionPending,
   actionResult,
   appActionsAvailable = false,
+  profile,
 }: {
   controller: NativeSettingsController;
   actions?:
@@ -40,12 +46,15 @@ export function NativeSettingsEditor({
   actionPending?: string;
   actionResult?: { tool: string; text: string; failed: boolean };
   appActionsAvailable?: boolean;
+  /** Which client profile Settings saves are counted under. */
+  profile?: ExtensionOperationProfile;
 }) {
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
   );
   const prefix = useId();
+  const { telemetry } = useClientPageServices();
   const { document, busy, closed, invalidated, uncertain } = snapshot;
   const disabled = closed || invalidated;
   const currentActions = typeof actions === "function" ? actions() : actions;
@@ -255,7 +264,13 @@ export function NativeSettingsEditor({
             !snapshot.dirty ||
             Object.keys(snapshot.errors).length > 0
           }
-          onClick={() => void controller.save().catch(() => {})}
+          onClick={() =>
+            // The controller shows the failure; the outcome feeds the alert.
+            void observeExtensionOperation(
+              { operation: "settings_save", profile, telemetry },
+              () => controller.save(),
+            ).catch(() => {})
+          }
         >
           {busy === "save" ? "Saving…" : "Save settings"}
         </Button>

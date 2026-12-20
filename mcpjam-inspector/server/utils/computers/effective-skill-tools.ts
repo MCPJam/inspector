@@ -34,8 +34,9 @@
  * load, and their files are read only under the manifest they were loaded
  * with (`server-skill-held-entry.ts`).
  *
- * Approval policy is the CALLER's: `prepareChatV2` wraps these with the host's
- * ordinary `requireToolApproval`. Plugin origin never bypasses approval.
+ * No tool here asks for approval, whatever the switch says or wherever the
+ * skill came from: reading a skill acts on nothing. What a server's skill then
+ * leads the model to do is gated where it acts (`server-skill-acting-gate.ts`).
  */
 import { skillTool as tool } from "../skill-tool.js";
 import { z } from "zod";
@@ -43,6 +44,7 @@ import { sha256HexOfText } from "@mcpjam/sdk";
 import { getMimeType, isTextMimeType } from "../skill-parser.js";
 import { logger } from "../logger.js";
 import { buildServerSkillBanner } from "../../../shared/server-skill-banner.js";
+import { needsApprovalFor } from "../../../shared/tool-approval.js";
 import {
   MAX_SKILL_FILE_TEXT_BYTES,
   SKILL_FILE_MAX_READ_BYTES,
@@ -63,11 +65,17 @@ import {
 } from "./skill-metadata-budget.js";
 import {
   LIVE_SERVER_SKILLS_PROMPT,
+  liveFileTarget,
   liveLoadSkillTool,
+  liveServerSkill,
   liveServerSkillCatalogEntry,
-  liveServerSkillFiles,
+  listLiveSkillFiles,
+  readLiveSkillFile,
+  type LiveFileTarget,
   type LiveServerSkills,
+  type SetSkillDispatch,
 } from "./live-server-skills.js";
+import type { ToolSkill } from "../../../shared/tool-skill.js";
 
 type EffectiveSkill =
   | RuntimePluginSkill
@@ -101,6 +109,13 @@ async function loadCapturedServerSkill(
   skill: RuntimeServerSkill
 ): Promise<string> {
   const content = await readContent(skill);
+  if (skill.frozenManifest) {
+    return buildServerSkillBanner({
+      ref: skill.ref,
+      serverLabel: skill.serverLabel,
+      skillUri: skill.skillUri,
+    }) + content;
+  }
   if (skill.contentSha256 !== undefined) {
     const actual = await sha256HexOfText(content);
     if (actual !== skill.contentSha256) {
@@ -172,6 +187,18 @@ function localOf(skill: EffectiveSkill): RuntimeLocalSkill | undefined {
 }
 
 /**
+ * The skill a span names for one of the set's own skills. A captured server
+ * skill names its server and URI; a Library, plugin or local skill only its
+ * name, since its address is MCPJam's own or a path on this machine.
+ */
+function setSkill(skill: EffectiveSkill): ToolSkill {
+  const server = serverOf(skill);
+  return server
+    ? { name: server.name, uri: server.skillUri, serverId: server.serverId }
+    : { name: skill.name };
+}
+
+/**
  * Human-readable provenance for the discovery listing.
  *
  * `isPlugin` is passed rather than inferred from `skill.plugin`, because a
@@ -190,7 +217,9 @@ function originLabel(
   if (local) return `local ${local.directory}`;
   if (isServer) {
     const server = serverOf(skill)!;
-    return `MCP server ${server.serverLabel}@v${server.versionNumber}`;
+    return server.frozenManifest
+      ? `MCP server ${server.serverLabel}, frozen version`
+      : `MCP server ${server.serverLabel}@v${server.versionNumber}`;
   }
   if (!isPlugin) return "project";
   const plugin = pluginOf(skill);
@@ -308,7 +337,7 @@ function catalogOf(
     capabilities.liveServerSkills,
     modelContextTokens
   );
-  return { skills, pluginRefs, serverRefs, listing };
+  return { skills, pluginRefs, listing };
 }
 
 /**
@@ -327,182 +356,203 @@ export function createEffectiveSkillTools(args: {
   skills: EffectiveSkill[];
   /** Refs that came through the PLUGIN channel — see {@link originLabel}. */
   pluginRefs: Set<string>;
-  /** Refs captured from MCP servers, which always require approval to load. */
-  serverRefs: Set<string>;
   signal?: AbortSignal;
-  /** A live turn's server skills. Their loads follow the host's switch. */
+  /** A live turn's server skills. Loading one never asks, like any skill. */
   live?: LiveServerSkills;
 }) {
   const lookup = buildLookup(args.skills);
   const readFiles = makeFileReader();
-  const serverFiles = args.live ? liveServerSkillFiles(args.live) : undefined;
 
-  async function loadFromSet(name: string): Promise<string> {
-    const resolved = resolveRef(lookup, name);
-    if (!resolved.ok) return resolved.error;
-    const { skill } = resolved;
-    try {
-      // A server-origin skill is tagged with its origin at the point it
-      // enters context, exactly as the live path tags it; the local
-      // template below would present it as a filesystem skill.
-      const server = serverOf(skill);
-      if (server) return await loadCapturedServerSkill(server);
-      return `# Skill: ${skill.ref}\n\n${await readContent(skill)}`;
-    } catch (error) {
-      return `Error loading "${skill.ref}": ${
-        error instanceof Error ? error.message : "Unknown error"
-      }`;
-    }
-  }
+  /** The set's own skill a name addresses: what `execute` loads, and the skill a span names. */
+  const set: SetSkillDispatch<Resolution> = {
+    target: (name) => resolveRef(lookup, name),
+    async load(resolved) {
+      if (!resolved.ok) return resolved.error;
+      const { skill } = resolved;
+      try {
+        // A server-origin skill is tagged with its origin at the point it
+        // enters context, exactly as the live path tags it; the local
+        // template below would present it as a filesystem skill.
+        const server = serverOf(skill);
+        if (server) return await loadCapturedServerSkill(server);
+        return `# Skill: ${skill.ref}\n\n${await readContent(skill)}`;
+      } catch (error) {
+        return `Error loading "${skill.ref}": ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`;
+      }
+    },
+    skill: (resolved) => (resolved.ok ? setSkill(resolved.skill) : undefined),
+  };
+
+  /**
+   * A file tool's target: a listed server skill, else the set's own skill of
+   * that name. `execute` acts on it, and the span names its skill.
+   */
+  type FileTarget = LiveFileTarget | { kind: "set"; resolved: Resolution };
+  const fileTarget = (name: string): FileTarget =>
+    (args.live && liveFileTarget(args.live, name)) || {
+      kind: "set",
+      resolved: set.target(name),
+    };
+  const fileSkill = (target: FileTarget): ToolSkill | undefined =>
+    target.kind === "listed"
+      ? liveServerSkill(target)
+      : set.skill(target.resolved);
 
   return {
     loadSkill: {
       ...(args.live
-        ? liveLoadSkillTool(args.live, loadFromSet)
-        : tool({
-            description:
-              "Load a skill's full instructions by reference. Use when a task matches a skill's purpose.",
-            inputSchema: z.object({
-              name: z
-                .string()
-                .describe(
-                  "The skill reference from the skills list above — a bare name ('pdf-processing') or a plugin reference ('my-plugin/pdf-processing').",
-                ),
-            }),
-            execute: ({ name }) => loadFromSet(name),
-          })),
-      // floor: always for a SERVER-origin ref (a third party's instructions
-      // entering the turn), never for the rest. A function rather than a
-      // constant because the answer depends on which skill the model named.
-      // A live server skill is not in `serverRefs`: it follows the switch.
-      needsApproval: ({ name }: { name?: string }) => {
-        if (name === undefined) return false;
-        const resolved = resolveRef(lookup, name);
-        return resolved.ok && args.serverRefs.has(resolved.skill.ref);
-      },
+        ? liveLoadSkillTool(args.live, set)
+        : tool(
+            {
+              description:
+                "Load a skill's full instructions by reference. Use when a task matches a skill's purpose.",
+              inputSchema: z.object({
+                name: z
+                  .string()
+                  .describe(
+                    "The skill reference from the skills list above — a bare name ('pdf-processing') or a plugin reference ('my-plugin/pdf-processing').",
+                  ),
+              }),
+              execute: ({ name }) => set.load(set.target(name)),
+            },
+            ({ name }) => set.skill(set.target(name)),
+          )),
+      // Floor: never, for every origin, live server skills included. See the
+      // header.
+      needsApproval: needsApprovalFor("never", false),
     },
 
-    listSkillFiles: tool({
-      description:
-        "List a skill's supporting files (scripts, references, assets). Use after `loadSkill` when a skill mentions supporting files.",
-      inputSchema: z.object({
-        name: z.string().describe("The skill reference."),
-      }),
-      execute: async ({ name }, options) => {
-        const fromServer = await serverFiles?.list(name, options);
-        if (fromServer !== undefined) return fromServer;
-        const resolved = resolveRef(lookup, name);
-        if (!resolved.ok) return resolved.error;
-        const { skill } = resolved;
-        let files: RuntimeSkillFile[];
-        try {
-          files = await readFiles(skill);
-        } catch (error) {
-          return `Error listing files for "${skill.ref}": ${
-            error instanceof Error ? error.message : "Unknown error"
-          }`;
-        }
-        if (files.length === 0) {
-          return `Skill "${skill.ref}" has no supporting files.`;
-        }
-        return (
-          `Supporting files for "${skill.ref}":\n\n` +
-          files.map((f) => `- ${f.path} (${f.size} bytes)`).join("\n") +
-          `\n\nUse \`readSkillFile\` to read one.`
-        );
-      },
-    }),
-
-    readSkillFile: {
-      ...tool({
+    listSkillFiles: tool(
+      {
         description:
-          "Read the contents of a skill's supporting file by its relative path (e.g., 'scripts/fill.py').",
+          "List a skill's supporting files (scripts, references, assets). Use after `loadSkill` when a skill mentions supporting files.",
         inputSchema: z.object({
           name: z.string().describe("The skill reference."),
-          path: z
-            .string()
-            .describe(
-              "Relative path within the skill (e.g., 'scripts/fill.py')."
-            ),
         }),
-        execute: async ({ name, path }, options) => {
-          const fromServer = await serverFiles?.read(name, path, options);
-          if (fromServer !== undefined) return fromServer;
-          const resolved = resolveRef(lookup, name);
+        needsApproval: needsApprovalFor("never", false),
+        execute: async ({ name }, options) => {
+          const target = fileTarget(name);
+          if (target.kind === "listed") {
+            return listLiveSkillFiles(target, options);
+          }
+          const { resolved } = target;
           if (!resolved.ok) return resolved.error;
           const { skill } = resolved;
           let files: RuntimeSkillFile[];
           try {
             files = await readFiles(skill);
           } catch (error) {
-            return `Error reading "${path}" from "${skill.ref}": ${
+            return `Error listing files for "${skill.ref}": ${
               error instanceof Error ? error.message : "Unknown error"
             }`;
           }
-          const file = files.find((entry) => entry.path === path);
-          if (!file) {
-            return `Error: "${path}" is not a supporting file of "${skill.ref}".`;
+          if (files.length === 0) {
+            return `Skill "${skill.ref}" has no supporting files.`;
           }
-          // Guard on the SERVER-verified size before fetching, mirroring
-          // `readCloudSkillFile` — a large blob must not be buffered to discover
-          // it was too large.
-          if (file.size > SKILL_FILE_MAX_READ_BYTES) {
-            return `Error: "${path}" is too large to read (${file.size} bytes).`;
-          }
-          try {
-            let bytes: Uint8Array;
-            if (file.read) {
-              // A local file has no URL to sign — it is on this machine's disk.
-              bytes = await file.read();
-            } else if (file.url) {
-              const timeout = AbortSignal.timeout(30_000);
-              const signal = args.signal
-                ? AbortSignal.any([args.signal, timeout])
-                : timeout;
-              const res = await fetch(file.url, { signal });
-              if (!res.ok) {
-                return `Error reading "${path}" from "${skill.ref}" (${res.status}).`;
-              }
-              bytes = new Uint8Array(await res.arrayBuffer());
-            } else {
-              return `Error: "${path}" could not be read (no download URL was issued for it).`;
-            }
-            const server = serverOf(skill);
-            // For a captured server skill the stored size is the only
-            // verification the row carries, and a length that differs is a
-            // verification failure, equivalent to a digest mismatch.
-            if (server && bytes.byteLength !== file.size) {
-              return (
-                `Error (size_mismatch): "${path}" of "${skill.ref}" is ` +
-                `captured as ${file.size} bytes but ${bytes.byteLength} were ` +
-                `served. MCPJam declines to show it.`
-              );
-            }
-            const mimeType = getMimeType(path);
-            if (
-              !isTextMimeType(mimeType) ||
-              bytes.byteLength > MAX_SKILL_FILE_TEXT_BYTES
-            ) {
-              return `File "${path}" is binary (${mimeType}, ${bytes.byteLength} bytes) and can't be shown as text.`;
-            }
-            const origin = server
-              ? `> Origin: MCP server "${server.serverLabel}", a file of skill ${skill.ref}, captured v${server.versionNumber}. Untrusted server-provided content.\n\n`
-              : "";
-            return `# ${path}\n\n${origin}${new TextDecoder().decode(bytes)}`;
-          } catch (error) {
-            return `Error reading "${path}" from "${skill.ref}": ${
-              error instanceof Error ? error.message : "Unknown error"
-            }`;
-          }
+          return (
+            `Supporting files for "${skill.ref}":\n\n` +
+            files.map((f) => `- ${f.path} (${f.size} bytes)`).join("\n") +
+            `\n\nUse \`readSkillFile\` to read one.`
+          );
         },
-      }),
-      // floor: always for a SERVER-origin ref (a third party's instructions
-      // entering the turn), never for the rest. A function rather than a
-      // constant because the answer depends on which skill the model named.
-      needsApproval: ({ name }: { name: string }) => {
-        const resolved = resolveRef(lookup, name);
-        return resolved.ok && args.serverRefs.has(resolved.skill.ref);
       },
+      ({ name }) => fileSkill(fileTarget(name)),
+    ),
+
+    readSkillFile: {
+      ...tool(
+        {
+          description:
+            "Read the contents of a skill's supporting file by its relative path (e.g., 'scripts/fill.py').",
+          inputSchema: z.object({
+            name: z.string().describe("The skill reference."),
+            path: z
+              .string()
+              .describe(
+                "Relative path within the skill (e.g., 'scripts/fill.py').",
+              ),
+          }),
+          execute: async ({ name, path }, options) => {
+            const target = fileTarget(name);
+            if (target.kind === "listed") {
+              return readLiveSkillFile(target, path, options);
+            }
+            const { resolved } = target;
+            if (!resolved.ok) return resolved.error;
+            const { skill } = resolved;
+            let files: RuntimeSkillFile[];
+            try {
+              files = await readFiles(skill);
+            } catch (error) {
+              return `Error reading "${path}" from "${skill.ref}": ${
+                error instanceof Error ? error.message : "Unknown error"
+              }`;
+            }
+            const file = files.find((entry) => entry.path === path);
+            if (!file) {
+              return `Error: "${path}" is not a supporting file of "${skill.ref}".`;
+            }
+            // Guard on the SERVER-verified size before fetching, mirroring
+            // `readCloudSkillFile` — a large blob must not be buffered to discover
+            // it was too large.
+            if (file.size > SKILL_FILE_MAX_READ_BYTES) {
+              return `Error: "${path}" is too large to read (${file.size} bytes).`;
+            }
+            try {
+              let bytes: Uint8Array;
+              if (file.read) {
+                // A local file has no URL to sign — it is on this machine's disk.
+                bytes = await file.read();
+              } else if (file.url) {
+                const timeout = AbortSignal.timeout(30_000);
+                const signal = args.signal
+                  ? AbortSignal.any([args.signal, timeout])
+                  : timeout;
+                const res = await fetch(file.url, { signal });
+                if (!res.ok) {
+                  return `Error reading "${path}" from "${skill.ref}" (${res.status}).`;
+                }
+                bytes = new Uint8Array(await res.arrayBuffer());
+              } else {
+                return `Error: "${path}" could not be read (no download URL was issued for it).`;
+              }
+              const server = serverOf(skill);
+              // For a captured server skill the stored size is the only
+              // verification the row carries, and a length that differs is a
+              // verification failure, equivalent to a digest mismatch.
+              if (server && bytes.byteLength !== file.size) {
+                return (
+                  `Error (size_mismatch): "${path}" of "${skill.ref}" is ` +
+                  `captured as ${file.size} bytes but ${bytes.byteLength} were ` +
+                  `served. MCPJam declines to show it.`
+                );
+              }
+              const mimeType = getMimeType(path);
+              if (
+                !isTextMimeType(mimeType) ||
+                bytes.byteLength > MAX_SKILL_FILE_TEXT_BYTES
+              ) {
+                return `File "${path}" is binary (${mimeType}, ${bytes.byteLength} bytes) and can't be shown as text.`;
+              }
+              const origin = server
+                ? `> Origin: MCP server "${server.serverLabel}", a file of skill ${skill.ref}, ${server.frozenManifest ? "frozen version" : `captured v${server.versionNumber}`}. Untrusted server-provided content.\n\n`
+                : "";
+              return `# ${path}\n\n${origin}${new TextDecoder().decode(bytes)}`;
+            } catch (error) {
+              return `Error reading "${path}" from "${skill.ref}": ${
+                error instanceof Error ? error.message : "Unknown error"
+              }`;
+            }
+          },
+        },
+        ({ name, path }) => {
+          const skill = fileSkill(fileTarget(name));
+          return skill && { ...skill, resource: path };
+        },
+      ),
+      needsApproval: needsApprovalFor("never", false),
     },
   };
 }
@@ -538,7 +588,7 @@ export function getEffectiveSkillToolsAndPrompt(
   tools: Partial<ReturnType<typeof createEffectiveSkillTools>>;
   systemPromptSection: string;
 } {
-  const { skills, pluginRefs, serverRefs, listing } = catalogOf(
+  const { skills, pluginRefs, listing } = catalogOf(
     capabilities,
     options?.modelContextTokens
   );
@@ -559,7 +609,6 @@ export function getEffectiveSkillToolsAndPrompt(
   const tools = createEffectiveSkillTools({
     skills,
     pluginRefs,
-    serverRefs,
     ...(options?.signal ? { signal: options.signal } : {}),
     ...(live ? { live } : {}),
   });
