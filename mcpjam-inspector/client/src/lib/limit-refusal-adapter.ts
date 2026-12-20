@@ -1,9 +1,10 @@
-import type { LimitRefusal } from "@/shared/limit-refusal";
+import {
+  formatWaitDuration,
+  type LimitRefusal,
+} from "@/shared/limit-refusal";
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
-  AUTO_TOPUP_DECLINED_TITLE,
-  SPEND_BUDGET_REACHED_MESSAGE,
 } from "@/lib/mcpjam-limit";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -76,11 +77,13 @@ export function buildSpendBudgetRefusal(options?: {
     version: 2,
     code: "ORGANIZATION_SPEND_BUDGET_REACHED",
     category: "spend_budget",
-    title: "Spend budget reached",
-    summary: options?.summary || SPEND_BUDGET_REACHED_MESSAGE,
+    title: "Organization spend limit reached",
+    summary:
+      options?.summary ||
+      "Your organization reached its configured spend limit. Contact support to review or update the cap.",
     recovery: {
       version: 2,
-      primaryAction: "raise_budget",
+      primaryAction: "contact_support",
       actor: "owner_or_admin",
       ...(options?.targetUrl ? { targetUrl: options.targetUrl } : {}),
     },
@@ -95,8 +98,11 @@ export function buildAutoTopupDeclinedRefusal(options?: {
     version: 2,
     code: AUTO_TOPUP_DECLINED_CODE,
     category: "credits",
-    title: AUTO_TOPUP_DECLINED_TITLE,
-    summary: options?.summary || AUTO_TOPUP_DECLINED_MESSAGE,
+    title: "Auto-reload is paused",
+    summary:
+      options?.summary ||
+      AUTO_TOPUP_DECLINED_MESSAGE ||
+      "Auto-reload is paused because your card was declined. Update your card to resume automatic refills.",
     recovery: {
       version: 2,
       primaryAction: "update_card",
@@ -110,17 +116,18 @@ export function buildPlatformCapacityRefusal(options?: {
   retryAfterMs?: number;
   summary?: string;
 }): LimitRefusal {
+  const hasCooldown =
+    typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
+  const waitTitle = hasCooldown
+    ? `Too many requests right now. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
+    : "Too many requests right now. Try again in a moment.";
   return {
     version: 2,
     code: "mcpjam_rate_limit",
     category: "platform_capacity",
-    title: "Couldn't reach the model right now",
-    summary:
-      options?.summary ||
-      "Too many requests. Try again in a moment.",
-    ...(typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0
-      ? { facts: { retryAfterMs: options.retryAfterMs } }
-      : {}),
+    title: waitTitle,
+    summary: "",
+    ...(hasCooldown ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
     recovery: {
       version: 2,
       primaryAction: "retry_after_wait",
@@ -135,22 +142,34 @@ export function buildVoiceBudgetRefusal(options?: {
 }): LimitRefusal {
   const isThrottle =
     typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
+  if (isThrottle) {
+    return {
+      version: 2,
+      code: "voice_rate_limited",
+      category: "rate_limit",
+      title: `Another voice message is still processing. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`,
+      summary: "",
+      facts: { retryAfterMs: options.retryAfterMs },
+      recovery: {
+        version: 2,
+        primaryAction: "retry_after_wait",
+        actor: "time",
+      },
+    };
+  }
   return {
     version: 2,
-    code: isThrottle ? "voice_rate_limited" : "voice_budget_exhausted",
-    category: isThrottle ? "rate_limit" : "plan_limit",
-    title: isThrottle
-      ? "Too many voice requests"
-      : "Daily voice input limit reached",
+    code: "voice_budget_exhausted",
+    category: "credits",
+    title: "Out of MCPJam credits",
     summary:
       options?.summary ||
-      "You've used today's voice input allowance. Type your message, or upgrade for higher daily limits.",
-    ...(isThrottle ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
+      "Voice input uses your organization's MCPJam credits. Type your message instead, or add credits to keep using voice.",
     recovery: {
       version: 2,
-      primaryAction: isThrottle ? "retry_after_wait" : "upgrade_plan",
-      ...(isThrottle ? {} : { secondaryAction: "see_plans" }),
-      actor: isThrottle ? "time" : "owner_or_admin",
+      primaryAction: "upgrade_plan",
+      secondaryAction: "see_plans",
+      actor: "owner_or_admin",
     },
   };
 }
@@ -165,37 +184,48 @@ export function buildGenerationRateLimitRefusal(options?: {
       version: 2,
       code: "generation_rate_limited",
       category: "plan_limit",
-      title: "Sign in for more generations",
+      title: "Daily generation limit reached",
       summary:
         options?.summary ||
-        "You've reached the guest generation limit. Sign in to keep generating.",
+        "You've used today's 5 guest generations. Create a free account for 50 daily generations.",
       recovery: {
         version: 2,
         primaryAction: "sign_in",
+        secondaryAction: "see_plans",
         actor: "caller",
       },
     };
   }
   const hasCooldown =
     typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
+  if (hasCooldown) {
+    return {
+      version: 2,
+      code: "generation_rate_limited",
+      category: "rate_limit",
+      title: `Too many generation requests right now. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`,
+      summary: "",
+      facts: { retryAfterMs: options.retryAfterMs },
+      recovery: {
+        version: 2,
+        primaryAction: "retry_after_wait",
+        actor: "time",
+      },
+    };
+  }
   return {
     version: 2,
     code: "generation_rate_limited",
-    category: hasCooldown ? "rate_limit" : "plan_limit",
-    title: hasCooldown
-      ? "Too many generation requests"
-      : "Daily generation limit reached",
+    category: "plan_limit",
+    title: "Daily generation limit reached",
     summary:
       options?.summary ||
-      (hasCooldown
-        ? "Too many generation requests. Try again in a moment."
-        : "You've reached today's generation allowance. Upgrade your plan for higher daily limits."),
-    ...(hasCooldown ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
+      "You've used today's 50 free test-case generations. Upgrade to Pro for unlimited daily generations, or try again tomorrow.",
     recovery: {
       version: 2,
-      primaryAction: hasCooldown ? "retry_after_wait" : "upgrade_plan",
-      ...(hasCooldown ? {} : { secondaryAction: "see_plans" }),
-      actor: hasCooldown ? "time" : "owner_or_admin",
+      primaryAction: "upgrade_plan",
+      secondaryAction: "see_plans",
+      actor: "owner_or_admin",
     },
   };
 }
@@ -210,7 +240,7 @@ export function buildNativeHarnessTrialRefusal(options?: {
     title: "Native harness trial finished",
     summary:
       options?.summary ||
-      "This organization has used its free runs. Upgrade your plan or switch to MCPJam Harness to continue.",
+      "This organization has used its free runs on native harnesses. Upgrade your plan to keep using them, or switch to MCPJam Harness.",
     recovery: {
       version: 2,
       primaryAction: "upgrade_plan",
@@ -228,12 +258,12 @@ export function buildAiAnalysisQuotaRefusal(options: {
     version: 2,
     code: "ai_analysis_quota_exceeded",
     category: "plan_limit",
-    title: "Daily AI analysis allowance reached",
+    title: "Daily AI analysis limit reached",
     summary:
       options.summary ||
       (options.surface === "swarms"
-        ? "Session analysis was skipped because today's AI analysis allowance is used up. Allowance resets tomorrow, or upgrade for higher daily limits."
-        : "AI analysis was skipped because today's allowance is used up. Allowance resets tomorrow, or upgrade for higher daily limits."),
+        ? "Session analysis was skipped because your organization used today's 25 free analyses. Upgrade to Pro for unlimited daily AI analysis, or wait until tomorrow's reset."
+        : "AI analysis was skipped because your organization used today's 25 free analyses. Upgrade to Pro for unlimited daily AI analysis, or wait until tomorrow's reset."),
     recovery: {
       version: 2,
       primaryAction: "upgrade_plan",

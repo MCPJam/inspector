@@ -6552,6 +6552,7 @@ export function PlaygroundMain({
     lastUserMessageText &&
     (isRetryableOrgKeysRefusal(errorMessage?.code) ||
       errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      errorMessage?.code === "mcpjam_rate_limit" ||
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;

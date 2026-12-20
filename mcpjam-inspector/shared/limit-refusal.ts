@@ -215,6 +215,55 @@ function shouldSuppressCreditDialog(
   return true;
 }
 
+export const ASK_OWNER_EMAIL_NOTICE =
+  "Clicking sends an email to your organization owner on your behalf.";
+
+function withAskOwnerNotice(
+  summary: string,
+  primaryMove: ResolvedLimitMove | null,
+  secondaryMove: ResolvedLimitMove | null,
+): string {
+  const hasAskOwner =
+    primaryMove?.action === "ask_owner" ||
+    secondaryMove?.action === "ask_owner";
+  if (!hasAskOwner) return summary;
+  if (summary.includes(ASK_OWNER_EMAIL_NOTICE)) return summary;
+  const trimmed = summary.trim();
+  if (!trimmed) return ASK_OWNER_EMAIL_NOTICE;
+  const separator = /[.!?]$/.test(trimmed) ? " " : ". ";
+  return `${trimmed}${separator}${ASK_OWNER_EMAIL_NOTICE}`;
+}
+
+export function buildLimitCopyMessage(
+  refusal: LimitRefusal | null | undefined,
+  ctx?: Pick<LimitViewerContext, "plan">,
+): string {
+  if (!refusal) {
+    return "We hit a limit in MCPJam. Could you review our organization plan or credits so we can continue?";
+  }
+  if (refusal.code === "auto_topup_declined") {
+    return "Our MCPJam auto-reload card was declined and refills are paused. Could you update the billing card so we can keep running?";
+  }
+  if (refusal.category === "spend_budget") {
+    return "Our organization hit its MCPJam spend limit. Could you review the spend cap or contact MCPJam support so we can continue?";
+  }
+  if (refusal.code === "native_harness_trial_exhausted") {
+    return "Our organization used its free native harness runs in MCPJam. Could you upgrade our plan to Pro so we can keep using native harnesses?";
+  }
+  if (refusal.code === "ai_analysis_quota_exceeded") {
+    return "Our organization used today's 25 free AI analyses in MCPJam. Could you upgrade our plan to Pro for unlimited daily AI analysis?";
+  }
+  if (refusal.code === "generation_rate_limited") {
+    return "Our organization used today's 50 free test-case generations in MCPJam. Could you upgrade our plan to Pro for unlimited daily generations?";
+  }
+  if (refusal.category === "credits") {
+    return ctx?.plan === "free"
+      ? "Our organization ran out of free MCPJam credits. Could you upgrade our plan to Pro so we can continue?"
+      : "Our organization ran out of MCPJam credits. Could you add credits or update our plan so we can continue?";
+  }
+  return `We hit a limit in MCPJam (${refusal.title}). Could you review our organization plan or credits so we can continue?`;
+}
+
 function defaultLabelForAction(
   action: LimitRefusalAction,
   refusal: LimitRefusal,
@@ -232,11 +281,10 @@ function defaultLabelForAction(
     case "turn_on_auto_reload":
       return "Turn on auto-reload";
     case "raise_budget":
-      return "Open billing";
+      return "Contact support";
     case "view_usage":
       return "View usage";
     case "ask_owner":
-      if (refusal.category === "spend_budget") return "Request budget increase";
       if (ctx.plan === "free" || refusal.category === "plan_limit") {
         return "Request upgrade";
       }
@@ -248,7 +296,7 @@ function defaultLabelForAction(
     case "switch_harness":
       return "Switch to MCPJam Harness";
     case "sign_in":
-      return "Sign in";
+      return "Create free account";
     case "contact_support":
       return "Contact support";
     case "retry_after_wait":
@@ -320,6 +368,48 @@ function buildMove(
  * - Upgrade is always primary when paired with Buy credits.
  * - BYOK only in Playground.
  */
+function resolveMemberPresentation(
+  refusal: LimitRefusal,
+  ctx: LimitViewerContext,
+  options: {
+    title?: string;
+    tone?: "warning" | "error";
+    byok: boolean;
+    suppressDialog: boolean;
+    retryAfterMs?: number;
+    preferSwitchHarness?: boolean;
+  },
+): ResolvedLimitPresentation {
+  const askLabel =
+    ctx.plan === "free" || refusal.category === "plan_limit"
+      ? "Request upgrade"
+      : "Request credits";
+  const primaryMove = options.preferSwitchHarness
+    ? buildMove("switch_harness", refusal, ctx)
+    : buildMove("ask_owner", refusal, ctx, askLabel);
+  const secondaryMove = options.preferSwitchHarness
+    ? buildMove("ask_owner", refusal, ctx, askLabel)
+    : options.byok
+      ? buildMove("use_byok", refusal, ctx)
+      : buildMove("copy_message", refusal, ctx);
+  return {
+    tone: options.tone ?? "warning",
+    title: options.title ?? refusal.title,
+    whatHappened: withAskOwnerNotice(
+      refusal.summary,
+      primaryMove,
+      secondaryMove,
+    ),
+    primaryMove,
+    secondaryMove,
+    tertiaryLink: null,
+    ...(options.retryAfterMs !== undefined
+      ? { retryAfterMs: options.retryAfterMs }
+      : {}),
+    suppressDialog: options.suppressDialog,
+  };
+}
+
 export function resolveLimitPresentation(
   refusal: LimitRefusal,
   ctx: LimitViewerContext,
@@ -329,35 +419,28 @@ export function resolveLimitPresentation(
   const manager = isBillingManager(ctx.role);
   const byok = isByokEligible(ctx);
 
-  // Declined card: keep simple with single Update card CTA for managers.
+  // Declined card: headline "Auto-reload is paused" per the Decision Matrix.
   if (refusal.code === "auto_topup_declined") {
-    const primaryMove = manager
-      ? buildMove(
-          "update_card",
-          refusal,
-          ctx,
-          "Update card",
-          billingUrl(ctx),
-        )
-      : buildMove("ask_owner", refusal, ctx, "Notify owner");
-    const secondaryMove = !manager
-      ? byok
-        ? buildMove("use_byok", refusal, ctx)
-        : buildMove("copy_message", refusal, ctx)
-      : null;
+    if (!manager) {
+      return resolveMemberPresentation(refusal, ctx, {
+        title: "Auto-reload is paused",
+        tone: "error",
+        byok,
+        suppressDialog: false,
+      });
+    }
     return {
       tone: "error",
-      title: refusal.title,
+      title: "Auto-reload is paused",
       whatHappened: refusal.summary,
-      primaryMove,
-      secondaryMove,
+      primaryMove: buildMove("update_card", refusal, ctx, "Update card", billingUrl(ctx)),
+      secondaryMove: null,
       tertiaryLink: null,
       suppressDialog: false,
     };
   }
 
-  // Platform capacity / MCPJam OpenRouter 429 (BA-104) or transient rate limit (BA-102):
-  // Never offer paid CTAs.
+  // Platform capacity / transient rate limit: never offer paid CTAs.
   if (
     refusal.category === "platform_capacity" ||
     refusal.category === "rate_limit"
@@ -387,41 +470,28 @@ export function resolveLimitPresentation(
     };
   }
 
-  // Spend budget (BB-289): 2 CTAs aligned with billing patterns.
+  // Spend budget (API-configured cap): kept distinct from credits exhaustion
+  // so an org with a cap set never reads "Out of MCPJam credits".
   if (refusal.category === "spend_budget") {
-    if (manager) {
-      return {
-        tone: "warning",
-        title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove(
-          "raise_budget",
-          refusal,
-          ctx,
-          "Open billing",
-          billingUrl(ctx),
-        ),
-        secondaryMove: byok
-          ? buildMove("use_byok", refusal, ctx)
-          : buildMove(
-              "view_usage",
-              refusal,
-              ctx,
-              "View usage",
-              billingUrl(ctx),
-            ),
-        tertiaryLink: null,
+    const capTitle =
+      refusal.title && !/out of mcpjam credits/i.test(refusal.title)
+        ? refusal.title
+        : "Organization spend limit reached";
+    if (!manager) {
+      return resolveMemberPresentation(refusal, ctx, {
+        title: capTitle,
+        byok,
         suppressDialog: false,
-      };
+      });
     }
     return {
       tone: "warning",
-      title: refusal.title,
+      title: capTitle,
       whatHappened: refusal.summary,
-      primaryMove: buildMove("ask_owner", refusal, ctx),
+      primaryMove: buildMove("contact_support", refusal, ctx),
       secondaryMove: byok
         ? buildMove("use_byok", refusal, ctx)
-        : buildMove("copy_message", refusal, ctx),
+        : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx)),
       tertiaryLink: null,
       suppressDialog: false,
     };
@@ -434,203 +504,147 @@ export function resolveLimitPresentation(
         tone: "warning",
         title: refusal.title,
         whatHappened: refusal.summary,
-        primaryMove: buildMove("sign_in", refusal, ctx),
-        secondaryMove: null,
+        primaryMove: buildMove("sign_in", refusal, ctx, "Create free account"),
+        secondaryMove: buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
         tertiaryLink: null,
         suppressDialog,
       };
     }
 
     if (ctx.plan === "enterprise") {
+      if (!manager) {
+        return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
+      }
       return {
         tone: "warning",
         title: refusal.title,
         whatHappened: refusal.summary,
         primaryMove: buildMove("contact_support", refusal, ctx),
-        secondaryMove: buildMove(
-          "view_usage",
-          refusal,
-          ctx,
-          "View usage",
-          billingUrl(ctx),
-        ),
+        secondaryMove: buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx)),
         tertiaryLink: null,
         suppressDialog,
       };
     }
 
-    // Free org
     if (ctx.plan === "free") {
-      if (ctx.role === "owner") {
-        return {
-          tone: "warning",
-          title: refusal.title,
-          whatHappened: refusal.summary,
-          primaryMove: buildMove(
-            "upgrade_plan",
-            refusal,
-            ctx,
-            "Upgrade to Pro",
-            "/upgrade?plan=pro",
-          ),
-          secondaryMove: byok
-            ? buildMove("use_byok", refusal, ctx)
-            : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
-          tertiaryLink: null,
-          suppressDialog,
-        };
+      if (ctx.role !== "owner") {
+        return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
       }
       return {
         tone: "warning",
         title: refusal.title,
         whatHappened: refusal.summary,
-        primaryMove: buildMove("ask_owner", refusal, ctx, "Request upgrade"),
+        primaryMove: buildMove("upgrade_plan", refusal, ctx, "Upgrade to Pro", "/upgrade?plan=pro"),
         secondaryMove: byok
           ? buildMove("use_byok", refusal, ctx)
-          : buildMove("copy_message", refusal, ctx),
+          : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
         tertiaryLink: null,
         suppressDialog,
       };
     }
 
-    // Pro org
+    if (!manager) {
+      return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
+    }
+
+    const canTopUp = ctx.topUpEligible ?? true;
     if (ctx.plan === "pro") {
-      if (manager) {
-        const canTopUp = ctx.topUpEligible ?? true;
-        // Upgrade is always primary when paired with Buy credits.
-        const primaryMove = buildMove(
-          "upgrade_plan",
-          refusal,
-          ctx,
-          "Upgrade to Team",
-          "/upgrade?plan=team",
-        );
-        const secondaryMove = canTopUp
-          ? buildMove(
-              "buy_credits",
-              refusal,
-              ctx,
-              "Buy credits",
-              topUpUrl(ctx),
-            )
-          : byok
-            ? buildMove("use_byok", refusal, ctx)
-            : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx));
-        const tertiaryLink =
-          canTopUp && ctx.autoReloadOffOnRepeatCycle
-            ? buildMove(
-                "turn_on_auto_reload",
-                refusal,
-                ctx,
-                "Or turn on auto-reload with a monthly limit",
-                billingUrl(ctx),
-              )
-            : null;
-        return {
-          tone: "warning",
-          title: refusal.title,
-          whatHappened: refusal.summary,
-          primaryMove,
-          secondaryMove,
-          tertiaryLink,
-          suppressDialog,
-        };
-      }
-      return {
-        tone: "warning",
-        title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove("ask_owner", refusal, ctx, "Request credits"),
-        secondaryMove: byok
+      const primaryMove = buildMove("upgrade_plan", refusal, ctx, "Upgrade to Team", "/upgrade?plan=team");
+      const secondaryMove = canTopUp
+        ? buildMove("buy_credits", refusal, ctx, "Buy credits", topUpUrl(ctx))
+        : byok
           ? buildMove("use_byok", refusal, ctx)
-          : buildMove("copy_message", refusal, ctx),
-        tertiaryLink: null,
-        suppressDialog,
-      };
-    }
-
-    // Team org
-    if (manager) {
-      const canTopUp = ctx.topUpEligible ?? true;
-      const primaryMove = canTopUp
-        ? buildMove(
-            "buy_credits",
-            refusal,
-            ctx,
-            "Buy credits",
-            topUpUrl(ctx),
-          )
-        : buildMove(
-            "view_usage",
-            refusal,
-            ctx,
-            "View usage",
-            billingUrl(ctx),
-          );
-      const secondaryMove =
-        canTopUp && (ctx.autoReloadOff || ctx.autoReloadOffOnRepeatCycle)
-          ? buildMove(
-              "turn_on_auto_reload",
-              refusal,
-              ctx,
-              "Turn on auto-reload",
-              billingUrl(ctx),
-            )
-          : byok
-            ? buildMove("use_byok", refusal, ctx)
-            : buildMove(
-                "view_usage",
-                refusal,
-                ctx,
-                "View usage",
-                billingUrl(ctx),
-              );
+          : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx));
+      const tertiaryLink =
+        canTopUp && ctx.autoReloadOffOnRepeatCycle
+          ? buildMove("turn_on_auto_reload", refusal, ctx, "Or turn on auto-reload with a monthly limit", billingUrl(ctx))
+          : null;
       return {
         tone: "warning",
         title: refusal.title,
         whatHappened: refusal.summary,
         primaryMove,
         secondaryMove,
-        tertiaryLink: null,
+        tertiaryLink,
         suppressDialog,
       };
     }
 
+    // Team org manager
+    const primaryMove = canTopUp
+      ? buildMove("buy_credits", refusal, ctx, "Buy credits", topUpUrl(ctx))
+      : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
+    const secondaryMove =
+      canTopUp && (ctx.autoReloadOff || ctx.autoReloadOffOnRepeatCycle)
+        ? buildMove("turn_on_auto_reload", refusal, ctx, "Turn on auto-reload", billingUrl(ctx))
+        : byok
+          ? buildMove("use_byok", refusal, ctx)
+          : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
     return {
       tone: "warning",
       title: refusal.title,
       whatHappened: refusal.summary,
-      primaryMove: buildMove("ask_owner", refusal, ctx, "Request credits"),
-      secondaryMove: byok
-        ? buildMove("use_byok", refusal, ctx)
-        : buildMove("copy_message", refusal, ctx),
+      primaryMove,
+      secondaryMove,
       tertiaryLink: null,
       suppressDialog,
     };
   }
 
-  // Plan limits (BA-100: native harness trial, generation quota, etc.)
-  let primaryAction: LimitRefusalAction =
-    refusal.recovery.primaryAction === "upgrade_plan" && !manager
-      ? "ask_owner"
-      : refusal.recovery.primaryAction;
-  if (primaryAction === "use_byok" && !byok) {
-    primaryAction = manager ? "upgrade_plan" : "ask_owner";
+  // Plan limits (native harness trial, generation quota, daily AI analysis).
+  if (ctx.plan === "guest" || ctx.role === "guest") {
+    return {
+      tone: "warning",
+      title: refusal.title,
+      whatHappened: refusal.summary,
+      primaryMove: buildMove("sign_in", refusal, ctx, "Create free account"),
+      secondaryMove: buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
+      tertiaryLink: null,
+      retryAfterMs,
+      suppressDialog: false,
+    };
   }
+
+  const hasSwitchHarness = refusal.recovery.secondaryAction === "switch_harness";
+
+  if (!manager) {
+    return resolveMemberPresentation(refusal, ctx, {
+      byok: false,
+      suppressDialog: false,
+      retryAfterMs,
+      preferSwitchHarness: hasSwitchHarness,
+    });
+  }
+
+  if (ctx.plan === "enterprise" || ctx.plan === "team") {
+    return {
+      tone: "warning",
+      title: refusal.title,
+      whatHappened: refusal.summary,
+      primaryMove: hasSwitchHarness && ctx.plan === "team"
+        ? buildMove("switch_harness", refusal, ctx)
+        : buildMove("contact_support", refusal, ctx),
+      secondaryMove:
+        hasSwitchHarness && ctx.plan === "enterprise"
+          ? buildMove("switch_harness", refusal, ctx)
+          : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx)),
+      tertiaryLink: null,
+      retryAfterMs,
+      suppressDialog: false,
+    };
+  }
+
+  let primaryAction: LimitRefusalAction = refusal.recovery.primaryAction;
+  if (primaryAction === "use_byok" && !byok) primaryAction = "upgrade_plan";
 
   let secondaryAction: LimitRefusalAction | undefined =
-    refusal.recovery.secondaryAction ??
-    (manager ? "see_plans" : "copy_message");
-  if (secondaryAction === "use_byok" && !byok) {
-    secondaryAction = manager ? "see_plans" : "copy_message";
-  }
+    refusal.recovery.secondaryAction ?? "see_plans";
+  if (secondaryAction === "use_byok" && !byok) secondaryAction = "see_plans";
 
-  const fallbackUrlForAction = (
-    action: LimitRefusalAction,
-  ): string | undefined => {
+  const fallbackUrlForAction = (action: LimitRefusalAction): string | undefined => {
     switch (action) {
       case "upgrade_plan":
-        return "/upgrade";
+        return ctx.plan === "pro" ? "/upgrade?plan=team" : "/upgrade?plan=pro";
       case "see_plans":
         return plansUrl(ctx);
       case "buy_credits":
@@ -645,27 +659,18 @@ export function resolveLimitPresentation(
     }
   };
 
+  const primaryMove = buildMove(primaryAction, refusal, ctx, undefined, fallbackUrlForAction(primaryAction));
+  const secondaryMove =
+    secondaryAction && secondaryAction !== primaryAction
+      ? buildMove(secondaryAction, refusal, ctx, undefined, fallbackUrlForAction(secondaryAction))
+      : null;
+
   return {
     tone: "warning",
     title: refusal.title,
-    whatHappened: refusal.summary,
-    primaryMove: buildMove(
-      primaryAction,
-      refusal,
-      ctx,
-      undefined,
-      fallbackUrlForAction(primaryAction),
-    ),
-    secondaryMove:
-      secondaryAction && secondaryAction !== primaryAction
-        ? buildMove(
-            secondaryAction,
-            refusal,
-            ctx,
-            undefined,
-            fallbackUrlForAction(secondaryAction),
-          )
-        : null,
+    whatHappened: withAskOwnerNotice(refusal.summary, primaryMove, secondaryMove),
+    primaryMove,
+    secondaryMove,
     tertiaryLink: null,
     retryAfterMs,
     suppressDialog: false,
