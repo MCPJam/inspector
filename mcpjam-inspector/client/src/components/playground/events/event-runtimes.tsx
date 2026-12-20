@@ -21,6 +21,7 @@ import { useRuntime } from "./PlaygroundEventsProvider";
 import { EventSourceProvider } from "./event-source";
 import { createEventAgentToolExecutor } from "./event-agent-tools";
 import { chatOffersEventAgentTools } from "./agent-tools-gate";
+import { EventLeaveGuard, EventSwitch, hasResponses, useForgetClosedPanes, useConfirmEventSwitch } from "./event-return";
 import { eventAgent } from "./event-agent-bridge";
 
 type Runtime = ReturnType<typeof useRuntime>;
@@ -101,11 +102,18 @@ export function PlaygroundEventsProvider({
   const replaying = useComparePaneStore((state) => state.replaying);
   const hideSingle = replaying || panes.length > 0;
   const lastSingle = useRef(target);
+  const lastPanes = useRef(panes);
+  const forgetClosed = useForgetClosedPanes();
   useLayoutEffect(() => {
     if (!hideSingle) lastSingle.current = target;
+    forgetClosed(target.projectId, lastPanes.current, panes);
+    lastPanes.current = panes;
   });
   const singleTarget = hideSingle ? lastSingle.current : target;
   const [store] = useState(createRuntimes);
+  const { actions, dialog } = useConfirmEventSwitch(store.getState, target.projectId);
+  const active = useStore(store, (state) => Object.values(state).some(hasResponses));
+  const paused = useStore(store, (state) => Object.values(state).some((r) => r?.listener && r.bindings.some((b) => b.pausedInChat)));
   const hosted = isHostedMode();
   const local = hosted ? [] : panes.filter((pane) => !pane.environmentId);
   const managed = hosted ? panes : panes.filter((pane) => pane.environmentId);
@@ -160,7 +168,9 @@ export function PlaygroundEventsProvider({
     <Context.Provider value={store}>
       {group(local, false)}
       {group(managed, true)}
-      {children}
+      {dialog}
+      {(active || paused) && <EventLeaveGuard active={active} get={store.getState} />}
+      <EventSwitch.Provider value={actions}>{children}</EventSwitch.Provider>
     </Context.Provider>
   );
 }

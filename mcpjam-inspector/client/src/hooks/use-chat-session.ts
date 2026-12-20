@@ -7875,7 +7875,7 @@ export function useChatSession(
         (disableForAuthentication
           ? "Sign in to send messages in this chat."
           : stoppingHarness || stopFailed
-            ? "Check that the previous turn stopped before sending another message."
+            ? "Check that the previous reply stopped before sending another message."
             : orgPolicyPending || isAuthLoading || authHeadersNotReady || hostedContextNotReady
               ? "Wait for this chat to finish loading."
               : orgPolicyBlocksSend
