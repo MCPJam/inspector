@@ -70,7 +70,8 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"$defs"');
   });
 
-  it("shows the output schema as JSON under the input schema", () => {
+  it("shows output properties below the input table and keeps raw JSON available", async () => {
+    const user = userEvent.setup();
     render(
       <ServerToolsTableInspectorContent
         toolsData={makeToolsData([
@@ -83,6 +84,7 @@ describe("ServerToolsTableInspectorContent", () => {
               type: "object",
               properties: {
                 matches: { type: "array", items: { type: "string" } },
+                cursor: { type: "string" },
               },
               required: ["matches"],
             },
@@ -98,10 +100,27 @@ describe("ServerToolsTableInspectorContent", () => {
     ).toBeTruthy();
     expect(
       screen.getAllByRole("columnheader", { name: "Parameter" }),
-    ).toHaveLength(1);
-    expect(screen.queryByText("Raw output schema")).not.toBeInTheDocument();
+    ).toHaveLength(2);
+    expect(screen.getByRole("row", { name: "matches array Yes" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "cursor string No" })).toBeVisible();
+
+    await user.click(screen.getByText("Raw output schema"));
     expect(screen.getByTestId("raw-output-schema")).toHaveTextContent(
       '"matches"',
+    );
+  });
+
+  it.each([
+    { type: "array", items: { type: "string" } },
+    { type: "string" },
+    { type: "object", properties: {} },
+  ])("shows raw JSON directly for a $type output without fields", (schema) => {
+    render(<SchemaSummary schema={schema} kind="output" />);
+
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByTestId("raw-output-schema")).toBeVisible();
+    expect(screen.getByTestId("raw-output-schema")).toHaveTextContent(
+      `"type": "${schema.type}"`,
     );
   });
 

@@ -78,7 +78,6 @@ export function SchemaSummary({
   kind = "input",
 }: {
   schema: unknown;
-  /** Output schema is raw JSON. Its root is not always an object, so it has no parameter table. */
   kind?: keyof typeof SCHEMA_COPY;
 }) {
   const copy = SCHEMA_COPY[kind];
@@ -91,7 +90,10 @@ export function SchemaSummary({
     );
   }
 
-  if (kind === "output") {
+  if (
+    kind === "output" &&
+    (schema.type !== "object" || !hasEntries(schema.properties))
+  ) {
     return (
       <div className="space-y-3">
         <h3 className="text-sm font-medium">{copy.title}</h3>
