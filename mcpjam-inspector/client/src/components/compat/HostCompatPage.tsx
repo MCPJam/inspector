@@ -2,6 +2,7 @@ import { Boxes } from "lucide-react";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import type { ServerWithName } from "@/state/app-types";
 import { useServerToolsData } from "@/lib/host-compat/use-host-compat";
+import { ConformanceGate } from "@/components/compat/ConformanceGate";
 import { HostCompatContent } from "@/components/compat/HostCompatContent";
 import { HostCompatMatrix } from "@/components/compat/HostCompatMatrix";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -111,6 +112,7 @@ export function HostCompatPage({
           <h2 className="mb-1.5 text-sm font-medium text-foreground">
             {detailServer.name}
           </h2>
+          <ConformanceGate server={detailServer} location="compat_page" />
           <HostCompatContent
             server={detailServer}
             toolsData={toolsState.data}
