@@ -100,12 +100,18 @@ it("folds only embedded content and keeps search, copy and toggles lossless", as
     dialog.getByLabelText("Collapse HTML at root.nested.0.html"),
   );
   expect(region).not.toHaveTextContent("searchable");
+  expect(dialog.queryByText("Expand all")).toBeNull();
+  await user.click(dialog.getByText("Collapse all"));
+  expect(dialog.queryByText("Collapse all")).toBeNull();
   await user.click(dialog.getByText("Expand all"));
   for (const text of Object.values(data.nested[0]))
     expect(region).toHaveTextContent(text);
   await user.click(dialog.getByText("Collapse all"));
   await user.click(dialog.getByLabelText("Toggle root"));
+  expect(dialog.getByText("Collapse all")).toBeVisible();
   expect(region).not.toHaveTextContent("searchable");
+  await user.click(dialog.getByLabelText("Toggle root"));
+  expect(dialog.getByText("Expand all")).toBeVisible();
 });
 
 it.each([true, false])(

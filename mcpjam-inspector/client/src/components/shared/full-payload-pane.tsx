@@ -2,7 +2,10 @@ import {
   PayloadStringFolds,
   usePayloadStringFolds,
 } from "@/components/ui/json-editor/payload-string";
-import { useJsonTreeState } from "@/components/ui/json-editor/use-json-tree-state";
+import {
+  getCollapsiblePaths,
+  hasJsonChildren,
+} from "@/components/ui/json-editor/use-json-tree-state";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
@@ -35,7 +38,8 @@ export function FullPayloadPane({
   hasPayload: boolean;
   tree?: boolean;
 }) {
-  const { collapsedPaths, expandAll, collapseAll } = useJsonTreeState();
+  const [collapsedPaths, setCollapsedPaths] = useState(() => new Set<string>());
+  const collapsed = collapsedPaths.has("root");
   const stringFolds = usePayloadStringFolds();
   const [copyFailed, setCopyFailed] = useState(false);
   const [search, setSearch] = useState({ source, query: "", index: 0 });
@@ -138,29 +142,18 @@ export function FullPayloadPane({
             </Button>
           </>
         )}
-        {tree && !query.trim() && (
-          <>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                expandAll();
-                stringFolds.setAll(false);
-              }}
-            >
-              Expand all
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                collapseAll(value);
-                stringFolds.setAll(true);
-              }}
-            >
-              Collapse all
-            </Button>
-          </>
+        {tree && !query.trim() && hasJsonChildren(value) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setCollapsedPaths(new Set(collapsed ? [] : getCollapsiblePaths(value)));
+              stringFolds.setAll(!collapsed);
+            }}
+          >
+            {collapsed ? "Expand all" : "Collapse all"}
+          </Button>
         )}
         {hasPayload ? (
           <CopyValueButton
@@ -192,6 +185,7 @@ export function FullPayloadPane({
             <JsonEditor
               allowMaximize={!tree}
               collapsedPaths={collapsedPaths}
+              onCollapseChange={setCollapsedPaths}
               value={value}
               viewOnly
               showLineNumbers
