@@ -88,15 +88,20 @@ export const FORBIDDEN = {
     // Each creates its store when it loads, except ALLOWED's.
     "@/stores/**",
     // Module-level zustand stores elsewhere on these graphs:
-    "@/components/elicitation/composer-form-store",
     "@/components/chat-v2/thread/mcp-apps/widget-surface-store",
     "@/lib/auth-challenge-chat",
     "@/lib/auth-challenge-lifecycle",
     "@/lib/webmcp/ask-user-store",
   ],
 };
-/** Stores a provider creates per page, which the run page already mounts. */
-export const ALLOWED = ["@/stores/preferences/**"];
+/**
+ * Stores a provider creates per page: preferences, which the run page
+ * already mounts, and page stores (`definePageStore`).
+ */
+export const ALLOWED = [
+  "@/stores/preferences/**",
+  "@/stores/model-picker-intent-store",
+];
 
 /**
  * The only modules (`@/` paths) that may import `playground-tools/**`, so a

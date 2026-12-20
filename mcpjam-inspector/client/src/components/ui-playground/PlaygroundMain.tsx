@@ -69,7 +69,7 @@ import {
   OwnedPluginFormHost,
 } from "@/components/elicitation/OwnedPluginFormHost";
 import { TakeoverFormSlot } from "@/components/elicitation/TakeoverFormSlot";
-import { cancelComposerForms } from "@/components/elicitation/composer-form-store";
+import { useComposerFormStore } from "@/components/elicitation/composer-form-store";
 import { shouldUseOwnedExtensionModelRoute } from "@/components/host-workspace/model-route";
 import {
   displayBehaviorForHost,
@@ -3204,11 +3204,12 @@ export function PlaygroundMain({
   const extensionFormWorkspaceRef = useRef<string | null>(null);
   extensionFormWorkspaceRef.current =
     extensionScope?.pluginWorkspace.workspaceId ?? null;
+  const cancelComposerForms = useComposerFormStore((s) => s.cancelForms);
   const stopActiveChat = useCallback(() => {
     const workspaceId = extensionFormWorkspaceRef.current;
     if (workspaceId) cancelComposerForms(workspaceId);
     stopChatTurn();
-  }, [stopChatTurn]);
+  }, [cancelComposerForms, stopChatTurn]);
 
   // Composer onboarding: typewriter effect, guided input, submit gating, NUX CTA
   const composer = useComposerOnboarding({
@@ -4783,6 +4784,7 @@ export function PlaygroundMain({
     },
     [
       activeHistorySessionId,
+      cancelComposerForms,
       chatSessionId,
       convexProjectId,
       detachHistorySession,

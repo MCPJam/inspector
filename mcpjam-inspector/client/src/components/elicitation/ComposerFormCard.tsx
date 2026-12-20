@@ -21,11 +21,7 @@ import {
 } from "../schema-form/PluginFormFields";
 import { PluginServerIcon } from "../chat-v2/chat-input/plugin-server-icon";
 import type { UnsupportedPluginForm } from "./form-diagnostics";
-import {
-  clearComposerFormDraft,
-  readComposerFormDraft,
-  writeComposerFormDraft,
-} from "./composer-form-store";
+import { useComposerFormsApi } from "./composer-form-store";
 import {
   serverDisplayName,
   usePluginIconDirectory,
@@ -211,9 +207,10 @@ export function ComposerFormCard({
 }) {
   // A pending form stays with its chat: answers typed before switching away
   // come back with the card.
+  const composerForms = useComposerFormsApi();
   const [schemaKey] = useState(() => (plan ? JSON.stringify(plan.schema) : ""));
   const [draft] = useState(() =>
-    plan ? readComposerFormDraft(requestId, schemaKey) : undefined,
+    plan ? composerForms.getState().readDraft(requestId, schemaKey) : undefined,
   );
   const [values, setValues] = useState<Record<string, unknown>>(() =>
     draft
@@ -246,13 +243,13 @@ export function ComposerFormCard({
 
   useEffect(() => {
     if (!plan || answered) return;
-    writeComposerFormDraft(requestId, {
+    composerForms.getState().writeDraft(requestId, {
       schema: schemaKey,
       values,
       step,
       skipped: [...skipped],
     });
-  }, [plan, answered, requestId, schemaKey, values, step, skipped]);
+  }, [composerForms, plan, answered, requestId, schemaKey, values, step, skipped]);
 
   const fields = plan?.fields ?? [];
   const total = fields.length;
@@ -270,7 +267,7 @@ export function ComposerFormCard({
     setFailure(undefined);
     try {
       await onRespond(action, content);
-      clearComposerFormDraft(requestId);
+      composerForms.getState().clearDraft(requestId);
       if (mounted.current) setAnswered(true);
     } catch (error) {
       // The card keeps every answer and its step, so the same send can be

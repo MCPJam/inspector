@@ -54,7 +54,10 @@ import {
 } from "@/components/chat-v2/shared/available-models";
 import { modelRowKey } from "@/components/chat-v2/shared/model-selection";
 import { loadLastOwnProviderModelId } from "@/lib/selected-model-storage";
-import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import {
+  useModelPickerIntentApi,
+  useModelPickerIntentStore,
+} from "@/stores/model-picker-intent-store";
 import {
   applyHarnessModelLocks,
   isNoRunnableHarnessModel,
@@ -483,10 +486,11 @@ export function ModelSelector({
   const modelPickerNonce = useModelPickerIntentStore((state) =>
     respondToProviderTabIntent ? state.openModelPickerNonce : 0,
   );
+  const modelPickerIntent = useModelPickerIntentApi();
   // Starts at the current nonce so a picker mounted later never opens for a
   // request made before it existed.
   const handledModelPickerNonceRef = useRef(
-    useModelPickerIntentStore.getState().openModelPickerNonce,
+    modelPickerIntent.getState().openModelPickerNonce,
   );
 
   useEffect(() => {
@@ -755,8 +759,8 @@ export function ModelSelector({
   // registering adds no subscription and no re-render.
   useEffect(() => {
     if (!respondToProviderTabIntent) return;
-    return useModelPickerIntentStore.getState().registerProvidersTabResponder();
-  }, [respondToProviderTabIntent]);
+    return modelPickerIntent.getState().registerProvidersTabResponder();
+  }, [modelPickerIntent, respondToProviderTabIntent]);
 
   // React to the global "open Your providers tab" intent (out-of-credits
   // BYOK). Only the opted-in instance subscribes to a live nonce; others read

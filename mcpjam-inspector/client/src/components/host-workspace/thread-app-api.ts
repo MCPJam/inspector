@@ -12,6 +12,7 @@ import type {
   ClientPageServices,
 } from "@/components/client-workspace/client-page-services";
 import type { FetchWidgetContentResponse } from "@mcpjam/widget-react";
+import type { ComposerForms } from "@/components/elicitation/composer-form-store";
 import type { PluginWorkspaceDescriptor } from "@/shared/plugin-workspace";
 import {
   pluginIconMetadataSchema,
@@ -578,6 +579,8 @@ export function createThreadAppApi(
       handle: ThreadAppHandle,
       signal: AbortSignal,
       approve: ApproveAppTool,
+      /** The page's composer forms, where a legacy form it asks for waits. */
+      composerForms: ComposerForms,
       call?: { name: string; arguments: Record<string, unknown> },
       onInputPending?: (pending: boolean) => void,
     ): Promise<ThreadAppToolResult> => {
@@ -599,6 +602,7 @@ export function createThreadAppApi(
         },
         (authorization) => {
           const stop = watchOwnedLegacyInput(
+            composerForms,
             handle.serverId ? {
               projectId: scope.projectId,
               workspaceId: scope.pluginWorkspace.workspaceId,

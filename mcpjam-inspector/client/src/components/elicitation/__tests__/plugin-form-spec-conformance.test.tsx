@@ -40,9 +40,10 @@ import {
   __resetHostedMrtrHostElection,
 } from "../HostedMrtrHost";
 import {
-  __resetComposerFormStore,
-  registerComposerSlot,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
 import {
   compileComposerForm,
   logComposerFormDiagnostics,
@@ -54,6 +55,9 @@ import {
   compilePluginForm,
   type PluginFormProfile,
 } from "@/shared/plugin-extensions/form-plan";
+
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 const profile: PluginFormProfile = {
   fileResources: true,
@@ -86,7 +90,6 @@ const finish = () =>
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
 beforeEach(() => {
-  __resetComposerFormStore();
   useTrafficLogStore.getState().clear();
 });
 

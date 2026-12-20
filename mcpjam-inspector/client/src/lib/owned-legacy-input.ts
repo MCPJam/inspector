@@ -1,4 +1,4 @@
-import { useComposerFormStore } from "@/components/elicitation/composer-form-store";
+import type { ComposerForms } from "@/components/elicitation/composer-form-store";
 import type { PluginFormOperation } from "@/shared/plugin-form-services";
 import {
   ownLegacyFormAnswers,
@@ -12,6 +12,8 @@ import {
  * the POST's outcome, nothing when it succeeded, else the error.
  */
 export function watchOwnedLegacyInput(
+  /** The page's composer forms, where this POST's form waits. */
+  forms: ComposerForms,
   operation: LegacyFormOperation | undefined,
   signal: AbortSignal,
   notify?: (pending: boolean) => void,
@@ -28,7 +30,7 @@ export function watchOwnedLegacyInput(
   let closed = false;
   const update = () => {
     clearTimeout(timer);
-    const expires = useComposerFormStore
+    const expires = forms
       .getState()
       .forms.map((form) => form.operation)
       .filter(
@@ -49,7 +51,7 @@ export function watchOwnedLegacyInput(
         Math.max(1, Math.min(...expires) - Date.now()),
       );
   };
-  const unsubscribe = useComposerFormStore.subscribe(update);
+  const unsubscribe = forms.subscribe(update);
   const stop = (error?: unknown) => {
     if (closed) return;
     closed = true;
