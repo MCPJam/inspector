@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { Input } from "@mcpjam/design-system/input";
@@ -37,14 +38,17 @@ const MANAGED_FIELDS: Record<EventsDeliveryModeView, string[]> = {
 
 export function EventJsonEditor({
   label,
+  showLabel = false,
   value,
   onChange,
 }: {
   label: string;
+  showLabel?: boolean;
   value: string;
   onChange: (value: string) => void;
 }) {
-  return (
+  const field = useRef<HTMLDivElement>(null);
+  const editor = (
     <JsonEditor
       mode="edit"
       ariaLabel={label}
@@ -56,6 +60,19 @@ export function EventJsonEditor({
       wrapLongLinesInEdit
       className="border border-input focus-within:ring-1 focus-within:ring-ring"
     />
+  );
+  if (!showLabel) return editor;
+
+  // CodeMirror uses a contenteditable div, so htmlFor cannot focus it.
+  function focusEditor() {
+    field.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+  }
+
+  return (
+    <div ref={field} className="contents">
+      <Label onClick={focusEditor}>{label}</Label>
+      {editor}
+    </div>
   );
 }
 

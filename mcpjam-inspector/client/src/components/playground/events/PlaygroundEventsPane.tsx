@@ -206,14 +206,12 @@ function BindingDialog({
           </DialogDescription>
         </DialogHeader>
         {mode === "test" ? (
-          <>
-            <Label>Test event data</Label>
-            <EventJsonEditor
-              label="Test event data"
-              value={value}
-              onChange={setValue}
-            />
-          </>
+          <EventJsonEditor
+            label="Test event data"
+            showLabel
+            value={value}
+            onChange={setValue}
+          />
         ) : (
           <>
             <Label htmlFor="event-value">Instructions</Label>
