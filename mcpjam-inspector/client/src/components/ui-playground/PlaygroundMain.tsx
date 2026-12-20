@@ -10,7 +10,7 @@ import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { useEventSwitch } from "@/components/playground/events/event-return";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
-import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import { capturesModelDispatch, HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import {
   hasComparisonAuthRecoveryRequest,
   markComparisonColumnSettled,
@@ -85,6 +85,8 @@ import {
   useOwnedModelAppWorkspace,
 } from "@/components/host-workspace/OwnedModelApp";
 import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import type { PlaygroundToolsHandle } from "@/components/playground-tools/playground-tools-handle";
 import { useThreadAppWorkspace } from "@/components/host-workspace/ThreadAppPanel";
 import {
   dismissRail,
@@ -189,7 +191,7 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
@@ -721,6 +723,8 @@ interface PlaygroundMainProps {
    * Playground itself and on the eval preview.
    */
   tester?: TesterChatRules;
+  /** The surface's Playground tools; without it the chat shows none. */
+  devtools?: PlaygroundToolsHandle;
   /**
    * One chat even when the project saved a comparison lineup. Record in the
    * steps editor reads one transcript, and only this chat carries its recorder.
@@ -810,6 +814,7 @@ export function PlaygroundMain({
   recorder,
   syncConversationToUrl = false,
   tester,
+  devtools,
   singleChat = false,
 }: PlaygroundMainProps) {
   const { signUp, user: compareAuthUser } = useInspectorAuth();
@@ -1557,7 +1562,7 @@ export function PlaygroundMain({
   });
   const rawActorId = isSignedInMember && !isConvexAuthLoading
     ? currentUserForSender?._id : undefined;
-  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+  const claudeRawScope = !tester && capturesModelDispatch(previewedHarnessId)
     ? claudeRawViewer({
         actorId: rawActorId,
         projectId: convexProjectId,
@@ -8710,8 +8715,10 @@ export function PlaygroundMain({
   // Parts of the thread that show a policy refusal (the web search tool
   // card) read who is reading it, and the fix, from here.
   return (
-    <OrgAiRefusalHandoffProvider value={refusalHandoff}>
-      <CompareElicitationQueue>{surface}</CompareElicitationQueue>
-    </OrgAiRefusalHandoffProvider>
+    <ClientPageDevtoolsProvider value={devtools}>
+      <OrgAiRefusalHandoffProvider value={refusalHandoff}>
+        <CompareElicitationQueue>{surface}</CompareElicitationQueue>
+      </OrgAiRefusalHandoffProvider>
+    </ClientPageDevtoolsProvider>
   );
 }

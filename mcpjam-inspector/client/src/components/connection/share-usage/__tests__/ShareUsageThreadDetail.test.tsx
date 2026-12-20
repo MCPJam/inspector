@@ -16,6 +16,11 @@ import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/t
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { SAVED_CONVERSATION_LOAD_ERROR } from "@/components/evals/turn-trace-spans";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+
+// The trace viewer gives a saved chat's tool cards a replay's review tools.
+const ReplayTools = withDevtools(createPlaygroundTools("replays"));
 
 vi.mock("@/lib/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/config")>()),
@@ -692,6 +697,7 @@ describe("ShareUsageThreadDetail", () => {
           <ToolPart part={echo} />
         </TooltipProvider>
       </PreferencesStoreProvider>,
+      { wrapper: ReplayTools },
     );
     await userEvent.click(screen.getByRole("button", { name: /echo/i }));
     expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
@@ -1935,4 +1941,42 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
       screen.queryByRole("button", { name: /continue/i }),
     ).not.toBeInTheDocument();
   });
+
+  it.each([false, true])(
+    "shows a saved cancellation (with transcript: %s)",
+    async (hasTranscript) => {
+      mockThreadState.runAttemptErrorCode = "canceled";
+      mockThreadState.runAttemptErrorMessage = "Run canceled.";
+      mockThreadState.messageCount = hasTranscript ? 1 : 0;
+      if (hasTranscript) {
+        mockAdaptTraceToUiMessages.mockReturnValue({
+          messages: [
+            {
+              id: "prompt-1",
+              role: "user",
+              parts: [{ type: "text", text: "Saved prompt" }],
+            },
+          ],
+          toolRenderOverrides: {},
+        });
+      }
+      render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+      expect(await screen.findByText("Canceled · Not graded")).toBeVisible();
+      const emptyState = screen.queryByText(
+        "No messages to display for this canceled session.",
+      );
+      if (hasTranscript) expect(emptyState).toBeNull();
+      else expect(emptyState).toBeVisible();
+      expect(screen.queryByTestId("swarm-session-attempt-failure")).toBeNull();
+      expect(screen.queryByTestId("swarm-session-not-run-reason")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Grade" })).toBeNull();
+      if (hasTranscript) {
+        fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+        expect(mockTraceViewer).toHaveBeenCalledWith(
+          expect.objectContaining({ forcedViewMode: "raw" }),
+        );
+      }
+    },
+  );
 });

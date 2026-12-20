@@ -33,13 +33,17 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function fixture(runId = "run", onCapacityWait?: (ms: number) => void) {
+function fixture(
+  runId = "run",
+  organizationId = "org",
+  lane = createAdmissionLine(2).join(),
+  onCapacityWait?: (ms: number) => void,
+) {
   const client = new ConvexHttpClient("https://example.convex.cloud");
   const writes = vi.spyOn(client, "action").mockResolvedValue(null);
-  const lane = createAdmissionLine(2).join();
   const controller = new AbortController();
   const clock = withDeadline(controller.signal, 100, "iteration");
-  const admission = caseAdmission(lane);
+  const admission = caseAdmission(lane, organizationId);
   const launch = () =>
     lane.admit(() =>
       admitSandbox(
@@ -70,11 +74,37 @@ it("preserves only the unused startup budget across a long capacity queue", asyn
   for (let i = 0; i < 4; i++) fetch.mockImplementationOnce(async () => full());
   vi.stubGlobal("fetch", fetch);
   let deadline = Date.now() + 2_000;
-  const { launch, clock } = fixture("run", ms => { deadline += ms; });
+  const { launch, clock } = fixture("run", "org", undefined, ms => { deadline += ms; });
   const pending = launch();
   await vi.advanceTimersByTimeAsync(40_750);
   expect(await pending).toMatchObject({ ok: true });
   expect(deadline - Date.now()).toBe(1_250);
+  clock.dispose();
+});
+
+it("waits past 30 minutes for a first box, then shares 30 minutes across later boxes", async () => {
+  const started = Date.now();
+  let availableAt = started + CASE_WAIT_MS + 10_000;
+  vi.stubGlobal("fetch", () => Date.now() < availableAt ? full() : grant());
+  const { launch, admission, clock, lane } = fixture();
+  const first = launch();
+  await vi.advanceTimersByTimeAsync(CASE_WAIT_MS + 10_000);
+  expect(await first).toMatchObject({ ok: true });
+  expect(admission.remainingMs).toBe(CASE_WAIT_MS);
+  expect(clock.remainingMs()).toBe(100);
+
+  availableAt = Date.now() + 10_000;
+  const second = launch();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await second).toMatchObject({ ok: true });
+  expect(admission.remainingMs).toBe(CASE_WAIT_MS - 10_000);
+
+  availableAt = Infinity;
+  const third = launch();
+  await vi.advanceTimersByTimeAsync(CASE_WAIT_MS - 10_000);
+  expect(await third).toMatchObject({ ok: false, error: CAPACITY_TIMEOUT });
+  expect(admission.remainingMs).toBe(0);
+  expect(lane.isWaiting()).toBe(false);
   clock.dispose();
 });
 
@@ -93,10 +123,11 @@ it("charges uncontended sandbox boot to the run clock", async () => {
   stop();
 });
 
-it("pauses the run when its last active case finishes during backoff", async () => {
+it("pauses the run during later-box backoff when the last active case finishes", async () => {
   const fetch = vi.fn().mockImplementationOnce(full).mockImplementation(grant);
   vi.stubGlobal("fetch", fetch);
-  const { launch, writes, lane, clock } = fixture();
+  const { launch, writes, lane, clock, admission } = fixture();
+  admission.remainingMs = CASE_WAIT_MS;
   const active = await lane.acquire();
   const expire = vi.fn();
   const stop = startRunDeadline(lane, 100, expire);
@@ -131,9 +162,12 @@ it("releases the retry lane before backoff so another run can start", async () =
     .mockImplementationOnce(full)
     .mockImplementationOnce(full)
     .mockImplementationOnce(full)
+    .mockImplementationOnce(full)
+    .mockImplementationOnce(full)
     .mockImplementation(grant);
   vi.stubGlobal("fetch", fetch);
   const first = fixture("first").launch();
+  const blocker = fixture("blocker").launch();
   const second = fixture("second").launch();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await second).toMatchObject({ ok: true });
@@ -143,6 +177,7 @@ it("releases the retry lane before backoff so another run can start", async () =
   );
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await first).toMatchObject({ ok: true });
+  expect(await blocker).toMatchObject({ ok: true });
 });
 
 it("accepts a timely grant even if clearing Queued crosses the deadline", async () => {
@@ -197,11 +232,13 @@ it("charges lane time to the same budget and never sends an expired retry", asyn
     .fn()
     .mockImplementationOnce(full)
     .mockImplementationOnce(full)
+    .mockImplementationOnce(full)
     .mockImplementation(
       () => new Promise((resolve) => setTimeout(() => resolve(grant()), 2000)),
     );
   vi.stubGlobal("fetch", fetch);
   const first = fixture("first").launch();
+  const blocker = fixture("blocker").launch();
   const other = fixture("second");
   other.admission.remainingMs = 11_000;
   const second = other.launch();
@@ -209,8 +246,43 @@ it("charges lane time to the same budget and never sends an expired retry", asyn
   expect(await second).toMatchObject({ ok: false, error: CAPACITY_TIMEOUT });
   await vi.advanceTimersByTimeAsync(1000);
   expect(await first).toMatchObject({ ok: true });
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(await blocker).toMatchObject({ ok: true });
+  expect(fetch).toHaveBeenCalledTimes(5);
   expect(CASE_WAIT_MS).toBe(30 * 60_000);
+});
+
+it("isolates slow boots, rotates runs, and skips cancelled queued retries", async () => {
+  const sent: string[] = [];
+  let initial = true;
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    if (initial) return full();
+    const { runId } = JSON.parse(String(init.body));
+    sent.push(runId);
+    if (runId === "noisy")
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    return grant();
+  });
+  const lane = createAdmissionLine(8).join();
+  const noisy = Array.from({ length: 6 }, () =>
+    fixture("noisy", "busy", lane).launch(),
+  );
+  const cancelled = fixture("cancelled", "busy");
+  const waiting = cancelled.launch();
+  const sibling = fixture("sibling", "busy").launch();
+  const neighbor = fixture("neighbor", "other").launch();
+  await vi.advanceTimersByTimeAsync(500);
+  initial = false;
+  await vi.advanceTimersByTimeAsync(9500);
+  expect(sent).toEqual(["noisy", "noisy", "neighbor"]);
+  expect(await neighbor).toMatchObject({ ok: true });
+  cancelled.controller.abort(new Error("cancelled"));
+  await expect(waiting).rejects.toThrow("cancelled");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sent.slice(3)).toContain("sibling");
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(sent).not.toContain("cancelled");
+  expect(await sibling).toMatchObject({ ok: true });
+  expect((await Promise.all(noisy)).every((result) => result.ok)).toBe(true);
 });
 
 it("cancels backoff without making another request", async () => {
@@ -225,8 +297,17 @@ it("cancels backoff without making another request", async () => {
   expect(fetch).toHaveBeenCalledOnce();
 });
 
-it("releases a late allocation rather than starting the cancelled iteration", async () => {
+it("releases both late grants rather than starting the cancelled iteration", async () => {
   const { launch, controller } = fixture();
+  const pair = Response.json({
+    sandboxId: "box",
+    sandboxRowId: "row",
+    browser: {
+      sandboxId: "desktop",
+      sandboxRowId: "browser-row",
+      runtimeKind: "desktop-browser",
+    },
+  });
   const fetch = vi
     .fn()
     .mockImplementationOnce(full)
@@ -234,7 +315,7 @@ it("releases a late allocation rather than starting the cancelled iteration", as
       (_url, { signal }) =>
         new Promise((resolve, reject) => {
           signal.addEventListener("abort", () => reject(signal.reason));
-          setTimeout(() => resolve(grant()), 100);
+          setTimeout(() => resolve(pair), 100);
         }),
     )
     .mockImplementation(() => Response.json({}));
@@ -244,8 +325,11 @@ it("releases a late allocation rather than starting the cancelled iteration", as
   controller.abort(new Error("cancelled"));
   await expect(pending).rejects.toThrow("cancelled");
   await vi.advanceTimersByTimeAsync(100);
-  expect(fetch).toHaveBeenCalledWith(
-    expect.stringContaining("/sandbox/release"),
-    expect.objectContaining({ body: JSON.stringify({ sandboxRowId: "row" }) }),
-  );
+  expect(fetch).toHaveBeenCalledTimes(4);
+  for (const sandboxRowId of ["row", "browser-row"]) {
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/sandbox/release"),
+      expect.objectContaining({ body: JSON.stringify({ sandboxRowId }) }),
+    );
+  }
 });

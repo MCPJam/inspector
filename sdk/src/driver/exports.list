@@ -71,6 +71,7 @@
 .:CONFORMANCE_CHECK_METADATA	not-applicable undocumented
 .:CONFORMANCE_CHECK_SOURCES	not-applicable undocumented
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
+.:CONFORMANCE_RULINGS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
 .:CONFORMANCE_SUITE_KINDS	not-applicable undocumented
 .:CONTEXT_LENGTH_EXCEEDED_MESSAGE	app-internal
@@ -387,6 +388,7 @@
 .:SPEC_PINS	not-applicable undocumented
 .:SUBJECT_IDENTIFIER_FORMATS	not-applicable undocumented
 .:SUBSCRIPTION_ID_META_KEY	app-internal
+.:SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION	app-internal
 .:SUITE_FILE_DEFAULT_CAPTURE_LEVEL	not-applicable undocumented
 .:SUITE_FILE_DEFAULT_COVERAGE	not-applicable undocumented
 .:SUITE_FILE_FINDING_CODES	not-applicable undocumented
@@ -426,6 +428,7 @@
 .:UNREACHABLE_TARGET_FAILURE	app-internal
 .:UNVERIFIED_CONFIDENTIAL_CIMD_CLIENT_NAME	app-internal
 .:UnsupportedModelSelectionError	not-applicable undocumented
+.:VERIFIED_CONFORMANCE_CHECKS	not-applicable undocumented
 .:WIDGET_BASE_CSS	app-internal
 .:WireObservationRecorder	not-applicable undocumented
 .:WireSchemaValidator	not-applicable undocumented
@@ -575,6 +578,7 @@
 .:conformanceCheckSourceUrl	not-applicable undocumented
 .:conformanceProfile	not-applicable undocumented
 .:conformanceProfileDigest	not-applicable undocumented
+.:conformanceRuling	not-applicable undocumented
 .:connectDirectoryReviewer	not-applicable undocumented
 .:connectionKey	app-internal
 .:contextLengthCounts	app-internal
@@ -1267,6 +1271,7 @@
 .:validateUrl	app-internal
 .:validateXaaTokenExchangeGrant	not-applicable undocumented
 .:validateXaaTokenExchangeSubject	not-applicable undocumented
+.:verifiedConformanceCheck	not-applicable undocumented
 .:verifyCorpusLock	app-internal
 .:verifyDigest	app-internal
 .:verifyMockSamlAssertion	not-applicable undocumented
@@ -1374,6 +1379,7 @@ browser:CONFORMANCE_CHECKER_VERSION	not-applicable JavaScript runtime entry poin
 browser:CONFORMANCE_CHECK_METADATA	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_CHECK_SOURCES	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_PROFILE_IDS	not-applicable JavaScript runtime entry point
+browser:CONFORMANCE_RULINGS	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_SUITE_KINDS	not-applicable JavaScript runtime entry point
 browser:CORE_REVISIONS	not-applicable JavaScript runtime entry point
@@ -1570,6 +1576,7 @@ browser:TaskLifecycleEngine	not-applicable JavaScript runtime entry point
 browser:UNAUTHENTICATED_PROBE_STEP	not-applicable JavaScript runtime entry point
 browser:UNAUTHORIZED_CHALLENGE_TRIGGERS	not-applicable JavaScript runtime entry point
 browser:UNKNOWN_TASK_ERROR_CODE	not-applicable JavaScript runtime entry point
+browser:VERIFIED_CONFORMANCE_CHECKS	not-applicable JavaScript runtime entry point
 browser:XAA_AS_METADATA_NAMES	not-applicable JavaScript runtime entry point
 browser:XAA_CLIENT_AUTH_METHODS	not-applicable JavaScript runtime entry point
 browser:XAA_DEBUG_CLIENT_ID_METADATA_URL	not-applicable JavaScript runtime entry point
@@ -1643,6 +1650,7 @@ browser:computeSkillVersionHash	not-applicable JavaScript runtime entry point
 browser:conformanceCheckSourceUrl	not-applicable JavaScript runtime entry point
 browser:conformanceProfile	not-applicable JavaScript runtime entry point
 browser:conformanceProfileDigest	not-applicable JavaScript runtime entry point
+browser:conformanceRuling	not-applicable JavaScript runtime entry point
 browser:contextLengthCounts	not-applicable JavaScript runtime entry point
 browser:coreSpec	not-applicable JavaScript runtime entry point
 browser:createInitialXAAFlowState	not-applicable JavaScript runtime entry point
@@ -1966,6 +1974,7 @@ browser:validateDirectoryTestPlan	not-applicable JavaScript runtime entry point
 browser:validateEmbeddedClientRequest	not-applicable JavaScript runtime entry point
 browser:validateModelSelection	not-applicable JavaScript runtime entry point
 browser:validateTaskOverrides	not-applicable JavaScript runtime entry point
+browser:verifiedConformanceCheck	not-applicable JavaScript runtime entry point
 browser:verifyDigest	not-applicable JavaScript runtime entry point
 browser:verifySkillMarkdown	not-applicable JavaScript runtime entry point
 browser:withDirectoryFlowDefaults	not-applicable JavaScript runtime entry point
@@ -3500,6 +3509,8 @@ platform:createSubmitClimbRoundOperation	app-internal
 platform:createSwarmOperation	app-internal
 platform:createTraceDestinationOperation	app-internal
 platform:createTunnelOperation	app-internal
+platform:decideEvalGoalOperation	app-internal
+platform:decideEvalGoalSchema	app-internal
 platform:deleteClientOperation	app-internal
 platform:deleteDirectorySubmissionOperation	app-internal
 platform:deleteEvalCaseOperation	app-internal
@@ -3534,9 +3545,15 @@ platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
 platform:estimateEvalJourneyOperation	app-internal
 platform:estimateEvalJourneySchema	app-internal
+platform:evalCoverageQuerySchema	app-internal
+platform:evalCoverageRowSchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
+platform:evalPersonaAccountChange	app-internal
+platform:evalPersonaAccountsSchema	app-internal
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
+platform:exploreEvalGoalsOperation	app-internal
+platform:exploreEvalGoalsSchema	app-internal
 platform:exportDirectorySubmissionOperation	app-internal
 platform:exportDirectorySubmissionTestCasesOperation	app-internal
 platform:exportReportOperation	app-internal
@@ -3570,12 +3587,14 @@ platform:getDirectorySubmissionToolTestsOperation	app-internal
 platform:getEnvironmentCapabilitiesOperation	not-applicable undocumented
 platform:getEnvironmentOperation	app-internal
 platform:getEvalCaseOperation	app-internal
+platform:getEvalCoverageOperation	app-internal
 platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
 platform:getEvalIterationOriginOperation	app-internal
 platform:getEvalIterationTraceOperation	app-internal
 platform:getEvalJourneyPinOperation	app-internal
 platform:getEvalJourneyRevisionOperation	app-internal
+platform:getEvalPersonaAccountsOperation	app-internal
 platform:getEvalRunDisclosureOperation	app-internal
 platform:getEvalRunGateOperation	app-internal
 platform:getEvalRunOperation	app-internal
@@ -3638,6 +3657,7 @@ platform:getUserTestingSessionOperation	not-applicable undocumented
 platform:getUserTestingSignalsOperation	not-applicable undocumented
 platform:getUserTestingUsageOperation	not-applicable undocumented
 platform:getWaveInsightsOperation	not-applicable undocumented
+platform:goalReviewSchema	app-internal
 platform:hostedSaveEvalJourneySchema	app-internal
 platform:importDirectoryFindingOperation	app-internal
 platform:importDirectorySubmissionTestCasesOperation	app-internal
@@ -3648,6 +3668,7 @@ platform:isFeatureUnavailable	not-applicable undocumented
 platform:isOperationAvailable	not-applicable undocumented
 platform:isPlatformApiError	app-internal
 platform:isPlatformResourceType	not-applicable undocumented
+platform:isScopedPreviewOperation	app-internal
 platform:launchGoalRunOperation	app-internal
 platform:launchJourneyRunOperation	not-applicable undocumented
 platform:launchSwarmRunKeyedInput	app-internal
@@ -3776,6 +3797,8 @@ platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
 platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
+platform:reviewEvalGoalsOperation	app-internal
+platform:reviewEvalGoalsSchema	app-internal
 platform:reviewedJourneyCapabilitySchema	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
@@ -3800,6 +3823,7 @@ platform:sendChatMessageOperation	app-internal
 platform:sendFeedbackOperation	app-internal
 platform:setClientServersOperation	app-internal
 platform:setDirectorySubmissionEvalsOperation	app-internal
+platform:setEvalPersonaAccountOperation	app-internal
 platform:setEvalSuiteEnvironmentsOperation	app-internal
 platform:setEvalSuiteScheduleOperation	app-internal
 platform:setHostServersOperation	not-applicable undocumented

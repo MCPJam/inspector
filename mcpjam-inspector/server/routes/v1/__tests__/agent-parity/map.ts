@@ -85,7 +85,9 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
   "serverSkills:manualSkillReport":
-    "Signed-in manual Preview results only. Agent launches do not opt into live skill discovery.",
+    "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
+  "serverSkills:getEvalSkillEvidence":
+    "Member-only drill-down into saved Journey evidence. Agent launch approval does not grant access to stored file history.",
   "featureAvailability:getProjectEvalsPreview":
     "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
   "serverSkills:listEvalServerSkillVersions":
@@ -158,6 +160,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "swarmJudge:requestSwarmSessionJudge":
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
+  "billing:sendOwnerCreditRequest":
+    "Only a signed-in member can email owners to request credits or an upgrade; scoped credentials cannot send these requests",
   "billing:createOrganizationCheckoutSession":
     "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
   "billing/planChange:previewOrganizationPlanChange":

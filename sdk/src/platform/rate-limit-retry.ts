@@ -9,8 +9,8 @@
  * to handle, so that error is thrown at once.
  */
 
-/** Times a refused request is sent again, unless the client sets its own. */
-export const DEFAULT_RATE_LIMIT_RETRIES = 2;
+/** Zero or fractional seconds could otherwise spin until the deadline. */
+const SUBSECOND_RETRIES = 2;
 
 /** The longest Retry-After, in seconds, waited out inside one call. */
 export const RATE_LIMIT_RETRY_MAX_WAIT_SECONDS = 5;
@@ -22,13 +22,16 @@ export const RATE_LIMIT_RETRY_MAX_WAIT_SECONDS = 5;
  */
 export function rateLimitRetryDelayMs(
   error: { status: number; retryAfter?: number },
-  retriesLeft: number
+  retries: number,
+  maxRetries?: number
 ): number | undefined {
-  if (error.status !== 429 || retriesLeft <= 0) return undefined;
+  if (error.status !== 429) return undefined;
   const seconds = error.retryAfter;
   if (seconds === undefined || seconds > RATE_LIMIT_RETRY_MAX_WAIT_SECONDS) {
     return undefined;
   }
+  const limit = maxRetries ?? (seconds < 1 ? SUBSECOND_RETRIES : undefined);
+  if (limit !== undefined && retries >= limit) return undefined;
   return seconds * 1000;
 }
 

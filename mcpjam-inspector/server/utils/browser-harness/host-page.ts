@@ -144,6 +144,8 @@ declare global {
       ) => Promise<HostPageRenderResult>;
       dismissWidget: (widgetId: string) => boolean;
       selectWidget: (widgetId: string) => boolean;
+      /** The App's frame in this document, which the model input gate hit-tests. */
+      appFrame: (widgetId: string) => HTMLIFrameElement | null;
       setAppTabs: (tabs: readonly RailAppTab[], activeId: string | null) => void;
       isBlank: (widgetId: string) => boolean;
       waitForPendingFollowUps: () => Promise<void>;
@@ -423,6 +425,7 @@ window.__mcpjamHarness = {
   renderWidget,
   dismissWidget,
   selectWidget,
+  appFrame: (widgetId) => activeWidgets.get(widgetId)?.iframe ?? null,
   setAppTabs: (tabs, activeId) => ensureWorkspace().setAppTabs(tabs, activeId),
   isBlank,
   waitForPendingFollowUps,

@@ -36,6 +36,9 @@ on:
         required: false
       CF_ACCESS_CLIENT_SECRET:
         required: false
+      # Production omits this. Only the main push job enters staging-smoke.
+      STAGING_GUEST_SIGNING_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       base_url:
@@ -183,6 +186,7 @@ jobs:
           import { createPrivateKey, sign } from "node:crypto";
           import { appendFileSync } from "node:fs";
           const { SIGNER, GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_ENV } = process.env;
+          if (!SIGNER) throw Error("Missing staging signing input");
           const key = createPrivateKey({ key: Buffer.from(SIGNER, "base64"), type: "pkcs8", format: "der" });
           const payload = `${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}:${Date.now()}`;
           const signature = sign(null, Buffer.from(`staging-guest:${GITHUB_SHA}:${payload}`), key).toString("base64url");

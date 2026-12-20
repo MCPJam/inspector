@@ -11,6 +11,10 @@
  * Mocks mirror `evals-runner.test.ts`.
  */
 import { logger } from "../../../utils/logger";
+import {
+  createInputAnswerResolver,
+  registerInputAnswerResolver,
+} from "../input-answers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -107,10 +111,6 @@ vi.mock("../../../utils/chat-helpers", async () => {
 // minimal so the engine path can reach its `fetch` to Convex without
 // blowing up on test-mode-incompatible dependencies (zod schema conversion
 // in tool serialization, etc.).
-vi.mock("../../../utils/mcpjam-tool-helpers", () => ({
-  serializeToolsForConvex: vi.fn(() => []),
-}));
-
 vi.mock("@/shared/http-tool-calls", () => ({
   hasUnresolvedToolCalls: vi.fn().mockReturnValue(false),
   executeToolCallsFromMessages: vi.fn().mockResolvedValue([]),
@@ -236,6 +236,7 @@ describe("eval runner reads saved model selections", () => {
       legacySelection?: { source: "legacy"; modelId: string; provider?: string };
       advancedConfig?: Record<string, unknown>;
       promptTurns?: unknown[];
+      steps?: unknown[];
     },
     options: Record<string, unknown> = {},
   ) {
@@ -385,6 +386,156 @@ describe("eval runner reads saved model selections", () => {
       expect(requestTo("/stream/org")).toMatchObject(expected);
       expect(requestTo("/stream")).toBeNull();
       expect(createLlmModelMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["unknown", true, "capability_unknown"],
+    ["unsupported", true, "capability_missing"],
+    ["supported", true, null],
+    ["unknown", false, null],
+    ["unknown", true, null, "agent"],
+  ] as const)(
+    "checks saved gateway Tools=%s with Echo=%s (case %#)",
+    async (status, echo, refusal, agent) => {
+      const providerKey = "custom:g1-litellm";
+      const model = "custom:g1-litellm:qa-qwen";
+      const selection: ModelSelection = {
+        modelId: "custom:g1-litellm/qa-qwen",
+        nativeModelId: model,
+        source: "org",
+        connectionRef: { kind: "orgProvider", id: "orgprov_g1" },
+        fallback: { provider: "none", model: "none" },
+      };
+      if (echo) {
+        preparedToolsOverride.current = {
+          echo: {
+            description: "Echo",
+            inputSchema: { type: "object", properties: {} },
+          },
+        };
+      }
+      const recorder = {
+        runId: "run-echo",
+        suiteId: "suite-1",
+        startIteration: vi.fn().mockResolvedValue("iter-echo"),
+        finishIteration: vi.fn(),
+        finalize: vi.fn(),
+      };
+      const projectId = `echo-${status}-${echo}-${agent ?? "prompt"}`;
+      const manager = { ...mcpClientManager };
+      if (agent) {
+        registerInputAnswerResolver(
+          manager as Parameters<typeof registerInputAnswerResolver>[0],
+          createInputAnswerResolver({ answers: [] }),
+        );
+      }
+      const admissions: unknown[] = [];
+      fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/stream/org/resolve"))
+          return createBackendStreamResponse();
+        const body = JSON.parse(String(init.body));
+        if (body.modelWorkload) {
+          admissions.push(body);
+          if (body.modelWorkload.hasTools && refusal) {
+            return Response.json(
+              {
+                ok: false,
+                code: refusal,
+                error:
+                  status === "unknown"
+                    ? `tools support for ${selection.modelId} is not verified.`
+                    : `${selection.modelId} does not support tools.`,
+              },
+              { status: 400 },
+            );
+          }
+        }
+        return Response.json({
+          ok: true,
+          runtimeLocation: "cloud",
+          providerKey,
+        });
+      });
+      await run(
+        {
+          model,
+          provider: "custom",
+          selection,
+          ...(agent && {
+            steps: [
+              {
+                id: "open",
+                kind: "toolCall",
+                serverName: "srv-1",
+                toolName: "echo",
+                arguments: {},
+              },
+              { id: "agent", kind: "agent", instruction: "Read the app" },
+            ],
+          }),
+        },
+        {
+          runId: recorder.runId,
+          recorder,
+          mcpClientManager: manager,
+          orgModelConfigTarget: { projectId },
+          orgModelConfig: {
+            aiKeyPolicy: { requireOrgKeys: true },
+            providers: [
+              {
+                providerKey,
+                modelIds: ["qa-qwen"],
+                policyEligibility: { eligible: true },
+              },
+            ],
+          },
+        },
+      );
+      const expected = {
+        projectId,
+        providerKey,
+        model,
+        modelSelection: selection,
+      };
+      expect(admissions).toEqual(
+        echo && !agent
+          ? [
+              {
+                ...expected,
+                modelWorkload: {
+                  purpose: "evalTarget",
+                  hasTools: true,
+                  hasUserImages: false,
+                },
+              },
+            ]
+          : [],
+      );
+      expect(requestTo("/stream")).toBeNull();
+      expect(createLlmModelMock).not.toHaveBeenCalled();
+      if (agent) {
+        expect(recorder.finishIteration).toHaveBeenCalledTimes(1);
+        return;
+      }
+      if (!refusal) {
+        expect(requestTo("/stream/org")).toMatchObject({
+          ...expected,
+          tools: echo ? [{ name: "echo" }] : [],
+        });
+        return;
+      }
+      expect(requestTo("/stream/org")).toBeNull();
+      expect(recorder.finishIteration).toHaveBeenCalledTimes(1);
+      expect(recorder.finishIteration.mock.calls[0]![0]).toMatchObject({
+        status: "setup_failed",
+        error: expect.stringContaining(
+          status === "unknown" ? "Check Tools" : "choose a model",
+        ),
+        errorDetails: JSON.stringify({ code: refusal }),
+        usage: { totalTokens: 0 },
+        metadata: { evalExecutionFailure: { expectedRefusal: true } },
+      });
     },
   );
 

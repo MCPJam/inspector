@@ -136,6 +136,16 @@ describe("iterationConcurrencyFor", () => {
 
   it("uses the configured limit for a local model run", () => {
     expect(iterationConcurrencyFor(base)).toBe(3);
+    expect(
+      iterationConcurrencyFor({
+        ...base,
+        codeGrading: {
+          scripts: { iterationSetup: "true" },
+          codeEvaluators: [],
+          grading: {},
+        },
+      }),
+    ).toBe(1);
   });
 
   it("runs no more than 8 at once, whatever is configured", () => {

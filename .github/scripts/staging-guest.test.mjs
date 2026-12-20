@@ -13,6 +13,39 @@ import { join } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
+test("staging maps the environment signer by name only for protected smoke", () => {
+  const read = (name) =>
+    readFileSync(
+      new URL("../workflows/" + name + ".yml", import.meta.url),
+      "utf8",
+    );
+  const caller = read("deploy-staging").split("  smoke:\n")[1];
+  assert.ok(caller.includes("uses: ./.github/workflows/post-deploy-smoke.yml"));
+  assert.ok(
+    caller.includes(
+      "STAGING_GUEST_SIGNING_KEY: ${{ secrets.STAGING_GUEST_SIGNING_KEY }}",
+    ),
+  );
+  assert.doesNotMatch(caller, /secrets: inherit/);
+  assert.doesNotMatch(read("deploy-webapp"), /STAGING_GUEST_SIGNING_KEY/);
+  const shared = read("post-deploy-smoke");
+  assert.match(
+    shared.split("  workflow_dispatch:")[0],
+    /STAGING_GUEST_SIGNING_KEY:\s+required: false/,
+  );
+  const [browser, unsigned] = shared.split("  e2e:\n")[1].split("  other-e2e:");
+  assert.ok(browser.includes("environment: staging-smoke"));
+  assert.ok(
+    browser.includes(
+      "github.workflow_ref == 'MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main' && github.event_name == 'push' && inputs.run_e2e",
+    ),
+  );
+  assert.ok(
+    browser.includes("SIGNER: ${{ secrets.STAGING_GUEST_SIGNING_KEY }}"),
+  );
+  assert.doesNotMatch(unsigned, /environment:/);
+});
+
 test("the staging upload verifies the main push setup proof for its own build", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "guest-build-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -35,7 +68,7 @@ test("the staging upload verifies the main push setup proof for its own build", 
       cwd,
       env: { GITHUB_SHA, ...env },
       input: script,
-      stdio: ["pipe", "ignore", "inherit"],
+      stdio: ["pipe", "ignore", "pipe"],
     });
   }
   run("deploy-staging", "Bind smoke verification", {
@@ -43,6 +76,15 @@ test("the staging upload verifies the main push setup proof for its own build", 
       .export({ type: "spki", format: "der" })
       .toString("base64"),
   });
+  assert.throws(
+    () =>
+      run("post-deploy-smoke", "Sign one staging guest", {
+        GITHUB_ENV,
+        SIGNER: "",
+      }),
+    /Missing staging signing input/,
+  );
+  assert.throws(() => readFileSync(GITHUB_ENV), { code: "ENOENT" });
   run("post-deploy-smoke", "Sign one staging guest", {
     GITHUB_ENV,
     GITHUB_RUN_ID: "11",

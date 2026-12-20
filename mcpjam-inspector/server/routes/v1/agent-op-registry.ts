@@ -3037,6 +3037,10 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Only the hosted workflow sends an exact plan to a member for approval.",
   get_benchmark_approval:
     "Member decisions are resumed by request ID through hosted Preview.",
+  get_eval_coverage: "Goal evidence is available through hosted Preview.",
+  explore_eval_goals: "Public research requires explicit consent to spend in Preview.",
+  review_eval_goals: "Goal discovery is available through hosted Preview.",
+  decide_eval_goal: "Only the member who reviewed the Preview draft can accept or reject it.",
   plan_eval_benchmark:
     "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
   run_eval_benchmark:
@@ -3061,6 +3065,10 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Versioned experiments use the dedicated hosted control and candidate workflow.",
   submit_experiment_round:
     "Round spending requires explicit authorization and matching versioned targets.",
+  get_eval_persona_accounts:
+    "Test account choices are limited to authorized Evals Preview launchers on hosted surfaces.",
+  set_eval_persona_account:
+    "Changing test account mappings requires a confirmed selection in Evals Preview.",
   list_eval_journeys:
     "Saved Journey discovery is available in Evals Preview and its REST, SDK, MCP and CLI tools.",
   get_eval_journey_revision:

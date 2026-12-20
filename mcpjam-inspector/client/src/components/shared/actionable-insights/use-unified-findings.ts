@@ -34,10 +34,7 @@ export type BorrowedGenerationController = {
   error: string | null;
   unavailable: boolean;
   canRequest: boolean;
-  requestInsight: (
-    force?: boolean,
-    extraArgs?: Record<string, unknown>,
-  ) => void;
+  requestInsight: (force: boolean, args: { mode: "findings" }) => void;
 };
 
 export type UnifiedFindingsState = {

@@ -35,6 +35,7 @@ export {
   disabledOperations,
   featureAvailabilityFromReport,
   isOperationAvailable,
+  isScopedPreviewOperation,
   operationFeature,
   type FeatureAvailability,
   type OperationFeature,
@@ -205,6 +206,8 @@ export type { PlatformSessionExportObjectPart } from "./session-export-types.js"
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export * from "./mock-sign-in-operations.js";
+export * from "./eval-coverage.js";
+export * from "./goal-discovery.js";
 export * from "./eval-benchmark-operations.js";
 export * from "./benchmark-approval-operations.js";
 export * from "./review-resume-operations.js";
@@ -1273,6 +1276,7 @@ export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
 export * from "./recorded-app-operations.js";
 export * from "./propose-eval-case-operation.js";
 export * from "./propose-eval-cases-operation.js";
+export * from "./eval-persona-accounts.js";
 export * from "./eval-journeys.js";
 export * from "./eval-journey-operations.js";
 

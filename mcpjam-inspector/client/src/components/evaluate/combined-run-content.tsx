@@ -431,7 +431,7 @@ function SelectedRunFindings({
   iterations: readonly EvalIteration[];
   onOpenIteration: Parameters<typeof SingleRunContent>[0]["onOpenIteration"];
 }) {
-  const generation = useServerQuality(run, { autoRequest: false });
+  const generation = useServerQuality(run);
   const openEvidence = (iterationId: string) => {
     const iteration = iterations.find(
       (row) => row._id === iterationId && row.suiteRunId === run._id,
@@ -459,7 +459,7 @@ function SelectedRunFindings({
         error: generation.error,
         unavailable: generation.unavailable,
         canRequest: generation.canRequest,
-        requestInsight: generation.requestServerQuality,
+        requestInsight: generation.requestFindings,
       }}
       {...(onOpenIteration ? { onOpenIteration: openEvidence } : {})}
     />
