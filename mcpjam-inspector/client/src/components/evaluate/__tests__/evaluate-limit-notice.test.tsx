@@ -1,0 +1,123 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { SuiteRunReview } from "../suite-run-review";
+import { UnifiedFindingsPanel } from "@/components/shared/actionable-insights/unified-findings-panel";
+import type { EvalCase, EvalSuite } from "../../evals/types";
+
+const suite: EvalSuite = {
+  _id: "suite-1",
+  name: "Checkout MCP Suite",
+  description: "",
+  environment: { servers: ["checkout"] },
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+const testCase: EvalCase = {
+  _id: "case-1",
+  evalTestSuiteId: "suite-1",
+  title: "Charge customer",
+  query: "Charge $10",
+  models: [{ model: "gpt-4o", provider: "openai" }],
+  runs: 1,
+  expectedToolCalls: [],
+};
+
+describe("Evaluate LimitNotice live wiring", () => {
+  it("renders LimitNotice with CTAs on Start run spend-budget failure (no dead-end prose)", async () => {
+    const onStart = vi.fn().mockRejectedValue({
+      code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+      message: "Organization spend budget reached.",
+    });
+
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[testCase]}
+        hostNamesById={new Map()}
+        onClose={vi.fn()}
+        onStart={onStart}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Open billing" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "View usage" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Use own API key" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders disabled cooldown countdown and disables Start run on 429 launch throttle", async () => {
+    const onStart = vi.fn().mockRejectedValue({
+      code: "mcpjam_rate_limit",
+      status: 429,
+      retryAfterMs: 30_000,
+      message: "Too many requests. Try again in 30s.",
+    });
+
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[testCase]}
+        hostNamesById={new Map()}
+        onClose={vi.fn()}
+        onStart={onStart}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+
+    const retryBtn = await screen.findByRole("button", {
+      name: /Try again in/i,
+    });
+    expect(retryBtn).toBeDisabled();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    });
+  });
+
+  it("renders LimitNotice in UnifiedFindingsPanel when AI analysis is skipped for daily quota", () => {
+    render(
+      <UnifiedFindingsPanel
+        snapshot={{
+          schemaVersion: 1,
+          runId: "run-1",
+          casesTotal: 1,
+          iterationsTotal: 1,
+          passRate: 1,
+        } as unknown as Parameters<typeof UnifiedFindingsPanel>[0]["snapshot"]}
+        findings={[]}
+        provenance={[]}
+        observationState={null}
+        observationCoverage={null}
+        mode="deterministic"
+        analyze={{
+          available: false,
+          pending: false,
+          error: null,
+          onRun: vi.fn(),
+        }}
+        analysisFailure={{
+          skipped: true,
+          errorCode: "ai_analysis_quota_exceeded",
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Daily AI analysis allowance reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Upgrade to Pro" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "See plans" }),
+    ).toBeInTheDocument();
+  });
+});

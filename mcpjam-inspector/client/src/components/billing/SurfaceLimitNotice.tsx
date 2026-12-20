@@ -1,0 +1,83 @@
+import type {
+  LimitActivity,
+  LimitRefusal,
+  LimitViewerContext,
+} from "@/shared/limit-refusal";
+import { LimitNotice } from "@/components/billing/LimitNotice";
+import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
+
+export interface SurfaceLimitNoticeProps {
+  refusal: LimitRefusal;
+  activity: LimitActivity;
+  organizationId?: string | null;
+  viewerOverride?: Partial<LimitViewerContext>;
+  onRetry?: () => void;
+  onSwitchHarness?: () => void;
+  onSignIn?: () => void;
+  className?: string;
+}
+
+function SurfaceLimitNoticePlain({
+  refusal,
+  activity,
+  organizationId,
+  viewerOverride,
+  onRetry,
+  onSwitchHarness,
+  onSignIn,
+  className,
+}: SurfaceLimitNoticeProps) {
+  const handleMove = useLimitNoticeActionHandler({
+    organizationId,
+    refusal,
+    onRetry,
+    onSwitchHarness,
+    onSignIn,
+  });
+  const viewer: LimitViewerContext = {
+    plan: "free",
+    role: "owner",
+    activity,
+    organizationId: organizationId ?? undefined,
+    ...viewerOverride,
+  };
+  return (
+    <LimitNotice
+      surface="inline"
+      refusal={refusal}
+      viewer={viewer}
+      onAction={handleMove}
+      className={className}
+    />
+  );
+}
+
+function SurfaceLimitNoticeBillingAware(props: SurfaceLimitNoticeProps) {
+  const { effectivePlan, canManageBilling } = useUpgradeCheckout({
+    organizationId: props.organizationId ?? null,
+    origin: props.activity === "evaluate" ? "evals" : "credits",
+    limitKind: "credits",
+  });
+  return (
+    <SurfaceLimitNoticePlain
+      {...props}
+      viewerOverride={{
+        plan: effectivePlan,
+        role: canManageBilling ? "owner" : "member",
+        ...props.viewerOverride,
+      }}
+    />
+  );
+}
+
+export function SurfaceLimitNotice(props: SurfaceLimitNoticeProps) {
+  const fallback = <SurfaceLimitNoticePlain {...props} />;
+  if (!props.organizationId) return fallback;
+  return (
+    <ErrorBoundary fallback={fallback}>
+      <SurfaceLimitNoticeBillingAware {...props} />
+    </ErrorBoundary>
+  );
+}

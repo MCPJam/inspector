@@ -19,32 +19,17 @@ import { isHostedMode } from "@/lib/apis/mode-client";
 import { RunIterationControl } from "./run-iteration-control";
 import { canReplayToolCalls } from "./tool-call-replay";
 import { rememberIterations, suiteRunIterations } from "./suite-run-iterations";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@mcpjam/design-system/sheet";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@mcpjam/design-system/tooltip";
-import {
-  compactModelIdTail,
-  disambiguateLabels,
-  trimOrUndefined,
-} from "@/lib/environment-label";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@mcpjam/design-system/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mcpjam/design-system/tooltip";
+import { compactModelIdTail, disambiguateLabels, trimOrUndefined } from "@/lib/environment-label";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
-import {
-  hasBlockingPreflight,
-  scopePreflightToEnvironments,
-  scopePreflightToHosts,
-  type RunPreflightState,
-} from "./suite-run-preflight";
+import { hasBlockingPreflight, scopePreflightToEnvironments, scopePreflightToHosts, type RunPreflightState } from "./suite-run-preflight";
 import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
 import { PreflightNotice } from "./preflight-notice";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { extractEvaluateLaunchLimitRefusal } from "@/lib/limit-refusal-adapter";
+import type { LimitRefusal } from "@/shared/limit-refusal";
 import { RunReviewServers } from "./run-review-servers";
 import {
   RunReviewServerConfiguration,
@@ -271,27 +256,28 @@ export function SuiteRunReviewContent({
     useState<ServerConfigurationTarget | null>(null);
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [limitRefusal, setLimitRefusal] = useState<LimitRefusal | null>(null);
   const [connectionError, setConnectionError] =
     useState<EvalServerConnectionError | null>(null);
-  // A refused sign-in to a mock shows as a notice with its fix, not as `error`.
   const [mockSignIn, setMockSignIn] = useState<Omit<
     Parameters<typeof MockSignInPreflightNotice>[0],
     "disabled" | "realServerId"
   > | null>(null);
   const showFailure = (message: string, failure: unknown) => {
     const refusal = launchReasonOf(failure).mockSignIn;
+    const limit = refusal ? null : extractEvaluateLaunchLimitRefusal(failure, message);
     setMockSignIn(refusal ? { refusal, message } : null);
-    setError(refusal ? null : message);
+    setLimitRefusal(limit);
+    setError(refusal || limit ? null : message);
   };
   // The backend's launch refusal under the org's AI key policy lists every
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
   const [cloudOnly, setCloudOnly] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  // A failed start's reason is about that setup; a different one gets a
-  // fresh try.
   useEffect(() => {
     setError(null);
+    setLimitRefusal(null);
     setConnectionError(null);
     setMockSignIn(null);
     setLaunchProblems([]);
@@ -353,6 +339,7 @@ export function SuiteRunReviewContent({
     !selectionCount ||
     !cases.length ||
     launchBlocked ||
+    Boolean(limitRefusal?.recovery.primaryAction === "retry_after_wait" && (limitRefusal.facts?.retryAfterMs ?? 0) > 0) ||
     (Boolean(uncertainWrites?.length) && !writesChecked);
   const start = async (action: "run" | "replay") => {
     if (
@@ -719,7 +706,13 @@ export function SuiteRunReviewContent({
               onCheckedChange={setWritesChecked}
             />
           ) : null}
-          {footerError ? (
+          {limitRefusal ? (
+            <SurfaceLimitNotice
+              refusal={limitRefusal}
+              activity="evaluate"
+              onRetry={() => { setLimitRefusal(null); void start("run"); }}
+            />
+          ) : footerError ? (
             <PreflightNotice tone="error">
               <div role="alert">
                 <p className="whitespace-pre-line">{footerError}</p>

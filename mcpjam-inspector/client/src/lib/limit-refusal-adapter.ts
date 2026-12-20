@@ -242,3 +242,141 @@ export function buildAiAnalysisQuotaRefusal(options: {
     },
   };
 }
+
+function readErrorMeta(failure: unknown): {
+  code?: string;
+  status?: number;
+  retryAfterMs?: number;
+  targetUrl?: string;
+  message?: string;
+} {
+  if (!isRecord(failure)) {
+    return typeof failure === "string" ? { message: failure } : {};
+  }
+  const data = isRecord(failure.data) ? failure.data : undefined;
+  const details = isRecord(failure.details)
+    ? failure.details
+    : isRecord(data?.details)
+      ? data.details
+      : undefined;
+  const recovery = isRecord(failure.recovery)
+    ? failure.recovery
+    : isRecord(data?.recovery)
+      ? data.recovery
+      : undefined;
+
+  const code =
+    typeof failure.code === "string"
+      ? failure.code
+      : typeof data?.code === "string"
+        ? data.code
+        : typeof details?.code === "string"
+          ? details.code
+          : undefined;
+  const status =
+    typeof failure.status === "number"
+      ? failure.status
+      : typeof failure.statusCode === "number"
+        ? failure.statusCode
+        : typeof data?.status === "number"
+          ? data.status
+          : undefined;
+  const retryAfterMs =
+    typeof failure.retryAfterMs === "number"
+      ? failure.retryAfterMs
+      : typeof data?.retryAfterMs === "number"
+        ? data.retryAfterMs
+        : typeof details?.retryAfterMs === "number"
+          ? details.retryAfterMs
+          : undefined;
+  const targetUrl =
+    typeof recovery?.targetUrl === "string" ? recovery.targetUrl : undefined;
+  const message =
+    typeof failure.message === "string"
+      ? failure.message
+      : typeof data?.message === "string"
+        ? data.message
+        : undefined;
+  return { code, status, retryAfterMs, targetUrl, message };
+}
+
+export function extractEvaluateLaunchLimitRefusal(
+  failure: unknown,
+  fallbackMessage?: string,
+): LimitRefusal | null {
+  const direct = extractLimitRefusal(failure);
+  if (direct) return direct;
+
+  const meta = readErrorMeta(failure);
+  const combined = `${meta.code ?? ""} ${meta.message ?? ""} ${fallbackMessage ?? ""}`;
+
+  if (
+    meta.code === "ORGANIZATION_SPEND_BUDGET_REACHED" ||
+    /spend\s*budget|spending\s*cap/i.test(combined)
+  ) {
+    return buildSpendBudgetRefusal({
+      summary: fallbackMessage || meta.message,
+      targetUrl: meta.targetUrl,
+    });
+  }
+  if (meta.code === AUTO_TOPUP_DECLINED_CODE) {
+    return buildAutoTopupDeclinedRefusal({
+      summary: fallbackMessage || meta.message,
+      targetUrl: meta.targetUrl,
+    });
+  }
+  if (
+    meta.code === "mcpjam_rate_limit" ||
+    meta.code === "RATE_LIMITED" ||
+    meta.status === 429
+  ) {
+    return buildPlatformCapacityRefusal({
+      retryAfterMs: meta.retryAfterMs ?? 30_000,
+      summary: fallbackMessage || meta.message,
+    });
+  }
+  if (meta.code === "native_harness_trial_exhausted") {
+    return buildNativeHarnessTrialRefusal({
+      summary: fallbackMessage || meta.message,
+    });
+  }
+  if (meta.code === "generation_rate_limited") {
+    return buildGenerationRateLimitRefusal({
+      retryAfterMs: meta.retryAfterMs,
+      summary: fallbackMessage || meta.message,
+    });
+  }
+  return null;
+}
+
+export function extractGenerationLimitRefusal(
+  error: unknown,
+  errorText?: string,
+): LimitRefusal | null {
+  const direct = extractEvaluateLaunchLimitRefusal(error, errorText);
+  if (direct) return direct;
+  if (!errorText) return null;
+  if (
+    /generation\s+(rate\s+)?limit|daily\s+generation\s+limit|too\s+many\s+generation\s+requests/i.test(
+      errorText,
+    )
+  ) {
+    return buildGenerationRateLimitRefusal({ summary: errorText });
+  }
+  return null;
+}
+
+const AI_ANALYSIS_LIMIT_CODES = new Set([
+  "ai_analysis_quota_exceeded",
+  "daily_limit",
+  "daily_limit_reached",
+  "quota_exceeded",
+  "rate_limited",
+  "insufficient_credits",
+  "organization_spend_budget_reached",
+]);
+
+export function isAiAnalysisLimitCode(errorCode?: string | null): boolean {
+  if (!errorCode) return false;
+  return AI_ANALYSIS_LIMIT_CODES.has(errorCode.trim().toLowerCase());
+}
