@@ -127,7 +127,10 @@ export function createEventDispatcher(options: {
         "Wait for this reply to finish, then trigger the test again.",
       );
     if (queue.length >= 100)
-      return skip(job, "Event skipped because this chat’s queue is full.");
+      return skip(
+        job,
+        "This chat’s queue is full. Send the event again after the current replies finish.",
+      );
     if (front) queue.unshift(job);
     else queue.push(job);
     options.result(job.id, job.entry, {
@@ -161,7 +164,7 @@ export function createEventDispatcher(options: {
       return skip(
         job,
         agent?.blockedReason ??
-          "The conversation or event connection changed before delivery.",
+          "The chat or subscription changed. Check the subscription in Events, then send the event again.",
       );
     }
     const { id, entry, revision } = job;
