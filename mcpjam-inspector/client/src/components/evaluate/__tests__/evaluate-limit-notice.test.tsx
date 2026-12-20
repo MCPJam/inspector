@@ -43,7 +43,10 @@ describe("Evaluate LimitNotice live wiring", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start run" }));
 
     expect(
-      await screen.findByRole("button", { name: "Open billing" }),
+      await screen.findByText("Organization spend limit reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Contact support" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "View usage" }),
@@ -82,7 +85,7 @@ describe("Evaluate LimitNotice live wiring", () => {
     });
   });
 
-  it("renders LimitNotice in UnifiedFindingsPanel when AI analysis is skipped for daily quota", () => {
+  it("renders LimitNotice in UnifiedFindingsPanel when AI analysis is skipped for daily quota (auto_limit_reached)", () => {
     render(
       <UnifiedFindingsPanel
         snapshot={{
@@ -105,13 +108,13 @@ describe("Evaluate LimitNotice live wiring", () => {
         }}
         analysisFailure={{
           skipped: true,
-          errorCode: "ai_analysis_quota_exceeded",
+          errorCode: "auto_limit_reached",
         }}
       />,
     );
 
     expect(
-      screen.getByText("Daily AI analysis allowance reached"),
+      screen.getByText("Daily AI analysis limit reached"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Upgrade to Pro" }),

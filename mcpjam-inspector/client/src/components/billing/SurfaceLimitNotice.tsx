@@ -1,9 +1,10 @@
 import { useContext } from "react";
 import { toast } from "@/lib/toast";
-import type {
-  LimitActivity,
-  LimitRefusal,
-  LimitViewerContext,
+import {
+  buildLimitCopyMessage,
+  type LimitActivity,
+  type LimitRefusal,
+  type LimitViewerContext,
 } from "@/shared/limit-refusal";
 import { LimitNotice } from "@/components/billing/LimitNotice";
 import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
@@ -32,16 +33,24 @@ function SurfaceLimitNoticePlain({
   onSignIn,
   className,
 }: SurfaceLimitNoticeProps) {
+  const viewer: LimitViewerContext = {
+    plan: "free",
+    role: "owner",
+    activity,
+    organizationId: organizationId ?? undefined,
+    ...viewerOverride,
+  };
   const handleMove = useLimitNoticeActionHandler({
     organizationId,
     refusal,
+    plan: viewer.plan,
     onRetry,
     onSwitchHarness,
     onSignIn,
     onAskOwner:
       refusal.category !== "credits"
         ? () => {
-            const text = `I hit a limit in MCPJam (${refusal.title}): ${refusal.summary}`;
+            const text = buildLimitCopyMessage(refusal, { plan: viewer.plan });
             if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
               void navigator.clipboard.writeText(text).then(
                 () => toast.success("Copied request for your org owner"),
@@ -53,13 +62,6 @@ function SurfaceLimitNoticePlain({
           }
         : undefined,
   });
-  const viewer: LimitViewerContext = {
-    plan: "free",
-    role: "owner",
-    activity,
-    organizationId: organizationId ?? undefined,
-    ...viewerOverride,
-  };
   return (
     <LimitNotice
       surface="inline"

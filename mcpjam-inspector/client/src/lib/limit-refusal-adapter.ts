@@ -400,6 +400,7 @@ export function extractGenerationLimitRefusal(
 }
 
 const AI_ANALYSIS_LIMIT_CODES = new Set([
+  "auto_limit_reached",
   "ai_analysis_quota_exceeded",
   "daily_limit",
   "daily_limit_reached",
