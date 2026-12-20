@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
@@ -19,7 +20,7 @@ function ValueBlock({ label, value }: { label: string; value: unknown }) {
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-xs text-muted-foreground">{label}</span>
       <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 font-mono text-xs">
-        {text}
+        <JsonText text={text} />
       </pre>
     </div>
   );

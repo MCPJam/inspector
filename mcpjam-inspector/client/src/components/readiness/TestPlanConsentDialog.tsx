@@ -13,6 +13,7 @@
  * Only Cancel and Escape decline: a click outside does not answer, and the
  * page unmounts the dialog once the person has.
  */
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { formatDistanceToNow } from "date-fns";
 import {
   AlertDialog,
@@ -46,7 +47,7 @@ const HINT = "text-xs text-muted-foreground";
 function Json({ value }: { value: unknown }) {
   return (
     <pre className="whitespace-pre-wrap break-all rounded border border-border/40 bg-muted/30 p-2 font-mono text-xs">
-      {JSON.stringify(value, null, 2)}
+      <JsonText text={JSON.stringify(value, null, 2)} />
     </pre>
   );
 }

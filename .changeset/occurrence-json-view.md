@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Inspect event occurrence payloads with syntax highlighting and collapsible JSON fields.
+Inspect event payloads with collapsible JSON, edit event data with syntax highlighting, and read highlighted JSON in previews, approvals, comparisons, and diagnostics.

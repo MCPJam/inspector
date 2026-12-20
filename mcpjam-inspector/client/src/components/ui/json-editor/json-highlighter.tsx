@@ -7,6 +7,7 @@ import { TruncatableString } from "./truncatable-string";
 import type { JsonSearchMatch } from "./types";
 
 interface JsonHighlighterProps {
+  interactive?: boolean;
   content: string;
   onCopy?: (value: string) => void;
   collapseStringsAfterLength?: number;
@@ -142,8 +143,19 @@ function extractObjectOrArray(content: string, startPos: number): string {
   return content.slice(startPos, i);
 }
 
+// Inline previews are often inside a button. Keep the original text and
+// spacing without adding copy buttons or extra keyboard stops.
+export function JsonText({ text }: { text: string | undefined }) {
+  // Like Chat UI's JsonView, avoid creating a span per token for large logs.
+  if (!text || text.length > 100_000) return text;
+  const first = text.trimStart()[0];
+  if (first !== "{" && first !== "[") return text;
+  return <JsonHighlighter content={text} interactive={false} />;
+}
+
 export function JsonHighlighter({
   content,
+  interactive = true,
   onCopy,
   collapseStringsAfterLength,
   searchMatches = EMPTY_SEARCH_MATCHES,
@@ -183,6 +195,16 @@ export function JsonHighlighter({
       }
 
       const className = `json-${token.type}`;
+
+      if (!interactive) {
+        result.push(
+          <span key={token.start} className={className}>
+            {content.slice(token.start, token.end)}
+          </span>,
+        );
+        lastIndex = token.end;
+        continue;
+      }
 
       // Check if this key's value is an object or array
       if (token.type === "key") {
@@ -311,7 +333,7 @@ export function JsonHighlighter({
     }
 
     return result;
-  }, [content, onCopy, collapseStringsAfterLength, searchMatches, tokens]);
+  }, [content, onCopy, collapseStringsAfterLength, searchMatches, tokens, interactive]);
 
   return <>{elements}</>;
 }

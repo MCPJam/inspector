@@ -20,6 +20,7 @@
  * fetches the one revision it is showing.
  */
 
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useMemo, useState } from "react";
 import { useQuery, usePaginatedQuery } from "convex/react";
 import {
@@ -202,10 +203,10 @@ function RevisionDiff({ revisionId }: { revisionId: string }) {
           </dt>
           <dd className="mt-1 grid gap-1 sm:grid-cols-2">
             <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-muted-foreground">
-              {renderValue(detail.beforeSnapshot?.[key])}
+              <JsonText text={renderValue(detail.beforeSnapshot?.[key])} />
             </pre>
             <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-foreground">
-              {renderValue(detail.afterSnapshot?.[key])}
+              <JsonText text={renderValue(detail.afterSnapshot?.[key])} />
             </pre>
           </dd>
         </div>

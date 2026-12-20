@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useComposerForms } from "@/components/elicitation/composer-form-store";
 import { useExtensionLaunchHealth } from "@/lib/use-extension-launch-health";
 import type { ExtensionLaunchObservation, ExtensionLaunchProfile } from "@/lib/extension-launch-health";
@@ -691,7 +692,7 @@ function ModelApp({
             This App wants to use a server tool.
           </DialogDescription>
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
-            {JSON.stringify(approval?.value.params, null, 2)}
+            <JsonText text={JSON.stringify(approval?.value.params, null, 2)} />
           </pre>
           <DialogFooter>
             <Button variant="outline" onClick={() => approval?.finish(false)}>

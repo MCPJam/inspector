@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useEffect, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { RecordRelease } from "./RecordRelease";
@@ -96,7 +97,7 @@ function CatalogDiff({
         <details key={item.title}>
           <summary>{item.title}</summary>
           <pre className="overflow-x-auto whitespace-pre-wrap break-all">
-            {JSON.stringify(item.values, null, 2)}
+            <JsonText text={JSON.stringify(item.values, null, 2)} />
           </pre>
         </details>
       ))}

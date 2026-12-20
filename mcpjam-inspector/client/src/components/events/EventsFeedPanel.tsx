@@ -11,7 +11,7 @@ import type {
   EventsRejectionView,
 } from "@/shared/events-api";
 import type { EventsFeedStatus } from "./use-events-feed";
-import { describeTermination, formatTime, safeJson } from "./event-utils";
+import { describeTermination, formatTime } from "./event-utils";
 
 const STATUS_LABELS: Record<EventsFeedStatus, string> = {
   idle: "Idle",
@@ -40,19 +40,17 @@ export function FeedStatusBadge({ status }: { status: EventsFeedStatus }) {
   );
 }
 
-/**
- * Event data is untrusted: it is rendered as escaped TEXT (React text node in
- * a `<pre>`), never parsed as markdown or HTML.
- */
 export function EventDataView({ data }: { data: unknown }) {
   if (data === undefined) return null;
   return (
-    <pre
-      className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] text-foreground"
-      data-testid="event-data"
-    >
-      {safeJson(data)}
-    </pre>
+    <div data-testid="event-data">
+      <ScrollableJsonView
+        value={data}
+        collapsible
+        defaultExpandDepth={2}
+        containerClassName="max-h-64 rounded-md bg-muted"
+      />
+    </div>
   );
 }
 
@@ -118,16 +116,7 @@ export function EventOccurrenceDetails({
         <p className="pb-2 text-[11px] text-destructive">{entry.error.code}: {entry.error.message}</p>
       ) : null}
       <CollapsibleContent className="space-y-3 pb-3 pl-5">
-        {entry.data !== undefined && (
-          <div data-testid="event-data">
-            <ScrollableJsonView
-              value={entry.data}
-              collapsible
-              defaultExpandDepth={2}
-              containerClassName="max-h-64 rounded-md bg-muted"
-            />
-          </div>
-        )}
+        <EventDataView data={entry.data} />
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-muted-foreground">
         {entry.eventId ? (
           <div>

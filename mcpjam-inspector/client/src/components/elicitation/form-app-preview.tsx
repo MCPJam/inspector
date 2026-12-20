@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { PluginFormFileServices } from "./form-files";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -348,7 +349,7 @@ function Controller(props: Props) {
                 >
                   <p>Allow {approval.value.name}?</p>
                   <pre className="max-h-36 overflow-auto text-xs whitespace-pre-wrap">
-                    {JSON.stringify(approval.value.params, null, 2)}
+                    <JsonText text={JSON.stringify(approval.value.params, null, 2)} />
                   </pre>
                   <div className="flex gap-2">
                     <Button

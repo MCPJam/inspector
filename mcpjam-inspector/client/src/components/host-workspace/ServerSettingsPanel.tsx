@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import {
   useCallback,
@@ -149,7 +150,7 @@ export function ServerSettingsPanel({
             <p className="text-sm font-medium">Allow {request.value.name}?</p>
             <p className="text-sm text-muted-foreground">{serverName}</p>
             <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-xs">
-              {JSON.stringify(request.value.params ?? {}, null, 2)}
+              <JsonText text={JSON.stringify(request.value.params ?? {}, null, 2)} />
             </pre>
             <div className="flex gap-2">
               <Button

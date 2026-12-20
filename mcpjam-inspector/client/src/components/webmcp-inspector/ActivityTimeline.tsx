@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useMemo, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -306,7 +307,7 @@ function ActivityDetail({ entry }: { entry: WebMcpActivityEntry }) {
     default:
       return (
         <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 text-[11px]">
-          {JSON.stringify(activityPayload(entry), null, 2)}
+          <JsonText text={JSON.stringify(activityPayload(entry), null, 2)} />
         </pre>
       );
   }
@@ -338,7 +339,7 @@ function Payload({
       </p>
       {/* Text, never markup: page output is untrusted. */}
       <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 text-[11px]">
-        {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+        <JsonText text={typeof value === "string" ? value : JSON.stringify(value, null, 2)} />
       </pre>
     </div>
   );

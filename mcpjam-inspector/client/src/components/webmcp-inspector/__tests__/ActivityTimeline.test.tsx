@@ -41,7 +41,9 @@ describe("ActivityTimeline", () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("https://pizza.test/"));
-    expect(screen.getByText(/"kind": "session_started"/)).toBeInTheDocument();
+    expect(screen.getByText('"kind"').closest("pre")).toHaveTextContent(
+      '"kind": "session_started"',
+    );
 
     fireEvent.click(screen.getByText(/add_topping · 42ms/));
     expect(screen.getByText("Added 1 topping")).toBeInTheDocument();

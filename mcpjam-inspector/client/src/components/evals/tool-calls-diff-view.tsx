@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -412,7 +413,7 @@ function ValueRender({ value }: { value: unknown }) {
   }
   return (
     <pre className="mt-1 whitespace-pre-wrap break-all text-foreground/90">
-      {serialized}
+      <JsonText text={serialized} />
     </pre>
   );
 }

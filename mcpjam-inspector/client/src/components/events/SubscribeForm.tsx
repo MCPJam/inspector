@@ -2,7 +2,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
-import { Textarea } from "@mcpjam/design-system/textarea";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { cn } from "@mcpjam/design-system/cn";
 import {
   describeModeRefusal,
@@ -35,6 +35,30 @@ const MANAGED_FIELDS: Record<EventsDeliveryModeView, string[]> = {
   webhook: ["cursor", "delivery.url", "delivery.secret"],
 };
 
+export function EventJsonEditor({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <JsonEditor
+      mode="edit"
+      ariaLabel={label}
+      rawContent={value}
+      onRawChange={onChange}
+      height={144}
+      showToolbar={false}
+      autoFormatOnEdit={false}
+      wrapLongLinesInEdit
+      className="border border-input focus-within:ring-1 focus-within:ring-ring"
+    />
+  );
+}
+
 /** Subscription arguments: the generated form, or raw JSON. */
 export function SubscribeParameters({ form }: { form: SubscribeForm }) {
   return (
@@ -51,13 +75,10 @@ export function SubscribeParameters({ form }: { form: SubscribeForm }) {
         </Button>
       </div>
       {form.rawMode ? (
-        <Textarea
-          aria-label="Arguments JSON"
+        <EventJsonEditor
+          label="Arguments JSON"
           value={form.rawJson}
-          onChange={(e) => form.setRawJson(e.target.value)}
-          spellCheck={false}
-          rows={5}
-          className="font-mono text-xs"
+          onChange={form.setRawJson}
         />
       ) : (
         <ParametersForm

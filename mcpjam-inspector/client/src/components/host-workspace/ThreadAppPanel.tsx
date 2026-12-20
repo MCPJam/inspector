@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { watchReplacements } from "./app-replacement";
 import "./host-workspace.css";
 import { createFileViewerServices } from "./file-viewer-services";
@@ -1258,7 +1259,7 @@ export function useThreadAppWorkspace(
           </DialogDescription>
         </DialogHeader>
         <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words">
-          {JSON.stringify(approval?.value.params ?? {}, null, 2)}
+          <JsonText text={JSON.stringify(approval?.value.params ?? {}, null, 2)} />
         </pre>
         <DialogFooter>
           <Button variant="outline" onClick={() => approval?.finish(false)}>
