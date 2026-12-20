@@ -328,10 +328,13 @@ export function extractEvaluateLaunchLimitRefusal(
   if (
     meta.code === "mcpjam_rate_limit" ||
     meta.code === "RATE_LIMITED" ||
-    meta.status === 429
+    meta.status === 429 ||
+    /too\s+many\s+requests|rate[- ]limit(?:ed)?|\b429\b/i.test(combined)
   ) {
+    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
+    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
     return buildPlatformCapacityRefusal({
-      retryAfterMs: meta.retryAfterMs ?? 30_000,
+      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
       summary: fallbackMessage || meta.message,
     });
   }
