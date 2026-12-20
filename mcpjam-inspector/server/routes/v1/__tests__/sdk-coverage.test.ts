@@ -152,17 +152,25 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/mock-forwarding-policy": "getMockForwardingPolicy",
   "put /projects/{projectId}/mock-forwarding-policy": "setMockForwardingPolicy",
   "get /projects/{projectId}/eval-runs/{runId}/review-queue": "getReviewQueue",
+  "get /projects/{projectId}/eval-runs/{runId}/review-evidence": "searchReviewEvidence",
+  "get /projects/{projectId}/eval-runs/{runId}/review-status": "getReviewStatus",
+  "post /projects/{projectId}/benchmark-approvals": "requestBenchmarkApproval",
+  "get /projects/{projectId}/benchmark-approvals/{requestId}": "getBenchmarkApproval",
+  "get /projects/{projectId}/eval-approval-status": "getApprovalStatus",
   "get /projects/{projectId}/session-notes": "listSessionNotes",
   "post /projects/{projectId}/session-notes": "addSessionNote",
   "patch /projects/{projectId}/session-notes/{noteId}": "updateSessionNote",
   "delete /projects/{projectId}/session-notes/{noteId}": "removeSessionNote",
   "post /projects/{projectId}/eval-runs/{runId}/review-findings": "proposeReviewFindings",
   "get /projects/{projectId}/review-findings": "listReviewFindings",
+  "get /projects/{projectId}/review-findings/resolution": "getFindingResolution",
+  "post /projects/{projectId}/review-findings/evaluator-draft": "proposeFindingEvaluator",
   "post /projects/{projectId}/climbs": "startClimb",
   "get /projects/{projectId}/climbs": "listClimbs",
   "get /projects/{projectId}/climbs/{climbId}": "getClimb",
   "get /projects/{projectId}/climbs/{climbId}/changes": "getClimbChanges",
   "post /projects/{projectId}/climbs/{climbId}/stop": "stopClimb",
+  "post /projects/{projectId}/climbs/{climbId}/launch": "launchClimbRound",
   "post /projects/{projectId}/climbs/{climbId}/rounds": "submitClimbRound",
   "post /projects/{projectId}/reports/{reportId}/export": "exportReport",
   "get /projects/{projectId}/servers/{serverId}/revisions":
@@ -421,6 +429,29 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "listEvalRunIterations",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/trace":
     "getEvalIterationTrace",
+  "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin":
+    "getEvalIterationOrigin",
+  "post /projects/{projectId}/eval-benchmarks/plan": "planEvalBenchmark",
+  "post /projects/{projectId}/eval-benchmarks/run": "runEvalBenchmark",
+  "post /projects/{projectId}/eval-benchmarks/pin": "pinEvalBenchmarkJourney",
+  "get /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts":
+    "getEvalPersonaAccounts",
+  "put /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts":
+    "setEvalPersonaAccount",
+  "get /projects/{projectId}/eval-coverage": "getEvalCoverage",
+  "post /projects/{projectId}/eval-goals/decide": "decideEvalGoal",
+  "post /projects/{projectId}/eval-goals/review": "reviewEvalGoals",
+  "post /projects/{projectId}/eval-goals/explore": "exploreEvalGoals",
+  "get /projects/{projectId}/eval-journeys": "listEvalJourneys",
+  "post /projects/{projectId}/eval-journeys/estimate": "estimateEvalJourney",
+  "post /projects/{projectId}/eval-journeys/run": "runEvalJourney",
+  "post /projects/{projectId}/eval-journeys": "saveEvalJourney",
+  "get /projects/{projectId}/eval-journeys/revisions/{revisionId}":
+    "getEvalJourneyRevision",
+  "get /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey":
+    "getEvalJourneyPin",
+  "put /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey":
+    "adoptEvalJourney",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/steps":
     "getEvalRunSteps",
 

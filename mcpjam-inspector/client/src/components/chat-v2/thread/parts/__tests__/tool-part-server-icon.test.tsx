@@ -54,7 +54,7 @@ vi.mock("@/stores/widget-debug-store", () => ({
 }));
 
 const toolNameState = vi.hoisted(() => ({ name: "search_docs" }));
-vi.mock("@/hooks/useComputersEnabled", () => ({
+vi.mock("@/hooks/use-local-computer-enabled", () => ({
   useLocalComputerEnabled: () => true,
 }));
 // `importOriginal` rather than a bare factory: this module re-exports the

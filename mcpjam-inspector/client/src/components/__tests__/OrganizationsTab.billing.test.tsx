@@ -475,6 +475,21 @@ describe("OrganizationsTab billing", () => {
     });
   });
 
+  it("omits credit purchases when the organization has no payment service", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          billingConfigured: false,
+          canManageBilling: false,
+        }),
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+    expect(screen.getByText("Organization usage")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Auto-reload" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Buy Credits" })).toBeNull();
+  });
+
   it.each(["plans", "billing"] as const)(
     "%s keeps billing management without a tax verification card",
     (section) => {
@@ -2138,7 +2153,12 @@ describe("OrganizationsTab billing", () => {
       render(<OrganizationsTab organizationId="org-1" section="plans" />);
       expect(
         within(getPlanColumn("Free")).queryByRole("button", {
-          name: /Downgrade scheduled/,
+          name: /Free plan starts/,
+        }),
+      ).toBeNull();
+      expect(
+        within(getPlanColumn("Team")).queryByRole("button", {
+          name: /Current plan ends/,
         }),
       ).toBeNull();
     });
@@ -2222,7 +2242,7 @@ describe("OrganizationsTab billing", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("labels the Free column CTA 'Scheduled' once a return to Free is scheduled", () => {
+  it("labels the current paid plan 'Ends <date>' and Free 'Starts <date>' once a return to Free is scheduled", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
         billingStatus: billingStatusFixture({
@@ -2241,14 +2261,33 @@ describe("OrganizationsTab billing", () => {
 
     render(<OrganizationsTab organizationId="org-1" section="plans" />);
 
-    const scheduled = within(getPlanColumn("Free")).getByRole("button", {
-      name: "Downgrade scheduled for May 1, 2026",
+    const ending = within(getPlanColumn("Team")).getByRole("button", {
+      name: "Current plan ends on May 1, 2026",
     });
-    expect(scheduled).toHaveAttribute("aria-disabled", "true");
-    expect(scheduled).toHaveTextContent("Scheduled");
+    expect(ending).toHaveAttribute("aria-disabled", "true");
+    expect(ending).toHaveTextContent("Ends May 1, 2026");
+
+    const startingFree = within(getPlanColumn("Free")).getByRole("button", {
+      name: "Free plan starts on May 1, 2026",
+    });
+    expect(startingFree).toHaveAttribute("aria-disabled", "true");
+    expect(startingFree).toHaveTextContent("Starts May 1, 2026");
     expect(
       within(getPlanColumn("Free")).queryByRole("button", {
         name: "Downgrade",
+      }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Annual/i }));
+
+    const annualEnding = within(getPlanColumn("Team")).getByRole("button", {
+      name: "Current plan ends on May 1, 2026",
+    });
+    expect(annualEnding).toHaveAttribute("aria-disabled", "true");
+    expect(annualEnding).toHaveTextContent("Ends May 1, 2026");
+    expect(
+      within(getPlanColumn("Team")).queryByRole("button", {
+        name: "Change plan",
       }),
     ).not.toBeInTheDocument();
   });
@@ -3202,9 +3241,60 @@ describe("OrganizationsTab billing", () => {
       expect.objectContaining({
         flow: "cancel_subscription",
         failure_kind: "popup_blocked",
+        error_code: "billing_popup_blocked",
       }),
     );
     openSpy.mockRestore();
+  });
+
+  it("includes error_code on billing_flow_failed when cancellation is rejected", async () => {
+    const refusalMessage =
+      "Your plan is already set to cancel on Nov 22, 2026. Refresh the page to see your current status.";
+    const openCancellationPortal = vi.fn().mockRejectedValue(
+      new ConvexError({
+        code: "billing_cancellation_already_scheduled",
+        message: refusalMessage,
+      }),
+    );
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "pro",
+          effectivePlan: "pro",
+          billingInterval: "monthly",
+          subscriptionStatus: "active",
+          hasCustomer: true,
+          stripePriceId: "price_pro_monthly",
+        }),
+        openCancellationPortal,
+      }),
+    );
+
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+    fireEvent.click(
+      within(getPlanColumn("Free")).getByRole("button", {
+        name: "Downgrade",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open cancellation flow" }),
+    );
+
+    await waitFor(() => expect(openCancellationPortal).toHaveBeenCalled());
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_flow_failed",
+      expect.objectContaining({
+        flow: "cancel_subscription",
+        failure_kind: "request_failed",
+        current_plan: "pro",
+        target_plan: "free",
+        error_code: "billing_cancellation_already_scheduled",
+      }),
+    );
+    expect(toast.error).toHaveBeenCalledWith(
+      errorToastMessage(refusalMessage),
+      { duration: 8000 },
+    );
   });
 
   it("disables self-serve compare-table actions while a plan change is in flight", () => {

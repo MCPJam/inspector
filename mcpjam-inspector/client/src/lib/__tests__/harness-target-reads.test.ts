@@ -30,7 +30,6 @@ const KNOWN_HARNESS_ONLY_READS: Record<string, number> = {
   "components/evaluate/eval-target-matrix.tsx": 1,
   "components/HostsTab.tsx": 1,
   "components/hosts/redesigned/focus/BehaviorTab.tsx": 1,
-  "components/hosts/redesigned/focus/ToolsTab.tsx": 2,
   "components/hosts/redesigned/client-save-telemetry.ts": 1,
   "components/evals/test-template-editor.tsx": 2,
   "components/playground/PlaygroundRightRail.tsx": 2,

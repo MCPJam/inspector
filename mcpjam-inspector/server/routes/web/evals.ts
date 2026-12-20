@@ -1,3 +1,4 @@
+import { manualSkillsSchema } from "../../services/evals/experiment-skill-evidence.js";
 import { inputAnswerResolverFor } from "../../services/evals/input-answers.js";
 import { anyUnattendedLocalHarness } from "../../utils/harness/local/run-resources.js";
 import {
@@ -9,7 +10,8 @@ import {
 } from "../../services/evals/suite-account-choices.js";
 import type { ConnectionIdSets } from "../../utils/oauth-account-sets.js";
 import { handleEvalAuthoring } from "../shared/eval-authoring.js";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { readLaunchContext } from "../../utils/launch-context.js";
 import { captureServerEvent } from "../../utils/analytics.js";
 import { z } from "zod";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
@@ -23,8 +25,16 @@ import {
   type ResolvedEnvironmentForLaunch,
 } from "../../services/environments/resolve.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import type { RunBearer } from "../../utils/run-bearer.js";
+import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import { verifyBenchmarkPreview, type BenchmarkLaunch } from "../../services/evals/benchmark-launch.js";
+import { resolveHostedSuiteEnvironment } from "./evals-suite-environment.js";
 import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
+import {
+  hostedJourneySchema,
+  prepareHostedJourneyLaunch,
+  unsupportedJourneyLaunch,
+  type HostedJourneyLaunch,
+} from "../../services/evals/scripted-journey-launch.js";
 import { evalSkillSessionBearer } from "../../services/evals/server-skill-origin.js";
 import {
   assertEnvironmentQuickRunAdmissible,
@@ -76,9 +86,7 @@ import {
   runEvalTestCaseWithManager,
   streamEvalTestCaseWithManager,
 } from "../shared/evals.js";
-
 const evals = new Hono();
-
 // The routes that start eval work, refused while this process drains.
 evals.on("POST", ["/run", "/replay-run"], refuseWhileDraining("eval_run"));
 evals.on(
@@ -120,11 +128,8 @@ const hostedRunEvalsSchema = RunEvalsRequestSchema.omit({
 })
   .extend(hostedBatchSchema.shape)
   .extend({
-    // Environment launches (environmentId set) arrive with NO server ids —
-    // the /run route primes the batch from the authoritative environment
-    // resolution below, so the batch schema's `.min(1)` would reject them
-    // before the priming result is validated. Legacy launches still hit the
-    // ≥1-server rule in `prepareEvalRun`.
+    manualSkills: manualSkillsSchema.optional(),
+    // Environment launches resolve the connected server set before validation.
     serverIds: z.array(z.string().min(1)),
   });
 
@@ -168,74 +173,64 @@ evals.post("/authoring-v1", (c) => handleEvalAuthoring(c, false));
 evals.post("/run", async (c) =>
   handleRoute(
     c,
-    async () => {
-      const rawBody = await readJsonBody<Record<string, unknown>>(c);
-      const sharedSkillBearer = evalSkillSessionBearer(c);
-      // Environment launches carry no browser serverIds (the browser never
-      // knows an environment's closed execution set). Prime the hosted
-      // connection batch from the authoritative resolution so the manager
-      // connects exactly that set, then hand the SAME resolution to
-      // `prepareEvalRun` so `expectedEnvironmentRevision` describes what the
-      // manager connected — an environment edit after this preflight then
-      // fails the run-start revision check instead of being missed.
-      let preflightEnvironment: ResolvedEnvironmentForLaunch | undefined;
-      if (
-        typeof rawBody.environmentId === "string" &&
-        rawBody.environmentId &&
-        typeof rawBody.projectId === "string" &&
-        rawBody.projectId
-      ) {
-        // Convert an `sk_` API-key bearer to the short-lived delegated JWT the
-        // Convex query surface requires (same conversion the hosted connection
-        // uses); the raw key would 401 the resolver for API-key callers.
+    async () => startHostedEval(c, await readJsonBody<Record<string, unknown>>(c), "ui"),
+    202,
+  ),
+);
+export async function startHostedEval(
+  c: Context, rawBody: Record<string, unknown>, source: "api" | "ui",
+  benchmark?: BenchmarkLaunch,
+) {
+      if (source === "api" && !benchmark && !rawBody.scenarioSelection) throw unsupportedJourneyLaunch();
+      const journeyRequest = benchmark || rawBody.scenarioSelection === undefined ? undefined : hostedJourneySchema.safeParse(rawBody);
+      let journey: HostedJourneyLaunch | undefined;
+      let mockPin: { mockServerId: string; mockVersion: number } | undefined = benchmark?.mock;
+      if (journeyRequest) {
+        if (!journeyRequest.success) throw unsupportedJourneyLaunch();
         const bearer = await getConvexBearerForRequest(c);
-        try {
-          preflightEnvironment = await resolveEnvironmentForLaunch(
-            createConvexClient(bearer),
-            {
-              serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-              suiteServerSkills: Boolean(sharedSkillBearer),
-              ...((await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
-              projectId: rawBody.projectId,
-              environmentId: rawBody.environmentId,
-            },
-          );
-        } catch (error) {
-          throw translateEnvironmentResolveError(error);
+        const method = c.get("authMethod");
+        const delegated = method === "workos_api_key" || method === "workos_agent";
+        const subject = method === "authkit_jwt" || (source === "api" && delegated) ? c.get("workosUserId") : undefined;
+        const preflight = await prepareHostedJourneyLaunch(createConvexClient(bearer), bearer, subject, journeyRequest.data, source);
+        if (preflight.retry) {
+          return {
+            success: true,
+            suiteId: preflight.retry.suiteId,
+            runId: preflight.retry.runId,
+            status: preflight.retry.status,
+            message: "This request already has an eval run.",
+            caseUpsert: { committed: [], failed: [] },
+          };
         }
-        // Prime the ephemeral manager with the live-healed server IDs (not the
-        // raw closed set) so the batch we authorize/connect matches the IDs
-        // `resolveServerIdsOrThrow` later looks up — a server deleted and
-        // re-added under the same name resolves to its current id in both.
-        rawBody.serverIds = environmentServerIds(preflightEnvironment);
-        const serverNames = environmentServerNames(preflightEnvironment);
-        if (serverNames.length) {
-          rawBody.serverNames = serverNames;
-        }
+        ({ journey, mockPin } = preflight);
       }
-      const open = (sets?: ConnectionIdSets) => createManualHostedConnection(
+      const sharedSkillBearer = journey || benchmark ? undefined : evalSkillSessionBearer(c);
+      const preflightEnvironment = await resolveHostedSuiteEnvironment(c, rawBody, {
+        suiteServerSkills: Boolean(sharedSkillBearer),
+        journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId ?? benchmark?.preview?.serverId,
+      });
+      const open = (sets?: ConnectionIdSets, runBearer?: RunBearer) => createManualHostedConnection(
         c,
         rawBody,
         hostedRunEvalsSchema,
         {
+          runBearer,
           pluginComputerRuntime: false,
-          // The host THIS run executes under, so the manager negotiates as that
-          // host. An environment pins its own, and the browser's pins come from
-          // whichever host it had ACTIVE — without this a run could take its
-          // tool visibility from one host and its protocol version from
-          // another. Resolved inside the connection rather than before it, so
-          // it stays one step with the rest of the connection work instead of a
-          // network hop that reorders this route's failures.
-          // `loadSuiteHostConfig` is never hostless: no named host and no suite
-          // config falls back to the default MCPJam host.
+          ...(benchmark?.review.request.skillScope &&
+            { advertiseSkillsExtension: true, lazyConnect: !!benchmark.preview }),
+          ...(mockPin && { mockPin, journeyBinding: journey?.binding ?? benchmark?.binding }),
+          ...(journey?.reference && { journeyReferencePin: journey.reference }),
+          // Resolve inside the connection to preserve failure ordering.
+          // The run host (or MCPJam default), not the active browser host,
+          // controls both protocol negotiation and tool visibility.
           connectionIdSetsForBody: async (body) =>
-            sets ?? await loadSuiteConnectionIdSets(
-              createConvexClient(await getConvexBearerForRequest(c)),
+            journey ? undefined : sets ?? await loadSuiteConnectionIdSets(
+              createConvexClient(runBearer ? bearerNow(runBearer) : await getConvexBearerForRequest(c)),
               { suiteId: body.suiteId },
             ),
           hostConfigForBody: async (body) =>
             await loadSuiteHostConfig(
-              createConvexClient(await getConvexBearerForRequest(c)),
+              createConvexClient(runBearer ? bearerNow(runBearer) : await getConvexBearerForRequest(c)),
               typeof body.suiteId === "string" ? body.suiteId : undefined,
               preflightEnvironment?.hostId ??
                 (typeof body.namedHostId === "string"
@@ -245,7 +240,7 @@ evals.post("/run", async (c) =>
         },
       );
       const parsed = parseWithSchema(hostedRunEvalsSchema, rawBody);
-      const plan = parsed.suiteId && parsed.serverIds?.length
+      const plan = !journey && !benchmark && parsed.suiteId && parsed.serverIds?.length
         ? await loadEvalRunAccountPlan(
             createConvexClient(await getConvexBearerForRequest(c)),
             {
@@ -269,22 +264,28 @@ evals.post("/run", async (c) =>
         connection ??= current;
         return current.manager;
       }, personalAccounts) : undefined;
-      const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
+      const initial = connection ?? await open();
+      const { manager, body, convexAuthToken: requestBearer } = initial;
       const runBearer = await hostedRunBearer(c, body.projectId, requestBearer);
       const convexAuthToken: RunBearer = runBearer ?? requestBearer;
+      const binding = benchmark?.binding ?? journey?.binding;
+      if (binding) binding.bearer = () => bearerNow(convexAuthToken);
       const close = async () => {
         runBearer?.stop();
         await (groups ? groups.close() : manager.disconnectAllServers());
       };
       let prepared: PreparedEvalRun;
       try {
+        await verifyBenchmarkPreview(benchmark, initial, () => open(undefined, runBearer));
         prepared = await prepareEvalRun(manager, {
           ...body,
+          journey, benchmark,
+          ...(source === "api" && { source, launchContext: readLaunchContext(c) }),
           sharedSkillBearer,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
           } : {}),
-          ...((await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
+          ...(!benchmark && !journey && (await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
           convexAuthToken,
           ...(preflightEnvironment
             ? { resolvedEnvironment: preflightEnvironment }
@@ -300,7 +301,7 @@ evals.post("/run", async (c) =>
         convexAuthToken,
         logPrefix: "[web evals]",
         logContext: {
-          route: "/api/web/evals/run",
+          route: source === "api" ? "/api/v1/eval-journeys/run" : "/api/web/evals/run",
           projectId: body.projectId,
         },
         cleanup: close,
@@ -316,14 +317,13 @@ evals.post("/run", async (c) =>
         success: true,
         suiteId: prepared.suiteId,
         runId: prepared.runId,
-        status: "running",
-        message: "Eval run started. Results will appear shortly.",
+        status: journey ? prepared.status ?? "running" : "running",
+        message: journey && prepared.deduped
+          ? "This request already has an eval run."
+          : "Eval run started. Results will appear shortly.",
         caseUpsert: prepared.caseUpsert,
       };
-    },
-    202,
-  ),
-);
+}
 
 /**
  * Resolve the environment a raw eval body names and prime its connection

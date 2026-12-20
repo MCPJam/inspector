@@ -5,6 +5,7 @@ import {
   type GuestSessionFailureReason,
 } from "@/shared/guest-session-failure";
 import { guestIpForwardHeaders } from "./guest-spend-ip.js";
+import { serviceCredentialHeaders } from "../services/service-credential.js";
 import { getFetchErrorCause, isFetchTimeout } from "./fetch-error-cause.js";
 import { logger } from "./logger.js";
 import {
@@ -48,6 +49,7 @@ export type GuestSessionFetchContext = {
   // Convex falls back to cookie-only guest limits instead of a shared unknown
   // IP bucket.
   ipHash?: string | null;
+  stagingAttempt?: string;
 };
 
 export type GuestSessionRequestBody = {
@@ -157,6 +159,11 @@ function buildForwardedHeaders(
   // should receive this deployment's service token.
   if (authority.kind === "backend") {
     Object.assign(headers, guestIpForwardHeaders(context?.ipHash));
+    if (context?.stagingAttempt) {
+      // The backend authenticates the attempt even when no IP hash is available.
+      Object.assign(headers, serviceCredentialHeaders());
+      headers["x-mcpjam-staging-attempt"] = context.stagingAttempt;
+    }
   }
   return headers;
 }
@@ -186,10 +193,10 @@ function parseSessionPayload(raw: unknown): RemoteGuestSession | null {
   };
 }
 
-// The backend's non-production lockdown answers every mint with this body.
-// A hosted Inspector authority relays the same refusal as its own error code.
-const BACKEND_GUEST_ACCESS_DISABLED_ERROR =
+// The backend sends distinct 403 messages for lockdown and guest policy.
+const BACKEND_GUEST_LOCKDOWN_ERROR =
   "Guest access is disabled in non-production environments";
+const BACKEND_GUEST_ACCESS_OFF_ERROR = "Guest access is off. Sign in to continue.";
 
 // The backend's answers for a guest that can never be used again.
 const BACKEND_GUEST_REVOKED_MESSAGE = "Guest session revoked";
@@ -221,7 +228,8 @@ async function classifyForbiddenResponse(
     if (!raw || typeof raw !== "object") return undefined;
     const { error, code, message } = raw as Record<string, unknown>;
     if (
-      error === BACKEND_GUEST_ACCESS_DISABLED_ERROR ||
+      error === BACKEND_GUEST_LOCKDOWN_ERROR ||
+      error === BACKEND_GUEST_ACCESS_OFF_ERROR ||
       code === GUEST_ACCESS_DISABLED_CODE
     ) {
       return "guest_access_disabled";
@@ -264,7 +272,7 @@ export async function fetchGuestSession(
   timeoutMs: number = DEFAULT_GUEST_FETCH_TIMEOUT_MS,
 ): Promise<GuestSessionFetchResult> {
   const authority = authorityOrNull();
-  if (!authority) {
+  if (!authority || (context?.stagingAttempt && authority.kind !== "backend")) {
     return {
       kind: "error",
       status: 503,
@@ -278,11 +286,25 @@ export async function fetchGuestSession(
     method: "POST",
     headers: buildForwardedHeaders(authority, context),
     body: buildRequestBody(context),
+    ...(context?.stagingAttempt ? { redirect: "error" } : {}),
     signal: AbortSignal.timeout(timeoutMs),
   };
 
   try {
     const response = await fetch(authority.sessionUrl, init);
+    if (
+      response.ok &&
+      context?.stagingAttempt &&
+      response.headers.get("x-mcpjam-staging-attempt") !==
+        context.stagingAttempt
+    ) {
+      return {
+        kind: "error",
+        status: 503,
+        setCookies: [],
+        reason: "bad_payload",
+      };
+    }
     const setCookies = readSetCookies(response.headers);
 
     // 204 is the upstream's explicit "no guest exists" signal and is always

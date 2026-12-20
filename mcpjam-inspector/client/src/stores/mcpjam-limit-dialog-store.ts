@@ -26,6 +26,9 @@ export interface MCPJamLimitNotifyInput {
   /** The user asked to see the dialog (a button), so a dismissal never hides
    * it; see {@link MCPJamLimitDialogState.outOfCreditsDismissed}. */
   userInitiated?: boolean;
+  /** The backend code of the refusal that opened the dialog; absent when a
+   * button did. The dialog reports a refusal only when it has one. */
+  backendCode?: string;
 }
 
 interface MCPJamLimitDialogState {
@@ -82,6 +85,10 @@ interface MCPJamLimitDialogState {
   surface: MCPJamLimitSurface | null;
   period: MCPJamLimitPeriod | null;
   shortfall: MCPJamCreditShortfall | null;
+  backendCode: string | null;
+  /** Counts the refusals that opened or reached the dialog, so one that
+   * arrives while it is open still counts as its own. */
+  refusalSerial: number;
   /** Stash the full notify input rather than just a boolean: future fields
    * on the limit signal should be forwarded to setAuthStatus's deferred
    * resolve without each addition needing a store change. */
@@ -114,6 +121,13 @@ interface MCPJamLimitDialogState {
   /** The user closed the dialog: {@link MCPJamLimitDialogState.close}, and an
    * exhaustion it showed stays dismissed. */
   dismiss: () => void;
+  /** The proactive sidebar credits spotlight already notified this org of 0
+   * credits, so subsequent reactive exhaustion refusals stay quiet until
+   * credits return or a purchase begins. */
+  dismissProactiveOutOfCredits: (
+    organizationId: string | null,
+    resetAt?: number,
+  ) => void;
 }
 
 /**
@@ -229,6 +243,60 @@ const latchFor = (
   return { outOfCreditsHit: false, outOfCreditsOrganizationId: null };
 };
 
+const PROACTIVE_EMPTY_STORAGE_PREFIX = "mcpjam:credits-spotlight-empty-until:";
+
+const proactiveEmptyKey = (organizationId: string | null | undefined): string =>
+  `${PROACTIVE_EMPTY_STORAGE_PREFIX}${organizationId ?? "guest"}`;
+
+const writeProactiveEmptyUntil = (
+  organizationId: string | null,
+  resetAt?: number,
+): boolean => {
+  try {
+    const until =
+      resetAt && resetAt > Date.now()
+        ? resetAt
+        : Date.now() + 24 * 60 * 60 * 1000;
+    localStorage.setItem(proactiveEmptyKey(organizationId), String(until));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const clearProactiveEmptyUntil = (
+  organizationId: string | null | undefined,
+): boolean => {
+  try {
+    if (organizationId !== undefined) {
+      localStorage.removeItem(proactiveEmptyKey(organizationId));
+      return true;
+    }
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(PROACTIVE_EMPTY_STORAGE_PREFIX)) {
+        localStorage.removeItem(key);
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const hasActiveProactiveEmptyDismissal = (
+  organizationId: string | undefined,
+): boolean => {
+  try {
+    const raw = localStorage.getItem(proactiveEmptyKey(organizationId));
+    if (!raw) return false;
+    const until = Number(raw);
+    return Number.isFinite(until) && until > Date.now();
+  } catch {
+    return false;
+  }
+};
+
 // The user already dismissed this exhaustion; see `outOfCreditsDismissed`. A
 // notice or a dismissal that names no organization cannot be told apart, so it
 // matches any.
@@ -238,13 +306,17 @@ const isDismissed = (
     "outOfCreditsDismissed" | "outOfCreditsDismissedOrganizationId"
   >,
   input: MCPJamLimitNotifyInput,
-): boolean =>
-  state.outOfCreditsDismissed &&
-  !input.userInitiated &&
-  !input.shortfall &&
-  (!input.organizationId ||
-    !state.outOfCreditsDismissedOrganizationId ||
-    input.organizationId === state.outOfCreditsDismissedOrganizationId);
+): boolean => {
+  if (input.userInitiated || input.shortfall) return false;
+  const inMemoryDismissed =
+    state.outOfCreditsDismissed &&
+    (!input.organizationId ||
+      !state.outOfCreditsDismissedOrganizationId ||
+      input.organizationId === state.outOfCreditsDismissedOrganizationId);
+  return (
+    inMemoryDismissed || hasActiveProactiveEmptyDismissal(input.organizationId)
+  );
+};
 
 // Ends a dismissal for the organization, as `clearOutOfCreditsHit` ends a
 // latch: `undefined` names any, and another organization's is left alone.
@@ -255,6 +327,7 @@ const withoutDismissal = (
   >,
   organizationId: string | undefined,
 ) => {
+  clearProactiveEmptyUntil(organizationId);
   if (!state.outOfCreditsDismissed) return {};
   if (
     organizationId !== undefined &&
@@ -277,6 +350,7 @@ const CLOSED = {
   surface: null,
   period: null,
   shortfall: null,
+  backendCode: null,
   pendingInput: null,
 } satisfies Partial<MCPJamLimitDialogState>;
 
@@ -364,6 +438,8 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
     surface: null,
     period: null,
     shortfall: null,
+    backendCode: null,
+    refusalSerial: 0,
     pendingInput: null,
     notifyLimitHit: (input = {}) =>
       set((state) => {
@@ -501,6 +577,8 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
           surface: input.surface ?? null,
           period: input.period ?? null,
           shortfall: input.shortfall ?? null,
+          backendCode: input.backendCode ?? null,
+          refusalSerial: state.refusalSerial + (input.backendCode ? 1 : 0),
           pendingInput: null,
         };
       }),
@@ -524,6 +602,8 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
           surface: input.surface ?? null,
           period: input.period ?? null,
           shortfall: input.shortfall ?? null,
+          backendCode: input.backendCode ?? null,
+          refusalSerial: state.refusalSerial + (input.backendCode ? 1 : 0),
           pendingInput: null,
         };
       }),
@@ -573,6 +653,9 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
       }),
     observeBalance: (organizationId, out) =>
       set((state) => {
+        if (!out) {
+          clearProactiveEmptyUntil(organizationId ?? null);
+        }
         const key = organizationId ?? "";
         const wasOut = state.balanceOutByOrganization[key];
         if (wasOut === out) return state;
@@ -598,5 +681,15 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
             }
           : {}),
       })),
+    dismissProactiveOutOfCredits: (
+      organizationId: string | null,
+      resetAt?: number,
+    ) => {
+      writeProactiveEmptyUntil(organizationId, resetAt);
+      set(() => ({
+        outOfCreditsDismissed: true,
+        outOfCreditsDismissedOrganizationId: organizationId,
+      }));
+    },
   }),
 );

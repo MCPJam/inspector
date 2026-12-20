@@ -7,6 +7,7 @@
 // The Node resolver for every MCPJam request this entry can make, the IT
 // settings file and its lock included.
 import "./deployment/node-entry.js";
+import "./internal/tool-name-reporter-node.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
@@ -448,6 +449,7 @@ export type {
   ServerSnapshotDependencies,
 } from "./server-snapshot.js";
 export {
+  diffRoundSkills,
   diffServerSnapshots,
   collectAndDiffServerSnapshot,
   buildServerDiffReport,
@@ -554,6 +556,7 @@ export type {
 export {
   LOCAL_EVAL_RUN_REPORT_KIND,
   LOCAL_VERDICT_AUTHORITY,
+  SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION,
   SUITE_FILE_RUN_DEFAULT_CONCURRENCY,
   SUITE_FILE_RUN_DEFAULT_ITERATION_TIMEOUT_MS,
   SUITE_FILE_RUN_DEFAULT_MAX_STEPS,
@@ -575,6 +578,10 @@ export type {
   McpjamInferenceConnection,
   RunSuiteFileOptions,
   SuiteFileAuthRequired,
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineInput,
+  SuiteFileCaseEngineIteration,
+  SuiteFileCaseEngineResult,
   SuiteFileCaseRun,
   SuiteFileImportApproval,
   SuiteFileInferenceMode,
@@ -987,6 +994,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 export {
   buildConformanceRunReport,
@@ -1202,6 +1225,25 @@ export type {
   EvalSuiteResult,
   TestResult,
 } from "./EvalSuite.js";
+
+// The events an eval run sends to `onEvent`
+export type {
+  EvalCaseFinishEvent,
+  EvalCaseStartEvent,
+  EvalExecutionFinishEvent,
+  EvalIdentityEvent,
+  EvalIterationFinishEvent,
+  EvalIterationRef,
+  EvalIterationStartEvent,
+  EvalObserverCallback,
+  EvalObserverError,
+  EvalRunEvent,
+  EvalRunEventBase,
+  EvalRunFinishEvent,
+  EvalRunStartEvent,
+  EvalRunTermination,
+  EvalSetupEvent,
+} from "./eval-run-event-types.js";
 
 // Eval reporting APIs (DX-first ingestion)
 export {

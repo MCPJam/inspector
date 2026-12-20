@@ -6,6 +6,7 @@ import { Progress } from "@mcpjam/design-system/progress";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { ErrorCard } from "@/components/ui/error-card";
 import { track } from "@/lib/analytics";
+import { reportCaught } from "@/lib/error-reporting";
 import {
   buildConformanceRunPath,
   buildConformanceSetupPath,
@@ -20,7 +21,10 @@ import { PLAYGROUND_FIRST_RUN_PROMPT } from "@/components/ui-playground/hooks/us
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
 import type { EvalSuiteOverviewEntry } from "@/components/evals/types";
 import type { ChatHistorySession } from "@/lib/apis/web/chat-history-api";
-import type { EnsureServersReadyResult } from "@/hooks/use-server-state";
+import type {
+  EnsureServerConnectionResult,
+  EnsureServersReadyResult,
+} from "@/hooks/use-server-state";
 import type { ServerWithName } from "@/state/app-types";
 import { AgentStep } from "./AgentStep";
 import { ChecklistStepRow } from "./ChecklistStepRow";
@@ -44,8 +48,14 @@ const STEP_ORDER: StepId[] = [
 /** "Skip the rest" appears once this many steps are done. */
 const SKIP_REST_AFTER = 3;
 const FINISH_HOLD_MS = 1500;
+const REAUTH_RESET_MS = 5000;
 
-type GuardFailure = { step: StepId; message: string; reauth: boolean };
+type GuardFailure = {
+  step: StepId;
+  message: string;
+  reauth: boolean;
+  signInFailed?: boolean;
+};
 
 function trackStep(step: StepId, action: string, extra: object = {}) {
   track("home_checklist_step", {
@@ -199,11 +209,30 @@ export function HomeChecklist({
   }, [firstOpen]);
 
   const [checking, setChecking] = useState<StepId | null>(null);
+  const [reconnecting, setReconnecting] = useState<StepId | null>(null);
   const [guardFailure, setGuardFailure] = useState<GuardFailure | null>(null);
+  const reauthAbortRef = useRef<AbortController | null>(null);
+  const clearReauthPending = useCallback(() => {
+    reauthAbortRef.current?.abort();
+    reauthAbortRef.current = null;
+  }, []);
+  const sectionRef = useCallback(
+    (node: HTMLElement | null) => {
+      const cleanupChrome = chromeRef(node);
+      if (!node) return;
+      return () => {
+        cleanupChrome?.();
+        clearReauthPending();
+      };
+    },
+    [chromeRef, clearReauthPending],
+  );
   // Read right before the CTA runs, not the possibly stale render-time status.
   const withServer = useCallback(
     async (step: StepId, go: (name: string) => void) => {
       if (!serverName) return;
+      clearReauthPending();
+      setReconnecting(null);
       setChecking(step);
       setGuardFailure(null);
       let result: EnsureServersReadyResult | null = null;
@@ -226,14 +255,86 @@ export function HomeChecklist({
             `${serverName} is disconnected. Reconnect it to continue.`),
       });
     },
-    [ctx, serverName],
+    [clearReauthPending, ctx, serverName],
   );
   const reconnect = async (step: StepId, go: (name: string) => void) => {
-    if (!serverName) return;
-    await ctx.reconnectServerWithResult(serverName, {
-      allowInteractiveOAuthFlow: true,
+    if (!serverName || reconnecting !== null) return;
+    const isReauth = Boolean(
+      guardFailure?.step === step && guardFailure.reauth,
+    );
+    clearReauthPending();
+    setReconnecting(step);
+    let result: EnsureServerConnectionResult | undefined;
+    try {
+      result = await ctx.reconnectServerWithResult(serverName, {
+        allowInteractiveOAuthFlow: true,
+      });
+    } catch (error) {
+      reportCaught(error, { source: "home_checklist_reconnect" });
+      setReconnecting(null);
+      setGuardFailure({
+        step,
+        reauth: isReauth,
+        signInFailed: isReauth,
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : isReauth
+              ? `${serverName}'s sign-in failed. Sign in again to continue.`
+              : `${serverName} is disconnected. Reconnect it to continue.`,
+      });
+      return;
+    }
+
+    if (result?.status === "connected") {
+      setReconnecting(null);
+      setGuardFailure(null);
+      go(serverName);
+      return;
+    }
+    if (result?.status === "superseded") {
+      await withServer(step, go);
+      return;
+    }
+    if (result?.status === "reauth") {
+      // Desktop opens OAuth in the external browser while Home stays open, so
+      // re-enable right away. On web, hold briefly while navigation unloads
+      // and unlock via pageshow (Back/bfcache) or the 5s safety timeout.
+      if (window.isElectron) {
+        setReconnecting(null);
+      } else {
+        const controller = new AbortController();
+        reauthAbortRef.current = controller;
+        const unlock = () => {
+          controller.abort();
+          if (reauthAbortRef.current === controller) {
+            reauthAbortRef.current = null;
+          }
+          setReconnecting(null);
+        };
+        window.addEventListener("pageshow", unlock, {
+          once: true,
+          signal: controller.signal,
+        });
+        AbortSignal.timeout(REAUTH_RESET_MS).addEventListener("abort", unlock, {
+          once: true,
+          signal: controller.signal,
+        });
+      }
+      return;
+    }
+
+    setReconnecting(null);
+    setGuardFailure({
+      step,
+      reauth: isReauth,
+      signInFailed: isReauth,
+      message:
+        result?.error ||
+        (isReauth
+          ? `${serverName}'s sign-in failed. Sign in again to continue.`
+          : `${serverName} is disconnected. Reconnect it to continue.`),
     });
-    await withServer(step, go);
   };
 
   const openPlayground = (name: string) => {
@@ -272,10 +373,18 @@ export function HomeChecklist({
     <>
       {guardFailure?.step === step ? (
         <ErrorCard
-          density="row"
+          density={guardFailure.signInFailed ? "card" : "row"}
           error={guardFailure.message}
           action={{
-            label: guardFailure.reauth ? "Sign in" : "Reconnect",
+            label:
+              reconnecting === step
+                ? guardFailure.reauth
+                  ? "Signing in…"
+                  : "Reconnecting…"
+                : guardFailure.reauth
+                  ? "Sign in"
+                  : "Reconnect",
+            disabled: reconnecting !== null || checking !== null,
             onClick: () => void reconnect(step, go),
           }}
         />
@@ -284,7 +393,7 @@ export function HomeChecklist({
         type="button"
         size="sm"
         variant={variant}
-        disabled={!serverName || checking !== null}
+        disabled={!serverName || checking !== null || reconnecting !== null}
         onClick={() => void withServer(step, go)}
       >
         {checking === step ? "Checking your server…" : label}
@@ -437,7 +546,7 @@ export function HomeChecklist({
 
   return (
     <section
-      ref={chromeRef}
+      ref={sectionRef}
       aria-labelledby="home-checklist-title"
       className="space-y-4"
     >

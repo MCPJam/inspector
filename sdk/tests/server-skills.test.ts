@@ -122,6 +122,64 @@ async function makeManager(
   return { manager: manager as unknown as MCPClientManager, entry };
 }
 
+it("bypasses both caches for live reads of the skill and its supporting files", async () => {
+  const { manager } = await makeManager();
+  const load = async (cacheMode?: "bypass") => {
+    const skill = await getVerifiedServerSkill(manager, {
+      serverId: SERVER_ID,
+      uri: SKILL_URI,
+      cacheMode,
+    });
+    await readVerifiedServerSkillFile(manager, {
+      serverId: SERVER_ID,
+      entry: { uri: skill.skillUri, resources: skill.resources },
+      resourceUri: FILE_URI,
+      cacheMode,
+    });
+  };
+  await load("bypass");
+  await load(); // A bypassed response must not populate the verified cache.
+  await load(); // Ordinary callers can still use their cached reads.
+  await load("bypass");
+  expect(
+    vi
+      .mocked(manager.readResource)
+      .mock.calls.map(([, { uri }, options]) => [uri, options?.cacheMode])
+  ).toEqual([
+    [SKILL_URI, "bypass"],
+    [FILE_URI, "bypass"],
+    [SKILL_URI, "refresh"],
+    [FILE_URI, "refresh"],
+    [SKILL_URI, "bypass"],
+    [FILE_URI, "bypass"],
+  ]);
+});
+
+it("reports drained pages before cancellation even when the next request stalls", async () => {
+  const { manager } = await makeManager();
+  const controller = new AbortController();
+  const onPage = vi.fn();
+  vi.mocked(manager.listServerSkills)
+    .mockResolvedValueOnce({ skills: [], nextCursor: "" })
+    .mockImplementationOnce(() => {
+      controller.abort(new Error("deadline"));
+      return new Promise<never>(() => {});
+    });
+  await expect(
+    listServerSkillCatalog(manager, SERVER_ID, {
+      signal: controller.signal,
+      cacheMode: "bypass",
+      onPage,
+    })
+  ).rejects.toThrow("deadline");
+  expect(onPage).toHaveBeenCalledTimes(1);
+  expect(manager.listServerSkills).toHaveBeenLastCalledWith(
+    SERVER_ID,
+    { cursor: "" },
+    { signal: controller.signal, cacheMode: "bypass" }
+  );
+});
+
 async function refusalFrom(run: () => Promise<unknown>) {
   try {
     await run();

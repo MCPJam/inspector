@@ -2,10 +2,7 @@
  * Which cases of a Run all are running and which have not started yet.
  *
  * Everything here reads what the run page already holds: each iteration's
- * `status` and `startedAt`, and the limit the selected run froze at launch
- * (`configSnapshot.executionBudgets.maxConcurrentCases`). A case can wait for
- * that limit, or for a sandbox or browser client when there is none; the
- * runner does not record which, so the page says Queued either way.
+ * status, start time and sandbox wait marker, and the frozen launch limit.
  */
 import { runIterationTargetKey } from "@/lib/eval-target-key";
 import type { EvalIteration, EvalSuiteRunListItem } from "../evals/types";
@@ -14,15 +11,18 @@ import { cellResult, matrixCaseKey } from "./run-results-matrix-model";
 export type CaseQueueState = "queued" | "running";
 
 /**
- * One case on one client and model. Queued: every iteration is pending and
- * none has started. Running: one is running, or some finished while others
- * still wait. Null: nothing is pending or running, so the case shows its
- * result.
+ * A running row may still be waiting for its sandbox. Show Queued when
+ * all active rows are waiting, or when the case hasn't started at all.
  */
 export function caseQueueState(
-  items: readonly Pick<EvalIteration, "status" | "startedAt">[],
+  items: readonly Pick<EvalIteration, "status" | "startedAt" | "metadata">[],
 ): CaseQueueState | null {
-  if (items.some((item) => item.status === "running")) return "running";
+  const running = items.filter((item) => item.status === "running");
+  if (running.length) {
+    return running.every((item) => item.metadata?.waitingForSandbox === true)
+      ? "queued"
+      : "running";
+  }
   const waiting = items.filter((item) => item.status === "pending");
   if (waiting.length === 0) return null;
   const untouched =
@@ -36,6 +36,7 @@ export type CellStatus =
   | "failed"
   | "cancelled"
   | "left_recording"
+  | "setup_failed"
   | CaseQueueState;
 
 /**

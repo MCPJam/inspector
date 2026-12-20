@@ -45,14 +45,12 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   judge: "suite grading model keys",
   lc: "canvas builder option strings",
   match: "suite grading model keys",
-  md: "Tailwind responsive class names",
   mode: "tool choice picker values",
   node: "Node built-in module specifiers in test fixtures",
   preset: "host capability catalog preset ids",
   read: "OAuth scope names",
   route: "case scorecard and case spine keys",
   scenario: "raw data export section keys",
-  sm: "Tailwind responsive class names",
   style: "eval helper fallback labels",
   swarm: "raw data export section keys",
   toolCalls: "suite grading model keys",
@@ -65,6 +63,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * backend function → the operation that covers it.
  */
 export const COVERED: Readonly<Record<string, string>> = {
+  "testSuites:estimateSuiteRunCredits": "estimate_eval_journey",
   "testSuites:getTestIterationGoalJudge": "list_eval_run_iterations",
 };
 
@@ -73,11 +72,48 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "testSuites:getJourneyPin":
+    "Signed-in Preview selection for the Benchmark dialog. Agents read explicit pins.",
+  "testSuites:addJourney":
+    "Signed-in Preview authoring transaction. Agents retain the scoped adoption contract.",
+  "testSuites:listEvalScenarios":
+    "Private member-only Evals Preview authoring index; B1 scenario revisions are deliberately unavailable to delegated API actors.",
+  "testSuites:getEvalScenarioRevision":
+    "Private member-only Evals Preview authoring read; includes private plans which are deliberately unavailable to delegated API actors.",
+  "testSuites:saveEvalScenarioRevision":
+    "Private member-only Evals Preview authoring save; does not launch or adopt revisions into suites.",
+  "testSuites:getTestIterationImportOrigin":
+    "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
+  "serverSkills:manualSkillReport":
+    "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
+  "serverSkills:getEvalSkillEvidence":
+    "Member-only drill-down into saved Journey evidence. Agent launch approval does not grant access to stored file history.",
+  "featureAvailability:getProjectEvalsPreview":
+    "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
   "serverSkills:listEvalServerSkillVersions":
     "Shows exact versions in the signed-in Evaluate Skills picker; shared server skill confirmation requires a user session.",
+  "climbs:findingReason":
+    "Only a member in Preview sees the observation. Agents receive the objective, not private review context.",
+  "climbs:experimentLaunchEnabled":
+    "The member UI checks whether to offer Preview starts. Launch enforces the same project flags.",
+  "climbs:journeySourceEligibility":
+    "Gates the signed-in Journey Preview action. Starting a Climb checks the saved source independently.",
+  "testSuites:findSuiteRunByIdempotencyKey":
+    "Recovers a signed-in member’s Journey from its original launch key. Agent launches check replay internally.",
   "climbRounds:setDecision": "Only a member overrules a round.",
+  "reviewQueue:similarSessions": "Only a reviewer compares sessions from their own notes after revealing outcomes.",
+  "evalRunStarts:reviewBenchmarkApproval": "Only the member sees full case and environment details. Hosted status returns a bounded selection instead.",
+  "evalRunStarts:decideBenchmarkApproval": "Only a member may grant or decline spending in Inspector.",
+  "evalRunStarts:withdrawBenchmarkApproval": "Only a member may withdraw spending approval in Inspector.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
+  "reviewFindings:getResolution": "Only members can inspect private verification evidence.",
+  "reviewFindings:proposeFindingEvaluator":
+    "Agents get the same draft through proposeHostedFindingEvaluator, which rechecks history access on every request.",
+  "reviewFindings:verifyFix": "Only a member can confirm a fix after reviewing traces.",
+  "testSuites:addFindingCheck": "Only a member can link an assertion to a private finding.",
+  "eventSubscriptions:get":
+    "Playground rechecks permission before sending a live event to an open chat. Background runs check the same subscription before dispatch.",
   "eventSubscriptions:access":
     "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":
@@ -116,10 +152,16 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
   "customJudgePreview:previewCustomJudge":
     "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "goalCompletion:judgeEvidenceSummary":
+    "The grade disclosure is app-only until verified evidence is available through the public API",
+  "goalCompletionAction:judgeEvidenceText":
+    "On-demand trace replay for the grade viewer, pending a public verified evidence read",
   "swarmJudge:requestSwarmSessionAutomaticJudge":
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "swarmJudge:requestSwarmSessionJudge":
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
+  "billing:sendOwnerCreditRequest":
+    "Only a signed-in member can email owners to request credits or an upgrade; scoped credentials cannot send these requests",
   "billing:createOrganizationCheckoutSession":
     "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
   "billing/planChange:previewOrganizationPlanChange":
@@ -134,4 +176,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 314;
+export const BACKLOG_MAX = 313;

@@ -2200,6 +2200,7 @@ describe("useServerState OAuth callback failures", () => {
         type: "CONNECT_FAILURE",
         name: "demo-server",
         error: "access_denied: User denied access",
+        normalized: expect.objectContaining({ slug: expect.any(String) }),
       });
     });
 
@@ -2249,6 +2250,7 @@ describe("useServerState OAuth callback failures", () => {
         type: "CONNECT_FAILURE",
         name: "demo-server",
         error: "Token exchange failed",
+        normalized: expect.objectContaining({ slug: expect.any(String) }),
       });
     });
 
@@ -3058,6 +3060,7 @@ describe("useServerState OAuth callback failures", () => {
       type: "CONNECT_FAILURE",
       name: "new-server",
       error: PROJECT_NOT_PROVISIONED_ERROR_MESSAGE,
+      normalized: expect.objectContaining({ slug: expect.any(String) }),
     });
     expect(toastError).toHaveBeenCalledWith(
       errorToastMessage(PROJECT_NOT_PROVISIONED_ERROR_MESSAGE),
@@ -3950,6 +3953,7 @@ describe("useServerState OAuth callback failures", () => {
       type: "CONNECT_FAILURE",
       name: "Asana",
       error: "Failed to resolve registry OAuth config: registry lookup failed",
+      normalized: expect.objectContaining({ slug: expect.any(String) }),
     });
     expect(toastError).toHaveBeenCalledWith(
       errorToastMessage(
@@ -4196,7 +4200,59 @@ describe("useServerState OAuth callback failures", () => {
       type: "CONNECT_FAILURE",
       name: "demo-server",
       error: "cleanup failed",
+      normalized: expect.objectContaining({ slug: expect.any(String) }),
     });
+  });
+
+  it("preserves backend normalized error when an OAuth reconnect fails without requiring re-auth", async () => {
+    const normalized = {
+      slug: "server/http_error",
+      title: "Server returned an HTTP error",
+      oneLine: "The MCP server responded with HTTP 502 Bad Gateway.",
+      docsAnchor: "/troubleshooting/error-codes#server-http-error",
+      severity: "error" as const,
+      origin: "remote" as const,
+      rawMessage: "HTTP 502 Bad Gateway",
+      rawCode: 502,
+      likelyCauses: ["The upstream MCP server is temporarily unavailable."],
+      nextSteps: ["Check the server logs and try reconnecting."],
+    };
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: "The MCP server responded with HTTP 502 Bad Gateway.",
+      normalized,
+    });
+
+    const appState = createAppState();
+    appState.servers["demo-server"] = {
+      name: "demo-server",
+      config: {
+        url: new URL("https://example.com/mcp"),
+      },
+      lastConnectionTime: new Date(),
+      connectionStatus: "connected",
+      retryCount: 0,
+      enabled: true,
+      useOAuth: true,
+    };
+    appState.projects.default.servers["demo-server"] =
+      appState.servers["demo-server"];
+
+    const dispatch = vi.fn();
+    const { result } = renderUseServerState(dispatch, appState);
+
+    await act(async () => {
+      await result.current.handleReconnect("demo-server");
+    });
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "CONNECT_FAILURE",
+        name: "demo-server",
+        error: "The MCP server responded with HTTP 502 Bad Gateway.",
+        normalized,
+      }),
+    );
   });
 });
 

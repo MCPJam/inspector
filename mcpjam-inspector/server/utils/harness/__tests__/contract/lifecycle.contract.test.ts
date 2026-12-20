@@ -49,6 +49,10 @@ vi.mock("../../harness-connection-profile", async (original) => ({
     clientCapabilities: {},
     timeout: 300_000,
   }),
+  harnessProxyConnectionProfile: () => ({
+    clientCapabilities: {},
+    timeout: 300_000,
+  }),
 }));
 
 it("covers every registered harness", assertFullMatrix);

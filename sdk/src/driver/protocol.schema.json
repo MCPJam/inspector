@@ -3009,6 +3009,9 @@
               "onFailure": {
                 "$ref": "#/$defs/CallbackRef"
               },
+              "onEvent": {
+                "$ref": "#/$defs/CallbackRef"
+              },
               "mcpjam": {
                 "$ref": "#/$defs/MCPJamReportingConfig"
               }
@@ -3332,6 +3335,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -4542,6 +4548,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -7389,14 +7398,40 @@
               "serverResources": {
                 "type": "boolean"
               },
+              "serverResourcesList": {
+                "type": "boolean"
+              },
               "logging": {
                 "type": "boolean"
               },
               "updateModelContext": {
                 "type": "boolean"
               },
+              "contextDelivery": {
+                "type": "boolean"
+              },
               "message": {
                 "type": "boolean"
+              },
+              "messageContent": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "resource": {
+                    "type": "boolean"
+                  },
+                  "resourceLink": {
+                    "type": "boolean"
+                  }
+                }
               },
               "sandboxPermissions": {
                 "type": "boolean"
@@ -7930,14 +7965,40 @@
               "serverResources": {
                 "type": "boolean"
               },
+              "serverResourcesList": {
+                "type": "boolean"
+              },
               "logging": {
                 "type": "boolean"
               },
               "updateModelContext": {
                 "type": "boolean"
               },
+              "contextDelivery": {
+                "type": "boolean"
+              },
               "message": {
                 "type": "boolean"
+              },
+              "messageContent": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "resource": {
+                    "type": "boolean"
+                  },
+                  "resourceLink": {
+                    "type": "boolean"
+                  }
+                }
               },
               "sandboxPermissions": {
                 "type": "boolean"
@@ -12234,6 +12295,9 @@
                 "maximum": 9007199254740991
               },
               "onProgress": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               }
             },

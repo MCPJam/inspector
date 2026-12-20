@@ -7,12 +7,12 @@ import { PAPER_FIELD_STYLES } from "./paper-field-styles";
  *
  * Self-contained local state: the JSON args textarea needs string state to
  * allow in-progress (temporarily invalid) edits. The component re-seeds when
- * `turnId` changes and reports the assembled config up via `onChange` (or
- * `null` while the JSON is unparseable), so the parent never has to manage the
- * raw string.
+ * `seedKey` changes. The draft boundary tracks invalid JSON while the config
+ * retains the last valid arguments.
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import isEqual from "fast-deep-equal";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import {
@@ -91,10 +91,9 @@ export function PinnedToolCallFields({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedKey]);
 
-  const resolvedServerId = useMemo(
-    () => (projectServers ?? []).find((s) => s.name === serverName)?._id,
-    [projectServers, serverName],
-  );
+  const resolvedServerId =
+    (value?.serverName === serverName ? value.serverId : undefined) ??
+    projectServers?.find((server) => server.name === serverName)?._id;
 
   const toolNames = useMemo(() => {
     // A tool's `serverId` is the Convex `_id` in local mode but the server
@@ -144,15 +143,16 @@ export function PinnedToolCallFields({
     if ("value" in parsedArgs) {
       lastValidArgs.current = parsedArgs.value ?? {};
     }
-    onChange({
+    const next = {
       ...(resolvedServerId ? { serverId: resolvedServerId } : {}),
       serverName,
       toolName,
       arguments: lastValidArgs.current,
       ...(renderTimeoutMs ? { renderTimeoutMs } : {}),
-    });
+    };
+    if (!readOnly && !isEqual(value, next)) onChange(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverName, toolName, argsJson, renderTimeoutMs, resolvedServerId]);
+  }, [serverName, toolName, argsJson, renderTimeoutMs, resolvedServerId, readOnly]);
 
   return (
     <div className={paper ? `${PAPER_FIELD_STYLES} space-y-1.5` : "space-y-3"}>

@@ -3,12 +3,14 @@ import { stopWithOutcome, watchOwnedLegacyInput } from "@/lib/owned-legacy-input
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
 import { readTransferredFile, writeTransferredFile } from "./file-transfer";
 import { PLUGIN_FILE_MEDIA_TYPE } from "@/shared/plugin-file-transfer";
-import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { pluginOnboardingSpecSchema } from "@/shared/plugin-onboarding";
 import { z } from "zod";
 import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
-import { authFetch } from "@/lib/session-token";
+import type {
+  AuthFetch,
+  ClientPageServices,
+} from "@/components/client-workspace/client-page-services";
 import type { FetchWidgetContentResponse } from "@mcpjam/widget-react";
 import type { PluginWorkspaceDescriptor } from "@/shared/plugin-workspace";
 import {
@@ -22,6 +24,12 @@ import {
 import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 
 export type ThreadAppToolResult = z.infer<typeof mcpAppToolResultSchema>;
+
+/** What an App's owner sends through its surface: its API, and an operation's form rounds. */
+export type ThreadAppRequests = Pick<
+  ClientPageServices,
+  "authFetch" | "driveOwnedPluginMrtr"
+>;
 
 /** A plugin server's id, or a plugin that has no server and onboards by itself. */
 export type PluginOnboardingTarget = string | { pluginId: string };
@@ -62,6 +70,7 @@ export interface ThreadAppHandle {
   toolMetadata?: Record<string, unknown>;
   appToolsEnabled: boolean;
   resourcesEnabled?: boolean;
+  resourceListingEnabled?: boolean;
   contextEnabled?: boolean;
   messageEnabled?: boolean;
   contextSnapshot?: import("@/shared/plugin-model-context").PluginContextSnapshot;
@@ -106,7 +115,8 @@ export class ThreadAppError extends Error {
 }
 
 /** Retry transport loss using the same immutable body, never a replacement operation. */
-async function post(
+async function postThrough(
+  authFetch: AuthFetch,
   path: string,
   body: unknown,
   signal: AbortSignal,
@@ -172,12 +182,15 @@ function accepted(response: Response, value: Record<string, unknown>) {
     );
 }
 export function createThreadAppApi(
+  { authFetch, driveOwnedPluginMrtr }: ThreadAppRequests,
   scope: ThreadAppScope,
   routePrefix = "",
   canInvoke: () => boolean = () => true,
   /** The client this owner's Apps run as, for their form outcomes. */
   hostProfile: () => ExtensionLaunchProfile | undefined = () => undefined,
 ) {
+  const post = (path: string, body: unknown, signal: AbortSignal) =>
+    postThrough(authFetch, path, body, signal);
   const owner = {
     projectId: scope.projectId,
     pluginWorkspace: scope.pluginWorkspace,
@@ -416,11 +429,16 @@ export function createThreadAppApi(
     ) => {
       if (!handle.fileCapabilities?.write)
         throw new ThreadAppError("INSTANCE_RESOURCE_UNAVAILABLE");
-      const response = await writeTransferredFile({
-        ...owner,
-        instanceToken: handle.instanceToken,
-        operationId: crypto.randomUUID(),
-      }, params, signal);
+      const response = await writeTransferredFile(
+        authFetch,
+        {
+          ...owner,
+          instanceToken: handle.instanceToken,
+          operationId: crypto.randomUUID(),
+        },
+        params,
+        signal,
+      );
       const { value } = await parseAppResponse(response, signal);
       accepted(response, value);
       return value;
@@ -598,6 +616,7 @@ export function createThreadAppApi(
             (reply) => accepted(reply.response, reply.value),
           );
         },
+        authFetch,
       );
       let reply = await send(body);
       if (

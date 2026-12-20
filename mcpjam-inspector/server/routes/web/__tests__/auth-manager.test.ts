@@ -1,8 +1,10 @@
 import { admitWarmChatManager, isWarmChatManager, warmApprovalBindings } from "../../../utils/harness/warm-approval-binding";
 import { assertPendingPolicy, nativePolicyDigest, stampNativeForwardingPolicy } from "../../../utils/harness/forwarding/native-policy";
-import { getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
+import { managerServerLabel, getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../../shared/task-owner.js";
 import { taskConnectionKey } from "../../../utils/task-connection-key.js";
+import { mockTransportOf } from "../../../utils/mock-servers.js";
+import { registerMockInProcessHandler, type MockInProcessHandler } from "../../../services/mock/registry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -89,6 +91,86 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("uses the renewed member for a pinned Experiment mock and stops on revocation", async () => {
+    global.fetch = vi.fn(async () => Response.json({
+      results: {
+        mock: {
+          ok: true, role: "member", accessLevel: "project_member", permissions: { chatOnly: false },
+          oauthAccessToken: "stored-token",
+          serverConfig: {
+            transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+            mock: { mockId: "mock", version: 3, contentHash: "a".repeat(64) },
+          },
+        },
+      },
+    }));
+    const caller = { authMethod: "authkit_jwt" as const, workosUserId: "member" };
+    const current = vi.fn(() => "initial");
+    const bearer = { current, last: () => "initial", onRenew: vi.fn() };
+    const handler = vi.fn<MockInProcessHandler>(async () => Response.json({}));
+    registerMockInProcessHandler(handler);
+    try {
+      const result = await createAuthorizedManager(caller, bearer, "project", ["mock"], 1_000, undefined, undefined, {
+        lazyConnect: true, mockPin: { mockServerId: "mock", mockVersion: 3 },
+      });
+      const dispatch = mockTransportOf(result.authorizedServerConfigs?.mock ?? {});
+      if (!dispatch) throw new Error("Expected an in-process mock");
+      const request = () => dispatch("https://fixture.example/mock", { method: "POST", body: "{}" });
+      await request();
+      current.mockReturnValue("fresh");
+      await request();
+      expect(handler.mock.calls.map(([, , door]) => door.bearerToken)).toEqual(["initial", "fresh"]);
+      for (const [, , door] of handler.mock.calls) {
+        expect(door).toMatchObject({ caller, projectId: "project", pinnedVersion: 3 });
+        expect(door).not.toHaveProperty("journeyRun");
+      }
+      current.mockImplementation(() => { throw new Error("revoked"); });
+      await expect(request()).rejects.toThrow("revoked");
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
+  it("forwards skill defaults only for an opted-in round on its verified mock version", async () => {
+    const authorize = (version: number, advertiseSkillsExtension = false, pinned = true) => {
+      global.fetch = vi.fn(async () => Response.json({
+        results: {
+          "server-1": {
+            ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
+            oauthAccessToken: "stored-token",
+            serverConfig: {
+              transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+              mock: { mockId: "server-1", version, contentHash: "a".repeat(64) },
+            },
+          },
+        },
+      }));
+      return createAuthorizedManager({}, "bearer", "project", ["server-1"], 1_000, undefined, undefined, {
+        lazyConnect: true, advertiseSkillsExtension,
+        ...(pinned ? { mockPin: { mockServerId: "server-1", mockVersion: 3 } } : {}),
+      });
+    };
+    await expect(authorize(4)).rejects.toThrow("verify the mock version");
+    const handler = vi.fn<MockInProcessHandler>(async () => Response.json({}));
+    registerMockInProcessHandler(handler);
+    try {
+      for (const [enabled, pinned] of [[false, true], [true, false], [true, true]]) {
+        const result = await authorize(3, enabled, pinned);
+        const dispatch = mockTransportOf(result.authorizedServerConfigs?.["server-1"] ?? {});
+        if (!dispatch) throw new Error("Expected an in-process mock");
+        await dispatch("https://fixture.example/mock", { method: "POST", body: "{}" });
+      }
+      const profiles = handler.mock.calls.map(([, , door]) => door.profile);
+      expect(profiles[0]).not.toHaveProperty("advertiseSkillsExtension");
+      expect(profiles[1]).not.toHaveProperty("advertiseSkillsExtension");
+      expect(profiles[2].advertiseSkillsExtension).toBe(true);
+      expect(profiles[2].clientCapabilities).toBeUndefined();
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
   it("prevents a traffic-limited Swarm from connecting over legacy SSE", async () => {
     const manager = async (httpVariant?: "sse") => {
       global.fetch = vi.fn(async () =>
@@ -636,7 +718,7 @@ describe("web auth manager batching", () => {
     );
   });
 
-  it("surfaces the first batch failure in input order", async () => {
+  it.each([undefined, "server-a", "server-b"])("surfaces the first batch failure in input order with pin %s", async (pinned) => {
     global.fetch = vi.fn(async () => {
       return new Response(
         JSON.stringify({
@@ -668,7 +750,10 @@ describe("web auth manager batching", () => {
         "bearer-token",
         "project-1",
         ["server-b", "server-a"],
-        10_000
+        10_000,
+        undefined,
+        undefined,
+        pinned ? { mockPin: { mockServerId: pinned, mockVersion: 3 } } : undefined,
       )
     ).rejects.toMatchObject<WebRouteError>({
       status: 404,
@@ -729,6 +814,7 @@ describe("web auth manager batching", () => {
       { ...(callerNames ? { serverNames: ["A", "B", "C"] } : {}), tolerateServerRefusals: true },
     );
     expect(result.serverNamesById).toEqual({ "server-a": "A", "server-b": "B", "server-c": "C" });
+    expect(managerServerLabel(result.manager, "server-a")).toBe("A");
 
     // Each refusal is the error the server's own request would have thrown.
     expect(result.refusedServers?.["server-a"]).toMatchObject({
