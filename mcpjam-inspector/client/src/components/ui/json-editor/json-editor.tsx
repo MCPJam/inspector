@@ -1,12 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useState,
-  useCallback,
-  useEffect,
-  useRef,
-  useMemo,
-} from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Dialog,
@@ -25,8 +17,7 @@ import { CodeMirrorJsonEditor } from "./codemirror-json-editor";
 import { JsonEditorToolbar } from "./json-editor-toolbar";
 import { JsonEditorStatusBar } from "./json-editor-status-bar";
 import type { JsonEditorProps, JsonEditorMode } from "./types";
-
-const JsonDraftView = lazy(() => import("./json-draft-view"));
+import JsonDraftView from "./json-draft-view";
 
 function stringifyValue(value: unknown): string {
   if (value === undefined) {
@@ -361,9 +352,7 @@ function EditableJsonEditor({
       {/* Content area */}
       <div className="flex-1 min-h-0 h-full">
         {activeMode === "view" && (fullscreen || (editable && !editor.isValid)) ? (
-          <Suspense fallback={null}>
-            <JsonDraftView content={editor.content} />
-          </Suspense>
+          <JsonDraftView content={editor.content} />
         ) : activeMode === "view" ? (
           <JsonEditorView
             allowMaximize={allowMaximize && !showToolbar && !editable}

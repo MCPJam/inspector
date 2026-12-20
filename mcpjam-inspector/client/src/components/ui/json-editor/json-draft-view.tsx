@@ -25,7 +25,7 @@ export default function JsonDraftView({ content }: { content: string }) {
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
-      <FullPayloadPane tree hasPayload {...draft} copyText={content} />
+      <FullPayloadPane hasPayload {...draft} copyText={content} />
     </div>
   );
 }

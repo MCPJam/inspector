@@ -5,6 +5,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { FullPayloadPane } from "@/components/shared/full-payload-pane";
 
 export function JsonPayloadDialog({
@@ -30,6 +31,12 @@ export function JsonPayloadDialog({
     }
   }, [payload]);
   const origin = useMemo(() => trigger.getBoundingClientRect(), [trigger]);
+
+  const fallback = (
+    <p role="alert">
+      Couldn’t display this data as JSON. Press Esc to return to the original view.
+    </p>
+  );
 
   return (
     <Dialog
@@ -61,13 +68,11 @@ export function JsonPayloadDialog({
           </DialogDescription>
         </div>
         {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
-        {source ? (
-          <FullPayloadPane tree source={source} value={payload} hasPayload />
-        ) : (
-          <p role="alert">
-            Couldn’t display this data as JSON. Press Esc to return to the original view.
-          </p>
-        )}
+        <ErrorBoundary fallback={fallback}>
+          {source ? (
+            <FullPayloadPane source={source} value={payload} hasPayload />
+          ) : fallback}
+        </ErrorBoundary>
       </DialogContent>
     </Dialog>
   );

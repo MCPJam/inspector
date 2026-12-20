@@ -6,11 +6,12 @@ import {
   getCollapsiblePaths,
   hasJsonChildren,
 } from "@/components/ui/json-editor/use-json-tree-state";
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import { JsonEditor } from "@/components/ui/json-editor";
+import { JsonEditorEdit } from "@/components/ui/json-editor/json-editor-edit";
+import { JsonTreeView } from "@/components/ui/json-editor/json-tree-view";
 import { CopyValueButton } from "@/components/ui/copy-value-button";
 type Match = { start: number; end: number; index: number; active: boolean };
 function findMatches(source: string, query: string): Match[] {
@@ -30,14 +31,15 @@ export function FullPayloadPane({
   copyText = source,
   value,
   hasPayload,
-  tree = false,
+  renderInline,
 }: {
   source: string;
   copyText?: string;
   value: unknown;
   hasPayload: boolean;
-  tree?: boolean;
+  renderInline?: (matches: Match[]) => ReactNode;
 }) {
+  const tree = !renderInline;
   const [collapsedPaths, setCollapsedPaths] = useState(() => new Set<string>());
   const collapsed = collapsedPaths.has("root");
   const stringFolds = usePayloadStringFolds();
@@ -181,20 +183,27 @@ export function FullPayloadPane({
           }
           data-testid="raw-payload-document"
         >
-          <PayloadStringFolds.Provider value={tree ? stringFolds : null}>
-            <JsonEditor
-              allowMaximize={!tree}
-              collapsedPaths={collapsedPaths}
-              onCollapseChange={setCollapsedPaths}
-              value={value}
-              viewOnly
-              showLineNumbers
-              collapsible={tree && !query.trim()}
-              wrapLongLinesInView
+          {renderInline ? (
+            renderInline(searchMatches)
+          ) : query.trim() ? (
+            <JsonEditorEdit
+              content={source}
+              readOnly
               height="100%"
+              wrapLongLinesInView
               searchMatches={searchMatches}
             />
-          </PayloadStringFolds.Provider>
+          ) : (
+            <PayloadStringFolds.Provider value={stringFolds}>
+              <JsonTreeView
+                className="json-numbered-tree"
+                height="100%"
+                value={value}
+                collapsedPaths={collapsedPaths}
+                onCollapseChange={setCollapsedPaths}
+              />
+            </PayloadStringFolds.Provider>
+          )}
         </div>
       ) : (
         <div

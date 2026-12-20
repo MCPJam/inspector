@@ -12,6 +12,21 @@ import { SchemaViewer } from "../../schema-viewer";
 
 const value = { nested: { result: { message: "hello" } } };
 
+it.each([true, false])(
+  "shows numbered rows immediately on opening and after folding (viewOnly %s)",
+  (viewOnly) => {
+    render(<JsonEditor viewOnly={viewOnly} value={value} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Expand JSON/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    const tree = dialog.getByRole("region").querySelector(".json-numbered-tree");
+    expect(tree?.children).toHaveLength(7);
+    fireEvent.click(dialog.getByText("Collapse all"));
+    expect(tree?.children).toHaveLength(1);
+    fireEvent.click(dialog.getByText("Expand all"));
+    expect(tree?.children).toHaveLength(7);
+  },
+);
+
 it.each([
   [
     "truncated diff",

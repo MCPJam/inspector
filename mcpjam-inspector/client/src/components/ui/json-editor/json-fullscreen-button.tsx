@@ -1,13 +1,8 @@
-import { createContext, lazy, Suspense, useContext, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Maximize2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
-
-const JsonPayloadDialog = lazy(() =>
-  import("./json-payload-dialog").then(({ JsonPayloadDialog }) => ({
-    default: JsonPayloadDialog,
-  })),
-);
+import { JsonPayloadDialog } from "./json-payload-dialog";
 
 export const JsonPreviewDetails = createContext<{
   title: string;
@@ -51,13 +46,11 @@ export function JsonFullscreenButton({
         <Maximize2 className="size-3.5" />
       </Button>
       {preview && (
-        <Suspense fallback={null}>
-          <JsonPayloadDialog
-            {...details}
-            {...preview}
-            onClose={() => setPreview(null)}
-          />
-        </Suspense>
+        <JsonPayloadDialog
+          {...details}
+          {...preview}
+          onClose={() => setPreview(null)}
+        />
       )}
     </>
   );

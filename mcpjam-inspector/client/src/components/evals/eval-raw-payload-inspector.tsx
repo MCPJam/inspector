@@ -108,7 +108,22 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
         )}
       </TabsContent>
       <TabsContent value="full" className="flex min-h-0 min-w-0 flex-none flex-col gap-2 data-[state=inactive]:hidden">
-        <FullPayloadPane source={source} value={rawPayload} hasPayload={hasPayload} />
+        <FullPayloadPane
+          source={source}
+          value={rawPayload}
+          hasPayload={hasPayload}
+          renderInline={(searchMatches) => (
+            <JsonEditor
+              value={rawPayload}
+              viewOnly
+              showLineNumbers
+              collapsible={false}
+              wrapLongLinesInView
+              height="100%"
+              searchMatches={searchMatches}
+            />
+          )}
+        />
       </TabsContent>
     </Tabs>
   );
