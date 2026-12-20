@@ -352,6 +352,7 @@ import { clientDisplayName } from "@/lib/client-display-name";
 import {
   chipClientLimit,
   paneHostId,
+  paneTargetKey,
   promoteLeadPane,
   singleChatPanes,
   type ComparePaneTarget,
@@ -2760,13 +2761,17 @@ export function PlaygroundMain({
   // A pane on a new target starts a new conversation.
   const handlePaneTarget = useCallback(
     (paneId: string, target: ComparePaneTarget) => {
-      if (!confirmEventSwitch(paneId, target)) return;
-      delete compareTranscriptsRef.current[
-        `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
-      ];
-      setPaneTarget(paneId, target);
+      const { clients, environments } = compareEnvironments.targets;
+      const options = target.kind === "host" ? clients : environments;
+      const to = options.find((item) => paneTargetKey(item.target) === paneTargetKey(target))?.label;
+      confirmEventSwitch(paneId, target, to ?? "another client", () => {
+        delete compareTranscriptsRef.current[
+          `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
+        ];
+        setPaneTarget(paneId, target);
+      });
     },
-    [activeProjectId, multiModelSessionGeneration, setPaneTarget, confirmEventSwitch],
+    [activeProjectId, multiModelSessionGeneration, setPaneTarget, confirmEventSwitch, compareEnvironments.targets],
   );
   const connectedServerNames = useMemo(
     () =>
@@ -7099,14 +7104,14 @@ export function PlaygroundMain({
           currentHostId: previewedHostId ?? null,
           selectedHostIds,
           onHostChange: (hostId: string) => {
-            const rememberRow = () => {
-              if (activeHistorySessionId && !isCompareMode && !viewingHistoryReplay) {
+            const host = hostList.find((item) => item.hostId === hostId);
+            const to = host ? clientDisplayName(host) : "another client";
+            confirmEventSwitch("", { kind: "host", hostId }, to, (withEvents) => {
+              if (withEvents && activeHistorySessionId && !isCompareMode && !viewingHistoryReplay) {
                 switchingEventClient.current = { row: activeHistorySessionId, hostId, chat: chatSessionId };
               }
-            };
-            if (confirmEventSwitch("", { kind: "host", hostId }, rememberRow)) {
               setPreviewedHostId(hostId);
-            }
+            });
           },
           ...compareHandoff,
           // The saved lineup stays as it is for the Playground; this chip

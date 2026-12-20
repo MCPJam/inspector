@@ -2,7 +2,7 @@ import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { createMemoryRouter, RouterProvider, Outlet } from "react-router";
 import { EventReturnSession, useEventSwitch } from "../event-return";
 import { useEffect } from "react";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PlaygroundEventsProvider,
@@ -463,25 +463,28 @@ describe("Automatic event responses", () => {
     return (path: string) => act(async () => { await router.navigate(path); });
   }
 
+  async function leave(navigate: ReturnType<typeof setup>) {
+    await navigate("/away");
+    fireEvent.click(screen.getByRole("button", { name: "Leave Playground" }));
+    await screen.findByText("Away");
+  }
+
   it("cancels leaving, then resumes without recreating subscriptions or replaying missed events", async () => {
     const navigate = setup();
     await act(add);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
-    try {
-      await navigate("/away");
-      expect(runtime!.bindings[0].enabled).toBe(true);
-      await navigate("/away");
-      expect(confirm).toHaveBeenCalledTimes(2);
-      mocks.watermark.mockResolvedValue({ entries: [], nextAfter: 78 });
-      await navigate("/");
-      await waitFor(() => expect(runtime!.bindings[0]).toMatchObject({
-        afterSeq: 78, enabled: true, instructions: "Report the ping",
-      }));
-      expect(mocks.create).toHaveBeenCalledOnce();
-      expect(mocks.mutation).not.toHaveBeenCalled();
-    } finally {
-      confirm.mockRestore();
-    }
+    await navigate("/away");
+    expect(screen.getByRole("dialog", { name: "Leave Playground?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(runtime!.bindings[0].enabled).toBe(true);
+    await leave(navigate);
+    mocks.watermark.mockResolvedValue({ entries: [], nextAfter: 78 });
+    await navigate("/");
+    await waitFor(() => expect(runtime!.bindings[0]).toMatchObject({
+      afterSeq: 78, enabled: true, instructions: "Report the ping",
+    }));
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
   it("leaves a manually paused response off when the other connection resumes", async () => {
@@ -495,30 +498,20 @@ describe("Automatic event responses", () => {
       logicalId: "second",
     });
     await act(add);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    try {
-      await navigate("/away");
-      await navigate("/");
-      await waitFor(() => expect(runtime!.bindings).toHaveLength(2));
-      expect(runtime!.bindings.map((b) => b.enabled)).toEqual([false, true]);
-    } finally {
-      confirm.mockRestore();
-    }
+    await leave(navigate);
+    await navigate("/");
+    await waitFor(() => expect(runtime!.bindings).toHaveLength(2));
+    expect(runtime!.bindings.map((b) => b.enabled)).toEqual([false, true]);
   });
 
   it("fails closed if the latest feed position cannot be checked", async () => {
     const navigate = setup();
     await act(add);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    try {
-      await navigate("/away");
-      mocks.watermark.mockRejectedValueOnce(new Error("offline"));
-      await navigate("/");
-      await waitFor(() => expect(runtime!.bindings[0]?.enabled).toBe(false));
-      expect(runtime!.bindings[0]?.notice).toContain("Resume");
-    } finally {
-      confirm.mockRestore();
-    }
+    await leave(navigate);
+    mocks.watermark.mockRejectedValueOnce(new Error("offline"));
+    await navigate("/");
+    await waitFor(() => expect(runtime!.bindings[0]?.enabled).toBe(false));
+    expect(runtime!.bindings[0]?.notice).toContain("Resume");
   });
 
   it("asks only about the replaced pane and resumes in its new chat", async () => {
@@ -532,35 +525,36 @@ describe("Automatic event responses", () => {
     store.publishPanes([pane, other]);
     setup();
     await act(add);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
-    try {
-      const next = { kind: "host" as const, hostId: "third" };
-      const rememberRow = vi.fn();
-      expect(switchClient("b", next, rememberRow)).toBe(true);
-      expect(switchClient("a", next, rememberRow)).toBe(false);
-      expect(rememberRow).not.toHaveBeenCalled();
-      expect(switchClient("a", next, rememberRow)).toBe(true);
-      expect(rememberRow).toHaveBeenCalledOnce();
-      act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
-      expect(runtime!.bindings).toHaveLength(0);
-      act(() => {
-        publish({ ...agent, scope: "a2" }, "a");
-        store.publishPanes([pane, other]);
-      });
-      await waitFor(() => expect(runtime!.bindings[0]?.agentScope).toBe("a2"));
-      expect(mocks.create).toHaveBeenCalledOnce();
-      expect(confirm).toHaveBeenCalledTimes(2);
-      expect(switchClient("a", next)).toBe(true);
-      act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
-      act(() => store.publishPanes([other]));
-      act(() => {
-        store.publishPanes([pane, other]);
-        store.selectPane("a");
-      });
-      expect(runtime!.bindings).toHaveLength(0);
-      expect(mocks.watermark).toHaveBeenCalledTimes(2);
-    } finally {
-      confirm.mockRestore();
-    }
+    const next = { kind: "host" as const, hostId: "third" };
+    const apply = vi.fn();
+    act(() => switchClient("b", next, "Claude", apply));
+    expect(apply).toHaveBeenCalledWith(false);
+    apply.mockClear();
+    const request = () => act(() => switchClient("a", next, "Claude", apply));
+    request();
+    expect(screen.getByRole("dialog", { name: "Switch from A to Claude?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(apply).not.toHaveBeenCalled();
+    request();
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
+    expect(apply).toHaveBeenCalledWith(true);
+    act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
+    expect(runtime!.bindings).toHaveLength(0);
+    act(() => {
+      publish({ ...agent, scope: "a2" }, "a");
+      store.publishPanes([pane, other]);
+    });
+    await waitFor(() => expect(runtime!.bindings[0]?.agentScope).toBe("a2"));
+    expect(mocks.create).toHaveBeenCalledOnce();
+    request();
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Claude" }));
+    act(() => store.publishPanes([{ ...pane, hostId: "third" }, other]));
+    act(() => store.publishPanes([other]));
+    act(() => {
+      store.publishPanes([pane, other]);
+      store.selectPane("a");
+    });
+    expect(runtime!.bindings).toHaveLength(0);
+    expect(mocks.watermark).toHaveBeenCalledTimes(2);
   });
 });

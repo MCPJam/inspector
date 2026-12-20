@@ -8,11 +8,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from "react";
-import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
+import { useBeforeUnload, useBlocker } from "react-router";
+import { EventPauseDialog } from "./EventPauseDialog";
 import type { ComparePaneTarget } from "@/lib/compare-panes";
 import type { ComparePaneOption } from "@/stores/compare-pane-store";
 import type {
@@ -77,9 +79,12 @@ function remember(session: Session, runtime: Runtime) {
 type Switch = (
   paneId: string,
   next: ComparePaneTarget,
-  onTransition?: () => void,
-) => boolean;
-export const EventSwitch = createContext<Switch>(() => true);
+  to: string,
+  apply: (withEvents: boolean) => void,
+) => void;
+export const EventSwitch = createContext<Switch>((_pane, _target, _to, apply) =>
+  apply(false),
+);
 export function useEventSwitch() {
   return useContext(EventSwitch);
 }
@@ -104,36 +109,63 @@ export function useForgetClosedPanes() {
 
 export function useConfirmEventSwitch(
   get: () => Record<string, Runtime | undefined>,
-): Switch {
+) {
   const session = useContext(Memory);
-  return useMemo(
-    () => (paneId, target, onTransition) => {
+  const [pending, setPending] = useState<{
+    from: string;
+    to: string;
+    compare: boolean;
+    proceed: () => void;
+  } | null>(null);
+  const confirmSwitch = useMemo<Switch>(
+    () => (paneId, target, to, apply) => {
       const runtime = get()[paneId];
-      if (!session || !runtime) return true;
+      if (!session || !runtime) return apply(false);
       const next =
         target.kind === "host"
           ? [target.hostId, null]
           : [null, target.environmentId];
-      if (runtime.targetId === JSON.stringify(next)) return true;
-      if (
-        hasResponses(runtime) &&
-        !window.confirm(
-          "Switch clients? Automatic event responses for this client will pause until you switch back. Events received while away will be skipped.",
+      if (runtime.targetId === JSON.stringify(next)) return apply(false);
+      const proceed = () => {
+        // Events may arrive or the chat may change while the dialog is open.
+        const live = get()[paneId];
+        if (
+          !live ||
+          live.returnKey !== runtime.returnKey ||
+          live.agentScope !== runtime.agentScope
         )
-      )
-        return false;
-      if (
-        hasResponses(runtime) ||
-        (target.kind === "host" &&
-          session.has(key(runtime.projectId, target.hostId, runtime.pane)))
-      ) {
-        onTransition?.();
-      }
-      remember(session, runtime);
-      return true;
+          return;
+        const withEvents =
+          hasResponses(live) ||
+          (target.kind === "host" &&
+            session.has(key(live.projectId, target.hostId, live.pane)));
+        remember(session, live);
+        apply(withEvents);
+      };
+      if (!hasResponses(runtime)) return proceed();
+      setPending({
+        from: runtime.pane?.label ?? runtime.host?.name ?? "this client",
+        to,
+        compare: !!runtime.pane,
+        proceed,
+      });
     },
     [get, session],
   );
+  return {
+    confirmSwitch,
+    dialog: pending && (
+      <EventPauseDialog
+        change={pending}
+        compare={pending.compare}
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          setPending(null);
+          pending.proceed();
+        }}
+      />
+    ),
+  };
 }
 
 export function EventLeaveGuard({
@@ -146,6 +178,7 @@ export function EventLeaveGuard({
   const session = useContext(Memory);
   return session && active ? (
     <Guard
+      compare={Object.values(get()).some((runtime) => !!runtime?.pane)}
       save={() => {
         for (const runtime of Object.values(get()))
           if (runtime) remember(session, runtime);
@@ -154,15 +187,26 @@ export function EventLeaveGuard({
   ) : null;
 }
 
-function Guard({ save }: { save: () => void }) {
-  useUnsavedChangesGuard(
-    true,
-    save,
-    "Leave Playground? Automatic event responses will pause until you return. Events received while away will be skipped.",
-    false,
-    (from, to) => from.pathname === to.pathname,
+function Guard({ save, compare }: { save: () => void; compare: boolean }) {
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      currentLocation.pathname !== nextLocation.pathname,
   );
-  return null;
+  useBeforeUnload((event) => {
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  if (blocker.state !== "blocked") return null;
+  return (
+    <EventPauseDialog
+      compare={compare}
+      onCancel={blocker.reset}
+      onConfirm={() => {
+        save();
+        blocker.proceed();
+      }}
+    />
+  );
 }
 
 export function useEventReturn(
