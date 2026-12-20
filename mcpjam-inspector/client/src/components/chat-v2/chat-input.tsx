@@ -1176,13 +1176,23 @@ export function ChatInput({
             setVoiceLimitRefusal(extracted);
           } else if (
             response.status === 429 ||
-            result?.code === "RATE_LIMITED"
+            result?.code === "RATE_LIMITED" ||
+            result?.code === VOICE_TRANSCRIPTION_IN_PROGRESS_CODE
           ) {
+            const retryAfterHeader = response.headers.get("Retry-After");
+            const headerSeconds = retryAfterHeader
+              ? Number.parseFloat(retryAfterHeader)
+              : Number.NaN;
             const retryMs =
               typeof result?.retryAfterMs === "number" &&
-              Number.isFinite(result.retryAfterMs)
+              Number.isFinite(result.retryAfterMs) &&
+              result.retryAfterMs > 0
                 ? result.retryAfterMs
-                : undefined;
+                : Number.isFinite(headerSeconds) && headerSeconds > 0
+                  ? Math.ceil(headerSeconds * 1000)
+                  : result?.code === VOICE_TRANSCRIPTION_IN_PROGRESS_CODE
+                    ? 5_000
+                    : 30_000;
             setVoiceLimitRefusal(
               buildVoiceBudgetRefusal({
                 summary: message,
