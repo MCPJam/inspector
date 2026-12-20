@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import {
@@ -92,7 +93,7 @@ function Detail({ label, text }: { label: string; text: string }) {
         {label}
       </div>
       <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-foreground/90">
-        {text}
+        <JsonText text={text} />
       </pre>
     </div>
   );

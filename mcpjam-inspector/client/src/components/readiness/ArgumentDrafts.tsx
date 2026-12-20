@@ -3,6 +3,7 @@
  * sends a draft: accepting one changes this tab's plan, and saving the plan
  * makes the revision a later run sends it from.
  */
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import type {
   PlatformDirectoryTestArgumentDraft as Draft,
   PlatformDirectoryTestArgumentUndecided,
@@ -61,7 +62,7 @@ function DraftRow({
     <li className="space-y-1.5 rounded-md bg-muted/40 p-3 text-sm">
       <p className="font-mono">{draft.caseId}</p>
       <pre className="overflow-x-auto font-mono text-xs">
-        {JSON.stringify(draft.arguments, null, 2)}
+        <JsonText text={JSON.stringify(draft.arguments, null, 2)} />
       </pre>
       {draft.expectedError ? (
         <p
