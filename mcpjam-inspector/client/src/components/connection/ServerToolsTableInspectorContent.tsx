@@ -55,6 +55,48 @@ function isDetailView(value: string): value is DetailView {
   return DETAIL_VIEWS.some((view) => view.value === value);
 }
 
+function descriptionUsesMarkdown(description: string): boolean {
+  return (
+    /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|>|```|~~~)/.test(description) ||
+    /[*_`~[\]]/.test(description) ||
+    /<\/?[A-Za-z][^>]*>/.test(description)
+  );
+}
+
+function ToolDescription({ description }: { description: string }) {
+  const markdown = descriptionUsesMarkdown(description);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <CopyValueButton value={description} subject="description" />
+      </div>
+      {markdown ? (
+        <div className="mcpjam-chat-markdown [overflow-wrap:anywhere] text-sm">
+          <Streamdown components={DESCRIPTION_MARKDOWN_COMPONENTS}>
+            {description}
+          </Streamdown>
+        </div>
+      ) : (
+        <p className="whitespace-pre-wrap break-words text-sm">{description}</p>
+      )}
+      {markdown ? (
+        <details className="border-t border-border/60 pt-3">
+          <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+            Raw description
+          </summary>
+          <pre
+            data-testid="tool-description"
+            className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-xs"
+          >
+            {description}
+          </pre>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 export function ServerToolsTableInspectorContent({
   toolsData,
 }: ServerToolsTableInspectorContentProps) {
@@ -275,30 +317,7 @@ export function ServerToolsTableInspectorContent({
                 className="min-h-0 flex-1 overflow-y-auto pr-1"
               >
                 {typeof selectedTool.description === "string" ? (
-                  <div className="space-y-3">
-                    <div className="flex justify-end">
-                      <CopyValueButton
-                        value={selectedTool.description}
-                        subject="description"
-                      />
-                    </div>
-                    <div className="mcpjam-chat-markdown [overflow-wrap:anywhere] text-sm">
-                      <Streamdown components={DESCRIPTION_MARKDOWN_COMPONENTS}>
-                        {selectedTool.description}
-                      </Streamdown>
-                    </div>
-                    <details className="border-t border-border/60 pt-3">
-                      <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                        Raw description
-                      </summary>
-                      <pre
-                        data-testid="tool-description"
-                        className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-xs"
-                      >
-                        {selectedTool.description}
-                      </pre>
-                    </details>
-                  </div>
+                  <ToolDescription description={selectedTool.description} />
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     No description is provided.

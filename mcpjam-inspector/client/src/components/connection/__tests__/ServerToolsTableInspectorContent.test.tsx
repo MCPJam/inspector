@@ -136,6 +136,25 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(copyMock).toHaveBeenCalledWith(description);
   });
 
+  it("shows a plain description once and hides the matching raw copy", async () => {
+    const user = userEvent.setup();
+    const description =
+      "Internal widget conformance fixture. Do not invoke from chat.";
+
+    render(
+      <ServerToolsTableInspectorContent
+        toolsData={makeToolsData([
+          makeTool("visibility-orchid", { description }),
+        ])}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "Description" }));
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(description);
+    expect(screen.queryByText("Raw description")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tool-description")).not.toBeInTheDocument();
+  });
+
   it("formats every annotation and metadata value, including nested fields and write", async () => {
     const user = userEvent.setup();
     const annotations: NonNullable<Tool["annotations"]> = {
