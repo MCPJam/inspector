@@ -314,7 +314,7 @@ export function createEventDispatcher(options: {
       if (!agent || agent.scope !== binding.agentScope)
         return skip(
           job,
-          "Agent or conversation changed. Resume this event to connect it here.",
+          "The chat changed. Select Resume to connect this event here.",
         );
       if (!options.connected(binding))
         return skip(

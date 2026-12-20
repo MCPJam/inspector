@@ -298,7 +298,7 @@ export function useEventReturn(
               ...b,
               enabled: false,
               notice:
-                "Agent or conversation changed. Resume to connect this event here.",
+                "The chat changed. Select Resume to connect this event here.",
             }
           : b,
       );
