@@ -170,11 +170,6 @@ export function SchemaSummary({
         </p>
       )}
 
-      <p className="text-xs text-muted-foreground">
-        Top-level required status uses the root schema&apos;s required list. See
-        the raw schema for composed or conditional rules.
-      </p>
-
       <details className="border-t border-border/60 pt-3">
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
           {copy.raw}

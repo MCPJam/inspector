@@ -122,9 +122,6 @@ describe("ServerToolsTableInspectorContent", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("No")).toBeInTheDocument();
     expect(screen.queryByText("Optional")).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/root schema's required list.*raw schema/i),
-    ).toBeInTheDocument();
 
     await user.click(screen.getByText("Raw input schema"));
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"allOf"');
