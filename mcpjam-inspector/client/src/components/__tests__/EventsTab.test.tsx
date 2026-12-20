@@ -976,6 +976,29 @@ describe("EventsTab (local)", () => {
     ).toBeInTheDocument();
   });
 
+  it.each(["Events", "Occurrences"])(
+    "does not reopen a subscription after leaving from %s",
+    async (tab) => {
+      mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+      mockListLocal.mockResolvedValue([subscriptionView()]);
+      const open = () => render(
+        <EventsTab serverConfig={serverConfig()} serverName={SERVER} localProjectId="project-a" />,
+      );
+      const first = open();
+      await screen.findByTestId("events-activity");
+      await openWorkspaceView("Subscriptions");
+      expect(await screen.findByTestId("subscription-esub_1")).toBeVisible();
+      fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${tab}`) }));
+      first.unmount();
+      expect(lastEventsServer(actor, "project-a", false)).toBeNull();
+
+      open();
+      await screen.findByRole("tab", { name: /^Subscriptions.*1/ });
+      expect(screen.getByTestId("event-types")).toBeVisible();
+      expect(screen.queryByTestId("subscription-esub_1")).toBeNull();
+    },
+  );
+
   it("restores the last selected subscription only for its actor, project and server", async () => {
     mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
     mockListLocal.mockImplementation(async (serverId: string) => [

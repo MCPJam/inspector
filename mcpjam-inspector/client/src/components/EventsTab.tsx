@@ -297,7 +297,7 @@ function EventsTabContent({
       ),
     [allSubscriptions, serverKey],
   );
-  const [selectedSubscriptionId, setSelectedSubscriptionId] =
+  const [selectedSubscriptionId, setSelectedSubscriptionId, rememberSelection] =
     useSubscriptionSelection(actor, localScope, serverKey, hosted, serverName);
   const subscriptionsByLogicalId = useMemo(
     () =>
@@ -672,6 +672,7 @@ function EventsTabContent({
       onHide={() => setIsSidebarVisible(false)}
       activeTab={activeTab}
       onTabChange={(tab) => {
+        rememberSelection(tab === "subscriptions" ? selectedSubscriptionId : null);
         setActiveTab(tab);
         setWorkspaceSelected(false);
       }}

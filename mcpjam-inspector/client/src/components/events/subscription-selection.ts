@@ -36,16 +36,24 @@ export function useSubscriptionSelection(
 ) {
   const scope = projectKey(actor, project, hosted);
   const key = scope && server ? `${scope}:${server}` : null;
-  const savedId = useMemo(() => read(key), [key]);
+  // Only a visit ending on Subscriptions should reopen its details.
+  const savedId = useMemo(
+    () => (read(scope) === serverName ? read(key) : null),
+    [scope, serverName, key],
+  );
   const [choice, setChoice] = useState<{
     server: string | null;
     id: string;
   } | null>(null);
 
-  function select(id: string) {
-    setChoice({ server, id });
-    if (!key || !scope || !serverName) return;
+  function remember(id: string | null) {
+    if (!scope) return;
     try {
+      if (!id) {
+        localStorage.removeItem(scope);
+        return;
+      }
+      if (!key || !serverName) return;
       localStorage.setItem(key, id);
       localStorage.setItem(scope, serverName);
     } catch {
@@ -54,5 +62,11 @@ export function useSubscriptionSelection(
     }
   }
 
-  return [choice?.server === server ? choice.id : savedId, select] as const;
+  function select(id: string) {
+    setChoice({ server, id });
+    remember(id);
+  }
+
+  const selectedId = choice?.server === server ? choice.id : savedId;
+  return [selectedId, select, remember] as const;
 }
