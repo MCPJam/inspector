@@ -55,3 +55,20 @@ export function JsonFullscreenButton({
     </>
   );
 }
+
+// Keep compact diffs and truncated previews intact. The dialog gets the full value.
+export function ExpandableJsonBlock({
+  value,
+  children,
+}: {
+  value: unknown;
+  children: React.ReactNode;
+}) {
+  if (value === null || typeof value !== "object") return children;
+  return (
+    <div className="relative min-w-0 [&>pre]:min-h-8 [&>pre]:pr-9">
+      {children}
+      <JsonFullscreenButton value={value} floating />
+    </div>
+  );
+}

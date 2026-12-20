@@ -7,11 +7,18 @@ import {
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
 import { JsonEditor, ScrollableJsonView } from "../index";
+import { ExpandableJsonBlock } from "../json-fullscreen-button";
 import { SchemaViewer } from "../../schema-viewer";
 
 const value = { nested: { result: { message: "hello" } } };
 
 it.each([
+  [
+    "truncated diff",
+    <ExpandableJsonBlock value={value}>
+      <pre>…</pre>
+    </ExpandableJsonBlock>,
+  ],
   ["tree", <JsonEditor viewOnly collapsible value={value} />],
   ["flat", <JsonEditor viewOnly value={value} />],
   ["toolbar", <JsonEditor readOnly value={value} />],
