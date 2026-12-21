@@ -1,9 +1,9 @@
+import { JsonEditor } from "@/components/ui/json-editor";
 /**
  * Arguments a run drafted for the plan's cases that had none. A run never
  * sends a draft: accepting one changes this tab's plan, and saving the plan
  * makes the revision a later run sends it from.
  */
-import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import type {
   PlatformDirectoryTestArgumentDraft as Draft,
   PlatformDirectoryTestArgumentUndecided,
@@ -61,9 +61,9 @@ function DraftRow({
   return (
     <li className="space-y-1.5 rounded-md bg-muted/40 p-3 text-sm">
       <p className="font-mono">{draft.caseId}</p>
-      <pre className="overflow-x-auto font-mono text-xs">
-        <JsonText text={JSON.stringify(draft.arguments, null, 2)} />
-      </pre>
+      <div className="overflow-x-auto text-xs">
+        <JsonEditor viewOnly value={draft.arguments} height="auto" showLineNumbers={false} />
+      </div>
       {draft.expectedError ? (
         <p
           className={HINT}

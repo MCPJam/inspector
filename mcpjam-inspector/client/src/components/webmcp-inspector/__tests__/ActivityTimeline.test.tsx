@@ -41,12 +41,26 @@ describe("ActivityTimeline", () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("https://pizza.test/"));
-    expect(screen.getByText('"kind"').closest("pre")).toHaveTextContent(
-      '"kind": "session_started"',
+    expect(screen.getByText('"session_started"').closest("pre")).toHaveTextContent(
+      /"kind":\s*"session_started"/,
     );
 
     fireEvent.click(screen.getByText(/add_topping · 42ms/));
     expect(screen.getByText("Added 1 topping")).toBeInTheDocument();
+  });
+
+  it("keeps large results expandable without mounting per-value controls", () => {
+    const entry = ENTRIES[2];
+    if (entry.kind !== "invocation_settled") throw new Error("Expected result");
+    const output = Array.from({ length: 20000 }, (_, index) => index);
+    const { container } = render(
+      <ActivityTimeline entries={[{ ...entry, output }]} />,
+    );
+    fireEvent.click(screen.getByText(/add_topping · 42ms/));
+    const preview = container.querySelector("pre");
+    expect(preview).toHaveTextContent("19999");
+    expect(preview?.childElementCount).toBe(0);
+    expect(screen.getByLabelText("Expand JSON")).toBeVisible();
   });
 
   it("clears the timeline from the toolbar", () => {

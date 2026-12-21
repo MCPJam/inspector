@@ -1,4 +1,5 @@
 import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
@@ -19,9 +20,11 @@ function ValueBlock({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 font-mono text-xs">
-        <JsonText text={text} />
-      </pre>
+      <ExpandableJsonBlock value={value}>
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 font-mono text-xs">
+          <JsonText text={text} />
+        </pre>
+      </ExpandableJsonBlock>
     </div>
   );
 }

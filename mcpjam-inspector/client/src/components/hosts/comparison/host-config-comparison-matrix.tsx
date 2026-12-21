@@ -1,4 +1,5 @@
 import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { useMemo, useState } from "react";
 import { Info, TrendingUp, TriangleAlert, X } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
@@ -915,9 +916,9 @@ function FieldCell({
             } ›`}
             mobileOptimized={mobileOptimized}
           >
-            <pre className="whitespace-pre-wrap text-[11.5px] leading-snug font-mono max-w-[480px] max-h-[320px] overflow-auto">
-              <JsonText text={JSON.stringify(value, null, 2)} />
-            </pre>
+            <div className="text-[11.5px] max-w-[480px] max-h-[320px] overflow-auto">
+              <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
+            </div>
           </ExpandablePreview>
         );
       }

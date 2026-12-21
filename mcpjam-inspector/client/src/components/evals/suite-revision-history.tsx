@@ -1,3 +1,5 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 /**
  * A suite's settings history: one row per committed edit, newest first.
  *
@@ -20,7 +22,6 @@
  * fetches the one revision it is showing.
  */
 
-import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useMemo, useState } from "react";
 import { useQuery, usePaginatedQuery } from "convex/react";
 import {
@@ -202,12 +203,16 @@ function RevisionDiff({ revisionId }: { revisionId: string }) {
             {fieldLabel(key)}
           </dt>
           <dd className="mt-1 grid gap-1 sm:grid-cols-2">
-            <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-muted-foreground">
-              <JsonText text={renderValue(detail.beforeSnapshot?.[key])} />
-            </pre>
-            <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-foreground">
-              <JsonText text={renderValue(detail.afterSnapshot?.[key])} />
-            </pre>
+            <ExpandableJsonBlock value={detail.beforeSnapshot?.[key]}>
+              <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-muted-foreground">
+                <JsonText text={renderValue(detail.beforeSnapshot?.[key])} />
+              </pre>
+            </ExpandableJsonBlock>
+            <ExpandableJsonBlock value={detail.afterSnapshot?.[key]}>
+              <pre className="overflow-x-auto rounded bg-muted/40 p-1.5 text-[10px] text-foreground">
+                <JsonText text={renderValue(detail.afterSnapshot?.[key])} />
+              </pre>
+            </ExpandableJsonBlock>
           </dd>
         </div>
       ))}

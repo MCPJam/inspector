@@ -143,11 +143,13 @@ function extractObjectOrArray(content: string, startPos: number): string {
   return content.slice(startPos, i);
 }
 
+export const JSON_PREVIEW_HIGHLIGHT_LIMIT = 100_000;
+
 // Inline previews are often inside a button. Keep the original text and
 // spacing without adding copy buttons or extra keyboard stops.
 export function JsonText({ text }: { text: string | undefined }) {
   // Like Chat UI's JsonView, avoid creating a span per token for large logs.
-  if (!text || text.length > 100_000) return text;
+  if (!text || text.length > JSON_PREVIEW_HIGHLIGHT_LIMIT) return text;
   const first = text.trimStart()[0];
   if (first !== "{" && first !== "[") return text;
   return <JsonHighlighter content={text} interactive={false} />;

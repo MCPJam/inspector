@@ -1,4 +1,4 @@
-import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { useEffect, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { RecordRelease } from "./RecordRelease";
@@ -96,9 +96,9 @@ function CatalogDiff({
       ].map((item) => (
         <details key={item.title}>
           <summary>{item.title}</summary>
-          <pre className="overflow-x-auto whitespace-pre-wrap break-all">
-            <JsonText text={JSON.stringify(item.values, null, 2)} />
-          </pre>
+          <div className="overflow-x-auto">
+            <JsonEditor viewOnly value={item.values} height="auto" showLineNumbers={false} />
+          </div>
         </details>
       ))}
     </div>

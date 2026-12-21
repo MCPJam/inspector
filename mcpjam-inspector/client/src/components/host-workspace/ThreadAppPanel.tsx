@@ -1,4 +1,4 @@
-import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { watchReplacements } from "./app-replacement";
 import "./host-workspace.css";
 import { createFileViewerServices } from "./file-viewer-services";
@@ -1258,9 +1258,9 @@ export function useThreadAppWorkspace(
             {approval?.value.serverName ?? "Connected server"}
           </DialogDescription>
         </DialogHeader>
-        <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words">
-          <JsonText text={JSON.stringify(approval?.value.params ?? {}, null, 2)} />
-        </pre>
+        <div className="max-h-64 overflow-auto rounded-md bg-muted text-xs">
+          <JsonEditor viewOnly value={approval?.value.params ?? {}} height="auto" showLineNumbers={false} />
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => approval?.finish(false)}>
             Deny
