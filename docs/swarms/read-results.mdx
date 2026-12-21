@@ -10,17 +10,17 @@ Open a run from **Swarms → Overview**. The overview shows findings and session
 | --- | --- |
 | **Findings** | Goal results and checks that failed across sessions. Open the sessions behind a finding to see the evidence. |
 | **Insights** | Patterns across conversations. Use **Session flow** to see how goals, behavior, outcomes, and sentiment relate. |
-| **Sessions** | Run-history workspace showing each run's metrics (including P50 and P95 latency) and individual conversations with their chat, tool calls, traces, and **Goal score** (open it to read the full saved goal, judge reasoning, or **Regrade**). |
-| **Run** | Conversation rails grouped by goal, showing each session's persona, client, model, attempt, and separate execution status vs. goal grade. Older aged-out runs display a history notice. Click a rail to follow its live stream or transcript. |
+| **Sessions** | Run-scoped **Session history** list showing **Agent time** and **Slowest turn** (P50/P95) plus each conversation's chat, tool calls, traces, and **Goal score** (open it to read the full saved goal, judge reasoning, or **Regrade**). For cross-run history, open **Swarms → Sessions**. |
+| **Run** | Conversation rails grouped by goal, showing each session's persona, client, model, attempt, and execution status or goal grade. When older goal runs inside a swarm run age out of the display window, **Run** and **Findings** show a "Part of this swarm run is not shown here" notice. Click a rail to follow its live stream or transcript. |
 
 ## Trace a missed goal
 
 <Steps>
   <Step title="Check whether the session ran">
-    Execution status and goal grade are labeled separately on each conversation rail and in saved session detail:
+    Execution status and goal grade are tracked separately (on a conversation rail, **Finished** is hidden once a goal grade is shown and **Not graded** is omitted; the **Goal score** panel labels ungraded sessions **Ungraded**):
 
-    - **Execution status**: **Finished** and **Stopped** (for example, watchdog-stopped attempts, shown as **Stopped · Not graded**) are neutral; **Execution failed**, **Canceled**, and rate-limited states are called out separately from goal grading. A session marked **Didn't run** produced no conversation to assess—read its reason before drawing a conclusion about your server.
-    - **Goal grade**: **Goal not met**, **Grading failed**, **Inconclusive** (grading couldn't reach a result), or **Not graded** (the session wasn't graded). In **Findings**, an **Unscored** goal has no result. Open the session report or **Goal score** panel to inspect the saved goal and judge reasoning, or click **Regrade**.
+    - **Execution status**: **Finished** and **Stopped** (for example, watchdog-stopped attempts) are neutral; **Execution failed**, **Canceled**, and rate-limited states are called out separately from goal grading. A session marked **Didn't run** produced no conversation to assess—read its reason before drawing a conclusion about your server.
+    - **Goal grade**: **Goal not met**, **Grading failed**, **Inconclusive** (grading couldn't reach a result), or **Not graded** / **Ungraded** (the session wasn't graded). In **Findings**, an **Unscored** goal has no result. Open the session report or **Goal score** panel to inspect the saved goal and judge reasoning, or click **Regrade**.
 
     Sessions blocked by an unanswered tool or MCP App approval prompt are also excluded from server pass rates and appear as **Didn't run** or **Not graded**. Turn off **Require tool approval** on the client and run the swarm again. Intentional tool denials by a simulated user still count toward grading.
   </Step>

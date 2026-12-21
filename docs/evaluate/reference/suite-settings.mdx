@@ -4,7 +4,7 @@ description: "Every row on a suite's settings page, the API field that sets it, 
 icon: "settings-2"
 ---
 
-Open **Suite settings** on a suite page. Settings are organized into two tabs: **Settings** (pass criteria, evidence requirements, iterations, quality gate, and time and retry limits) and **Default evaluators** (suite default assertions, tool-call matching, and judges). Edits are drafts until you click **Save settings**, and switching tabs while you have unsaved edits opens a **Discard unsaved changes?** prompt so you can discard them or keep editing and save first. A saved change applies to future runs only. Every field marked with an API path can also be set with `PATCH /v1/projects/{projectId}/eval-suites/{suiteId}`; a field you leave out keeps its stored value.
+Open **Suite settings** on a suite page. Settings are organized into two tabs: **Settings** (servers, accounts, setup/cleanup scripts, pass criteria, evidence requirements, iterations, quality gate, and time and retry limits) and **Default evaluators** (suite default assertions, code evaluators, tool-call matching, and judges). Edits are drafts until you click **Save settings**, and switching tabs while you have unsaved edits opens a **Discard unsaved changes?** prompt so you can discard them or keep editing and save first. A saved change applies to future runs only. Every field marked with an API path can also be set with `PATCH /v1/projects/{projectId}/eval-suites/{suiteId}`; a field you leave out keeps its stored value.
 
 <Note>
   API fields use the default eval vocabulary. With the `x-mcpjam-eval-vocabulary: 2` header, `settings.repetitions` is spelled `settings.iterations` and `settings.checks` is spelled `settings.defaultAssertions`. See [Public API](/reference/public-api).

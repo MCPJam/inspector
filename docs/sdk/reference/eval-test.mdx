@@ -378,6 +378,7 @@ getResults(): EvalRunResult | null
 | `iterationDetails` | `IterationResult[]` | Detailed per-iteration results             |
 | `tokenUsage`       | `object`            | Aggregate and per-iteration token usage    |
 | `latency`          | `object`            | Latency stats (e2e, llm, mcp) with p50/p95 |
+| `observerErrors`   | `EvalObserverError[] \| undefined` | Set when `onEvent`, `onProgress`, or `onFailure` is supplied (empty array if none fail); records callback errors or timeouts during the 10-second end-of-run drain |
 
 #### IterationResult Type
 

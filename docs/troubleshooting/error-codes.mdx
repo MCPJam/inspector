@@ -1177,13 +1177,14 @@ This environment's server group is gone.
 
 `VALIDATION` / `VALIDATION_ERROR`
 
-Creating an environment or switching an environment to a server group that contains any deleted server (all-deleted or partially deleted) is rejected with an error naming the deleted server(s).
+Creating or switching an environment, or pinning a server group to a new suite, is rejected when the group contains any deleted server (all-deleted or partially deleted): `Server "<name>" in this server group was deleted. Pick another server or group.`
 
 **Likely causes**
 - One or more servers in the selected server group were deleted from the project.
 
 **Next steps**
-- Pick a healthy server or server group in **Suite settings** (groups containing deleted servers are disabled in the server picker), or re-add the server with the same name in the same project to auto-heal the reference. Existing suites that already reference a group with deleted servers remain openable so you can switch groups.
+- For named environments, attach a healthy server group from the **Environments** list, the CLI, or the API. For a suite's composed environment, pick a healthy server or group in **Suite settings** (groups containing deleted servers are disabled in the server picker; existing suites remain openable so you can switch groups).
+- Alternatively, re-add the deleted server with the same name in the same project to auto-heal the reference.
 
 ---
 

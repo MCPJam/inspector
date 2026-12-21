@@ -225,7 +225,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalSuiteResul
 | `aggregate.accuracy` | `number` | Overall accuracy (0.0 - 1.0) |
 | `aggregate.tokenUsage` | `{ total, perTest[] }` | Token usage |
 | `aggregate.latency` | `{ e2e, llm, mcp }` | Latency stats with p50/p95 |
-| `observerErrors` | `EvalObserverError[]` | Recorded when `onEvent` is supplied and a callback throws, rejects, or times out during the 10-second end-of-run drain |
+| `observerErrors` | `EvalObserverError[]` | Set whenever `onEvent` is supplied (empty array if none fail); records callbacks that throw, reject, or time out during the 10-second end-of-run drain |
 
 #### Example
 

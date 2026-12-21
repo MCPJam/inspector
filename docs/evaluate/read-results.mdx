@@ -114,18 +114,18 @@ A run page reads top to bottom: how each client and model did, what broke, which
 
 ## The header
 
-The suite name leads the header (falling back to the run label when a suite name is unavailable), with an outcome pill beside it naming the run's [status](/evaluate/reference/runs-and-results#run-status) and failed count. The row below it shows the run number, case and iteration counts, active running and queued case counts, and each server the run connected alongside its accounts (up to two accounts per server, with overflow).
+The suite name leads the header (falling back to the run label when a suite name is unavailable). The facts row below it shows the run number, case and iteration counts, each server the run connected alongside its accounts (up to two accounts per server, with overflow), and an activity badge when the run is **Running**, **Grading**, queued, **Cancelled**, **Inconclusive**, or **Completed** (a passed or failed run shows no header pill).
 
 | Control | What it does |
 |---|---|
-| **Run details** | Shown only when the run has a concurrency limit (`maxConcurrentCases`). Opens a popover naming the limit and which client/model pairs share it. |
+| **Run details** | Shown only when the run has a concurrency limit (`maxConcurrentCases`). Opens a popover stating "Max concurrent cases is N, shared by every client and model in this Run all." |
 | **Compare runs** | Opens a table of every run in the suite. Needs at least two runs. See [Compare runs](#compare-runs). |
 | **Run again** | Opens the Set up run sheet. See [Run a suite](/evaluate/run-a-suite). |
 | **Cancel run** | Replaces **Run again** while the run is pending, running or grading, and stops every pair of the launch. |
 | **Prompt to improve** | In the "Run actions" menu (⋯). Copies a prompt for your coding agent covering up to three failing cases: where each broke, the tools expected and called, and a suggested change. |
 | **Open failing trace** | In the "Run actions" menu. Opens the leading failing iteration in the case editor, under a "Viewing run · Iteration #N" banner. |
 
-Each client and model pair gets a summary card with its pass rate, **Passed** and **Failed** counts (plus running, queued, pending, or cancelled counts when present), **P50**, **P95**, **Tokens**, and **Calls**. After the run finishes, deltas show percentage-point pass-rate changes against that same model's previous run.
+Each client and model pair gets a summary card with its pass rate, `X/Y passed` count (plus running, queued, pending, or cancelled counts when present), **P50**, **P95**, **Tokens**, and **Calls**. After the run finishes, deltas compare pass rate, **P50**, and **P95** against the previous run for that same client and model pair.
 
 ## Findings
 

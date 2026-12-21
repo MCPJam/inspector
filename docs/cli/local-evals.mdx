@@ -218,4 +218,4 @@ The unit of a verdict is the **case**; iterations are evidence. A JUnit consumer
 
 ## From code
 
-From code, call `runSuiteFile` in `@mcpjam/sdk`. It takes explicit bindings and credentials (it reads no files, environment or login store) and returns the decision and the report. `runSuiteFile()` runs cases on the SDK's `EvalTest` defaults (`iterationTimeoutMs: 120000`, `maxSteps: 10`); `mcpjam test` internally runs cases on the app's eval engine (`@mcpjam/inspector/eval-engine`). See [runSuiteFile](/sdk/reference/run-suite-file).
+From code, call `runSuiteFile` in `@mcpjam/sdk`. It takes explicit bindings and credentials (it reads no files, environment or login store) and returns the decision and the report. `runSuiteFile()` runs cases with its own defaults (`iterationTimeoutMs: 120000`, `maxSteps: 10`; distinct from `EvalTest`'s 30-second `timeoutMs`); `mcpjam test` internally runs cases on the app's eval engine (`@mcpjam/inspector/eval-engine`). See [runSuiteFile](/sdk/reference/run-suite-file).

@@ -4,13 +4,13 @@ description: "Set what a suite must pass, how many times each case runs, when a 
 icon: "sliders-horizontal"
 ---
 
-Grading lives in **Suite settings** on a suite page across two tabs: **Settings** (**Pass criteria**, **Iterations**, evidence requirements, and **Quality gate**) and **Default evaluators** (**Evaluators**). Each is a separate setting, so raising the iteration count does not move the bar.
+Grading lives in **Suite settings** on a suite page across two tabs: **Settings** (servers, accounts, setup/cleanup scripts, **Pass criteria**, **Iterations**, evidence requirements, and **Quality gate**) and **Default evaluators** (**Evaluators**, including code evaluators). Each is a separate setting, so raising the iteration count does not move the bar.
 
 Edits are drafts until you click **Save settings**; **Discard** drops them, and switching tabs with unsaved changes prompts you to discard or keep editing and save first. A saved change applies to future runs only.
 
 <Frame caption="Must pass evaluators decide each iteration; the suite's one pass criterion decides the run.">
-  <img className="block dark:hidden" src="/images/evaluate/verdict-flow-light.svg" alt="Flowchart from a finished iteration to Passed, Failed or Inconclusive through Required evaluators and the pass criterion" width="760" />
-  <img className="hidden dark:block" src="/images/evaluate/verdict-flow-dark.svg" alt="Flowchart from a finished iteration to Passed, Failed or Inconclusive through Required evaluators and the pass criterion" width="760" />
+  <img className="block dark:hidden" src="/images/evaluate/verdict-flow-light.svg" alt="Flowchart from a finished iteration to Passed, Failed or Inconclusive through Must pass evaluators and the pass criterion" width="760" />
+  <img className="hidden dark:block" src="/images/evaluate/verdict-flow-dark.svg" alt="Flowchart from a finished iteration to Passed, Failed or Inconclusive through Must pass evaluators and the pass criterion" width="760" />
 </Frame>
 
 {/* Screenshot: Suite settings page scrolled to the Pass criteria, Iterations and Quality gate rows, with one unsaved change showing Save settings and Discard */}
