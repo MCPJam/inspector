@@ -330,30 +330,36 @@ describe("runSuiteFile on a case engine", () => {
           recovers && context.callIndex > 0 ? { text: "done" } : { error: rateLimited() }
         ) as never;
       },
-      // Each iteration builds its own model and tries its call twice, as the app's retries do.
+      // Each iteration builds its own model and tries its call twice, as the
+      // app's retries do. They overlap: iteration 2 runs out of attempts
+      // before iteration 1's retry recovers, so that recovery mustn't clear
+      // iteration 2's label.
       caseEngine: async (input) => {
-        const iterations: SuiteFileCaseEngineIteration[] = [];
+        const models = new Map<number, ReturnType<typeof input.createModel>>();
         for (const iterationNumber of [1, 2]) {
           await input.beforeIteration?.(iterationNumber);
-          const model = input.createModel(iterationNumber);
-          let error: string | undefined;
-          for (let attempt = 0; attempt < 2; attempt += 1) {
-            error = await generateText({ model, prompt: "Read note 7", maxRetries: 0 }).then(
+          models.set(iterationNumber, input.createModel(iterationNumber));
+        }
+        const errors = new Map<number, string | undefined>();
+        for (const iterationNumber of [1, 2, 2, 1]) {
+          if (errors.has(iterationNumber) && errors.get(iterationNumber) === undefined) continue;
+          errors.set(
+            iterationNumber,
+            await generateText({ model: models.get(iterationNumber)!, prompt: "Read note 7", maxRetries: 0 }).then(
               () => undefined,
               (cause: unknown) => String(cause)
-            );
-            if (error === undefined) break;
-          }
-          iterations.push({
-            iterationNumber,
-            status: "failed",
-            passed: false,
-            error: error ?? "read_note was never called",
-            toolCalls: [],
-            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
-            durationMs: 1,
-          });
+            )
+          );
         }
+        const iterations: SuiteFileCaseEngineIteration[] = [1, 2].map((iterationNumber) => ({
+          iterationNumber,
+          status: "failed",
+          passed: false,
+          error: errors.get(iterationNumber) ?? "read_note was never called",
+          toolCalls: [],
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+          durationMs: 1,
+        }));
         return { iterations };
       },
     });
