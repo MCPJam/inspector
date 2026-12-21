@@ -606,6 +606,54 @@ Color follows **Colors** above: `destructive` for failures, `warning` for state
 that needs attention, and `text-destructive` rather than `destructive-foreground`
 on a tinted surface. Match severity to impact; not every failure is `destructive`.
 
+### Billing and limit refusals
+
+Render credit, plan-limit, spend-cap, and throttle refusals through `LimitNotice`
+backed by `LimitRefusal` v2 (`mcpjam-inspector/shared/limit-refusal.ts`), never
+by parsing prose strings at the call site.
+
+**Only show a button if clicking it actually fixes the problem.** Never invent
+generic billing actions (`Open billing`, `Request budget increase`) or show
+buttons the viewer's role or plan cannot use:
+
+- **Use own API key** stays Playground-only (it covers Playground model calls,
+  not Evaluate or Swarms credits).
+- **Free members** cannot buy credits; offer **Request upgrade**, never
+  **Request credits**.
+- **Declined auto-reload (P2):** headline **Auto-reload is paused**. Owners and
+  admins get a single **Update card** button; paid members get **Ask owner to
+  update card** + **Copy message** (`Use own API key` in Playground).
+- **Spend caps (API-configured):** keep distinct from credit exhaustion
+  (**Organization spend limit reached**, never **Out of MCPJam credits**).
+  Owners and admins get **Contact support** + **View usage** (`Use own API key`
+  in Playground); members get **Ask owner** + **Copy message**.
+- **Temporary throttles** (platform 429, voice concurrency, eval launch rate
+  limit): one clear line with a disabled countdown button. Never show billing or
+  upgrade CTAs.
+- **Unreachable rows stay N/A:** Pro, Team, and Enterprise never hit the native
+  harness trial or daily generation / AI analysis caps, and guests have no org
+  spend cap.
+
+| Scenario | Free Owner | Free Member | Pro Owner | Team Owner | Paid Member | Enterprise Owner | Enterprise Member | Guest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Credits (Playground / Voice) | Upgrade to Pro + Use own API key | Request upgrade + Use own API key | Upgrade to Team + Buy credits | Buy credits + Turn on auto-reload | Request credits + Use own API key | Contact support + Use own API key | Request credits + Use own API key | Create free account + See plans |
+| Credits (Evaluate / Swarms) | Upgrade to Pro + See plans | Request upgrade + Copy message | Upgrade to Team + Buy credits | Buy credits + Turn on auto-reload | Request credits + Copy message | Contact support + View usage | Request credits + Copy message | Create free account + See plans |
+| Declined auto-reload | N/A | N/A | Update card | Update card | Ask owner to update card + Copy message | Update card | Ask owner to update card + Copy message | N/A |
+| Spend cap | Contact support + View usage | Ask owner + Copy message | Contact support + View usage | Contact support + View usage | Ask owner + Copy message | Contact support + View usage | Ask owner + Copy message | N/A |
+| Native harness trial | Upgrade to Pro + Switch to MCPJam Harness | Request upgrade + Switch to MCPJam Harness | N/A | N/A | N/A | N/A | N/A | Create free account + See plans |
+| Daily generation / AI analysis | Upgrade to Pro + See plans | Request upgrade + Copy message | N/A | N/A | N/A | N/A | N/A | Create free account + See plans |
+| Platform / concurrency throttle | Wait-only countdown | Wait-only countdown | Wait-only countdown | Wait-only countdown | Wait-only countdown | Wait-only countdown | Wait-only countdown | Wait-only countdown |
+
+**Copy and request behavior.** Follow the tone rules above: no em dashes, no
+`"Otherwise"` transitions, and no raw status codes (`(429)`), pipes, or slashes
+in user-facing text. Every notice with **Request upgrade**, **Request credits**,
+**Ask owner**, or **Ask owner to update card** appends `"Clicking sends an email
+to your organization owner on your behalf."` and calls
+`billing:sendOwnerCreditRequest`. **Copy message** copies a scenario-specific
+plain-language message from `buildLimitCopyMessage` ready to paste into Slack or
+email. The live reference sits in Storybook under
+`Components/Error Patterns/7. LimitNotice (Billing & Limits)`.
+
 
 ## Do's and Don'ts
 

@@ -351,6 +351,41 @@ describe("resolveLimitPresentation", () => {
     expect(spendCap.title).toBe("Organization spend limit reached");
     expect(spendCap.primaryMove?.action).toBe("contact_support");
     expect(spendCap.secondaryMove?.action).toBe("view_usage");
+
+    const spendCapMember = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+        category: "spend_budget",
+        title: "Organization spend limit reached",
+      },
+      { plan: "pro", role: "member", activity: "evaluate" },
+    );
+    expect(spendCapMember.primaryMove?.label).toBe("Ask owner");
+    expect(spendCapMember.secondaryMove?.label).toBe("Copy message");
+
+    const spendCapGuest = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+        category: "spend_budget",
+        title: "Organization spend limit reached",
+      },
+      { plan: "guest", role: "guest", activity: "evaluate" },
+    );
+    expect(spendCapGuest.primaryMove).toBeNull();
+    expect(spendCapGuest.secondaryMove).toBeNull();
+
+    const declinedMember = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "auto_topup_declined",
+        title: "Auto-reload is paused",
+      },
+      { plan: "pro", role: "member", activity: "evaluate" },
+    );
+    expect(declinedMember.primaryMove?.label).toBe("Ask owner to update card");
+    expect(declinedMember.secondaryMove?.label).toBe("Copy message");
   });
 
   it("builds scenario-specific Copy message strings", () => {

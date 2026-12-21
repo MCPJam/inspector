@@ -696,7 +696,7 @@ describe("ErrorBox LimitNotice live wiring", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Request upgrade" }),
+      screen.getByRole("button", { name: "Ask owner" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Clicking sends an email to your organization owner on your behalf/i),
