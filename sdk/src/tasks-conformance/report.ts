@@ -7,6 +7,10 @@ import {
   buildOutcomeSummary,
   decideConformanceOutcome,
 } from "../conformance-outcome.js";
+import {
+  TASKS_CHECK_SOURCES,
+  type ConformanceCheckSource,
+} from "../conformance-sources.js";
 import { CHECK_METADATA } from "./check-metadata.js";
 import { summarizeChecks } from "./check-summary.js";
 import {
@@ -157,4 +161,80 @@ export function mergeTasksConformanceResults(
     ...(uncheckedAdvice.length ? { uncheckedAdvice } : {}),
     ...(passedAdvice.length ? { passedAdvice } : {}),
   };
+}
+
+/** A later read can settle a pending check, but never erase a violation. */
+export function combineTaskSteps(
+  previous: MCPTasksConformanceResult | undefined,
+  current: MCPTasksConformanceResult,
+  selected: readonly MCPTasksCheckId[]
+): MCPTasksConformanceResult {
+  if (!previous) return current;
+  const prior = previous.checks.filter(
+    (check) =>
+      check.status === "failed" ||
+      (check.id === "tasks-update-ack-shape" &&
+        check.status === "passed" &&
+        current.checks.every(
+          (c) => c.id !== check.id || c.status !== "failed"
+        )) ||
+      !current.checks.some((next) => next.id === check.id)
+  );
+  const result = mergeTasksConformanceResults(
+    [{ ...previous, checks: prior }, current],
+    selected
+  );
+  if (current.nextPoll) result.nextPoll = current.nextPoll;
+  return result;
+}
+
+/** Snapshot for a deadline or interruption, including checks yet to start. */
+export function unfinishedTaskChecks(
+  results: MCPTasksConformanceResult[],
+  selected: readonly MCPTasksCheckId[],
+  target: string,
+  message: string,
+  durationMs: number
+): MCPTasksConformanceResult {
+  const seen = new Set(
+    results.flatMap((result) => result.checks.map((check) => check.id))
+  );
+  const missing = taskGroupFailure(
+    selected.filter((id) => !seen.has(id)),
+    message,
+    target
+  );
+  if (results.some((result) => result.discovery.wire === "legacy")) {
+    for (const check of missing.checks) {
+      const source: ConformanceCheckSource = TASKS_CHECK_SOURCES[check.id];
+      if (!source.legacy) {
+        check.skipReason = "not-applicable";
+        check.error = { message: "Check applies to the extension wire only." };
+      }
+    }
+  }
+  const observed = results.map((result) =>
+    !result.nextPoll
+      ? result
+      : {
+          ...result,
+          checks: result.checks.map((check) =>
+            check.skipReason === "could-not-run" ||
+            (check.id === "tasks-update-ack-shape" &&
+              result.discovery.wire === "extension" &&
+              check.status === "skipped")
+              ? {
+                  ...check,
+                  skipReason: "could-not-run" as const,
+                  error: { message },
+                }
+              : check
+          ),
+        }
+  );
+  return mergeTasksConformanceResults(
+    [...observed, missing],
+    selected,
+    durationMs
+  );
 }

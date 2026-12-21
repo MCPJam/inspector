@@ -1,3 +1,4 @@
+import type {TaskStore} from "@/hooks/task-conformance-recovery";
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 /**
  * Persist a hosted UI conformance execution as a durable Convex run.
@@ -194,6 +195,9 @@ export function PersistConformanceRun({
    */
   onSavedRun?: (runId: string | null) => void;
 }) {
+  const load=useMutation(makeFunctionReference<"mutation",Parameters<TaskStore["load"]>[0],Awaited<ReturnType<TaskStore["load"]>>>("conformanceTaskProgress:load"));
+  const save=useMutation(makeFunctionReference<"mutation",Parameters<TaskStore["save"]>[0],number|null>("conformanceTaskProgress:save"));
+  useEffect(()=>{snapshot.taskRecovery?.bind({load,save});},[snapshot.taskRecovery,load,save]);
   const startRun = useMutation("conformanceRuns:startRun" as any);
   const heartbeat = useMutation("conformanceRuns:heartbeat" as any);
   const finalizeRun = useMutation("conformanceRuns:finalizeRun" as any);
@@ -254,6 +258,13 @@ export function PersistConformanceRun({
     suiteUploadsRef.current = new Map();
     finalizedRef.current = false;
     finalizationScheduledRef.current = false;
+    const recovery=snapshotRef.current.taskRecovery;
+    if (recovery?.resumeRunId) {
+      runIdRef.current=recovery.resumeRunId;
+      setRunId(recovery.resumeRunId);
+      uploadedRef.current.add("tasks:running");
+      return;
+    }
     const suites = [...requestedSuitesFor(server, snapshotRef.current)];
     const target = persist.serverId
       ? { kind: "server" as const, serverId: persist.serverId }
@@ -276,7 +287,7 @@ export function PersistConformanceRun({
     })
       .then((result: { runId?: string }) => {
         const startedRunId = result?.runId;
-        if (!startedRunId) return;
+        if (!startedRunId) { recovery?.attach(); return; }
         // The page left before the run existed, so leaving had no id to cancel.
         if (disposedRef.current) {
           cancelRunQuietly(cancelRunRef.current, startedRunId);
@@ -284,6 +295,7 @@ export function PersistConformanceRun({
         }
         // A newer run started while this one was being created.
         if (startedVersionRef.current !== version) return;
+        recovery?.attach(startedRunId);
         runIdRef.current = startedRunId;
         setRunId(startedRunId);
       })
@@ -294,6 +306,7 @@ export function PersistConformanceRun({
         if (disposedRef.current || startedVersionRef.current !== version) {
           return;
         }
+        recovery?.attach();
         toast.error("This run won't be saved to History", {
           description: getBillingErrorMessage(
             error,
@@ -311,7 +324,7 @@ export function PersistConformanceRun({
   ]);
 
   useEffect(() => {
-    if (!runId) return;
+    if (!runId || runId!==runIdRef.current || snapshotRef.current.taskRecovery?.detached) return;
 
     const queueUpload = (key: string, payload: Record<string, unknown>) => {
       // One suite's uploads go out in order. Each is a separate action with
@@ -407,7 +420,7 @@ export function PersistConformanceRun({
   }, [heartbeat, isExecuting, runId]);
 
   useEffect(() => {
-    if (!runId || isRunning || runVersion === 0 || finalizedRef.current) return;
+    if (!runId || runId!==runIdRef.current || snapshotRef.current.taskRecovery?.detached || isRunning || runVersion === 0 || finalizedRef.current) return;
     const suites = requestedSuitesFor(server, snapshotRef.current);
     const settled = suites.every((kind) =>
       isSettled(snapshotRef.current[kind].status)
@@ -428,7 +441,7 @@ export function PersistConformanceRun({
           // it unfinalized so leaving the page cancels it, or cancel it now if
           // the page left while finalizing.
           if (runIdRef.current !== runId) return;
-          if (disposedRef.current) {
+          if (disposedRef.current && !snapshotRef.current.taskRecovery?.retained) {
             cancelRunQuietly(cancelRunRef.current, runId);
           } else {
             finalizedRef.current = false;
@@ -445,7 +458,7 @@ export function PersistConformanceRun({
     disposedRef.current = false;
     const cancelIfOpen = () => {
       const openRunId = runIdRef.current;
-      if (!openRunId || finalizedRef.current) return;
+      if (!openRunId || finalizedRef.current || snapshotRef.current.taskRecovery?.retained) return;
       finalizedRef.current = true;
       cancelRunQuietly(cancelRunRef.current, openRunId);
     };
