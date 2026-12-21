@@ -6,7 +6,9 @@
  * dangling symlink is refused. Not covered: a file that appears between the
  * existence check and the create (the EEXIST branch that reads the winner), and
  * an fchmod failure on an empty file we do not own. Neither can be reached
- * from one process without widening the module's API or a second user.
+ * from one process without widening the module's API or a second user. A
+ * write that fails partway (cleared by truncating) isn't covered either: a
+ * file-size limit doesn't make the write fail on macOS.
  */
 import assert from "node:assert/strict";
 import {
@@ -103,6 +105,18 @@ describe("resolveSecretFile", () => {
       });
     },
   );
+
+  test("a symlink to an empty file is a usage error, and the file it points to is untouched", { skip: !posix }, () => {
+    withDir((dir, file) => {
+      const target = path.join(dir, "target");
+      writeFileSync(target, "", { mode: 0o644 });
+      chmodSync(target, 0o644);
+      symlinkSync(target, file);
+      assert.throws(() => resolveSecretFile(file, () => {}), /is a symlink/);
+      assert.equal(readFileSync(target, "utf8"), "");
+      assert.equal(statSync(target).mode & 0o777, 0o644);
+    });
+  });
 
   test("a dangling symlink is a usage error, never written through", { skip: !posix }, () => {
     withDir((dir, file) => {

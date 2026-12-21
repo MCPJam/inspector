@@ -8,6 +8,7 @@
 
 import {
   closeSync,
+  constants,
   fchmodSync,
   ftruncateSync,
   openSync,
@@ -86,25 +87,47 @@ export function resolveSecretFile(
       // same empty file can both write, and the last write wins. That needs a
       // user-created empty file, or a second process reading the file in the
       // instant between another process creating it and writing to it.
-      fd = openSync(secretFile, "r+");
+      // O_NOFOLLOW: a symlink is refused rather than followed, so the file it
+      // points to is never re-moded or overwritten. Windows has no such flag.
+      fd = openSync(secretFile, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
       if (process.platform !== "win32") fchmodSync(fd, 0o600);
       ftruncateSync(fd, 0);
     }
     writeFileSync(fd, `${secret}\n`);
   } catch (error) {
+    // A write that fails partway (a full disk) would leave part of a secret,
+    // which every later run rejects as invalid. Empty the file so a rerun works.
+    const cleared = fd === undefined ? true : clearFile(fd);
     if (error instanceof Error && error.name === "CliError") throw error;
+    if (errorCode(error) === "ELOOP") {
+      throw usageError(`--secret-file ${secretFile} is a symlink. Pass the path of the file itself.`);
+    }
     if (existing === undefined && errorCode(error) === "EEXIST") {
       // Another process created the file after our check, or the path is a
       // dangling symlink.
       return adoptWinner(secretFile, warn);
     }
-    throw usageError(`Cannot write --secret-file ${secretFile}.`, {
-      source: errorCode(error),
-    });
+    throw usageError(
+      cleared
+        ? `Cannot write --secret-file ${secretFile}.`
+        : `Cannot write --secret-file ${secretFile}, and it may hold part of a secret: empty or delete it before running again.`,
+      { source: errorCode(error) },
+    );
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
   return { secret, source: "generated", path: secretFile };
+}
+
+/** Truncate after a failed write. False when that fails too. */
+function clearFile(fd: number): boolean {
+  try {
+    ftruncateSync(fd, 0);
+    return true;
+  } catch {
+    // The write error is the one reported; this one only changes the advice.
+    return false;
+  }
 }
 
 function adoptWinner(
