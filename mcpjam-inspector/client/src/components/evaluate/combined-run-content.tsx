@@ -43,6 +43,7 @@ import {
   previousLaunchRuns,
 } from "./run-verdict-hero-deltas";
 import { HeroExplanation, RunVerdictHero } from "./run-verdict-hero";
+import { RunClientPageSinceNote } from "./run-client-page";
 import { UnifiedFindingsSection } from "./unified-findings-section";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
@@ -85,6 +86,7 @@ export function CombinedRunContent({
   onEditJudge,
   renderJudgeRecovery,
   onOpenIteration,
+  clientPages,
 }: Parameters<typeof SingleRunContent>[0] & { runs: EvalSuiteRunListItem[] }) {
   const [findingsRunId, setFindingsRunId] = useState(routeRun._id);
   const caseResultLinks = useCaseResultLinks(routeRun);
@@ -356,6 +358,12 @@ export function CombinedRunContent({
               onEditScripts={onEditScripts}
             />
           ))}
+          {/* Only beside the hero's deltas, which need the previous launch's rows. */}
+          <RunClientPageSinceNote
+            runs={selectedRuns}
+            previousRuns={(previousIterations && previousLaunch) || []}
+            clientPages={clientPages}
+          />
           {SHOW_RUN_REPORT_FINDINGS && findingsRun ? (
             <div data-testid="combined-run-findings">
               <SelectedRunFindings

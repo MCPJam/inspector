@@ -4,6 +4,10 @@ import { Button } from "@mcpjam/design-system/button";
 import { AlertCircle, ArrowLeft, ExternalLink, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCost, formatDuration, formatRunId, formatTime } from "./helpers";
+import {
+  ComparedRunsClientPageNote,
+  type ClientPages,
+} from "../evaluate/run-client-page";
 import type {
   EvalRunDiff,
   EvalRunDiffCaseStatus,
@@ -21,6 +25,8 @@ type RunDiffViewProps = {
   hideHeader?: boolean;
   onBackToRun?: () => void;
   onOpenIteration?: (runId: string, iterationId: string) => void;
+  /** The client page each run used, when the caller holds both runs' records. */
+  clientPages?: ClientPages;
 };
 
 type DiffState =
@@ -38,6 +44,7 @@ export function RunDiffView({
   hideHeader = false,
   onBackToRun,
   onOpenIteration,
+  clientPages,
 }: RunDiffViewProps) {
   const getRunDiff = useAction(
     "testSuites:getTestSuiteRunDiff" as any,
@@ -127,6 +134,7 @@ export function RunDiffView({
       hideHeader={hideHeader}
       onBackToRun={onBackToRun}
       onOpenIteration={onOpenIteration}
+      clientPages={clientPages}
     />
   );
 }
@@ -136,11 +144,13 @@ function RunDiffLoaded({
   hideHeader = false,
   onBackToRun,
   onOpenIteration,
+  clientPages,
 }: {
   diff: EvalRunDiff;
   hideHeader?: boolean;
   onBackToRun?: () => void;
   onOpenIteration?: (runId: string, iterationId: string) => void;
+  clientPages?: ClientPages;
 }) {
   const changedCount = useMemo(
     () => diff.cases.filter((row) => row.status !== "unchanged_passed").length,
@@ -281,6 +291,12 @@ function RunDiffLoaded({
           </p>
         </div>
       )}
+
+      <ComparedRunsClientPageNote
+        baseRunId={diff.baseRun.id}
+        compareRunId={diff.compareRun.id}
+        clientPages={clientPages}
+      />
 
       <section className="rounded-lg border border-border/60 bg-card px-4 py-3">
         <div className="flex flex-wrap gap-x-6 gap-y-3">

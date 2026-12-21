@@ -7,9 +7,11 @@
  *
  * Defaults to the two most recent groups and their first shared host.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useRunClientPages } from "@/hooks/use-run-client-pages";
+import { evalRunRecordQuery } from "../evaluate/run-client-page";
 import type { EvalSuiteRunListItem } from "./types";
 import { formatRunId } from "./helpers";
 import { RunDiffView } from "./run-diff-view";
@@ -219,7 +221,7 @@ export function SuiteGroupCompare({
               Base and compare resolve to the same run. Pick different groups.
             </div>
           ) : (
-            <RunDiffView
+            <GroupRunDiff
               baseRunId={baseRun._id}
               compareRunId={compareRun._id}
               previewChars={160}
@@ -238,4 +240,19 @@ export function SuiteGroupCompare({
       </div>
     </div>
   );
+}
+
+/**
+ * The pair's diff, with the client page each run used. The groups hold list
+ * rows, which don't carry the record, so the two runs are read as run detail
+ * reads them.
+ */
+function GroupRunDiff(
+  props: Omit<ComponentProps<typeof RunDiffView>, "clientPages">,
+) {
+  const clientPages = useRunClientPages(evalRunRecordQuery, [
+    props.baseRunId,
+    props.compareRunId,
+  ]);
+  return <RunDiffView {...props} clientPages={clientPages} />;
 }

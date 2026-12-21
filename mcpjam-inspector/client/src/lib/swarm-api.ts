@@ -304,6 +304,8 @@ export interface JourneyRun {
   };
   /** Judge rollup for this run's sessions (absent until first grading). */
   goalScoreSummary?: GoalScoreRollup;
+  /** What its runner declared at launch, a `client-page:<version>` record among it. */
+  runnerCapabilities?: string[];
   /**
    * Durable wave id shared by every run of one co-launched swarm (see
    * {@link LaunchJourneyRunArgs.swarmRunGroupId}). Absent on legacy runs.
