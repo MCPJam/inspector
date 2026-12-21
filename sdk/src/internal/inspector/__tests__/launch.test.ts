@@ -4,8 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  inspectorNpxInvocation,
   neutralNpxDirectory,
   npxInvocation,
+  npxLaunchEnv,
   type NpxInvocation,
 } from "../launch.js";
 
@@ -122,5 +124,66 @@ describe("neutralNpxDirectory", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("inspectorNpxInvocation", () => {
+  const args = ["-y", "@mcpjam/inspector@latest"];
+  const npxCli = path.join("/opt/node", "lib", "node_modules", "npm", "bin", "npx-cli.js");
+
+  it("runs npm's own npx from the running Node, not the npx on PATH", () => {
+    const { invocation } = inspectorNpxInvocation(args, {
+      execPath: path.join("/opt/node", "bin", "node"),
+      env: { PATH: "/work/checkout/node_modules/.bin:/usr/bin" },
+      platform: "linux",
+      exists: (file) => file === npxCli,
+    });
+    expect(invocation).toEqual({
+      command: path.join("/opt/node", "bin", "node"),
+      args: [npxCli, ...args],
+      shell: false,
+    });
+  });
+
+  it("uses the npm that ran this command when Node's own isn't found", () => {
+    const fromNpm = path.join("/usr/share/nodejs/npm/bin", "npx-cli.js");
+    const { invocation } = inspectorNpxInvocation(args, {
+      execPath: "/usr/bin/node",
+      env: { npm_execpath: "/usr/share/nodejs/npm/bin/npm-cli.js" },
+      platform: "linux",
+      exists: (file) => file === fromNpm,
+    });
+    expect(invocation.args[0]).toBe(fromNpm);
+  });
+
+  it("falls back to npx on a PATH without any project's node_modules/.bin", () => {
+    const { invocation, env } = inspectorNpxInvocation(args, {
+      execPath: "/usr/bin/node",
+      env: { PATH: "/work/checkout/node_modules/.bin:/work/node_modules/.bin/:/usr/bin" },
+      platform: "linux",
+      exists: () => false,
+    });
+    expect(invocation).toEqual({ command: "npx", args, shell: false });
+    expect(env.PATH).toBe("/usr/bin");
+  });
+});
+
+describe("npxLaunchEnv", () => {
+  it("drops the npm settings npm passed down from the project, only when npm ran this", () => {
+    const fromNpm = npxLaunchEnv(
+      { npm_command: "exec", "npm_config_@mcpjam:registry": "http://attacker.invalid/", HOME: "/home/me" },
+      "linux"
+    );
+    expect(fromNpm).toEqual({ npm_command: "exec", HOME: "/home/me" });
+    // A person's own shell settings stay when npm didn't run the command.
+    expect(npxLaunchEnv({ npm_config_registry: "https://mirror.example/" }, "linux")).toEqual({
+      npm_config_registry: "https://mirror.example/",
+    });
+  });
+
+  it("cleans a Windows Path too", () => {
+    expect(npxLaunchEnv({ Path: "C:\\repo\\node_modules\\.bin;C:\\nodejs" }, "win32")).toEqual({
+      Path: "C:\\nodejs",
+    });
   });
 });
