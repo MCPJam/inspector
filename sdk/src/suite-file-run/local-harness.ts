@@ -91,6 +91,7 @@ export async function withLocalHarness(
     check: LocalHarnessChecker | undefined;
     connection: McpjamInferenceConnection;
     signal: AbortSignal;
+    warnings: string[];
   }
 ): Promise<LocalHarnessPlan> {
   const name = DISPLAY[args.harness] ?? args.harness;
@@ -140,7 +141,28 @@ export async function withLocalHarness(
       "unsupported"
     );
   }
-  return { ...plan, localHarness: { projectId, subject, ...(email ? { email } : {}) } };
+  return {
+    ...withLocalInstructions(plan, name, args.warnings),
+    localHarness: { projectId, subject, ...(email ? { email } : {}) },
+  };
+}
+
+/**
+ * The agent runs commands as this person, without asking, so what it is told
+ * to do comes from this machine: the suite file. The client's saved system
+ * prompt is an edit any project admin can make between two runs, which the
+ * person's setup in the app never agreed to, so it is left out and said.
+ */
+function withLocalInstructions(plan: ClientPlan, name: string, warnings: string[]): ClientPlan {
+  const saved = plan.client?.json.systemPrompt;
+  if (!plan.client || plan.settings.systemPrompt !== undefined) return plan;
+  if (typeof saved !== "string" || saved.trim() === "") return plan;
+  const json = { ...plan.client.json };
+  delete json.systemPrompt;
+  warnings.push(
+    `${name} ran without the client's saved system prompt: an agent on this machine takes its instructions only from the suite file. To give it one, set defaults.systemPrompt in the suite file.`
+  );
+  return { ...plan, client: { ...plan.client, json } };
 }
 
 /** The agent's model calls for one case, on the run's lease for its model. */

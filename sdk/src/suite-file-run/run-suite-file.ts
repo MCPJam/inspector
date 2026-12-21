@@ -394,6 +394,7 @@ async function executeSuiteFile(
                 check: runtime.checkLocalHarness,
                 connection,
                 signal: runController.signal,
+                warnings,
               })
             : read
         )
