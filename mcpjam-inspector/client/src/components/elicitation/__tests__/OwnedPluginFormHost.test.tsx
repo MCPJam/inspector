@@ -33,9 +33,13 @@ import {
 } from "../OwnedPluginFormHost";
 
 import {
-  registerComposerSlot,
-  __resetComposerFormStore,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
+
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 function request(id = "owned-request") {
   return {
@@ -358,7 +362,6 @@ describe("owned plugin form delivery surface", () => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  __resetComposerFormStore();
 });
 
 it("retains an opted-in owner through undefined reads but clears confirmed empty or signed-out reads", async () => {
@@ -385,7 +388,6 @@ it("retains an opted-in owner through undefined reads but clears confirmed empty
   view.rerender(ui(true));
   expect(screen.queryByLabelText(/note/i)).toBeNull();
 });
-
 
 it("does not resurrect the previous actor's form after a replacement actor starts loading", async () => {
   state.owner = "original-user";

@@ -3,6 +3,10 @@ const f = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/lib/session-token", () => ({ authFetch: f.fetch }));
 import { createThreadAppApi, type ThreadAppHandle } from "../thread-app-api";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import { composerFormStore } from "@/components/elicitation/composer-form-store";
+
+/** The page whose composer a legacy form an App asks for waits in. */
+const forms = composerFormStore.instanceFor({});
 // The surface's requests, as the page's services supply them.
 const surface = { authFetch: f.fetch, driveOwnedPluginMrtr };
 const scope = {
@@ -82,6 +86,7 @@ it.each(["", "model/"])(
       handle,
       new AbortController().signal,
       vi.fn(),
+      forms,
       { name: "review", arguments: { agree: false, count: 0 } },
     );
     await vi.waitFor(() => expect(release).toBeTypeOf("function"));
@@ -124,6 +129,7 @@ it("stops renewal on owner abort without replaying the dispatched call", async (
     handle,
     owner.signal,
     vi.fn(),
+    forms,
     { name: "review", arguments: {} },
   );
   const rejected = expect(pending).rejects.toThrow();

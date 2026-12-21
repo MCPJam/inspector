@@ -30,14 +30,9 @@ import { useCallback, useMemo, useState } from "react";
 import { Check, HelpCircle } from "lucide-react";
 
 import { cn } from "@/lib/chat-utils";
-import {
-  answerAskUserQuestion,
-  readAskUserAnswerFromOutput,
-  useAskUserPendingQuestion,
-  wasAnsweredHere,
-  type AskUserAnswer,
-  type AskUserOption,
-} from "@/lib/webmcp/ask-user-store";
+import type { AskUserAnswer, AskUserOption } from "@/lib/webmcp/ask-user-store";
+import { readAskUserAnswerFromOutput } from "@/lib/webmcp/ask-user-answer";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 /**
  * The answer as recorded in the transcript. Decoded by the store so the
@@ -98,6 +93,7 @@ function PendingCard({
 }) {
   const [freeText, setFreeText] = useState("");
   const [showFreeText, setShowFreeText] = useState(false);
+  const { answer: answerAskUserQuestion } = useClientPageServices().askUser;
 
   const choose = useCallback(
     (option: AskUserOption) => {
@@ -112,7 +108,7 @@ function PendingCard({
       });
       if (settled) onAnswered();
     },
-    [onAnswered, toolCallId],
+    [answerAskUserQuestion, onAnswered, toolCallId],
   );
 
   const submitFreeText = useCallback(() => {
@@ -123,7 +119,7 @@ function PendingCard({
       text: trimmed,
     });
     if (settled) onAnswered();
-  }, [freeText, onAnswered, toolCallId]);
+  }, [answerAskUserQuestion, freeText, onAnswered, toolCallId]);
 
   return (
     <CardShell question={question}>
@@ -280,7 +276,8 @@ export function AskUserPart({
   /** False on read-only renders (eval replay, shared transcripts). */
   interactive?: boolean;
 }) {
-  const pending = useAskUserPendingQuestion(toolCallId);
+  const askUser = useClientPageServices().askUser;
+  const pending = askUser.usePendingQuestion(toolCallId);
   const questionText = readQuestionText(input);
   // Bridges the window between settle() dropping the pending entry and
   // `addToolOutput` producing the part's output. Read from the STORE rather
@@ -290,7 +287,7 @@ export function AskUserPart({
   const [answeredTick, setAnsweredTick] = useState(0);
   const handleAnswered = useCallback(() => setAnsweredTick((n) => n + 1), []);
   void answeredTick;
-  const answeredLocally = wasAnsweredHere(toolCallId);
+  const answeredLocally = askUser.wasAnsweredHere(toolCallId);
 
   // Terminal output wins over every local guess — it is the transcript.
   if (hasOutput) {

@@ -11,7 +11,7 @@ import {
 import { OwnedPluginFormHost } from "../elicitation/OwnedPluginFormHost";
 import { HostedMrtrHost } from "../elicitation/HostedMrtrHost";
 import {
-  registerComposerSlot,
+  useComposerFormStore,
   useComposerForms,
 } from "../elicitation/composer-form-store";
 import { useSignOutStore } from "@/stores/sign-out-store";
@@ -63,12 +63,13 @@ export function ServerSettingsPanel({
     ],
   );
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const registerComposerSlot = useComposerFormStore((s) => s.registerSlot);
   useLayoutEffect(
     () =>
       slot
         ? registerComposerSlot(panelScope.pluginWorkspace.workspaceId, slot)
         : undefined,
-    [slot, panelScope],
+    [slot, panelScope, registerComposerSlot],
   );
   const forms = useComposerForms(panelScope.pluginWorkspace.workspaceId);
   const signingOut = useSignOutStore((state) => state.isSigningOut);
