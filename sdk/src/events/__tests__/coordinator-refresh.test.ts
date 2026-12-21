@@ -244,6 +244,43 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
     expect(sent).toEqual([FIXED]);
   });
 
+  it("gives a replacement slot the same secret after the first one expires", async () => {
+    // A first subscribe that keeps failing past the pending TTL makes the
+    // coordinator allocate a new slot: the one path where a generated secret
+    // would differ, so the one that proves the fixed secret is used.
+    let now = 0;
+    let down = true;
+    const sent: string[] = [];
+    const rpc = {
+      subscribe: async (params: { delivery: { secret: string } }) => {
+        sent.push(params.delivery.secret);
+        if (down) throw new Error("fetch failed: ECONNRESET");
+        return { id: "srv_sub", refreshBefore: new Date(now + HOUR).toISOString(), cursor: null };
+      },
+    } as unknown as EventsRpcPort;
+    const inbox = new MemoryEventInbox({
+      publicOrigin: "https://h",
+      webhookSecret: FIXED,
+      pendingTtlMs: MINUTE,
+      clock: { now: () => now },
+    });
+    const coordinator = new EventsCoordinator({
+      rpc: async () => rpc,
+      inbox: async () => inbox,
+      clock: { now: () => now },
+    });
+    const failed = await coordinator.step(baseRecord);
+    const firstSlot = failed.patch.slotId!;
+    now += 2 * MINUTE;
+    down = false;
+    const recovered = await coordinator.step({ ...baseRecord, ...failed.patch, nextActionAt: now });
+    expect(recovered.patch.observedState).toBe("active");
+    expect(recovered.patch.slotId).toBeDefined();
+    expect(recovered.patch.slotId).not.toBe(firstSlot);
+    expect(sent).toEqual([FIXED, FIXED]);
+    expect((await inbox.getSecret(recovered.patch.slotId!)).secret).toBe(FIXED);
+  });
+
   it("rejects a malformed secret up front", () => {
     expect(() => new MemoryEventInbox({ publicOrigin: "https://h", webhookSecret: "whsec_short" })).toThrow(/webhookSecret/);
   });
