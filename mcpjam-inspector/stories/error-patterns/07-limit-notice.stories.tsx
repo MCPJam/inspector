@@ -674,3 +674,72 @@ export const CliApiMcpSurfaces: Story = {
     </div>
   ),
 };
+
+const MATRIX_COLUMNS = [
+  "Scenario",
+  "Free Owner",
+  "Free Member",
+  "Pro Owner",
+  "Team Owner",
+  "Paid Member",
+  "Enterprise Owner",
+  "Enterprise Member",
+  "Guest",
+] as const;
+
+const MATRIX_ROWS: ReadonlyArray<readonly string[]> = [
+  ["Credits (Playground / Voice)", "Upgrade to Pro + Use own API key", "Request upgrade + Use own API key", "Upgrade to Team + Buy credits", "Buy credits + Turn on auto-reload", "Request credits + Use own API key", "Contact support + Use own API key", "Request credits + Use own API key", "Create free account + See plans"],
+  ["Credits (Evaluate / Swarms)", "Upgrade to Pro + See plans", "Request upgrade + Copy message", "Upgrade to Team + Buy credits", "Buy credits + Turn on auto-reload", "Request credits + Copy message", "Contact support + View usage", "Request credits + Copy message", "Create free account + See plans"],
+  ["Declined auto-reload (P2)", "N/A", "N/A", "Update card", "Update card", "Ask owner to update card + Copy message", "Update card", "Ask owner to update card + Copy message", "N/A"],
+  ["Spend cap (API-configured)", "Contact support + View usage", "Ask owner + Copy message", "Contact support + View usage", "Contact support + View usage", "Ask owner + Copy message", "Contact support + View usage", "Ask owner + Copy message", "N/A"],
+  ["Native harness trial (S2)", "Upgrade to Pro + Switch to MCPJam Harness", "Request upgrade + Switch to MCPJam Harness", "N/A", "N/A", "N/A", "N/A", "N/A", "Create free account + See plans"],
+  ["Daily generation / AI analysis (E2b, E3, S3)", "Upgrade to Pro + See plans", "Request upgrade + Copy message", "N/A", "N/A", "N/A", "N/A", "N/A", "Create free account + See plans"],
+  ["Platform / concurrency throttle (P3, P4b, E2a)", "Wait-only countdown", "Wait-only countdown", "Wait-only countdown", "Wait-only countdown", "Wait-only countdown", "Wait-only countdown", "Wait-only countdown", "Wait-only countdown"],
+];
+
+export const RolePlanDecisionMatrix: Story = {
+  name: "7. Role × Plan Decision Matrix",
+  render: () => (
+    <div className="space-y-4 p-6">
+      <div className="space-y-1">
+        <h2 className="text-base font-semibold text-foreground">
+          Role × Plan Decision Matrix
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          Rule: only show a button if clicking it actually fixes the problem.
+          Use own API key stays Playground-only. Unreachable rows are marked
+          N/A.
+        </p>
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <table className="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+              {MATRIX_COLUMNS.map((col) => (
+                <th key={col} className="px-3 py-2 font-medium">{col}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {MATRIX_ROWS.map((row) => (
+              <tr key={row[0]} className="border-b border-border last:border-0">
+                {row.map((cell, idx) => (
+                  <td
+                    key={MATRIX_COLUMNS[idx]}
+                    className={
+                      idx === 0
+                        ? "px-3 py-2 font-medium text-foreground"
+                        : "px-3 py-2 text-muted-foreground"
+                    }
+                  >
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  ),
+};
