@@ -149,9 +149,10 @@ describe("hosted QA fixture", () => {
       const request = { projectId: "project", webAccountId: "acct-default", serverId: "server" };
       await qa.ensureConnector({ ...request, auth: "oauth" });
       expect(calls[0]?.command).toMatchObject({ ...request, auth: "oauth" });
-      const browser = await qa.openBrowser({ webAccountId: request.webAccountId, sites: [] });
+      const accountEmail = "alternate+qa@example.com";
+      const browser = await qa.openBrowser({ webAccountId: request.webAccountId, accountEmail, sites: [] });
       try {
-        expect(await browser.driver.readText('[data-testid="account-email"]')).toBe("runner@example.com");
+        expect(await browser.driver.readText('[data-testid="account-email"]')).toBe(accountEmail);
       } finally {
         await browser.close();
       }

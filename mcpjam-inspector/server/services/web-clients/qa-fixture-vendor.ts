@@ -28,13 +28,13 @@ export function fixtureVendor(
       if (request.auth !== "oauth") throw new Error("The fixture vendor requires OAuth.");
       return hosted.ensureConnector(request);
     },
-    async openBrowser() {
+    async openBrowser({ accountEmail = "runner@example.com" }) {
       const { chromium } = await import("playwright");
       const browser = await chromium.launch();
       try {
         const page = await browser.newPage();
         const driver = await createPlaywrightDriver(page, { sites: pageModule.sites });
-        await driver.navigate(`${origin}/sign-in?as=runner@example.com`);
+        await driver.navigate(`${origin}/sign-in?as=${encodeURIComponent(accountEmail)}`);
         return { driver, close: () => browser.close() };
       } catch (error) {
         await browser.close();
