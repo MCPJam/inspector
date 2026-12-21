@@ -1,7 +1,10 @@
 import React from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import { reportBoundaryError } from "@/lib/error-reporting";
+import {
+  ClientPageServicesContext,
+  type ClientPageServices,
+} from "@/components/client-workspace/client-page-services";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -45,7 +48,8 @@ interface ErrorBoundaryState {
 /**
  * Domain-agnostic error boundary primitive.
  *
- * Every caught error is reported to Sentry + PostHog regardless of which
+ * Every caught error is reported to its surface's telemetry sink (the
+ * Inspector's is Sentry + PostHog) regardless of which
  * fallback renders — "silent to the user" is a UI choice, never a telemetry
  * one. The single exception is `isExpectedError`, an opt-in predicate for a
  * boundary that can name a failure shape it genuinely expects; see below.
@@ -64,6 +68,12 @@ export class ErrorBoundary extends React.Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
+  // The default sink drops every report, so the boundary reports only under a
+  // ClientPageServicesProvider. Every root that mounts a boundary must provide
+  // one; today the app-bootstrap and caniuse roots and AppRouterProvider do.
+  static contextType = ClientPageServicesContext;
+  declare context: ClientPageServices;
+
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false, error: null };
@@ -83,7 +93,14 @@ export class ErrorBoundary extends React.Component<
       console.error("ErrorBoundary caught an error:", error, errorInfo);
       // Reported here rather than at the ~21 mount sites: a boundary rendering
       // `fallback={null}` used to swallow its error entirely.
-      reportBoundaryError(error, errorInfo, this.props.name);
+      const { name } = this.props;
+      this.context.telemetry.reportError(error, {
+        source: name ? `react_boundary:${name}` : "react_boundary",
+        extra: {
+          componentStack: errorInfo?.componentStack ?? undefined,
+          boundary: name ?? "unnamed",
+        },
+      });
     }
     // Outside the branch on purpose: suppressing telemetry must not also
     // suppress the caller's handling of the failure.

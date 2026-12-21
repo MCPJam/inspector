@@ -22,6 +22,7 @@ import {
 import { openWebClientHostedBrowser } from "./hosted-browser.js";
 import { openWebProfile } from "./recovery/profile-cipher.js";
 import { logger } from "../../utils/logger.js";
+import type { FrontDesk } from "./front-desk.js";
 import type { WebClientEnvironmentFactory } from "./web-client-environment.js";
 
 /** The person a bearer names, as the backend's service calls name them. */
@@ -76,7 +77,11 @@ export async function restoreWebProfile(
 }
 
 export function createHostedWebClientEnvironmentFactory(
-  options: { service?: WebClientService; env?: NodeJS.ProcessEnv } = {},
+  options: {
+    service?: WebClientService;
+    env?: NodeJS.ProcessEnv;
+    frontDesk?: (service: WebClientService, projectId: string, actor: WebActor) => Promise<FrontDesk | undefined>;
+  } = {},
 ): WebClientEnvironmentFactory | undefined {
   const service = options.service ?? webClientService(options.env);
   if (!service) return undefined;
@@ -98,7 +103,9 @@ export function createHostedWebClientEnvironmentFactory(
     }
     const bearer = turn.bearer;
     const { convexUrl, serviceToken } = getInternalBackendConfig("Claude web and ChatGPT web");
+    const frontDesk = await options.frontDesk?.(service, turn.projectId, actor);
     return createHostedWebClientEnvironment({
+      ...(frontDesk ? { frontDesk } : {}),
       service,
       actor,
       publicBaseUrl,

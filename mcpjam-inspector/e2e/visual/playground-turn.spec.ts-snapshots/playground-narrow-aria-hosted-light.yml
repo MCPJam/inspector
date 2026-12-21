@@ -1,0 +1,65 @@
+- region "Notifications alt+T"
+- main:
+  - button "Open menu": Toggle Sidebar
+  - button "Onboard your agent to MCPJam"
+  - button "Ask MCPJam": Ask
+  - button "Show sessions"
+  - button "About these settings"
+  - button "Fill"
+  - button "en-US"
+  - button "UTC"
+  - button "Permissive"
+  - button
+  - button
+  - button
+  - button "Client Context"
+  - button "Host Capabilities"
+  - button
+  - button "Clear chat"
+  - button "Chat"
+  - button "Trace"
+  - button "Raw"
+  - paragraph: What's the weather in Lisbon this weekend?
+  - time: 12:00 PM
+  - button "Copy message"
+  - button "Edit message"
+  - button "Save this prompt as a test case"
+  - article:
+    - status
+    - button "get_weather"
+    - paragraph: It's sunny and 21°C in Lisbon. Pack light layers and sunglasses; a thin jacket is enough for the evenings by the river.
+    - button "Copy message"
+    - time: 12:00 PM
+  - textbox "Try a prompt that could call your tools..."
+  - button "Options"
+  - 'button "Client: Default client"'
+  - button "anthropic logo":
+    - img "anthropic logo"
+  - button "Start voice input"
+  - button "Model context usage":
+    - img "Model context usage"
+  - button "Send message" [disabled]
+  - textbox "Search logs"
+  - button "Filter Source"
+  - button "Log Levels"
+  - button "Copy logs to clipboard" [disabled]
+  - button "Export logs as JSON file" [disabled]
+  - button "Clear all messages" [disabled]
+  - button "Hide JSON-RPC panel"
+  - text: No logs yet Logs will appear here
+  - button "Show side panel"
+  - button "Tools" [pressed]
+  - button "Sessions"
+  - button "Collapse panel"
+  - tablist:
+    - tab "Tools1"
+    - tab "Saved"
+  - button "Save request" [disabled]
+  - button "Refresh tools"
+  - button "Run" [disabled]
+  - searchbox "Search tools..."
+  - button "Servers Weather" [expanded]
+  - 'button "get_weather Get the current weather for a city. visibility: [\"model\", \"app\"]"':
+    - code: get_weather
+    - paragraph: Get the current weather for a city.
+    - text: "visibility: [\"model\", \"app\"]"

@@ -444,6 +444,8 @@ import {
   useAppNavigate,
   useCurrentOrgRoute,
 } from "./lib/app-navigation";
+import { EventReturnSession } from "./components/playground/events/event-return";
+import { lastEventsServer } from "./components/events/use-events-selection";
 import { ScopedNavigate } from "./components/routing/scoped-navigate";
 import { HostedBrowserScopeProvider } from "./hooks/useHostedBrowserAvailability";
 import {
@@ -1658,7 +1660,11 @@ export function ToolsRoute() {
   const prefHostStyle = usePreferencesStore((state) => state.hostStyle);
   const hostStyle = activeHost?.hostStyle ?? prefHostStyle;
   return (
-    <ActiveHostCapsResolverScope activeHost={activeHost} hostStyle={hostStyle}>
+    <ActiveHostCapsResolverScope
+      activeHost={activeHost}
+      hostStyle={hostStyle}
+      servers={appState.servers}
+    >
       <div className="h-full overflow-hidden">
         <ProjectScopedToolsTab
           projectId={convexProjectId ?? null}
@@ -4865,6 +4871,16 @@ export default function App() {
       activeTab === "compatibility";
     if (!needsServer || selectedMCPConfig) return;
 
+    if (activeTab === "events") {
+      const previous = lastEventsServer(actorKey, convexProjectId ?? activeProjectId, HOSTED_MODE);
+      const status = previous && projectServers[previous]?.connectionStatus;
+      if (status === "connecting") return;
+      if (previous && status === "connected") {
+        setSelectedServer(previous);
+        return;
+      }
+    }
+
     const firstConnected = Object.entries(projectServers).find(
       ([, server]) => (server as any).connectionStatus === "connected",
     );
@@ -4883,6 +4899,9 @@ export default function App() {
       }
     }
   }, [
+    actorKey,
+    activeProjectId,
+    convexProjectId,
     activeTab,
     selectedMCPConfig,
     projectServers,
@@ -5032,6 +5051,8 @@ export default function App() {
     billingStatus: shellBillingStatus,
     organizationPremiumness,
     projectPremiumness,
+    isLoadingProjectPremiumness,
+    isLoadingOrganizationPremiumness,
     selectFreeAfterTrial,
     isSelectingFreeAfterTrial,
     openPortal: openShellBillingPortal,
@@ -5143,6 +5164,10 @@ export default function App() {
     premiumness: organizationPremiumness,
     gate: BILLING_GATES.projectCreation,
   });
+  const evalsBillingPending =
+    isBillingContextPending ||
+    isLoadingProjectPremiumness ||
+    isLoadingOrganizationPremiumness;
   const sidebarGateDenied = useMemo(() => {
     const denied: Partial<Record<BillingFeatureName, boolean>> = {};
     for (const key of ["evals", "scenarios"] as const) {
@@ -6658,6 +6683,8 @@ export default function App() {
     // decide which project an old link should adopt.
     projectTransitionPending,
     projectRouteState,
+    evalsBillingPending,
+    evalsBillingDenied: sidebarGateDenied.evals,
     activeMcpProfile,
     activeOrganizationId,
     activeOrganizationName,
@@ -6800,6 +6827,7 @@ export default function App() {
           activeOrganizationId={activeOrganizationId}
           activeOrganizationName={activeOrganizationName}
           onSwitchOrganization={handleSidebarSwitchOrganization}
+          evalsBillingPending={evalsBillingPending}
           billingGateDenied={sidebarGateDenied}
           billingGateEnforcementActive={billingGateEnforcementActive}
           isCreateProjectDisabled={isCreateProjectDisabled}
@@ -6894,7 +6922,9 @@ export default function App() {
                 ) : null}
                 <AppRouteReactContext.Provider value={routeContext}>
                   {locationContext ? (
-                    <Outlet context={routeContext} />
+                    <EventReturnSession actor={actorKey}>
+                      <Outlet context={routeContext} />
+                    </EventReturnSession>
                   ) : (
                     <NoRouterRouteBody activeTab={activeTab} />
                   )}

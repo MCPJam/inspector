@@ -864,6 +864,7 @@ describe("classifyEvalInfraError — a web client turn that stopped on the vendo
     ["needs_sign_in", "auth", "platform", false],
     ["plan_limit", "account_limit", "platform", false],
     ["turn_running", "capacity", "platform", true],
+    ["grant_refused", "capacity", "platform", true],
     ["page_changed", "provider_unavailable", "platform", false],
     ["send_ambiguous", "provider_unavailable", "platform", false],
     ["driver", "sandbox", "sandbox", true],

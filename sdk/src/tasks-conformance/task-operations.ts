@@ -33,6 +33,7 @@ import {
   RawRequest,
   RAW_PROBE_RESULT_SCHEMA,
   runUndeclaredProbe,
+  unknownTaskId,
   InputRequiredLeg,
 } from "./evidence.js";
 export class TaskOperations {
@@ -231,12 +232,16 @@ export class TaskOperations {
    * idempotent and a no-op for a client the factory never registered.
    * Belt and braces: if the gate ever did fire, it throws an `SdkError` with a
    * STRING code, so the probe reports `probe-failed` (an offender), never a pass.
+   *
+   * `listen: false` leaves out the `subscriptions/listen` probe, for a caller
+   * asking about the three task methods alone.
    */
   async probeUndeclaredTaskMethods(
     manager: MCPClientManager,
     serverId: string,
     taskId: string,
-    sent: unknown[]
+    sent: unknown[],
+    options?: { listen?: boolean }
   ): Promise<UndeclaredProbe[] | undefined> {
     // `getManagedClient()`, not `getClient()`: the raw upstream `Client`'s
     // `request()` has no explicit-schema form on this SDK's surface, and its
@@ -283,13 +288,15 @@ export class TaskOperations {
     // An EMPTY `inputResponses` map submits nothing, so even a server that
     // wrongly accepts this update cannot advance the task with it.
     probes.push(await probe("tasks/update", { taskId, inputResponses: {} }));
-    probes.push(
-      await probe(
-        "subscriptions/listen",
-        { notifications: { taskIds: [taskId] } },
-        { timeout: LISTEN_PROBE_TIMEOUT_MS, listenProbe: true }
-      )
-    );
+    if (options?.listen !== false) {
+      probes.push(
+        await probe(
+          "subscriptions/listen",
+          { notifications: { taskIds: [taskId] } },
+          { timeout: LISTEN_PROBE_TIMEOUT_MS, listenProbe: true }
+        )
+      );
+    }
     probes.push(await probe("tasks/cancel", { taskId }));
     return probes;
   }
@@ -415,7 +422,7 @@ export class TaskOperations {
     }>;
     detail: Record<string, unknown>;
   }> {
-    const taskId = `mcpjam-conformance-unknown-task-${Date.now()}`;
+    const taskId = unknownTaskId();
 
     /**
      * `answered` and `local-failure` are NOT the same nothing. A numeric code is
@@ -492,7 +499,7 @@ export class TaskOperations {
     }>;
     detail: Record<string, unknown>;
   }> {
-    const taskId = `mcpjam-conformance-unknown-task-${Date.now()}`;
+    const taskId = unknownTaskId();
     const observe = async (call: () => Promise<unknown>) => {
       this.config.signal?.throwIfAborted();
       const start = sent.length;

@@ -1,0 +1,435 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "protocol check applicability",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/changelog.mdx",
+      "lines": "12-16",
+      "excerptSha256": "38d9edf16cc24f9dccb4026b152cf2d86f52e2154edfb871e54c932b2472307f"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "server-initialize",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "ping",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "meta-key-prefix-format",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "meta-key-prefix-label-edges",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "meta-key-prefix-label-chars",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "logging-set-level",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "logging-capability-declared",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "completion-complete",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "completions-capability-declared",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "capabilities-consistent",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "messages-utf8-encoded",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "meta-key-name-edges",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "tools-list",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "tools-input-schemas-valid",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "tools-x-mcp-header-declarations-valid",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "prompts-list",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "prompt-embedded-resource-uri-valid",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "prompt-embedded-resource-mime-type",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "prompt-embedded-resource-text-or-blob",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "prompt-image-data-base64",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "prompt-audio-data-base64",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "prompt-image-mime-type-valid",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "prompt-audio-mime-type-valid",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "resources-list",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "resource-uri-valid",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "resource-custom-uri-scheme-rfc3986",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "protocol-invalid-method-error",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "error-response-echoes-request-id",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "late-cancellation-tolerated",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "localhost-host-rebinding-rejected",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "server-sse-polling-session",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "server-sse-streams-functional",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "notification-post-accepted",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "get-stream-or-405",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "session-id-visible-ascii",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25"]
+    },
+    {
+      "id": "post-response-content-type",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "modern-client-handshake",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-server-discover",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-declared-list-answered",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-result-type-present",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-result-type-known",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-input-required-only-on-mrtr-methods",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-no-server-requests-on-stream",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-cacheable-result-hints",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-cache-hint-coverage",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-cache-hint-values-valid",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-cache-scope-stable-across-pages",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-protocol-version-header-mismatch",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-method-header-mismatch",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-name-header-mismatch",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-param-header-mismatch",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-param-header-base64-decoded",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-param-header-missing-rejected",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-missing-name-header-error-code",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-param-header-not-expected-when-absent",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "progress-values-increase",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "progress-token-from-active-request",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "progress-only-while-in-progress",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "modern-param-header-mismatch-rejected",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-unsupported-version-error",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-missing-method-header-rejected",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-missing-name-header-status",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-missing-version-header-rejected",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-header-names-case-insensitive",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-undeclared-capability-error",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-input-requests-known-kinds",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-server-requests-use-mrtr",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-input-request-keys-unique",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-removed-methods-not-found",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-resource-not-found-invalid-params",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-resource-read-no-empty-contents",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-tool-output-schema-conformant",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "modern-logs-require-log-level",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-stream-notifications-relate-to-request",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-subscription-ack-precedes-notifications",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-subscription-filter-and-tagging",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-no-requests-on-listen-stream",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "wire-schema-valid",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "modern-missing-client-capabilities-rejected",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-missing-envelope-status-400",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-missing-meta-rejected",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "modern-missing-protocol-version-rejected",
+      "eras": ["modern"],
+      "appliesAt": ["2026-07-28"]
+    },
+    {
+      "id": "notification-refusal-http-error",
+      "eras": ["legacy", "modern"],
+      "appliesAt": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+    },
+    {
+      "id": "protocol-version-header-invalid-rejected",
+      "eras": ["legacy"],
+      "appliesAt": ["2025-06-18", "2025-11-25"]
+    }
+  ]
+}

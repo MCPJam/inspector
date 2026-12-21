@@ -390,6 +390,7 @@ class EvalSuiteRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    on_event: Any | None = Field(default=None, alias="onEvent")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
@@ -463,6 +464,7 @@ class EvalTestRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    on_event: Any | None = Field(default=None, alias="onEvent")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
@@ -1327,7 +1329,7 @@ class MCPTasksConformanceConfigStdio(_Model):
     env: dict[str, str] | None = Field(default=None)
     cwd: str | None = Field(default=None)
     stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
-    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered", "tasks-undeclared-unknown-task-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
     tool_name: str | None = Field(default=None, alias="toolName")
     tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
@@ -1397,7 +1399,7 @@ class MCPTasksConformanceConfigHttp(_Model):
     reconnection_options: MCPTasksConformanceConfigHttpReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered", "tasks-undeclared-unknown-task-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
     tool_name: str | None = Field(default=None, alias="toolName")
     tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
@@ -1959,8 +1961,10 @@ class McpAppsCapabilities(_Model):
     open_links: bool | None = Field(default=None, alias="openLinks")
     server_tools: bool | None = Field(default=None, alias="serverTools")
     server_resources: bool | None = Field(default=None, alias="serverResources")
+    server_resources_list: bool | None = Field(default=None, alias="serverResourcesList")
     logging: bool | None = Field(default=None)
     update_model_context: bool | None = Field(default=None, alias="updateModelContext")
+    context_delivery: bool | None = Field(default=None, alias="contextDelivery")
     message: bool | None = Field(default=None)
     message_content: McpAppsCapabilitiesMessageContent | None = Field(default=None, alias="messageContent")
     sandbox_permissions: bool | None = Field(default=None, alias="sandboxPermissions")
@@ -2525,7 +2529,7 @@ class RunConformanceConfigTasks(_Model):
     reconnection_options: RunConformanceConfigTasksReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered", "tasks-undeclared-unknown-task-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
     tool_name: str | None = Field(default=None, alias="toolName")
     tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
@@ -2713,6 +2717,7 @@ class RunSuiteFileOptions(_Model):
     max_steps: int | None = Field(default=None, alias="maxSteps")
     setup_timeout_ms: int | None = Field(default=None, alias="setupTimeoutMs")
     on_progress: Any | None = Field(default=None, alias="onProgress")
+    on_event: Any | None = Field(default=None, alias="onEvent")
 
 
 class EventsConformanceReceiverOptionsTls(_Model):

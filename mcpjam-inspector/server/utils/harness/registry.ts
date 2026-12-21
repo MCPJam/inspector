@@ -535,6 +535,7 @@ export type HarnessCreateArgs = {
   modelId: string;
   auth: HarnessAuth;
   elicitationHandler?: boolean;
+  waitForTools?: boolean;
   /** Present only after shared forwarding admission and owner authorization. */
   forwardingMcpJson?: HarnessMcpJson;
   caseApprovalTools?: Record<string, readonly string[]>;
@@ -985,6 +986,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     permissionMode,
     upstream,
     elicitationHandler,
+    waitForTools,
     requireNativeToolDiscovery,
     quietStartup,
     caseApprovalTools,
@@ -1001,6 +1003,11 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     // This pin disables discovery behind a gateway unless explicitly enabled.
     if (requireNativeToolDiscovery || Object.keys(mcpJson.mcpServers).length > 0) env.ENABLE_TOOL_SEARCH = "auto";
     if (elicitationHandler) env.MCPJAM_HARNESS_ELICITATION = "1";
+    if (waitForTools) {
+      env.MCPJAM_WAIT_FOR_TOOLS = "1";
+      env.MCP_DISCOVERY_CACHE = "0";
+      env.MCP_TIMEOUT = "30000";
+    }
     // The HOSTED recipe: shared bootstrap + typed terminal errors, so a
     // provider failure reaches an eval as fields rather than a sentence. A
     // local session swaps this bootstrap for the Inspector layer's
@@ -1169,9 +1176,10 @@ const codexAdapter: HarnessRuntimeAdapter = {
   // run match a Codex run tool-for-tool. Codex's own natives arrive as common
   // names (`bash`, `read`, …), which have no prefix and pass through unchanged.
   parseToolName: parseHarnessToolName,
-  createHarness({ modelId, auth, sandboxPolicy, reasoningEffort, upstream, forwardingMcpJson, startupTimeoutMs, warmAgent, sandboxHomeDir }) {
+  createHarness({ modelId, auth, sandboxPolicy, reasoningEffort, upstream, forwardingMcpJson, startupTimeoutMs, warmAgent, sandboxHomeDir, waitForTools }) {
     const nativeModel = toCodexNativeModel(modelId, upstream);
     return createCodexAppServer({
+      waitForTools,
       startupTimeoutMs,
       sandboxHomeDir,
       warmAgent,
