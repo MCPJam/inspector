@@ -1,4 +1,4 @@
-import { useToolRunNotes } from "@/stores/tool-notification-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 /**
  * The progress and log lines a server sends while its tool call runs, shown
@@ -9,7 +9,7 @@ export function ToolRunNotes({
 }: {
   toolCallId: string | undefined;
 }) {
-  const notes = useToolRunNotes(toolCallId);
+  const notes = useClientPageServices().live.useToolRunNotes(toolCallId);
   if (!notes || (!notes.progress && notes.logs.length === 0)) return null;
   const { progress } = notes;
   const percent =

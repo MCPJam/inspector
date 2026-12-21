@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Blocks } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { pluginIconCandidates } from "@/shared/plugin-icons";
-import { useOptionalSharedAppState } from "@/state/app-state-context";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import type { PluginIcons } from "@/lib/plugins/plugin-api-types";
 import {
   PluginIconImage,
@@ -88,9 +88,9 @@ export function ServerIcon({
   className?: string;
   fallback?: ReactNode;
 }) {
-  const appState = useOptionalSharedAppState();
+  const servers = useClientPageServices().useServers();
   const initialized = serverName
-    ? appState?.servers?.[serverName]?.initializationInfo?.serverVersion?.icons
+    ? servers[serverName]?.initializationInfo?.serverVersion?.icons
     : undefined;
   const candidates = pluginIconCandidates({
     toolIcons: icons,

@@ -8,6 +8,7 @@ import {
 } from "@/lib/client-config-v2-plugin-extensions";
 import type { ExtensionCapabilities } from "./extension-owners";
 import { logExtensionEvent } from "./extension-log";
+import type { TelemetrySink } from "@/components/client-workspace/client-page-services";
 
 /**
  * A retained App's host is negotiated once, when the App opens.
@@ -99,11 +100,13 @@ export function capabilityRefusal(app: {
   serverId: string;
   serverName: string;
   capabilities: () => ExtensionCapabilities;
+  /** The surface's Logs. */
+  log: TelemetrySink["logIssue"];
 }): (key: PluginExtensionCapabilityKey) => void {
   return (key) => {
     if (app.capabilities()[key]) return;
     const message = `${app.title}'s request was refused: the "${LABELS.get(key) ?? key}" extension is turned off for this client. Turn it on in the client's Apps settings (OpenAI plugin extensions).`;
-    logExtensionEvent({
+    logExtensionEvent(app.log, {
       serverId: app.serverId,
       serverName: app.serverName,
       label: "capability",

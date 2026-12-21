@@ -3,9 +3,13 @@ const authFetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session-token", () => ({ authFetch }));
 import { prepareNewAppMessage, withAppMessages } from "../app-message";
 import { testPageServices } from "@/test/page-services";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 // The page's sink, which counts App messages.
-const { telemetry } = testPageServices();
+// The Inspector's Logs, which the refused draft is written to.
+const { telemetry } = testPageServices({
+  telemetry: { logIssue: logPluginExtensionIssue },
+});
 const intent = {
   instanceToken: "x".repeat(43),
   operationId: "b69e6585-8607-40e8-84ee-4bb1f3e4b31",

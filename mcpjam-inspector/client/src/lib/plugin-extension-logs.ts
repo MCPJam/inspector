@@ -8,7 +8,7 @@ import { useTrafficLogStore } from "@/stores/traffic-log-store";
  * land here. `dedupeKey` makes repeats (a hook re-rendering, a retry)
  * update one row instead of flooding the panel.
  */
-export function logPluginExtensionIssue(input: {
+export interface PluginExtensionIssue {
   code: string;
   message: string;
   level?: "error" | "warning" | "info";
@@ -16,7 +16,9 @@ export function logPluginExtensionIssue(input: {
   serverName?: string;
   detail?: Record<string, unknown>;
   dedupeKey?: string;
-}): void {
+}
+
+export function logPluginExtensionIssue(input: PluginExtensionIssue): void {
   try {
     useTrafficLogStore.getState().addMcpServerLog({
       ...(input.dedupeKey

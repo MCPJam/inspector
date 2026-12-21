@@ -36,6 +36,7 @@ import {
   type PluginFormServiceScope,
   type PluginFormServiceServer,
 } from "./form-resource-preview";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 function chooseFiles(
   options: { kind?: "file" | "directory"; accept?: string[] },
@@ -165,7 +166,7 @@ export function formFileUploadPorts(
           description?: unknown;
           diagnostics?: unknown;
         } | null;
-        appendPluginDiagnostics(refusal?.diagnostics);
+        appendPluginDiagnostics(logPluginExtensionIssue, refusal?.diagnostics);
         throw new Error(
           typeof refusal?.description === "string" && refusal.description.trim()
             ? refusal.description.slice(0, 1000)
@@ -269,6 +270,7 @@ export async function checkPluginFormDestination(options: {
         : described("PLUGIN_FORM_DESTINATION_FAILED");
     if (!pluginFormRefusalLogged(failure))
       appendPluginDiagnostics(
+        logPluginExtensionIssue,
         [
           pluginDiagnostic(
             "error",

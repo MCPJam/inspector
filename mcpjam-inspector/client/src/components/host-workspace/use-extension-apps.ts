@@ -11,6 +11,7 @@ import {
 import { threadAppRowKey, type WorkspaceServer } from "./ThreadAppPanel";
 import type { ThreadAppDeclaration } from "./thread-app-api";
 import { logExtensionEvent } from "./extension-log";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 export interface SidebarApp {
   /** `serverId` + tool name. */
@@ -109,7 +110,7 @@ export function useExtensionApps() {
       if (!app.quickAction) return;
       if (!chat) {
         // A quick action runs in the current chat; never a silent no-op.
-        logExtensionEvent({
+        logExtensionEvent(logPluginExtensionIssue, {
           serverId: app.server.serverId,
           serverName: app.server.name,
           label: "launch",

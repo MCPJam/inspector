@@ -24,6 +24,7 @@ import {
 } from "./ThreadAppPanel";
 import { createThreadAppApi } from "./inspector-apps";
 import { logExtensionEvent } from "./extension-log";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import { useEntrypointInNewChat } from "./entry-inline-fallback";
 import { InlineChatApps } from "./InlineChatApps";
 import type { RunPluginOnboarding } from "./use-plugin-onboarding";
@@ -573,7 +574,7 @@ const GlobalOwner = memo(function GlobalOwner({
         source?.select(null);
         return opened;
       }
-      logExtensionEvent({
+      logExtensionEvent(logPluginExtensionIssue, {
         serverId: server.serverId,
         serverName: server.name,
         label: "launch",

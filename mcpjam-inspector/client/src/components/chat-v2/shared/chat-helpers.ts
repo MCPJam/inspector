@@ -10,8 +10,8 @@ import { ContinuationChangedError } from "@/lib/continuation-changed";
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
-} from "@/lib/mcpjam-limit";
-import { isDeclinedCardLimit } from "@/shared/credit-exhaustion";
+  isDeclinedCardLimit,
+} from "@/shared/credit-exhaustion";
 import {
   opensWithDeclinedCardSentence,
   parseJsonEnvelope,

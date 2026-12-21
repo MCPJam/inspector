@@ -7,24 +7,12 @@ import { withPageServices } from "@/test/page-services";
 import { withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import type { ClientPageServerRequests } from "@/components/client-workspace/client-page-services";
+import { createConnectedServer } from "@/test/factories";
 
 vi.mock("../thread/use-forwarded-widget-calls", () => ({
   useForwardedWidgetCalls: () => ({ approvals: [], call: vi.fn() }),
 }));
 vi.mock("../thread/widget-replay", () => ({ WidgetReplay: () => null }));
-vi.mock("@/state/app-state-context", () => {
-  // Run needs the tool's server connected.
-  const appState = {
-    projects: { default: { sharedProjectId: "project-1" } },
-    activeProjectId: "default",
-    selectedServer: "server-1",
-    servers: { "server-1": { connectionStatus: "connected" } },
-  };
-  return {
-    useSharedAppState: () => appState,
-    useOptionalSharedAppState: () => appState,
-  };
-});
 vi.mock("@/stores/preferences/preferences-provider", () => ({
   usePreferencesStore: (selector: (state: { themeMode: string }) => unknown) =>
     selector({ themeMode: "light" }),
@@ -62,10 +50,13 @@ function renderToolCard(
 ) {
   const reportServerFailure = vi.fn();
   const notifyError = vi.fn();
+  // Run needs the tool's server connected.
+  const connected = { "server-1": createConnectedServer({ name: "server-1" }) };
   const Services = withPageServices({
     servers: { executeToolApi },
     telemetry: { reportServerFailure },
     notifyError,
+    useServers: () => connected,
   });
   const view = render(<PartSwitch {...props} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
