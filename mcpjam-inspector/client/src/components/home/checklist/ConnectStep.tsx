@@ -170,14 +170,22 @@ export function ConnectStep({
     });
   };
 
+  const resolveUrl = (value: string) => {
+    const resolved = normalizeServerUrl(value);
+    if (resolved && resolved !== value.trim()) {
+      addedScheme.current = new URL(resolved).protocol + "//";
+    }
+    if (resolved) setUrl(resolved);
+    return resolved;
+  };
+
   const start = (value: string) => {
     if (!value.trim()) return;
-    const resolved = normalizeServerUrl(value);
+    const resolved = resolveUrl(value);
     if (!resolved || !looksLikeUrl(resolved)) {
       setError("Enter a full URL, like https://mcp.example.com/mcp.");
       return;
     }
-    setUrl(resolved);
     const href = new URL(resolved).href;
     const saved = Object.values(servers).find(
       (candidate) => urlOf(candidate) === href,
@@ -290,13 +298,7 @@ export function ConnectStep({
             aria-invalid={error ? true : undefined}
             placeholder="https://mcp.example.com/mcp"
             value={url}
-            onBlur={() => {
-              const resolved = normalizeServerUrl(url);
-              if (!resolved) return;
-              if (resolved !== url.trim())
-                addedScheme.current = new URL(resolved).protocol + "//";
-              setUrl(resolved);
-            }}
+            onBlur={() => resolveUrl(url)}
             onChange={onChange}
           />
           <Button type="submit" disabled={!!attempt || !url.trim()}>

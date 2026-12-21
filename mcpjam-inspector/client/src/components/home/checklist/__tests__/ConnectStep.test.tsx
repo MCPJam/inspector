@@ -82,6 +82,16 @@ describe("ConnectStep", () => {
     expect(props.onConnect).not.toHaveBeenCalled();
   });
 
+  it("waits for a new submit when editing a bare address submitted without blur", () => {
+    const { props } = setup();
+    typeUrl("mcp.example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(props.onConnect).toHaveBeenCalledTimes(1);
+    typeUrl("https://mcp.example.com:8443");
+    act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
+    expect(props.onConnect).toHaveBeenCalledTimes(1);
+  });
+
   it("cancels the typing timer when submitting an explicit URL", () => {
     const { props } = setup();
     typeUrl(URL_VALUE);
