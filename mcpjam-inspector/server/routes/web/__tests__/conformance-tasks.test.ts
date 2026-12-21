@@ -11,6 +11,17 @@ import conformanceWeb from "../conformance.js";
 
 const runTasksConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
+const consume = vi.hoisted(() => vi.fn());
+const limit = vi.hoisted(() => vi.fn());
+vi.mock("../../../services/evals/route-helpers.js", () => ({
+  createConvexClient: () => ({ mutation: consume }),
+}));
+vi.mock("../../../utils/v1-convex-token.js", () => ({
+  getConvexBearerForRequest: () => "test",
+}));
+vi.mock("../../../middleware/conformance-run-rate-limit.js", () => ({
+  conformanceStartLimitMessage: limit,
+}));
 
 // The route authorizes a saved mock as the caller; these cases use ordinary servers.
 vi.mock("../mock-dial.js", () => ({ mockDialForRequest: () => undefined }));
@@ -73,6 +84,27 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("charges starts but not claimed reads against the run limit", async () => {
+    const target = { projectId: "p1", serverId: "s1" };
+    const taskClaim = { runId: "r1", version: 2 };
+    const resume = { wire: "extension", taskId: "t", nextPollAt: 100, parked: 0, answered: [], timeline: [] };
+    const step = { checkIds: ["tasks-inline-result"], taskStep: { resume } };
+    consume.mockResolvedValueOnce({ request: JSON.stringify(step), remaining: 5000 })
+      .mockResolvedValueOnce({ request: "{}", remaining: 4000 });
+    runTasksConformanceMock.mockResolvedValueOnce({ result: { checks: [] } });
+    limit.mockReturnValue("Too many runs");
+    try {
+      expect((await post({ ...target, taskClaim })).status).toBe(200);
+      expect(limit).not.toHaveBeenCalled();
+      expect((await post({ ...target, taskClaim, ...step })).status).toBe(429);
+      expect((await post(target)).status).toBe(429);
+      expect((await post({ ...target, ...step })).status).toBe(400);
+      expect(runTasksConformanceMock).toHaveBeenCalledTimes(1);
+    } finally {
+      limit.mockReset();
+    }
   });
 
   it("reports an expired run as a timeout on the final step", async () => {

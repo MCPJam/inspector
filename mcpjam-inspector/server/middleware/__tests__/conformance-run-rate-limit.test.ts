@@ -40,6 +40,18 @@ const hit = (app: Hono, headers: Record<string, string> = {}) =>
   app.request("/run", { headers });
 
 describe("conformanceRunRateLimitMiddleware", () => {
+  it("bounds Tasks traffic separately from the start budget", async () => {
+    const app = await appFor(true);
+    const { taskRequestRateLimitMiddleware } = await import("../conformance-run-rate-limit");
+    const polls = new Hono();
+    polls.use("*", taskRequestRateLimitMiddleware);
+    polls.get("/run", (c) => c.json({ ok: true }));
+    const ip = { "x-real-ip": "203.0.113.5" };
+    for (let i = 0; i < 120; i++) expect((await hit(polls, ip)).status).toBe(200);
+    expect((await hit(polls, ip)).status).toBe(429);
+    expect((await hit(app, ip)).status).toBe(200);
+  });
+
   it("allows the budget and then 429s, per address", async () => {
     const app = await appFor(true);
     const ip = { "x-real-ip": "203.0.113.5" };

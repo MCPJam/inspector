@@ -1,3 +1,4 @@
+import { conformanceStartLimitMessage } from "../../middleware/conformance-run-rate-limit.js";
 import { mockDialForRequest } from "./mock-dial.js";
 import { ConformanceDeadlineError, conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
@@ -495,6 +496,7 @@ conformanceWeb.post("/tasks", async (c) =>
       authorizedConnectionId = id;
     });
     let budgetStartedAt = requestStartedAt;
+    let continuation = false;
     let parsed = parseWithSchema(tasksSchema, body);
     if (parsed.taskClaim) {
       const client = createConvexClient(await getConvexBearerForRequest(c), c.req.raw.signal);
@@ -518,10 +520,18 @@ conformanceWeb.post("/tasks", async (c) =>
         runTimeoutSeconds: parsed.runTimeoutSeconds,
         remainingRunTimeoutMs: remaining,
       });
+      // Only a consumed, account-bound HTTP read can continue a task.
+      // Stdio starts a process and the undeclared creation probe calls a tool.
+      continuation = !!parsed.taskStep?.resume && !("command" in config) &&
+        !!parsed.checkIds && !parsed.checkIds.includes("tasks-undeclared-creation-refused");
     } else if (parsed.taskStep?.resume) {
       throw new WebRouteError(400,ErrorCode.VALIDATION_ERROR,"A hosted task continuation requires a claim.");
     }
 
+    if (!continuation) {
+      const message = conformanceStartLimitMessage(c);
+      if (message) throw new WebRouteError(429, ErrorCode.RATE_LIMITED, message);
+    }
     try {
       const bounded = parsed.runTimeoutSeconds !== undefined || parsed.remainingRunTimeoutMs !== undefined;
       const run = (signal: AbortSignal) => runTasksConformance({
