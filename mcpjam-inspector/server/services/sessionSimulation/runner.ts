@@ -1359,6 +1359,17 @@ export async function runSyntheticHostSession(
             },
           }
         : {}),
+      // The persona's own clicks on the client page's parts are the person
+      // acting, so they skip the App approval gate; a question the call raises
+      // still reaches the persona through its invocation.
+      ...(manager
+        ? {
+            callPersonTool: (serverId: string, toolName: string, args: Record<string, unknown>) => {
+              const dispatch = () => manager!.executeTool(serverId, toolName, args, { signal: turnDeadline?.signal });
+              return clientDriver ? clientDriver.withInvocation({ serverId, toolName }, dispatch) : dispatch();
+            },
+          }
+        : {}),
       logScope: "sessionSimulation",
       hostCapabilities: runtime.hostCapabilities,
       blockModelOnlyCalls: runtime.blockModelOnlyCalls,
@@ -1374,7 +1385,8 @@ export async function runSyntheticHostSession(
     if (sharedWorkspaceEnabled) {
       await browser.startWorkspace({
         host: runtime.clientWorkspaceHost,
-        servers: selectedServerIds.map((id) => ({ id, name: serverNames?.[id] ?? id })),
+        // A server with no configured name still shows its connection label, not its id.
+        servers: selectedServerIds.map((id) => ({ id, name: serverNames?.[id] ?? readinessNames?.[id] ?? id })),
         discoverApps: !harness && await sharedInterfaceAppsEnabled(authHeader),
         hasClientDecisions: presentClientDecisions,
         signal: sessionSignal,
