@@ -59,7 +59,28 @@ export type SuiteFileCaseEngineInput = {
    * had not started yet, `skipped` with the error.
    */
   beforeIteration?: (iterationNumber: number) => Promise<void>;
+  /**
+   * Runs the real agent a client names (`harness` in `hostConfig`) on this
+   * machine: for the member who set it up (the CLI login's subject), with
+   * its model calls sent on the caller's project lease. Only for an engine
+   * that says it can (`SuiteFileCaseEngineModule.checkLocalHarness`).
+   */
+  localHarness?: SuiteFileLocalHarness;
 };
+
+export type SuiteFileLocalHarness = {
+  projectId: string;
+  /** The AuthKit `sub` of the CLI login. */
+  subject: string;
+  email?: string;
+  /** Sends one provider request (`/v1/messages`, `/v1/responses`) on the lease. */
+  modelFetch: (path: string, init: RequestInit) => Promise<Response>;
+};
+
+/** Why a client's real agent can't run here, or nothing when it can. */
+export type SuiteFileLocalHarnessCheck =
+  | { ok: true }
+  | { ok: false; reason: string; message: string };
 
 /** One iteration, as the app's engine recorded it. */
 export type SuiteFileCaseEngineIteration = {

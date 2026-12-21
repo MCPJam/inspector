@@ -67,6 +67,49 @@ async function gateway(
   return started;
 }
 
+describe("a caller's upstream (a headless run)", () => {
+  it("forwards on the caller's fetch, with the provider path and no lease or proof", async () => {
+    const sent: Array<{ path: string; headers: Record<string, string>; body: string }> = [];
+    const g = await gateway({
+      lease: "",
+      upstreamBaseUrl: "",
+      upstreamFetch: async (path, init) => {
+        sent.push({
+          path,
+          headers: init.headers as Record<string, string>,
+          body: Buffer.from(init.body as Uint8Array).toString("utf8"),
+        });
+        return new Response(JSON.stringify({ ok: true }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    const post = (path: string) =>
+      fetch(g.baseUrl + path, {
+        method: "POST",
+        headers: { "x-api-key": g.sessionCapability, "anthropic-version": "2023-06-01" },
+        body: '{"model":"claude-haiku-4-5"}',
+      });
+    expect(await (await post("/v1/messages?beta=true")).json()).toEqual({ ok: true });
+    // An OpenAI child posts under its `/v1` base without the prefix.
+    await (await post("/responses")).text();
+    expect(sent.map((entry) => entry.path)).toEqual(["/v1/messages?beta=true", "/v1/responses"]);
+    expect(sent[0]!.body).toBe('{"model":"claude-haiku-4-5"}');
+    expect(sent[0]!.headers["anthropic-version"]).toBe("2023-06-01");
+    for (const { headers } of sent) {
+      expect(Object.keys(headers)).not.toEqual(
+        expect.arrayContaining(["authorization"]),
+      );
+      expect(headers["x-mcpjam-harness-lease"]).toBeUndefined();
+      expect(headers["x-mcpjam-pop"]).toBeUndefined();
+    }
+    // The capability still guards the door.
+    const refused = await fetch(g.baseUrl + "/v1/messages", { method: "POST", body: "{}" });
+    expect(refused.status).toBe(401);
+    expect(sent).toHaveLength(2);
+  });
+});
+
 describe("the gateway's front door", () => {
   it("observes only dispatched messages and excludes requests crossing a rebind", async () => {
     const peer = Promise.withResolvers<number | null>();

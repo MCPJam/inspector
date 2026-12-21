@@ -130,6 +130,8 @@ export interface LocalRuntime<
    * matches; Claude Code's CLI exits at the end of every turn.
    */
   keptBetweenTurns: { processTools: readonly string[] } | null;
+  /** Set to false when its CLI refuses unattended permissions as root. */
+  unattendedAsRoot?: false;
 }
 
 /** A login the backend exchanged from the organization's own key for one
