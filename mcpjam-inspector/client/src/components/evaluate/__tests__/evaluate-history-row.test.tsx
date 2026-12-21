@@ -68,6 +68,37 @@ describe("Evaluate history rows", () => {
     expect(screen.getByText("UI")).toHaveAttribute("title");
   });
 
+  it("shows the branch beside the short SHA as plain text for a laptop run with no repository URL", () => {
+    render(
+      <table>
+        <tbody>
+          <EvaluateHistoryRow
+            rows={[
+              row({
+                _id: "laptop-1",
+                source: "cli",
+                ciMetadata: {
+                  commitSha: "feef84af500322d5c79e9591c1fd6ee106dbbe2a",
+                  branch: "qa/laptop",
+                },
+              }),
+            ]}
+            details={new Map()}
+            historyRows={new Map()}
+          />
+        </tbody>
+      </table>,
+    );
+    expect(screen.getByText("feef84a")).toBeVisible();
+    expect(screen.getByText("feef84a")).toHaveAttribute(
+      "title",
+      "feef84af500322d5c79e9591c1fd6ee106dbbe2a",
+    );
+    expect(screen.getByText("qa/laptop")).toBeVisible();
+    expect(screen.getByText("qa/laptop")).toHaveAttribute("title", "qa/laptop");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("does not infer a result from the pass percentage", () => {
     expect(historyResult([row({ result: "pending" })])).toBe("No result");
     expect(historyResult([row({ result: "failed" })])).toBe("Failed");

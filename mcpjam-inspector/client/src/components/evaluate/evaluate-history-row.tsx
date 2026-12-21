@@ -22,6 +22,7 @@ import {
 } from "@/lib/evals/run-origin";
 import { RunClientsCell } from "../evals/run-clients-cell";
 import {
+  RunBranchCell,
   RunCommitCell,
   readRunGitMetadata,
   type RunGitMetadataValue,
@@ -224,23 +225,41 @@ export function EvaluateHistoryRow({
   const result = historyResult(rows);
   const resultTone = result === "Passed" ? "passed" : result === "Failed" ? "failed" : "neutral";
   // Parsed once per row and carried: the dedup key and the chips below read
-  // the same value rather than re-parsing the CI metadata.
-  const commits: { row: ProjectRunRow; git: RunGitMetadataValue | null }[] = [
-    ...new Map(
-      rows.map((row) => {
-        const git = readRunGitMetadata(row.ciMetadata);
-        return [
-          JSON.stringify([
-            resolveRunOrigin(row),
-            git?.repository,
-            git?.commitSha,
-            git?.commitUrl,
-          ]),
-          { row, git },
-        ] as const;
-      }),
-    ).values(),
-  ];
+  // the same value rather than re-parsing the CI metadata. Keep the branch
+  // when every row sharing a commit agrees on it, and hide it when rows
+  // sharing a commit come from different branches.
+  const commitsByKey = new Map<
+    string,
+    {
+      row: ProjectRunRow;
+      git: RunGitMetadataValue | null;
+      branchGit: RunGitMetadataValue | null;
+    }
+  >();
+  for (const row of rows) {
+    const git = readRunGitMetadata(row.ciMetadata);
+    const key = JSON.stringify([
+      resolveRunOrigin(row),
+      git?.repository,
+      git?.commitSha,
+      git?.commitUrl,
+    ]);
+    const existing = commitsByKey.get(key);
+    if (!existing) {
+      commitsByKey.set(key, {
+        row,
+        git,
+        branchGit: git?.branch ? git : null,
+      });
+    } else if (
+      existing.branchGit &&
+      (existing.branchGit.branch !== git?.branch ||
+        existing.branchGit.branchUrl !== git?.branchUrl)
+    ) {
+      existing.branchGit = null;
+    }
+  }
+  const commits = [...commitsByKey.values()];
   // The platform cell names WHERE the run came from, so it is keyed by origin
   // alone. Keying it by commit as well printed "GitHub Actions" once per
   // distinct commit in a launch that fanned out over several.
@@ -350,8 +369,11 @@ export function EvaluateHistoryRow({
       ) : null}
       <TableCell>
         <div className="flex flex-wrap items-center gap-2">
-          {commits.map(({ row, git }) => (
-            <RunCommitCell key={row._id} git={git} />
+          {commits.map(({ row, git, branchGit }) => (
+            <span key={row._id} className="inline-flex items-center gap-1.5">
+              {git?.commitSha || !branchGit ? <RunCommitCell git={git} /> : null}
+              {branchGit ? <RunBranchCell git={branchGit} /> : null}
+            </span>
           ))}
         </div>
       </TableCell>
