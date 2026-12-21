@@ -246,6 +246,48 @@ describe("the run page's intents", () => {
     expect(workspace.close).toHaveBeenCalledOnce();
   });
 
+  it("carries out an App's quick action, settings and mention search through the workspace, where its catalog offers them", async () => {
+    const workspace = {
+      open: vi.fn(async () => {}),
+      select: vi.fn(),
+      close: vi.fn(),
+    };
+    const parts = {
+      ...CATALOG.servers[0]!,
+      entries: [
+        ...CATALOG.servers[0]!.entries,
+        { kind: "quick-action" as const, toolName: "library", title: "New part" },
+      ],
+      settings: {},
+      mentions: { toolName: "search_parts" },
+    };
+    const { dispatch } = makeRun({
+      workspace,
+      presentation: { sharedWorkspace: { id: "run" }, appCatalog: { servers: [parts] } },
+    });
+    const offered = [
+      { kind: "quick-action", serverId: "parts", toolName: "library" },
+      { kind: "settings", serverId: "parts" },
+      { kind: "settings", serverId: "parts", set: { density: "compact" } },
+      { kind: "mention", serverId: "parts", query: "bolt" },
+    ] as const;
+    for (const intent of offered) {
+      await expect(dispatch(intent)).resolves.toEqual({ ok: true, outcome: "executed" });
+    }
+    expect(workspace.open.mock.calls).toEqual(offered.map((intent) => [intent]));
+    for (const intent of [
+      { kind: "quick-action", serverId: "parts", toolName: "details" },
+      { kind: "settings", serverId: "orders" },
+      { kind: "mention", serverId: "orders", query: "" },
+    ] as const) {
+      await expect(dispatch(intent)).resolves.toEqual({ ok: false, reason: "unsupported" });
+    }
+    // A part that failed may have reached the server, so its outcome is lost.
+    workspace.open.mockRejectedValueOnce(new Error("The server couldn't save the settings."));
+    await expect(dispatch({ kind: "settings", serverId: "parts", set: { density: "cozy" } }))
+      .resolves.toEqual({ ok: false, reason: "lost" });
+  });
+
   it("refuses the page's intents without a workspace and every message, which no run takes", async () => {
     const { dispatch } = makeRun();
     await expect(

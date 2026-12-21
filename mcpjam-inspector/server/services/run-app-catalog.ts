@@ -6,12 +6,46 @@ import {
 import type { RunAppCatalog, RunAppOpenIntent } from "../../shared/unattended-workspace";
 import { entrypointIssues } from "../../shared/plugin-entry-checks";
 import { pluginEntrypointPlan } from "../../shared/plugin-activation";
+import { pluginMentionSearchTool } from "../../shared/plugin-mentions";
+import { PluginSettingsError, pluginSettingsCapability } from "../../shared/plugin-settings";
+import { pluginRuntimeProfile } from "../../shared/plugin-runtime-profile";
 import { discoverAppEntrypoints } from "./plugin-host/discover-entrypoints";
 import { pluginToolCallValidation } from "./plugin-host/tool-call-validation";
 import { pluginResourceUri } from "./plugin-host/bindings";
 
 export type RunAppCatalogHost = Parameters<typeof resolvePluginExtensions>[0];
 type Server = RunAppCatalog["servers"][number];
+type Tools = Awaited<ReturnType<MCPClientManager["listTools"]>>["tools"];
+
+/** How the plugin extensions read a server's declarations: 2026-07-28 has no experimental fallback. */
+export function pluginTransport(manager: Pick<MCPClientManager, "getInitializationInfo">, serverId: string) {
+  return manager.getInitializationInfo(serverId)?.protocolVersion === "2026-07-28" ? "mrtr" as const : "legacy" as const;
+}
+
+/**
+ * What the client page adds to a server's Apps, where the client shows it:
+ * settings and @-mention search. A declaration MCPJam can't use adds
+ * nothing, as in the Playground, whose Logs say why. File viewers wait for
+ * a run to hold a file to open.
+ */
+function clientPageParts(
+  tools: Tools,
+  facts: { serverId: string; serverCapabilities: unknown; transport: "legacy" | "mrtr" },
+  shown: ReturnType<typeof resolvePluginExtensions>["capabilities"],
+): Pick<Server, "settings" | "mentions"> {
+  let settings: Server["settings"];
+  try {
+    const capability = shown.settings && pluginSettingsCapability(facts.serverCapabilities, facts.transport);
+    if (capability && tools.some(({ name }) => name === capability.readTool)) settings = {};
+  } catch (error) {
+    if (!(error instanceof PluginSettingsError)) throw error;
+  }
+  const mention = shown.mentions ? pluginMentionSearchTool({ ...facts, tools }, facts.serverId).tool : undefined;
+  return {
+    ...(settings && { settings }),
+    ...(mention && { mentions: { toolName: mention.name } }),
+  };
+}
 
 /** Resolve the execution details from the run's current server declaration. */
 export async function admitRunApp(
@@ -38,11 +72,13 @@ export async function admitRunApp(
   return { params, validateResult };
 }
 
+/** `parts`: the run draws the client page, which also offers settings and @-mentions. */
 export async function readRunAppCatalog(
   manager: Pick<MCPClientManager, "getInitializationInfo" | "listTools">,
   servers: readonly { id: string; name: string }[],
   host: RunAppCatalogHost,
   signal?: AbortSignal,
+  parts = false,
 ): Promise<RunAppCatalog | undefined> {
   const { enabled, capabilities } = resolvePluginExtensions(host);
   if (!enabled || (!capabilities.sidebarApps && !capabilities.conversationPanels)) return;
@@ -51,12 +87,17 @@ export async function readRunAppCatalog(
     const server = { serverId: id, name };
     try {
       const { tools } = await manager.listTools(id, undefined, { signal });
+      const info = manager.getInitializationInfo(id);
       const { entries, serverIcons } = discoverAppEntrypoints(
         tools,
         behavior,
         (kind) => kind === "thread" ? capabilities.conversationPanels : capabilities.sidebarApps,
-        manager.getInitializationInfo(id)?.serverVersion?.icons,
+        info?.serverVersion?.icons,
       );
+      if (parts) {
+        const facts = { serverId: id, serverCapabilities: info?.serverCapabilities, transport: pluginTransport(manager, id) };
+        return { ...server, ...clientPageParts(tools, facts, capabilities), entries, icons: serverIcons };
+      }
       return { ...server, entries, icons: serverIcons };
     } catch {
       // A discovery failure is visible without removing other servers' launchers.
@@ -64,5 +105,5 @@ export async function readRunAppCatalog(
       return { ...server, failed: true, entries: [] };
     }
   }));
-  return { servers: rows };
+  return { servers: rows, ...(parts && capabilities.deepLinks && { deepLinks: pluginRuntimeProfile(host) }) };
 }

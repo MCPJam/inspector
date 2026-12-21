@@ -53,7 +53,11 @@ export interface SessionView {
   pending: readonly PendingItem[];
   apps: {
     entries?: RunAppCatalog;
-    open: readonly { id: string; serverId: string; title: string; active: boolean }[];
+    /**
+     * The side panel's tabs. A `settings` tab is a server's open settings,
+     * which the page draws from that server's entry; every other tab is an App.
+     */
+    open: readonly { id: string; serverId: string; title: string; active: boolean; kind?: "settings" }[];
   };
   browser?: {
     engine: "local" | "hosted";
@@ -81,6 +85,12 @@ export type ClientIntentInput = ClientDecision
   | { kind: "edit"; messageId: string; text: string }
   | { kind: "open-app"; serverId: string; toolName: string; entrypoint: "global" | "thread" }
   | { kind: "close-app" | "select-app"; instanceId: string }
+  /** The quick action an App's global entry declares, named by that entry's tool. */
+  | { kind: "quick-action"; serverId: string; toolName: string }
+  /** Opens a server's settings; with `set`, saves those values. */
+  | { kind: "settings"; serverId: string; set?: Readonly<Record<string, string | number | boolean>> }
+  /** Searches a server's @-mentions for `query`; its entry in `apps` shows what was found. */
+  | { kind: "mention"; serverId: string; query: string }
   | { kind: "retry-discovery"; serverId: string }
   | { kind: "navigate"; tabId: string; url: string }
   | { kind: "invoke-page-tool"; tabId: string; name: string; args: Readonly<Record<string, unknown>> }
