@@ -3,4 +3,5 @@
 "@mcpjam/inspector": minor
 ---
 
-Use the configured conformance deadline for long-running Tasks. Inspector can resume HTTP task checks after reopening and retain completed evidence at timeout.
+- Poll tasks and reconnect when Inspector reopens, just like the Tasks tab.
+- Keep completed Tasks suite results even if the run times out.
