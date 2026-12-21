@@ -11,6 +11,7 @@ import {
   writeClientStreamChunk,
 } from "../mcpjam-stream-handler";
 import { handleHostedOrgChatModel } from "../org-model-stream-handler";
+import { resolveChatSelection } from "../selection-rail";
 import * as hostedContextCompaction from "../context-compaction/hosted-runtime.js";
 import { buildPageTools } from "../chat-v2-orchestration";
 import { serializeToolsForConvex } from "../mcpjam-tool-helpers";
@@ -21,7 +22,7 @@ import {
   toolApprovalBindingFor,
   toolApprovalClaimKey,
 } from "../tool-approval-token";
-import { logger } from "../logger";
+import { logger, captureToolNameRejection } from "../logger";
 import { STEP_LIMIT_REFUSAL_MESSAGE } from "@/shared/turn-step-budget";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelMessage } from "ai";
@@ -194,6 +195,7 @@ vi.mock("../harness/run-harness-turn", () => ({
 }));
 
 vi.mock("../logger", () => ({
+  captureToolNameRejection: vi.fn(),
   logger: {
     error: vi.fn(),
     // PR 5b-pre review fix (CodeRabbit Minor): the callback try/catch
@@ -288,6 +290,49 @@ describe("mcpjam-stream-handler", () => {
       expect(body).toMatchObject({ model: nativeModelId, modelSelection, providerKey, reasoningEffort: "high" });
       expect(body).not.toHaveProperty("nativeModelId");
     }
+  });
+
+  it.each([
+    ["acme", "custom:acme", true],
+    ["acme", "custom:other", false],
+    ["other", "custom:other", false],
+  ] as const)("Playground custom connection %s resolved to %s: streams=%s", async (slug, providerKey, streams) => {
+    const modelId = "custom:acme:alpha";
+    const connectionRef = { kind: "orgProvider", id: `conn-${slug}` } as const;
+    const modelSelection = {
+      modelId: "custom:acme/alpha",
+      nativeModelId: modelId,
+      source: "org",
+      connectionRef,
+      fallback: { provider: "none", model: "none" },
+    } as const;
+    const selected = resolveChatSelection({
+      raw: modelSelection,
+      model: {
+        id: modelId, provider: "custom", customProviderName: slug,
+        orgProvider: { id: connectionRef.id, providerKey: `custom:${slug}` },
+      },
+      hostWins: false,
+      allowLocal: false,
+    });
+    expect(selected).toMatchObject({ ok: true, selection: modelSelection });
+    const response = handleHostedOrgChatModel({
+      projectId: "project-1", modelId, providerKey, modelSelection,
+      messages: [{ role: "user", content: "go" }],
+      systemPrompt: "", tools: {}, heartbeatIntervalMs: 0,
+      mcpClientManager: new MCPClientManager(),
+    });
+    if (!streams) {
+      await expect(response).rejects.toThrow("modelSelection does not match the stream model or source");
+      expect(global.fetch).not.toHaveBeenCalled();
+      return;
+    }
+    await response;
+    await lastExecution;
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = vi.mocked(global.fetch).mock.calls[0];
+    expect(String(url)).toBe("https://test-convex.example.com/stream/org");
+    expect(JSON.parse(String(init!.body))).toMatchObject({ model: modelId, providerKey, modelSelection });
   });
 
   it("hosted aliases keep the selection authoritative over extra fields", async () => {
@@ -592,7 +637,12 @@ describe("mcpjam-stream-handler", () => {
     ).toEqual(["search_mcp_tools", "load_mcp_tools"]);
   });
 
-  it("sends the backend provider-safe tool names and restores them in its reply", async () => {
+  it.each([
+    ["anthropic", "cart_add_2"],
+    ["openrouter", "cart_add_2"],
+    ["google", "cart.add"],
+    ["custom", "cart.add"],
+  ] as const)("uses %s tool names in hosted requests and restores replies", async (provider, wireName) => {
     const toolDef = {
       description: "Add",
       inputSchema: { type: "object" } as any,
@@ -603,11 +653,11 @@ describe("mcpjam-stream-handler", () => {
     ]);
     global.fetch = vi.fn().mockResolvedValue(
       createSseResponse([
-        { type: "tool-input-start", toolCallId: "c2", toolName: "cart_add_2" },
+        { type: "tool-input-start", toolCallId: "c2", toolName: wireName },
         {
           type: "tool-input-available",
           toolCallId: "c2",
-          toolName: "cart_add_2",
+          toolName: wireName,
           input: {},
         },
         {
@@ -645,6 +695,7 @@ describe("mcpjam-stream-handler", () => {
         },
       ] as any,
       modelId: "anthropic/claude-sonnet-4.5",
+      provider,
       systemPrompt: "",
       tools: { "cart.add": toolDef, cart_add: toolDef },
       mcpClientManager: {
@@ -658,13 +709,25 @@ describe("mcpjam-stream-handler", () => {
     );
     expect(
       (fetchBody.tools as Array<{ name: string }>).map((t) => t.name),
-    ).toEqual(["cart_add_2", "cart_add"]);
-    expect(fetchBody.messages).toContain('"toolName":"cart_add_2"');
-    expect(fetchBody.messages).not.toContain("cart.add");
+    ).toEqual([wireName, "cart_add"]);
+    expect(fetchBody.messages).toContain(`"toolName":"${wireName}"`);
+    if (wireName !== "cart.add") expect(fetchBody.messages).not.toContain("cart.add");
     const forwardedNames = writtenChunks
       .filter((chunk) => chunk?.type === "tool-input-available")
       .map((chunk) => chunk.toolName);
     expect(forwardedNames).toEqual(["cart.add"]);
+    const snapshot = writtenChunks.find(
+      (chunk) => chunk?.data?.type === "trace_snapshot",
+    )?.data.snapshot;
+    if (wireName === "cart.add") {
+      expect(snapshot?.spans).toContainEqual(expect.objectContaining({ category: "llm" }));
+      expect(snapshot.spans).not.toContainEqual(expect.objectContaining({ toolRenames: expect.anything() }));
+      return;
+    }
+    expect(snapshot?.spans).toContainEqual(expect.objectContaining({
+      category: "llm",
+      toolRenames: [{ originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision", "rule-anthropic"] }],
+    }));
   });
 
   it("scrubs backend-only approval parts while preserving full history for completion callbacks", async () => {
@@ -897,6 +960,29 @@ describe("mcpjam-stream-handler", () => {
     expect(onStreamComplete.mock.invocationCallOrder[0]).toBeGreaterThan(
       onConversationComplete.mock.invocationCallOrder[0],
     );
+  });
+
+  it.each(["http", "stream"])("reports a hosted %s name rejection once", async (delivery) => {
+    const details = "Invalid 'tools[0].function.name': must match pattern. Private name.";
+    const body = JSON.stringify({ code: "provider_error", message: "Provider refused", error: "Provider refused", details });
+    global.fetch = vi.fn().mockResolvedValue(
+      delivery === "stream"
+        ? createSseResponse([{ type: "error", errorText: body }])
+        : new Response(body, { status: 400 }),
+    );
+    await handleMCPJamFreeChatModel({
+      messages: [{ role: "user", content: "hello" }],
+      modelId: "google/test",
+      provider: "google",
+      systemPrompt: "",
+      tools: {},
+      mcpClientManager: new MCPClientManager(),
+    });
+    await lastExecution;
+    expect(vi.mocked(captureToolNameRejection).mock.calls).toEqual([[{
+      surface: "tool_naming", tool_provider: "google",
+      tool_harness: "direct", tool_restriction: "characters",
+    }]]);
   });
 
   it("skips conversation persistence after stream errors but still runs teardown", async () => {
@@ -2066,7 +2152,7 @@ describe("mcpjam-stream-handler", () => {
       const turnTrace = onConversationComplete.mock.calls[0]![1];
       const span = turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1");
       if (!planned) {
-        expect(executeTool.mock.calls[0]).toEqual(["srv", "echo_meta", {}, undefined]);
+        expect(executeTool.mock.calls[0]![3]).not.toHaveProperty("metadata");
         expect(span).not.toHaveProperty("traceparent");
         return;
       }

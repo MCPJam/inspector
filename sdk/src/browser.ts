@@ -524,6 +524,8 @@ export {
   evaluateResourceIndicator,
   resolveResourceIndicatorValue,
 } from "./oauth/resource-policy.js";
+export { RESOURCE_HTTP_SCHEME_LOG_ID } from "./oauth/state-machines/shared/logging.js";
+export { authorizationServerEndpoints } from "./oauth-conformance/checks/oauth-as-endpoints-https.js";
 export type {
   ResourceIndicatorDecision,
   ResourceIndicatorSource,
@@ -904,6 +906,7 @@ export {
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -992,6 +995,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 // Redaction for reports that leave the machine that produced them (a stored,
 // shareable run). Structural drop of raw HTTP evidence plus a credential-shaped
@@ -1101,6 +1120,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,

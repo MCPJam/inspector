@@ -3,6 +3,7 @@ import { createRetainedBridgeHarness } from "../codex-appserver/codex-appserver-
 import type { HarnessMcpJson } from "../mcp-config.js";
 import { bootstrapFiles } from "./generated/bootstrap.js";
 import { COPILOT_BOOTSTRAP_COMMANDS, COPILOT_BOOTSTRAP_DIR } from "./bootstrap-recipe.js";
+import { patchCopilotRelayResume } from "./relay-resume.js";
 
 const harnessId = "copilot-cli";
 const bootstrapDir = COPILOT_BOOTSTRAP_DIR;
@@ -13,8 +14,9 @@ export function createCopilotCli(settings: {
   auth: Readonly<Record<string, string>>;
   /** MCPJam proxy or forwarder endpoints the CLI's own MCP client dials. */
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
-  /** The servers are forwarded, so each call carries the correlation id. */
+  /** Proxy receipts or forwarded results need the runtime's tool call id. */
   correlateNativeMcp?: boolean;
+  caseApprovalTools?: Record<string, readonly string[]>;
 }) {
   return createRetainedBridgeHarness(settings, {
     id: harnessId,
@@ -26,7 +28,7 @@ export function createCopilotCli(settings: {
       bootstrapDir,
       files: Object.entries(bootstrapFiles).map(([name, content]) => ({
         path: `${bootstrapDir}/${name}`,
-        content,
+        content: name === "bridge.mjs" ? patchCopilotRelayResume(content) : content,
       })),
       commands: COPILOT_BOOTSTRAP_COMMANDS.map((command) => ({ command })),
     }),
@@ -38,9 +40,8 @@ export function createCopilotCli(settings: {
  * 1.0.92: restarting a server with a new config reuses the old headers), so a
  * paused turn cannot take credentials its continuation mints: a forwarded
  * turn's grant, or a proxy token bound to the paused turn's lease. A chat
- * lane's session configuration has none to take (`session-mcp-config.ts`), so
- * only a turn on per-turn credentials is refused. New turns resume the session
- * with the current configuration and are unaffected.
+ * lane's session envelopes stay valid and relay-backed proxies rotate behind
+ * a stable loopback URL. Other paused turns cannot safely be continued.
  */
 export function refuseForwardedContinuation<T extends HarnessV1>(
   runtime: T,

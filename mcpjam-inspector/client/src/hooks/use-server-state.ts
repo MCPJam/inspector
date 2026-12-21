@@ -56,6 +56,11 @@ import {
   type OAuthResult,
 } from "@/state/oauth-orchestrator";
 import {
+  MOCK_SIGN_IN_FLOW,
+  mockSignInAgainTarget,
+  mockSignInTarget,
+} from "@/state/mock-sign-in";
+import {
   resolveOAuthProtocolSelection,
   type ServerFormData,
 } from "@/shared/types.js";
@@ -69,6 +74,7 @@ import {
   readStoredOAuthConfig,
   OAUTH_PENDING_STORAGE_KEY,
 } from "@/lib/oauth/mcp-oauth";
+import { mayExchangeTokensOnBackend } from "@/lib/oauth/token-exchange-route";
 import {
   buildOAuthRequest,
   selectStoredResourceUrl,
@@ -101,7 +107,10 @@ import {
 } from "@/lib/auth-challenge-lifecycle";
 import { connectionIntentForBinding } from "@/lib/scope-step-up-credential";
 import { HOSTED_MODE } from "@/lib/config";
-import { connectOutcomeTracker } from "@/lib/connect-outcome-telemetry";
+import {
+  connectOutcomeTracker,
+  resolveConnectFailureNormalized,
+} from "@/lib/connect-outcome-telemetry";
 import {
   FIRST_RUN_OAUTH_CANCELLED_EVENT,
   getFirstRunOAuthReturnServerName,
@@ -145,7 +154,10 @@ import { resolveServerConnectionSettings } from "@/lib/client-connection-resolve
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { standardEventProps } from "@/lib/PosthogUtils";
 import { track } from "@/lib/analytics";
-import { isProtocolVersionPinFailure } from "@/lib/protocol-version-pin";
+import {
+  isProtocolVersionPinFailure,
+  reconnectPastUnsupportedHostPin,
+} from "@/lib/protocol-version-pin";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { buildHostFocusTabPath } from "@/components/hosts/host-verify-deep-link";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
@@ -658,7 +670,6 @@ interface UseServerStateParams {
   oauthProjectIds?: ReadonlySet<string>;
   isAuthLoading: boolean;
   isLoadingProjects: boolean;
-  useLocalFallback: boolean;
   activeOrganizationId?: string;
   /**
    * Re-applies an organization as the user's explicit selection. Called when
@@ -687,6 +698,11 @@ interface UseServerStateParams {
    * applied when the call site also supplies the `serverId`.
    */
   activeHostConfig?: HostConfigDtoV2;
+  /**
+   * The selected client's id. Unlike `activeHostConfig.id`, which names one
+   * saved revision of the config, it stays the same when the client is edited.
+   */
+  activeHostId?: string;
   requestSignIn?: (returnPath?: string) => void | Promise<void>;
   logger: LoggerLike;
 }
@@ -705,6 +721,8 @@ const PROJECT_SERVER_ECHO_WAIT_MS = 25_000;
 const PROJECT_SERVERS_POLL_MS = 100;
 const SERVER_PROJECT_ORG_MISMATCH_ERROR_MESSAGE =
   "Cannot save server: the selected project is not in the active organization. Refresh and try again.";
+const OAUTH_PROJECT_BINDING_ERROR_MESSAGE =
+  "Could not load the saved OAuth settings. Reopen the project and try again.";
 
 function remoteServerBelongsToProject(
   server: RemoteServer,
@@ -746,6 +764,7 @@ interface ReconnectServerInternalOptions {
   select?: boolean;
   suppressErrors?: boolean;
   suppressSuccessToast?: boolean;
+  negotiateUnsupportedHostPin?: boolean;
 }
 
 type StatelessProtocolConnectAttempt =
@@ -810,8 +829,9 @@ function getConnectionTransport(serverConfig: MCPServerConfig): string {
  * Precedence: explicit per-server override → explicit pin on the config being
  * connected → explicit pin on the canonical stored `server.config` (recovers
  * the pin when a caller passes a rebuilt URL-only config) → a legacy record's
- * concrete OAuth profile → host default. A canonical Auto record never turns
- * its last resolved profile back into a wire pin.
+ * concrete OAuth profile → host default, unless the server turned that default
+ * down (`unsupportedHostProtocolPin`). A canonical Auto record never turns its
+ * last resolved profile back into a wire pin.
  */
 export function resolveEffectiveWireProtocolVersion(input: {
   serverConfig: MCPServerConfig | undefined;
@@ -848,7 +868,7 @@ export function resolveEffectiveWireProtocolVersion(input: {
     configPin ??
     canonicalConfigPin ??
     oauthProfilePin ??
-    hostPin
+    (hostPin === server?.unsupportedHostProtocolPin ? undefined : hostPin)
   );
 }
 
@@ -905,8 +925,8 @@ export function buildSecretSyncOptions(formData: ServerFormData): {
  * that only checked truthiness reported success for a save that never happened.
  *
  * `not-saved` deliberately covers every pre-existing way the sync declines to
- * return an id — local-fallback mode, no authenticated user, no project, or a
- * failed write — because callers already treat those alike. Only
+ * return an id — no authenticated actor, no project, or a failed write —
+ * because callers already treat those alike. Only
  * `workspace-name-taken` is new: the name belongs to another project in this
  * workspace, no retry will clear it, and the user has to rename.
  */
@@ -927,7 +947,6 @@ export function useServerState({
   oauthProjectIds,
   isAuthLoading,
   isLoadingProjects,
-  useLocalFallback,
   activeOrganizationId,
   restoreActiveOrganizationId,
   effectiveProjects,
@@ -935,6 +954,7 @@ export function useServerState({
   activeProjectServersFlat,
   activeMcpProfile,
   activeHostConfig,
+  activeHostId,
   requestSignIn,
   logger,
 }: UseServerStateParams) {
@@ -989,8 +1009,6 @@ export function useServerState({
   isAuthLoadingRef.current = isAuthLoading;
   const isLoadingProjectsRef = useRef(isLoadingProjects);
   isLoadingProjectsRef.current = isLoadingProjects;
-  const useLocalFallbackRef = useRef(useLocalFallback);
-  useLocalFallbackRef.current = useLocalFallback;
   const effectiveActiveProjectIdRef = useRef(effectiveActiveProjectId);
   effectiveActiveProjectIdRef.current = effectiveActiveProjectId;
   const activeOrganizationIdRef = useRef(activeOrganizationId);
@@ -1032,6 +1050,7 @@ export function useServerState({
     previewedHostIdForToast,
     checkWasConnectedRef,
     dispatch,
+    appStateServersRef,
   );
   // The op token each project's server was removed at. A connect holding that
   // token deletes the row its in-flight save creates, which the removal missed.
@@ -1046,6 +1065,7 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: pendingServerName,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(undefined, errorMessage),
           oauthTrace,
         });
       }
@@ -1117,13 +1137,9 @@ export function useServerState({
     [dispatch],
   );
 
-  // Pins the org/project/server the OAuth flow starts from so the callback
-  // can write back to the same rows. Written in BOTH hosted and local modes:
-  // local-mode completion runs client-side, but the post-callback Convex sync
-  // is identical, and without the pin it targets whatever project is active
-  // after the redirect remount (the fallback org's default project).
-  // Hosted-only behavior (the backend session) stays gated inside
-  // createHostedOAuthSessionIfNeeded, which checks HOSTED_MODE itself.
+  // Pin the project/server across the redirect, before the active project
+  // can fall back on remount. A backend OAuth session is used for hosted
+  // connections and for local connections using a saved client secret.
   const prepareHostedProjectOAuthRedirect = useCallback(
     (params: {
       serverId?: string | null;
@@ -1137,6 +1153,7 @@ export function useServerState({
       if (
         !isAuthenticated ||
         !effectiveActiveProjectId ||
+        effectiveActiveProjectIdRef.current !== effectiveActiveProjectId ||
         !params.serverId ||
         !params.serverUrl
       ) {
@@ -1204,24 +1221,32 @@ export function useServerState({
 
   // The step-up lifecycle is module-level code; it reaches the project state
   // a hosted redirect needs through this bridge (see `scope-step-up`).
+  const resolveScopeStepUpTarget = useCallback((name: string) => {
+    const projectId = effectiveActiveProjectIdRef.current;
+    if (!projectId) return undefined;
+    const [row, duplicate] = (activeProjectServersFlatRef.current ?? []).filter(
+      (server) => server.projectId === projectId && server.name === name,
+    );
+    if (!row || duplicate) return undefined;
+    return { projectId, serverId: row._id };
+  }, []);
   useEffect(
     () =>
       registerScopeStepUpHostBridge({
         resolveCredentialBinding: async (server, connectionId) => {
           if (!connectionId) return { kind: "none" };
-          // Local credentials live on this machine and belong to its user.
-          if (!HOSTED_MODE)
+          if (!mayExchangeTokensOnBackend(server))
             return { kind: "owned", credentialId: connectionId };
-          const projectId = effectiveActiveProjectIdRef.current;
-          const serverId = activeProjectServersFlatRef.current?.find(
-            (remote) => remote.name === server.name,
-          )?._id;
-          if (!projectId || !serverId) {
+          const target = resolveScopeStepUpTarget(server.name);
+          if (!target) {
             return { kind: "shared", credentialId: connectionId };
           }
           // Only a credential listed as the user's own (not the project's
           // shared one) is reauthorized in place.
-          const rows = await listOAuthConnections(projectId, serverId);
+          const rows = await listOAuthConnections(
+            target.projectId,
+            target.serverId,
+          );
           return !rows.shared &&
             rows.connections.some(
               (connection) => connection.connectionId === connectionId,
@@ -1230,18 +1255,22 @@ export function useServerState({
             : { kind: "shared", credentialId: connectionId };
         },
         hasExistingGrant: async (server) => {
-          // Local grants are the browser's own tokens, read directly.
-          if (!HOSTED_MODE) return false;
-          const projectId = effectiveActiveProjectIdRef.current;
-          const serverId = activeProjectServersFlatRef.current?.find(
-            (remote) => remote.name === server.name,
-          )?._id;
-          if (!projectId || !serverId) return false;
-          const rows = await listOAuthConnections(projectId, serverId);
+          if (!mayExchangeTokensOnBackend(server)) return false;
+          const target = resolveScopeStepUpTarget(server.name);
+          if (!target) return false;
+          const rows = await listOAuthConnections(
+            target.projectId,
+            target.serverId,
+          );
           return rows.shared || rows.connections.length > 0;
         },
         prepareRedirect: (server, connectionIntent, continuationId) => {
-          if (!HOSTED_MODE) return;
+          if (!mayExchangeTokensOnBackend(server)) return;
+          if (effectiveActiveProjectIdRef.current !== effectiveActiveProjectId) {
+            throw new Error(
+              "The project changed before sign-in. Try again from the original project.",
+            );
+          }
           const pending = continuationId
             ? readPendingChatScopeStepUp({ continuationId })
             : undefined;
@@ -1258,9 +1287,7 @@ export function useServerState({
           const serverUrl = (server.config as { url?: unknown })?.url;
           const prepared = prepareHostedProjectOAuthRedirect({
             chatAuthContinuationId: continuationId,
-            serverId: activeProjectServersFlatRef.current?.find(
-              (remote) => remote.name === server.name,
-            )?._id,
+            serverId: resolveScopeStepUpTarget(server.name)?.serverId,
             serverName: server.name,
             serverUrl:
               typeof serverUrl === "string"
@@ -1270,13 +1297,19 @@ export function useServerState({
                   : undefined,
             ...(connectionIntent ? { connectionIntent } : {}),
           });
-          if (continuationId && !prepared)
+          if (!prepared)
             throw new Error(
-              "The chat sign-in could not be saved. Please try again.",
+              continuationId
+                ? "The chat sign-in could not be saved. Please try again."
+                : OAUTH_PROJECT_BINDING_ERROR_MESSAGE,
             );
         },
       }),
-    [prepareHostedProjectOAuthRedirect],
+    [
+      effectiveActiveProjectId,
+      prepareHostedProjectOAuthRedirect,
+      resolveScopeStepUpTarget,
+    ],
   );
 
   // Mid-session sign-in decides per call, from the host the user is
@@ -1328,8 +1361,8 @@ export function useServerState({
       };
     }
 
-    if (!isAuthenticated || useLocalFallback) {
-      // Surface runtime-only servers only in local/fallback state. For
+    if (!isAuthenticated) {
+      // Surface runtime-only servers only without authentication. For
       // Convex-backed projects the server list must come from the Convex
       // project-server queries, otherwise runtime state can leak across
       // logout, guest handoff, or organization switches.
@@ -1351,7 +1384,6 @@ export function useServerState({
     effectiveActiveProjectId,
     appState.servers,
     isAuthenticated,
-    useLocalFallback,
   ]);
 
   const effectiveServers = useMemo(() => {
@@ -1374,11 +1406,11 @@ export function useServerState({
   // we can talk to" surface) should iterate. In Convex-backed projects this
   // must be the project catalog only: runtime-only entries are global app
   // state and can otherwise bleed across organization/project switches.
-  // Local/fallback mode still merges connected/connecting runtime entries
+  // Without authentication, merge connected/connecting runtime entries
   // because there is no scoped Convex project-server catalog to wait for.
   const displayServerConfigs = useMemo(() => {
     const result: Record<string, ServerWithName> = { ...effectiveServers };
-    if (isAuthenticated && !useLocalFallback) {
+    if (isAuthenticated) {
       return result;
     }
     for (const [name, runtime] of Object.entries(appState.servers)) {
@@ -1392,7 +1424,7 @@ export function useServerState({
       result[name] = runtime;
     }
     return result;
-  }, [effectiveServers, appState.servers, isAuthenticated, useLocalFallback]);
+  }, [effectiveServers, appState.servers, isAuthenticated]);
 
   const latestEffectiveServersRef = useRef(effectiveServers);
 
@@ -1542,7 +1574,7 @@ export function useServerState({
     if (isProjectProvisioned) {
       return null;
     }
-    if (useLocalFallbackRef.current || !isAuthenticatedRef.current) {
+    if (!isAuthenticatedRef.current) {
       return null;
     }
     return PROJECT_NOT_PROVISIONED_ERROR_MESSAGE;
@@ -1835,15 +1867,24 @@ export function useServerState({
     ],
   );
 
+  // Last wire version the re-validation effect saw per connected server.
+  // Declared here so the unpinned fallback can record what it negotiated.
+  const lastAppliedProtocolVersionRef = useRef<
+    Map<string, McpProtocolVersion | undefined>
+  >(new Map());
+
   const guardedReconnectServer = useCallback(
     async (
       serverName: string,
       serverConfig: MCPServerConfig,
       telemetry?: StatelessProtocolConnectTelemetry,
       queueSignal?: AbortSignal,
+      negotiateUnsupportedHostPin?: boolean,
+      target?: { projectId: string; serverId: string },
+      isCurrent?: () => boolean,
     ) => {
       assertClientConfigSynced();
-      const resolved = tryResolveProjectServer(serverName);
+      const resolved = target ?? tryResolveProjectServer(serverName);
       if (resolved) {
         const configWithDefaults = withProjectConnectionDefaults(
           serverConfig,
@@ -1869,6 +1910,63 @@ export function useServerState({
             queueSignal,
           },
         );
+        const storedServer = appStateServersRef.current[serverName];
+        const defaultsWithoutPin = (pin: McpProtocolVersion) =>
+          buildResolverConnectionDefaults(
+            configWithDefaults,
+            activeMcpProfile,
+            resolved.serverId,
+            serverName,
+            { ...storedServer, unsupportedHostProtocolPin: pin },
+          );
+        // A superseded op must neither retry unpinned nor record the refusal:
+        // the marker would outlive the pin edit that superseded it.
+        const negotiated =
+          negotiateUnsupportedHostPin && storedServer && (isCurrent?.() ?? true)
+            ? await reconnectPastUnsupportedHostPin(result, {
+                hostPin: activeMcpProfile?.mcpProtocolVersion,
+                pinnedVersion: effectiveProtocolVersion,
+                defaultsWithoutPin,
+                reconnect: (defaults) =>
+                  reconnectServer(resolved.serverId, configWithDefaults, {
+                    projectId: resolved.projectId,
+                    serverName,
+                    connectionDefaults: defaults,
+                    queueSignal,
+                  }),
+              })
+            : undefined;
+        if (negotiated) {
+          if (isCurrent?.() ?? true) {
+            const { pin } = negotiated;
+            // The marker changes the server entry, so the re-validation effect
+            // re-resolves without the refused pin. Record the version this
+            // connection negotiated, or the effect re-tests a recovered server.
+            lastAppliedProtocolVersionRef.current.set(
+              serverName,
+              defaultsWithoutPin(pin)?.mcpProtocolVersion,
+            );
+            dispatch({
+              type: "PROTOCOL_PIN_UNSUPPORTED",
+              name: serverName,
+              pin,
+            });
+            logger.warn("Server does not offer the client's protocol version", {
+              serverName,
+              error: result?.error,
+            });
+          }
+          return negotiated.result;
+        }
+        // The version this connection was made with. A connect can run before
+        // the lead client's profile loads, so the revalidation effect has to
+        // compare against what was sent, not seed from the pin it sees later.
+        if (result?.success && (isCurrent?.() ?? true)) {
+          lastAppliedProtocolVersionRef.current.set(
+            serverName,
+            effectiveProtocolVersion,
+          );
+        }
         if (
           result?.success &&
           effectiveProtocolVersion &&
@@ -1898,6 +1996,8 @@ export function useServerState({
       activeMcpProfile,
       withProjectConnectionDefaults,
       buildStatelessProtocolConnectMetadata,
+      dispatch,
+      logger,
     ],
   );
 
@@ -1959,12 +2059,10 @@ export function useServerState({
         publishedPluginId?: string | null;
       },
     ): Promise<ServerSyncResult> => {
-      const latestUseLocalFallback = useLocalFallbackRef.current;
       const latestIsAuthenticated = isAuthenticatedRef.current;
       const latestProjectId =
         target?.projectId ?? effectiveActiveProjectIdRef.current;
       if (
-        latestUseLocalFallback ||
         !latestIsAuthenticated ||
         !latestProjectId ||
         latestProjectId === "none"
@@ -2497,11 +2595,7 @@ export function useServerState({
             continue;
           }
 
-          if (
-            !hasSignedInUserRef.current ||
-            !isAuthenticatedRef.current ||
-            useLocalFallbackRef.current
-          ) {
+          if (!hasSignedInUserRef.current || !isAuthenticatedRef.current) {
             clearDedupeKey();
             return "noop";
           }
@@ -2523,11 +2617,7 @@ export function useServerState({
         }
 
         if (!projectId) {
-          if (
-            !hasSignedInUserRef.current ||
-            !isAuthenticatedRef.current ||
-            useLocalFallbackRef.current
-          ) {
+          if (!hasSignedInUserRef.current || !isAuthenticatedRef.current) {
             clearDedupeKey();
             return "noop";
           }
@@ -2712,7 +2802,7 @@ export function useServerState({
 
   const removeServerFromConvex = useCallback(
     async (serverName: string) => {
-      if (useLocalFallback || !isAuthenticated || !effectiveActiveProjectId) {
+      if (!isAuthenticated || !effectiveActiveProjectId) {
         return;
       }
 
@@ -2742,7 +2832,6 @@ export function useServerState({
       }
     },
     [
-      useLocalFallback,
       isAuthenticated,
       effectiveActiveProjectId,
       activeProjectServersFlat,
@@ -2759,7 +2848,6 @@ export function useServerState({
   const resolveProjectServerWriteTarget = useCallback(
     (originalServerName: string): HostedServerWriteTarget | undefined => {
       if (
-        useLocalFallback ||
         !isAuthenticated ||
         !effectiveActiveProjectId ||
         effectiveActiveProjectId === "none"
@@ -2778,7 +2866,6 @@ export function useServerState({
       return { projectId, serverId: row._id };
     },
     [
-      useLocalFallback,
       isAuthenticated,
       effectiveActiveProjectId,
       effectiveProjects,
@@ -2899,20 +2986,54 @@ export function useServerState({
   // - Drop entries for servers no longer in "connected" status so a manual
   //   reconnect re-seeds against the live pin rather than against whatever
   //   was last seen.
-  const lastAppliedProtocolVersionRef = useRef<
-    Map<string, McpProtocolVersion | undefined>
-  >(new Map());
+  const lastRevalidatedHostIdRef = useRef<string | undefined>(undefined);
+  const lastRevalidatedHostPinRef = useRef<McpProtocolVersion | undefined>(
+    undefined,
+  );
+  const lastRevalidatedHostLoadedRef = useRef(false);
+  // Servers still connecting when the client's pin was edited. The re-test
+  // after the connect lands has to report a refusal of that pin.
+  const pendingHostPinEditsRef = useRef(new Set<string>());
+  const lastRevalidatedOverrideRef = useRef(
+    new Map<string, McpProtocolVersion | undefined>(),
+  );
   useEffect(() => {
     const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
     const hostPin: McpProtocolVersion | undefined =
       typeof rawHostPin === "string" && isKnownProtocolVersion(rawHostPin)
         ? rawHostPin
         : undefined;
+    // Anything but a pin edit may negotiate past the pin: a client switch, or
+    // the lead client's profile arriving after its server connected.
+    const clientSwitched = lastRevalidatedHostIdRef.current !== activeHostId;
+    lastRevalidatedHostIdRef.current = activeHostId;
+    // The project default client has no host id, so its config loading is
+    // told apart from an edit by the config appearing.
+    const hostLoaded = activeHostConfig != null;
+    const hostArrived = hostLoaded && !lastRevalidatedHostLoadedRef.current;
+    lastRevalidatedHostLoadedRef.current = hostLoaded;
+    // A pin edit is a new selection, so a pin the server turned down earlier
+    // no longer exempts it: picking that pin again must report the refusal.
+    const pinEdited =
+      !clientSwitched &&
+      !hostArrived &&
+      lastRevalidatedHostPinRef.current !== hostPin;
+    lastRevalidatedHostPinRef.current = hostPin;
+    // An edit belongs to the client it was made on.
+    if (clientSwitched) pendingHostPinEditsRef.current.clear();
+    if (pinEdited) {
+      for (const [name, server] of Object.entries(appState.servers)) {
+        if (server.unsupportedHostProtocolPin) {
+          dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name, pin: undefined });
+        }
+      }
+    }
 
     const observed = new Set<string>();
+    const overrideObserved = new Set<string>();
     for (const [name, server] of Object.entries(appState.servers)) {
-      if (server.connectionStatus !== "connected") continue;
-      observed.add(name);
+      const connected = server.connectionStatus === "connected";
+      if (!connected && server.connectionStatus !== "connecting") continue;
 
       const resolved = tryResolveProjectServer(name);
       const serverId = resolved?.serverId;
@@ -2925,6 +3046,29 @@ export function useServerState({
         typeof rawOverride === "string" && isKnownProtocolVersion(rawOverride)
           ? rawOverride
           : undefined;
+      // A per-server override edit is a pin edit too, so a refusal of the pin
+      // it resolves to is reported rather than negotiated past.
+      const overrideEdited =
+        !clientSwitched &&
+        !hostArrived &&
+        lastRevalidatedOverrideRef.current.has(name) &&
+        lastRevalidatedOverrideRef.current.get(name) !== serverOverride;
+      overrideObserved.add(name);
+      if (!connected && pinEdited) pendingHostPinEditsRef.current.add(name);
+      // An override edited mid-connect stays unconsumed, so the re-test after
+      // the connect lands still knows about it.
+      if (!connected && overrideEdited) continue;
+      // The edit also drops a recorded refusal. Consume it on the next pass,
+      // once the cleared entry is what the reconnect resolves against.
+      if (overrideEdited && server.unsupportedHostProtocolPin) {
+        observed.add(name);
+        dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name, pin: undefined });
+        continue;
+      }
+      lastRevalidatedOverrideRef.current.set(name, serverOverride);
+      if (!connected) continue;
+      const pendingPinEdit = pendingHostPinEditsRef.current.delete(name);
+      observed.add(name);
       // Same precedence as the connect resolver (shared helper) so the
       // "did the effective version change?" decision matches what we would
       // actually connect with — including the config pin and the 2026 era
@@ -2952,9 +3096,15 @@ export function useServerState({
       const token = nextOpToken(name);
       void (async () => {
         try {
-          const result = await guardedReconnectServer(name, serverConfig, {
-            attempt: "protocol_revalidation",
-          });
+          const result = await guardedReconnectServer(
+            name,
+            serverConfig,
+            { attempt: "protocol_revalidation" },
+            undefined,
+            !pinEdited && !pendingPinEdit && !overrideEdited,
+            undefined,
+            () => !isStaleOp(name, token),
+          );
           if (isStaleOp(name, token)) return;
           if (result?.success) {
             dispatch({
@@ -2990,13 +3140,15 @@ export function useServerState({
           });
         } catch (error) {
           if (isStaleOp(name, token)) return;
+          const errorMessage =
+            error instanceof Error
+              ? error.message
+              : "Connection re-test failed after protocol version change";
           dispatch({
             type: "CONNECT_FAILURE",
             name,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Connection re-test failed after protocol version change",
+            error: errorMessage,
+            normalized: resolveConnectFailureNormalized(error, errorMessage),
           });
         }
       })();
@@ -3011,10 +3163,21 @@ export function useServerState({
         lastAppliedProtocolVersionRef.current.delete(name);
       }
     }
+    for (const name of Array.from(lastRevalidatedOverrideRef.current.keys())) {
+      if (!overrideObserved.has(name)) {
+        lastRevalidatedOverrideRef.current.delete(name);
+      }
+    }
+    for (const name of Array.from(pendingHostPinEditsRef.current)) {
+      if (!overrideObserved.has(name)) {
+        pendingHostPinEditsRef.current.delete(name);
+      }
+    }
   }, [
     appState.servers,
     activeMcpProfile?.mcpProtocolVersion,
     activeHostConfig,
+    activeHostId,
     dispatch,
     guardedReconnectServer,
     isStaleOp,
@@ -3023,11 +3186,17 @@ export function useServerState({
   ]);
 
   const testConnectionAfterOAuth = useCallback(
-    async (serverConfig: MCPServerConfig, serverName: string) => {
+    async (
+      serverConfig: MCPServerConfig,
+      serverName: string,
+      target?: { projectId: string; serverId: string },
+    ) => {
       try {
         const firstResult = await guardedTestConnection(
           serverConfig,
           serverName,
+          undefined,
+          target,
         );
         if (
           firstResult.success ||
@@ -3057,7 +3226,7 @@ export function useServerState({
       }
 
       await delay(OAUTH_CONNECTION_RETRY_DELAY_MS);
-      return guardedTestConnection(serverConfig, serverName);
+      return guardedTestConnection(serverConfig, serverName, undefined, target);
     },
     [guardedTestConnection, logger],
   );
@@ -3120,10 +3289,20 @@ export function useServerState({
     ) => {
       const finishDiagnostic = startDesktopOperation("oauth_callback");
       const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
-      const isHostedProjectCallback =
-        HOSTED_MODE &&
+      const isServerSideProjectCallback =
         isAuthenticated &&
-        hostedCallbackContext?.surface === "project";
+        hostedCallbackContext?.surface === "project" &&
+        (HOSTED_MODE || Boolean(hostedCallbackContext.sessionId));
+      const localSessionTarget =
+        !HOSTED_MODE &&
+        isServerSideProjectCallback &&
+        hostedCallbackContext.projectId &&
+        hostedCallbackContext.serverId
+          ? {
+              projectId: hostedCallbackContext.projectId,
+              serverId: hostedCallbackContext.serverId,
+            }
+          : undefined;
       const suppressErrorToast =
         hostedCallbackContext?.suppressErrorToast === true;
       const suppressSuccessToast =
@@ -3194,7 +3373,7 @@ export function useServerState({
             config: callbackServer.config,
             select: true,
           });
-        const result = isHostedProjectCallback
+        const result = isServerSideProjectCallback
           ? await completeHostedOAuthCallback(hostedCallbackContext, code, {
               callbackState: state,
               callbackIss: iss,
@@ -3266,6 +3445,10 @@ export function useServerState({
               const reconnected = await guardedReconnectServer(
                 settledServerName,
                 existing.config,
+                undefined,
+                undefined,
+                undefined,
+                localSessionTarget,
               );
               if (isCancelled()) return;
               if (reconnected?.success) {
@@ -3305,13 +3488,15 @@ export function useServerState({
               }
             } catch (error) {
               if (isCancelled()) return;
+              const errorMessage =
+                error instanceof Error
+                  ? error.message
+                  : "The server could not reconnect after sign-in. Reconnect it to try again.";
               dispatch({
                 type: "CONNECT_FAILURE",
                 name: settledServerName,
-                error:
-                  error instanceof Error
-                    ? error.message
-                    : "The server could not reconnect after sign-in. Reconnect it to try again.",
+                error: errorMessage,
+                normalized: resolveConnectFailureNormalized(error, errorMessage),
               });
             }
           }
@@ -3326,7 +3511,7 @@ export function useServerState({
             });
             if (notRetried) toast.info(notRetried);
           }
-          notifyOAuthConnectionsChanged();
+          if (!isServerSideProjectCallback) notifyOAuthConnectionsChanged();
           if (!suppressSuccessToast) toast.success("Account connected");
           return;
         }
@@ -3387,9 +3572,9 @@ export function useServerState({
             name: serverName,
             server: oauthServerEntry,
           });
-          if (!isAuthenticated || useLocalFallback) {
+          if (!isAuthenticated) {
             persistServerToLocalProject(serverName, oauthServerEntry);
-          } else {
+          } else if (!localSessionTarget) {
             // Sync against the project/server the OAuth flow was pinned to
             // when the redirect started, not the ambient active project. The
             // active organization can resolve to the fallback org (first
@@ -3435,6 +3620,10 @@ export function useServerState({
                   error,
                 }),
               );
+          } else {
+            // This sign-in changed the member's credential, not the project
+            // server. A member who can use the server may not be able to edit it.
+            notifyOAuthConnectionsChanged();
           }
 
           // A conformance problem that did not block the OAuth flow (today: an
@@ -3463,6 +3652,7 @@ export function useServerState({
             const connectionResult = await testConnectionAfterOAuth(
               withProjectConnectionDefaults(mergedServerConfig),
               serverName,
+              localSessionTarget,
             );
             if (isCancelled()) return;
             if (connectionResult.success) {
@@ -3547,6 +3737,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(
+                connectionError,
+                errorMessage,
+              ),
               oauthTrace: result.oauthTrace,
             });
             logger.error("OAuth connection test error", {
@@ -3619,7 +3813,6 @@ export function useServerState({
       guardedTestConnection,
       syncServerToConvex,
       updateServerOAuthTrace,
-      useLocalFallback,
       withProjectConnectionDefaults,
       effectiveServers,
     ],
@@ -3679,12 +3872,9 @@ export function useServerState({
         return;
       }
     }
-    if (
-      isAuthenticated &&
-      !useLocalFallback &&
-      (isLoadingProjects || !effectiveActiveProjectId)
-    )
+    if (isAuthenticated && (isLoadingProjects || !effectiveActiveProjectId)) {
       return;
+    }
     if (code) {
       if (hostedOAuthCallbackContext && !isHostedProjectCallback) {
         return; // Handled by App.tsx hosted OAuth interception
@@ -3862,7 +4052,6 @@ export function useServerState({
     isLoading,
     isAuthLoading,
     isAuthenticated,
-    useLocalFallback,
     isLoadingProjects,
     effectiveActiveProjectId,
     failPendingOAuthConnection,
@@ -4066,12 +4255,7 @@ export function useServerState({
           err,
         });
       }
-      if (
-        HOSTED_MODE &&
-        isAuthenticated &&
-        !useLocalFallback &&
-        (syncErr || !hostedServerId)
-      ) {
+      if (HOSTED_MODE && isAuthenticated && (syncErr || !hostedServerId)) {
         // Hosted project connects require a Convex server row before any
         // runtime connection starts. Continuing after a cloud save failure
         // creates an unscoped runtime-only server that can appear under another
@@ -4087,11 +4271,12 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: formData.name,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(syncErr, errorMessage),
         });
         showConnectionError(errorMessage);
         return;
       }
-      if (!isAuthenticated || useLocalFallback) {
+      if (!isAuthenticated) {
         const project = appState.projects[appState.activeProjectId];
         if (project) {
           dispatch({
@@ -4107,7 +4292,7 @@ export function useServerState({
       // the server URL first, so reading it afterward would make a stale
       // resource indicator look like it belonged to the edited endpoint.
       const storedOAuthConfigBeforeSave = readStoredOAuthConfig(formData.name);
-      if (!isAuthenticated || useLocalFallback || hostedServerId)
+      if (!isAuthenticated || hostedServerId)
         options?.onConfigSaved?.();
       const storedServerUrlBeforeSave = HOSTED_MODE
         ? undefined
@@ -4242,12 +4427,7 @@ export function useServerState({
                   buildSecretSyncOptions(formData),
                 );
                 if (isStaleOp(formData.name, token)) return;
-                if (
-                  HOSTED_MODE &&
-                  isAuthenticated &&
-                  !useLocalFallback &&
-                  !resynced.ok
-                ) {
+                if (HOSTED_MODE && isAuthenticated && !resynced.ok) {
                   throw new Error(
                     "Could not save authorization settings before redirecting. Please try again.",
                   );
@@ -4396,17 +4576,28 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: formData.name,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(error, errorMessage),
             });
             showConnectionError(errorMessage);
             return;
           }
-          prepareHostedProjectOAuthRedirect({
-            serverId: hostedServerId,
+          const prepared = prepareHostedProjectOAuthRedirect({
+            serverId:
+              syncedConnectionTarget?.projectId ===
+              effectiveActiveProjectIdRef.current
+                ? hostedServerId
+                : undefined,
             serverName: formData.name,
             serverUrl: formData.url,
             suppressErrorToast: options?.suppressErrorToast,
             suppressSuccessToast: options?.suppressSuccessToast,
           });
+          const requiresProjectBinding =
+            (mayExchangeTokensOnBackend(oauthOptions) && isAuthenticated) ||
+            (oauthOptions.hasClientSecret && !oauthOptions.clientSecret);
+          if (!prepared && requiresProjectBinding) {
+            throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
+          }
           const oauthResult = await initiateOAuth(oauthOptions, {
             shouldContinue: () => !isStaleOp(formData.name, token),
           });
@@ -4446,11 +4637,16 @@ export function useServerState({
                 // connect failed. Clear the pending marker so a later manual
                 // attempt re-prompts instead of being muted all session.
                 autoOAuthEscalation.markFailed(escalationIdentity);
+                const errorMessage =
+                  connectionResult.error || "OAuth connection test failed";
                 dispatch({
                   type: "CONNECT_FAILURE",
                   name: formData.name,
-                  error:
-                    connectionResult.error || "OAuth connection test failed",
+                  error: errorMessage,
+                  normalized: resolveConnectFailureNormalized(
+                    connectionResult,
+                    errorMessage,
+                  ),
                   oauthTrace: oauthResult.oauthTrace,
                 });
                 showConnectionError(
@@ -4471,10 +4667,16 @@ export function useServerState({
           if (isStaleOp(formData.name, token)) return;
           // OAuth init failed before any redirect — nothing is pending.
           autoOAuthEscalation.markFailed(escalationIdentity);
+          const oauthErrorMessage =
+            oauthResult.error || "OAuth initialization failed";
           dispatch({
             type: "CONNECT_FAILURE",
             name: formData.name,
-            error: oauthResult.error || "OAuth initialization failed",
+            error: oauthErrorMessage,
+            normalized: resolveConnectFailureNormalized(
+              oauthResult,
+              oauthErrorMessage,
+            ),
             oauthTrace: oauthResult.oauthTrace,
           });
           showConnectionError(
@@ -4590,6 +4792,7 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: formData.name,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(error, errorMessage),
         });
         logger.error("Connection failed", {
           serverName: formData.name,
@@ -4772,7 +4975,6 @@ export function useServerState({
         hostedWriteTarget.projectId === activeHostedProjectId;
       if (
         isAuthenticated &&
-        !useLocalFallback &&
         hostedProjectId &&
         hostedProjectId !== "none"
       ) {
@@ -4872,7 +5074,6 @@ export function useServerState({
       logger,
       dispatch,
       isAuthenticated,
-      useLocalFallback,
       effectiveActiveProjectId,
       effectiveProjects,
       syncServerToConvex,
@@ -5111,6 +5312,7 @@ export function useServerState({
           type: "CONNECT_FAILURE",
           name: serverName,
           error: errorMessage,
+          normalized: resolveConnectFailureNormalized(error, errorMessage),
         });
         return { success: false, error: errorMessage };
       }
@@ -5326,8 +5528,7 @@ export function useServerState({
       const hasActiveConvexProject = Boolean(
         activeProject?.sharedProjectId &&
         effectiveActiveProjectId &&
-        effectiveActiveProjectId !== "none" &&
-        !useLocalFallback,
+        effectiveActiveProjectId !== "none",
       );
       if (isLoadingProjects || !hasActiveConvexProject) {
         return;
@@ -5420,7 +5621,6 @@ export function useServerState({
     isAuthLoading,
     isLoadingProjects,
     hasSignedInUser,
-    useLocalFallback,
     effectiveActiveProjectId,
     activeProject?.sharedProjectId,
     requestSignIn,
@@ -5635,7 +5835,7 @@ export function useServerState({
       const reconnectForAttempt = async (
         ...args: Parameters<typeof guardedReconnectServer>
       ) => {
-        const result = await guardedReconnectServer(args[0], args[1], args[2], options?.queueSignal);
+        const result = await guardedReconnectServer(args[0], args[1], args[2], options?.queueSignal, options?.negotiateUnsupportedHostPin);
         credentialFailure = credentialFailureMessage(result);
         return result;
       };
@@ -5725,6 +5925,10 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
+            normalized: resolveConnectFailureNormalized(
+              undefined,
+              errorMessage,
+            ),
           });
         logger.error("Reconnection failed", {
           serverName,
@@ -5751,9 +5955,26 @@ export function useServerState({
           select,
         });
       const token = nextOpToken(serverName);
-      const hostedProjectServerId = activeProjectServersFlat?.find(
-        (remoteServer) => remoteServer.name === serverName,
-      )?._id;
+      const redirectTarget = resolveScopeStepUpTarget(serverName);
+      const prepareReconnectOAuthRedirect = (
+        serverUrl: string,
+        connectionIntent?: ConnectionIntent,
+      ) => {
+        const prepared = prepareHostedProjectOAuthRedirect({
+          connectionIntent,
+          serverId:
+            redirectTarget?.projectId === effectiveActiveProjectIdRef.current
+              ? redirectTarget?.serverId
+              : undefined,
+          serverName,
+          serverUrl,
+          suppressErrorToast: suppressErrors,
+          suppressSuccessToast: options?.suppressSuccessToast,
+        });
+        if (!prepared && mayExchangeTokensOnBackend(server)) {
+          throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
+        }
+      };
       let statelessProtocolConnectCaptured = false;
       let reconnectAttemptIndex = 0;
       let hadSyncedOAuthRetry = false;
@@ -5787,6 +6008,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(
+                undefined,
+                errorMessage,
+              ),
             });
           reportError(errorMessage);
           return {
@@ -5900,6 +6125,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(error, errorMessage),
             });
           reportError(errorMessage);
           return { status: "failed", error: errorMessage };
@@ -5922,14 +6148,7 @@ export function useServerState({
         try {
           if (!options?.connectionIntent) await deleteServer(serverName);
 
-          prepareHostedProjectOAuthRedirect({
-            connectionIntent: options?.connectionIntent,
-            serverId: hostedProjectServerId,
-            serverName,
-            serverUrl,
-            suppressErrorToast: suppressErrors,
-            suppressSuccessToast: options?.suppressSuccessToast,
-          });
+          prepareReconnectOAuthRedirect(serverUrl, options?.connectionIntent);
           oauthResult = await initiateOAuth(oauthOptions, {
             shouldContinue: () => !isStaleOp(serverName, token),
           });
@@ -5953,6 +6172,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(error, errorMessage),
             });
           reportError(errorMessage);
           return {
@@ -5980,6 +6200,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(
+                oauthResult,
+                errorMessage,
+              ),
               oauthTrace: oauthResult.oauthTrace,
             });
           reportError(`OAuth failed: ${serverName}`);
@@ -6034,6 +6258,7 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
+            normalized: resolveConnectFailureNormalized(result, errorMessage),
             oauthTrace: oauthResult.oauthTrace,
           });
         reportError(errorMessage);
@@ -6051,11 +6276,13 @@ export function useServerState({
       // servers across projects don't share state.
       const escalationIdentity: AutoEscalationIdentity = {
         projectId: appState.activeProjectId,
-        serverId: hostedProjectServerId ?? null,
+        serverId: redirectTarget?.serverId ?? null,
         serverName,
       };
       let autoInteractiveConfirmed = false;
-      const gateAutoEscalation = async (): Promise<null | {
+      const gateAutoEscalation = async (
+        source?: unknown,
+      ): Promise<null | {
         status: "failed" | "reauth" | "superseded";
         error: string;
       }> => {
@@ -6066,6 +6293,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              normalized: resolveConnectFailureNormalized(source, errorMessage),
             });
           reportError(errorMessage);
           return { status, error: errorMessage };
@@ -6151,6 +6379,10 @@ export function useServerState({
                 type: "CONNECT_FAILURE",
                 name: serverName,
                 error: errorMessage,
+                normalized: resolveConnectFailureNormalized(
+                  result,
+                  errorMessage,
+                ),
               });
             logger.error("OAuth reconnect failed", { serverName, result });
             reportError(errorMessage || `Failed to reconnect: ${serverName}`);
@@ -6161,7 +6393,7 @@ export function useServerState({
             };
           }
 
-          const gated = await gateAutoEscalation();
+          const gated = await gateAutoEscalation(result);
           if (gated) return gated;
           if (isStaleOp(serverName, token)) {
             return {
@@ -6195,6 +6427,10 @@ export function useServerState({
                 type: "CONNECT_FAILURE",
                 name: serverName,
                 error: errorMessage,
+                normalized: resolveConnectFailureNormalized(
+                  error,
+                  errorMessage,
+                ),
               });
             logger.error("OAuth reconnect failed", {
               serverName,
@@ -6208,7 +6444,7 @@ export function useServerState({
             };
           }
 
-          const gated = await gateAutoEscalation();
+          const gated = await gateAutoEscalation(error);
           if (gated) return gated;
           if (isStaleOp(serverName, token)) {
             return {
@@ -6226,22 +6462,39 @@ export function useServerState({
         }
       }
 
+      // The row's own sign-in and a mock's sign-in at its hosted address
+      // redirect and trace the same way.
+      const signInCallbacks: NonNullable<
+        Parameters<typeof ensureAuthorizedForReconnect>[1]
+      > = {
+        beforeRedirect: (oauthOptions) => {
+          prepareReconnectOAuthRedirect(oauthOptions.serverUrl);
+        },
+        onTraceUpdate: (oauthTrace: OAuthTrace) => {
+          updateServerOAuthTrace(serverName, oauthTrace);
+        },
+        // beforeRedirect runs before discovery, which can be slow or fail;
+        // the card says "Authorizing in browser" only once the browser opens.
+        onAuthorizationRedirect: () => {
+          if (options?.connectionIntent || isStaleOp(serverName, token)) return;
+          dispatch({
+            type: "UPSERT_SERVER",
+            name: serverName,
+            server: {
+              ...server,
+              connectionStatus: "oauth-flow",
+              enabled: true,
+              lastError: undefined,
+              useOAuth: true,
+            },
+          });
+        },
+      };
       try {
         const authResult: OAuthResult = await ensureAuthorizedForReconnect(
           server,
           {
-            beforeRedirect: (oauthOptions) => {
-              prepareHostedProjectOAuthRedirect({
-                serverId: hostedProjectServerId,
-                serverName,
-                serverUrl: oauthOptions.serverUrl,
-                suppressErrorToast: suppressErrors,
-                suppressSuccessToast: options?.suppressSuccessToast,
-              });
-            },
-            onTraceUpdate: (oauthTrace: OAuthTrace) => {
-              updateServerOAuthTrace(serverName, oauthTrace);
-            },
+            ...signInCallbacks,
             allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
             // Auto servers reach the interactive flow only through the
             // user-confirmed escalation gate above; without this flag the
@@ -6296,6 +6549,10 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: authResult.error,
+              normalized: resolveConnectFailureNormalized(
+                authResult,
+                authResult.error,
+              ),
               oauthTrace: authResult.oauthTrace,
             });
           reportError(`Failed to connect: ${serverName}`);
@@ -6308,7 +6565,7 @@ export function useServerState({
           "url" in authResult.serverConfig
             ? stripAuthorizationFromHttpConfig(authResult.serverConfig)
             : authResult.serverConfig;
-        const result = await reconnectForAttempt(
+        let result = await reconnectForAttempt(
           serverName,
           withProjectConnectionDefaults(authServerConfig),
           buildStatelessTelemetry("authorized_reconnect"),
@@ -6318,6 +6575,48 @@ export function useServerState({
             status: "superseded",
             error: result.error || "Reconnection failed",
           };
+        }
+        // A mock that asks for sign-in: hosted OAuth at its hosted address.
+        const mockSignIn = mockSignInTarget(server, result);
+        let signInError: Extract<OAuthResult, { kind: "error" }> | undefined;
+        if (mockSignIn) {
+          const signedIn = await ensureAuthorizedForReconnect(mockSignIn, {
+            ...signInCallbacks,
+            ...MOCK_SIGN_IN_FLOW,
+            allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
+          });
+          if (isStaleOp(serverName, token)) {
+            return { status: "superseded", error: "Reconnection superseded" };
+          }
+          if (signedIn.kind === "redirect") {
+            return {
+              status: "reauth",
+              error: `Reauthenticate ${serverName} to continue.`,
+            };
+          }
+          if (signedIn.kind === "reauth_required") {
+            if (!options?.connectionIntent)
+              dispatch({
+                type: "CONNECT_FAILURE",
+                name: serverName,
+                error: signedIn.error,
+                normalized: signedIn.normalized,
+                oauthTrace: signedIn.oauthTrace,
+              });
+            reportError(signedIn.error);
+            return { status: "reauth", error: signedIn.error };
+          }
+          // Signed in with no redirect: the stored sign-in serves the row now.
+          if (signedIn.kind === "ready") {
+            result = await reconnectForAttempt(
+              serverName,
+              withProjectConnectionDefaults(authServerConfig),
+              buildStatelessTelemetry("authorized_reconnect"),
+            );
+            if (isStaleOp(serverName, token)) {
+              return { status: "superseded", error: "Reconnection superseded" };
+            }
+          } else signInError = signedIn;
         }
         if (result.success) {
           autoOAuthEscalation.markSucceeded(escalationIdentity);
@@ -6341,17 +6640,18 @@ export function useServerState({
           // re-prompts instead of being muted all session.
           autoOAuthEscalation.markFailed(escalationIdentity);
         }
-        const errorMessage = result.error || "Reconnection failed";
+        const failure = signInError ?? result;
+        const errorMessage = failure.error || "Reconnection failed";
         if (!options?.connectionIntent)
           dispatch({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
-            oauthTrace: authResult.oauthTrace,
-            // Preserve the backend-attached normalized block so the reducer
-            // doesn't have to re-derive a (less specific) slug from just
-            // the message string.
-            ...(result.normalized ? { normalized: result.normalized } : {}),
+            oauthTrace: (signInError ?? authResult).oauthTrace,
+            normalized: resolveConnectFailureNormalized(
+              signInError ? undefined : result,
+              errorMessage,
+            ),
           });
         logger.error("Reconnection failed", { serverName, result });
         reportError(errorMessage || `Failed to reconnect: ${serverName}`);
@@ -6376,6 +6676,7 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
+            normalized: resolveConnectFailureNormalized(error, errorMessage),
           });
         logger.error("Reconnection failed", {
           serverName,
@@ -6390,7 +6691,6 @@ export function useServerState({
       }
     },
     [
-      activeProjectServersFlat,
       isAuthenticated,
       isClientConfigSyncPending,
       getProjectNotProvisionedError,
@@ -6398,6 +6698,7 @@ export function useServerState({
       logger,
       dispatch,
       prepareHostedProjectOAuthRedirect,
+      resolveScopeStepUpTarget,
       guardedReconnectServer,
       mergeWithProjectHeaders,
       updateServerOAuthTrace,
@@ -6439,7 +6740,12 @@ export function useServerState({
           return { status: "failed", error: "Server check cancelled" };
         const message =
           error instanceof Error ? error.message : "Connection failed";
-        dispatch({ type: "CONNECT_FAILURE", name: serverName, error: message });
+        dispatch({
+          type: "CONNECT_FAILURE",
+          name: serverName,
+          error: message,
+          normalized: resolveConnectFailureNormalized(error, message),
+        });
         return { status: "failed", error: message };
       }
     },
@@ -6528,6 +6834,37 @@ export function useServerState({
    * `suppressErrors` because the caller renders the outcome; a toast on top
    * would double-report it.
    */
+  // Sign in to a mock again with every scope. Connecting would reuse a stored
+  // sign-in that ended or lacks a scope; signing in again replaces it.
+  const signInToMock = useCallback(
+    async (mockId: string): Promise<OAuthResult> => {
+      const name = activeProjectServersFlatRef.current?.find(
+        (row) => row._id === mockId,
+      )?.name;
+      const server = name ? latestEffectiveServersRef.current[name] : undefined;
+      const target =
+        server && mockSignInAgainTarget(server, window.location.origin);
+      if (!name || !target)
+        return {
+          kind: "error",
+          error:
+            "This mock isn't in the project anymore. Reload the page, then try again.",
+        };
+      return ensureAuthorizedForReconnect(target, {
+        ...MOCK_SIGN_IN_FLOW,
+        beforeRedirect: ({ serverUrl }) => {
+          prepareHostedProjectOAuthRedirect({
+            serverId: mockId,
+            serverName: name,
+            serverUrl,
+          });
+        },
+        onTraceUpdate: (trace) => updateServerOAuthTrace(name, trace),
+      });
+    },
+    [prepareHostedProjectOAuthRedirect, updateServerOAuthTrace],
+  );
+
   const connectServerWithResult = useCallback(
     async (
       serverName: string,
@@ -6561,6 +6898,7 @@ export function useServerState({
         allowInteractiveOAuthFlow: false,
         select: false,
         suppressErrors: true,
+        negotiateUnsupportedHostPin: true,
       });
       // "superseded" means a newer connect/reconnect op for this server took
       // over while this one was in flight (e.g. the user kept switching
@@ -6691,6 +7029,10 @@ export function useServerState({
                 options?.allowInteractiveOAuthFlow ?? false,
               select: false,
               suppressErrors: true,
+              // A page load connects as the saved lead client, a selection as
+              // much as a client switch, and the connection is shared by
+              // every Compare pane.
+              negotiateUnsupportedHostPin: options?.automatic === true,
             });
 
             // "superseded" means a newer connect op took the pin mid-flight
@@ -6951,7 +7293,7 @@ export function useServerState({
         if (!formData.useOAuth && !formData.useXaa) {
           clearOAuthData(nextServerName);
         }
-        if (!isAuthenticated || useLocalFallback) {
+        if (!isAuthenticated) {
           persistServerToLocalProject(nextServerName, updatedServer, {
             originalServerName: isRename ? originalServerName : undefined,
           });
@@ -7104,7 +7446,6 @@ export function useServerState({
       resolveProjectServerWriteTarget,
       setSelectedServer,
       syncServerToConvex,
-      useLocalFallback,
       persistServerToLocalProject,
       notifyIfClientConfigSyncPending,
       notifyIfProjectNotProvisioned,
@@ -7142,6 +7483,7 @@ export function useServerState({
     connectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     syncAgentStatus,
     handleUpdate,
     handleRemoveServer,

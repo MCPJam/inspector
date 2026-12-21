@@ -1,3 +1,4 @@
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -500,6 +501,8 @@ describe.each(["local", "hosted"] as const)(
         runDeadline?: boolean;
         turnTimeout?: boolean;
         capacity?: boolean;
+        cancelOnGrant?: boolean;
+        slowQueueClear?: boolean;
         capacityAbort?: boolean;
         modelFree?: boolean;
         attemptId?: string;
@@ -561,10 +564,11 @@ describe.each(["local", "hosted"] as const)(
         query: vi.fn(async (name) =>
           name === "testSuites:getTestSuiteRunDetails"
             ? { iterations: rows }
-            : { status: "running" },
+            : { status: options.capacity && abortController.signal.aborted ? "cancelled" : "running" },
         ),
         mutation: vi.fn(async () => ({})),
-        action: vi.fn(async (name, args) => {
+        action: vi.fn(async (ref, args) => {
+          const name = getFunctionName(ref);
           const lifecycleWrite =
             name === "testSuites:updateTestIteration" &&
             (args.status === "timed_out" || args.status === "cancelled");
@@ -587,6 +591,8 @@ describe.each(["local", "hosted"] as const)(
           }
           if (name === "testSuites:updateTestIteration")
             Object.assign(row, args);
+          if (options.slowQueueClear && args.metadata?.waitingForSandbox === false)
+            await new Promise((resolve) => setTimeout(resolve, 1500));
         }),
       };
       const manager = {
@@ -661,6 +667,25 @@ describe.each(["local", "hosted"] as const)(
           ),
         );
       }
+      const releases: string[] = [];
+      if (options.cancelOnGrant) {
+        let refused = false;
+        vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+          if (url.endsWith("/release")) {
+            releases.push(JSON.parse(String(init.body)).sandboxRowId);
+            return Response.json({});
+          }
+          if (options.slowQueueClear && !refused) {
+            refused = true;
+            return Response.json({ error: "full", code: "at_capacity" }, { status: 503 });
+          }
+          abortController.abort();
+          return Response.json({
+            sandboxId: "box", sandboxRowId: "row",
+            browser: { sandboxId: "browser", sandboxRowId: "paired", runtimeKind: "desktop-browser" },
+          });
+        });
+      }
       if (options.capacityAbort) {
         vi.stubGlobal(
           "fetch",
@@ -720,12 +745,23 @@ describe.each(["local", "hosted"] as const)(
           ...defaultEvalExecutionBudgets(),
           turnTimeoutMs: options.turnTimeout ? 20 : 1000,
           unitTimeoutMs: 100,
-          runTimeoutMs: options.runDeadline ? 50 : 1000,
+          runTimeoutMs: options.runDeadline
+            ? 50
+            : options.capacityAbort || options.cancelOnGrant || (options.capacity && options.cancel)
+              ? 120_000
+              : 1000,
         },
       } as any);
-      await vi.advanceTimersByTimeAsync(options.capacityAbort ? 350 : 150);
+      if (options.cancel && options.capacity) {
+        await vi.advanceTimersByTimeAsync(500);
+        expect(rows[0].metadata.waitingForSandbox).toBe(true);
+        abortController.abort(new Error("Run cancelled by user"));
+      }
+      await vi.advanceTimersByTimeAsync(
+        options.capacity ? 30 * 60_000 + 150 : options.capacityAbort ? 91_000 : 150,
+      );
       await pending;
-      return { rows, recorder, convexClient };
+      return { rows, recorder, convexClient, releases };
     }
 
     // Each iteration's plan, keyed by its own row, reaches the handlers that
@@ -775,20 +811,37 @@ describe.each(["local", "hosted"] as const)(
       }
     });
 
-    it("persists sandbox capacity exhaustion as a setup failure", async () => {
-      const { rows } = await startRun({ capacity: true });
-      for (const row of rows) {
-        expect(row.status).toBe("setup_failed");
-        expect(row.metadata.timeout.clock).toBe("sandboxCapacity");
-        expect(row.metadata.timeout.budgetMs).toBeLessThanOrEqual(100);
-      }
+    it.each([false, true])("records cancellation on grant and releases both boxes (slow queue clear: %s)", async (slowQueueClear) => {
+      const { rows, releases, convexClient } = await startRun({ capacity: true, cancelOnGrant: true, slowQueueClear });
+      if (slowQueueClear) expect(convexClient.action).toHaveBeenCalledWith(
+        expect.anything(), expect.objectContaining({ metadata: { waitingForSandbox: false } }),
+      );
+      expect(rows[0].status).toBe("cancelled");
+      expect(releases).toEqual(expect.arrayContaining(["row", "paired"]));
     });
 
-    it("records iteration timeout when provisioning consumes the remaining unit budget", async () => {
+    it("records cancellation, never setup failure, during sandbox backoff", async () => {
+      const { rows, convexClient } = await startRun({ capacity: true, cancel: true });
+      expect(rows[0].status).toBe("cancelled");
+      expect(convexClient.action.mock.calls).not.toContainEqual([
+        expect.anything(),
+        expect.objectContaining({ status: "setup_failed" }),
+      ]);
+    });
+
+    it("keeps the run deadline live when every case waits for its first box", async () => {
+      const { rows, recorder } = await startRun({ capacity: true });
+      expect(recorder.finalize).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "timed_out", stopReason: "run_timeout" }),
+      );
+      expect(rows.map((row) => row.status)).not.toContain("setup_failed");
+    });
+
+    it("bounds a stalled provision request separately from iteration time", async () => {
       const { rows } = await startRun({ capacityAbort: true });
       for (const row of rows) {
-        expect(row.status).toBe("timed_out");
-        expect(row.metadata.timeout.clock).toBe("iteration");
+        expect(row.status).toBe("setup_failed");
+        expect(row.metadata.timeout).toBeUndefined();
       }
     });
 
@@ -797,7 +850,6 @@ describe.each(["local", "hosted"] as const)(
         iterationId === "iter-2" ? "attempt-current" : undefined,
       );
       const { convexClient } = await startRun({
-        capacityAbort: true,
         attemptIdForIteration,
       });
       const timeoutWrites = convexClient.action.mock.calls.filter(
@@ -824,7 +876,6 @@ describe.each(["local", "hosted"] as const)(
         iterationId === "iter-2" ? "attempt-old" : "attempt-current",
       );
       const { convexClient, rows } = await startRun({
-        capacityAbort: true,
         attemptIdForIteration,
         activeAttemptId: "attempt-current",
         replacementVerdictOnStaleWrite: true,
@@ -882,7 +933,7 @@ describe.each(["local", "hosted"] as const)(
         status: "cancelled",
       });
 
-      const legacyRun = await startRun({ capacityAbort: true });
+      const legacyRun = await startRun();
       const legacyTimeout = legacyRun.convexClient.action.mock.calls.find(
         (call) =>
           call[0] === "testSuites:updateTestIteration" &&
@@ -1276,11 +1327,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   });
 });
 
-// PLB-579 (INSPECTOR-HONO-97): a Browser run with more cases than the backend
-// lets one run hold boxes. The wire is answered by the backend's per-run rule
-// (`PER_RUN_SANDBOX_CONCURRENCY`): a fifth box in flight is a 503 `at_capacity`
-// with `resource: "run"` and `Retry-After: 30`.
-describe("hosted Browser run with more cases than its box budget", () => {
+describe("hosted Browser run with shared sandbox capacity", () => {
   afterEach(() => {
     harnessBoxOptionsOverride.current = undefined;
     seedAttachmentsOverride.current = undefined;
@@ -1296,6 +1343,11 @@ describe("hosted Browser run with more cases than its box budget", () => {
     holdMs: number;
     /** The first box's release is lost, so the backend keeps counting it. */
     leakFirstBox?: boolean;
+    maxConcurrentCases?: number;
+    capacity?: number;
+    unavailableMs?: number;
+    pinnedLast?: boolean;
+    iterationSetup?: string;
     runTimeoutMs?: number;
   }) {
     vi.useFakeTimers();
@@ -1304,7 +1356,8 @@ describe("hosted Browser run with more cases than its box budget", () => {
     vi.stubEnv("E2B_API_KEY", "test-key");
     vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", "test-secret");
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
-    const perRunCap = 4;
+    const capacity = args.capacity ?? 4;
+    const availableAt = Date.now() + (args.unavailableMs ?? 0);
     const live = new Set<string>();
     const wire = { booted: 0, refused: 0, peak: 0 };
     let nextBox = 0;
@@ -1317,13 +1370,13 @@ describe("hosted Browser run with more cases than its box budget", () => {
             headers: { "content-type": "application/json", ...headers },
           });
         if (!String(url).endsWith("/evals/sandbox/provision")) return json({});
-        if (live.size >= perRunCap) {
+        if (Date.now() < availableAt || live.size >= capacity) {
           wire.refused++;
           return json(
             {
-              error: `This run already has ${perRunCap} sandboxes in flight. Wait for a session to finish.`,
+              error: "No desktop capacity available.",
               code: "at_capacity",
-              resource: "run",
+              resource: "desktop",
             },
             503,
             { "retry-after": "30" },
@@ -1369,10 +1422,32 @@ describe("hosted Browser run with more cases than its box budget", () => {
         { id: "turn-1", prompt: "Open the page", expectedToolCalls: [] },
       ],
     }));
+    if (args.pinnedLast) {
+      Object.assign(tests[tests.length - 1], {
+        query: "",
+        promptTurns: [],
+        steps: [
+          {
+            id: "pinned",
+            kind: "toolCall",
+            serverName: "srv-1",
+            toolName: "search",
+            arguments: {},
+          },
+        ],
+      });
+    }
     const pending = runEvalSuiteWithAiSdk({
       suiteId: "suite-1",
       runId: "run-1",
       recorder: {
+        codeGrading: args.iterationSetup
+          ? {
+              scripts: { iterationSetup: args.iterationSetup },
+              codeEvaluators: [],
+              grading: {},
+            }
+          : undefined,
         startIteration: vi.fn(async () => {
           const id = `iter-${rows.size + 1}`;
           rows.set(id, { _id: id, status: "pending", result: "pending" });
@@ -1417,6 +1492,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
       },
       executionBudgets: {
         ...defaultEvalExecutionBudgets(),
+        maxConcurrentCases: args.maxConcurrentCases,
         ...(args.runTimeoutMs ? { runTimeoutMs: args.runTimeoutMs } : {}),
       },
     } as any);
@@ -1432,10 +1508,64 @@ describe("hosted Browser run with more cases than its box budget", () => {
     return { rows, wire, setupFailed, finalize };
   }
 
-  it("queues cases at the run's box budget instead of failing them at setup", async () => {
-    // The incident's shape: twice the budget in cases, iterations that hold
-    // their desktop longer than four 30s capacity retries.
+  it("runs a box-free render check while four browser cases wait", async () => {
+    const { rows, wire } = await runBrowserSuite({
+      cases: 5,
+      pinnedLast: true,
+      capacity: 0,
+      runsPerCase: 1,
+      holdMs: 1,
+      runTimeoutMs: 60_000,
+    });
+    expect(wire.booted).toBe(0);
+    expect(
+      [...rows.values()].filter((row) => row.status === "completed"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps a pinned case waiting for its first setup box beyond 30 minutes", async () => {
+    const { wire } = await runBrowserSuite({
+      cases: 1,
+      pinnedLast: true,
+      iterationSetup: "true",
+      capacity: 0,
+      runsPerCase: 1,
+      holdMs: 1,
+      runTimeoutMs: 35 * 60_000,
+    });
+    expect(wire.refused).toBeGreaterThan(60);
+    expect(wire.booted).toBe(0);
+  });
+
+  it("starts a browser case after 31 minutes of contention", async () => {
+    const { wire, setupFailed, rows } = await runBrowserSuite({
+      cases: 1,
+      runsPerCase: 1,
+      holdMs: 1000,
+      unavailableMs: 31 * 60_000,
+      runTimeoutMs: 35 * 60_000,
+    });
+    expect(wire.refused).toBeGreaterThan(60);
+    expect(wire.booted).toBe(1);
+    expect(setupFailed).toEqual([]);
+    expect([...rows.values()].map((row) => row.status)).toEqual(["completed"]);
+  });
+
+  it("bounds sandbox starts when Max concurrent cases is omitted", async () => {
+    const { wire, setupFailed } = await runBrowserSuite({
+      cases: 101,
+      capacity: 101,
+      runsPerCase: 1,
+      holdMs: 1000,
+    });
+    expect(setupFailed).toEqual([]);
+    expect(wire).toEqual({ booted: 101, refused: 0, peak: 4 });
+  });
+
+  it("uses Max concurrent cases above four when capacity is available", async () => {
     const { rows, wire, setupFailed } = await runBrowserSuite({
+      capacity: 8,
+      maxConcurrentCases: 6,
       cases: 8,
       runsPerCase: 4,
       holdMs: 60_000,
@@ -1443,7 +1573,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(setupFailed.map((row) => row.error)).toEqual([]);
     expect(rows.size).toBe(32);
     expect(wire.booted).toBe(32);
-    expect(wire.peak).toBe(4);
+    expect(wire.peak).toBe(6);
     expect(wire.refused).toBe(0);
   });
 
@@ -1467,6 +1597,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     // `timed_out` and the backend's timeout sweep closes those cases' rows.
     const { rows, wire, setupFailed, finalize } = await runBrowserSuite({
       cases: 12,
+      maxConcurrentCases: 4,
       runsPerCase: 1,
       holdMs: 6 * 60_000,
       runTimeoutMs: 8 * 60_000,
@@ -1479,11 +1610,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(setupFailed).toEqual([]);
   });
 
-  it("falls back to the capacity retry when a released box stays counted", async () => {
-    // The documented limit: a lost release leaves three slots for four
-    // cases until the backend stops counting the box, so some of the fourth
-    // case's iterations exhaust the retry. Each iteration either gets a box
-    // or fails on capacity, nothing else.
+  it("waits past the old retry cap when a released box stays counted", async () => {
     const { rows, wire, setupFailed } = await runBrowserSuite({
       cases: 8,
       runsPerCase: 4,
@@ -1493,11 +1620,8 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(rows.size).toBe(32);
     expect(wire.refused).toBeGreaterThan(0);
     expect(wire.peak).toBe(4);
-    expect(setupFailed.length).toBeGreaterThan(0);
-    expect(wire.booted + setupFailed.length).toBe(32);
-    for (const row of setupFailed) {
-      expect(row.error).toMatch(/^Waiting on sandbox capacity:/);
-    }
+    expect(setupFailed).toHaveLength(0);
+    expect(wire.booted).toBe(rows.size);
   });
 });
 
@@ -1685,6 +1809,102 @@ describe("cancellation checker: deleted run", () => {
   });
 });
 
+describe("a hosted write that finishes after Cancel", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("records the stopped row with the write as uncertain, not a finished run", async () => {
+    const write = { toolCallId: "c1", toolName: "create_item", serverId: "srv-1" };
+    // The turn's write returns and the turn finishes before the worker's next
+    // poll: only the read before the verdict can learn the run was cancelled.
+    executeStepsMock.mockImplementation(async () => {
+      const { acc } = boxSpies.buildHostedStepHandlers.mock.calls.at(-1)![0];
+      const turn = acc.iterationCalls.turn();
+      turn.call({ ...write, input: {}, stepIndex: 0, promptIndex: 0 });
+      turn.result({ toolCallId: "c1", isError: false });
+      acc.toolsCalledByPrompt[0] = [
+        { toolName: "create_item", arguments: {}, toolCallId: "c1" },
+      ];
+      runStatus = "cancelled";
+      return {};
+    });
+    let runStatus = "running";
+    const snapshot = { title: "Case", query: "Hello", model: "gpt-5-mini", provider: "openai" };
+    const row: Record<string, any> = {
+      _id: "iter-1",
+      testCaseId: "case-1",
+      iterationNumber: 1,
+      testCaseSnapshot: snapshot,
+      status: "pending",
+      result: "pending",
+    };
+    const updates: Array<Record<string, any>> = [];
+    await runEvalSuiteWithAiSdk({
+      suiteId: "suite-1",
+      runId: "run-1",
+      recorder: {
+        startIteration: vi.fn(async () => row._id),
+        beginExecutionAttempt: vi.fn(async () => {}),
+        executionAttemptIdFor: (iterationId: string) => `attempt-${iterationId}`,
+        finishIteration: vi.fn(async (args) => Object.assign(row, args)),
+        finalize: vi.fn(async () => {}),
+      },
+      config: {
+        tests: [
+          {
+            ...snapshot,
+            runs: 1,
+            testCaseId: "case-1",
+            expectedToolCalls: [],
+            promptTurns: [{ id: "turn-1", prompt: "Hello", expectedToolCalls: [] }],
+          },
+        ],
+        environment: { servers: ["srv-1"] },
+      },
+      orgModelConfigTarget: { projectId: "project-1" },
+      modelApiKeys: { openai: "sk-test" },
+      convexClient: {
+        query: vi.fn(async (name) =>
+          name === "testSuites:getTestSuiteRunDetails"
+            ? { iterations: [row] }
+            : { status: runStatus },
+        ),
+        mutation: vi.fn(async () => ({})),
+        action: vi.fn(async (name, args) => {
+          if (name === "testSuites:updateTestIteration") updates.push(args);
+        }),
+      },
+      convexHttpUrl: "https://example.convex.site",
+      convexAuthToken: "token",
+      mcpClientManager: {
+        getToolsForAiSdk: vi.fn(async () => ({})),
+        listTools: vi.fn(async () => ({ tools: [] })),
+        getAllToolAnnotations: vi.fn(() => ({})),
+        hasCachedToolAnnotations: vi.fn(() => true),
+        getConnectionStatus: vi.fn(() => "connected"),
+        listServers: vi.fn(() => ["srv-1"]),
+        getAllToolsMetadata: vi.fn(() => ({})),
+        executeTool: vi.fn(),
+      },
+      executionBudgets: defaultEvalExecutionBudgets(),
+    } as any);
+
+    expect(row.status).not.toBe("completed");
+    expect(updates).toContainEqual(
+      expect.objectContaining({
+        status: "cancelled",
+        actualToolCalls: [
+          { toolName: "create_item", arguments: {}, toolCallId: "c1" },
+        ],
+        metadata: expect.objectContaining({
+          uncertainWrites: [write],
+        }),
+      }),
+    );
+  });
+});
+
 describe("max concurrent cases across one launch", () => {
   afterEach(() => {
     harnessBoxOptionsOverride.current = undefined;
@@ -1705,6 +1925,10 @@ describe("max concurrent cases across one launch", () => {
     jobKey?: (target: number) => string;
     /** Cancel one target's run this long after launch. */
     cancel?: { target: number; afterMs: number };
+    /** Iterations per case; one by default. */
+    runs?: number;
+    /** A suite that boots no box: a plain model run. */
+    noBox?: boolean;
   }) {
     vi.useFakeTimers();
     vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
@@ -1761,7 +1985,7 @@ describe("max concurrent cases across one launch", () => {
         query: "Open the page",
         model: "gpt-5-mini",
         provider: "openai",
-        runs: 1,
+        runs: args.runs ?? 1,
         testCaseId: `case-${index + 1}`,
         expectedToolCalls: [],
         promptTurns: [
@@ -1787,10 +2011,12 @@ describe("max concurrent cases across one launch", () => {
           }),
         },
         config: { tests, environment: { servers: ["srv-1"] } },
-        suiteHostConfig: {
-          builtInToolIds: ["browser"],
-          browserToolPolicy: { mode: "allow_all" },
-        },
+        suiteHostConfig: args.noBox
+          ? {}
+          : {
+              builtInToolIds: ["browser"],
+              browserToolPolicy: { mode: "allow_all" },
+            },
         orgModelConfigTarget: { projectId: "project-1" },
         modelApiKeys: { openai: "sk-test" },
         convexClient: {
@@ -1859,6 +2085,26 @@ describe("max concurrent cases across one launch", () => {
       "completed",
       "completed",
     ]);
+  });
+
+  it("runs a case's iterations one at a time by default", async () => {
+    const { active, started } = await runLaunch({ targets: 1, cases: 1, runs: 4, holdMs: 60_000, noBox: true });
+    expect(active.peak).toBe(1);
+    expect(started).toHaveLength(4);
+  });
+
+  it("runs a local case's iterations side by side up to the set limit", async () => {
+    vi.stubEnv("MCPJAM_EVAL_ITERATION_CONCURRENCY", "2");
+    const { active, started, finalized } = await runLaunch({ targets: 1, cases: 1, runs: 4, holdMs: 60_000, noBox: true });
+    expect(active.peak).toBe(2);
+    expect(started).toHaveLength(4);
+    expect(finalized.map((update) => update.status)).toEqual(["completed"]);
+  });
+
+  it("keeps a case that boots a box to one iteration at a time", async () => {
+    vi.stubEnv("MCPJAM_EVAL_ITERATION_CONCURRENCY", "2");
+    const { active } = await runLaunch({ targets: 1, cases: 1, runs: 3, holdMs: 60_000 });
+    expect(active.peak).toBe(1);
   });
 
   it("keeps separate launches on separate limits", async () => {

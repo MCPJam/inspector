@@ -2,7 +2,6 @@ import {
   OPENAI_ELICITATION_EXTENSION,
   type MCPClientManager,
 } from "@mcpjam/sdk";
-import { applyPluginExtensionsToClientCapabilities } from "@mcpjam/sdk/host-config/internal";
 import { installedFormClientCapabilities } from "../plugin-host/owned-legacy.js";
 import { ownedPluginFormSchema } from "../plugin-host/owned-mrtr.js";
 
@@ -10,10 +9,6 @@ type ManagedElicitationCapabilities = {
   clientCapabilities?: Record<string, unknown>;
   modernClientCapabilities?: Record<string, unknown>;
 };
-
-type PluginExtensions = Parameters<
-  typeof applyPluginExtensionsToClientCapabilities
->[1];
 
 type LegacyBinding = NonNullable<
   Parameters<typeof installedFormClientCapabilities>[1]["legacy"]
@@ -32,9 +27,13 @@ export function managedMrtrInputOptionsForServer(
   };
 }
 
+/**
+ * The client's presented capabilities (`resolveClientPresentation`) with the
+ * OpenAI form claims this turn's own handlers can answer, and no others.
+ */
 export function installManagedFormCapabilities(
   elicitation: ManagedElicitationCapabilities,
-  pluginExtensions: PluginExtensions | undefined,
+  forms: boolean | undefined,
   legacyBinding: LegacyBinding | undefined,
   mrtr: boolean,
 ) {
@@ -43,16 +42,7 @@ export function installManagedFormCapabilities(
     mrtr,
   };
   const install = (capabilities: Record<string, unknown> | undefined) =>
-    installedFormClientCapabilities(
-      capabilities && pluginExtensions
-        ? applyPluginExtensionsToClientCapabilities(
-            capabilities,
-            pluginExtensions,
-          )
-        : capabilities,
-      installedForms,
-      pluginExtensions?.capabilities.forms,
-    );
+    installedFormClientCapabilities(capabilities, installedForms, forms);
 
   return {
     clientCapabilities: install(elicitation.clientCapabilities),

@@ -93,7 +93,12 @@ const LOOP_CONTROLS: Record<
       note: "OpenCode does its own tool discovery.",
     },
   },
-  "claude-web": webClientControls("Claude web", "claude.ai"),
+  "claude-web": {
+    ...webClientControls("Claude web", "claude.ai"),
+    // Each new chat is set to the run's model in claude.ai's picker, and
+    // checked, before anything is sent.
+    modelId: ENFORCED,
+  },
   "chatgpt-web": webClientControls("ChatGPT web", "chatgpt.com"),
 };
 
@@ -226,6 +231,16 @@ export const HARNESS_DESCRIPTORS = {
 export function harnessSurfaceRefusal(id: Harness, surface: HarnessSurface): string | undefined {
   const unavailableOn: Partial<Record<HarnessSurface, string>> = HARNESS_DESCRIPTORS[id].unavailableOn;
   return unavailableOn[surface];
+}
+
+/**
+ * Whether Playground Raw can show the tool names this runtime sends on each
+ * model request. Only a brokered runtime's requests cross MCPJam's proxy or
+ * local gateway.
+ */
+export function capturesModelDispatch(id: string | null | undefined): boolean {
+  return !!id && Object.hasOwn(HARNESS_DESCRIPTORS, id) &&
+    HARNESS_DESCRIPTORS[id as Harness].modelAccess === "broker";
 }
 
 /** The runtimes that declare no exception for `surface`. */

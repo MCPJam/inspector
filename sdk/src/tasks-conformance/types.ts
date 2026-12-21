@@ -36,6 +36,16 @@ export const MCP_TASKS_CHECK_IDS = [
   "tasks-update-ack-shape",
   "tasks-ttl-integer-shape",
   "tasks-undeclared-capability-names-requirements",
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
+  "tasks-input-request-key-not-reused",
+  "tasks-input-request-key-one-request",
+  "tasks-input-request-keys-unique",
+  "tasks-input-requests-complete",
+  "tasks-listen-no-progress-or-log",
+  "tasks-partial-update-keeps-unanswered",
+  // Needs no task of its own: it asks about an id the server never issued.
+  "tasks-undeclared-unknown-task-rejected",
 ] as const;
 
 export type MCPTasksCheckId = (typeof MCP_TASKS_CHECK_IDS)[number];
@@ -53,6 +63,14 @@ export const MCP_TASKS_TOOL_CHECK_IDS = [
   "tasks-update-ack-shape",
   "tasks-ttl-integer-shape",
   "tasks-undeclared-capability-names-requirements",
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
+  "tasks-input-request-key-not-reused",
+  "tasks-input-request-key-one-request",
+  "tasks-input-request-keys-unique",
+  "tasks-input-requests-complete",
+  "tasks-listen-no-progress-or-log",
+  "tasks-partial-update-keeps-unanswered",
 ] as const satisfies readonly MCPTasksCheckId[];
 export type MCPTasksToolCheckId = (typeof MCP_TASKS_TOOL_CHECK_IDS)[number];
 export function isTasksToolCheck(id: string): id is MCPTasksToolCheckId {
@@ -65,6 +83,9 @@ export function taskCheckUsesInput(id: string): boolean {
     "tasks-status-payload-shape",
     "tasks-ttl-integer-shape",
     "tasks-update-ack-shape",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-keys-unique",
+    "tasks-partial-update-keeps-unanswered",
   ].includes(id);
 }
 export interface MCPTasksToolSetup {

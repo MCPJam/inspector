@@ -5,16 +5,11 @@ import {
   createHarnessInputHost,
   harnessElicitationModes,
 } from "../../utils/harness/input-host.js";
-import { isForwardingOrganization } from "../../utils/harness/forwarding/native-turn.js";
 import { qualifiedForwardingRuntime } from "../../utils/harness/forwarding/runtime-contract.js";
-import { nativeForwardingEnabled } from "../../utils/harness/harness-flags.js";
 import { hostedForwardingSurface } from "../../utils/harness/harness-mcp-plan.js";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
 import { chatTurnIsolatedServerIds } from "../../utils/plugin-server-isolation.js";
-import {
-  HOSTED_ELICITATION_VERSION,
-  HOSTED_HARNESS_INPUT_VERSION,
-} from "../../../shared/hosted-elicitation.js";
+import { HOSTED_ELICITATION_VERSION } from "../../../shared/hosted-elicitation.js";
 import { hasServiceCredential } from "../service-credential.js";
 import { PluginInvocationError } from "../plugin-host/invocation.js";
 import { describePluginError } from "../../../shared/plugin-diagnostics.js";
@@ -56,6 +51,7 @@ import {
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
 import {
+  resolveManagedHarnessInputGate,
   resolveManagedMrtrRouting,
   resolveTurnElicitationBridges,
 } from "./managed-elicitation.js";
@@ -92,6 +88,7 @@ import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
 import { resolvePluginExtensions } from "@mcpjam/sdk/host-config/internal";
+import { resolveClientPresentation } from "@/shared/client-presentation/resolve";
 import { resolveManagedTurnSetup } from "./managed-setup.js";
 import {
   installManagedFormCapabilities,
@@ -126,6 +123,7 @@ export async function prepareManagedConnections(args: {
     | "accessVersion"
     | "surface"
     | "hostId"
+    | "executionTarget"
     | "modelDefinition"
     | "turnMode"
     | "hostRuntimeConfig"
@@ -161,7 +159,6 @@ export async function prepareManagedConnections(args: {
     modelDefinition,
     turnMode,
     hostRuntimeConfig,
-    isHostAuthoritative,
     effectiveServerIds,
     effectiveServerNames,
     xaaPolicy,
@@ -179,13 +176,24 @@ export async function prepareManagedConnections(args: {
       )
     : undefined;
 
-  const { effectiveClientCapabilities, enabled: elicitationEnabled } =
-    resolveElicitationGate({
-      hostAuthoritative: isHostAuthoritative,
-      hostClientCapabilities: hostRuntimeConfig?.clientCapabilities,
-      bodyClientCapabilities: hostedBody.clientCapabilities,
-      clientVersion: hostedBody.hostedElicitationVersion,
-    });
+  const { hostedHarnessInput, playgroundFormConsumer, hostOwnsElicitation } =
+    resolveManagedHarnessInputGate(rawBody, args.setup, !!c.get("guestId"));
+  const {
+    effectiveClientCapabilities: turnCapabilities,
+    enabled: elicitationEnabled,
+  } = resolveElicitationGate({
+    hostAuthoritative: hostOwnsElicitation,
+    hostClientCapabilities: hostRuntimeConfig?.clientCapabilities,
+    bodyClientCapabilities: hostedBody.clientCapabilities,
+    clientVersion: hostedBody.hostedElicitationVersion,
+  });
+  // The client presents itself from its own profile. The gate picks only
+  // whether its saved copy or a direct turn's request carries its capabilities.
+  const presentation = resolveClientPresentation(
+    { ...hostRuntimeConfig, clientCapabilities: turnCapabilities },
+    turnMode === "recorded" ? "user-testing" : "playground",
+  );
+  const effectiveClientCapabilities = presentation.mcpCapabilities;
 
   // ── Tasks (`com.mcpjam/tasks`) ──────────────────────────────────────────
   // Read from the RESOLVED host, never the body. Same authority rule as the
@@ -299,17 +307,28 @@ export async function prepareManagedConnections(args: {
     hostDeclaresElicitation(managedElicitation.clientCapabilities)
       ? managedElicitation.collectorForServer
       : undefined;
-  const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
+  const inputHostId = hostOwnsElicitation ? hostRuntimeConfig?.hostId : hostId;
   const harnessInputModes = harnessElicitationModes(effectiveClientCapabilities);
+  const harnessAdapter = resolvedExecution.harness
+    ? getHarnessAdapter(resolvedExecution.harness)
+    : undefined;
+  const nativeOwnedInput = harnessAdapter && qualifiedForwardingRuntime(harnessAdapter)?.ownedInput === true;
+  const hostedInputTurn =
+    !!elicitationBridge &&
+    hostedHarnessInput &&
+    typeof inputHostId === "string" &&
+    hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget });
+  const playgroundForms =
+    hostedInputTurn &&
+    playgroundFormConsumer &&
+    !!convexBearer &&
+    harnessInputModes.includes("form");
   const harnessInput =
     elicitationBridge &&
-    resolvedExecution.harness &&
-    qualifiedForwardingRuntime(getHarnessAdapter(resolvedExecution.harness))?.ownedInput === true &&
-    rawBody.hostedHarnessInputVersion === HOSTED_HARNESS_INPUT_VERSION &&
-    nativeForwardingEnabled() &&
-    (turnRail === "hosted" || turnRail === "org") &&
-    typeof inputHostId === "string" &&
-    hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget })
+    harnessAdapter &&
+    hostedInputTurn &&
+    (nativeOwnedInput ||
+      (playgroundForms && resolvedExecution.harness === "opencode" && harnessAdapter.mcpDelivery === "mcpjam"))
       ? createHarnessInputHost({
           allowedServerIds: new Set(effectiveServerIds),
           modes: harnessInputModes,
@@ -537,7 +556,7 @@ export async function prepareManagedConnections(args: {
   const { clientCapabilities, modernClientCapabilities } =
     installManagedFormCapabilities(
       managedElicitation,
-      pluginExtensions,
+      pluginExtensions?.capabilities.forms,
       modelFormDispatch ? { binding: modelFormDispatch.handlers } : undefined,
       !!modelMrtr || !!pluginFormPlan?.inlineServerIds?.length,
     );
@@ -548,10 +567,7 @@ export async function prepareManagedConnections(args: {
         ? modelFormDispatch?.inlineCollectorForServer(serverId)
         : undefined,
     hosted: (serverId) => mrtrBridge?.mrtrInputCollectorForServer(serverId),
-    harness: (serverId, organizationId) =>
-      isForwardingOrganization(organizationId)
-        ? harnessInput?.collectMrtrForServer(serverId)
-        : undefined,
+    harness: (serverId) => harnessInput?.collectMrtrForServer(serverId),
     harnessUrlCapable: harnessInputModes.includes("url"),
     localForm: localMrtrCollector,
   });
@@ -677,7 +693,7 @@ export async function prepareManagedConnections(args: {
       : mrtrResumeRequest && later
         ? {
             toolCallId: mrtrResumeRequest.toolCallId,
-            resolve: (emit) =>
+            resolve: (emit, run) =>
               resolveMrtrChatResume({
                 manager,
                 bearer: later,
@@ -694,6 +710,7 @@ export async function prepareManagedConnections(args: {
                   ? { modelVisibleMcpToolResults }
                   : {}),
                 emit,
+                ...(run?.paused ? { onPause: run.paused } : {}),
               }),
           }
         : undefined;
@@ -747,7 +764,8 @@ export async function prepareManagedConnections(args: {
 
   return {
     tasksSeam,
-    harnessOwnedInput: !!harnessInput,
+    harnessOwnedInput: !!harnessInput && nativeOwnedInput === true,
+    playgroundProxyForms: playgroundForms && resolvedExecution.harness === "claude-code",
     scopeStepUpResumeRequest,
     scopeStepUpCancelRequest,
     scopeStepUpEnabled,
@@ -770,5 +788,6 @@ export async function prepareManagedConnections(args: {
     validatedAppTools,
     validatedPageTools,
     validatedWidgetModelContext,
+    presentation,
   };
 }

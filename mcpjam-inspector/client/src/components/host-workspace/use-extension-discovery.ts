@@ -28,10 +28,13 @@ export interface DiscoveredServer {
   name?: string;
 }
 
+export const STDIO_APPROVAL_REQUIRED = "STDIO_COMMAND_APPROVAL_REQUIRED";
+type DiscoveryError = boolean | typeof STDIO_APPROVAL_REQUIRED;
+
 export interface ExtensionDiscovery {
   entries: Record<string, ThreadAppDeclaration[]>;
   servers: Record<string, DiscoveredServer>;
-  errors: Record<string, boolean>;
+  errors: Record<string, DiscoveryError>;
   /** Bumped per server each time a fresh read lands after the first. */
   revisions: Record<string, number>;
   retry: (serverId: string) => Promise<void>;
@@ -58,7 +61,7 @@ export function useExtensionDiscovery(
     api: ThreadAppApi | null;
     entries: Record<string, ThreadAppDeclaration[]>;
     servers: Record<string, DiscoveredServer>;
-    errors: Record<string, boolean>;
+    errors: Record<string, DiscoveryError>;
     revisions: Record<string, number>;
   }>({ api: null, entries: {}, servers: {}, errors: {}, revisions: {} });
   const owner = useRef<AbortController | null>(null);
@@ -108,10 +111,12 @@ export function useExtensionDiscovery(
         );
       } catch (error) {
         if (signal.aborted || owner.current !== discovery) return;
+        const refusal = error instanceof ThreadAppError && error.fromHost &&
+          error.code === STDIO_APPROVAL_REQUIRED ? STDIO_APPROVAL_REQUIRED : true;
         setState((old) =>
           old.api !== current
             ? old
-            : { ...old, errors: { ...old.errors, [serverId]: true } },
+            : { ...old, errors: { ...old.errors, [serverId]: refusal } },
         );
         const server = serversRef.current.find(
           (item) => item.serverId === serverId,

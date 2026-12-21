@@ -6,18 +6,23 @@ import {
 } from "@/lib/host-config-field-schema";
 import type { HostListItem } from "@/hooks/useClients";
 import { getSupportLevel, isSupportField } from "./support-level";
+import { CANIUSE_EXTENSION_ROWS } from "./caniuse-extension-probes";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 
 export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
-  // Ranked order for the caniuse chip row. Grouped by vendor — the two
-  // Anthropic siblings follow Claude, Codex follows ChatGPT — with VS Code and
-  // Slackbot pinned rightmost in that order.
+  // Ranked order for the caniuse chip row. Grouped by vendor — the Anthropic
+  // siblings follow Claude, the ChatGPT phone apps and Codex follow ChatGPT —
+  // with VS Code and Slackbot pinned rightmost in that order.
   //
   // FLAG_GATED_HOST_IDS controls which presets can offer a verify link.
   "preset:claude",
   "preset:claude-desktop",
+  "preset:claude-ios",
+  "preset:claude-android",
   "preset:claude-code",
   "preset:chatgpt",
+  "preset:chatgpt-ios",
+  "preset:chatgpt-android",
   "preset:codex",
   "preset:codex-cli",
   "preset:copilot",
@@ -60,8 +65,11 @@ export interface CaniuseCapability {
   field: HostConfigFieldDef;
 }
 
-/** A public capability page can say "not yet measured" without treating it as a failure. */
-export type CaniuseSupportLevel = SupportLevel | "unknown";
+/**
+ * A public capability page's level. `untested` lets it say "not yet measured"
+ * without treating it as a failure; it is the same level the chips use.
+ */
+export type CaniuseSupportLevel = SupportLevel;
 
 function toKebab(input: string): string {
   return input
@@ -72,6 +80,12 @@ function toKebab(input: string): string {
 }
 
 function slugForField(field: HostConfigFieldDef): string {
+  // Preserve links published before the two visibility directions had labels.
+  if (field.id === "respectToolVisibility") return "respect-tool-visibility";
+  // Keep links stable when the two directions get new display labels.
+  if (field.id === "appsCap.updateModelContext") return "mcp-apps-update-model-context";
+  if (field.id === "appsCap.contextDelivery") return "mcp-apps-context-delivery";
+  if (field.id === "appsCap.serverResourcesList") return "mcp-apps-widget-resource-listing";
   if (field.id.startsWith("capabilities.")) {
     return toKebab(field.id.replace(/^capabilities\./, ""));
   }
@@ -143,8 +157,7 @@ export const CLIENT_COMPARE_FIELDS: ReadonlyArray<HostConfigFieldDef> =
  * A row whose every column reads "Not yet tested" answers nothing — it
  * advertises a question we have not asked yet. Fields added ahead of their
  * measurements therefore stay hidden until the first real host value lands,
- * and appear on their own the moment one does. No allowlist to maintain: the
- * data decides.
+ * and appear on their own the moment one does.
  *
  * Only public presets (Claude, ChatGPT, Copilot, Cursor, Slack, VS Code) reach
  * these surfaces, so "a host that is not MCPJam" holds by construction — the
@@ -159,12 +172,15 @@ export function caniuseFieldHasPresetData(
   );
 }
 
-/** {@link PUBLIC_CAN_I_USE_FIELDS} minus the rows nobody has measured yet. */
+/** Keep both directions of visibility and context visible before measurements arrive. */
 export function publicCaniuseFieldsWithData(
   subjects: Record<string, HostComparisonSubject>,
 ): ReadonlyArray<HostConfigFieldDef> {
-  return PUBLIC_CAN_I_USE_FIELDS.filter((field) =>
-    caniuseFieldHasPresetData(field, subjects),
+  return PUBLIC_CAN_I_USE_FIELDS.filter(
+    (field) =>
+      field.id === "blockModelOnlyCalls" ||
+      field.id === "appsCap.contextDelivery" ||
+      caniuseFieldHasPresetData(field, subjects),
   );
 }
 
@@ -178,26 +194,29 @@ export function clientCompareFieldsWithData(
   );
 }
 
-export const CANIUSE_TASKS: CaniuseCapability = {
-  slug: "mcp-tasks",
-  field: {
-    id: "mcpTasks",
-    section: "protocol",
-    subsection: "Extensions",
-    label: "MCP Tasks",
-    path: "clientCapabilities.tasks",
-    description: "Run long-lived MCP operations and check their progress.",
-    kind: { kind: "string" },
-    read: () => undefined,
-  },
-};
+/**
+ * The MCP extension rows (Tasks, Skills over MCP, Events, Client Credentials).
+ * Always listed, even before any client is probed: an untested row is the
+ * point of the page until the probes run, and every cell says so.
+ */
+export const CANIUSE_EXTENSIONS: ReadonlyArray<CaniuseCapability> =
+  CANIUSE_EXTENSION_ROWS;
+
+// Only the public pages consolidate these rows. Signed-in Compare still
+// exposes the underlying client settings.
+const replacements = new Map<string, CaniuseCapability>();
+for (const row of CANIUSE_EXTENSION_ROWS) {
+  if (row.replacesFieldId) replacements.set(row.replacesFieldId, row);
+}
 
 export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> = [
-  ...PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
-    slug: slugForField(field),
-    field,
-  })),
-  CANIUSE_TASKS,
+  ...PUBLIC_CAN_I_USE_FIELDS.filter((field) => !replacements.has(field.id)).map(
+    (field) => ({
+      slug: slugForField(field),
+      field,
+    }),
+  ),
+  ...CANIUSE_EXTENSIONS,
 ];
 
 const capabilitiesBySlug = new Map<string, CaniuseCapability>();
@@ -213,17 +232,41 @@ for (const capability of CANIUSE_CAPABILITIES) {
   capabilitiesByFieldId.set(capability.field.id, capability);
 }
 
+// Old links (`/capabilities/event-delivery`, `/capabilities/skills-extension`)
+// keep working: they resolve to the probe row that replaced them.
+for (const field of PUBLIC_CAN_I_USE_FIELDS) {
+  const replacement = replacements.get(field.id);
+  if (!replacement) continue;
+  const slug = slugForField(field);
+  if (!capabilitiesBySlug.has(slug)) capabilitiesBySlug.set(slug, replacement);
+  capabilitiesByFieldId.set(field.id, replacement);
+}
+
 export function getCaniuseCapabilityBySlug(
   slug: string | null | undefined,
 ): CaniuseCapability | null {
-  if (!slug) return null;
-  return capabilitiesBySlug.get(slug) ?? null;
+  return slug ? capabilitiesBySlug.get(slug) ?? null : null;
 }
 
 export function getCaniuseCapabilityForField(
   field: HostConfigFieldDef,
 ): CaniuseCapability | null {
   return capabilitiesByFieldId.get(field.id) ?? null;
+}
+
+/**
+ * Every row the public caniuse.dev pages list: the measured host-config rows,
+ * minus those an extension probe row replaces, then the extension rows.
+ */
+export function caniuseFieldsWithData(
+  subjects: Record<string, HostComparisonSubject>,
+): ReadonlyArray<HostConfigFieldDef> {
+  return [
+    ...publicCaniuseFieldsWithData(subjects).filter(
+      (field) => !replacements.has(field.id),
+    ),
+    ...CANIUSE_EXTENSIONS.map(({ field }) => field),
+  ];
 }
 
 export function buildCaniuseCapabilityPath(slug: string): string {
@@ -254,7 +297,8 @@ export function getCaniuseSupportLevel(
   if (
     (field.id.startsWith("toolResult.") ||
       field.id.startsWith("sandbox.browserStorage.") ||
-      field.id === "sandbox.sameOriginAppIframe" ||
+      field.id === "blockModelOnlyCalls" ||
+      YES_NO_FIELD_IDS.has(field.id) ||
       field.id.startsWith("toolListChanged.") ||
       // Enum rather than boolean, so it resolves to "neutral" rather than
       // undefined when unset — and "neutral" renders as "Not supported".
@@ -281,7 +325,7 @@ export function getCaniuseSupportLevel(
       field.id.startsWith("mcpToolResultImageRendering")) &&
     field.read(config) === undefined
   ) {
-    return "unknown";
+    return "untested";
   }
   const level = getSupportLevel(field, config);
   if (level !== null) return level;
@@ -290,19 +334,25 @@ export function getCaniuseSupportLevel(
   if (field.kind.kind === "boolean" && field.read(config) === undefined) {
     return "neutral";
   }
-  return "unknown";
+  return "untested";
 }
 
 // Rows that describe a sandboxing choice rather than a feature a client can
 // lack, so a measured `false` reads "No" instead of "Not supported".
 const YES_NO_FIELD_IDS: ReadonlySet<string> = new Set([
   "sandbox.sameOriginAppIframe",
+  "sandbox.doubleIframed",
 ]);
 
 export function getCaniuseSupportLabel(
   level: CaniuseSupportLevel,
   fieldId?: string,
 ): string {
+  if (fieldId?.startsWith("appsCap.messageContent.")) {
+    if (level === "supported") return "Declared";
+    if (level === "untested") return "Unverified";
+    return "Undeclared";
+  }
   if (fieldId !== undefined && YES_NO_FIELD_IDS.has(fieldId)) {
     if (level === "supported") return "Yes";
     if (level === "neutral" || level === "unsupported") return "No";
@@ -315,7 +365,9 @@ export function getCaniuseSupportLabel(
     case "neutral":
     case "unsupported":
       return "Not supported";
-    case "unknown":
+    case "beta":
+      return "Beta";
+    case "untested":
       return "Not yet tested";
   }
 }

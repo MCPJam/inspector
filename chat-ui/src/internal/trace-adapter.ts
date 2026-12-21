@@ -23,6 +23,10 @@ import { getToolServerId } from "./tool-server";
 import type { TraceDisplayMode } from "./trace-display";
 import { detectUIType, getUIResourceUri, UIType } from "./widget-detection";
 import {
+  traceToolOriginMetadata,
+  traceToolOriginServerId,
+} from "./trace-tool-origin";
+import {
   readToolResultMeta,
   readToolResultServerId,
 } from "./tool-result-utils";
@@ -225,6 +229,9 @@ export interface AdaptedTraceResult {
 }
 
 type ToolResultDisplay = "sibling-text" | "attached-to-tool" | "tool-card";
+type ToolResultDisplayPolicy =
+  | ToolResultDisplay
+  | ((toolCallId: string) => ToolResultDisplay);
 type TraceDisplayAttachment =
   | { kind: "text"; text: string; mode: "markdown" }
   | {
@@ -582,6 +589,7 @@ function shouldAttemptWidgetReplay(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   widgetSnapshotMap: Map<string, TraceWidgetSnapshot>;
+  originServerId?: string;
 }) {
   const snapshot = params.widgetSnapshotMap.get(params.toolCallId);
   const streamedToolMetadata = readToolResultMeta(params.rawToolOutput);
@@ -596,7 +604,8 @@ function shouldAttemptWidgetReplay(params: {
   const effectiveServerId =
     snapshot?.serverId ??
     getToolServerId(params.toolName, params.toolServerMap) ??
-    readToolResultServerId(params.rawToolOutput);
+    readToolResultServerId(params.rawToolOutput) ??
+    params.originServerId;
   const effectiveResourceUri =
     snapshot?.resourceUri ??
     getUIResourceUri(effectiveUiType, effectiveToolMetadata);
@@ -700,7 +709,7 @@ function buildToolParts(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
-  toolResultDisplay: ToolResultDisplay;
+  toolResultDisplay: ToolResultDisplayPolicy;
 }): UIMessage["parts"] {
   const toolName = getToolName(params.toolCall);
   const toolInput = getToolInput(params.toolCall);
@@ -708,6 +717,9 @@ function buildToolParts(params: {
     params.toolCall.toolCallId ??
     params.matchedResult?.toolCallId ??
     buildSyntheticToolCallId(params.messageIndex, params.partIndex, toolName);
+  const toolResultDisplay = typeof params.toolResultDisplay === "function"
+    ? params.toolResultDisplay(toolCallId)
+    : params.toolResultDisplay;
   const rawToolOutput = getToolResultPayload(
     params.matchedResult ?? params.toolCall,
   );
@@ -720,6 +732,10 @@ function buildToolParts(params: {
   const effectiveToolMeta =
     snapshot?.toolMetadata ?? liveToolMetadata ?? streamedToolMeta;
   const widgetUiType = detectUIType(effectiveToolMeta, rawToolOutput);
+  const originServerId = traceToolOriginServerId(
+    params.toolCall,
+    params.matchedResult,
+  );
   const canReplayWidget =
     !isError &&
     !!params.matchedResult &&
@@ -731,6 +747,7 @@ function buildToolParts(params: {
       toolServerMap: params.toolServerMap,
       connectedServerIds: params.connectedServerIds,
       widgetSnapshotMap: params.widgetSnapshotMap,
+      originServerId,
     });
 
   let adaptedOutput = rawToolOutput;
@@ -758,7 +775,7 @@ function buildToolParts(params: {
   }
 
   const traceDisplayAttachment =
-    params.toolResultDisplay !== "tool-card" && !isError && params.matchedResult
+    toolResultDisplay !== "tool-card" && !isError && params.matchedResult
       ? getTraceDisplayAttachment({
           displayedOutput,
           adaptedOutput,
@@ -796,16 +813,17 @@ function buildToolParts(params: {
           input: toolInput,
         };
   if (
-    params.toolResultDisplay === "attached-to-tool" &&
+    toolResultDisplay === "attached-to-tool" &&
     traceDisplayAttachment
   ) {
     toolPart.traceDisplayText = traceDisplayAttachment.text;
     toolPart.traceDisplayMode = traceDisplayAttachment.mode;
   }
+  Object.assign(toolPart, traceToolOriginMetadata(originServerId));
   parts.push(toolPart);
 
   if (isError) {
-    if (params.toolResultDisplay !== "tool-card") {
+    if (toolResultDisplay !== "tool-card") {
       parts.push({
         type: "text",
         text: `Tool error: ${errorText}`,
@@ -819,8 +837,8 @@ function buildToolParts(params: {
   }
 
   if (
-    params.toolResultDisplay === "attached-to-tool" ||
-    params.toolResultDisplay === "tool-card"
+    toolResultDisplay === "attached-to-tool" ||
+    toolResultDisplay === "tool-card"
   ) {
     return parts;
   }
@@ -865,7 +883,7 @@ function buildAssistantMessage(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
-  toolResultDisplay: ToolResultDisplay;
+  toolResultDisplay: ToolResultDisplayPolicy;
   internalScreenshotToolCallIds?: ReadonlySet<string>;
 }): { message: AdaptedUiMessage; extraMessages: AdaptedUiMessage[] } {
   const assistantParts = normalizeMessageContent(params.message);
@@ -1038,7 +1056,7 @@ function buildOrphanToolMessages(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
-  toolResultDisplay: ToolResultDisplay;
+  toolResultDisplay: ToolResultDisplayPolicy;
   internalScreenshotToolCallIds?: ReadonlySet<string>;
 }) {
   return params.toolMessages.flatMap((message, messageOffset) =>
@@ -1103,7 +1121,7 @@ export function adaptTraceToUiMessages(params: {
   toolsMetadata?: Record<string, Record<string, any>>;
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
-  toolResultDisplay?: ToolResultDisplay;
+  toolResultDisplay?: ToolResultDisplayPolicy;
   internalScreenshotToolCallIds?: ReadonlySet<string>;
 }): AdaptedTraceResult {
   const { messages, widgetSnapshots } = resolveTraceMessages(params.trace);

@@ -56,7 +56,8 @@ export interface WebClientEnvironment {
     webAccountId: string;
     serverId: string;
     auth: WebConnectorAuth;
-  }): Promise<{ connectorId: string }>;
+    /** `auth` when it differs from what was asked: a local connector is always `capability`. */
+  }): Promise<{ connectorId: string; auth?: WebConnectorAuth }>;
   /**
    * A browser on the account's profile, kept to `sites`. Closed by the turn.
    * A wait for a profile another turn has open ends when `signal` stops the run.
@@ -81,6 +82,7 @@ export interface WebClientEnvironment {
    * call that lands on another replica still finds its turn.
    */
   turnGate?: {
+    frontDesk?: import("./front-desk.js").FrontDesk;
     open(window: { connectorId: string; runId: string; turnId: string }): Promise<void>;
     close(turnId: string): Promise<void>;
   };

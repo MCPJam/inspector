@@ -1,3 +1,4 @@
+import { swarmApprovalEvidence, type SwarmApprovalEvidence } from "./swarm-approval-evidence";
 import type { PluginWorkspaceRecording } from "./plugin-workspace-recording";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
@@ -10,6 +11,9 @@ import {
 } from "@mcpjam/sdk/browser";
 import { parseSpanCallId } from "./span-call-id";
 import type { ToolSkillSpanField } from "./tool-skill";
+import { harnessFirstRequestZ, type HarnessModelRequestReceipt } from "./harness-model-request";
+
+export { createOffsetInterval, msOffsetFromRunStart, normalizeSpanInterval } from "./eval-trace-timing";
 
 /** Persisted eval trace span categories (Convex: use the same literals in traceSpanValidator). */
 export type EvalTraceSpanCategory =
@@ -36,6 +40,7 @@ export type EvalTraceSpan = {
   connectionId?: string;
   modelId?: string;
   inputTokens?: number;
+  harnessFirstRequest?: HarnessModelRequestReceipt | null;
   outputTokens?: number;
   totalTokens?: number;
   /**
@@ -66,6 +71,13 @@ export type EvalTraceSpan = {
   responseTimestamp?: string;
   /** Time to first streamed chunk, ms. OTel `gen_ai.response.time_to_first_chunk` (seconds — export as ttfcMs/1000). Undefined on non-streaming paths; advisory only. */
   ttfcMs?: number;
+  /** Compatibility renames for the tools offered on this model call. */
+  toolRenames?: Array<{
+    originalName: string;
+    modelName: string;
+    registeredName?: string;
+    reasons?: string[];
+  }>;
   // ── MCP error metadata (tool spans) ──
   /**
    * The JSON-RPC code a failed `tools/call` raised (negative integer), the
@@ -107,7 +119,11 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
-} & McpCallSpanFields &
+  /** MCPJam refused the call because no one could approve it: not the server's answer. */
+  clientDenial?: "refused";
+  /** Inspector recorded a client refusal at the approval gate. */
+  clientRefused?: true;
+} & SwarmApprovalEvidence & McpCallSpanFields &
   ToolSkillSpanField;
 
 /**
@@ -304,12 +320,15 @@ export type EvalTraceBrowserAction =
   | "wait";
 
 export type EvalTraceBrowserStepNote =
-  "no_rendered_widget" | "step_budget_exceeded" | "screenshot_budget_exceeded";
+  "no_rendered_widget" | "step_budget_exceeded" | "screenshot_budget_exceeded" | "outside_app";
 
+// `outside_app` (the run page refused a model action outside its App) is accepted by
+// the backend from HARN-266's backend PR, MCPJam/mcpjam-backend#3762, which ships first.
 const EVAL_TRACE_BROWSER_STEP_NOTES: ReadonlySet<string> = new Set([
   "no_rendered_widget",
   "step_budget_exceeded",
   "screenshot_budget_exceeded",
+  "outside_app",
 ]);
 
 /**
@@ -545,10 +564,11 @@ export type EvalTraceBrowserInteractionStepView = {
  * `source` says which recorder made it, because the two differ in ways a
  * reader can see: the widget harness records the local Chromium context to a
  * `.webm`, the hosted daemon grabs the whole X display to an MP4 at a fixed
- * rate.
+ * rate, and a web client eval records the vendor's own window (Claude web,
+ * ChatGPT web) from a CDP screencast to a variable-rate MP4.
  */
 export type EvalTraceVideoMeta = {
-  source: "hosted" | "widget";
+  source: "hosted" | "widget" | "vendor";
   /** Frames per second the recorder was asked for (not the written rate). */
   fps?: number;
   durationMs?: number;
@@ -595,6 +615,7 @@ export const evalTraceSpanZ = z.object({
   connectionId: z.string().optional(),
   modelId: z.string().optional(),
   inputTokens: z.number().optional(),
+  harnessFirstRequest: harnessFirstRequestZ,
   outputTokens: z.number().optional(),
   totalTokens: z.number().optional(),
   // A malformed cost is dropped and the span kept: hydration drops spans that
@@ -610,8 +631,28 @@ export const evalTraceSpanZ = z.object({
   responseId: z.string().optional(),
   responseTimestamp: z.string().optional(),
   ttfcMs: z.number().optional(),
+  toolRenames: z.array(z.object({
+    originalName: z.string(),
+    modelName: z.string(),
+    registeredName: z.string().optional(),
+    reasons: z.array(z.string()).optional(),
+  })).optional(),
   // MCP server-contract metadata (tool spans).
   mcpErrorCode: z.number().optional(),
+  // Kept so the timeline can leave out a resumed call's row; a malformed one
+  // is dropped and the span kept.
+  pause: z
+    .object({
+      reason: z.enum(["approval", "question", "sign_in", "scope_step_up"]),
+      paused: z.literal(true).optional(),
+      resumed: z.literal(true).optional(),
+      waitMs: z.number().optional(),
+    })
+    .optional()
+    .catch(undefined),
+  clientDenial: z.literal("refused").optional().catch(undefined),
+  ...swarmApprovalEvidence.shape,
+  clientRefused: z.literal(true).optional().catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z
     .union([
@@ -696,7 +737,7 @@ const evalTraceWidgetSnapshotZ = z.object({
 });
 
 export const evalTraceVideoMetaZ = z.object({
-  source: z.enum(["hosted", "widget"]),
+  source: z.enum(["hosted", "widget", "vendor"]),
   fps: z.number().optional(),
   durationMs: z.number().optional(),
   distinctFrames: z.number().optional(),
@@ -712,32 +753,6 @@ export const evalTraceBlobV1Z = z.object({
   videoBlobId: z.string().optional(),
   videoMeta: evalTraceVideoMetaZ.optional(),
 });
-
-export function msOffsetFromRunStart(
-  runStartedAt: number,
-  absoluteMs: number,
-): number {
-  return absoluteMs - runStartedAt;
-}
-
-export function normalizeSpanInterval(
-  startMs: number,
-  endMs: number,
-): { startMs: number; endMs: number } {
-  if (endMs <= startMs) return { startMs, endMs: startMs + 1 };
-  return { startMs, endMs };
-}
-
-export function createOffsetInterval(
-  runStartedAt: number,
-  startAbs: number,
-  endAbs: number,
-): { startMs: number; endMs: number } {
-  return normalizeSpanInterval(
-    msOffsetFromRunStart(runStartedAt, startAbs),
-    msOffsetFromRunStart(runStartedAt, endAbs),
-  );
-}
 
 function messageDedupeKey(message: ModelMessage): string {
   const id = (message as { id?: string }).id;

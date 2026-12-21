@@ -95,8 +95,10 @@ feature PRs.
 
 ## UI and generated files
 
-- Read DESIGN.md before UI work. Use `@mcpjam/design-system/*` primitives and
-  role tokens, except for the documented chat-ui trace palette.
+- Before editing or reviewing UI, read [DESIGN.md](DESIGN.md) and check the
+  matching Storybook pattern. Use `@mcpjam/design-system/*` primitives and role
+  tokens, except for the documented chat-ui trace palette. Put new surface
+  styles in a shared primitive or variant and use it from the feature.
 - Edit colors in `design-system/src/tokens.css`, then run `npm run design:sync`,
   `npm run design:check`, and `npm run design:lint`. Never edit generated mirrors.
 
@@ -106,6 +108,33 @@ Use `.github/pull_request_template.md`. User-visible changes to releasable
 packages need a changeset. Run `npm run slop:size` before opening a PR; base a
 stacked PR on the branch below it and add `-- --base <branch below>`.
 Read `.agents/skills/` workflows only when relevant to the task.
+
+### PR approvals
+
+When checks pass and only human approval remains, ask in
+`#pr-approvals`.
+Use **one thread per task** across both repos. Check the task for a thread
+link and search the channel by task key. If no thread exists, start one
+with the task key, what changed and why. Save the link on the task.
+When several agents share a task, designate one creator in Kestral before
+posting. Only that agent starts the thread.
+
+Reply there with full GitHub PR URLs in plain text. Skip PRs already
+awaiting review for the same commit. Keep drafts, progress reports, CI
+failures and merge notices out of the channel. Confirm the approval app's
+channel list shows a button for missing reviews. If it doesn't, report
+the blocker rather than sending reviewers outside the app.
+
+You may merge your own PR once all required checks pass and GitHub records
+all required approvals from independent human reviewers on the current
+commit. Slack replies and reactions don't count. Pin the merge to the
+reviewed SHA (`gh pr merge <pr> --squash --match-head-commit <sha>`).
+After any head or base change, recheck effective review IDs and their
+commit IDs, dismissals, feedback, checks and branch rules. Count an
+independent approval GitHub preserves and maps to the current head on
+stack retarget. Don't apply a timestamp cutoff or ask again for an
+approved head. Request only missing approvals in the same thread.
+Never self-approve or bypass branch protections.
 
 ## Releases and deploys
 

@@ -8,6 +8,7 @@ import {
   serveMultiPageFixtureOnPort,
   type ServedMultiPageFixture,
 } from "./support/multi-page-fixture.js";
+import { servePolicyTargetFixture } from "./support/policy-target-fixture.js";
 import { getWireField } from "./support/raw-capture.js";
 
 /**
@@ -59,6 +60,64 @@ describe("first-page-only pagination (firstPageOnly: true)", () => {
     served!.exchanges.filter(
       (e) => getWireField(e.request.json, "method") === "tools/call"
     );
+
+  it("refreshes a complete catalog per concurrent restricted call", async () => {
+    const server = await servePolicyTargetFixture({
+      listDelaysMs: [0, 0, 40, 30, 20, 10],
+    });
+    const client = new MCPClientManager();
+    try {
+      await client.connectToServer("fixture", { url: server.url });
+      const approved = await client.listTools("fixture");
+      const seen: string[] = [];
+      client.restrictToolCalls((id, name, version, catalog) => {
+        expect(id).toBe("fixture");
+        expect(version).toBe("1.0.0");
+        expect(catalog.tools).toEqual(approved.tools);
+        expect(name).toBe("read_note");
+        seen.push(name);
+      });
+      const lists = () => server.methods.filter((m) => m === "tools/list").length;
+      await client.executeTool("fixture", "read_note", { id: "single" });
+      expect(server.calls.read_note).toBe(1);
+      expect(seen).toHaveLength(1);
+      const before = lists();
+      const results = await Promise.allSettled(
+        ["A", "B", "C", "D"].map((id) =>
+          client.executeTool("fixture", "read_note", { id })
+        )
+      );
+      expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+      expect(seen).toHaveLength(5);
+      expect(lists() - before).toBeGreaterThanOrEqual(4);
+      expect(server.calls.read_note).toBe(5);
+    } finally {
+      await client.disconnectAllServers();
+      await server.close();
+    }
+  });
+
+  it("checks every page on each restricted invocation and stops before tools/call", async () => {
+    const { manager } = await connect({});
+    const seen: number[] = [];
+    manager.restrictToolCalls((_server, name, _version, catalog) => {
+      seen.push(catalog.tools.length);
+      if (name !== "tool-0") throw new Error("Not approved");
+    });
+    await manager.executeTool("fixture", "tool-0", { message: "hi" });
+    const before = listRequests("tools/list").length;
+    await expect(manager.executeTool("fixture", "tool-4", {})).rejects.toThrow("Not approved");
+    expect(seen).toEqual([12, 12]);
+    expect(listRequests("tools/list").length - before).toBeGreaterThan(1);
+    expect(toolCalls()).toHaveLength(1);
+  });
+
+  it("does not invoke a restricted tool from a truncated catalog", async () => {
+    const { manager } = await connect({ firstPageOnly: true });
+    manager.restrictToolCalls(() => {});
+    await expect(manager.executeTool("fixture", "tool-0", {})).rejects.toThrow("complete tool catalog");
+    expect(toolCalls()).toHaveLength(0);
+  });
 
   it("returns only page one and stops requesting further pages", async () => {
     const { manager } = await connect({ firstPageOnly: true });

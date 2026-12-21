@@ -34,6 +34,11 @@ import {
   isOrgKeyPolicyRefusalCode,
 } from "./ai-execution-refusal.js";
 import { describeAiRefusal } from "./ai-refusal-copy.js";
+import {
+  describeMcpQueueWait,
+  isMcpQueueWaitExhausted,
+  MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+} from "./mcp-queue-wait.js";
 
 /** Matches the `SwarmAgentError` message envelope the runner throws. */
 const AGENT_ERROR_ENVELOPE =
@@ -472,6 +477,14 @@ export function humanizeSwarmAttemptError(
         "The runner stopped reporting progress, so this run was marked interrupted. Sessions may have run before the interruption; inspect their saved traces. The reason contact was lost was not recorded.",
     };
   }
+  if (errorCode === "persona_approval_unavailable") {
+    return {
+      code: errorCode,
+      hasUserFacingMessage: true,
+      message:
+        "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
+    };
+  }
   if (errorCode && isOrgKeyPolicyRefusalCode(errorCode)) {
     return orgKeyPolicyRefusalInfo(errorCode);
   }
@@ -514,6 +527,16 @@ export function humanizeSwarmAttemptError(
       hasUserFacingMessage: true,
       message:
         "MCPJam could not reserve spending capacity because concurrent requests kept changing it. This is an internal execution failure. Retry this attempt.",
+    };
+  }
+  if (
+    errorCode === MCP_QUEUE_WAIT_EXHAUSTED_CODE ||
+    isMcpQueueWaitExhausted(input)
+  ) {
+    return {
+      code: MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+      hasUserFacingMessage: true,
+      message: describeMcpQueueWait(input).message,
     };
   }
   if (isXaaConnectFailureReason(errorCode)) {

@@ -10,6 +10,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import {
   Collapsible,
   CollapsibleContent,
@@ -35,31 +36,17 @@ import {
   type RunCompareStatus,
 } from "./run-compare-lanes-model";
 
-/**
- * A RESULT, not a gate verdict — same palette as the run list's own badge so
- * one run does not wear two different colours on two screens. Amber covers
- * everything still in motion or undecided; red is reserved for a real failure.
- * (Extracting one shared badge is a follow-up, not this change.)
- */
 const RESULT_PILL: Record<
   RunCompareStatus,
-  { label: string; className: string }
+  { label: string; tone: React.ComponentProps<typeof ResultBadge>["tone"] }
 > = {
-  passed: { label: "Passed", className: "bg-success/15 text-foreground" },
-  failed: { label: "Failed", className: "bg-destructive/10 text-destructive" },
-  inconclusive: {
-    label: "Inconclusive",
-    className: "bg-warning/15 text-foreground",
-  },
-  timed_out: { label: "Timed out", className: "bg-warning/15 text-foreground" },
-  running: { label: "Running", className: "bg-warning/15 text-foreground" },
-  // Finished, but nothing judged it — a run older than the `result` field.
-  // Neutral rather than dimmed: it ran, it just carries no verdict.
-  completed: { label: "Completed", className: "bg-muted text-foreground" },
-  cancelled: {
-    label: "Cancelled",
-    className: "bg-muted text-muted-foreground",
-  },
+  passed: { label: "Passed", tone: "passed" },
+  failed: { label: "Failed", tone: "failed" },
+  inconclusive: { label: "Inconclusive", tone: "warning" },
+  timed_out: { label: "Timed out", tone: "warning" },
+  running: { label: "Running", tone: "warning" },
+  completed: { label: "Completed", tone: "neutral" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
 const DELTA_TONE_CLASS = {
@@ -70,16 +57,7 @@ const DELTA_TONE_CLASS = {
 
 function RunResultPill({ status }: { status: RunCompareStatus }) {
   const pill = RESULT_PILL[status];
-  return (
-    <span
-      className={cn(
-        "inline-block whitespace-nowrap rounded px-1.5 py-1 text-[10px] font-semibold uppercase",
-        pill.className,
-      )}
-    >
-      {pill.label}
-    </span>
-  );
+  return <ResultBadge tone={pill.tone}>{pill.label}</ResultBadge>;
 }
 
 /**

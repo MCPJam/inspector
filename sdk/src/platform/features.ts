@@ -66,6 +66,9 @@ export const PLATFORM_FEATURE_KEYS = [
   "github-checks",
   "scheduled-evals",
   "export-destinations",
+  "evaluation-reports",
+  "eval-experiment-launch",
+  "evals-preview",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -104,6 +107,9 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
   "export-destinations": "Export destinations",
+  "evaluation-reports": "Evaluation reports",
+  "eval-experiment-launch": "Launching experiments",
+  "evals-preview": "Evals preview",
 };
 
 /**
@@ -228,8 +234,29 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   open_mock_run: "mock-servers",
   reset_mock_run: "mock-servers",
   close_mock_run: "mock-servers",
+  list_mock_sign_ins: "mock-servers",
+  expire_mock_sign_in: "mock-servers",
+  end_mock_sign_in: "mock-servers",
   get_mock_forwarding_policy: "mock-servers",
   set_mock_forwarding_policy: "mock-servers",
+  get_eval_coverage: "evals-preview",
+  explore_eval_goals: "evals-preview",
+  review_eval_goals: "evals-preview",
+  decide_eval_goal: "evals-preview",
+  plan_eval_benchmark: "evals-preview",
+  run_eval_benchmark: "evals-preview",
+  pin_eval_benchmark_journey: "evals-preview",
+  search_review_evidence: "evals-preview",
+  propose_review_evidence: "evals-preview",
+  get_review_status: "evals-preview",
+  request_benchmark_approval: "evals-preview",
+  get_benchmark_approval: "evals-preview",
+  get_approval_status: "evals-preview",
+  get_experiment_decision: "evals-preview",
+  propose_finding_evaluator: "evals-preview",
+  start_experiment: "evals-preview",
+  get_finding_resolution: "evals-preview",
+  submit_experiment_round: "evals-preview",
   // Session review and climbs.
   get_review_queue: "session-review",
   list_session_notes: "session-review",
@@ -240,9 +267,16 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_review_findings: "session-review",
   start_climb: "climbs",
   get_climb: "climbs",
+  get_climb_changes: "climbs",
   list_climbs: "climbs",
   submit_climb_round: "climbs",
   stop_climb: "climbs",
+  // Evaluation reports.
+  create_report: "evaluation-reports",
+  get_report: "evaluation-reports",
+  list_reports: "evaluation-reports",
+  continue_report: "evaluation-reports",
+  export_report: "evaluation-reports",
   // Released: no feature, or only some inputs need one (see the comment at
   // the top). Swarms, studies, conformance and readiness runs have no rollout
   // gate.
@@ -275,9 +309,11 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   request_swarm_run_insights: null,
   get_swarm_run: null,
   list_swarm_run_sessions: null,
+  get_tool_errors: null,
   plan_swarm_run: null,
   launch_swarm_run: null,
   resume_swarm_run: null,
+  request_swarm_run_judge: null,
   publish_study: null,
   list_study_sessions: null,
   get_study_session: null,
@@ -381,6 +417,16 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   compare_eval_run: null,
   list_eval_run_iterations: null,
   get_eval_iteration_trace: null,
+  get_eval_persona_accounts: "evals-preview",
+  set_eval_persona_account: "evals-preview",
+  list_eval_journeys: "evals-preview",
+  get_eval_journey_revision: "evals-preview",
+  save_eval_journey: "evals-preview",
+  get_eval_journey_pin: "evals-preview",
+  estimate_eval_journey: "evals-preview",
+  run_eval_journey: "evals-preview",
+  adopt_eval_journey: "evals-preview",
+  get_eval_iteration_origin: "evals-preview",
   cancel_eval_run: null,
   waive_eval_gate: null,
   get_eval_gate_waiver: null,
@@ -412,6 +458,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   update_export_destination: null,
   delete_export_destination: "export-destinations",
   propose_eval_case: null,
+  propose_eval_cases: null,
   summarize_recorded_app_actions: null,
   list_clients: null,
   get_client: null,
@@ -503,6 +550,36 @@ export function operationFeature(name: string): OperationFeature | undefined {
  */
 export type FeatureAvailability = Readonly<Record<string, boolean | undefined>>;
 
+// New hosted operations require one selected membership even for a single flag.
+const scopedPreviewRequirements: Readonly<
+  Record<string, readonly PlatformFeatureKey[]>
+> = {
+  get_eval_coverage: [],
+  explore_eval_goals: [],
+  review_eval_goals: [],
+  decide_eval_goal: [],
+  get_eval_persona_accounts: ["eval-account-selection"],
+  set_eval_persona_account: ["eval-account-selection"],
+};
+
+export function isScopedPreviewOperation(name: string): boolean {
+  return Object.hasOwn(scopedPreviewRequirements, name);
+}
+
+// Compound gates must be satisfied by one organization, not the union.
+const previewRequirements: Readonly<
+  Record<string, readonly PlatformFeatureKey[]>
+> = {
+  search_review_evidence: ["session-review"],
+  propose_review_evidence: ["session-review"],
+  get_review_status: ["session-review"],
+  propose_finding_evaluator: ["session-review"],
+  get_experiment_decision: ["climbs"],
+  get_finding_resolution: ["session-review"],
+  start_experiment: ["climbs", "eval-experiment-launch", "mock-servers"],
+  submit_experiment_round: ["climbs", "eval-experiment-launch"],
+};
+
 function featureOn(features: FeatureAvailability, key: PlatformFeatureKey) {
   return (
     Object.prototype.hasOwnProperty.call(features, key) &&
@@ -528,12 +605,37 @@ export interface PlatformFeatureReport {
  * mapped.
  */
 export function featureAvailabilityFromReport(
-  report: Pick<PlatformFeatureReport, "enabled">
+  report: Pick<PlatformFeatureReport, "enabled"> &
+    Partial<Pick<PlatformFeatureReport, "organizations">>,
+  organizationId?: string
 ): FeatureAvailability {
   const known: ReadonlySet<string> = new Set(PLATFORM_FEATURE_KEYS);
-  return Object.fromEntries(
+  const features: Record<string, boolean> = Object.fromEntries(
     report.enabled.filter((key) => known.has(key)).map((key) => [key, true])
   );
+  if (features["evals-preview"]) {
+    const rows = report.organizations ?? [];
+    const selected = organizationId === undefined
+      ? rows
+      : rows.filter((row) => row.organizationId === organizationId);
+    const target = selected.length === 1 ? selected[0] : undefined;
+    if (target?.organizationId && target.enabled.includes("evals-preview")) {
+      for (const [name, required] of Object.entries(scopedPreviewRequirements)) {
+        if (required.every((key) => target.enabled.includes(key))) features[name] = true;
+      }
+    }
+    for (const [name, required] of Object.entries(previewRequirements)) {
+      if (
+        report.organizations?.some(
+          ({ enabled }) =>
+            enabled.includes("evals-preview") &&
+            required.every((key) => enabled.includes(key))
+        )
+      )
+        features[name] = true;
+    }
+  }
+  return features;
 }
 
 /**
@@ -546,7 +648,12 @@ export function isOperationAvailable(
 ): boolean {
   const feature = operationFeature(name);
   if (feature === undefined) return false;
-  return feature === null || featureOn(features, feature);
+  if (feature === null) return true;
+  if (!featureOn(features, feature)) return false;
+  return (
+    (!isScopedPreviewOperation(name) && !Object.hasOwn(previewRequirements, name)) ||
+    (Object.hasOwn(features, name) && features[name] === true)
+  );
 }
 
 /** The operations `features` leaves unavailable, in table order. */

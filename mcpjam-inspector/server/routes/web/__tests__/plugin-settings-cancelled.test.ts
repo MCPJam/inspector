@@ -66,6 +66,6 @@ it("still reports an abort MCPJam raised while the client was waiting", async ()
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({ code: "SETTINGS_UNAVAILABLE" });
   expect(f.report).toHaveBeenCalledExactlyOnceWith(
-    "Plugin Settings request failed", error, { source: "web.pluginSettings", hop: "mcpjam_internal" },
+    "Plugin Settings request failed", error, { source: "web.pluginSettings", hop: "mcpjam_internal", requestSignal: expect.any(AbortSignal) },
   );
 });

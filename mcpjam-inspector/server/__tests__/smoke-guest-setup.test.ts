@@ -56,7 +56,7 @@ it("mints once and saves the cookie jar and local-access marker for every worker
   });
   expect(client.post).toHaveBeenCalledExactlyOnceWith(
     "/api/web/guest-session",
-    { data: {} },
+    { data: {}, maxRedirects: 0 },
   );
   expect(client.storageState).toHaveBeenCalledExactlyOnceWith({
     path: "/tmp/smoke-guest.json",
@@ -67,6 +67,55 @@ it("mints once and saves the cookie jar and local-access marker for every worker
   expect(rm).toHaveBeenCalledExactlyOnceWith("/tmp/smoke-guest.json", {
     force: true,
   });
+});
+
+it("reports only a bounded failure reason and status on signed setup errors", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  const use = { ...config.projects[0].use, baseURL };
+  const staging = { ...config, projects: [{ ...config.projects[0], use }] };
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  vi.stubEnv("STAGING_GUEST_PROOF", "signed");
+  for (const [details, expected] of [
+    [
+      { reason: "upstream_status", upstreamStatus: 403, message: "private" },
+      "; upstream_status 403",
+    ],
+    [{ reason: "private", upstreamStatus: 403 }, ""],
+  ] as const) {
+    client.post.mockResolvedValue({
+      ok: () => false,
+      status: () => 503,
+      json: async () => ({ details, message: "private" }),
+    });
+    await expect(smokeGuestSetup(staging)).rejects.toThrow(
+      new Error(`Smoke guest setup was refused (HTTP 503${expected}).`),
+    );
+  }
+  expect(client.storageState).not.toHaveBeenCalled();
+});
+
+it("sends a staging proof only on the setup POST and requires an acknowledgement", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  const use = { ...config.projects[0].use, baseURL };
+  const staging = { ...config, projects: [{ ...config.projects[0], use }] };
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  vi.stubEnv("STAGING_GUEST_PROOF", "signed");
+  vi.stubEnv("GITHUB_RUN_ID", "11");
+  vi.stubEnv("GITHUB_RUN_ATTEMPT", "2");
+  client.post.mockResolvedValue({ ok: () => true, headers: () => ({}) });
+  await expect(smokeGuestSetup(staging)).rejects.toThrow("isolated");
+  expect(client.storageState).not.toHaveBeenCalled();
+  client.post.mockResolvedValue({
+    ok: () => true,
+    headers: () => ({ "x-mcpjam-staging-attempt": "11:2" }),
+  });
+  await smokeGuestSetup(staging);
+  expect(client.post).toHaveBeenCalledWith("/api/web/guest-session", {
+    headers: { "x-mcpjam-staging-proof": "signed" },
+    data: {},
+    maxRedirects: 0,
+  });
+  expect(client.storageState).toHaveBeenCalledOnce();
 });
 
 it("reports the actual setup refusal without retrying or disabling a limit", async () => {
@@ -83,7 +132,40 @@ it("disposes the request context if setup loses its connection", async () => {
   expect(client.dispose).toHaveBeenCalledOnce();
 });
 
-it("leaves deployed target authentication unchanged", async () => {
+it("creates one real staging guest without a local access marker", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  const extraHTTPHeaders = { "X-Test-Header": "test" };
+  const use = { ...config.projects[0].use, baseURL, extraHTTPHeaders };
+  const staging = { ...config, projects: [{ ...config.projects[0], use }] };
+  const cleanup = await smokeGuestSetup(staging);
+  expect(newContext).toHaveBeenCalledExactlyOnceWith({
+    baseURL,
+    extraHTTPHeaders: { ...extraHTTPHeaders, Origin: baseURL },
+    storageState: undefined,
+  });
+  expect(client.post).toHaveBeenCalledExactlyOnceWith(
+    "/api/web/guest-session",
+    { data: {}, maxRedirects: 0 },
+  );
+  expect(client.storageState).toHaveBeenCalledOnce();
+  await cleanup?.();
+  expect(rm).toHaveBeenCalledOnce();
+});
+
+it("fails staging immediately if the guest quota is exhausted", async () => {
+  const baseURL = "https://staging.mcpjam.com";
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", baseURL);
+  const use = { ...config.projects[0].use, baseURL };
+  client.post.mockResolvedValue({ ok: () => false, status: () => 429 });
+  await expect(
+    smokeGuestSetup({ ...config, projects: [{ ...config.projects[0], use }] }),
+  ).rejects.toThrow("HTTP 429");
+  expect(client.post).toHaveBeenCalledOnce();
+  expect(client.storageState).not.toHaveBeenCalled();
+});
+
+it("leaves other deployed target authentication unchanged", async () => {
   vi.stubEnv("PLAYWRIGHT_BASE_URL", "https://staging.example.test");
   await smokeGuestSetup(config);
   expect(newContext).not.toHaveBeenCalled();

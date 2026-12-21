@@ -9,6 +9,7 @@
  */
 import { useMemo } from "react";
 import { useConvexAuth } from "convex/react";
+import { RunFact } from "./run-fact";
 import { Server } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { CHIP, fitChips } from "@mcpjam/design-system/server-chips";
@@ -21,7 +22,8 @@ import { useProjectServerAttachments } from "@/hooks/useViews";
 import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useRunsIterations } from "../evals/use-runs-iterations";
 import { runHostLabel } from "../evals/helpers";
-import type { EvalSuiteRunListItem } from "../evals/types";
+import type { EvalRunAccount, EvalSuiteRunListItem } from "../evals/types";
+import { useServerName } from "./run-account-facts";
 import { runServerScope, type RunServerScopeEntry } from "./run-server-scope";
 
 /**
@@ -35,12 +37,12 @@ const MIXED_CHIP_ROOM_PX = 200;
 export function RunServerGroups({
   targets,
   hostNamesById,
-  lead,
+  accounts,
 }: {
   targets: readonly EvalSuiteRunListItem[];
   hostNamesById: Map<string, string | null>;
-  /** A word before the icon that joins this line to the one before it. */
-  lead?: string;
+  /** Accounts the "Ran as" line names; a line repeating only their servers is left out. */
+  accounts?: readonly EvalRunAccount[];
 }) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   const showGroups = useProjectEnvironmentsEnabled();
@@ -52,6 +54,9 @@ export function RunServerGroups({
   const projectId = targets[0]?.projectId ?? null;
   const { serverAttachments, isLoading: groupsLoading } =
     useProjectServerAttachments({ isAuthenticated, authLoading, projectId });
+  const serverName = useServerName(
+    accounts?.length ? (projectId ?? undefined) : undefined,
+  );
 
   const groupNamesById = useMemo(
     () =>
@@ -74,6 +79,31 @@ export function RunServerGroups({
   if (entries.every((entry) => !entry.group && entry.servers.length === 0)) {
     return null;
   }
+  const namedServers = accounts?.map((account) => serverName(account.serverId));
+  if (
+    namedServers?.length &&
+    entries.every(
+      (entry) =>
+        !entry.group &&
+        entry.servers.every((server) => namedServers.includes(server)),
+    )
+  ) {
+    return null;
+  }
+
+  const [entry] = entries;
+  if (entries.length === 1 && !entry.group && entry.servers.length === 1) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} aria-label={`Servers: ${entry.servers[0]}`} className="min-w-0">
+            <RunFact icon={Server}>{entry.servers[0]}</RunFact>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>Servers</TooltipContent>
+      </Tooltip>
+    );
+  }
 
   const label = entries.some(
     (entry) => entry.group && !("pending" in entry.group),
@@ -87,9 +117,6 @@ export function RunServerGroups({
       className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]"
       data-testid="evaluate-run-server-groups"
     >
-      {lead ? (
-        <span className="-mr-2 text-muted-foreground">{lead}</span>
-      ) : null}
       <Tooltip>
         <TooltipTrigger asChild>
           <span

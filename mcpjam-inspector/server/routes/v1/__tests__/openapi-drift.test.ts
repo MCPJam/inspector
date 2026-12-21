@@ -129,9 +129,27 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "post /projects/{projectId}/mock-servers/{mockId}/runs",
       "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/reset",
       "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/close",
+      "get /projects/{projectId}/mock-servers/{mockId}/sign-ins",
+      "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/{signInId}/expire",
+      "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/{signInId}/end",
       "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy",
       "get /projects/{projectId}/mock-forwarding-policy",
       "put /projects/{projectId}/mock-forwarding-policy",
+    ],
+  },
+  {
+    features: ["evals-preview"],
+    routes: [
+      "get /projects/{projectId}/eval-approval-status",
+      "post /projects/{projectId}/benchmark-approvals",
+      "get /projects/{projectId}/benchmark-approvals/{requestId}",
+    ],
+  },
+  {
+    features: ["session-review", "evals-preview"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/review-evidence",
+      "get /projects/{projectId}/eval-runs/{runId}/review-status",
     ],
   },
   // Review and climb routes answer to feature flags the backend checks on
@@ -154,7 +172,9 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "post /projects/{projectId}/climbs",
       "get /projects/{projectId}/climbs",
       "get /projects/{projectId}/climbs/{climbId}",
+      "get /projects/{projectId}/climbs/{climbId}/changes",
       "post /projects/{projectId}/climbs/{climbId}/stop",
+      "post /projects/{projectId}/climbs/{climbId}/launch",
       "post /projects/{projectId}/climbs/{climbId}/rounds",
     ],
   },
@@ -557,6 +577,51 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
   {
     reason: "Not shown to everyone yet, and it has no per-organization gate.",
     routes: ["get /projects/{projectId}/eval-suites/{suiteId}/run-disclosure"],
+  },
+  {
+    features: ["evals-preview", "session-review"],
+    routes: [
+      "get /projects/{projectId}/review-findings/resolution",
+      "post /projects/{projectId}/review-findings/evaluator-draft",
+    ],
+  },
+  {
+    features: ["evals-preview"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",
+      "post /projects/{projectId}/eval-benchmarks/plan",
+      "post /projects/{projectId}/eval-benchmarks/pin",
+      "post /projects/{projectId}/eval-benchmarks/run",
+      "get /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts",
+      "put /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts",
+      "get /projects/{projectId}/eval-coverage",
+      "post /projects/{projectId}/eval-goals/decide",
+      "post /projects/{projectId}/eval-goals/review",
+      "post /projects/{projectId}/eval-goals/explore",
+      "get /projects/{projectId}/eval-journeys",
+      "post /projects/{projectId}/eval-journeys/estimate",
+      "post /projects/{projectId}/eval-journeys/run",
+      "post /projects/{projectId}/eval-journeys",
+      "get /projects/{projectId}/eval-journeys/revisions/{revisionId}",
+      "get /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey",
+      "put /projects/{projectId}/eval-suites/{suiteId}/cases/{caseId}/journey",
+    ],
+  },
+  // Evaluation reports.
+  {
+    features: ["evaluation-reports"],
+    routes: [
+      "get /report-preferences",
+      "patch /report-preferences",
+      "post /projects/{projectId}/reports",
+      "get /projects/{projectId}/reports",
+      "get /projects/{projectId}/reports/{reportId}",
+      "post /projects/{projectId}/reports/{reportId}/continue",
+      "post /projects/{projectId}/reports/{reportId}/export",
+      "get /report-event-status",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe",
+    ],
   },
   // The unified sessions feed.
   {

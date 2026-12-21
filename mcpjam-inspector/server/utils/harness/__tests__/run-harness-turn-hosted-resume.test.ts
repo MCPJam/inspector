@@ -34,6 +34,7 @@ vi.mock("../../../config.js", async (original) => ({
 const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
   afterPart: undefined as (() => void | Promise<void>) | undefined,
+  beforeStream: undefined as (() => void) | undefined,
   finalText: "",
   finalError: undefined as Error | undefined,
   unfinished: false,
@@ -109,6 +110,7 @@ vi.mock("@ai-sdk/harness/agent", async (importOriginal) => {
 
     private fakeStream(options: unknown) {
       harnessState.streamCalls.push(options);
+      harnessState.beforeStream?.();
       return Promise.resolve({
         fullStream: (async function* () {
           for (const part of harnessState.streamParts) {
@@ -191,6 +193,8 @@ vi.mock("../registry.js", async (importOriginal) => {
         pinnedRuntimeVersion: adapter?.pinnedRuntimeVersion,
         durableManagedToolResultVersion: adapter?.durableManagedToolResultVersion,
         id: harnessState.harnessId,
+        supportsNativeToolApproval: adapter?.supportsNativeToolApproval,
+        supportsHostExecutedToolApproval: adapter?.supportsHostExecutedToolApproval,
         displayName: "Claude Code",
         defaultPermissionMode: "allow-all",
         supportsSkills: false,
@@ -269,12 +273,12 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 
 import * as scopeBridge from "../harness-scope-step-up.js";
 import { parseHarnessToolName } from "../mcp-config.js";
-import { getHarnessAdapter } from "../registry.js";
+import { buildBrokerDummyAuth, getHarnessAdapter } from "../registry.js";
 import { handleJsonRpc } from "../../../services/mcp-http-bridge.js";
 import { runHarnessTurn } from "../run-harness-turn";
 import { getCodexAppServerBootstrap } from "../codex-appserver/codex-appserver-bootstrap.js";
 import { startHostFormSandbox } from "../codex-appserver/__tests__/live/host-form-process.js";
-import { revokeHarnessModelBroker } from "../harness-model-broker.js";
+import { revokeHarnessModelBroker, startHarnessModelBroker } from "../harness-model-broker.js";
 import { MrtrSuspendedSignal } from "../../mrtr-hosted-collector.js";
 import {
   claimHarnessSessionState,
@@ -512,6 +516,121 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.nativeSandboxProvider = undefined;
     harnessState.nativeCodex = undefined;
     harnessState.afterPart = undefined;
+    harnessState.beforeStream = undefined;
+  });
+
+  it("refreshes after revoke and keeps hosted evidence out of the ordinary save", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+    const events: string[] = [];
+    const inventory = {
+      source: "hosted",
+      attempts: [{ id: crypto.randomUUID(), entries: [["inline", "fixture"]] }],
+    };
+    const start = vi.mocked(startHarnessModelBroker);
+    start.mockImplementationOnce(async ({ runId }) => ({
+      ok: true,
+      runId: runId ?? "missing",
+      expiresAt: Date.now() + 60_000,
+      protocol: "anthropic",
+      proxyBaseUrl: "https://broker.example",
+      delivery: "e2b-network-transform",
+      claudeCaptureHandle: "handle",
+    }));
+    vi.mocked(revokeHarnessModelBroker).mockImplementationOnce(async () => {
+      events.push("revoke");
+      return { ok: true };
+    });
+    const read = vi.fn(async (_url: URL, _init: RequestInit) => {
+      events.push("read");
+      return Response.json(inventory);
+    });
+    vi.stubGlobal("fetch", read);
+    const save = vi.fn<HarnessTurnCompletion>(async () => {
+      events.push("save");
+      return { outcome: "saved" };
+    });
+    try {
+      const evidence = {current:()=>true,bind:vi.fn(),read:()=>"proof",finish:vi.fn(),forSave:vi.fn()};
+      const result = await runHarnessTurn(hostedTurnOptions({
+        claudeEvidence: evidence,
+        harnessSandboxBinding: {sandboxRowId:"box",sandboxId:"sandbox-1"},
+        isGuest: false,
+        onConversationComplete: save,
+      }), "ui");
+      expect(await readHostedResponse(result)).toContain("data-claudeInventory");
+      const binding = start.mock.calls.at(-1)?.[0];
+      if (!binding) throw new Error("Expected broker start");
+      const { runId, claudeCapture } = binding;
+      expect(claudeCapture).toEqual({ sessionId: "chat-1", turnId: expect.any(String) });
+      expect(JSON.parse(String(read.mock.calls.at(-1)?.[1].body))).toEqual({
+        ...claudeCapture, runId, projectId: "project-1", handle: "handle",
+      });
+      expect(events.slice(-3)).toEqual(["revoke", "read", "save"]);
+      expect(save.mock.calls[0][1]?.turnId).toBe(claudeCapture?.turnId);
+      expect(save.mock.calls[0][1]?.claudeInventory).toBeUndefined();
+      expect(evidence.finish).toHaveBeenCalledWith("handle",inventory,expect.objectContaining({turnId:claudeCapture?.turnId}));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([true, false])("binds hosted evidence to a stopped turn's saved trace (streamed=%s)", async (streamed) => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+    const inventory = {
+      source: "hosted",
+      attempts: [{ id: crypto.randomUUID(), entries: [["inline", "fixture"]] }],
+    };
+    const stop = new AbortController();
+    const start = vi.mocked(startHarnessModelBroker);
+    start.mockImplementationOnce(async ({ runId }) => ({
+      ok: true,
+      runId: runId ?? "missing",
+      expiresAt: Date.now() + 60_000,
+      protocol: "anthropic",
+      proxyBaseUrl: "https://broker.example",
+      delivery: "e2b-network-transform",
+      claudeCaptureHandle: "handle",
+    }));
+    if (streamed) {
+      harnessState.streamParts = [
+        { type: "tool-call", toolCallId: "read-call", toolName: "Read", input: {} },
+        { type: "tool-result", toolCallId: "read-call", toolName: "Read", result: "done" },
+      ];
+      let remaining = harnessState.streamParts.length;
+      harnessState.afterPart = () => { if (--remaining === 0) stop.abort(); };
+    } else {
+      // Stop after the generation may have dispatched, before the stream driver exists.
+      harnessState.unfinished = true;
+      harnessState.beforeStream = () => {
+        stop.abort(new DOMException("Stopped", "AbortError"));
+        throw stop.signal.reason;
+      };
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(inventory)));
+    const save = vi.fn<HarnessTurnCompletion>(async () => ({ outcome: "saved" }));
+    try {
+      const evidence = {current:()=>true,bind:vi.fn(),read:()=>"proof",finish:vi.fn(),forSave:vi.fn()};
+      const result = await runHarnessTurn(hostedTurnOptions({
+        abortSignal: stop.signal,
+        claudeEvidence: evidence,
+        harnessSandboxBinding: {sandboxRowId:"box",sandboxId:"sandbox-1"},
+        harnessStartupRequestId: "request-stop",
+        isGuest: false,
+        onConversationComplete: save,
+      }), "ui");
+      const body = await readHostedResponse(result);
+      expect(body.includes('"type":"turn_start","turnId":"request-stop"')).toBe(streamed);
+      expect(start.mock.calls.at(-1)?.[0].claudeCapture).toEqual({ sessionId: "chat-1", turnId: "request-stop" });
+      expect(save).toHaveBeenCalledOnce();
+      const trace = save.mock.calls[0]![1];
+      expect(trace).toMatchObject({ turnId: "request-stop", finishReason: "interrupted" });
+      // The proof binds the exact fields of the trace the Stop saves.
+      expect(evidence.finish).toHaveBeenCalledExactlyOnceWith("handle", inventory, expect.objectContaining({
+        turnId: "request-stop", promptIndex: trace.promptIndex, traceBaseMs: trace.startedAt,
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("resumes the session from disk instead of reattaching to the last bridge", async () => {
@@ -843,6 +962,22 @@ describe("runHarnessTurn hosted resume", () => {
       sessionId: "harness-session-0",
       continueFrom: paused,
     });
+  });
+
+  it("uses the direct relay and fresh model connections for hosted Codex Playground approvals", async () => {
+    harnessState.harnessId = "codex";
+    const result = await runHarnessTurn(hostedTurnOptions({
+      harness: "codex",
+      modelId: "openai/gpt-5-nano",
+      provider: "openai",
+      requireToolApproval: true,
+    }), "ui");
+    expect(await readHostedResponse(result)).not.toContain('"type":"error"');
+
+    expect(buildBrokerDummyAuth).toHaveBeenLastCalledWith("codex", "https://broker.example", true);
+    expect(vi.mocked(getHarnessAdapter).mock.results.at(-1)?.value.createHarness).toHaveBeenCalledWith(
+      expect.objectContaining({ auth: expect.objectContaining({ MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" }) }),
+    );
   });
 
   it.skipIf(!process.env.MCPJAM_CODEX_BIN).each([

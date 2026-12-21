@@ -39,9 +39,27 @@ function withIdentityCapture(capture: () => void): void {
   });
 }
 
+export function captureToolNameRejection(tags: Record<string, string>) {
+  withIdentityCapture(() =>
+    Sentry.captureMessage("MCPJam tool name rejected", { level: "error", tags }),
+  );
+}
+
 const isVerbose = () => process.env.VERBOSE_LOGS === "true";
 const isDev = () => process.env.NODE_ENV !== "production";
-const shouldLog = () => isVerbose() || isDev();
+const shouldLog = () => !embedded && (isVerbose() || isDev());
+
+/**
+ * Set when another program runs this code in its own process: the eval
+ * engine `mcpjam test` loads (`server/eval-engine.ts`). That program owns its
+ * terminal and its telemetry, so nothing here prints, and nothing goes to
+ * Sentry or Axiom.
+ */
+let embedded = false;
+
+export function silenceLoggerForEmbeddedUse(): void {
+  embedded = true;
+}
 
 /**
  * A console argument with every credential the backend delivered replaced
@@ -90,6 +108,7 @@ export function printForOperator(message: string): void {
  * reason too.
  */
 function isTrackingDisabled(): boolean {
+  if (embedded) return true;
   const dnt = process.env.DO_NOT_TRACK;
   return dnt === "1" || dnt === "true";
 }
@@ -129,6 +148,17 @@ const dataset = () =>
 const environment = () => resolveEnvironment();
 
 /**
+ * Which Railway deployment wrote the row. A preview duplicated from staging
+ * also inherits `ENVIRONMENT=staging`, so `environment` alone cannot tell its
+ * traffic from staging's; Railway injects these two names into every
+ * deployment itself. Spread after the caller's fields so no caller sets them.
+ */
+const deployment = () => ({
+  deploymentName: process.env.RAILWAY_ENVIRONMENT_NAME,
+  deploymentHost: process.env.RAILWAY_PUBLIC_DOMAIN,
+});
+
+/**
  * Sentry capture for typed events is **opt-in**: pass `{ sentry: true }` at the
  * callsite that owns the error. Auto-capture for any heuristic (e.g. ".failed"
  * suffix) was removed because it caused double-capture when both middleware
@@ -150,7 +180,11 @@ function ingestToAxiom(
 ) {
   const axiom = getAxiom();
   if (!axiom) return;
-  const row = buildLegacyLogRow(message, { ...context, level, environment: environment() }, error);
+  const row = buildLegacyLogRow(
+    message,
+    { ...context, level, environment: environment(), ...deployment() },
+    error,
+  );
   if (level !== "debug" || row.event !== "log.unknown") axiom.ingest(dataset(), [row]);
 }
 
@@ -333,7 +367,12 @@ function emit(
   payload: Record<string, unknown>,
   options?: SentryOptions,
 ): void {
-  const fullPayload = buildStrictLogRow(eventName, { ...base }, payload, options?.error);
+  const fullPayload = buildStrictLogRow(
+    eventName,
+    { ...base, ...deployment() },
+    payload,
+    options?.error,
+  );
 
   const axiom = getAxiom();
   if (axiom) {

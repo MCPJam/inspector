@@ -1,4 +1,5 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { ToolNotification } from "../../shared/tool-notification.js";
 import { buildResolvedModelRequestPayload } from "./model-request-payload";
 import { withPageToolAttributionMetadata } from "./page-tool-call-attribution";
@@ -63,6 +64,8 @@ import {
 import { pageToolBindingOf } from "./built-in-tools/page-tools";
 import type { PersistedTurnTrace } from "./chat-ingestion";
 import { buildDirectChatTurnTrace } from "./direct-chat-turn-full-stream";
+import { turnFailure, type TurnFailure } from "../services/chat-turn/partial-turn-save.js";
+import { providerErrorType } from "../services/chat-turn/direct-partial-turn.js";
 import { logger } from "./logger";
 import { withoutEmptyTextBlocks } from "./empty-text-blocks";
 import { withProviderSafeToolNames, withUniqueToolCallIds, redactUnavailableToolError } from "@mcpjam/sdk";
@@ -73,6 +76,9 @@ import {
 } from "./advertised-tools";
 import type { StepCallPricer } from "./call-cost/direct-call-pricer.js";
 import type { TurnModelCall } from "./call-cost/local-usage-cost.js";
+
+/** Model steps one direct turn may take when its caller sets none. */
+export const DIRECT_TURN_MAX_STEPS = 20;
 
 /**
  * Stream parts that mean the model has produced something — the subset AI
@@ -109,6 +115,7 @@ const TTFC_CONTENT_CHUNK_TYPES: ReadonlySet<string> = new Set([
  * stay identical to chat's existing wire — this is a refactor, not a
  * behavior change.
  */
+
 
 export interface DirectChatTurnTraceTurn {
   turnId: string;
@@ -316,12 +323,18 @@ export interface DirectChatTurnEngineErrorEvent {
 function providerReadyModel(
   llmModel: LanguageModel,
   history: ModelMessage[],
-  getShown?: () => readonly string[] | undefined,
+  provider: string | undefined,
+  modelId: string,
+  getShown: () => readonly string[] | undefined,
+  onRenames: Parameters<typeof withProviderSafeToolNames>[2],
 ): LanguageModel {
   const model = withoutEmptyTextBlocks(llmModel);
   return typeof model === "string"
     ? model
-    : withUniqueToolCallIds(withProviderSafeToolNames(model, getShown), history);
+    : withUniqueToolCallIds(
+        withProviderSafeToolNames(model, getShown, onRenames, { provider, modelId }),
+        history,
+      );
 }
 
 export interface RunDirectChatTurnOptions {
@@ -335,6 +348,7 @@ export interface RunDirectChatTurnOptions {
    * `modelId`. Optional: when omitted, llm/step spans simply lack `provider`.
    */
   provider?: string;
+  toolNameProvider?: string;
   messageHistory: ModelMessage[];
   systemPrompt: string;
   temperature?: number;
@@ -420,6 +434,12 @@ export interface RunDirectChatTurnOptions {
    */
   traceStartedAt?: number;
   /**
+   * The turn's trace, built before the turn by {@link createDirectChatTurnTrace}
+   * when work ahead of the model belongs in it: the repeat of a call a sign-in
+   * paused. Built here when absent.
+   */
+  trace?: DirectChatTurnTrace;
+  /**
    * Optional AI SDK `toolChoice`. Eval forwards `advancedConfig.toolChoice`
    * here; chat currently never sets it. Held outside `traceEvents` because
    * it's a model-call parameter, not a trace concern.
@@ -484,6 +504,10 @@ export interface RunDirectChatTurnHandle {
    * `NoOutputGeneratedError`, which names neither provider nor status.
    */
   lastStreamError: () => unknown;
+  /** When the request signal fired; a stopped turn's spans end there. */
+  stoppedAt: () => number | undefined;
+  /** When `onError` closed the turn's spans, and the provider's code. */
+  failure: () => TurnFailure | undefined;
   rejectedToolCallIds: ReadonlySet<string>;
   discoveryMetadata: ReturnType<typeof inspectorDiscoveryRunMetadata>;
 }
@@ -608,6 +632,42 @@ function collectStepToolCallIds(
   return ids;
 }
 
+/** A direct turn's trace: its accumulator and the wrapper's context. */
+export type DirectChatTurnTrace = Pick<
+  RunDirectChatTurnHandle,
+  "traceTurn" | "traceContext"
+>;
+
+export function createDirectChatTurnTrace(
+  options: Pick<
+    RunDirectChatTurnOptions,
+    "messageHistory" | "traceStartedAt" | "traceEvents" | "toolTraceContext"
+  >,
+): DirectChatTurnTrace {
+  const { messageHistory } = options;
+  // A caller that runs several turns passes one anchor, so all their spans
+  // share one epoch; a single chat turn starts its own.
+  const turnStartedAt = Date.now();
+  const traceTurn: DirectChatTurnTraceTurn = {
+    turnId: generateLiveTraceTurnId(),
+    promptIndex: getPromptIndex(messageHistory),
+    promptMessageStartIndex: getPromptMessageStartIndex(messageHistory),
+    turnStartedAt,
+    turnSpans: [],
+    turnUsage: undefined,
+    turnCalls: [],
+  };
+  const traceContext = createAiSdkEvalTraceContext(
+    options.traceStartedAt ?? turnStartedAt,
+  );
+  traceContext.onToolNotification = options.traceEvents?.onToolNotification;
+  traceContext.traceparentFor = bindToolTraceContext(
+    options.toolTraceContext,
+    traceTurn,
+  );
+  return { traceTurn, traceContext };
+}
+
 export function runDirectChatTurn(
   options: RunDirectChatTurnOptions,
 ): RunDirectChatTurnHandle {
@@ -633,7 +693,6 @@ export function runDirectChatTurn(
     onPersistError,
     toolChoice,
     experimentalTelemetry,
-    traceStartedAt,
     maxSteps,
     shouldPauseAfterStep,
     suspendedToolCallIds,
@@ -643,7 +702,7 @@ export function runDirectChatTurn(
   const resolvedMaxSteps =
     typeof maxSteps === "number" && Number.isFinite(maxSteps) && maxSteps > 0
       ? Math.floor(maxSteps)
-      : 20;
+      : DIRECT_TURN_MAX_STEPS;
 
   // Separate array for tracing — we must NOT mutate `messageHistory` because
   // `streamText` holds a reference and internally accumulates step responses.
@@ -651,26 +710,8 @@ export function runDirectChatTurn(
   // Responses API rejects duplicates by id).
   const traceHistory = [...messageHistory];
   const initialMessageHistoryLength = messageHistory.length;
-  // Cursor PR 5a review fix: multi-turn trace anchor. Use the
-  // caller-supplied anchor when present so all turn spans share one
-  // epoch; default to `Date.now()` for the single-turn / chat case.
-  const turnStartedAt = Date.now();
-  const traceAnchor = traceStartedAt ?? turnStartedAt;
-  const traceTurn: DirectChatTurnTraceTurn = {
-    turnId: generateLiveTraceTurnId(),
-    promptIndex: getPromptIndex(messageHistory),
-    promptMessageStartIndex: getPromptMessageStartIndex(messageHistory),
-    turnStartedAt,
-    turnSpans: [],
-    turnUsage: undefined,
-    turnCalls: [],
-  };
-  const traceContext = createAiSdkEvalTraceContext(traceAnchor);
-  traceContext.onToolNotification = traceEvents?.onToolNotification;
-  traceContext.traceparentFor = bindToolTraceContext(
-    options.toolTraceContext,
-    traceTurn,
-  );
+  const { traceTurn, traceContext } =
+    options.trace ?? createDirectChatTurnTrace(options);
   const providerSystemPrompt = normalizeSystemPromptForProvider(systemPrompt);
   const rejectedToolCallIds = new Set<string>();
   let currentStepIndex = 0;
@@ -684,9 +725,12 @@ export function runDirectChatTurn(
   // awaited accessors reject with the SDK's `NoOutputGeneratedError`, so
   // `onError` is the only place the provider's sentence exists.
   let streamError: unknown;
+  let stoppedAt: number | undefined;
+  let failure: TurnFailure | undefined;
   let listenerAttached = false;
   const markAborted = () => {
     aborted = true;
+    stoppedAt = Date.now();
   };
   if (abortSignal) {
     abortSignal.addEventListener("abort", markAborted, { once: true });
@@ -758,7 +802,17 @@ export function runDirectChatTurn(
   let result: ReturnType<typeof streamText>;
   try {
     result = streamText({
-    model: providerReadyModel(llmModel, messageHistory, () => discoveryStep?.shown),
+    model: providerReadyModel(
+      llmModel,
+      messageHistory,
+      options.toolNameProvider ?? provider,
+      modelId,
+      () => discoveryStep?.shown,
+      (renames) => {
+        const step = traceContext.openSteps.get(currentStepIndex);
+        if (step) step.toolRenames = renames;
+      },
+    ),
     messages: messageHistory,
     // AI SDK 7 rejects system messages in `messages` by default. A saved
     // conversation can still carry them, so accept them as the backend's
@@ -1045,9 +1099,11 @@ export function runDirectChatTurn(
         turnFinished = true;
         return;
       }
+      reportToolNameRejection(error, options.toolNameProvider ?? provider);
       streamError = error;
 
       const failAt = Date.now();
+      failure = turnFailure(failAt - traceContext.runStartedAt, providerErrorType(error));
       finalizeAiSdkTraceOnFailure(traceContext, failAt, {
         completedStepCount: currentStepIndex,
         lastStepEndedAt: traceContext.lastStepClosedEndAt,
@@ -1164,6 +1220,7 @@ export function runDirectChatTurn(
     },
   });
   } catch (error) {
+    if (!aborted && !isAbortError(error)) reportToolNameRejection(error, options.toolNameProvider ?? provider);
     cleanup();
     throw error;
   }
@@ -1178,6 +1235,8 @@ export function runDirectChatTurn(
     rejectedToolCallIds,
     discoveryMetadata: inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
     lastStreamError: () => streamError,
+    stoppedAt: () => stoppedAt,
+    failure: () => failure,
   };
 }
 

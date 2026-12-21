@@ -1,3 +1,4 @@
+import { driveBenchmark, type BenchmarkIteration } from "./benchmark-driver.js";
 import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
 import type { ModelMessage } from "ai";
@@ -201,6 +202,7 @@ export function buildLocalStepHandlers(
           prompt: "",
           expectedToolCalls: [],
           pinnedToolCall: {
+            ...(step.serverId !== undefined && { serverId: step.serverId }),
             serverName: step.serverName,
             toolName: step.toolName,
             arguments: desanitizeFromConvexTransport(step.arguments),
@@ -223,6 +225,7 @@ export type HostedStepHandlerContext = Omit<
   DriveHostedEvalTurnParams,
   "promptIndex" | "prompt" | "widgetChecks"
 > & {
+  benchmarkIteration?: BenchmarkIteration;
   /** Mirrors `DriveLocalEvalTurnParams.resolvePinnedServerKey`: resolve a pinned
    *  server ref to a connected manager key (`undefined` ⇒ not-connected setup
    *  failure). */
@@ -261,7 +264,7 @@ export function buildHostedStepHandlers(
     const outBefore = acc.accumulatedUsage.outputTokens ?? 0;
     const totalBefore = acc.accumulatedUsage.totalTokens ?? 0;
 
-    const outcome = await driveHostedEvalTurn({
+    const outcome = ctx.benchmarkIteration ? await driveBenchmark(ctx, ctx.benchmarkIteration) : await driveHostedEvalTurn({
       ...ctx,
       promptIndex: turnOrdinal,
       prompt,
@@ -389,6 +392,7 @@ export function buildHostedStepHandlers(
     turnOrdinal: number,
   ): Promise<StepEngineOutcome> {
     const pinned: PinnedToolCall = {
+      ...(step.serverId !== undefined && { serverId: step.serverId }),
       serverName: step.serverName,
       toolName: step.toolName,
       arguments: desanitizeFromConvexTransport(step.arguments),
@@ -406,6 +410,7 @@ export function buildHostedStepHandlers(
         promptIndex: turnOrdinal,
         toolPolicyGate: ctx.toolPolicyGate,
         expectedQuestions: step.expectedQuestions,
+        toolCallTimeoutForServer: ctx.toolCallTimeoutForServer,
       });
       const accounting = buildPinnedTurnAccounting(pinned, result);
       if (

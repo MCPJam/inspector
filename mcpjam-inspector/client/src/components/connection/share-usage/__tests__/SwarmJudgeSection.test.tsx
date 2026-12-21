@@ -15,14 +15,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * the automatic request for automatic grading and the forced request only for
  * explicit Grade or Re-grade actions.
  */
-const { requestJudgeMock, requestAutomaticJudgeMock, checkRunsMock, toastMock } = vi.hoisted(() => ({
+const { requestJudgeMock, requestAutomaticJudgeMock, checkRunsMock, toastMock, useQueriesMock } = vi.hoisted(() => ({
   requestJudgeMock: vi.fn().mockResolvedValue(null),
+  useQueriesMock: vi.fn((_requests: unknown): Record<string, unknown> => ({})),
   requestAutomaticJudgeMock: vi.fn().mockResolvedValue({ ok: true }),
   checkRunsMock: vi.fn(),
   toastMock: { error: vi.fn(), success: vi.fn() },
 }));
 
 vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
+  useQueries: useQueriesMock,
   useAction: (action: unknown) => {
     const actionPath =
       action && typeof action === "object"
@@ -37,6 +40,10 @@ vi.mock("convex/react", () => ({
       query && typeof query === "object"
         ? Reflect.get(query, Symbol.for("functionName"))
         : undefined;
+    if (path === "journeyRuns:getJourneyRun" && args !== "skip") {
+      expect(args).toEqual({ runId: "run-1" });
+      return { snapshot: { goal: "Return the ticket reference exactly as written." } };
+    }
     return path === "chatSessionChecks:getCheckRunsForSession" && args !== "skip"
       ? checkRunsMock(args)
       : undefined;
@@ -68,12 +75,90 @@ vi.mock("@/components/scenarios/session-readiness", () => ({
   SessionInsightBar: () => null,
 }));
 
-import {
-  isNotGradeableSwarmSessionError,
-  SwarmJudgeSection,
-} from "../ShareUsageThreadDetail";
+import { isNotGradeableSwarmSessionError } from "../ShareUsageThreadDetail";
+import { SwarmJudgeSection } from "../swarm-judge-section";
 
 describe("SwarmJudgeSection", () => {
+  it("shows the full goal and saved reason with a Regrade action", async () => {
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        journeyRunId="run-1"
+        goalScore={{ status: "completed", score: 0.9, passed: true, reason: "Matched the expected output." }}
+        compact
+      />,
+    );
+    expect(screen.queryByText("Matched the expected output.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Goal score.*90%.*Goal met/i }));
+    expect(screen.getByRole("heading", { name: "Goal" })).toBeVisible();
+    expect(screen.getByText("Return the ticket reference exactly as written.")).toBeVisible();
+    expect(screen.getByText("Matched the expected output.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Regrade" }));
+    await waitFor(() => expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" }));
+  });
+
+  it.each([
+    { followupCredit: 100, display: 'Met · Add the tag "weekend-kit"' },
+    { followupCredit: 0, display: "Not met · Verify the resulting tags" },
+    { followupCredit: 25, display: "Partially met · Verify the resulting tags" },
+  ])("shows one readable finding when verification earns $followupCredit%", async ({
+    followupCredit,
+    display,
+  }) => {
+    const reason = [
+      `${JSON.stringify('Add the tag "weekend-kit"')} earned 100% credit (spans[7], spans[10]).`,
+      `"Verify the resulting tags" earned ${followupCredit}% credit (spans[10], messages[9]).`,
+      '"Go ahead" earned 100% credit (messages[0]).',
+      '"you have my permission" earned 100% credit (messages[0]).',
+    ].join(" ");
+    const { container } = render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "completed",
+          generationId: "sched:current",
+          score: followupCredit === 100 ? 1 : 0.7,
+          passed: true,
+          reason,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(display)).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Expand judge reason" }),
+    );
+    expect(screen.getByText(display)).toBeVisible();
+    expect(container.textContent).not.toMatch(
+      /spans\[|messages\[|earned|Go ahead|have my permission/,
+    );
+    expect(screen.getByText(/meets goal/i)).toBeVisible();
+  });
+
+  it("keeps the objective-mode badge without exposing an unlabeled finding", () => {
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "completed",
+          generationId: "sched:current",
+          score: 0.85,
+          passed: true,
+          reason:
+            "no rubric — Recorded request finding 1 earned 100% credit (spans[0]).",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("no expected output")).toBeVisible();
+    expect(
+      screen.queryByText(/recorded request finding/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Expand judge reason" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("explains unmatched references for only the current attempt with no citations list", () => {
     checkRunsMock.mockReturnValue([
       {
@@ -150,6 +235,7 @@ describe("SwarmJudgeSection", () => {
     requestAutomaticJudgeMock.mockReset().mockResolvedValue({ ok: true });
     checkRunsMock.mockReset();
     toastMock.error.mockClear();
+    useQueriesMock.mockReset().mockReturnValue({});
   });
 
   it("shows supported citations for the active ungraded check", async () => {
@@ -486,6 +572,30 @@ describe("SwarmJudgeSection", () => {
     expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
   });
 
+  it("completed verdict shows what the judge saw for its grade", () => {
+    useQueriesMock.mockReturnValue({
+      summary: { messageCount: 2, toolResultCount: 1, screenshotCount: 0, revision: "grade" },
+    });
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "completed",
+          generationId: "sched:current",
+          score: 0.82,
+          passed: true,
+          reason: "accomplished the goal",
+        }}
+      />,
+    );
+    expect(useQueriesMock).toHaveBeenCalledWith({
+      summary: expect.objectContaining({
+        args: { source: { sessionId: "session-1", generationId: "sched:current" } },
+      }),
+    });
+    expect(screen.getByText("What the judge saw")).toBeVisible();
+  });
+
   it("failed → 'Ungraded' + error + Retry invoking the action", async () => {
     const user = userEvent.setup();
     render(
@@ -645,5 +755,41 @@ describe("SwarmJudgeSection", () => {
       ),
     ).toBeInTheDocument();
     expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("hides Retry and explains how to fix goals with too many parts", () => {
+    checkRunsMock.mockReturnValueOnce([
+      {
+        _id: "check-1",
+        checkRunId: "swarm_judge:session-1:sched:too-many",
+        status: "failed",
+        checkType: "goal_completion",
+        swarmPartialFindings: {
+          outcome: "partial",
+          findings: [],
+          reasonCodes: ["too_many_criteria"],
+        },
+      },
+    ]);
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "failed",
+          generationId: "sched:too-many",
+          error:
+            "The judge did not return a valid measurement (too_many_criteria). This goal has too many parts to grade. Shorten or split it into separate goals.",
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "This goal has too many parts to grade. Shorten or split it into separate goals.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Run the judge again/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /retry/i }),
+    ).not.toBeInTheDocument();
   });
 });

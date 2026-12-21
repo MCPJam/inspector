@@ -6,8 +6,10 @@ import {
   getCatalogTemplate,
 } from "@mcpjam/sdk/host-compat";
 import { resolveEffectiveClientCapabilities } from "@/lib/effective-client";
+import { withMcpAppsRendering } from "@/lib/host-capabilities";
+import { WEB_CLIENT_TEMPLATE_IDS } from "@/shared/web-clients";
+import { webClientVendorOfHost } from "@/lib/web-accounts/clients";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
-import { useOptionalSharedAppState } from "@/state/app-state-context";
 
 /**
  * Resolver returning the effective `clientCapabilities` blob the render
@@ -65,11 +67,26 @@ export function useActiveHostCapsResolver(): ActiveHostCapsResolver {
   return useContext(ActiveHostCapsResolverContext);
 }
 
+/** Whether the enclosing scope draws web client Apps, for a nested scope to inherit. */
+const WebClientAppsContext = createContext(false);
+
+/**
+ * Saved servers by id. A server's own capability settings beat the host's in
+ * `initialize`, so the gate reads the same configs the connect path did.
+ */
+export type CapsResolverServers = Readonly<
+  Record<
+    string,
+    | { config: { clientCapabilities?: unknown; capabilities?: unknown } }
+    | undefined
+  >
+>;
+
 /**
  * Convenience wrapper that builds the resolver and provides it.
  *
  * Resolution:
- *   1. Looks up the tool's server config from `appState.servers`.
+ *   1. Looks up the tool's server config in `servers`.
  *   2. Passes `{ host, serverConfig }` to `resolveEffectiveClientCapabilities` —
  *      same call as the connect path, so the render gate and `initialize`
  *      always evaluate the same capability blob.
@@ -89,18 +106,29 @@ export function useActiveHostCapsResolver(): ActiveHostCapsResolver {
 export function ActiveHostCapsResolverScope({
   activeHost,
   hostStyle,
+  servers,
+  webClientApps: webClientAppsProp,
   children,
 }: {
   activeHost?: HostConfigDtoV2 | null;
   hostStyle: string;
+  /**
+   * From the caller, so the scope reads no app-wide state: the Playground
+   * passes app state's servers. Null resolves the host alone, as on the run
+   * page, which saves no servers.
+   */
+  servers: CapsResolverServers | null;
+  /**
+   * Render a web client's MCP Apps here (the Playground only). Eval and
+   * Sessions views leave it off, so a recorded run never mounts a second,
+   * live copy of an App the vendor drew. Unset, a nested scope (a Compare
+   * pane's client) inherits the enclosing scope's choice.
+   */
+  webClientApps?: boolean;
   children: ReactNode;
 }) {
-  // Optional: surfaces like isolated test mounts may render the scope
-  // without an AppStateProvider. When absent, per-server overrides are
-  // unavailable (resolver evaluates host-level caps only); the gate
-  // still works for the host axis.
-  const appState = useOptionalSharedAppState();
-  const servers = appState?.servers ?? null;
+  const inheritedWebClientApps = useContext(WebClientAppsContext);
+  const webClientApps = webClientAppsProp ?? inheritedWebClientApps;
   const catalogState = useHostCatalog();
 
   // Effective host. When the surface has no persisted active host
@@ -109,7 +137,7 @@ export function ActiveHostCapsResolverScope({
   // the current `hostStyle`. This keeps Codex etc. gating correctly even
   // without a Convex host record.
   const effectiveHost = useMemo<
-    Pick<HostConfigDtoV2, "clientCapabilities"> & Partial<Pick<HostConfigDtoV2, "hostStyle" | "harness" | "mcpProfile">>
+    Pick<HostConfigDtoV2, "clientCapabilities"> & Partial<Pick<HostConfigDtoV2, "hostStyle" | "harness" | "agentLoop" | "mcpProfile">>
   >(() => {
     if (activeHost?.clientCapabilities) {
       return activeHost;
@@ -121,6 +149,11 @@ export function ActiveHostCapsResolverScope({
         ?.clientCapabilities ?? {},
     };
   }, [activeHost, catalogState.catalog, hostStyle]);
+
+  const drawsWebClientApps =
+    webClientApps &&
+    (webClientVendorOfHost(effectiveHost) !== undefined ||
+      Object.values<string>(WEB_CLIENT_TEMPLATE_IDS).includes(effectiveHost.hostStyle ?? hostStyle));
 
   const resolver = useMemo<ActiveHostCapsResolver>(() => {
     // Per-render memo: repeated `resolveCaps(serverId)` calls for the
@@ -140,14 +173,17 @@ export function ActiveHostCapsResolverScope({
         serverConfig,
         localFormSupport: !HOSTED_MODE,
       }) as Record<string, unknown>;
-      cache.set(serverId, caps);
-      return caps;
+      const drawn = drawsWebClientApps ? withMcpAppsRendering(caps) : caps;
+      cache.set(serverId, drawn);
+      return drawn;
     };
-  }, [effectiveHost, servers]);
+  }, [effectiveHost, servers, drawsWebClientApps]);
 
   return (
-    <ActiveHostCapsResolverProvider value={resolver}>
-      {children}
-    </ActiveHostCapsResolverProvider>
+    <WebClientAppsContext.Provider value={webClientApps}>
+      <ActiveHostCapsResolverProvider value={resolver}>
+        {children}
+      </ActiveHostCapsResolverProvider>
+    </WebClientAppsContext.Provider>
   );
 }

@@ -30,6 +30,8 @@ import {
   MODULE_LOAD_ERROR_COPY,
 } from "@/lib/module-load-error";
 import { EvalsEmptyHero } from "./evaluate/evals-empty-hero";
+import { useCurrentLocationParts } from "@/lib/app-navigation";
+import { previewResultOrigin } from "./evaluate/authoring/preview-result-navigation";
 import {
   EvalServerCaseEditPage,
   previewCaseTitleFromDraft,
@@ -216,6 +218,11 @@ function EvaluateTabContent({
   // Decision summaries are part of the public Evaluate experience.
   const decisionSummaryEnabled = true;
   const route = useEvaluateRouteFromUrl();
+  const { search } = useCurrentLocationParts();
+  const blindReview =
+    route.type === "run-detail" &&
+    route.view === "review" &&
+    !!previewResultOrigin(search, route.suiteId);
   const isDirectGuest = useIsDirectGuest({ projectId });
   const [previewedHostId] = usePreviewedHostId(projectId ?? null);
   const {
@@ -226,6 +233,7 @@ function EvaluateTabContent({
     canDeleteRuns,
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useEvalTabContext({
@@ -979,7 +987,7 @@ function EvaluateTabContent({
           "invalid_request",
           `Suite "${suiteDisplayName(
             entry.suite,
-          )}" is managed by CI — ${CI_OWNED_REASON_COPY}. Running and deleting it are still available.`,
+          )}": ${CI_OWNED_REASON_COPY} You can still run or delete it.`,
         );
       }
       return entry;
@@ -1262,8 +1270,8 @@ function EvaluateTabContent({
           .map((entry) => ({
             id: entry.suite._id,
             name: suiteDisplayName(entry.suite),
-            totals: entry.totals,
-            latestRun: entry.latestRun
+            ...(!blindReview && { totals: entry.totals }),
+            latestRun: !blindReview && entry.latestRun
               ? {
                   id: entry.latestRun._id,
                   status: entry.latestRun.status,
@@ -1273,7 +1281,7 @@ function EvaluateTabContent({
           })),
         ...(route.type === "run-detail"
           ? {
-              currentRun: currentRun
+              currentRun: !blindReview && currentRun
                 ? {
                     id: currentRun._id,
                     status: currentRun.status,
@@ -1625,6 +1633,7 @@ function EvaluateTabContent({
           deletingRunId={deletingRunId}
           availableModels={availableModels}
           requireOrgKeys={requireOrgKeys}
+          orgDefaultReady={orgDefaultReady}
           onManageOrgProviders={onManageOrgProviders}
           onAddProvider={onAddProvider}
           route={route}

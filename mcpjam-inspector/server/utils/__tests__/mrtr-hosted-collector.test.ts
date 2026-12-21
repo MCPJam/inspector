@@ -13,6 +13,7 @@ import {
 } from "../mrtr-hosted-collector";
 import {
   encodeResumeState,
+  resumeStateSuspendedAt,
   type ClaimedContinuationState,
 } from "../mrtr-continuation-state";
 import type { MrtrContinuationEvent } from "@/shared/mrtr-continuation";
@@ -422,6 +423,7 @@ describe("hosted MRTR collector (suspend, do not block)", () => {
       emit: (e) => events.push(e),
       create: create as never,
       mintId: () => "cont-1",
+      now: () => 1_765_108_800_000,
     });
 
     const state = makeState();
@@ -436,6 +438,10 @@ describe("hosted MRTR collector (suspend, do not block)", () => {
       create.mock.calls[0] as unknown as [unknown, { resumeState: string }]
     )[1];
     expect(typeof createArgs.resumeState).toBe("string");
+    // When it paused, so the resumed run's span can carry the wait (KES-1101).
+    expect(resumeStateSuspendedAt(createArgs.resumeState)).toBe(
+      1_765_108_800_000,
+    );
 
     // Emitted exactly one input_required part, and it NEVER carries the secret.
     expect(events).toHaveLength(1);
@@ -485,6 +491,8 @@ function makeFakeStore(seed: {
   bindingFingerprint?: string;
   round?: number;
   expiresAt?: number;
+  /** When the operation paused, as the collector stamps it (KES-1101). */
+  suspendedAt?: number;
   /** Inject a store-write failure to exercise the post-wire outcome mapping. */
   failFinalize?: { status: number; error: string };
   failResuspend?: { status: number; error: string };
@@ -509,7 +517,7 @@ function makeFakeStore(seed: {
     sideEffecting: seed.sideEffecting ?? false,
     negotiatedEra: "modern",
     projectId: "proj-1",
-    resumeState: encodeResumeState(seed.state),
+    resumeState: encodeResumeState(seed.state, undefined, seed.suspendedAt),
     round: seed.round ?? seed.state.round,
     maxRounds: seed.state.maxRounds,
     attempt: 0,
@@ -770,6 +778,34 @@ describe("resumeMrtrContinuationLeg", () => {
     expect(store.calls.submit).toBe(1);
     expect(store.calls.finalize).toEqual(["completed"]);
     expect(driveLeg).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the leg the user's answer resumes when the operation paused (KES-1101)", async () => {
+    const driveLeg = vi.fn(
+      async (): Promise<MrtrLegResult<unknown>> => ({
+        status: "complete",
+        result: { content: [] },
+      }),
+    );
+    for (const suspendedAt of [1_765_108_800_000, undefined]) {
+      const store = makeFakeStore({
+        continuationId: "cont-1",
+        state: makeState(),
+        suspendedAt,
+      });
+      await resumeMrtrContinuationLeg({
+        bearer: "b",
+        submission,
+        bindingFingerprint: "fp",
+        driveLeg,
+        ...store.deps,
+      });
+      expect(driveLeg).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        { suspendedAt },
+      );
+    }
   });
 
   it("is idempotent for a duplicate submission of the same round", async () => {

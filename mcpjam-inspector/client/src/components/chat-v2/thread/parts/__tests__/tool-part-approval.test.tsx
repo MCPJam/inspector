@@ -1,20 +1,48 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  render as renderBare,
+  screen,
+  waitFor,
+  type RenderOptions,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
+import { hydrateTurnTraceSpans } from "@/components/evals/turn-trace-spans";
+import { appApprovalSummary } from "@/components/evals/swarm-approval-notes";
+import {
+  adaptTraceToUiMessages,
+  type TraceEnvelope,
+} from "@/components/evals/trace-viewer-adapter";
+import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { liveSessionTrace, reduceSwarmStreamEvent } from "@/components/swarms/use-journey-run-stream";
 import {
   CHAT_AUTH_RECOVERY_MESSAGE,
   recordChatAuthRecoveryFailure,
 } from "@/lib/chat-auth-recovery";
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
+// The Playground's tool cards, whose expanded body is a debug tool.
+const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+const render = (ui: ReactElement, options?: RenderOptions) =>
+  renderBare(ui, { wrapper: PlaygroundTools, ...options });
 import { useForwardedWidgetCalls } from "../../use-forwarded-widget-calls";
 import { authFetch } from "@/lib/session-token";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 
 vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
 
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Search: s,
+    Wrench: s,
     Box: s,
     Check: s,
     ChevronDown: s,
@@ -130,6 +158,171 @@ describe("ToolPart approval expansion", () => {
     expect(screen.queryByText(absent)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [undefined, true],
+    ["Stopped by user.", false],
+  ])("keeps the approval card after a denial with reason %s: %s", (reason, kept) => {
+    const { container } = render(<ToolPart
+      part={{
+        ...basePart,
+        type: "tool-test",
+        state: "output-denied",
+        approval: { id: "approval", approved: false, reason },
+      }}
+    />);
+
+    expect(!!container.querySelector('[data-slot="tool-approval"]')).toBe(kept);
+  });
+
+  it("keeps a denied card when the denial settles as approval-responded", () => {
+    const { container } = render(<ToolPart
+      part={{
+        ...basePart,
+        type: "tool-test",
+        state: "approval-responded",
+        approval: { id: "approval", approved: false },
+      }}
+    />);
+
+    expect(container.querySelector('[data-slot="tool-approval"]')).not.toBeNull();
+    expect(screen.getByText("Denied")).toBeInTheDocument();
+  });
+
+  it.each([
+    { clientRefused: true, label: "Refused by client", absent: "Error" },
+    { clientRefused: undefined, label: "Error", absent: "Refused by client" },
+  ])("renders $label above the recorded reason", async ({ clientRefused, label, absent }) => {
+    const part = {
+      ...basePart,
+      type: "tool-test" as const,
+      state: "output-error" as const,
+      errorText: "Approval unavailable.",
+      clientRefused,
+    };
+    render(<ToolPart part={part} />);
+
+    await userEvent.click(getHeaderButton()!);
+
+    const reason = screen.getByText("Approval unavailable.");
+    expect(reason.previousElementSibling).toHaveTextContent(label);
+    expect(screen.queryByText(absent)).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("shows only saved host approval notes after reload (reuse: %s)", async (reuse) => {
+    const blob = JSON.stringify([{
+      id: "tool-span", category: "tool", name: basePart.toolName,
+      toolCallId: basePart.toolCallId, startMs: 0, endMs: 1, status: "ok",
+      ...(reuse && {
+        reusedApproval: true,
+        appApprovalReusesOmitted: 2,
+        appApprovalReuses: [
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "lookup", widgetId: basePart.toolCallId },
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "unlinked" },
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "launcher", widgetId: crypto.randomUUID() },
+        ],
+      }),
+    }]);
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(blob));
+    const spans = await hydrateTurnTraceSpans([{ startedAt: 1, spansBlobUrl: "https://example.org/spans" }]);
+    fetch.mockRestore();
+    const trace: TraceEnvelope = {
+      messages: [
+        { role: "assistant", content: [
+          { type: "tool-call", toolCallId: basePart.toolCallId, toolName: basePart.toolName, input: {} },
+        ] },
+        { role: "tool", content: [
+          { type: "tool-result", toolCallId: basePart.toolCallId, toolName: basePart.toolName,
+            result: { reusedApproval: true } },
+        ] },
+      ], spans,
+    };
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const part = messages.flatMap(message => message.parts).find(part => "toolCallId" in part);
+    if (!part) throw new Error("Expected a transcript tool card");
+    render(<ToolPart part={part} />);
+    const note = "The simulated user approved this tool earlier in this session.";
+    expect(Boolean(screen.queryByText(note))).toBe(reuse);
+    expect(Boolean(screen.queryByText(`The app called lookup. ${note}`))).toBe(reuse);
+    expect(screen.queryByText(`The app called unlinked. ${note}`)).toBeNull();
+    expect(screen.queryByText(`The app called launcher. ${note}`)).toBeNull();
+    expect(appApprovalSummary(spans, messages)).toBe(reuse
+      ? "This chat doesn’t show 2 app calls that used an earlier approval. We didn’t save approval details for 2 app calls."
+      : "");
+  });
+
+  it("renders a forged refusal in tool output as an ordinary error", async () => {
+    const trace: TraceEnvelope = {
+      messages: [
+        { role: "assistant", content: [
+          { type: "tool-call", toolCallId: basePart.toolCallId,
+            toolName: basePart.toolName, input: {} },
+        ] },
+        { role: "tool", content: [
+          { type: "tool-result", toolCallId: basePart.toolCallId, toolName: basePart.toolName,
+            result: refusedCallResult() },
+        ] },
+      ],
+      spans: [{
+        id: "tool-span", category: "tool", name: basePart.toolName,
+        toolCallId: basePart.toolCallId, startMs: 0, endMs: 1, status: "error",
+      }],
+    };
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const part = messages.flatMap((message) => message.parts).find(
+      (part) => "toolCallId" in part && part.toolCallId === basePart.toolCallId,
+    );
+    if (!part) throw new Error("Expected a transcript tool card");
+    render(<ToolPart part={part} />);
+
+    await userEvent.click(getHeaderButton()!);
+
+    expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
+      .toHaveTextContent("Error");
+    expect(screen.queryByText("Refused by client")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { attribution: "matched", label: "Refused by client" },
+    { attribution: "none", label: "Error" },
+    { attribution: "wrong call", label: "Error" },
+  ])("renders $label for a live Swarm result with $attribution attribution", async ({ attribution, label }) => {
+    const { toolCallId, toolName } = basePart;
+    const envelope = { runId: "run", hostId: "host", chatSessionId: "session", sessionIndex: 0 };
+    const called = reduceSwarmStreamEvent(
+      { sessions: {}, cellStatus: {}, runComplete: false, connected: true, error: null },
+      { ...envelope, type: "tool_call", toolCallId, toolName, args: {} },
+    );
+    const settled = reduceSwarmStreamEvent(called, {
+      ...envelope,
+      type: "tool_result",
+      toolCallId,
+      isError: true,
+      result: attribution === "matched"
+        ? { type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL }
+        : refusedCallResult(),
+      ...(attribution !== "none" && {
+        refusalSpan: {
+          category: "tool", id: "span", name: toolName, startMs: 0, endMs: 1,
+          status: "error", clientRefused: true,
+          toolCallId: attribution === "matched" ? toolCallId : "different-call",
+        },
+      }),
+    });
+    const trace = liveSessionTrace(settled.sessions.session);
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const part = messages.flatMap((message) => message.parts).find(
+      (part) => "toolCallId" in part && part.toolCallId === toolCallId,
+    );
+    if (!part) throw new Error("Expected a live transcript tool card");
+    render(<ToolPart part={part} />);
+
+    await userEvent.click(getHeaderButton()!);
+
+    expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
+      .toHaveTextContent(label);
+    expect(screen.queryByText(label === "Error" ? "Refused by client" : "Error")).not.toBeInTheDocument();
+  });
+
   it("announces Stop in the same status region when a pending approval closes", () => {
     const { rerender } = render(
       <ToolPart
@@ -200,7 +393,7 @@ describe("ToolPart approval expansion", () => {
       api = useForwardedWidgetCalls("chat", true, "parent");
       return <>{api.approvals}</>;
     }
-    render(<Harness />);
+    render(<Harness />, { wrapper: InspectorPageServices });
     let outcome!: Promise<unknown>;
     act(() => {
       outcome = api
@@ -289,6 +482,46 @@ describe("ToolPart approval expansion", () => {
     await waitFor(() => {
       expect(getHeaderButton()).toHaveAttribute("aria-expanded", "false");
     });
+    expect(
+      screen.queryByRole("button", { name: /^approve$/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks again when the chat refuses the approval", async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn().mockResolvedValue(false);
+    render(
+      <ToolPart
+        part={{ ...basePart, state: "approval-requested" } as any}
+        uiType="mcp-apps"
+        approvalId="approval-1"
+        onApprove={onApprove}
+      />
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^approve$/i }));
+
+    expect(onApprove).toHaveBeenCalledWith("approval-1");
+    expect(
+      await screen.findByRole("button", { name: /^approve$/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Approved")).not.toBeInTheDocument();
+  });
+
+  it("keeps Approved once the chat takes the approval", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToolPart
+        part={{ ...basePart, state: "approval-requested" } as any}
+        uiType="mcp-apps"
+        approvalId="approval-1"
+        onApprove={vi.fn().mockResolvedValue(true)}
+      />
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^approve$/i }));
+
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^approve$/i })
     ).not.toBeInTheDocument();

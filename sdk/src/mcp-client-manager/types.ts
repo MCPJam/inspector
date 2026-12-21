@@ -865,6 +865,8 @@ export interface ExecuteToolRequest {
   metadata?: Record<string, unknown>;
   /** Request options for the tool call */
   request?: ClientRequestOptions;
+  /** Timeout for tools/call wire requests, independent of setup and discovery. */
+  toolCallTimeoutMs?: number;
   /** Honor the connection's saved tool cancellation policy and await the wire result. */
   respectCancellationPolicy?: boolean;
   /** Task options for task-augmented tool calls (2025-11-25 legacy wire only) */
@@ -878,6 +880,8 @@ export interface ExecuteToolRequest {
   allowTaskResult?: boolean;
   /** Explicit retry policy for tool execution */
   retry?: RetryPolicy;
+  /** Counts this call's requests and user wait; set by the tool closure. */
+  meter?: import("./tool-call-summary.js").ToolCallMeter;
 }
 
 // ============================================================================

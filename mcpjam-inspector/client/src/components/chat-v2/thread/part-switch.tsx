@@ -36,15 +36,10 @@ import { SourceUrlPart } from "./parts/source-url-part";
 import { SourceDocumentPart } from "./parts/source-document-part";
 import { JsonPart } from "./parts/json-part";
 import { TextPart } from "./parts/text-part";
-import { toast } from "@/lib/toast";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
-import {
-  callTool,
-  executeToolApi,
-  getToolServerId,
-  ToolServerMap,
-} from "@/lib/apis/mcp-tools-api";
+import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import {
   detectUIType,
   getUIResourceUri,
@@ -72,6 +67,7 @@ import {
   widgetSlotShouldRender,
 } from "@/components/chat-v2/thread/tool-render-overrides";
 import { WidgetReplay } from "./widget-replay";
+import { LiveReasoningBlock } from "./parts/live-reasoning-block";
 import { isFailedWidgetResult } from "./widget-result-policy";
 import {
   computeWidgetRecordMode,
@@ -93,7 +89,6 @@ import {
 } from "@/shared/mcp-tool-origin-metadata";
 import { useForwardedWidgetCalls } from "./use-forwarded-widget-calls";
 import type { AppToolInvocationUpdate } from "./app-tool-invocations";
-import { reportPossiblyOurFailure } from "@/lib/error-reporting";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -244,11 +239,14 @@ function LivePartSwitch({
   tornDownWidgetIds?: ReadonlySet<string>;
   displayMode?: DisplayMode;
   onDisplayModeChange?: (mode: DisplayMode) => void;
-  onToolApprovalResponse?: (options: { id: string; approved: boolean }) => void;
+  onToolApprovalResponse?: (options: {
+    id: string;
+    approved: boolean;
+  }) => void | Promise<boolean>;
   onForwardingToolApprovalResponse?: (options: {
     id: string;
     approved: boolean;
-  }) => void;
+  }) => void | Promise<boolean>;
   messageParts?: AnyPart[];
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
@@ -271,6 +269,8 @@ function LivePartSwitch({
   void messageParts;
 
   const appState = useSharedAppState();
+  const { servers, telemetry, notifyError } = useClientPageServices();
+  const { callTool, executeToolApi } = servers;
   const widgetContext =
     readMcpWidgetContext(
       (part as { resultProviderMetadata?: unknown }).resultProviderMetadata,
@@ -468,7 +468,7 @@ function LivePartSwitch({
     const toolServerId =
       renderOverride?.serverId ??
       providerMetadataServerId ??
-      getToolServerId(toolInfo.toolName, toolServerMap) ??
+      toolServerMap[toolInfo.toolName] ??
       readToolResultServerId(rawToolOutput);
     const serverId =
       toolServerId && !appState.servers[toolServerId]
@@ -579,15 +579,15 @@ function LivePartSwitch({
         const res = await executeToolApi(serverId, toolInfo.toolName, params);
         if (runSeqRef.current !== seq) return;
         if ("error" in res) {
-          toast.error(`Execution failed: ${res.error}`);
+          notifyError(`Execution failed: ${res.error}`);
           return;
         }
         if (res.status === "elicitation_required") {
-          toast.error("Tool requires elicitation (not supported here)");
+          notifyError("Tool requires elicitation (not supported here)");
           return;
         }
         if (res.status === "task_created") {
-          toast.error("Background tasks are not supported here");
+          notifyError("Background tasks are not supported here");
           return;
         }
         // The run supersedes any manual output edit; anchor metadata to it.
@@ -595,12 +595,12 @@ function LivePartSwitch({
         setEditedOutput(null);
         setEditVersion((v) => v + 1);
       } catch (err) {
-        reportPossiblyOurFailure(err, {
+        telemetry.reportServerFailure(err, {
           source: "widget_tool_run",
           extra: { toolName: toolInfo.toolName },
         });
         if (runSeqRef.current === seq) {
-          toast.error(err instanceof Error ? err.message : "Execution failed");
+          notifyError(err instanceof Error ? err.message : "Execution failed");
         }
       } finally {
         if (runSeqRef.current === seq) setIsRunning(false);
@@ -1024,6 +1024,13 @@ function LivePartSwitch({
     case "text":
       return <TextPart text={part.text} role={role} />;
     case "reasoning":
+      if (
+        hostStyle === "mcpjam" &&
+        (reasoningDisplayMode === "collapsed" ||
+          reasoningDisplayMode === "collapsible")
+      ) {
+        return <LiveReasoningBlock text={part.text} state={part.state} />;
+      }
       return (
         <ReasoningPart
           text={part.text}

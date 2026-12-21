@@ -1,3 +1,6 @@
+import { registerExperimentTests } from "./experiment-journey-cases.js";
+import { registerJourneySkillTests } from "./journey-skill-cases.js";
+import { hostedJourneyDriver, runBoundedJourney } from "../bounded-journey.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
 import { jsonSchema } from "ai";
@@ -36,6 +39,7 @@ import { buildHostedStepHandlers } from "../step-handlers";
 import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../../hosted-step-limits.js";
 import type { BrowserSessionContext } from "../../browser-session-context.js";
+import { createSessionSecrets } from "../../browser-session-secrets.js";
 import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
 import { releaseHarnessSessionState } from "../../../utils/harness/harness-session-state.js";
 import {
@@ -160,6 +164,7 @@ function browserWithoutWidgets(): BrowserSessionContext {
     dismissCarriedWidget: vi.fn(async () => {}),
     collectVideo: async () => null,
     dispose: async () => {},
+    secrets: createSessionSecrets(),
   };
 }
 
@@ -294,6 +299,7 @@ const COMMON = {
   onToolResult: expect.any(Function),
   onEngineError: expect.any(Function),
   onHarnessEvidenceDecision: expect.any(Function),
+  onWebTurnEvidence: expect.any(Function),
 };
 
 describe("hosted eval turn engine options", () => {
@@ -301,6 +307,39 @@ describe("hosted eval turn engine options", () => {
     runAssistantTurnMock.mockReset();
     commitHarnessSessionMock.mockReset().mockResolvedValue(true);
     vi.mocked(releaseHarnessSessionState).mockClear();
+  });
+
+  it("records the actual fixed and generated prompts, not the private persona turn", async () => {
+    const ctx = params({ extraBodyFields: { maxOutputTokens: 9999 } });
+    const snapshot = {
+      prefix: ["Find a chair"], revisionId: "rev", revision: 1, system: "Check stock",
+      personaModel: "openai/gpt-5.6-luna", maxOutputTokens: 128, maxTurns: 1,
+      turnMicros: 20, totalMicros: 20,
+    };
+    for (const content of ["Oak chair", "In stock? <END_SESSION>", "Yes"]) {
+      runAssistantTurnMock.mockImplementationOnce(async (options: RunAssistantTurnOptions) => {
+        const newMessages = [{ role: "assistant", content }];
+        return {
+          messages: [...options.messages, ...newMessages], newMessages, usage: {},
+          turnResult: { state: "finished", dispatch: "not-started" }, turnTrace: { spans: [] },
+        };
+      });
+    }
+    const result = await runBoundedJourney({
+      ...hostedJourneyDriver(ctx, snapshot), snapshot, prompts: snapshot.prefix,
+      caps: { maxSteps: 2, maxOutputTokens: 512 }, signal: new AbortController().signal,
+      authorizeTurn: async () => "claimed",
+      launch: {
+        runId: "run", planHash: "plan", inputHash: "input", iterationId: "iteration",
+        requestKey: "request", cellIndex: 0, pinIndex: 0,
+        pins: [{ testCaseId: "case", evalScenarioRevisionId: "rev" }],
+      },
+    });
+    expect(ctx.acc.messageHistory).toEqual(result.transcript);
+    expect(ctx.acc.traceMessageHistory).toEqual(result.transcript);
+    expect(result.transcript.map((m) => m.content)).toEqual(["Find a chair", "Oak chair", "In stock?", "Yes"]);
+    expect(runAssistantTurnMock.mock.calls.map(([call]) => [call.maxSteps, call.extraBodyFields.maxOutputTokens]))
+      .toEqual([[2, 512], [1, 128], [2, 512]]);
   });
 
   it("emulated /stream: the output ceiling and tool choice ride the body", async () => {
@@ -932,3 +971,6 @@ describe("hosted eval turn engine options", () => {
     expect(input.acc.pendingNativeStatusMessages).toEqual([]);
   });
 });
+
+registerExperimentTests(params, runAssistantTurnMock);
+registerJourneySkillTests(params, runAssistantTurnMock);

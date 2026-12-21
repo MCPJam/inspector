@@ -14,7 +14,14 @@
  * scrubber, so no trace or error body carries one. A grant is short-lived and
  * has no refresh token: it is minted again by authorizing again, before it
  * expires and on any 401.
+ *
+ * A mock with sign-in is authorized as a hosted OAuth server at its hosted
+ * address (D16): the credential slot holds the person's own mock token, which
+ * goes to the route's token door in place of a grant. It is renewed through
+ * hosted OAuth's forced refresh, never by authorizing again, which would hand
+ * back the stored token that Expire made unusable.
  */
+import { decodeJwt } from "jose";
 import type { HttpServerConfig, MCPServerConfig } from "@mcpjam/sdk";
 import { registerDeliveredSecret } from "../../shared/delivered-secret-registry.js";
 import { mockIdFromPlaceholderUrl } from "../../shared/mock-address.js";
@@ -23,7 +30,7 @@ import type { ManagerCallerContext } from "../routes/web/auth.js";
 import { currentMockAnswerSink } from "../services/mock/answer-marks.js";
 import { mockServerAddress } from "../services/mock/address.js";
 import { IN_APP_REFUSAL_MESSAGES, mockRefusalResponse, type MockRefusalKind } from "../services/mock/refusal.js";
-import { getMockInProcessHandler, type MockDialProfile } from "../services/mock/registry.js";
+import { getMockInProcessHandler, type MockDialProfile, type MockRunBinding } from "../services/mock/registry.js";
 import { logger } from "./logger.js";
 
 /** `serverConfig.mock` on an authorize entry for a mock's id. */
@@ -31,8 +38,8 @@ export interface MockAuthorizeEntry {
   mockId: string;
   version: number;
   contentHash: string;
-  /** Epoch milliseconds; the grant in `oauthAccessToken` is refused from then on. */
-  grantExpiresAt: number;
+  /** Epoch milliseconds; the grant in `oauthAccessToken` is refused from then on. A mock token's own `exp` says it instead. */
+  grantExpiresAt?: number;
 }
 
 /** What an authorize call answers for a server, as far as a mock's dialer reads it. */
@@ -45,6 +52,10 @@ export interface MockAuthorized {
 
 /** What a dialer holds that the route needs: who it is and how to authorize again. */
 export interface MockDial {
+  journeyReferenceBase?: import("../services/evals/journey-reference-server.js").JourneyReferencePin;
+  journeyBinding?: MockRunBinding;
+  pinnedVersion?: number;
+  advertiseSkillsExtension?: true;
   caller: ManagerCallerContext;
   bearerToken: string;
   projectId: string;
@@ -61,11 +72,26 @@ export interface MockDial {
  * sends can put one here.
  */
 const mockDispatchers = new WeakMap<object, typeof fetch>();
+const servedVersions = new WeakMap<object, number>();
+/** The hosted address of each mock with sign-in, by its in-process transport. */
+const signInAddresses = new WeakMap<object, string>();
 
 /** The in-process transport of a mock's config, or `undefined` for every other server. */
 export function mockTransportOf(config: object): typeof fetch | undefined {
   const transport = "baseFetch" in config ? config.baseFetch : undefined;
   return typeof transport === "function" ? mockDispatchers.get(transport) : undefined;
+}
+
+export function servedMockVersion(config: object | undefined): number | undefined {
+  const transport = config && mockTransportOf(config);
+  const version = transport && servedVersions.get(transport);
+  return version || undefined;
+}
+
+/** The hosted address of a mock with sign-in behind `config`, which the OAuth checks grade; else `undefined`. */
+export function mockSignInAddressOf(config: object): string | undefined {
+  const transport = mockTransportOf(config);
+  return transport && signInAddresses.get(transport);
 }
 
 /**
@@ -111,6 +137,24 @@ function refusalFor(error: unknown, authMethod?: string): Response {
   return mockRefusalResponse(kind, { authMethod, ...(message ? { message } : {}) });
 }
 
+const RENEW_FAILED = "MCPJam could not renew this mock server's access. Connect again.";
+
+/** A mock with sign-in: authorize delivered the person's mock token through hosted OAuth. */
+const signsIn = (authorized: MockAuthorized) => authorized.serverConfig?.useOAuth === true;
+
+/** When a mock token stops working, from its `exp`; one without renews on a 401 only. */
+function tokenExpiry(token: string): number {
+  let exp: unknown;
+  try {
+    exp = decodeJwt(token).exp;
+  } catch (error) {
+    logger.warn("[mock-dial] a mock token's expiry could not be read", {
+      error: error instanceof Error ? error.name : typeof error,
+    });
+  }
+  return typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY;
+}
+
 function entryOf(authorized: MockAuthorized): { token: string; mock: MockAuthorizeEntry } {
   const mock = authorized.serverConfig?.mock;
   const token = authorized.oauthAccessToken;
@@ -120,7 +164,7 @@ function entryOf(authorized: MockAuthorized): { token: string; mock: MockAuthori
     throw new WebRouteError(
       status,
       status === 403 ? ErrorCode.FORBIDDEN : ErrorCode.UNAUTHORIZED,
-      "MCPJam could not renew this mock server's access. Connect again.",
+      RENEW_FAILED,
     );
   }
   return { token, mock };
@@ -133,7 +177,7 @@ function entryOf(authorized: MockAuthorized): { token: string; mock: MockAuthori
 export function dispatchMockInProcess(
   config: HttpServerConfig,
   authorized: MockAuthorized,
-  profile: Omit<MockDialProfile, "xaaIssuer">,
+  profile: Omit<MockDialProfile, "xaaIssuer" | "advertiseSkillsExtension">,
   dial: MockDial | undefined,
 ): HttpServerConfig {
   if (!dial) {
@@ -145,20 +189,33 @@ export function dispatchMockInProcess(
     );
   }
   const first = entryOf(authorized);
-  const grant = { token: first.token, expiresAt: first.mock.grantExpiresAt };
-  registerDeliveredSecret(grant.token, "mock-grant", grant);
+  const signIn = signsIn(authorized);
+  const secretName = signIn ? "mock-token" : "mock-grant";
+  const expiryOf = (next: { token: string; mock: MockAuthorizeEntry }) =>
+    signIn ? tokenExpiry(next.token) : (next.mock.grantExpiresAt ?? 0);
+  const grant = { token: first.token, expiresAt: expiryOf(first) };
+  registerDeliveredSecret(grant.token, secretName, grant);
+  const refresh = config.onUnauthorized;
   let inflight: Promise<string> | undefined;
 
-  /** One renewal at a time; everyone waiting gets the same new grant. */
-  const renew = (force: boolean): Promise<string> => {
+  /** The next credential: a forced refresh of the mock token, or a fresh grant. */
+  const next = async (error: unknown) => {
+    if (!signIn) return entryOf(await dial.reauthorize());
+    if (!refresh) throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, RENEW_FAILED);
+    const { accessToken } = await refresh({ serverId: first.mock.mockId, error });
+    return { token: accessToken, mock: first.mock };
+  };
+
+  /** One renewal at a time; everyone waiting gets the same new credential. */
+  const renew = (force: boolean, error?: unknown): Promise<string> => {
     if (!force && grant.expiresAt - Date.now() > RENEW_BEFORE_MS) {
       return Promise.resolve(grant.token);
     }
     inflight ??= (async () => {
-      const next = entryOf(await dial.reauthorize());
-      grant.token = next.token;
-      grant.expiresAt = next.mock.grantExpiresAt;
-      registerDeliveredSecret(grant.token, "mock-grant", grant);
+      const renewed = await next(error);
+      grant.token = renewed.token;
+      grant.expiresAt = expiryOf(renewed);
+      registerDeliveredSecret(grant.token, secretName, grant);
       return grant.token;
     })().finally(() => {
       inflight = undefined;
@@ -172,7 +229,7 @@ export function dispatchMockInProcess(
     if (!handler) return mockRefusalResponse("unavailable");
     let token: string;
     try {
-      token = await renew(false);
+      token = dial.journeyBinding?.run ? grant.token : await renew(false);
     } catch (error) {
       logger.warn("[mock-dial] renewing a mock's grant failed", {
         error: error instanceof Error ? error.name : typeof error,
@@ -181,17 +238,33 @@ export function dispatchMockInProcess(
     }
     // Reported to whichever tool call is running in this async chain, if any.
     const sink = currentMockAnswerSink();
-    return handler(first.mock.mockId, new Request(input, init), {
+    const response = await handler(first.mock.mockId, new Request(input, init), {
       grant: token,
-      bearerToken: dial.bearerToken,
+      ...(dial.pinnedVersion !== undefined ? { pinnedVersion: dial.pinnedVersion } : {}),
+      ...(signIn && { signIn: true as const }),
+      bearerToken: dial.journeyBinding?.bearer() ?? dial.bearerToken,
+      ...(dial.journeyBinding && { journeyRun: dial.journeyBinding.run }),
+      ...(dial.journeyBinding?.skillScope && { journeySkillScope: dial.journeyBinding.skillScope }),
+      ...(dial.journeyReferenceBase && { journeyReferenceBase: dial.journeyReferenceBase }),
       caller: dial.caller,
       projectId: dial.projectId,
       ...(sink ? { onCall: (mark) => sink([mark]) } : {}),
-      profile: { ...profile, ...(dial.xaaIssuer ? { xaaIssuer: dial.xaaIssuer } : {}) },
+      profile: {
+        ...profile,
+        ...(dial.xaaIssuer ? { xaaIssuer: dial.xaaIssuer } : {}),
+        ...(dial.advertiseSkillsExtension ? { advertiseSkillsExtension: true } : {}),
+      },
     });
+    const version = Number(response.headers.get("x-mcpjam-mock-version"));
+    if (response.ok && Number.isSafeInteger(version) && version > 0) {
+      const previous = servedVersions.get(baseFetch);
+      servedVersions.set(baseFetch, previous === undefined || previous === version ? version : 0);
+    }
+    return response;
   };
 
   mockDispatchers.set(baseFetch, baseFetch);
+  if (signIn) signInAddresses.set(baseFetch, String(config.url));
   const headers = new Headers(config.requestInit?.headers);
   headers.set("Authorization", `Bearer ${grant.token}`);
   return {
@@ -202,7 +275,7 @@ export function dispatchMockInProcess(
     // The route speaks Streamable HTTP only.
     preferSSE: false,
     disableSseFallback: true,
-    onUnauthorized: async () => ({ accessToken: await renew(true) }),
+    onUnauthorized: async ({ error }) => ({ accessToken: await renew(true, error) }),
   };
 }
 
@@ -243,7 +316,7 @@ export function pointAtMockRoute<T extends MCPServerConfig>(
 export function dialMockOr(
   config: HttpServerConfig,
   authorized: MockAuthorized,
-  profile: Omit<MockDialProfile, "xaaIssuer">,
+  profile: Omit<MockDialProfile, "xaaIssuer" | "advertiseSkillsExtension">,
   dial: MockDial | undefined,
 ): HttpServerConfig {
   return authorized.serverConfig?.mock

@@ -1,3 +1,4 @@
+import { retiredTemplateError } from "../host-config/templates/retired.js";
 import type { McpAppsCapabilities } from "../host-config/types.js";
 import type { SeededHostConfigInput } from "../host-config/templates/index.js";
 import { MCP_APPS_NO_CLAIMS } from "./capabilities.js";
@@ -8,6 +9,7 @@ import {
   type HostCompatEvaluation,
 } from "./evaluator.js";
 import { hostConfigFieldsToImageSupport } from "./image-support.js";
+import type { ExtensionProbeResult } from "./extension-probe-result.js";
 import type { HostCompatToolsInput } from "./server-requirements.js";
 import { withToolResultAuthChallengeFindings } from "./tool-auth-compatibility.js";
 import type {
@@ -57,6 +59,8 @@ type HostCatalogMetadata = {
   label: string;
   provenance: CompatProvenance;
   rendersMcpApps: boolean;
+  /** Observed intermediate frame. Absent when unknown. Never emulated. */
+  doubleIframed?: boolean;
   /**
    * MCP base-protocol versions this host advertises. Omitted when the template
    * doesn't pin a version.
@@ -78,6 +82,11 @@ type HostCatalogMetadata = {
     light?: Record<string, string>;
     dark?: Record<string, string>;
   };
+  /**
+   * MCP extension probe results, at most one per extension. Absent or missing
+   * an extension means no completed run: readers show "Untested".
+   */
+  extensionProbeResults?: ExtensionProbeResult[];
 };
 
 /**
@@ -137,7 +146,7 @@ export function hydrateHostCompatCatalog(
 ): HostCompatCatalog {
   return {
     hostsById: Object.fromEntries(
-      Object.entries(catalog.hostsById).map(([id, host]) => [
+      availableHosts(catalog).map(([id, host]) => [
         id,
         hydrateCatalogHost(host),
       ])
@@ -160,11 +169,19 @@ export function getTemplateMcpAppsCapabilities(
   catalog: HostCompatCatalog,
   hostStyle: string
 ): McpAppsCapabilities | undefined {
-  const host = getCatalogHost(catalog, hostStyle);
+  // Saved clients can inherit App permissions even after their template
+  // leaves the public catalog. Keep this fallback out of template seeding.
+  const savedOnly =
+    catalog === cachedBundledCatalog && retiredTemplateError(hostStyle);
+  const host = getCatalogHost(
+    savedOnly ? BUNDLED_HOST_COMPAT_CATALOG : catalog,
+    hostStyle
+  );
   const apps = host?.mcpProfile?.apps as
     | { mcpAppsOverrides?: McpAppsCapabilities }
     | undefined;
-  return apps?.mcpAppsOverrides;
+  const overrides = apps?.mcpAppsOverrides;
+  return savedOnly && overrides ? cloneJson(overrides) : overrides;
 }
 
 export function getCatalogHost(
@@ -181,15 +198,23 @@ export function getCatalogTemplate(
   catalog: HostCompatCatalog,
   hostStyle: string
 ): SeededHostConfigInput | undefined {
+  if (retiredTemplateError(hostStyle)) return undefined;
   const host = getCatalogHost(catalog, hostStyle);
   if (!host) return undefined;
   return cloneJson(hostConfigFromCatalogHost(host));
 }
 
+// A cached or bundled catalog may predate the retirement of a preset.
+function availableHosts(catalog: HostCompatCatalog) {
+  return Object.entries(catalog.hostsById).filter(
+    ([id]) => !retiredTemplateError(id)
+  );
+}
+
 export function getCatalogHosts(
   catalog: HostCompatCatalog
 ): HostCompatCatalogHost[] {
-  return Object.values(catalog.hostsById).map(hydrateCatalogHost);
+  return availableHosts(catalog).map(([, host]) => hydrateCatalogHost(host));
 }
 
 function hostConfigFromCatalogHost(
@@ -200,11 +225,13 @@ function hostConfigFromCatalogHost(
     label: _label,
     provenance: _provenance,
     rendersMcpApps: _rendersMcpApps,
+    doubleIframed: _doubleIframed,
     supportedProtocolVersions: _supportedProtocolVersions,
     verifiedAt: _verifiedAt,
     imageSupport: _imageSupport,
     compatibilityEvidence: _compatibilityEvidence,
     styleVariablesByTheme: _styleVariablesByTheme,
+    extensionProbeResults: _extensionProbeResults,
     ...config
   } = host;
   // The rest object is a real host config that callers save back through
@@ -313,7 +340,7 @@ function cloneProfile(p: HostCompatProfile): HostCompatProfile {
 export function buildHostProfilesFromCatalog(
   catalog: HostCompatCatalog
 ): HostCompatProfile[] {
-  return Object.entries(catalog.hostsById)
+  return availableHosts(catalog)
     .map(([id, host]) => {
       const rendersOpenAiApps = templateRendersOpenAiApps(host);
       const rendersWidgets = host.rendersMcpApps || rendersOpenAiApps;
