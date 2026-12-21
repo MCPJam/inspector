@@ -504,7 +504,7 @@ export function ErrorBox({
   // daily-limit errors; the inline banner stays out of their way. The
   // concurrency carve-out is already handled above via its dedicated
   // transient banner.
-  if (isMCPJamModelLimit) {
+  if (isMCPJamModelLimit && !structuredLimitRefusal) {
     return null;
   }
 
@@ -613,6 +613,7 @@ export function ErrorBox({
 
   if (activeLimitRefusal) {
     const resolvedContext: LimitViewerContext = {
+      ...limitViewerContext,
       plan: limitViewerContext?.plan ?? "free",
       role: limitViewerContext?.role ?? (askAdminToTopUp ? "member" : "owner"),
       activity: limitViewerContext?.activity ?? "playground",
