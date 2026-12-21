@@ -249,4 +249,6 @@ export const INSPECTOR_PAGE_SERVICES: ClientPageServices = {
     usePresentAppChallenge,
   },
   useMrtrElicitation,
+  // The Playground draws its live chat itself; a page that hosts one adds it.
+  useLiveChat: () => undefined,
 };

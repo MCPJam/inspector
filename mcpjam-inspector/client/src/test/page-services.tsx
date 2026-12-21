@@ -147,6 +147,7 @@ export function testPageServices({
       respond: async () => undefined,
       setCollection: ignore,
     }),
+    useLiveChat: ignore,
     ...rest,
   };
 }

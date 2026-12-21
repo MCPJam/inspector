@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScenarioChatPage } from "../ScenarioChatPage";
 import { scenarioIntroDismissedStorageKey } from "../useScenarioHostIntroGate";
-import { studyFrameStorageKey } from "../study-frame-page";
+import { studyFlagStorageKey } from "../study-frame-page";
 import {
   clearScenarioSession,
   readScenarioSession,
@@ -510,7 +510,7 @@ describe("ScenarioChatPage with the study frame", () => {
 
       const view = render(<ScenarioChatPage />);
       expect(await screen.findByTestId("scenario-chat-tab")).toBeInTheDocument();
-      expect(sessionStorage.getItem(studyFrameStorageKey("sbx_frame"))).toBe("1");
+      expect(sessionStorage.getItem(studyFlagStorageKey("study-frame", "sbx_frame"))).toBe("1");
 
       // Switched off mid-session: this session keeps its frame...
       flags.studyFrame = false;
@@ -547,7 +547,7 @@ describe("ScenarioChatPage with the study frame", () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole("main")).not.toBeInTheDocument();
       // Unknown is not an answer: nothing is kept before the session starts.
-      expect(sessionStorage.getItem(studyFrameStorageKey("sbx_frame"))).toBeNull();
+      expect(sessionStorage.getItem(studyFlagStorageKey("study-frame", "sbx_frame"))).toBeNull();
     });
 
     it("shows the frame once a late flag answers on, before the session starts", async () => {
@@ -566,7 +566,7 @@ describe("ScenarioChatPage with the study frame", () => {
         }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-      expect(sessionStorage.getItem(studyFrameStorageKey("sbx_frame"))).toBe("1");
+      expect(sessionStorage.getItem(studyFlagStorageKey("study-frame", "sbx_frame"))).toBe("1");
 
       // A reload keeps it, whatever the flag says by then.
       flags.studyFrame = undefined;
@@ -591,7 +591,7 @@ describe("ScenarioChatPage with the study frame", () => {
           expect.objectContaining({ scenarioComposerBlocked: false }),
         ),
       );
-      expect(sessionStorage.getItem(studyFrameStorageKey("sbx_frame"))).toBe("0");
+      expect(sessionStorage.getItem(studyFlagStorageKey("study-frame", "sbx_frame"))).toBe("0");
 
       // A late "on" doesn't swap the page under the tester...
       flags.studyFrame = true;
@@ -613,12 +613,12 @@ describe("ScenarioChatPage with the study frame", () => {
       writeStudy();
       const getItem = Storage.prototype.getItem;
       vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key: string) {
-        if (key === studyFrameStorageKey("sbx_frame")) throw new Error("Storage refused");
+        if (key === studyFlagStorageKey("study-frame", "sbx_frame")) throw new Error("Storage refused");
         return getItem.call(this, key);
       });
       const setItem = Storage.prototype.setItem;
       vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
-        if (key === studyFrameStorageKey("sbx_frame")) throw new Error("Storage refused");
+        if (key === studyFlagStorageKey("study-frame", "sbx_frame")) throw new Error("Storage refused");
         setItem.call(this, key, value);
       });
 

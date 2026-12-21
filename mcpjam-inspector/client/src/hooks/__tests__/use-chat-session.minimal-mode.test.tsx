@@ -957,6 +957,30 @@ describe("useChatSession minimal mode parity", () => {
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
   });
 
+  it("tells its caller's latest handler of a failed reply", async () => {
+    const first = vi.fn();
+    const latest = vi.fn();
+    const { rerender } = renderHook(
+      ({ onError }: { onError: (error: Error) => void }) =>
+        useChatSession({
+          selectedServers: [],
+          minimalMode: true,
+          executionConfig: { systemPrompt: "Prompt" },
+          onError,
+        }),
+      { initialProps: { onError: first } },
+    );
+    rerender({ onError: latest });
+    await waitFor(() => {
+      expect(mockUseChatErrorHandlers.length).toBeGreaterThan(0);
+    });
+    const failure = new Error("requires OAuth authentication");
+    act(() => mockUseChatErrorHandlers.at(-1)?.(failure));
+
+    expect(latest).toHaveBeenCalledWith(failure);
+    expect(first).not.toHaveBeenCalled();
+  });
+
   describe("a chat-v2 stream error after a declined card", () => {
     const DECLINE =
       "Your card was declined, so auto-reload is paused and this organization is out of MCPJam credits.";

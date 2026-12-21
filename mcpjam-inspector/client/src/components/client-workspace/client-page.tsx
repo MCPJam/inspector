@@ -38,6 +38,8 @@ import {
   useClientPageServices,
   type ClientPageServices,
 } from "./client-page-services";
+import { ClientSignInCard } from "./client-sign-in-card";
+import { InClientPageProvider } from "./in-client-page";
 import { PageStoresProvider } from "./page-stores";
 import { runAppRailViews } from "./run-app-rail-views";
 import { SignInPart } from "./sign-in-part";
@@ -110,7 +112,9 @@ export function ClientPageProvider({
       <ClientPageDevtoolsProvider value={devtools}>
         <PageStoresProvider>
           <PageSessionContext.Provider value={page}>
-            <SessionDeepLinks>{children}</SessionDeepLinks>
+            <InClientPageProvider value>
+              <SessionDeepLinks>{children}</SessionDeepLinks>
+            </InClientPageProvider>
           </PageSessionContext.Provider>
         </PageStoresProvider>
       </ClientPageDevtoolsProvider>
@@ -195,6 +199,7 @@ function PendingDecisions() {
       );
     }
     if (item.kind === "sign-in" && item.card) {
+      // A call's challenge, which a run's text transcript doesn't carry, draws the chat's own card.
       return (
         <SignInPart
           key={item.requestId}
@@ -205,24 +210,43 @@ function PendingDecisions() {
         />
       );
     }
+    if (item.kind === "sign-in") {
+      return (
+        <div
+          key={item.requestId}
+          inert={!view.capabilities["sign-in"].available}
+          className={TRANSCRIPT_COLUMN_CLASS}
+        >
+          <ClientSignInCard
+            item={item}
+            onAction={async (action) =>
+              (await send({ kind: "sign-in", request, action })).ok
+            }
+          />
+        </div>
+      );
+    }
     return null;
   });
 }
 
-/** What the client tells the person beside the conversation, such as a server they put off signing in to. */
+/**
+ * What the client tells the person beside the conversation, such as why a
+ * reply failed or that they put off signing in to a server.
+ */
 function Notices() {
   const { notices } = usePageSession().view;
   if (notices.length === 0) return null;
   return (
     <div
       data-client-part="notices"
-      className={`${TRANSCRIPT_COLUMN_CLASS} space-y-1 pt-3`}
+      className={`${TRANSCRIPT_COLUMN_CLASS} space-y-2 pb-4`}
     >
       {notices.map((notice) => (
         <p
           key={notice.id}
           role="status"
-          className="text-xs text-muted-foreground"
+          className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-card-foreground"
         >
           {notice.message}
         </p>
@@ -236,6 +260,8 @@ type ComposerProps = ComponentProps<typeof ChatInput>;
 /** The client's composer; where the session takes no message it is drawn as is but takes no input. */
 function Composer() {
   const { view, send, latest } = usePageSession();
+  const { useLiveChat } = useClientPageServices();
+  const chat = useLiveChat();
   const acts = view.capabilities.conversation.available;
   const { mentions, contextAttachments } = useSessionMentions(
     view,
@@ -257,9 +283,13 @@ function Composer() {
         onChange={setDraft}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!acts || !draft.trim()) return;
+          const text = draft;
+          if (!acts || !text.trim()) return;
           setDraft("");
-          void send({ kind: "send", text: draft });
+          // A message the session didn't take stays in the composer.
+          void send({ kind: "send", text }).then((receipt) => {
+            if (!receipt.ok) setDraft((current) => current || text);
+          });
         }}
         stop={() => void send({ kind: "stop" })}
         placeholder={MINIMAL_CHAT_COMPOSER_PLACEHOLDER}
@@ -282,6 +312,10 @@ function Composer() {
         hasMessages={view.messages.length > 0}
         minimalMode
         hideExecutionControls
+        scenarioAttachableServers={chat?.optionalServers?.servers}
+        onAttachScenarioServer={chat?.optionalServers?.add}
+        voiceInputContext={chat?.voiceInput?.context}
+        voiceInputAuthHeaders={chat?.voiceInput?.authHeaders}
       />
     </div>
   );
@@ -316,8 +350,22 @@ function SessionDeepLinks({ children }: { children: ReactNode }) {
 
 function Conversation() {
   const { view, send, slots } = usePageSession();
+  const { useLiveChat } = useClientPageServices();
+  const chat = useLiveChat();
   const messages = useMemo(() => [...view.messages], [view.messages]);
   const turnActions = slots?.turnActions;
+  // A live chat draws a tool's approval in its card; the session decides it.
+  const decide = useCallback(
+    async ({ id, approved }: { id: string; approved: boolean }) => {
+      const item = view.pending.find(
+        (each) => each.kind === "approval" && each.requestId === id,
+      );
+      if (!item) return false;
+      const request = { ownerId: item.ownerId, requestId: id };
+      return (await send({ kind: "decide", request, approved })).ok;
+    },
+    [view.pending, send],
+  );
   return (
     <section
       aria-label="Conversation"
@@ -332,12 +380,16 @@ function Conversation() {
         <div className="relative min-h-0 flex-1">
           <StickToBottom.Content className="flex min-h-0 flex-col">
             <Thread
+              chatSessionId={chat && view.sessionId}
               messages={messages}
               sendFollowUpMessage={(text) => void send({ kind: "send", text })}
               model={NO_MODEL}
               isLoading={view.status === "streaming"}
-              toolsMetadata={NO_TOOLS}
-              toolServerMap={NO_TOOLS}
+              toolsMetadata={chat?.toolsMetadata ?? NO_TOOLS}
+              toolServerMap={chat?.toolServerMap ?? NO_TOOLS}
+              onModelContextUpdate={chat?.updateModelContext}
+              onToolApprovalResponse={chat && decide}
+              mcpToolResultImageRendering={chat?.mcpToolResultImageRendering}
               showInlineEdit={false}
               minimalMode
               renderAssistantTurnFooter={

@@ -36,7 +36,9 @@ export type TesterChatRules = {
 };
 
 /** Names the composer may send. A server still connecting or proven down is omitted. */
-export function connectedTesterServerNames(rules: TesterChatRules): string[] {
+export function connectedTesterServerNames(
+  rules: Pick<TesterChatRules, "selectedServerNames" | "serverConfigs">,
+): string[] {
   return rules.selectedServerNames.filter(
     (name) => rules.serverConfigs[name]?.connectionStatus === "connected",
   );
