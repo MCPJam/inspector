@@ -518,6 +518,34 @@ function scrubTraceMessage(scrubber: SecretScrubber, message: unknown): unknown 
   return out;
 }
 
+function scrubWidgetSnapshot(
+  scrubber: SecretScrubber,
+  snapshot: unknown
+): unknown {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    return scrubber.scrubDeep(snapshot);
+  }
+  const record = snapshot as Record<string, unknown>;
+  return {
+    ...record,
+    ...("toolMetadata" in record
+      ? { toolMetadata: scrubber.scrubDeep(record.toolMetadata) }
+      : {}),
+    ...(typeof record.widgetHtml === "string"
+      ? { widgetHtml: scrubber.scrubKnownSecrets(record.widgetHtml) }
+      : {}),
+  };
+}
+
+function scrubWidgetSnapshots<T>(
+  scrubber: SecretScrubber,
+  snapshots: readonly T[]
+): T[] {
+  return snapshots.map((snapshot) =>
+    scrubWidgetSnapshot(scrubber, snapshot)
+  ) as T[];
+}
+
 function scrubTrace<T>(scrubber: SecretScrubber, trace: T): T {
   if (typeof trace === "string") return scrubber.scrub(trace) as T;
   if (Array.isArray(trace)) {
@@ -534,6 +562,8 @@ function scrubTrace<T>(scrubber: SecretScrubber, trace: T): T {
         out[key] = entry.map((span) =>
           scrubEnvelopeObject(scrubber, span, TRACE_SPAN_IDENTITY_KEYS)
         );
+      } else if (key === "widgetSnapshots" && Array.isArray(entry)) {
+        out[key] = scrubWidgetSnapshots(scrubber, entry);
       } else {
         out[key] = scrubber.scrubDeep(entry);
       }
@@ -577,13 +607,10 @@ export function scrubEvalResultInput(
       : {}),
     ...(entry.widgetSnapshots !== undefined
       ? {
-          widgetSnapshots: entry.widgetSnapshots.map((snapshot) => ({
-            ...snapshot,
-            toolMetadata: scrubber.scrubDeep(snapshot.toolMetadata),
-            ...(snapshot.widgetHtml !== undefined
-              ? { widgetHtml: scrubber.scrubKnownSecrets(snapshot.widgetHtml) }
-              : {}),
-          })),
+          widgetSnapshots: scrubWidgetSnapshots(
+            scrubber,
+            entry.widgetSnapshots
+          ),
         }
       : {}),
   };

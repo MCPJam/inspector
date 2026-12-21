@@ -266,4 +266,110 @@ describe("runSuiteFile on a case engine", () => {
       "engine exploded"
     );
   });
+
+  it("uploads engine-path trace.widgetSnapshots preserving widget JS while redacting env secrets", async () => {
+    const envSecret = "engine_widget_env_secret_919191";
+    const widgetHtml = [
+      "<!doctype html><html><body><script>",
+      'function onKeyDown(e){if(e.code==="Enter"){submit()}}',
+      'const hdrs = { cookie: "theme=dark", ok: true };',
+      `const leaked = "${envSecret}";`,
+      "</script></body></html>",
+    ].join("\n");
+
+    const uploadReporter = vi.fn(async () => ({
+      suiteId: "suite_db_widget",
+      runId: "run_db_widget",
+      projectId: "proj_123",
+      url: "https://app.mcpjam.com/evals/suite_db_widget/runs/run_db_widget?project=proj_123",
+      status: "completed" as const,
+      result: "passed" as const,
+      summary: { total: 1, passed: 1, failed: 0, passRate: 100 },
+    }));
+
+    const { run } = createSuiteFileRunner({
+      createClientManager: () => {
+        const manager = new MCPClientManager();
+        const origConnect = manager.connectToServer.bind(manager);
+        vi.spyOn(manager, "connectToServer").mockImplementation(
+          (name, _config, opts) => origConnect(name, { url: fixture.url }, opts)
+        );
+        return manager;
+      },
+      caseEngine: async () => ({
+        iterations: [
+          {
+            ...passed(1),
+            trace: {
+              messages: [
+                { role: "user", content: "Read note 7" },
+                { role: "assistant", content: "Rendered note card" },
+              ],
+              widgetSnapshots: [
+                {
+                  toolCallId: "call_widget_1",
+                  toolName: "read_note",
+                  protocol: "mcp-apps",
+                  serverId: "notes",
+                  resourceUri: "ui://note-card",
+                  toolMetadata: { note: `token=${envSecret}` },
+                  widgetHtml,
+                },
+              ],
+            },
+          },
+        ],
+        limits: {
+          maxStepsPerTurn: 20,
+          iterationTimeoutMs: 600_000,
+          iterationConcurrency: 1,
+        },
+      }),
+    });
+
+    const result = await run(
+      suite({ iterations: 1 }),
+      options({
+        servers: {
+          notes: {
+            config: {
+              command: "node",
+              args: ["notes-server.js"],
+              env: { API_SECRET: envSecret },
+            },
+            source: "test-binding",
+          },
+        },
+        mcpjam: {
+          project: "proj_123",
+          baseUrl: "https://app.mcpjam.com",
+          getAuth: async () => "tok_test",
+        },
+        upload: true,
+        uploadReporter,
+      })
+    );
+
+    expect(result.upload?.status).toBe("uploaded");
+    expect(uploadReporter).toHaveBeenCalledTimes(1);
+    const uploadedTrace = uploadReporter.mock.calls[0]?.[0]?.results?.[0]
+      ?.trace as
+      | {
+          widgetSnapshots?: Array<{
+            widgetHtml?: string;
+            toolMetadata?: Record<string, unknown>;
+          }>;
+        }
+      | undefined;
+    const outHtml = uploadedTrace?.widgetSnapshots?.[0]?.widgetHtml ?? "";
+    expect(outHtml).toContain('if(e.code==="Enter"){submit()}');
+    expect(outHtml).toContain(
+      'const hdrs = { cookie: "theme=dark", ok: true };'
+    );
+    expect(outHtml).not.toContain(envSecret);
+    expect(outHtml).toContain('const leaked = "[REDACTED]";');
+    expect(
+      JSON.stringify(uploadedTrace?.widgetSnapshots?.[0]?.toolMetadata)
+    ).not.toContain(envSecret);
+  });
 });
