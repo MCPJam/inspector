@@ -256,11 +256,6 @@ export async function withProjectClient(
       `The cases ran on the client "${client.name}" without ${client.notes.join("; ")}.`
     );
   }
-  if (client.harness) {
-    args.warnings.push(
-      `The client "${client.name}" runs ${client.harness} in the app; this run emulated it with a model.`
-    );
-  }
   return { ...plan, client };
 }
 

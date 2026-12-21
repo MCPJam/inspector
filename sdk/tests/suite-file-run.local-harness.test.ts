@@ -1,0 +1,192 @@
+/**
+ * A client that runs a real agent in the app runs it on this machine in
+ * `mcpjam test`, or the run stops before it starts with the reason and both
+ * fixes. The engine here is a double; the app's engine runs the agent
+ * (`mcpjam-inspector/server/utils/harness/local/headless.ts`).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSuiteFileRunner } from "../src/suite-file-run/run-suite-file.js";
+import { startEvalRun } from "../src/eval-run-start.js";
+import type {
+  SuiteFileCaseEngineInput,
+  SuiteFileLocalHarnessCheck,
+} from "../src/suite-file-run/case-engine.js";
+import type { RunSuiteFileOptions } from "../src/suite-file-run/types.js";
+import {
+  servePolicyTargetFixture,
+  type PolicyTargetFixture,
+} from "./support/policy-target-fixture.js";
+
+const PLATFORM = "https://platform.test";
+const PROXY = "https://proxy.test/web/harness/model-proxy/anthropic";
+const SUBJECT = "user_01JD7Z3X9K4M6N8P0Q2R4S6T8V";
+/** A CLI login's session token: only its `sub` is read. */
+const LOGIN = [
+  Buffer.from('{"alg":"none"}').toString("base64url"),
+  Buffer.from(JSON.stringify({ sub: SUBJECT })).toString("base64url"),
+  "signature",
+].join(".");
+
+let fixture: PolicyTargetFixture;
+let proxied: Array<{ url: string; lease: string | null }>;
+
+beforeEach(async () => {
+  fixture = await servePolicyTargetFixture();
+  proxied = [];
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith(PROXY)) {
+      proxied.push({ url, lease: new Headers(init?.headers).get("x-mcpjam-harness-lease") });
+      return Response.json({ ok: true });
+    }
+    if (!url.startsWith(PLATFORM)) return realFetch(input, init);
+    const path = new URL(url).pathname;
+    if (path === "/api/v1/me") return Response.json({ id: "u1", email: "dev@example.test", name: "Dev" });
+    if (path === "/api/v1/projects/proj_1/clients") {
+      return Response.json({ items: [{ id: "h1", name: "Claude Code client", isDefault: true }] });
+    }
+    if (path === "/api/v1/projects/proj_1/clients/h1") {
+      return Response.json({
+        id: "h1",
+        name: "Claude Code client",
+        configId: "cfg_h1",
+        ownerScope: null,
+        config: { hostStyle: "claude", harness: "claude-code", temperature: 0.7, computer: { kind: "personal" } },
+      });
+    }
+    if (path.endsWith("/model-leases")) {
+      return Response.json({ lease: "lease_1", protocol: "anthropic", proxyBaseUrl: PROXY, expiresAt: Date.now() + 1_800_000, runId: "run_1" });
+    }
+    if (path.endsWith("/model-leases/revoke")) return Response.json({ ok: true, revoked: 1 });
+    return Response.json({ code: "NOT_FOUND" }, { status: 404 });
+  });
+  vi.mocked(startEvalRun).mockClear();
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await fixture.close();
+});
+
+const SUITE = `schemaVersion: "2"
+mode: agentWorkflow
+reportingMode: standard
+suite:
+  id: s_agent
+  name: agent
+target:
+  servers:
+    - name: notes
+defaults:
+  judge:
+    enabled: false
+  model: anthropic/claude-haiku-4.5
+  iterations: 1
+  passThreshold: 1
+  validity: {}
+cases:
+  - id: c_read
+    title: reads the note
+    steps:
+      - id: s1
+        kind: prompt
+        prompt: Read note 7
+`;
+
+function options(token = LOGIN, extra: Partial<RunSuiteFileOptions> = {}): RunSuiteFileOptions {
+  return {
+    servers: { notes: { config: { url: fixture.url }, source: "test-binding" } },
+    inference: {
+      mode: "mcpjam",
+      resolveMcpjam: async () => ({ baseUrl: PLATFORM, projectId: "proj_1", getAuth: async () => token }),
+    },
+    ...extra,
+  };
+}
+
+function runner(check?: (args: unknown) => Promise<SuiteFileLocalHarnessCheck>) {
+  const inputs: SuiteFileCaseEngineInput[] = [];
+  const checks: unknown[] = [];
+  const { run } = createSuiteFileRunner({
+    caseEngine: async (input) => {
+      inputs.push(input);
+      await input.localHarness?.modelFetch("/v1/messages", { method: "POST", body: "{}" });
+      return {
+        iterations: [
+          { iterationNumber: 1, status: "completed", passed: true, toolCalls: [], usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, durationMs: 1 },
+        ],
+      };
+    },
+    ...(check
+      ? {
+          checkLocalHarness: async (args) => {
+            checks.push(args);
+            return check(args);
+          },
+        }
+      : {}),
+  });
+  return { run, inputs, checks };
+}
+
+async function refusalOf(promise: Promise<unknown>) {
+  return promise.then(() => undefined, (error: unknown) => error as { code?: string; category?: string; message: string });
+}
+
+describe("a client that runs a real agent", () => {
+  it("runs it here for the signed-in member, with model calls on the run's lease", async () => {
+    const { run, inputs, checks } = runner(async () => ({ ok: true }));
+    const result = await run(SUITE, options());
+
+    expect(checks).toEqual([{ harness: "claude-code", projectId: "proj_1", subject: SUBJECT, email: "dev@example.test" }]);
+    expect(inputs[0]?.hostConfig).toEqual({ hostStyle: "claude", harness: "claude-code", temperature: 0.7 });
+    expect(inputs[0]?.localHarness).toMatchObject({ projectId: "proj_1", subject: SUBJECT, email: "dev@example.test" });
+    // The agent's model call went to MCPJam's proxy, on the lease the run minted.
+    expect(proxied).toEqual([{ url: `${PROXY}/v1/messages`, lease: "lease_1" }]);
+    expect(result.warnings).toContain(
+      `The cases ran on the client "Claude Code client" without its computer and browser, which run only in MCPJam's cloud.`
+    );
+  });
+
+  it("stops before the run starts when this machine can't run it, with both fixes", async () => {
+    const { run, inputs } = runner(async () => ({
+      ok: false,
+      reason: "not-set-up",
+      message: "Claude Code isn't set up on this machine for this project and account.",
+    }));
+    const error = await refusalOf(run(SUITE, options()));
+    expect(error).toMatchObject({ code: "TARGET_UNSUPPORTED", category: "unsupported" });
+    expect(error?.message).toContain("Claude Code isn't set up on this machine");
+    expect(error?.message).toContain("in the MCPJam app's Playground");
+    expect(error?.message).toContain("mcpjam cloud eval run --file <file>");
+    expect(inputs).toEqual([]);
+    expect(vi.mocked(startEvalRun)).not.toHaveBeenCalled();
+  });
+
+  it("refuses an API key, own-key models and an engine that can't run it, before the run starts", async () => {
+    const apiKey = await refusalOf(runner(async () => ({ ok: true })).run(SUITE, options("sk_live_key")));
+    expect(apiKey).toMatchObject({ category: "credentials" });
+    expect(apiKey?.message).toContain("an API key has no person behind it");
+
+    const ownKey = await refusalOf(
+      runner(async () => ({ ok: true })).run(
+        SUITE,
+        options(LOGIN, {
+          inference: {
+            mode: "byok",
+            providerKeys: { anthropic: "sk-ant-test-key" },
+            resolveMcpjam: async () => ({ baseUrl: PLATFORM, projectId: "proj_1", getAuth: async () => LOGIN }),
+          },
+        })
+      )
+    );
+    expect(ownKey).toMatchObject({ category: "usage" });
+    expect(ownKey?.message).toContain("--inference mcpjam");
+
+    const oldEngine = await refusalOf(runner().run(SUITE, options()));
+    expect(oldEngine).toMatchObject({ category: "unsupported" });
+    expect(oldEngine?.message).toContain("Update @mcpjam/cli");
+    expect(vi.mocked(startEvalRun)).not.toHaveBeenCalled();
+  });
+});

@@ -91,11 +91,12 @@ import {
   type LocalEvalRunMetadata,
 } from "./report.js";
 import { setupStep } from "./deadline.js";
+import { reportedHost, withProjectClient } from "./project-client.js";
 import {
-  reportedHost,
-  withProjectClient,
-  type ClientPlan,
-} from "./project-client.js";
+  withLocalHarness,
+  type LocalHarnessChecker,
+  type LocalHarnessPlan,
+} from "./local-harness.js";
 import {
   addHeaderSecrets,
   addServerConfigSecrets,
@@ -157,6 +158,8 @@ export type SuiteFileRunnerRuntime = {
   createClientManager?: () => MCPClientManager;
   now?: () => number;
   caseEngine?: SuiteFileCaseEngine;
+  /** The engine's own check that a client's real agent can run here. */
+  checkLocalHarness?: LocalHarnessChecker;
 };
 
 /**
@@ -296,7 +299,7 @@ async function executeSuiteFile(
   if (options.signal?.aborted) throw cancelledError("validation");
 
   // Steps 1–3. Throws before anything starts.
-  let plan: ClientPlan = preflightSuiteFile(sourceText, options);
+  let plan: LocalHarnessPlan = preflightSuiteFile(sourceText, options);
   assertLocalCodeGradingSupported(plan.loaded.resolved);
 
   // Every secret value this run was handed, scrubbed from everything it
@@ -383,9 +386,20 @@ async function executeSuiteFile(
         connection,
         signal: runController.signal,
         warnings,
-      }).catch((error: unknown) => {
-        throw runController.signal.aborted ? cancelledError("setup") : error;
-      });
+      })
+        .then((read) =>
+          read.client?.harness
+            ? withLocalHarness(read, {
+                harness: read.client.harness,
+                check: runtime.checkLocalHarness,
+                connection,
+                signal: runController.signal,
+              })
+            : read
+        )
+        .catch((error: unknown) => {
+          throw runController.signal.aborted ? cancelledError("setup") : error;
+        });
     }
 
     const started = await startEvalRun({
@@ -765,7 +779,7 @@ async function executeSuiteFile(
 }
 
 async function executeCases(args: {
-  plan: ClientPlan;
+  plan: LocalHarnessPlan;
   runContext: EvalRunContext;
   tools: ToolSet;
   toolServers: ReadonlyMap<string, string>;
@@ -853,7 +867,7 @@ function notStartedCase(
 }
 
 async function executeCase(args: {
-  plan: ClientPlan;
+  plan: LocalHarnessPlan;
   runContext: EvalRunContext;
   planned: PlannedCase;
   tools: ToolSet;
@@ -1238,7 +1252,7 @@ async function executeCase(args: {
 }
 
 function finalize(args: {
-  plan: ClientPlan;
+  plan: LocalHarnessPlan;
   executed: Awaited<ReturnType<typeof executeCases>>;
   snapshot: ToolPolicySnapshot | undefined;
   warnings: string[];
