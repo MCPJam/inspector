@@ -1,10 +1,12 @@
 /**
  * `resolveSecretFile` — how `--secret-file` creates the webhook secret.
  *
- * What is proven: the secret is never in a file at a looser mode than 0600
- * (the empty-file case replaces the inode instead of writing into it), a file
- * that appears after the existence check is read, not overwritten, and no
- * temp file is left behind.
+ * What is proven: the secret only ever lands in a 0600 file (created that way,
+ * or chmodded before the write), nothing but the secret file is created, and a
+ * dangling symlink is refused. Not covered: a file that appears between the
+ * existence check and the create (the EEXIST branch that reads the winner), and
+ * an fchmod failure on an empty file we do not own. Neither can be reached
+ * from one process without widening the module's API or a second user.
  */
 import assert from "node:assert/strict";
 import {
@@ -21,23 +23,27 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { describe } from "node:test";
 import { generateWebhookSecret, isValidWebhookSecret } from "@mcpjam/sdk/events";
-import { createExclusive, resolveSecretFile } from "../src/lib/events-secret.js";
+import { resolveSecretFile } from "../src/lib/events-secret.js";
 
 const posix = process.platform !== "win32";
+const root = posix && process.getuid?.() === 0;
 
-function withDir(run: (dir: string, file: string) => void): void {
+function withDir(run: (dir: string, file: string) => void, name = "webhook.secret"): void {
   const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-events-secret-"));
   try {
-    run(dir, path.join(dir, "webhook.secret"));
+    run(dir, path.join(dir, name));
   } finally {
+    chmodSync(dir, 0o700);
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
+const noWarning = () => assert.fail("no warning expected");
+
 describe("resolveSecretFile", () => {
-  test("creates a missing file with a valid secret at 0600 and leaves no temp file", () => {
+  test("creates a missing file with a valid secret at 0600 and nothing else", () => {
     withDir((dir, file) => {
-      const resolved = resolveSecretFile(file, () => assert.fail("no warning expected"));
+      const resolved = resolveSecretFile(file, noWarning);
       assert.equal(resolved.source, "generated");
       assert.ok(isValidWebhookSecret(resolved.secret));
       assert.equal(readFileSync(file, "utf8").trim(), resolved.secret);
@@ -51,7 +57,7 @@ describe("resolveSecretFile", () => {
       const secret = generateWebhookSecret();
       writeFileSync(file, `${secret}\n`, { mode: 0o600 });
       const before = statSync(file);
-      const resolved = resolveSecretFile(file, () => assert.fail("no warning expected"));
+      const resolved = resolveSecretFile(file, noWarning);
       assert.deepEqual(
         { secret: resolved.secret, source: resolved.source },
         { secret, source: "file" },
@@ -63,38 +69,40 @@ describe("resolveSecretFile", () => {
     });
   });
 
+  test("an empty 0644 file ends 0600 holding a valid secret", { skip: !posix }, () => {
+    withDir((dir, file) => {
+      writeFileSync(file, "");
+      chmodSync(file, 0o644);
+      const resolved = resolveSecretFile(file, noWarning);
+      assert.equal(resolved.source, "generated");
+      assert.ok(isValidWebhookSecret(resolved.secret));
+      assert.equal(readFileSync(file, "utf8").trim(), resolved.secret);
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+      assert.deepEqual(readdirSync(dir), ["webhook.secret"]);
+    });
+  });
+
+  test("a basename near the 255-character limit works", () => {
+    withDir((dir, file) => {
+      const resolved = resolveSecretFile(file, noWarning);
+      assert.equal(readFileSync(file, "utf8").trim(), resolved.secret);
+      assert.equal(readdirSync(dir).length, 1);
+    }, "s".repeat(250));
+  });
+
   test(
-    "replaces an empty 0644 file with a 0600 one instead of writing into the old inode",
-    { skip: !posix },
+    "an empty 0600 file in a read-only directory is initialized",
+    { skip: !posix || root },
     () => {
       withDir((dir, file) => {
-        writeFileSync(file, "");
-        chmodSync(file, 0o644);
-        const before = statSync(file);
-        const resolved = resolveSecretFile(file, () => assert.fail("no warning expected"));
-        const after = statSync(file);
+        writeFileSync(file, "", { mode: 0o600 });
+        chmodSync(dir, 0o500);
+        const resolved = resolveSecretFile(file, noWarning);
         assert.equal(resolved.source, "generated");
-        assert.ok(isValidWebhookSecret(resolved.secret));
         assert.equal(readFileSync(file, "utf8").trim(), resolved.secret);
-        assert.equal(after.mode & 0o777, 0o600);
-        // A new inode is how we know the secret was never in the 0644 file.
-        assert.notEqual(after.ino, before.ino);
-        assert.deepEqual(readdirSync(dir), ["webhook.secret"]);
       });
     },
   );
-
-  test("renaming over a symlink to an empty file replaces the link, not its target", { skip: !posix }, () => {
-    withDir((dir, file) => {
-      const target = path.join(dir, "target");
-      writeFileSync(target, "");
-      symlinkSync(target, file);
-      const resolved = resolveSecretFile(file, () => {});
-      assert.equal(readFileSync(target, "utf8"), "");
-      assert.equal(readFileSync(file, "utf8").trim(), resolved.secret);
-      assert.equal(statSync(file).mode & 0o777, 0o600);
-    });
-  });
 
   test("a dangling symlink is a usage error, never written through", { skip: !posix }, () => {
     withDir((dir, file) => {
@@ -103,27 +111,6 @@ describe("resolveSecretFile", () => {
       assert.throws(() => resolveSecretFile(file, () => {}), /Cannot write --secret-file/);
       assert.throws(() => statSync(target), /ENOENT/);
       assert.deepEqual(readdirSync(dir).sort(), ["webhook.secret"]);
-    });
-  });
-});
-
-describe("createExclusive", () => {
-  test("does not overwrite a file that appeared first and reports it lost", () => {
-    withDir((dir, file) => {
-      const winner = generateWebhookSecret();
-      writeFileSync(file, `${winner}\n`, { mode: 0o600 });
-      assert.equal(createExclusive(file, generateWebhookSecret()), false);
-      assert.equal(readFileSync(file, "utf8").trim(), winner);
-      assert.deepEqual(readdirSync(dir), ["webhook.secret"]);
-    });
-  });
-
-  test("creates the file when nothing is there and reports it won", () => {
-    withDir((dir, file) => {
-      const secret = generateWebhookSecret();
-      assert.equal(createExclusive(file, secret), true);
-      assert.equal(readFileSync(file, "utf8").trim(), secret);
-      assert.deepEqual(readdirSync(dir), ["webhook.secret"]);
     });
   });
 });
