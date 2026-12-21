@@ -1,5 +1,5 @@
 import { TaskRecovery } from "./task-conformance-recovery";
-import { type TaskRunState, timeoutSnapshot, runTaskConformanceGroups } from "./run-task-conformance-groups";
+import { useTaskConformance } from "./use-task-conformance";
 import { useShownSelectionRef } from "./use-shown-selection-ref";
 /** Run state, scores, and OAuth authorization for the four conformance suites. */
 import { useConformanceOAuthSession } from "./use-conformance-oauth-session";
@@ -266,17 +266,24 @@ export function useConformanceRun({
       setTasks(createTasksState(currentServer));
       setOAuth(createOAuthState(currentServer));
       activeServerNameRef.current = effectiveServerName;
+      return latestRunTokenRef.current;
     },
     [clearOAuthListeners, clearDeadline, cancelSession],
   );
 
-
-
-  useEffect(() => {
-    resetStates(server.name);
-    // `serverConfigKey` is the trigger; `server.name` is read through it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverConfigKey, resetStates]);
+  const resume = useCallback((version?: McpProtocolVersion) => {
+    const token = beginRun();
+    setRunVersion(value => value + 1);
+    setProtocol(NOT_SELECTED);
+    setApps(NOT_SELECTED);
+    setOAuth(NOT_SELECTED);
+    setResolvedProtocolVersion(version);
+    return token;
+  }, [beginRun]);
+  const runTasks = useTaskConformance({
+    serverName: server.name, taskRecovery, resetStates, isRunActive, runBudget,
+    setTasks, resume, startDeadline: deadline.start,
+  });
 
   useEffect(
     () => () => {
@@ -325,50 +332,6 @@ export function useConformanceRun({
     },
     [isRunActive, runBudget],
   );
-
-  const runTasks = useCallback(
-    async (
-      runToken: number,
-      serverName: string,
-      options: Parameters<typeof runTaskConformanceGroups>[1],
-      restored?:TaskRunState,
-    ) => {
-      if (!isRunActive(runToken, serverName)) return;
-      setTasks({ status: "running" });
-      try {
-        const session=await taskRecovery.session(runBudget().signal,restored);
-        const result = await runTaskConformanceGroups(serverName, options, () => isRunActive(runToken, serverName), runBudget,session);
-        if(result) await taskRecovery.finish();
-        if (!result || !isRunActive(runToken, serverName)) return;
-        setTasks({ status: "done", result, verdict: verdictOf(result) });
-      } catch (err) {
-        if (!isRunActive(runToken, serverName)) return;
-        setTasks({ status: "error", error: suiteErrorMessage(err) });
-      }
-    },
-    [isRunActive, runBudget,taskRecovery],
-  );
-
-  useEffect(()=>{
-    const controller=new AbortController();
-    const token=latestRunTokenRef.current;
-    void taskRecovery.restore(controller.signal).then(state=>{
-      if(!state || controller.signal.aborted || token!==latestRunTokenRef.current) return;
-      const run=beginRun();
-      setRunVersion(value=>value+1);
-      setProtocol(NOT_SELECTED);setApps(NOT_SELECTED);setOAuth(NOT_SELECTED);
-      setResolvedProtocolVersion(state.options.protocolVersion);
-      const preview=timeoutSnapshot(state,server.name);
-      taskRecovery.preview=preview;
-      if(state.deadline<=Date.now()){
-        setTasks({status:"done",result:preview,verdict:verdictOf(preview)});
-        return;
-      }
-      deadline.start(state.seconds,state.deadline);
-      void runTasks(run,server.name,state.options,state);
-    }).catch(()=>{ /* An inaccessible or corrupt checkpoint cannot authorize a new call. */ });
-    return ()=>controller.abort();
-  },[server.name,taskRecovery,beginRun,deadline.start,runTasks]);
 
   const pollOAuthComplete = useCallback(
     async (sessionId: string, runToken: number, serverName: string) => {

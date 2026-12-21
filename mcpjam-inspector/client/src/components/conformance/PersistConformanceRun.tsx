@@ -196,7 +196,6 @@ export function PersistConformanceRun({
 }) {
   const load=useMutation(makeFunctionReference<"mutation",Parameters<TaskStore["load"]>[0],Awaited<ReturnType<TaskStore["load"]>>>("conformanceTaskProgress:load"));
   const save=useMutation(makeFunctionReference<"mutation",Parameters<TaskStore["save"]>[0],number|null>("conformanceTaskProgress:save"));
-  useEffect(()=>{snapshot.taskRecovery?.bind({load,save});},[snapshot.taskRecovery,load,save]);
   const startRun = useMutation("conformanceRuns:startRun" as any);
   const heartbeat = useMutation("conformanceRuns:heartbeat" as any);
   const finalizeRun = useMutation("conformanceRuns:finalizeRun" as any);
@@ -239,6 +238,7 @@ export function PersistConformanceRun({
   const isExecuting = isRunning || awaitingAuthorization;
 
   useEffect(() => {
+    snapshot.taskRecovery?.bind({ load, save });
     if (
       !shouldStartPersistedRun({
         runVersion,
@@ -314,6 +314,9 @@ export function PersistConformanceRun({
         });
       });
   }, [
+    snapshot.taskRecovery,
+    load,
+    save,
     isExecuting,
     persist.projectId,
     persist.serverId,

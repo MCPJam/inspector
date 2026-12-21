@@ -1,3 +1,4 @@
+import { delay } from "@/lib/delay";
 import {
   planTasksConformance,
   combineTaskSteps,
@@ -32,21 +33,6 @@ export interface TaskSession {
     preview: MCPTasksConformanceResult,
     group?: MCPTasksRunGroup
   ) => Promise<TaskClaim | undefined>;
-}
-
-export function waitForTask(ms: number, signal?: AbortSignal) {
-  signal?.throwIfAborted();
-  return new Promise<void>((resolve, reject) => {
-    function abort() {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", abort, { once: true });
-  });
 }
 
 export function timeoutSnapshot(state: TaskRunState, target: string) {
@@ -142,7 +128,7 @@ export async function runTaskConformanceGroups(
     if (resume) {
       const due = Math.min(state.deadline, resume.nextPollAt);
       while (Date.now() < due) {
-        await waitForTask(due - Date.now(), remainingBudget().signal);
+        await delay(due - Date.now(), remainingBudget().signal);
         if (!isActive()) return;
       }
     }

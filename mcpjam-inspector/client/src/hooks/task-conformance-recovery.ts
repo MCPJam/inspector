@@ -1,8 +1,8 @@
 import type { MCPTasksConformanceResult } from "@mcpjam/sdk";
 import { toConformanceReport } from "@mcpjam/sdk/browser";
+import { delay } from "@/lib/delay";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
-  waitForTask,
   type TaskRunState,
   type TaskSession,
 } from "./run-task-conformance-groups";
@@ -114,7 +114,7 @@ export class TaskRecovery {
       saved.busyUntil > Date.now() &&
       saved.deadline > Date.now()
     ) {
-      await waitForTask(Math.min(1000, saved.busyUntil - Date.now()), signal);
+      await delay(Math.min(1000, saved.busyUntil - Date.now()), signal);
       saved = this.remote
         ? await this.store!.load(this.remote)
         : key
@@ -140,7 +140,7 @@ export class TaskRecovery {
       (this.remote ? undefined : "local-" + crypto.randomUUID());
     signal?.throwIfAborted();
     if (!runId)
-      throw new Error("Could not save this run. No task was started.");
+      throw new Error("Couldn't save this run, so no task was started. Try running the checks again.");
     let version = this.current?.version ?? 0;
     return {
       state,
