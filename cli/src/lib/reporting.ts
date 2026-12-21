@@ -1,6 +1,8 @@
 import path from "node:path";
 import {
+  formatEvalRunCostLine,
   formatEvalRunDecisionSummary,
+  type EvalRunCostSummary,
   type FormatEvalRunDecisionSummaryOptions,
   renderStructuredRunHtml,
   renderStructuredRunJson,
@@ -62,6 +64,15 @@ export function writeEvalDecisionSummary(
 ): void {
   if (format !== "human" || !summary) return;
   destination.write(`${formatEvalRunDecisionSummary(summary, options)}\n`);
+}
+
+export function writeEvalRunCost(
+  format: string,
+  summary: EvalRunCostSummary | undefined,
+  destination: Pick<NodeJS.WriteStream, "write"> = process.stdout,
+): void {
+  if (format !== "human" || !summary) return;
+  destination.write(`${formatEvalRunCostLine(summary)}\n`);
 }
 
 /**

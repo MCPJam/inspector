@@ -8,9 +8,18 @@
  * confident verdict about page one is exactly the drift worth avoiding.
  */
 
-import { calculateLatencyStats } from "@mcpjam/sdk";
-import type { PlatformApiClient } from "@mcpjam/sdk/platform";
-import type { PlatformEvalIteration } from "@mcpjam/sdk/platform";
+import {
+  calculateLatencyStats,
+  summarizeEvalRunCost,
+  type EvalRunCostSummary,
+  type StructuredEvalRunInput,
+} from "@mcpjam/sdk";
+import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
+import type {
+  PlatformApiClient,
+  PlatformEvalIteration,
+  PlatformEvalRun,
+} from "@mcpjam/sdk/platform";
 
 export type FetchedIterations = {
   items: PlatformEvalIteration[];
@@ -65,4 +74,53 @@ export function p95Of(
     return undefined;
   }
   return calculateLatencyStats(durations).p95;
+}
+
+/**
+ * Summarize cost from already-fetched `reportInputs` without issuing another
+ * network read. Returns `undefined` if any run's iteration walk failed.
+ */
+export function summarizeEvalRunCostFromReportInputs(
+  reportInputs: readonly StructuredEvalRunInput[]
+): EvalRunCostSummary | undefined {
+  if (reportInputs.length === 0) return undefined;
+  if (reportInputs.some((entry) => entry.iterationError !== undefined)) {
+    return undefined;
+  }
+  const items = reportInputs.flatMap((entry) => entry.iterations);
+  const complete = reportInputs.every((entry) => entry.iterationsComplete);
+  return summarizeEvalRunCost(items, { complete });
+}
+
+/**
+ * Best-effort cost rollup for human CLI output (`eval run --wait`, `eval status`).
+ * Skips non-human output and non-terminal runs, and degrades to `undefined` if
+ * the iteration list cannot be read so cost display never fails a command.
+ */
+export async function readEvalRunCostSummary(
+  client: Pick<PlatformApiClient, "listEvalRunIterations">,
+  signal: AbortSignal,
+  projectId: string,
+  runs: readonly PlatformEvalRun[],
+  format: string
+): Promise<EvalRunCostSummary | undefined> {
+  if (format !== "human") return undefined;
+  if (typeof client.listEvalRunIterations !== "function") return undefined;
+  const terminalRuns = runs.filter((run) =>
+    isEvalRunTerminalStatus(run.status)
+  );
+  if (terminalRuns.length === 0) return undefined;
+
+  try {
+    const fetched = await Promise.all(
+      terminalRuns.map((run) =>
+        fetchAllIterations(client, signal, projectId, run.id)
+      )
+    );
+    const items = fetched.flatMap((entry) => entry.items);
+    const complete = fetched.every((entry) => entry.complete);
+    return summarizeEvalRunCost(items, { complete });
+  } catch {
+    return undefined;
+  }
 }

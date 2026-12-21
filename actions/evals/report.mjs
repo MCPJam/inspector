@@ -138,8 +138,75 @@ const duration = (ms) => {
   const seconds = ms / 1000;
   return seconds >= 10 ? `${Math.round(seconds)}s` : `${seconds.toFixed(1)}s`;
 };
-const money = (value) =>
-  Number.isFinite(value) ? `$${value.toFixed(value < 0.01 ? 4 : 2)}` : "—";
+const SMALLEST_SHOWN_COST_USD = 0.0001;
+const formatCostUsd = (value) => {
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  if (value < SMALLEST_SHOWN_COST_USD)
+    return `<$${SMALLEST_SHOWN_COST_USD.toFixed(4)}`;
+  if (value < 0.01) return `$${value.toFixed(4)}`;
+  return `$${value.toFixed(2)}`;
+};
+const money = (value) => formatCostUsd(value) ?? "—";
+
+// Standalone Node parity mirror of `@mcpjam/sdk`'s `formatEvalRunCostLine`
+// (`actions/evals` runs on GitHub Actions without `node_modules`).
+// Parity with `sdk/src/eval-run-cost.ts` is enforced in `sdk/tests/eval-run-cost.test.ts`.
+export function formatEvalRunCostLine(iterations, options = {}) {
+  const complete = options.complete ?? true;
+  let totalUsd = 0;
+  let pricedIterations = 0;
+  let ownKeyIterations = 0;
+  let unavailableMcpjamIterations = 0;
+  let includesRunnerReported = false;
+  for (const iteration of iterations) {
+    const cost = iteration?.usage?.estimatedCostUsd;
+    if (typeof cost === "number" && Number.isFinite(cost) && cost > 0) {
+      totalUsd += cost;
+      pricedIterations += 1;
+      if (iteration?.usage?.costBasis?.source === "sdk_runner") {
+        includesRunnerReported = true;
+      }
+      continue;
+    }
+    if (
+      iteration?.billingRail === "byok" ||
+      iteration?.usage?.costBasis?.reason === "byok"
+    ) {
+      ownKeyIterations += 1;
+    } else if (iteration?.billingRail === "mcpjam") {
+      unavailableMcpjamIterations += 1;
+    }
+  }
+  const amount = pricedIterations > 0 ? formatCostUsd(totalUsd) : undefined;
+  if (amount !== undefined && pricedIterations > 0) {
+    const qualifiers = [];
+    const partial = !complete || pricedIterations < iterations.length;
+    if (partial) {
+      const totalLabel = complete
+        ? `${iterations.length}`
+        : `${iterations.length}+`;
+      if (ownKeyIterations > 0) {
+        qualifiers.push(`${pricedIterations} of ${totalLabel} priced`);
+        qualifiers.push(`${ownKeyIterations} used your own model key`);
+      } else {
+        qualifiers.push(
+          `${pricedIterations} of ${totalLabel} iterations priced`,
+        );
+      }
+    }
+    if (includesRunnerReported) {
+      qualifiers.push("includes runner-reported");
+    }
+    return qualifiers.length > 0
+      ? `Estimated cost: ${amount} (${qualifiers.join("; ")})`
+      : `Estimated cost: ${amount}`;
+  }
+  if (unavailableMcpjamIterations > 0) return "Cost: unavailable";
+  if (ownKeyIterations > 0 && ownKeyIterations === iterations.length) {
+    return "Cost: not priced (you used your own model key)";
+  }
+  return "Cost: not priced";
+}
 const percentile = (values, p) => {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
   if (!sorted.length) return null;
@@ -432,12 +499,15 @@ function renderGroup(bundles, full, outcome) {
   // exits non-zero fails a passed one — so reporting the run result as the
   // outcome contradicts the check the reader is looking at.
   const headline = outcome?.result ?? result;
+  const groupIterations = bundles.flatMap((bundle) => bundle.iterations);
+  const costLine = formatEvalRunCostLine(groupIterations);
   const lines = [
     `## ${statusIcon(headline)} MCPJam Evals — ${resultLabel(headline)}`,
     "",
     ...(outcome?.message ? [`${escapeCell(outcome.message)}  `] : []),
     `**${escapeCell(first.receipt.suiteName)} · ${runNumber}**  `,
     `Run result: ${statusIcon(result)} ${resultLabel(result)}  `,
+    `${costLine}  `,
     `${caseCount} cases · ${passed}/${total} eligible iterations passed · ${variants.length} client/model combination${variants.length === 1 ? "" : "s"}  `,
     ...(Number.isFinite(threshold)
       ? [`**Requirement:** Each case must pass ≥${Math.round(threshold * 100)}% of its eligible iterations.`, ""]
@@ -487,7 +557,9 @@ function renderGroup(bundles, full, outcome) {
       .flatMap((row) => row.iterations);
     const times = items.map((item) => item.durationMs);
     const tokens = items.reduce((sum, item) => sum + (item.usage?.totalTokens ?? item.tokensUsed ?? 0), 0);
-    const costs = items.map((item) => item.usage?.estimatedCostUsd).filter(Number.isFinite);
+    const costs = items
+      .map((item) => item.usage?.estimatedCostUsd)
+      .filter((value) => Number.isFinite(value) && value > 0);
     const tools = items.reduce((sum, item) => sum + (item.actualToolCalls?.length ?? 0), 0);
     return [
       variantLabel(variant.client, variant.model),

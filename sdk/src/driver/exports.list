@@ -735,7 +735,9 @@
 .:findOpenAIProfileTool	not-applicable undocumented
 .:findUnsupportedCharacters	not-applicable undocumented
 .:forgetVerifiedServerSkillReads	not-applicable undocumented
+.:formatEvalCostUsd	app-internal
 .:formatEvalDecisionSummary	not-applicable undocumented
+.:formatEvalRunCostLine	app-internal
 .:formatEvalRunDecisionSummary	app-internal
 .:formatExecutionDeviationLine	not-applicable undocumented
 .:formatExecutionProvenanceLine	not-applicable undocumented
@@ -1219,6 +1221,7 @@
 .:suiteFileSourceHash	not-applicable undocumented
 .:summarizeBearerChallenge	app-internal
 .:summarizeDirectoryToolTests	app-internal
+.:summarizeEvalRunCost	app-internal
 .:summarizeExecutionRecord	not-applicable undocumented
 .:summarizeLaneCoverage	not-applicable undocumented
 .:summarizeStructuredCases	not-applicable undocumented

@@ -198,7 +198,12 @@ import {
   worstOf,
   type EvalRunWaitRunOutcome,
 } from "../lib/eval-run-exit-code.js";
-import { fetchAllIterations, p95Of } from "../lib/eval-iterations.js";
+import {
+  fetchAllIterations,
+  p95Of,
+  readEvalRunCostSummary,
+  summarizeEvalRunCostFromReportInputs,
+} from "../lib/eval-iterations.js";
 import {
   decisionSummaryFromIterations,
   readEvalRunDecisionSummary,
@@ -217,6 +222,7 @@ import {
 import {
   parseReporterFormat,
   writeEvalDecisionSummary,
+  writeEvalRunCost,
   writeReporterArtifact,
   writeReporterResult,
 } from "../lib/reporting.js";
@@ -3948,12 +3954,20 @@ export function registerEvalCommands(program: Command): void {
               // stderr message. The caller cannot find, resume, or cancel the
               // runs it just paid for. The shared exit path below raises the
               // same failure after the receipt is on stdout.
+              const costSummary = await readEvalRunCostSummary(
+                client,
+                signal,
+                result.project.id,
+                runs,
+                globalOptions.format
+              );
               return {
                 runs,
                 waitErrors,
                 reportInputs: [] as StructuredEvalRunInput[],
                 iterationErrorCodes: new Map<string, string>(),
                 ...(soloSummary ? { decisionSummary: soloSummary } : {}),
+                ...(costSummary ? { costSummary } : {}),
               };
             }
 
@@ -4011,12 +4025,15 @@ export function registerEvalCommands(program: Command): void {
                     },
                   })
                 : undefined;
+            const costSummary =
+              summarizeEvalRunCostFromReportInputs(reportInputs);
             return {
               runs,
               waitErrors,
               reportInputs,
               iterationErrorCodes,
               ...(decisionSummary ? { decisionSummary } : {}),
+              ...(costSummary ? { costSummary } : {}),
             };
           },
           {
@@ -4135,6 +4152,7 @@ export function registerEvalCommands(program: Command): void {
               process.stdout.write(`Run ${run.id}: ${outcome}${counts}\n`);
             }
           }
+          writeEvalRunCost(globalOptions.format, completion.costSummary);
           writeRunGroupSummary(globalOptions.format, webOrigin, result);
           writeRunAccounts(
             globalOptions.format,
@@ -4216,6 +4234,7 @@ export function registerEvalCommands(program: Command): void {
         let webOrigin = "";
         let accountServerNames: ReadonlyMap<string, string> = new Map();
         let decisionSummary: EvalRunDecisionSummary | undefined;
+        let costSummary: Awaited<ReturnType<typeof readEvalRunCostSummary>>;
         const resolved = resolveCloudProjectArgs(options);
         // VALIDATED, not cast. The cast this replaced asserted a shape rather
         // than checking one, so `--diagnostics-limit 500` would have travelled
@@ -4278,6 +4297,13 @@ export function registerEvalCommands(program: Command): void {
             ) {
               decisionSummary = result.decisionSummary;
             }
+            costSummary = await readEvalRunCostSummary(
+              context.client,
+              context.signal,
+              result.project.id,
+              [result.run],
+              globalOptions.format
+            );
             return result;
           },
           {
@@ -4318,6 +4344,7 @@ export function registerEvalCommands(program: Command): void {
               ),
           }
         );
+        writeEvalRunCost(globalOptions.format, costSummary);
         writeRunLink(globalOptions.format, webOrigin, {
           projectId: result.project.id,
           suiteId: result.run.suiteId,

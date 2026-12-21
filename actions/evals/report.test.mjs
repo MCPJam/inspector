@@ -524,3 +524,51 @@ test("does not pass a group whose sibling has no recorded result", () => {
   assert.doesNotMatch(comment, /Run result: ✅ Passed/);
   assert.match(comment, /Run result: ⚠️ Unknown/);
 });
+
+test("renders estimated cost in both PR comment and step summary, and never prints $0.00", () => {
+  const priced = sibling("run-cost", "Claude", "anthropic", "anthropic/claude-haiku-4.5", [
+    ["s1", "Search", "passed"],
+    ["s2", "Checkout", "passed"],
+  ]);
+  priced.iterations[0].usage = { estimatedCostUsd: 0.03 };
+  priced.iterations[1].usage = { estimatedCostUsd: 0.03 };
+  const { comment, summary } = renderReports([priced]);
+  assert.match(comment, /Run result: ✅ Passed  \nEstimated cost: \$0\.06  /);
+  assert.match(summary, /Run result: ✅ Passed  \nEstimated cost: \$0\.06  /);
+  assert.doesNotMatch(comment, /\$0\.00/);
+  assert.doesNotMatch(summary, /\$0\.00/);
+
+  const partial = sibling("run-partial", "Claude", "anthropic", "anthropic/claude-haiku-4.5", [
+    ["s1", "Search", "passed"],
+    ["s2", "Checkout", "passed"],
+  ]);
+  partial.iterations[0].usage = {
+    estimatedCostUsd: 0.04,
+    costBasis: { status: "provider_reported", source: "sdk_runner" },
+  };
+  partial.iterations[1].usage = {
+    costBasis: { status: "not_reported", reason: "no_pricing" },
+  };
+  const partialReport = renderReports([partial]);
+  assert.match(
+    partialReport.comment,
+    /Estimated cost: \$0\.04 \(1 of 2 iterations priced; includes runner-reported\)/,
+  );
+  assert.match(
+    partialReport.summary,
+    /Estimated cost: \$0\.04 \(1 of 2 iterations priced; includes runner-reported\)/,
+  );
+
+  const zeroCost = sibling("run-zero", "Claude", "anthropic", "anthropic/claude-haiku-4.5", [
+    ["s1", "Search", "passed"],
+  ]);
+  zeroCost.iterations[0].usage = {
+    estimatedCostUsd: 0,
+    costBasis: { status: "not_reported", reason: "no_pricing" },
+  };
+  const zeroReport = renderReports([zeroCost]);
+  assert.match(zeroReport.comment, /Cost: not priced  /);
+  assert.match(zeroReport.summary, /Cost: not priced  /);
+  assert.doesNotMatch(zeroReport.comment, /\$0\.00/);
+  assert.doesNotMatch(zeroReport.summary, /\$0\.00/);
+});
