@@ -21,7 +21,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
-import { buildSpendBudgetRefusal } from "@/lib/limit-refusal-adapter";
+import {
+  buildAutoTopupDeclinedRefusal,
+  buildSpendBudgetRefusal,
+} from "@/lib/limit-refusal-adapter";
 import { toast } from "@/lib/toast";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
 import {
@@ -1612,19 +1615,24 @@ export function NewSwarmRunningStep({
                   {accountLimit.exhausted > 0 && (
                     <div className="mt-2">
                       <SurfaceLimitNotice
-                        refusal={{
-                          version: 2,
-                          code: "INSUFFICIENT_CREDITS",
-                          category: "credits",
-                          title: "Out of MCPJam credits",
-                          summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions completed and saved. ${accountLimit.count} ${accountLimit.count === 1 ? "session" : "sessions"} stopped because your organization ran out of MCPJam credits.`,
-                          recovery: {
-                            version: 2,
-                            actor: "owner_or_admin",
-                            primaryAction: "upgrade_plan",
-                            secondaryAction: "buy_credits",
-                          },
-                        }}
+                        refusal={
+                          accountLimit.message &&
+                          /auto[- ]?reload|declined/i.test(accountLimit.message)
+                            ? buildAutoTopupDeclinedRefusal()
+                            : {
+                                version: 2,
+                                code: "INSUFFICIENT_CREDITS",
+                                category: "credits",
+                                title: "Out of MCPJam credits",
+                                summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions completed and saved. ${accountLimit.count} ${accountLimit.count === 1 ? "session" : "sessions"} stopped because your organization ran out of MCPJam credits.`,
+                                recovery: {
+                                  version: 2,
+                                  actor: "owner_or_admin",
+                                  primaryAction: "upgrade_plan",
+                                  secondaryAction: "buy_credits",
+                                },
+                              }
+                        }
                         activity="swarms"
                         organizationId={organizationId}
                       />
