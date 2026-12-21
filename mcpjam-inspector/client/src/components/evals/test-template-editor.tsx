@@ -2395,14 +2395,19 @@ export function TestTemplateEditor({
     const selection = environment
       ? environmentRunSelection(environment, hostModelSelections)
       : undefined;
+    // An environment's bare model id without a selection is resolved by the
+    // backend's legacy model lookup, which can fund it as hosted whatever
+    // connection the case saved.
     const entries =
       selection !== undefined
         ? [plannedEntry(modelValue, selection)]
-        : environmentId
-          ? savedCaseEntries(modelValue).filter(
-              (entry) => Boolean(entry.provider) && Boolean(entry.model),
-            )
-          : caseRunEntries([modelValue]);
+        : environment?.modelId
+          ? [{ ...parseModelValue(modelValue), model: environment.modelId }]
+          : environmentId
+            ? savedCaseEntries(modelValue).filter(
+                (entry) => Boolean(entry.provider) && Boolean(entry.model),
+              )
+            : caseRunEntries([modelValue]);
     return allModelsOutOfCredits(entries, availableModels)
       ? creditsReason
       : null;

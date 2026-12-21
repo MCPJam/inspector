@@ -3197,7 +3197,11 @@ describe("TestTemplateEditor run view from route", () => {
     });
   });
 
-  it("gates a reopened environment row's Retry on its original environment's connection", async () => {
+  it.each([
+    ["a hosted selection", { modelSelection: { modelId: "gpt-4", source: "hosted" } }],
+    // The backend resolves a bare id through its legacy model lookup.
+    ["a bare model id", {}],
+  ])("gates a reopened environment row's Retry on its original environment's %s", async (_label, hostedSelection) => {
     const originalQuery = useQueryMock.getMockImplementation()!;
     // The current picks run on an organization key; the result being retried
     // ran on the hosted environment.
@@ -3218,7 +3222,7 @@ describe("TestTemplateEditor run view from route", () => {
         environmentId: "env-hosted",
         hostId: "host-original",
         modelId: "gpt-4",
-        modelSelection: { modelId: "gpt-4", source: "hosted" },
+        ...hostedSelection,
       },
     ];
     useQueryMock.mockImplementation((name: string, args: unknown) => {
