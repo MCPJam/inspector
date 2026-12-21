@@ -2285,8 +2285,16 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         "The turn failed: the engine returned no trace.";
       const effectiveCode =
         lastEngineError?.code ?? lastEngineError?.infra?.code;
+      const infraIsNonRetryableSetup =
+        lastEngineError?.infra?.source === "platform_setup" &&
+        lastEngineError.infra.code !== "harness_broker_unavailable" &&
+        (lastEngineError.infra.code === undefined ||
+          !rateLimitCodes.has(lastEngineError.infra.code));
       const effectiveStatus =
-        lastEngineError?.httpStatus ?? lastEngineError?.infra?.httpStatus;
+        lastEngineError?.httpStatus ??
+        (infraIsNonRetryableSetup
+          ? undefined
+          : lastEngineError?.infra?.httpStatus);
       const rateLimited =
         effectiveStatus === 429 ||
         effectiveStatus === 503 ||
@@ -2330,7 +2338,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         message,
         {
           reason: rateLimited
-            ? (lastEngineError?.code ?? "ORG_RATE_LIMIT")
+            ? (effectiveCode ?? "ORG_RATE_LIMIT")
             : "TURN_FAILED",
           ...(lastEngineError?.refusal
             ? { refusal: lastEngineError.refusal }
