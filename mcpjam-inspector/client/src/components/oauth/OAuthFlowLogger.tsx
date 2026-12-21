@@ -744,20 +744,23 @@ export function OAuthFlowLogger({
                             `${stepNumber}. ${info.title}`,
                           )}
                         >
-                          {rangeSelect.isSelecting && (
-                            <StepSelectIndicator
-                              checked={rangeSelect.isSelected(group.step)}
-                            />
-                          )}
-                          {/* Status icon */}
-                          <div className="flex-shrink-0 mt-0.5">
-                            {hasError ? (
-                              <AlertCircle className="h-4 w-4 text-red-500" />
-                            ) : hasDeprecatedTransport ? (
-                              <AlertTriangle className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />
-                            ) : (
-                              <StatusIcon className={statusInfo.className} />
+                          {/* Indicators: one grid cell, so the title stays beside them */}
+                          <div className="flex flex-shrink-0 items-start gap-3">
+                            {rangeSelect.isSelecting && (
+                              <StepSelectIndicator
+                                checked={rangeSelect.isSelected(group.step)}
+                              />
                             )}
+                            {/* Status icon */}
+                            <div className="flex-shrink-0 mt-0.5">
+                              {hasError ? (
+                                <AlertCircle className="h-4 w-4 text-red-500" />
+                              ) : hasDeprecatedTransport ? (
+                                <AlertTriangle className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />
+                              ) : (
+                                <StatusIcon className={statusInfo.className} />
+                              )}
+                            </div>
                           </div>
 
                           {/* Step info */}

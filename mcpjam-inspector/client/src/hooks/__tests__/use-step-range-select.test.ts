@@ -1,6 +1,6 @@
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { createElement, type KeyboardEvent, type MouseEvent } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { useStepRangeSelect } from "../use-step-range-select";
 
 type Step = "a" | "b" | "c" | "d";
@@ -37,10 +37,6 @@ function click(
     } as MouseEvent);
   });
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("useStepRangeSelect", () => {
   it("leaves step headers untouched outside select mode", () => {
@@ -172,8 +168,7 @@ describe("useStepRangeSelect", () => {
     expect(result.current.copyState).toBe("idle");
   });
 
-  it("reports a failed copy and returns to idle after a moment", async () => {
-    vi.useFakeTimers();
+  it("keeps the copy result until the selection changes", async () => {
     const { result } = setup({ copySteps: vi.fn(async () => false) });
     act(() => result.current.enter());
     click(result, "a");
@@ -181,8 +176,44 @@ describe("useStepRangeSelect", () => {
     await act(() => result.current.copySelected());
     expect(result.current.copyState).toBe("error");
 
-    act(() => vi.advanceTimersByTime(2000));
+    click(result, "b");
     expect(result.current.copyState).toBe("idle");
+    expect(result.current.selectedCount).toBe(2);
+  });
+
+  it("clears the copy result when a copied step leaves the list", async () => {
+    const { result, rerender, initialProps } = setup();
+    act(() => result.current.enter());
+    click(result, "a");
+    click(result, "d");
+    await act(() => result.current.copySelected());
+    expect(result.current.copyState).toBe("success");
+
+    rerender({ ...initialProps, orderedSteps: ["a", "b", "c"] });
+    expect(result.current.copyState).toBe("idle");
+  });
+
+  it("ignores a copy that finishes after the selection changed", async () => {
+    let finish!: (success: boolean) => void;
+    const { result } = setup({
+      copySteps: () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    act(() => result.current.enter());
+    click(result, "a");
+    let copying!: Promise<void>;
+    act(() => {
+      copying = result.current.copySelected();
+    });
+    click(result, "b");
+    await act(async () => {
+      finish(true);
+      await copying;
+    });
+    expect(result.current.copyState).toBe("idle");
+    expect(result.current.selectedCount).toBe(2);
   });
 
   it("clears the copy result and selection on Cancel and on re-entering", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
 export type StepRangeCopyState = "idle" | "success" | "error";
@@ -24,110 +24,107 @@ export interface StepRangeSelectControls {
   copySelected: () => Promise<void>;
 }
 
-const COPY_FEEDBACK_MS = 2000;
+interface CopyAttempt {
+  state: StepRangeCopyState;
+}
+
+interface Selection<TStep> {
+  steps: ReadonlySet<TStep>;
+  // An anchor step rather than an index, so a step appended mid-selection
+  // cannot shift the range.
+  anchor: TStep | null;
+  copy: CopyAttempt;
+}
+
+const NOT_COPIED: CopyAttempt = { state: "idle" };
+
+/** Drops steps that left the list; returns the same object if none did. */
+function pruneSelection<TStep>(
+  selection: Selection<TStep>,
+  orderedSteps: readonly TStep[],
+): Selection<TStep> {
+  const { anchor } = selection;
+  const steps = new Set(
+    orderedSteps.filter((step) => selection.steps.has(step)),
+  );
+  const stepsChanged = steps.size !== selection.steps.size;
+  const anchorLeft = anchor !== null && !orderedSteps.includes(anchor);
+  if (!stepsChanged && !anchorLeft) return selection;
+  return {
+    steps: stepsChanged ? steps : selection.steps,
+    anchor: anchorLeft ? null : anchor,
+    copy: stepsChanged ? NOT_COPIED : selection.copy,
+  };
+}
 
 /**
  * Select mode for the OAuth and XAA debugger step lists: click a step to
  * toggle it, shift-click to add every step between it and the last one
- * clicked, then copy the selection in flow order.
+ * clicked, then copy the selection in flow order. The copy result describes
+ * the current selection, so it stays until that selection changes.
  */
 export function useStepRangeSelect<TStep>({
   orderedSteps,
   available,
   copySteps,
 }: UseStepRangeSelectOptions<TStep>) {
-  const [isSelecting, setIsSelecting] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<TStep>>(new Set());
-  // An anchor step rather than an index, so a step appended mid-selection
-  // cannot shift the range.
-  const [anchor, setAnchor] = useState<TStep | null>(null);
-  const [copyState, setCopyState] = useState<StepRangeCopyState>("idle");
-  const copyTimerRef = useRef<number | null>(null);
-  const sessionRef = useRef(0);
-
-  const resetCopyState = useCallback(() => {
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
-    }
-    setCopyState("idle");
-  }, []);
-
-  const enter = useCallback(() => {
-    sessionRef.current += 1;
-    resetCopyState();
-    setIsSelecting(true);
-  }, [resetCopyState]);
-
-  const exit = useCallback(() => {
-    sessionRef.current += 1;
-    resetCopyState();
-    setIsSelecting(false);
-    setSelected(new Set());
-    setAnchor(null);
-  }, [resetCopyState]);
-
-  useEffect(() => {
-    if (!available && isSelecting) exit();
-  }, [available, isSelecting, exit]);
-
-  useEffect(
-    () => () => {
-      sessionRef.current += 1;
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    },
-    [],
+  // Null outside select mode.
+  const [storedSelection, setSelection] = useState<Selection<TStep> | null>(
+    null,
   );
 
-  useEffect(() => {
-    setSelected((previous) => {
-      const remaining = new Set(
-        orderedSteps.filter((step) => previous.has(step)),
-      );
-      return remaining.size === previous.size ? previous : remaining;
-    });
-    setAnchor((previous) =>
-      previous !== null && orderedSteps.includes(previous) ? previous : null,
-    );
-  }, [orderedSteps]);
+  // Stored during render, not just derived: a step that leaves the list must
+  // not be selected again if it comes back.
+  const selection =
+    available && storedSelection
+      ? pruneSelection(storedSelection, orderedSteps)
+      : null;
+  if (selection !== storedSelection) setSelection(selection);
+
+  const isSelecting = selection !== null;
+  const selectedSteps = selection
+    ? orderedSteps.filter((step) => selection.steps.has(step))
+    : [];
+
+  const enter = () =>
+    setSelection({ steps: new Set(), anchor: null, copy: NOT_COPIED });
+
+  const exit = () => setSelection(null);
 
   const toggle = (step: TStep, extendRange: boolean) => {
-    const anchorIndex = anchor === null ? -1 : orderedSteps.indexOf(anchor);
-    const stepIndex = orderedSteps.indexOf(step);
-    setSelected((previous) => {
-      const next = new Set(previous);
+    setSelection((previous) => {
+      if (!previous) return previous;
+      const steps = new Set(previous.steps);
+      const anchorIndex =
+        previous.anchor === null ? -1 : orderedSteps.indexOf(previous.anchor);
+      const stepIndex = orderedSteps.indexOf(step);
       if (extendRange && anchorIndex !== -1 && stepIndex !== -1) {
         const start = Math.min(anchorIndex, stepIndex);
         const end = Math.max(anchorIndex, stepIndex);
         for (const rangeStep of orderedSteps.slice(start, end + 1)) {
-          next.add(rangeStep);
+          steps.add(rangeStep);
         }
-      } else if (next.has(step)) {
-        next.delete(step);
+      } else if (steps.has(step)) {
+        steps.delete(step);
       } else {
-        next.add(step);
+        steps.add(step);
       }
-      return next;
+      return { steps, anchor: step, copy: NOT_COPIED };
     });
-    setAnchor(step);
   };
-
-  // Steps that dropped out of the list (e.g. after a reset) no longer count.
-  const selectedSteps = orderedSteps.filter((step) => selected.has(step));
 
   const copySelected = async () => {
     if (selectedSteps.length === 0) return;
-    resetCopyState();
-    const session = ++sessionRef.current;
+    // A new object per attempt: if the selection changes, select mode ends or
+    // another copy starts, this attempt is no longer current and is ignored.
+    const attempt: CopyAttempt = { state: "idle" };
+    setSelection((previous) => previous && { ...previous, copy: attempt });
     const success = await copySteps(selectedSteps);
-    if (session !== sessionRef.current) return;
-    setCopyState(success ? "success" : "error");
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopyState("idle");
-      copyTimerRef.current = null;
-    }, COPY_FEEDBACK_MS);
+    setSelection((previous) =>
+      previous?.copy === attempt
+        ? { ...previous, copy: { state: success ? "success" : "error" } }
+        : previous,
+    );
   };
 
   /**
@@ -136,10 +133,10 @@ export function useStepRangeSelect<TStep>({
    * are empty and the header keeps its expand/collapse behaviour.
    */
   const getStepHeaderProps = (step: TStep, label: string) => {
-    if (!isSelecting) return {};
+    if (!selection) return {};
     return {
       role: "checkbox",
-      "aria-checked": selected.has(step),
+      "aria-checked": selection.steps.has(step),
       "aria-expanded": undefined,
       "aria-label": `Select step ${label}`,
       onClick: (event: MouseEvent) => toggle(step, event.shiftKey),
@@ -159,10 +156,10 @@ export function useStepRangeSelect<TStep>({
     available,
     isSelecting,
     selectedCount: selectedSteps.length,
-    copyState,
+    copyState: selection?.copy.state ?? "idle",
     enter,
     exit,
-    isSelected: (step: TStep) => isSelecting && selected.has(step),
+    isSelected: (step: TStep) => selection?.steps.has(step) ?? false,
     copySelected,
     getStepHeaderProps,
   };

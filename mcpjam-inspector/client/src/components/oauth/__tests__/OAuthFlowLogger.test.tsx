@@ -293,6 +293,32 @@ describe("OAuthFlowLogger step range selection", () => {
     expect(copied).not.toContain("range-test-secret");
   });
 
+  it("keeps the step title in the second header cell in both modes", async () => {
+    const user = userEvent.setup();
+    renderRangeLogger();
+
+    // Below md the header is a two-column grid: indicators, then step info.
+    const expectTitleBesideIndicators = (header: HTMLElement) => {
+      const [indicators, info] = Array.from(header.children);
+      expect(header.children).toHaveLength(3);
+      expect(indicators.querySelector("svg")).not.toBeNull();
+      expect(info).toHaveTextContent(/^1\. /);
+      return indicators;
+    };
+
+    const header = screen.getByRole("button", { name: /^1\. / });
+    expect(
+      expectTitleBesideIndicators(header).querySelector('[role="checkbox"]'),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Select steps" }));
+    expect(
+      expectTitleBesideIndicators(stepCheckboxes()[0]).querySelector(
+        '[role="checkbox"]',
+      ),
+    ).not.toBeNull();
+  });
+
   it("leaves select mode when switching to the Raw view", async () => {
     const user = userEvent.setup();
     renderRangeLogger();
