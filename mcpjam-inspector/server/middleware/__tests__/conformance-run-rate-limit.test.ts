@@ -52,6 +52,31 @@ describe("conformanceRunRateLimitMiddleware", () => {
     expect((await hit(app, ip)).status).toBe(200);
   });
 
+  it("reclaims expired Tasks slots at capacity without resetting active addresses", async () => {
+    await appFor(true);
+    const { taskRequestRateLimitMiddleware, CONFORMANCE_RUN_IP_WINDOW_MAX_ENTRIES } =
+      await import("../conformance-run-rate-limit");
+    const app = new Hono();
+    app.use("*", taskRequestRateLimitMiddleware);
+    app.get("/run", (c) => c.json({ ok: true }));
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      for (let i = 1; i < CONFORMANCE_RUN_IP_WINDOW_MAX_ENTRIES; i++) {
+        await hit(app, { "x-real-ip": "198.51." + Math.floor(i / 256) + "." + i % 256 });
+      }
+      now.mockReturnValue(59000);
+      const active = { "x-real-ip": "203.0.113.1" };
+      const fresh = { "x-real-ip": "203.0.113.2" };
+      for (let i = 0; i < 120; i++) await hit(app, active);
+      expect((await hit(app, fresh)).status).toBe(429);
+      now.mockReturnValue(61000);
+      expect((await hit(app, fresh)).status).toBe(200);
+      expect((await hit(app, active)).status).toBe(429);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("allows the budget and then 429s, per address", async () => {
     const app = await appFor(true);
     const ip = { "x-real-ip": "203.0.113.5" };
