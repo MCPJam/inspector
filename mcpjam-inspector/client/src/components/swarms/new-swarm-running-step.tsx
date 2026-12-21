@@ -1610,6 +1610,27 @@ export function NewSwarmRunningStep({
                       </div>
                     )}
                   {accountLimit.exhausted > 0 && (
+                    <div className="mt-2">
+                      <SurfaceLimitNotice
+                        refusal={{
+                          version: 2,
+                          code: "INSUFFICIENT_CREDITS",
+                          category: "credits",
+                          title: "Out of MCPJam credits",
+                          summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions completed and saved. ${accountLimit.count} ${accountLimit.count === 1 ? "session" : "sessions"} stopped because your organization ran out of MCPJam credits.`,
+                          recovery: {
+                            version: 2,
+                            actor: "owner_or_admin",
+                            primaryAction: "upgrade_plan",
+                            secondaryAction: "buy_credits",
+                          },
+                        }}
+                        activity="swarms"
+                        organizationId={organizationId}
+                      />
+                    </div>
+                  )}
+                  {accountLimit.exhausted > 0 && (
                     <p className="mt-0.5">
                       Completed results are saved. Buying credits does not
                       automatically restart this run.
