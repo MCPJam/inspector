@@ -217,6 +217,10 @@ export function rebuildSentryEvent<T extends object>(
     member(extra.message, options.messages ?? []);
   const message = approvedMessage ?? "telemetry_event";
   const safeTags = tags(source.tags);
+  // Reconstruct XAA groups from the allowlisted reason, never raw fingerprints.
+  const xaaFingerprint = safeTags.xaa_failure
+    ? ["xaa.connect.mint", safeTags.xaa_failure]
+    : undefined;
   const naming = safeTags.surface === "tool_naming"
     ? [safeTags.tool_provider, safeTags.tool_harness, safeTags.tool_restriction]
         .filter((tag): tag is string => typeof tag === "string")
@@ -250,7 +254,7 @@ export function rebuildSentryEvent<T extends object>(
     // event that captured it is what separates it from every other such throw.
     // With an owned frame the stack already names the throw site, and adding
     // the event would only split and reopen groups that are correct today.
-    fingerprint: [
+    fingerprint: xaaFingerprint ?? [
       ...(chain.values.length ? ["{{ default }}"] : []),
       chain.values.at(-1)?.type ?? message,
       ...naming,
