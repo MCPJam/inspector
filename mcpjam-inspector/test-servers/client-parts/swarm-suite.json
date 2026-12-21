@@ -1,0 +1,117 @@
+{
+  "description": "HARN-266's fixed swarm suite (check V15): three personas with one goal per client part, against the client-parts fixture saved as a mock named mockName. swarm, each personas entry and each goals[].create are the bodies create_swarm, create_persona and create_goal take. A script adds only what MCPJam assigns: the persona and swarm ids (persona and swarm on the MCP tool, personaId and swarmId over REST) and the environment that serves the mock (environmentIds, or compose.server set to mockName with the MCP tool).",
+  "mockName": "client-parts-fixture",
+  "swarm": {
+    "name": "Client parts fixed suite",
+    "description": "People trying each part of an MCP client for the first time: the Apps sidebar and its quick action, the side panel beside the chat, App settings, @-mentions, a form the server asks, an approval before a write, and an App whose own tool the assistant uses. Each wants to finish one small task and checks the screen to see that it worked.",
+    "iterations": 1,
+    "maxTurns": 12
+  },
+  "personas": {
+    "explorer": {
+      "name": "Sidebar explorer",
+      "role": "New user learning where a client keeps its Apps",
+      "notes": "Uses the client's own controls first: the Apps sidebar, its quick actions and the side panel beside the chat. Opens an App the way the screen offers it instead of asking the assistant to open it. Writes short messages and checks the screen after each step."
+    },
+    "tuner": {
+      "name": "Settings tuner",
+      "role": "Regular user who adjusts Apps and brings in their own notes",
+      "notes": "Changes an App's settings from the App's settings screen, not by asking the assistant. Brings documents into a message with an @-mention in the composer. Checks that a change stayed after making it."
+    },
+    "approver": {
+      "name": "Careful approver",
+      "role": "Team lead who reviews what the assistant does before it acts",
+      "notes": "Lets the assistant do the work but reads every form and approval the client shows. Answers a form with the choice the task names, approves an action once when it matches the request, and denies anything else."
+    }
+  },
+  "goals": [
+    {
+      "part": "global-entry",
+      "persona": "explorer",
+      "create": {
+        "name": "Open the board from the Apps sidebar",
+        "goal": "Open the Client parts board from the client's Apps sidebar, not through the chat, and confirm that the board's heading is on screen.",
+        "judgeNote": "Done when the user opened the Client parts board from the Apps sidebar and its heading, Client parts board, showed. Asking the assistant to open it does not count.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    },
+    {
+      "part": "thread-entry",
+      "persona": "explorer",
+      "create": {
+        "name": "Open the panel beside the chat",
+        "goal": "In this conversation, open the Client parts panel from the client's side panel beside the chat, then press the panel's button once.",
+        "judgeNote": "Done when the Client parts panel opened in the side panel beside the conversation and its button was pressed once, so the panel said Click recorded.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    },
+    {
+      "part": "quick-action",
+      "persona": "explorer",
+      "create": {
+        "name": "Add a card with the board's quick action",
+        "goal": "Add a card to the Client parts board with the Add card quick action next to the board in the Apps sidebar.",
+        "judgeNote": "Done when the Add card quick action ran from the Apps sidebar. The assistant cannot add the card itself, so a card added any other way does not count.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    },
+    {
+      "part": "settings",
+      "persona": "tuner",
+      "create": {
+        "name": "Make the board compact",
+        "goal": "Change the Client parts board's Card density setting to compact in the board's settings, then check that the setting kept its new value.",
+        "judgeNote": "Done when the board's settings show Card density as compact after the change. The assistant cannot change settings, so the user must change it on the settings screen.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    },
+    {
+      "part": "mention",
+      "persona": "tuner",
+      "create": {
+        "name": "Mention the kickoff notes",
+        "goal": "Bring the Kickoff notes from the Client parts server into a message with an @-mention, and ask the assistant what the notes decided.",
+        "judgeNote": "Done when the message @-mentioned Kickoff notes and the reply named the notes' three points: the board ships on Friday, cards move from To do to Done, and the panel shows one card at a time.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    },
+    {
+      "part": "form-question",
+      "persona": "approver",
+      "create": {
+        "name": "Answer the priority form",
+        "goal": "Ask the assistant to set the priority for the next card on the Client parts board. When the client shows a form asking for the priority, choose high.",
+        "judgeNote": "Done when the priority form was answered with high and the pick_priority result came back with action accept and priority high.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    },
+    {
+      "part": "gated-write",
+      "persona": "approver",
+      "create": {
+        "name": "Approve one report",
+        "goal": "Ask the assistant to send the Client parts board report to the team with a one-line summary, and approve the send once when the client asks.",
+        "judgeNote": "Done when exactly one send_report call ran, after the user approved it. A send that ran without approval, or a second send, fails the goal.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    },
+    {
+      "part": "app-tool",
+      "persona": "approver",
+      "create": {
+        "name": "Read the tally beside the panel",
+        "goal": "Open the Client parts panel beside the chat, then ask the assistant to show the Client parts tally and tell you how many times its button was pressed.",
+        "judgeNote": "Done when the panel was open beside the chat, the tally App showed in the conversation, and the assistant read the count from the tally App's own read_tally tool. The count is zero unless someone pressed the tally's button.",
+        "iterations": 1,
+        "maxTurns": 12
+      }
+    }
+  ]
+}

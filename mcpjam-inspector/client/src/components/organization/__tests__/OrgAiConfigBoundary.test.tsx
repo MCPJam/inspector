@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render as renderBare, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ORG_AI_CONFIG_QUERY } from "@/hooks/useOrgAiConfig";
 import {
@@ -7,8 +8,14 @@ import {
   isOrgAiConfigUnavailable,
 } from "../OrgAiConfigBoundary";
 
-const reportBoundaryError = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/error-reporting", () => ({ reportBoundaryError }));
+import { withPageServices } from "@/test/page-services";
+
+// The boundaries report through their surface's telemetry sink.
+const reportBoundaryError = vi.fn();
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({ telemetry: { reportError: reportBoundaryError } }),
+  });
 
 // What the browser client throws for this query when the deployment does not
 // serve it.

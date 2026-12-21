@@ -317,10 +317,10 @@ export function createE2BHarnessSandboxProvider(
   const mergeEnv = (
     env: Record<string, string> | undefined,
   ): Record<string, string> | undefined => {
-    // E2B installs its egress proxy CA in the system trust store. Node uses
-    // its bundled roots, so Node-based CLIs need that CA explicitly too.
+    // Match the computer template: envd adds the egress CA to the system
+    // bundle, not necessarily to a fixed individual certificate file.
     return {
-      NODE_EXTRA_CA_CERTS: "/usr/local/share/ca-certificates/e2b-ca.crt",
+      NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
       ...sessionEnv,
       ...env,
     };

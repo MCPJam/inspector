@@ -56,13 +56,17 @@ import {
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { useConvexAuth } from "convex/react";
-import { useEvalsPreview } from "@/hooks/useEvalsPreview";
+import { usePreviewNavigation } from "@/hooks/useEvalsPreview";
 import { useAuth } from "@workos-inc/authkit-react";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { MCPIcon } from "@/components/ui/mcp-icon";
 import { SidebarUser } from "@/components/sidebar/sidebar-user";
 import { SidebarContextSwitcher } from "@/components/sidebar/sidebar-context-switcher";
 import { SidebarTrialCountdown } from "@/components/sidebar/sidebar-trial-countdown";
+import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
+import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
+import { markPendingSignUpToast } from "@/lib/pending-signup-toast";
 import { SidebarCredits } from "@/components/sidebar/sidebar-credits";
 import { SidebarUpgradePrompt } from "@/components/sidebar/sidebar-upgrade-prompt";
 import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
@@ -144,6 +148,7 @@ export const SIDEBAR_RESOLVED_FLAG_KEYS = [
   "climbs-enabled",
   "evaluation-reports",
   "evals-preview",
+  "preview-experiments",
   WEBMCP_INSPECTOR_FEATURE_FLAG,
   EVENTS_FEATURE_FLAG,
 ] as const;
@@ -320,6 +325,7 @@ export const navigationSections: NavSection[] = [
         url: "/climbs",
         icon: Mountain,
         featureFlag: "climbs-enabled",
+        hiddenByFlag: "preview-experiments",
       },
     ],
   },
@@ -517,6 +523,7 @@ interface MCPSidebarProps extends React.ComponentProps<typeof Sidebar> {
    * gone with the old layout.
    */
   onSwitchOrganization?: (organizationId: string) => void;
+  evalsBillingPending?: boolean;
   billingGateDenied?: Partial<Record<BillingFeatureName, boolean>>;
   billingGateEnforcementActive?: boolean;
   isCreateProjectDisabled?: boolean;
@@ -539,6 +546,7 @@ export function MCPSidebar({
   activeOrganizationId,
   activeOrganizationName,
   onSwitchOrganization,
+  evalsBillingPending,
   billingGateDenied = {},
   billingGateEnforcementActive = false,
   isCreateProjectDisabled = false,
@@ -557,7 +565,11 @@ export function MCPSidebar({
   );
   const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
   const reportsEnabled = useFeatureFlagEnabled("evaluation-reports");
-  const evalsPreview = useEvalsPreview(import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" ? projects[activeProjectId]?.sharedProjectId : null);
+  const { preview: evalsPreview, experiments } = usePreviewNavigation(
+    projects[activeProjectId]?.sharedProjectId,
+    billingGateDenied.evals,
+    evalsBillingPending,
+  );
   const eventsFlag = useEventsEnabledState();
   const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
     eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
@@ -616,6 +628,7 @@ export function MCPSidebar({
   };
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const learnMore = useLearnMore();
+  const { signUp } = useInspectorAuth();
   const appNavigate = useAppNavigate();
   const pathname = useCurrentPathname();
   const { state, isMobile } = useSidebar();
@@ -673,9 +686,10 @@ export function MCPSidebar({
       "unified-sessions-enabled":
         unifiedSessionsEnabled === true && isAuthenticated,
       "climbs-enabled": climbsEnabled === true && isAuthenticated,
+      "preview-experiments": experiments === true,
       // Reports belong to a project, like the rows above.
       "evaluation-reports": reportsEnabled === true && isAuthenticated,
-      "evals-preview": import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && evalsPreview === true,
+      "evals-preview": evalsPreview === true,
       // Hosted: the backend's availability answer, flag and readiness both.
       // Local: the local Browser rollout, which local guests may be in too.
       [WEBMCP_INSPECTOR_FEATURE_FLAG]: webmcpInspectorEnabled === true,
@@ -689,6 +703,7 @@ export function MCPSidebar({
       projectEnvironmentsEnabled,
       unifiedSessionsEnabled,
       climbsEnabled,
+      experiments,
       reportsEnabled,
       evalsPreview,
       webmcpInspectorEnabled,
@@ -949,11 +964,45 @@ export function MCPSidebar({
                   buildOrganizationPath(activeOrganizationId, "plans"),
                 )
               }
+              onUpgradePlan={(tier) =>
+                openUpgradePage(
+                  buildUpgradeHref({
+                    tier,
+                    source: "sidebar_credits_spotlight",
+                    organizationId: activeOrganizationId,
+                    returnTo: window.location.pathname,
+                  }),
+                )
+              }
               onBuyCredits={() =>
                 appNavigate(
                   `${buildOrganizationPath(activeOrganizationId, "billing")}?topup=open`,
                 )
               }
+              onOpenAutoReload={() =>
+                appNavigate(
+                  `${buildOrganizationPath(activeOrganizationId, "billing")}?autoTopup=open`,
+                )
+              }
+            />
+          ) : showGuestSignUpPrompt ? (
+            <SidebarCredits
+              isGuest
+              organizationId={null}
+              onOpenBilling={() => {}}
+              onExplorePlans={() =>
+                window.open(
+                  "https://www.mcpjam.com/pricing",
+                  "_blank",
+                  "noopener,noreferrer",
+                )
+              }
+              onBuyCredits={() => {}}
+              onCreateAccount={() => {
+                markPendingSignUpToast();
+                captureAppSignInReturnPath();
+                signUp(permalinkSignInOptions());
+              }}
             />
           ) : null}
           {canOpenInviteDialog ? (

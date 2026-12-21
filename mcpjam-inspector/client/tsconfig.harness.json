@@ -1,0 +1,12 @@
+{
+  // The run page's own files. esbuild bundles them for the browser without
+  // checking types, and server/tsconfig.json excludes them, so they are
+  // checked here with the client's settings and global types.
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/**/*.d.ts",
+    "../server/utils/browser-harness/host-page.ts",
+    "../server/utils/browser-harness/client-control-view.tsx",
+    "../server/utils/browser-harness/host-workspace.tsx"
+  ]
+}

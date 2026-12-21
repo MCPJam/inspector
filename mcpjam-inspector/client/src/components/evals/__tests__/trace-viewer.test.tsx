@@ -15,6 +15,7 @@ import {
   PopoverTrigger,
 } from "@mcpjam/design-system/popover";
 import { TraceViewer } from "../trace-viewer";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { adaptTraceToUiMessages } from "../trace-viewer-adapter";
 import {
   ScenarioHostStyleProvider,
@@ -135,6 +136,7 @@ vi.mock("@/components/chat-v2/thread/message-view", () => ({
         data-testid="message-view"
         data-host-style={useScenarioHostStyle() ?? "ambient-null"}
         data-host-caps={JSON.stringify(useActiveHostCapsResolver()())}
+        data-devtools={useClientPageDevtools()?.surface}
         data-message-id={message.id}
         data-role={message.role}
       >
@@ -689,6 +691,14 @@ describe("TraceViewer", () => {
     expect(chat.closest(".scenario-host-shell")).not.toHaveClass("overflow-hidden");
     expect(screen.queryByTestId("stick-to-bottom")).not.toBeInTheDocument();
     expect(chat.querySelector(".max-w-4xl")).toHaveClass("px-4", "pt-8", "pb-8");
+  });
+
+  it("gives the transcript a replay's review tools", () => {
+    render(<TraceViewer trace={simpleTextTrace} forcedViewMode="chat" />);
+
+    for (const view of screen.getAllByTestId("message-view")) {
+      expect(view).toHaveAttribute("data-devtools", "replays");
+    }
   });
 
   it("uses the shared stick-to-bottom shell in chat mode", () => {

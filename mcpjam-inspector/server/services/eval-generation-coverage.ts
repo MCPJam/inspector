@@ -1,14 +1,49 @@
 import {
+  formatGenerationServerDiscoveryError,
   NO_READ_ONLY_CASES_MESSAGE,
   NO_READ_ONLY_TOOLS_MESSAGE,
 } from "@/shared/eval-generation-errors";
+import { ErrorCode, WebRouteError } from "../routes/web/errors";
 import type { ServerToolSnapshot } from "../utils/export-helpers";
 import type { GeneratedTestCase } from "./eval-agent";
+
+export function hasToolSnapshotCaptureError(
+  snapshot: ServerToolSnapshot,
+): boolean {
+  return snapshot.servers.some(
+    (server) =>
+      typeof server.captureError === "string" &&
+      server.captureError.trim().length > 0,
+  );
+}
+
+export function assertToolSnapshotCaptured(snapshot: ServerToolSnapshot): void {
+  const failedServers = snapshot.servers
+    .map((server) => ({
+      serverName: server.serverId,
+      reason:
+        typeof server.captureError === "string"
+          ? server.captureError.trim()
+          : "",
+    }))
+    .filter((entry) => entry.reason.length > 0);
+  if (failedServers.length > 0) {
+    throw new WebRouteError(
+      502,
+      ErrorCode.SERVER_UNREACHABLE,
+      formatGenerationServerDiscoveryError({
+        unreachableServers: [],
+        refusedServers: failedServers,
+      }),
+    );
+  }
+}
 
 /** Unknown tools are not implicitly read-only. Keep server identities for attachment matching. */
 export function readOnlyGenerationSnapshot(
   snapshot: ServerToolSnapshot,
 ): ServerToolSnapshot {
+  assertToolSnapshotCaptured(snapshot);
   // Unqualified tool names must not resolve to a write tool on another server.
   const ambiguous = new Set(
     snapshot.servers.flatMap((server) =>

@@ -20,7 +20,7 @@ export interface InboxAdminStub {
   /** Answer the next N appends with `503` + `Retry-After`. */
   applyBackpressure(times: number, retryAfterSeconds?: number): void;
   /** Requests seen, without bodies. */
-  requests: Array<{ method: string; path: string; adminToken?: string }>;
+  requests: Array<{ method: string; path: string; body?: unknown; adminToken?: string }>;
   viewerEpoch: number;
   close(): Promise<void>;
 }
@@ -81,6 +81,7 @@ export async function startInboxAdminStub(options: {
     requests.push({
       method: req.method ?? "GET",
       path: url.pathname,
+      ...(url.pathname.endsWith("/unbind") ? { body } : {}),
       ...(typeof token === "string" ? { adminToken: token } : {}),
     });
     const send = (status: number, payload: unknown, headers: Record<string, string> = {}) => {
@@ -142,8 +143,8 @@ export async function startInboxAdminStub(options: {
           case "reconcile":
             return send(200, await memory.reconcile(slotId, body.serverSubscriptionId));
           case "unbind":
-            await memory.unbind(slotId);
-            return send(200, { state: "pending" });
+            await memory.unbind(slotId, body.replace ? { replace: true } : undefined);
+            return send(200, { state: memory.slotState(slotId)?.state });
           case "rotate":
             return send(200, { ...(await memory.rotate(slotId)), previousExpiresAt: 0 });
           case "retire-previous":

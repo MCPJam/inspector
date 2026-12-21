@@ -37,7 +37,8 @@ import {
   type RemoteServer,
 } from "@/hooks/useProjects";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
-import { useArtifactQuery, registerArtifactUrls } from "@/lib/artifact-urls";
+import { registerArtifactUrls } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import { authFetch } from "@/lib/session-token";
 import { SWARM_QUERIES } from "@/lib/swarm-api";
 import type { SwarmRunView } from "@/lib/swarm-run-view";

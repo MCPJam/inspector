@@ -1,5 +1,7 @@
+import { isMcpQueueWaitExhausted } from "../../shared/mcp-queue-wait.js";
+
 /**
- * One regex, in a module with no imports.
+ * One regex, in a module whose only import is a leaf.
  *
  * `classifyTurnFailure` lived in `resolve-turn-runtime.ts`, which reaches the
  * model factories, the org stream handler and the usage writeback. Anything
@@ -39,6 +41,10 @@ export function classifyTurnFailure(
   // tokens reasoning was reported to the user as "Google AI rate-limited this
   // key". The code is structural, so it decides before any wording does.
   if (/\bprovider_empty_response\b/.test(message)) return "failed";
+  // MCPJam's own MCP request queue says "budget" too. Read as a spend cap, one
+  // request that waited too long stopped every other session in the run and
+  // told the user their provider and organization limits were to blame.
+  if (isMcpQueueWaitExhausted(message)) return "failed";
   return /rate.?limit|too many requests|(?:^|[^\w.:])429\b|\bspend\b|spend_budget_reached|\bquota\b|\bbudget\b|\bcap\b/i.test(
     message,
   )

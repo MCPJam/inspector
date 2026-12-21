@@ -13,8 +13,10 @@ import {
   withGlobalOwnerFallback,
 } from "../../routes/web/chat-v2-global-owner.js";
 import { pluginModelContextPolicy } from "../plugin-host/context-profile.js";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { pluginModelContextMessage } from "../../../shared/plugin-model-context.js";
 import { toResumeExecutionTarget } from "@/shared/execution-target";
+import { capturesModelDispatch } from "@/shared/harness-descriptors";
 import { toMintedPageToolRecords } from "@/shared/declared-tools";
 import { type Context } from "hono";
 import { HOSTED_MODE } from "../../config.js";
@@ -213,6 +215,7 @@ export async function handleManagedChatTurn(
       validatedAppTools,
       validatedPageTools,
       validatedWidgetModelContext,
+      presentation,
     } = connections;
     timing.mark("connections");
     // What the turn persists under, and so what its binding check validates.
@@ -363,11 +366,12 @@ export async function handleManagedChatTurn(
           : {}),
       });
 
+      const deliverContext = shouldDeliverModelContext(hostRuntimeConfig?.mcpProfile);
       const contextReferences = pluginContextReferencesSchema.parse(
-        body.pluginContextReferences ?? [],
+        deliverContext ? body.pluginContextReferences ?? [] : [],
       );
       const globalContextReferences = pluginContextReferencesSchema.parse(
-        body.pluginGlobalContextReferences ?? [],
+        deliverContext ? body.pluginGlobalContextReferences ?? [] : [],
       );
       // Global Apps live in their own workspace and bind to this chat's turn.
       const globalPluginAdmission = globalOwnerAdmission(
@@ -506,11 +510,11 @@ export async function handleManagedChatTurn(
             : {}),
           appTools: validatedAppTools,
           pageTools: validatedPageTools,
-          // The Playground's own conversation only: a study has no Events pane.
-          ...(isDirectChat
+          // MCP Events tools are the Playground's: a study has no Events pane.
+          ...(presentation.modelTools.playgroundTools
             ? { eventTools: eventToolsFromBody(body.eventTools) }
             : {}),
-          widgetModelContext: validatedWidgetModelContext,
+          widgetModelContext: deliverContext ? validatedWidgetModelContext : [],
           ...(builtInTools ? { builtInTools } : {}),
           // GROW THE TOOL SET AS THE PAGE CHANGES. The model navigates on one
           // step and the tools it needs exist only from the next; a
@@ -697,7 +701,7 @@ export async function handleManagedChatTurn(
           claudeEvidence: ingress === "web" && !normalizedBody &&
             turnMode === "interactive" && surface === undefined && !scenarioId &&
             !scenarioParticipant && !externalAccountHarnessTurn && !harnessExecutionTarget &&
-            resolvedExecution.harness === "claude-code" && boxPlan.reason === "conversation" &&
+            capturesModelDispatch(resolvedExecution.harness) && boxPlan.reason === "conversation" &&
             scenarioBox && body.chatSessionId
             ? pinClaudeEvidence(c, hostedBody.projectId, body.chatSessionId, scenarioBox.binding.sandboxRowId)
             : undefined,

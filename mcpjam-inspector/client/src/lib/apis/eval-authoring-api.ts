@@ -1,6 +1,6 @@
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
-import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { notifyMCPJamLimitError } from "@/lib/mcpjam-limit";
 import { reportServerOAuthRequired } from "@/lib/server-oauth-required";
 import {
