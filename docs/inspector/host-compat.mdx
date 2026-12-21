@@ -90,7 +90,7 @@ Transport and auth blockers (for example, a local stdio server that a cloud host
 The report doesn't have enough information. This happens when:
 
 - The tool list hasn't loaded yet (the pill shows "Checking compatibility…" briefly after connect).
-- Every `resources/read` call for the server's widgets failed, so the capability scan couldn't run.
+- Any `resources/read` call for the server's widgets failed or returned no content, so the capability scan couldn't complete.
 - The server's negotiated protocol version isn't in the host profile's `supportedProtocolVersions` (shown as **Not verified** in the Clients tab).
 
 In the Clients tab, any `unknown` host without a protocol-version mismatch shows no status; when tools fail to load or the widget scan fails, the tab shows "Couldn't complete compatibility checks. Host status is unavailable." Unknown is not the same as Works: the report withholds a verdict rather than guess.

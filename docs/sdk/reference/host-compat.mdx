@@ -354,7 +354,7 @@ Describes a host's capabilities for evaluation purposes. Supply your own profile
 | `rendersMcpApps` | `boolean` | Whether the host renders MCP Apps widgets. |
 | `rendersOpenAiApps` | `boolean` | Whether the host renders OpenAI Apps SDK widgets. |
 | `supportedProtocolVersions` | `string[]` | MCP protocol versions the host advertises. |
-| `capabilities` | `Partial<Record<WidgetCapabilityNeed, boolean>>` | Which widget capabilities the host supports. |
+| `capabilities` | `McpAppsCapabilities` | SEP-1865 MCP Apps capability matrix (all fields optional; absent for hosts that don't render widgets). Includes the `WidgetCapabilityNeed` booleans plus split and nested host capabilities such as `serverResourcesList`, `contextDelivery`, and `messageContent` (`text`, `image`, `audio`, `resource`, `resourceLink`). |
 
 ### CompatProvenance
 
